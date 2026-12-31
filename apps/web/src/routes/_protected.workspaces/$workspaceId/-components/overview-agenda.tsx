@@ -42,6 +42,7 @@ import { detached } from "@/lib/detached";
 import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
+import { OVERVIEW_AGENDA_LEAD_CLASS } from "@/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending";
 
 type AgendaTask = {
   updatedAt: string;
@@ -257,7 +258,9 @@ const AgendaRow = ({
         )}
         <ListItemContent>
           <div
-            className={cn("flex min-w-0 flex-col", isLead && "gap-1 py-2.5")}
+            className={cn(
+              isLead ? OVERVIEW_AGENDA_LEAD_CLASS : "flex min-w-0 flex-col",
+            )}
           >
             <Button
               className="static min-w-0 justify-start after:absolute after:inset-0"

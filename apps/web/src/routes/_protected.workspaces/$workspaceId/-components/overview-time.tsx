@@ -11,7 +11,6 @@ import { Heading } from "@stll/ui/heading";
 import { PlusIcon } from "@stll/ui/icons";
 import { ListItem, ListItemContent } from "@stll/ui/list";
 import {
-  List,
   ListGroup,
   ListGroupAction,
   ListGroupHeader,
@@ -30,6 +29,12 @@ import type { QueryView } from "@/lib/query-view.logic";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 
 import { OverviewTimeRead } from "./overview-time-read";
+import {
+  OVERVIEW_WEEK_CLASS,
+  OVERVIEW_WEEK_DAY_CLASS,
+  OVERVIEW_WEEK_DAYS_CLASS,
+  OverviewTimeList,
+} from "./overview-view.pending";
 
 const MINUTES_PER_HOUR = 60;
 
@@ -114,7 +119,7 @@ const WeekTotal = ({ children, minutes }: WeekTotalProps) => {
   return (
     <ListItem>
       <ListItemContent className="self-stretch">
-        <div className="flex flex-1 flex-col gap-5 py-2.5">
+        <div className={OVERVIEW_WEEK_CLASS}>
           <div>
             <Heading level={3} variant="title">
               {hours(minutes)}
@@ -192,7 +197,7 @@ export const OverviewTeamTime = ({
       title={t("workspaces.overview.timeAndTeam")}
       workspaceId={workspaceId}
     >
-      <OverviewTimeRead view={view}>
+      <OverviewTimeRead kind="team" view={view}>
         {({ members, totalTeamMinutes }) => (
           <TeamWeekList
             people={toPeople(members)}
@@ -223,7 +228,7 @@ const TeamWeekList = ({
   const t = useTranslations();
   const [pointedAt, setPointedAt] = useState<string | null>(null);
   return (
-    <List className="flex-1 [&>li:first-child]:flex-1">
+    <OverviewTimeList>
       <WeekTotal minutes={totalMinutes}>
         <WeekDays people={people} pointedAt={pointedAt} weekStart={weekStart} />
       </WeekTotal>
@@ -259,7 +264,7 @@ const TeamWeekList = ({
           </ListItemContent>
         </ListItem>
       )}
-    </List>
+    </OverviewTimeList>
   );
 };
 
@@ -288,11 +293,11 @@ export const OverviewOwnTime = ({
       title={t("workspaces.overview.timeThisWeek")}
       workspaceId={workspaceId}
     >
-      <OverviewTimeRead view={view}>
+      <OverviewTimeRead kind="own" view={view}>
         {({ totalMinutes }) => (
-          <List className="flex-1">
+          <OverviewTimeList>
             <WeekTotal minutes={totalMinutes}>{trend}</WeekTotal>
-          </List>
+          </OverviewTimeList>
         )}
       </OverviewTimeRead>
     </TimeGroup>
@@ -336,10 +341,10 @@ const WeekDays = ({ people, pointedAt, weekStart }: WeekDaysProps) => {
   });
   const longest = maxOf([...days.map(({ minutes }) => minutes), 1]);
   return (
-    <ol className="grid flex-1 grid-cols-7 gap-1.5">
+    <ol className={OVERVIEW_WEEK_DAYS_CLASS}>
       {days.map(({ epoch, key, minutes, parts }) => {
         const bar = (
-          <span className="flex h-full w-full flex-col gap-1.5">
+          <span className={OVERVIEW_WEEK_DAY_CLASS}>
             <span
               aria-hidden="true"
               className="flex min-h-20 flex-1 flex-col items-center justify-end"

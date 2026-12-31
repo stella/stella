@@ -795,6 +795,7 @@ describe("notice publication outcomes", () => {
       sourceRawS3Key: "stored/raw",
       sourceRawContentType: result.sourceRawContentType ?? null,
       sourceUrl: result.sourceUrl ?? null,
+      documentUrl: result.documentUrl ?? null,
       citationExtractionVersion: null,
       reviewExtractionVersion: null,
       hasStoredDocument: true,

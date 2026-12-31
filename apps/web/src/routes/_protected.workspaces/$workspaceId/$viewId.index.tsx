@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { AVT_MODES } from "@/features/avt/avt-mode";
+import { getFormattingLocale } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { loadCallerFeature } from "@/lib/organization/feature-access/access";
@@ -11,6 +12,7 @@ import {
   ensureRouteQueryData,
   prefetchRouteInfiniteQuery,
   prefetchRouteQuery,
+  settlePageParts,
 } from "@/lib/react-query";
 import type { ViewLayoutType } from "@/lib/types";
 import {
@@ -39,6 +41,7 @@ import {
 } from "@/route-search-params";
 import { VIEW_SWITCH_PENDING } from "@/routes/-pending-view.logic";
 import { routePresentation } from "@/routes/-route-presentation";
+import { prefetchOverviewTime } from "@/routes/_protected.workspaces/$workspaceId/-components/overview-time-queries";
 
 import { ViewIndexPage } from "./-$viewId.index.page";
 import { ViewIndexPending } from "./-$viewId.index.pending";
@@ -49,6 +52,17 @@ const searchSchema = routeSearchSchema({
   run: optionalSearchStringSchema(),
   mode: v.fallback(v.optional(v.picklist(AVT_MODES)), undefined),
 });
+
+const reportTimeError = (error: unknown) => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: "workspaces.workspaceId.viewId.index.loader:time-failure",
+    scope: {
+      type: "request",
+      method: "GET",
+      routeTemplate: "/_protected/workspaces/$workspaceId/$viewId/",
+    },
+  });
+};
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/$viewId/",
@@ -128,6 +142,17 @@ export const Route = createFileRoute(
               filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
               workspaceId,
             }),
+          ),
+          settlePageParts(
+            async () =>
+              await prefetchOverviewTime({
+                locale: getFormattingLocale(),
+                onError: reportTimeError,
+                queryClient,
+                user: context.user,
+                workspaceId,
+              }),
+            reportTimeError,
           ),
         ]);
       },

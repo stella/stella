@@ -69,6 +69,9 @@ export const applySourceDatePolicy = ({
           // Derived keys and metadata describe the date the row retains;
           // the source candidate remains in its separate evidence projection.
           decisionDate: storedDate ?? undefined,
+          refutedFields: observation.observed.refutedFields?.filter(
+            (key) => key !== "decisionDate",
+          ),
           metadata: choice.metadata,
         },
       };

@@ -1,14 +1,26 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
-import { FaceLabelPending } from "@stll/ui/control-face";
+import { useSearch } from "@tanstack/react-router";
+
+import { ComposerFrame } from "@stll/ui/composer-frame";
+import {
+  COMPOSER_PICKER_TRIGGER_CLASS,
+  COMPOSER_STATUS_ROW_CLASS,
+} from "@stll/ui/composer-tokens";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
-import { ChevronRightIcon } from "@stll/ui/icons";
+import { ChevronRightIcon, SearchIcon } from "@stll/ui/icons";
 import { LandingRowsPending } from "@stll/ui/landing-shell";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { cn } from "@stll/ui/utils";
 
+import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
+import { publicCaseLawCountryFromParam } from "@/features/case-law/case-law-jurisdiction";
+import { cachedLawHistoryExists } from "@/lib/law-search-history/law-history-cache.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
+import { statuteCountryOf } from "@/routes/law/-law-home/jurisdictions.logic";
 
 /** The top courts column heading's label; the loaded page makes it a link. */
 export const LawHomeTopCourtsLabel = () => (
@@ -105,48 +117,109 @@ export const LawHomeShell = ({
   </ScrollArea>
 );
 
-/** The law home in its pending phase. */
-const LawHomePendingView = () => (
-  <LawHomeShell
-    placeholder
-    entry={
-      <div aria-hidden="true" className="flex flex-col gap-3">
-        <div className="flex min-h-11 items-center rounded-xl border px-3">
-          <FaceLabelPending className="w-64 max-w-full" />
-        </div>
+const LawEntryBoxPending = () => (
+  <div aria-hidden="true" className="flex w-full flex-col">
+    <ComposerFrame
+      empty
+      placeholder={
+        <span className="block min-w-0 overflow-hidden whitespace-nowrap">
+          <PendingText barClassName="w-64" id="lawHome.searchPlaceholder" />
+        </span>
+      }
+      ring="none"
+      stature="compact"
+      text={null}
+      trailing={
+        <ButtonFace size="icon-round" variant="composer">
+          <SearchIcon className="size-3.5" />
+        </ButtonFace>
+      }
+    />
+    <div className={COMPOSER_STATUS_ROW_CLASS}>
+      <span className={COMPOSER_PICKER_TRIGGER_CLASS}>
         <FaceLabelPending className="w-12" />
-      </div>
-    }
-    browse={
-      <div aria-hidden="true" className="flex min-h-9 items-center gap-4">
-        <FaceLabelPending className="w-16" />
-        <FaceLabelPending className="w-16" />
-        <FaceLabelPending className="w-24" />
-      </div>
-    }
-    recent={
-      <LawHomeColumnSection
-        heading={<PendingText barClassName="w-16" id="lawHome.recent" />}
-        rows={<LandingRowsPending />}
-      />
-    }
-    signals={{
-      heading: (
-        <LawHomeHeadingLinkLabel>
-          <LawHomeSignalsLabel />
-        </LawHomeHeadingLinkLabel>
-      ),
-      rows: <LandingRowsPending />,
-    }}
-    topCourts={{
-      heading: (
-        <LawHomeHeadingLinkLabel>
-          <LawHomeTopCourtsLabel />
-        </LawHomeHeadingLinkLabel>
-      ),
-      rows: <LandingRowsPending />,
-    }}
-  />
+      </span>
+      <span className={cn(COMPOSER_PICKER_TRIGGER_CLASS, "ms-auto")}>
+        <FaceLabelPending className="w-40" />
+      </span>
+    </div>
+  </div>
 );
+
+/** A way into the database, as tall on a touch screen as the live link. */
+const BrowseLinkPending = ({ children }: PropsWithChildren) => (
+  <ButtonFace className="pointer-coarse:min-h-11" size="sm" variant="outline">
+    {children}
+  </ButtonFace>
+);
+
+/**
+ * The law home in its pending phase, with the columns this reader will have:
+ * the laws' where the jurisdiction has them, and their own searches where the
+ * cache already holds some.
+ */
+const LawHomePendingView = () => {
+  const country = publicCaseLawCountryFromParam(
+    useSearch({ strict: false, select: (search) => search.country }),
+  );
+  const cache = usePendingCache();
+  const hasStatutes = statuteCountryOf(country ?? undefined) !== null;
+  const hasHistory =
+    cache !== null &&
+    country !== null &&
+    cachedLawHistoryExists(cache, country);
+  return (
+    <LawHomeShell
+      placeholder
+      entry={<LawEntryBoxPending />}
+      browse={
+        <div aria-hidden="true" className="flex flex-wrap items-center gap-2">
+          <BrowseLinkPending>
+            <PendingText barClassName="w-16" id="caseLaw.browse.courts" />
+          </BrowseLinkPending>
+          {hasStatutes && (
+            <BrowseLinkPending>
+              <PendingText barClassName="w-16" id="statutes.title" />
+            </BrowseLinkPending>
+          )}
+          <BrowseLinkPending>
+            <PendingText barClassName="w-24" id="caseLaw.coverage.title" />
+          </BrowseLinkPending>
+        </div>
+      }
+      recent={
+        hasHistory ? (
+          <LawHomeColumnSection
+            heading={<PendingText barClassName="w-16" id="lawHome.recent" />}
+            rows={<LandingRowsPending />}
+          />
+        ) : null
+      }
+      signals={
+        hasStatutes
+          ? {
+              heading: (
+                <LawHomeHeadingLinkLabel>
+                  <PendingText
+                    barClassName="w-32"
+                    id="lawHome.newAndChangedLaws"
+                  />
+                </LawHomeHeadingLinkLabel>
+              ),
+              rows: <LandingRowsPending />,
+            }
+          : null
+      }
+      topCourts={{
+        heading: (
+          <LawHomeHeadingLinkLabel>
+            <LawHomeTopCourtsLabel />
+          </LawHomeHeadingLinkLabel>
+        ),
+        rows: <LandingRowsPending />,
+      }}
+    />
+  );
+};
 
 export const LawHomePending = framePendingView(LawHomePendingView);

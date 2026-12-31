@@ -2,22 +2,23 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import {
   LIBRARY_OPENING_WORKS,
+  libraryCollectionsOptions,
   libraryCountsOptions,
   libraryWorksOptions,
 } from "@/features/library/library-queries";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { detached } from "@/lib/detached";
 import { pageTitle } from "@/lib/page-title";
 import {
   prefetchNonCriticalInfiniteQuery,
   prefetchRouteQuery,
+  settlePageParts,
 } from "@/lib/react-query";
 import { routePresentation } from "@/routes/-route-presentation";
 import { LibraryPage } from "@/routes/knowledge/-member/library.page";
 import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
 
 export const Route = createFileRoute("/knowledge/library")({
-  loader: ({ context }) => {
+  loader: async ({ context }) => {
     if (context.user === undefined) {
       return;
     }
@@ -33,21 +34,27 @@ export const Route = createFileRoute("/knowledge/library")({
       });
     };
 
-    detached(
-      prefetchNonCriticalInfiniteQuery(
-        context.queryClient,
-        libraryWorksOptions(organizationId, LIBRARY_OPENING_WORKS),
-        onPrefetchError,
-      ),
-      "knowledge-library.prefetch",
-    );
-    detached(
-      prefetchRouteQuery(
-        context.queryClient,
-        libraryCountsOptions(organizationId),
-        onPrefetchError,
-      ),
-      "knowledge-library.prefetch-counts",
+    // An empty library and an empty rail of collections look unlike full ones.
+    await settlePageParts(
+      async () =>
+        await Promise.all([
+          prefetchNonCriticalInfiniteQuery(
+            context.queryClient,
+            libraryWorksOptions(organizationId, LIBRARY_OPENING_WORKS),
+            onPrefetchError,
+          ),
+          prefetchRouteQuery(
+            context.queryClient,
+            libraryCountsOptions(organizationId),
+            onPrefetchError,
+          ),
+          prefetchRouteQuery(
+            context.queryClient,
+            libraryCollectionsOptions(organizationId),
+            onPrefetchError,
+          ),
+        ]),
+      onPrefetchError,
     );
   },
   staticData: {

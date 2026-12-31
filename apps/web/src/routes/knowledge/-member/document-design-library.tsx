@@ -40,7 +40,7 @@ import {
   StyleSetDefaultBadge,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { DesignDescription } from "@/features/style-sets/design-description";
 import {
   useDocumentDesigns,
@@ -225,7 +225,7 @@ export const DocumentDesignLibrary = ({
     <StyleSetSection
       title={t("folio.textFormattingGroup")}
       actions={
-        catalog.designs.length === 0 || catalog.failed || catalog.pending
+        catalog.designs.length === 0 || catalog.failed || catalog.opening
           ? addStyle
           : null
       }
@@ -323,13 +323,15 @@ export const DocumentDesignLibrary = ({
       title={t("common.confirmAction")}
     />
   );
-  if (catalog.failed || catalog.pending) {
+  if (catalog.failed || catalog.opening) {
     return (
       <StyleSetsBody>
+        {/* Only a refusal stands over the lists: a line about loading would
+            push them down and up again. */}
         {catalog.roleFailed ? (
-          <QueryViewFeedback view={catalog.roleView} />
+          <SettledQueryViewFeedback view={catalog.roleView} />
         ) : (
-          <QueryViewFeedback view={catalog.view} />
+          <SettledQueryViewFeedback view={catalog.view} />
         )}
         {styleSets}
         {letterheads}

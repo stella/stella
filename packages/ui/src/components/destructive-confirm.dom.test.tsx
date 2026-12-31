@@ -15,6 +15,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { isDisabledControl } from "../testing/disabled-control";
 import type { DestructiveConfirmOutcome } from "./destructive-confirm-dialog";
+import type { DialogCopyProps } from "./dialog-context";
 
 GlobalRegistrator.register();
 const previousActEnvironment: unknown = Reflect.get(
@@ -27,6 +28,7 @@ const { act, cleanup, fireEvent, render, waitFor, within } =
 const { Button } = await import("./button");
 const { DestructiveConfirm, DestructiveConfirmDialog } =
   await import("./destructive-confirm-dialog");
+const { DialogProvider } = await import("./dialog-context");
 const { stellaToast } = await import("./toast");
 
 afterEach(() => {
@@ -221,6 +223,8 @@ test.each([
 
 test.each([
   { confirmation: "Example matter", value: "Other matter" },
+  { confirmation: "Example matter", value: "Example" },
+  { confirmation: "Example matter with annexes", value: "Example matter" },
   { confirmation: "Example matter", value: "example matter" },
   { confirmation: "Example matter", value: "Example matter " },
   { confirmation: "Example matter", value: "Example  matter" },
@@ -305,6 +309,166 @@ describe("the other way on", () => {
       await write.promise;
     });
     expect(page().getByRole("alert").textContent).toBe("It is in use.");
+  });
+});
+
+const labels = {
+  close: "Close",
+  unsavedChanges: "Unsaved changes",
+  unsavedChangesClose: "Unsaved changes",
+};
+
+describe("the app's Copy beside the text to type", () => {
+  test("gets exactly what the field compares with, and hands the focus to it", async () => {
+    const onConfirm = mock(async () => "done" as const);
+    const copied: string[] = [];
+    const renderCopy = ({
+      "aria-describedby": describedBy,
+      onCopied,
+      text,
+    }: DialogCopyProps) => (
+      <Button
+        aria-describedby={describedBy}
+        onClick={() => {
+          copied.push(text);
+          onCopied();
+        }}
+      >
+        Copy
+      </Button>
+    );
+    render(
+      <DialogProvider labels={labels} renderCopy={renderCopy}>
+        <Typed
+          confirmation={"\u2068Example matter\u2069"}
+          onConfirm={onConfirm}
+        />
+      </DialogProvider>,
+    );
+    const field = await page().findByRole("textbox");
+    const copy = button("Copy");
+    const described = copy.getAttribute("aria-describedby") ?? "";
+    expect(document.querySelector(`[id="${described}"]`)?.textContent).toBe(
+      "\u2068Example matter\u2069",
+    );
+    copy.focus();
+    fireEvent.click(copy);
+    expect(copied).toEqual(["Example matter"]);
+    expect(document.activeElement === field).toBe(true);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(isDisabledControl(button("Delete matter"))).toBe(true);
+  });
+
+  test.each([
+    ["two spaces", "Example  matter"],
+    ["a space at each end", " Example matter "],
+    ["line breaks", "Example\r\nmatter\nannex"],
+    [
+      "another writing direction",
+      "\u2067\u05D0\u05D1\u05D2 (2)\u2069 \u200Fabc",
+    ],
+  ])("a pasted copy of a name with %s confirms it", async (_, confirmation) => {
+    let copied = "";
+    render(
+      <DialogProvider
+        labels={labels}
+        renderCopy={({ onCopied, text }) => (
+          <Button
+            onClick={() => {
+              copied = text;
+              onCopied();
+            }}
+          >
+            Copy
+          </Button>
+        )}
+      >
+        <Typed confirmation={confirmation} onConfirm={async () => "done"} />
+      </DialogProvider>,
+    );
+    const field = await page().findByRole("textbox");
+    fireEvent.click(button("Copy"));
+    // A one-line field keeps no line break, whatever is pasted.
+    expect(copied).not.toMatch(/[\r\n]/u);
+    fireEvent.change(field, { target: { value: copied } });
+    expect(isDisabledControl(button("Delete matter"))).toBe(false);
+  });
+
+  test("starts anew when the text to type changes", async () => {
+    const Copy = ({ onCopied }: Pick<DialogCopyProps, "onCopied">) => {
+      const [copied, setCopied] = useState(false);
+      return (
+        <Button
+          onClick={() => {
+            setCopied(true);
+            onCopied();
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      );
+    };
+    const dialogFor = (confirmation: string) => (
+      <DialogProvider
+        labels={labels}
+        renderCopy={({ onCopied }) => <Copy onCopied={onCopied} />}
+      >
+        <Typed confirmation={confirmation} onConfirm={async () => "done"} />
+      </DialogProvider>
+    );
+    const { rerender } = render(dialogFor("Example matter"));
+    await page().findByRole("textbox");
+    fireEvent.click(button("Copy"));
+    expect(button("Copied").textContent).toBe("Copied");
+
+    rerender(dialogFor("Another matter"));
+    expect(button("Copy").textContent).toBe("Copy");
+  });
+
+  test("comes before the field, which still has the focus when the dialog opens", async () => {
+    render(
+      <DialogProvider
+        labels={labels}
+        renderCopy={({ onCopied }) => <Button onClick={onCopied}>Copy</Button>}
+      >
+        <Typed onConfirm={async () => "done"} />
+      </DialogProvider>,
+    );
+    const field = await page().findByRole("textbox");
+    expect(field.compareDocumentPosition(button("Copy"))).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    await waitFor(() => expect(document.activeElement === field).toBe(true));
+  });
+
+  test("on a touch screen the dialog opens without a keyboard over its text", async () => {
+    const matchMedia = window.matchMedia.bind(window);
+    const touchScreen = spyOn(window, "matchMedia").mockImplementation(
+      (query) => {
+        const list = matchMedia(query);
+        if (query === "(pointer: coarse)") {
+          Object.defineProperty(list, "matches", { value: true });
+        }
+        return list;
+      },
+    );
+    try {
+      render(<Typed onConfirm={async () => "done"} />);
+      const dialog = await page().findByRole("alertdialog");
+      await waitFor(() => expect(document.activeElement === dialog).toBe(true));
+    } finally {
+      touchScreen.mockRestore();
+    }
+  });
+
+  test("is absent where the app gives none", async () => {
+    render(<Typed onConfirm={async () => "done"} />);
+    await page().findByRole("textbox");
+    expect(
+      page()
+        .getAllByRole("button")
+        .map(({ textContent }) => textContent),
+    ).toEqual(["Cancel", "Delete matter"]);
   });
 });
 
@@ -429,23 +593,29 @@ describe("DestructiveConfirmDialog", () => {
 
   test("a title that holds the name has its Copy, and the field does not repeat it", () => {
     render(
-      <DestructiveConfirmDialog
-        cancelLabel="Cancel"
-        confirmation={"Example\nmatter"}
-        confirmLabel="Delete matter"
-        description="Its documents go with it."
-        describeFailure={() => "It was not deleted."}
-        inputLabel="Type the name"
-        nameCopyInTitle={({ onCopied, text }) => (
-          <Button onClick={onCopied}>{`Copy ${text}`}</Button>
-        )}
-        notice={<p>The list has changed.</p>}
-        onConfirm={async () => await Promise.resolve("done" as const)}
-        onOpenChange={() => undefined}
-        open
-        title="Delete Example matter?"
-      />,
+      <DialogProvider
+        labels={labels}
+        renderCopy={({ onCopied }) => <Button onClick={onCopied}>Copy</Button>}
+      >
+        <DestructiveConfirmDialog
+          cancelLabel="Cancel"
+          confirmation={"Example\nmatter"}
+          confirmLabel="Delete matter"
+          description="Its documents go with it."
+          describeFailure={() => "It was not deleted."}
+          inputLabel="Type the name"
+          nameCopyInTitle={({ onCopied, text }) => (
+            <Button onClick={onCopied}>{`Copy ${text}`}</Button>
+          )}
+          notice={<p>The list has changed.</p>}
+          onConfirm={async () => await Promise.resolve("done" as const)}
+          onOpenChange={() => undefined}
+          open
+          title="Delete Example matter?"
+        />
+      </DialogProvider>,
     );
+    expect(page().queryAllByRole("button", { name: /^Copy/u }).length).toBe(1);
     // The Copy stands beside the title, not in the dialog's name.
     const dialog = page().getByRole("alertdialog", {
       name: "Delete Example matter?",

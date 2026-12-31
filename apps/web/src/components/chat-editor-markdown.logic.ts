@@ -255,6 +255,7 @@ const mentionAttrsOf = (
     }
     case "skill":
     case "user":
+    case "memory":
       return null;
     default:
       reference satisfies never;

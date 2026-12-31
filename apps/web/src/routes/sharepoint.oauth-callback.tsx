@@ -17,7 +17,10 @@ import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { pageTitle } from "@/lib/page-title";
 import { routeSearchSchema } from "@/route-search-params";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import {
+  redirectRouteComponent,
+  redirectTarget,
+} from "@/routes/-route-pending-view";
 
 /** What the member reads when Microsoft consent did not end in a connection. */
 const OAUTH_REASON_KEYS = {
@@ -44,7 +47,10 @@ const searchSchema = routeSearchSchema({
 });
 
 export const Route = createFileRoute("/sharepoint/oauth-callback")({
-  staticData: { appFrame: APP_FRAME_SCOPE.none },
+  staticData: {
+    redirectTarget: redirectTarget("/settings/account/connections"),
+    appFrame: APP_FRAME_SCOPE.none,
+  },
   validateSearch: searchSchema,
   head: () => ({
     meta: [{ title: pageTitle("settings.connections.title") }],
@@ -52,7 +58,6 @@ export const Route = createFileRoute("/sharepoint/oauth-callback")({
   // While it reports the outcome it shows the connections' pending view.
   component: redirectRouteComponent({
     navigator: SharepointOAuthCallbackNavigator,
-    to: "/settings/account/connections",
   }),
 });
 

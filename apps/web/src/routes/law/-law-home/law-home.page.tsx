@@ -48,7 +48,7 @@ import {
   lawHomeDescriptor,
   type LawScope,
   statuteCountryOf,
-} from "@/routes/law/-law-home/jurisdictions";
+} from "@/routes/law/-law-home/jurisdictions.logic";
 import { LawDatabaseStatus } from "@/routes/law/-law-home/law-database-status";
 import { LawEntryBox } from "@/routes/law/-law-home/law-entry-box";
 import {
@@ -186,11 +186,13 @@ export function LawHomePage() {
       : `${historyOwner.userId}:${historyOwner.organizationId}:${scope}`;
   const [editedHistoryId, setEditedHistoryId] = useState<string | null>(null);
   // Nothing searched or opened here yet: the column has nothing to say, so
-  // the others take its room. A failed read or import still says so. Only a
-  // known reader has a history, so nobody else sees one load.
+  // the others take its room. A failed read or import still says so. The
+  // loader reads the history before the page is drawn; where it is still on
+  // its way (a reload of the server's paint), the column joins once it has
+  // something to show, instead of coming and going for a reader without one.
   const isHistoryUnused =
     historyId === null ||
-    (history.status === "ready" &&
+    (history.status !== "error" &&
       !hasHistory &&
       editedHistoryId !== historyId &&
       historyImport.type !== "error");

@@ -3,6 +3,7 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
+import { decisionFieldUpdate } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
@@ -356,6 +357,10 @@ export const lostRowWriteStatus = async (
       ecli: true,
       metadata: true,
       sheetNumber: true,
+      decisionDate: true,
+      decisionType: true,
+      sourceUrl: true,
+      documentUrl: true,
       redactedAt: true,
       sourceId: true,
       sourceHash: true,
@@ -592,28 +597,29 @@ export const describeDecisionRow = ({
   // The file key is derived, never stated: filling it on a row keyed before
   // it existed is not a change to what the decision says.
   const { docketFamilyKey, ...statedDocketColumns } = docketColumns;
-  const columns = preservesExistingDetail
-    ? {}
-    : {
-        ...statedDocketColumns,
-        sourceDocumentId: persistedSourceDocumentId,
-        ...decisionFallbackState({
-          storage: storageIdentity,
-          previous: existing,
-          persistedSourceDocumentId,
-        }).columns,
-        ecli: result.ecli,
-        court: result.court,
-        courtId: result.courtId ?? null,
-        country: result.country,
-        language: result.language,
-        sheetNumber: result.sheetNumber,
-        languageGroupKey,
-        decisionDate: persistedDecisionDate,
-        decisionType: result.decisionType,
-        sourceUrl: result.sourceUrl,
-        documentUrl: result.documentUrl,
-      };
+  const statedColumns = () => ({
+    ...statedDocketColumns,
+    sourceDocumentId: persistedSourceDocumentId,
+    ...decisionFallbackState({
+      storage: storageIdentity,
+      previous: existing,
+      persistedSourceDocumentId,
+    }).columns,
+    ecli: decisionFieldUpdate(result, "ecli"),
+    court: result.court,
+    courtId: result.courtId ?? null,
+    country: result.country,
+    language: result.language,
+    sheetNumber: decisionFieldUpdate(result, "sheetNumber"),
+    languageGroupKey,
+    decisionDate: persistedDecisionDate,
+    decisionType: decisionFieldUpdate(result, "decisionType"),
+    sourceUrl: decisionFieldUpdate(result, "sourceUrl"),
+    documentUrl: decisionFieldUpdate(result, "documentUrl"),
+  });
+  // Keep the keys in the inferred update even when the detail is protected.
+  const columns: Partial<ReturnType<typeof statedColumns>> =
+    preservesExistingDetail ? {} : statedColumns();
   // Which parser read the observation: provenance, not what the decision
   // says. Replay's input proof, not its comparison, answers for it. A
   // result that states no version leaves the row's in place.
@@ -668,13 +674,13 @@ const retainsGraph = ({ inputProvenance }: DecisionRowWrite) =>
   inputProvenance.type === "stored" && !!inputProvenance.replacement;
 
 /** A checked reread owns neither graph keys nor publisher locations. */
-const rereadColumns = ({
+const rereadColumns = <T extends PgUpdateSetSource<typeof caseLawDecisions>>({
   sourceUrl: _sourceUrl,
   documentUrl: _documentUrl,
   citationKey: _citationKey,
   languageGroupKey: _languageGroupKey,
   ...columns
-}: PgUpdateSetSource<typeof caseLawDecisions>) => columns;
+}: T) => columns;
 
 const pendingMirrorFence = (
   pendingMirrorPayload: DecisionWritePlan["pendingMirrorPayload"],

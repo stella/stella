@@ -271,7 +271,7 @@ type RowsGridColumn = {
 
 /** A section whose rows each turn on two or three things side by side (a
  *  notification on each channel). The column labels show once, over the
- *  rows; a disabled column says why under them. */
+ *  rows; a disabled column says why beside them. */
 type RowsGridProps = {
   title?: string | undefined;
   description?: string | undefined;

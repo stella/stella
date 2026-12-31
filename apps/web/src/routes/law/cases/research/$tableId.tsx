@@ -1,6 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import {
+  redirectRouteComponent,
+  redirectTarget,
+} from "@/routes/-route-pending-view";
 
 /** One retired research table; its questions are on the results table now. */
 export const Route = createFileRoute("/law/cases/research/$tableId")({
@@ -9,5 +12,6 @@ export const Route = createFileRoute("/law/cases/research/$tableId")({
       throw redirect({ to: "/law/cases", replace: true });
     }
   },
-  component: redirectRouteComponent({ to: "/law/cases" }),
+  staticData: { redirectTarget: redirectTarget("/law/cases") },
+  component: redirectRouteComponent(),
 });

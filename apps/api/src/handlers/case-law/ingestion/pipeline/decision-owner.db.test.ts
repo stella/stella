@@ -14,7 +14,11 @@ import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  CORRECTABLE_DECISION_FIELDS,
+  decisionFields,
+  EMPTY_AST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -36,6 +40,7 @@ import {
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
   type CaseLawDecisionAliasPairKind,
+  caseLawDecisionIdentifiers,
   caseLawDecisionMassime,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -48,6 +53,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import {
   processDecision,
@@ -92,6 +98,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
+  presentTextField,
+  readDecisionTextMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
@@ -100,9 +108,15 @@ import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identi
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import { caseLawSearchableText } from "@/api/lib/legal-search/case-law-searchable-text";
+import { readCaseLawMaterialIdentifiersTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
-import { italianConstitutionalFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import {
+  CZ_NS_SBIRKA_RECORDINGS,
+  czNsSbirkaRecordedPage,
+  italianConstitutionalFixture,
+} from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -210,8 +224,14 @@ const contractFor = (
   heldDecisionAttachment: declaration,
 });
 
-const createSource = async (label: string) => {
-  const adapterKey = `owner-${Bun.randomUUIDv7()}`;
+const createSource = async (label: string, contract?: SourceContract) => {
+  const adapterKey = contract?.adapterKey ?? `owner-${Bun.randomUUIDv7()}`;
+  if (contract) {
+    // A previous reading under the same adapter must not supply a host.
+    await db
+      .delete(caseLawSources)
+      .where(eq(caseLawSources.adapterKey, adapterKey));
+  }
   const [source] = await db
     .insert(caseLawSources)
     .values({ adapterKey, name: `Owner ${label}`, enabled: false })
@@ -2117,7 +2137,8 @@ describe("a record that declares a held-decision attachment", () => {
   );
 
   test("still attaches to the decision it names without writing that row", async () => {
-    const { host, collection, declaration, hostRow } = await heldSources();
+    const { host, collection, declaration, hostRow } =
+      await heldSources(HELD_DOCKET);
     const outcome = await store({
       sourceId: collection.id,
       input: collectionEntry("9586", HELD_DOCKET),
@@ -3090,4 +3111,563 @@ test("the owning Italian decision replaces only its linked massime under the obs
   await apply(first, 3);
   expect(await rows()).toEqual([]);
   expect((await onlyRow(sourceId)).fulltext).toBe(host.fulltext);
+});
+
+// Frozen output of the v4 builder (parent of 48f01eaed7c1) on the enrolled
+// pages, without raw bytes or runtime evidence. Rebuilding the old inputs
+// with today's parser would hide a newly omitted field on both sides.
+const collectionV4 = async (
+  postId: (typeof CZ_NS_SBIRKA_RECORDINGS)[number],
+) => {
+  const bytes = await Bun.file(
+    new URL("cz-ns-sbirka-v4.json.gz", import.meta.url),
+  ).bytes();
+  const inputs: Parameters<typeof plainTextIngestionResult>[0][] = JSON.parse(
+    new TextDecoder().decode(Bun.gunzipSync(bytes)),
+  );
+  const prior =
+    inputs.find((entry) => entry.sourceDocumentId === postId) ??
+    panic("Missing previous collection output");
+  return plainTextIngestionResult(prior);
+};
+
+const identifiersOf = async (id: SafeId<"caseLawDecision">) =>
+  await db
+    .select({
+      type: caseLawDecisionIdentifiers.type,
+      value: caseLawDecisionIdentifiers.value,
+      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+      claims: caseLawDecisionIdentifiers.independentClaims,
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, id))
+    .orderBy(
+      asc(caseLawDecisionIdentifiers.type),
+      asc(caseLawDecisionIdentifiers.normalizedValue),
+    );
+
+const collectionContract = async () =>
+  sourceContractForAdapter(ADAPTER_KEYS.CZ_NS_SBIRKA);
+
+const collectionWrite = (sourceId: SafeId<"caseLawSource">) => ({
+  sourceId,
+  scopedDb,
+  corpus,
+  observedAt: new Date("2026-11-02T11:00:00Z"),
+  observationOrder: 1n,
+  heldDecisionPayloadWriter: async () =>
+    Result.ok(`case-law/collection/${sourceId}`),
+});
+
+const courtContract = async () => sourceContractForAdapter(ADAPTER_KEYS.CZ_NS);
+
+type ReplayEntryOptions = {
+  contract: () => Promise<SourceContract>;
+  old: IngestionResult;
+  input: IngestionResult;
+  mode?: "own" | "shared" | "withdrawn";
+};
+
+const replayEntry = async ({
+  contract,
+  old,
+  input,
+  mode = "own",
+}: ReplayEntryOptions) => {
+  const { id: sourceId } = await createSource(
+    "collection-replay",
+    await contract(),
+  );
+  const options = collectionWrite(sourceId);
+  expect(
+    (await processDecision({ ...options, input: old }, contract)).unwrap()
+      .inserted,
+  ).toBe(true);
+  const before = await onlyRow(sourceId);
+  const sourceRawS3Key = `case-law/raw/collection/${before.id}`;
+  await db
+    .update(caseLawDecisions)
+    .set({
+      sourceRawS3Key,
+      ...(mode === "withdrawn" ? { textWithdrawnAt: options.observedAt } : {}),
+    })
+    .where(eq(caseLawDecisions.id, before.id));
+  if (mode === "shared") {
+    const other = await createSource("other-publisher");
+    const identifier =
+      (await identifiersOf(before.id)).find(
+        (row) => row.type === DECISION_IDENTIFIER_TYPES.ECLI,
+      ) ?? panic("Expected an ECLI");
+    await db.insert(caseLawHeldDecisionAttachments).values({
+      sourceId: other.id,
+      sourceDocumentId: "other-entry",
+      hostDecisionId: before.id,
+      matchBasis: "ecli",
+      declaredIdentifiers: [
+        {
+          type: identifier.type,
+          value: identifier.value,
+          normalizedValue: identifier.normalizedValue,
+        },
+      ],
+      sourceHash: old.rawHash,
+      observedAt: options.observedAt,
+      observationOrder: 1n,
+    });
+  }
+  const next = { ...options, input, observationOrder: 2n };
+  const outcome = await processStoredDecision(
+    { ...next, decisionId: before.id, sourceRawS3Key },
+    contract,
+  );
+  expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+  return await onlyRow(sourceId);
+};
+
+// Only the generated owner, pointers, counters and clocks differ between
+// independent ingestions. Compare every other column and identifier claim.
+const collectionContent = async ({
+  id,
+  sourceId,
+  languageGroupKey,
+  slug: _slug,
+  createdAt: _created,
+  updatedAt: _updated,
+  contentChangedAt: _time,
+  sourceRawS3Key: _raw,
+  sourceObservationOrder: _order,
+  projectionEpoch: _epoch,
+  ...content
+}: Awaited<ReturnType<typeof onlyRow>>) => ({
+  ...content,
+  languageGroupKey: languageGroupKey?.replace(sourceId, "owner"),
+  identifiers: await identifiersOf(id),
+});
+
+const collectionInputs = async (
+  postId: (typeof CZ_NS_SBIRKA_RECORDINGS)[number],
+) => {
+  const old = await collectionV4(postId);
+  const {
+    sourceRaw: _raw,
+    sourceRawContentType: _type,
+    ...input
+  } = buildCzNsSbirkaDecision({
+    postId,
+    detailHtml: czNsSbirkaRecordedPage(postId),
+  }) ?? panic("Missing collection entry");
+  return { old, input };
+};
+
+test.each(CZ_NS_SBIRKA_RECORDINGS)(
+  "collection %s converges from v4 to a fresh row",
+  async (postId) => {
+    const { old, input } = await collectionInputs(postId);
+    const replayed = await replayEntry({
+      contract: collectionContract,
+      old,
+      input,
+    });
+    if (postId === "14098") {
+      expect(replayed.court).toBe("Vrchní soud v Praze");
+      expect(replayed.ecli).toBeNull();
+      const material = await scopedDb(
+        async (tx) => await readCaseLawMaterialIdentifiersTx(tx, [replayed.id]),
+      );
+      expect(
+        caseLawSearchableText({
+          ...replayed,
+          identifiers: material.map((row) => row.value),
+          text: replayed.fulltext ?? "",
+        }),
+      ).not.toContain("ECLI:CZ:NS:2003:8.TO.90.1903.1");
+    }
+    const replayContent = await collectionContent(replayed);
+    const { id: sourceId } = await createSource(
+      "collection-fresh",
+      await collectionContract(),
+    );
+    expect(
+      (
+        await processDecision(
+          { ...collectionWrite(sourceId), input, observationOrder: 2n },
+          collectionContract,
+        )
+      ).unwrap().inserted,
+    ).toBe(true);
+    const fresh = await onlyRow(sourceId);
+    expect(replayContent).toEqual(await collectionContent(fresh));
+  },
+);
+
+const REFRESH_ECLI = "ECLI:CZ:NS:2025:30.CDO.2417.2025.1";
+
+test("a missing ECLI retains the primary value", async () => {
+  const old = observation({ sourceDocumentId: "omitted", ecli: REFRESH_ECLI });
+  const after = await replayEntry({
+    contract: courtContract,
+    old,
+    input: { ...old, ecli: undefined },
+  });
+  expect(after.ecli).toBe(REFRESH_ECLI);
+});
+
+test("a refuted collection ECLI retains another publisher's claim alone", async () => {
+  const { old, input } = await collectionInputs("14098");
+  const after = await replayEntry({
+    contract: collectionContract,
+    old,
+    input: { ...input, court: old.court },
+    mode: "shared",
+  });
+  expect(after.ecli).toBeNull();
+  expect(await identifiersOf(after.id)).toContainEqual(
+    expect.objectContaining({ value: old.ecli, claims: [] }),
+  );
+});
+
+test("a stored correction cannot rewrite a withdrawn decision", async () => {
+  const { old, input } = await collectionInputs("14098");
+  const after = await replayEntry({
+    contract: collectionContract,
+    old,
+    input,
+    mode: "withdrawn",
+  });
+  expect(after.ecli).toBe(old.ecli ?? panic("Expected prior ECLI"));
+  expect(after.textWithdrawnAt).not.toBeNull();
+});
+
+const courtCorrections = ["14085", "14095", "14098", "14102"] as const;
+
+test.each(CZ_NS_SBIRKA_RECORDINGS)(
+  "fresh collection read of %s over v4",
+  async (postId) => {
+    const { old, input } = await collectionInputs(postId);
+    const { id: sourceId } = await createSource(
+      "collection-refresh",
+      await collectionContract(),
+    );
+    const options = collectionWrite(sourceId);
+    expect(
+      (
+        await processDecision({ ...options, input: old }, collectionContract)
+      ).unwrap().inserted,
+    ).toBe(true);
+    const before = await onlyRow(sourceId);
+    const bindings = await db
+      .select({
+        host: caseLawHeldDecisionAttachments.hostDecisionId,
+        post: caseLawHeldDecisionAttachments.sourceDocumentId,
+      })
+      .from(caseLawHeldDecisionAttachments)
+      .where(eq(caseLawHeldDecisionAttachments.sourceId, sourceId));
+    expect(bindings).toEqual([{ host: before.id, post: postId }]);
+    if (postId === "14098") {
+      expect(before).toMatchObject({
+        court: COURT,
+        ecli: "ECLI:CZ:NS:2003:8.TO.90.1903.1",
+        parserVersion: 4,
+      });
+    }
+    const outcome = await processDecision(
+      { ...options, input, observationOrder: 2n },
+      collectionContract,
+    );
+    expect(outcome.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const after = await onlyRow(sourceId);
+    const failures = await failureKindsOf(sourceId);
+    expect(failures).toEqual([]);
+    expect(after.id).toBe(before.id);
+    expect(after.court).toBe(input.court);
+    expect(after.ecli).toBe(input.ecli ?? null);
+    if (courtCorrections.some((id) => id === postId)) {
+      expect(old.court).not.toBe(input.court);
+    }
+    if (old.court !== input.court) {
+      expect(
+        (
+          await processDecision(
+            { ...options, input, observationOrder: 3n },
+            collectionContract,
+          )
+        ).unwrap(),
+      ).toMatchObject({ kept: PROCESS_DECISION_KEPT.OBSERVATION });
+      expect(await failureKindsOf(sourceId)).toEqual([]);
+      const fresh = await collectionContent(after);
+      const replayed = await replayEntry({
+        contract: collectionContract,
+        old,
+        input,
+      });
+      expect(await collectionContent(replayed)).toEqual(fresh);
+    }
+  },
+);
+
+test.each(
+  [
+    ...courtCorrections.map((postId) => ({ postId, kind: "foreign" })),
+    ...[
+      "other-document",
+      "rename",
+      "docket",
+      "unread",
+      "incoming-joined",
+      "identifier",
+      "metadata",
+      "joined",
+      "unread-refuted-date",
+      "unread-date",
+      "unknown-host",
+      "date",
+      "host",
+      "erased",
+    ].map((kind) => ({ kind, postId: "14098" as const })),
+  ].flatMap((entry) => ["fresh", "replay"].map((path) => ({ ...entry, path }))),
+)(
+  "collection correction $postId ($kind, $path)",
+  async ({ postId, kind, path }) => {
+    const { old, input } = await collectionInputs(postId);
+    const { id: sourceId } = await createSource(
+      "closed",
+      await collectionContract(),
+    );
+    const options = collectionWrite(sourceId);
+    const second = "8 To 91/03";
+    const joined = "8 To 90/03, 8 To 91/03";
+    const initial = plainTextIngestionResult({
+      ...old,
+      ...(kind === "joined" && { caseNumber: joined }),
+      ...(kind === "metadata" && {
+        metadata: { ...old.metadata, caseNumber: second },
+      }),
+      ...(kind === "identifier" && {
+        identifiers: [
+          ...(old.identifiers ?? []),
+          { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: second },
+        ],
+      }),
+    });
+    expect(
+      (
+        await processDecision(
+          { ...options, input: initial },
+          collectionContract,
+        )
+      ).unwrap().inserted,
+    ).toBe(true);
+    const row = await onlyRow(sourceId);
+    const sourceRawS3Key = "case-law/raw/closed";
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceRawS3Key,
+        ...(kind === "erased" && {
+          redactedAt: options.observedAt,
+          fulltext: null,
+          sections: null,
+          documentAst: null,
+          contentHash: null,
+          sourceRawS3Key: null,
+        }),
+      })
+      .where(eq(caseLawDecisions.id, row.id));
+    if (kind === "foreign" || kind === "other-document") {
+      await db.insert(caseLawHeldDecisionAttachments).values({
+        sourceId:
+          kind === "foreign" ? (await createSource("foreign")).id : sourceId,
+        sourceDocumentId: kind === "foreign" ? postId : "another",
+        hostDecisionId: row.id,
+        matchBasis: "court-docket-date",
+        declaredIdentifiers: [],
+        sourceHash: old.rawHash,
+        observedAt: options.observedAt,
+        observationOrder: 1n,
+      });
+    }
+    const host =
+      kind === "host" || kind === "unknown-host"
+        ? await createSource(
+            "competitor",
+            kind === "host" ? await courtContract() : undefined,
+          )
+        : undefined;
+    if (host) {
+      await store({
+        sourceId: host.id,
+        input: observation({
+          sourceDocumentId: "competitor",
+          court: input.court,
+          caseNumber: input.caseNumber,
+          decisionDate: input.decisionDate ?? panic("Expected collection date"),
+        }),
+        order: 1,
+      });
+    }
+    const before = await onlyRow(sourceId);
+    const next = {
+      ...options,
+      observationOrder: 2n,
+      input: plainTextIngestionResult({
+        ...input,
+        ...(kind === "rename" && {
+          sourceDocumentId: "5555",
+          sourceDocumentIdAliases: [postId],
+        }),
+        ...(kind === "docket" && { caseNumber: "8 To 91/03" }),
+        ...(kind === "incoming-joined" && { caseNumber: joined }),
+        ...(kind === "joined" && { caseNumber: "8 To 91/2003, 8 To 90/03" }),
+        ...(kind === "unread" && { caseNumber: "???" }),
+        ...(kind === "date" && { decisionDate: "2003-08-07" }),
+        // The collection requires an ECLI when the date cannot form a tuple.
+        ...((kind === "unread-date" || kind === "unread-refuted-date") && {
+          decisionDate: "2003-02-31",
+          ecli: "ECLI:CZ:VSPH:2003:8.TO.90.2003.1",
+          refutedFields: [
+            ...(input.refutedFields ?? []).filter((field) => field !== "ecli"),
+            ...(kind === "unread-refuted-date"
+              ? ["decisionDate" as const]
+              : []),
+          ],
+        }),
+      }),
+    };
+    if (kind === "unread-refuted-date") {
+      const read = observeDecision({ sourceId, input: next.input }).unwrap();
+      expect(read.persistedDecisionDate).toBeNull();
+      expect(read.observed.refutedFields ?? []).not.toContain("decisionDate");
+    }
+    expect(await failureKindsOf(sourceId)).toEqual([]);
+    const outcome =
+      path === "fresh"
+        ? await processDecision(next, collectionContract)
+        : await processStoredDecision(
+            { ...next, decisionId: row.id, sourceRawS3Key },
+            collectionContract,
+          );
+    const parked = kind !== "erased" && kind !== "joined";
+    expect(outcome.unwrap().status).toBe(
+      path === "replay" && parked
+        ? PROCESS_DECISION_STATUS.IDENTITY_CONFLICT
+        : PROCESS_DECISION_STATUS.COMPLETE,
+    );
+    expect(await failureKindsOf(sourceId)).toEqual(
+      parked ? [INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT] : [],
+    );
+    const after = await onlyRow(sourceId);
+    if (kind === "joined") {
+      expect(after.court).toBe(input.court);
+      expect(after.id).toBe(before.id);
+    } else {
+      expect(after).toEqual(before);
+    }
+    if (kind === "erased") {
+      expect(await evidenceOrdersOf(sourceId)).toEqual([]);
+    }
+    if (host) {
+      await db.delete(caseLawSources).where(eq(caseLawSources.id, host.id));
+    }
+  },
+);
+
+test("listing-only refresh cannot refute a listing value", async () => {
+  const { id: sourceId } = await createSource("listing");
+  const old = plainTextIngestionResult({
+    ...observation({ sourceDocumentId: "listing", ecli: REFRESH_ECLI }),
+    isListingOnly: true,
+    fulltext: undefined,
+  });
+  await store({ sourceId, input: old, order: 1 });
+  expect((await onlyRow(sourceId)).ecli).toBe(REFRESH_ECLI);
+  await store({
+    sourceId,
+    input: plainTextIngestionResult({
+      ...old,
+      ...decisionFields({ ecli: null }),
+      rawHash: "changed-listing",
+    }),
+    order: 2,
+  });
+  expect((await onlyRow(sourceId)).ecli).toBe(REFRESH_ECLI);
+});
+
+const cleared = {
+  ecli: null,
+  sheetNumber: null,
+  decisionDate: null,
+  decisionType: null,
+  sourceUrl: null,
+  documentUrl: null,
+} satisfies Record<(typeof CORRECTABLE_DECISION_FIELDS)[number], null>;
+const refutations = decisionFields(cleared);
+const stated = {
+  ecli: REFRESH_ECLI,
+  sheetNumber: "12",
+  decisionDate: DECISION_DATE,
+  decisionType: "judgment",
+  sourceUrl: "https://sbirka.nsoud.cz/sbirka/14098/",
+  documentUrl: "https://sbirka.nsoud.cz/sbirka/14098/",
+} satisfies Record<(typeof CORRECTABLE_DECISION_FIELDS)[number], string>;
+
+test("stated publisher values supersede refutations", async () => {
+  const old = observation({ sourceDocumentId: "stated" });
+  const input = plainTextIngestionResult({ ...old, ...refutations, ...stated });
+  const after = await replayEntry({ contract: courtContract, old, input });
+  expect(after).toMatchObject(stated);
+  expect(await identifiersOf(after.id)).toContainEqual(
+    expect.objectContaining({ value: REFRESH_ECLI }),
+  );
+  expect(after.languageGroupKey).toContain(REFRESH_ECLI);
+});
+
+test("a repeated correction keeps the unchanged observation", async () => {
+  const { id: sourceId } = await createSource("repeated");
+  const old = plainTextIngestionResult({
+    ...observation({ sourceDocumentId: "repeated" }),
+    ...stated,
+  });
+  const input = plainTextIngestionResult({ ...old, ...refutations });
+  await store({ sourceId, input: old, order: 1 });
+  await store({ sourceId, input, order: 2 });
+  const after = await onlyRow(sourceId);
+  expect(after).toMatchObject(cleared);
+  expect(await store({ sourceId, input, order: 3 })).toMatchObject({
+    kept: PROCESS_DECISION_KEPT.OBSERVATION,
+  });
+});
+
+test("a complete observation may refute every optional publisher column", async () => {
+  const old = plainTextIngestionResult({
+    ...observation({ sourceDocumentId: "corrections" }),
+    ...stated,
+    textFields: {
+      abstract: presentTextField("Dřívější anotace"),
+      headnote: presentTextField("Dřívější záhlaví"),
+      legalSentence: presentTextField("Dřívější právní věta"),
+      summary: presentTextField("Dřívější shrnutí"),
+    },
+    metadata: { previousReading: "previous" },
+  });
+  const input = plainTextIngestionResult({
+    ...old,
+    metadata: {},
+    ...decisionFields({
+      textFields: {
+        abstract: null,
+        headnote: null,
+        legalSentence: null,
+        summary: null,
+      },
+      ...cleared,
+    }),
+  });
+  expect(input.refutedFields).toEqual(CORRECTABLE_DECISION_FIELDS);
+  const after = await replayEntry({ contract: courtContract, old, input });
+  const stored = readDecisionTextMetadata(after.metadata);
+  expect(stored.textFields).toEqual(
+    absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+  );
+  expect(stored.metadata).not.toHaveProperty("previousReading");
+  expect(after).toMatchObject(cleared);
 });

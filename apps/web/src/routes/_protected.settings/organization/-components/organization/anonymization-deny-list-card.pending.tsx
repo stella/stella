@@ -11,7 +11,6 @@ import { PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
@@ -82,7 +81,8 @@ export const AnonymizationEntriesPending = () =>
   ));
 
 /** The section in the page's pending phase. The kind picker shows the kind a
- *  new term starts with. */
+ *  new term starts with. How many terms there are is not known yet, so the
+ *  fold under them arrives with the page. */
 export const AnonymizationDenyListCardPending = () => (
   <AnonymizationDenyListFrame
     addTerm={
@@ -111,7 +111,7 @@ export const AnonymizationDenyListCardPending = () => (
         </ButtonFace>
       </FormFace>
     }
-    details={<SettingsFoldPending />}
+    details={null}
     importAction={
       <ButtonFace size="sm" variant="ghost">
         <UploadIcon />

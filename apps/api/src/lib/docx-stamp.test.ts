@@ -682,6 +682,23 @@ describe("stripStamp", () => {
     expect(await stripStamp(result)).toBeNull();
   });
 
+  test("keeps both grouped text boxes beside a footer stamp", async () => {
+    const zip = await ZipArchive.read(await stampedDocx());
+    const path = "word/footer1.xml";
+    const footer = (await zip.entry(path)?.text()) ?? panic("Missing footer");
+    const box = (text: string) =>
+      `<v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape>`;
+    const group = `<w:p><w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:group>${box("Rent")}${box("Terms")}</v:group></w:pict></w:r></w:p>`;
+    zip.set(
+      path,
+      footer.replace("</w:ftr>", () => `${group}</w:ftr>`),
+    );
+    const result = await stripped((await zip.generate()).buffer);
+    const xml = await readZipFile(result, path);
+    expect(xml).toContain(group);
+    expect(xml).not.toContain("stella_dms_ref");
+  });
+
   test("drops the part declarations with the last custom property", async () => {
     const result = await stripped(await stampedDocx());
 

@@ -9,6 +9,7 @@ import {
   parseEmailCitationHref,
   parseOfficeCitationHref,
 } from "@stll/api-contract";
+import { isChatMemoryCitationHref } from "@stll/api-contract/chat-memory-citation";
 import { pushEach } from "@stll/collections";
 import type {
   BlockContent,
@@ -194,6 +195,13 @@ const transformHyperlink = (
   if (
     hyperlink.href?.startsWith(CHAT_DECISION_PASSAGE_HREF_PREFIX) &&
     parseChatDecisionPassageHref(hyperlink.href) === null
+  ) {
+    return hyperlink.children;
+  }
+  // A memory is the member's own note, not a source a reader could check.
+  if (
+    hyperlink.href !== undefined &&
+    isChatMemoryCitationHref(hyperlink.href)
   ) {
     return hyperlink.children;
   }

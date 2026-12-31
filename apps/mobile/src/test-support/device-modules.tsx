@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import type { StoredSession } from "@/connection/session";
 import type { OpenAuthSession } from "@/connection/sign-in";
+import { webCrypto } from "@/connection/test-support/web-crypto";
 
 const unused = async (): Promise<never> =>
   await Promise.reject(new TypeError("unused"));
@@ -200,7 +201,8 @@ void mock.module("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
   aesDecryptAsync: unused,
   aesEncryptAsync: unused,
-  digest: async () => await Promise.resolve(new ArrayBuffer(32)),
+  digest: async (_algorithm: string, input: Uint8Array<ArrayBuffer>) =>
+    (await webCrypto.sha256(input)).buffer,
   digestStringAsync: async (_algorithm: string, content: string) =>
     await Promise.resolve(content),
   getRandomBytes: (size: number) => new Uint8Array(size),

@@ -43,7 +43,7 @@ for (const site of ["current-week", "previous-week", "team-week"]) {
         useQuery({ queryKey: [site], queryFn: readSummary }),
       );
       return (
-        <OverviewTimeRead view={view}>
+        <OverviewTimeRead kind="team" view={view}>
           {(summary) => (
             <span>
               {getFormatter().number(
@@ -99,7 +99,7 @@ for (const site of ["current-week", "previous-week", "team-week"]) {
           }),
         );
         return (
-          <OverviewTimeRead view={view}>
+          <OverviewTimeRead kind="team" view={view}>
             {(summary) => (
               <span>
                 {getFormatter().number(
@@ -137,7 +137,7 @@ for (const site of ["current-week", "previous-week", "team-week"]) {
 test("pending and successful empty summaries expose distinct states", () => {
   const pending = render(
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
-      <OverviewTimeRead view={{ type: "pending" }}>
+      <OverviewTimeRead kind="team" view={{ type: "pending" }}>
         {() => "0 hours"}
       </OverviewTimeRead>
     </IntlProvider>,
@@ -149,7 +149,7 @@ test("pending and successful empty summaries expose distinct states", () => {
   pending.unmount();
   const empty = render(
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
-      <OverviewTimeRead view={{ type: "empty" }}>
+      <OverviewTimeRead kind="team" view={{ type: "empty" }}>
         {() => "0 hours"}
       </OverviewTimeRead>
     </IntlProvider>,
@@ -182,6 +182,7 @@ for (const view of [
     const screen = render(
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <OverviewTimeRead
+          kind="team"
           view={{
             type: "error",
             error: new Error("Summary unavailable"),

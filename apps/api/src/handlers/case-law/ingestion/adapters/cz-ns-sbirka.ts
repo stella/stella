@@ -40,6 +40,7 @@ import {
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
+  decisionFields,
   defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
@@ -622,7 +623,7 @@ const collectionCourt = ({
   // states only the publisher.
   const override = resolved?.id === "NS" || court === "";
   const identity =
-    lower && override && ecli?.startsWith("ECLI:CZ:NS:") ? undefined : ecli;
+    lower && override && ecli?.startsWith("ECLI:CZ:NS:") ? null : ecli;
   const waiting = { court: undefined, ecli: identity };
   const names = printed.flatMap((name) => {
     if (!name) {
@@ -795,7 +796,7 @@ export const buildCzNsSbirkaDecision = ({
     sourceDocumentId: postId,
     statedCourt: statedCourt ?? heading,
   });
-  const { court = "", ecli } = collectionCourt({
+  const { court = "", ecli: observedEcli } = collectionCourt({
     court: resolved,
     ecli: title.ecli,
     printed: [heading, statedCourt],
@@ -804,6 +805,7 @@ export const buildCzNsSbirkaDecision = ({
     decisionType,
     html: page.textHtml,
   });
+  const fields = decisionFields({ ecli: observedEcli });
   const kind = rowText(page, "Druh") ?? null;
   const yearText =
     rowText(page, "Rok") ??
@@ -820,7 +822,7 @@ export const buildCzNsSbirkaDecision = ({
       postId,
       sourceUrl,
       caseNumber: dockets.caseNumber,
-      ecli,
+      ecli: fields.ecli,
       court,
       decisionDate,
       decisionType,
@@ -899,7 +901,7 @@ export const buildCzNsSbirkaDecision = ({
       ? {}
       : { identifiers: [firstIdentifier, ...otherIdentifiers] }),
     sourceDocumentId: postId,
-    ecli,
+    ...fields,
     court,
     country: MANIFEST.country,
     language: czNsSbirkaLanguageOf([legalSentence ?? "", fulltext ?? ""]),

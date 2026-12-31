@@ -69,6 +69,7 @@ import { isRtf, readRtf } from "@stll/case-law-parsers/rtf-reader";
 import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [cz-uohs] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: [cz-uohs] the reconciliation compares a record's listed documents with those its row states; no decision it builds changes.
 // parser-output-unchanged: [cz-uohs] The instance code list moves to cz-uohs-instance.ts, shared with the stored-row repair; an entry is matched by its exact IRI, and every stored record states one of the list's two IRIs, so parsed output is unchanged.
 // parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
@@ -244,6 +245,15 @@ const czUohsDocumentRequestsOf = (payload: unknown): number => {
           null,
       ).length
     : 0;
+};
+
+/**
+ * The documents a listed record states. Null for a payload that is no
+ * storable record: a row stores a list, so it equals none.
+ */
+const czUohsStoredDocumentsOf = (payload: unknown) => {
+  const parsed = v.safeParse(recordSchema, payload);
+  return parsed.success ? parsed.output.dokument : null;
 };
 
 type CzUohsRecord = v.InferOutput<typeof recordSchema>;
@@ -1174,7 +1184,7 @@ const readCzUohsDocument = async ({
  * file it lists is in a format no reader in the repository reads (the file
  * itself is stored, so a later reader selects exactly these rows).
  */
-const CZ_UOHS_DOCUMENT_ABSENCE = {
+export const CZ_UOHS_DOCUMENT_ABSENCE = {
   NO_DOCUMENT_PUBLISHED: "no-document-published",
   UNSUPPORTED_FORMAT: "unsupported-format",
 } as const;
@@ -1336,6 +1346,8 @@ type CzUohsAssembled = {
   decision: IngestionResult;
   /** Why a file needs a person, where its pages do not settle its text. */
   unsettled: string | undefined;
+  /** A file listed before the one the text is from gave none, or none did. */
+  textAfterUnreadFile: boolean;
 };
 
 /**
@@ -1355,6 +1367,12 @@ const textAbsenceOf = (
     : TEXT_ABSENCE_REASON.PARSE_FAILED;
 };
 
+/** Whether a file listed before the one the text is from, or any, gave none. */
+const failsBefore = (
+  failures: readonly CzUohsDocumentFailure[],
+  textIndex = Number.POSITIVE_INFINITY,
+): boolean => failures.some(({ index }) => index < textIndex);
+
 const assembleCzUohsDecision = async ({
   record,
   read,
@@ -1372,7 +1390,8 @@ const assembleCzUohsDecision = async ({
   let documentReadOutcome: StoredReadOutcome | undefined;
   // The document the decision text is read from, with the URL it came from.
   let canonical:
-    (CzUohsText & { url: string; headersRead: boolean }) | undefined;
+    | (CzUohsText & { index: number; url: string; headersRead: boolean })
+    | undefined;
   let unsettled: string | undefined;
   const documentInput = read.type === "listing" ? undefined : read;
   const listedDocuments = documentInput === undefined ? [] : record.dokument;
@@ -1445,6 +1464,7 @@ const assembleCzUohsDecision = async ({
       // document stands in for an earlier one that waits for a person.
       canonical ??= {
         ...file.text,
+        index,
         url: documentUrl,
         headersRead: file.headersRead,
       };
@@ -1543,7 +1563,11 @@ const assembleCzUohsDecision = async ({
     ...(Object.keys(sourceRawObjects).length === 0 ? {} : { sourceRawObjects }),
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   });
-  return Result.ok({ decision, unsettled });
+  return Result.ok({
+    decision,
+    unsettled,
+    textAfterUnreadFile: failsBefore(documentFailures, canonical?.index),
+  });
 };
 
 export const buildCzUohsDecision = async (
@@ -1584,10 +1608,19 @@ const czUohsBuildOutcome = async (
   record: CzUohsRecord,
   signal?: AbortSignal,
 ): Promise<ReconciliationBuildOutcome> => {
-  const assembled = await buildCzUohsDecision(record, signal);
-  return Result.isOk(assembled)
-    ? { type: "built", decision: assembled.value }
-    : { type: "detail-unavailable" };
+  const assembled = await assembleCzUohsDecision({
+    record,
+    read: { type: "publisher", signal },
+  });
+  if (Result.isError(assembled)) {
+    return { type: "detail-unavailable" };
+  }
+  const { decision, textAfterUnreadFile } = assembled.value;
+  return {
+    type: "built",
+    decision,
+    ...(textAfterUnreadFile ? { textAfterUnreadFile } : {}),
+  };
 };
 
 const reparseCzUohsStoredRaw = async (
@@ -2049,11 +2082,22 @@ export const czUohsAdapter = defineSourceAdapter({
       dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
       documentRequestsOf: czUohsDocumentRequestsOf,
     },
-    // A listing-only row is a record whose documents were not read: it is
-    // listed again until they are. A record that lists no document, or whose
-    // documents are refused, absent or unreadable by format, is stored whole.
+    // A row without text is owed again on every walk, unless it states why it
+    // has none for good: its record lists no document, or only ones no reader
+    // reads. That row, like one that holds text, is owed again when the
+    // documents its record lists change.
     heldRequiresDetail: true,
+    // parser-output-unchanged: [cz-uohs] Declare which stored absence reasons complete a record; parsed output is unchanged.
+    heldWithoutDocument: {
+      metadataKey: CZ_UOHS_DOCUMENT_ABSENCE_KEY,
+      reasons: [
+        CZ_UOHS_DOCUMENT_ABSENCE.NO_DOCUMENT_PUBLISHED,
+        CZ_UOHS_DOCUMENT_ABSENCE.UNSUPPORTED_FORMAT,
+      ],
+    },
     revisionOf: (payload) => payload,
+    storedListingRevisionKey: "documents",
+    storedListingRevisionOf: czUohsStoredDocumentsOf,
     listSlicePage: async ({ slice, page, signal }) => {
       if (slice !== "all" || page !== 0) {
         return { items: [], totalPages: 0 };

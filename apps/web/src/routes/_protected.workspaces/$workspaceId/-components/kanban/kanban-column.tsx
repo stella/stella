@@ -224,11 +224,19 @@ export const KanbanColumn = ({
       ? `0 0 0 2px color-mix(in srgb, ${color} 55%, transparent)`
       : undefined;
 
-  const taskFooterPlacement =
-    entities.length === 0 && !entitiesPending ? "start" : "end";
+  // Its place depends on whether the column holds cards, so it waits for them
+  // rather than jump from the foot to the head of an empty column.
+  const taskFooterPlacement = entities.length === 0 ? "start" : "end";
   const taskFooter =
-    taskOnly && onCreate ? (
-      <div className="px-2 pb-2">
+    taskOnly && onCreate && !entitiesPending ? (
+      <div
+        className={cn(
+          "pb-2",
+          // In an empty column it starts right under the header, over the
+          // body's own padding.
+          taskFooterPlacement === "start" ? "-mt-2" : "px-2",
+        )}
+      >
         <KanbanCellAction onClick={onCreate}>
           {t("tasks.newTask")}
         </KanbanCellAction>
@@ -329,7 +337,6 @@ export const KanbanColumn = ({
           />
         }
       />
-      {taskFooterPlacement === "start" ? taskFooter : null}
       <EntityActions
         actions={
           onCreate
@@ -345,6 +352,7 @@ export const KanbanColumn = ({
         label={t("tasks.newTask")}
         render={<div className={KANBAN_COLUMN_BODY_CLASS} ref={scrollRef} />}
       >
+        {taskFooterPlacement === "start" ? taskFooter : null}
         {isFileDragOver && (
           <div className="border-primary/40 bg-primary/5 text-muted-foreground mb-2 flex items-center gap-2 rounded-lg border border-dashed p-3 text-xs">
             <FileUpIcon className="text-primary/60 size-4 shrink-0" />

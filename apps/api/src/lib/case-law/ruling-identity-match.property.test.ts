@@ -568,3 +568,115 @@ test("filing year, spacing, prefix and omitted part preserve a ruling", async ()
     ),
   );
 });
+
+test.each(["6 Tdo 1/21, 6 Tdo 2/2021", "6 Tdo 1, 2/21"])(
+  "only the incomplete docket set is unread for a court correction (%s)",
+  (joined) => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const stored = ruling("6 Tdo 1/2021");
+      const incoming = {
+        ...stored,
+        court: "Vrchní soud v Praze",
+        caseNumber: joined,
+      };
+      expect(keepsRulingIdentity(stored, incoming, { mode: "own-court" })).toBe(
+        false,
+      );
+      expect(warn.mock.calls).toEqual([
+        [
+          "case_law.ingestion.unread_ruling_evidence",
+          { sourceId: undefined, kind: "docket", count: 1 },
+        ],
+      ]);
+      expect(
+        keepsRulingIdentity(stored, { ...stored, caseNumber: joined }),
+      ).toBe(true);
+      expect(
+        keepsRulingIdentity(
+          { ...stored, caseNumber: joined },
+          {
+            ...incoming,
+            caseNumber: "6 Tdo 2/21, 6 Tdo 1/2021",
+          },
+          { mode: "own-court" },
+        ),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
+
+/** What a stored ruling and a record that corrects its court can state. */
+const COURT_CORRECTIONS = [
+  {
+    differs: "in the second docket of two",
+    stored: { caseNumber: "6 Tdo 1/2021, 6 Tdo 2/2021" },
+    caseNumber: "6 Tdo 1/2021, 6 Tdo 3/2021",
+    unread: "docket",
+  },
+  {
+    differs: "in one of two parts",
+    stored: { caseNumber: "6 Tdo 1/2021 - I., II." },
+    caseNumber: "6 Tdo 1/2021 - II., III.",
+    unread: "part",
+  },
+  {
+    differs: "in the number of parts",
+    stored: { caseNumber: "6 Tdo 1/2021 - I., II." },
+    caseNumber: "6 Tdo 1/2021 - II.",
+    unread: "part",
+  },
+  {
+    differs: "in the part its metadata states with another docket",
+    stored: {
+      caseNumber: "6 Tdo 1/2021",
+      metadata: { caseNumber: "6 Tdo 2/2021 - I." },
+    },
+    caseNumber: "6 Tdo 1/2021, 6 Tdo 2/2021 - II.",
+    unread: null,
+  },
+  {
+    differs: "in the part an identifier states with another docket",
+    stored: {
+      caseNumber: "6 Tdo 1/2021",
+      identifiers: [
+        {
+          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          value: "6 Tdo 2/2021 - I.",
+        },
+      ],
+    },
+    caseNumber: "6 Tdo 1/2021, 6 Tdo 2/2021 - II.",
+    unread: null,
+  },
+  {
+    differs: "in its only docket",
+    stored: { caseNumber: "6 Tdo 1/2021" },
+    caseNumber: "6 Tdo 2/2021",
+    unread: null,
+  },
+] as const;
+
+test.each(COURT_CORRECTIONS)(
+  "a court correction is refused where the record differs $differs",
+  ({ stored: stated, caseNumber, unread }) => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const stored = { ...ruling(stated.caseNumber), ...stated };
+      const incoming = {
+        ...ruling(caseNumber),
+        court: "Vrchní soud v Praze",
+      };
+      const mode = "own-court";
+      expect(keepsRulingIdentity(stored, incoming, { mode })).toBe(false);
+      // A stated contradiction is no unread evidence.
+      expect(warn.mock.calls.map(([, fields]) => fields?.["kind"])).toEqual(
+        unread === null ? [] : [unread],
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);

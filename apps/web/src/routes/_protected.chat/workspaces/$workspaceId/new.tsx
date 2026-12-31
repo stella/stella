@@ -7,7 +7,10 @@ import { useMountEffect } from "@stll/ui/effects";
 import { startChatThread } from "@/features/chat/chat-started-here";
 import { detached } from "@/lib/detached";
 import { pageTitle } from "@/lib/page-title";
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import {
+  redirectRouteComponent,
+  redirectTarget,
+} from "@/routes/-route-pending-view";
 
 // While it runs it shows the new thread's pending view.
 export const Route = createFileRoute(
@@ -16,10 +19,10 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [{ title: pageTitle("navigation.chat") }],
   }),
-  component: redirectRouteComponent({
-    navigator: NewWorkspaceChatNavigator,
-    to: "/chat/workspaces/$workspaceId/$threadId",
-  }),
+  staticData: {
+    redirectTarget: redirectTarget("/chat/workspaces/$workspaceId/$threadId"),
+  },
+  component: redirectRouteComponent({ navigator: NewWorkspaceChatNavigator }),
 });
 
 // Redirect from a mounted component instead of throwing from

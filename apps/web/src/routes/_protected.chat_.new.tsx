@@ -18,23 +18,26 @@ import { chatThreadRoute, getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { pageTitle } from "@/lib/page-title";
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import {
+  redirectRouteComponent,
+  redirectTarget,
+} from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
 
 // Keep the redirect outside the /chat layout (`chat_` segment): it needs no
 // composer or availability feedback before opening the new thread route.
 // While it runs it shows the new thread's pending view.
 export const Route = createFileRoute("/_protected/chat_/new")({
-  staticData: { presentation: routePresentation({ type: "inherit" }) },
+  staticData: {
+    redirectTarget: redirectTarget("/chat/$threadId"),
+    presentation: routePresentation({ type: "inherit" }),
+  },
   validateSearch: newChatSearch,
   beforeLoad: loadLinkedChat,
   head: () => ({
     meta: [{ title: pageTitle("navigation.chat") }],
   }),
-  component: redirectRouteComponent({
-    navigator: NewChatNavigator,
-    to: "/chat/$threadId",
-  }),
+  component: redirectRouteComponent({ navigator: NewChatNavigator }),
 });
 
 // Redirect from a mounted component instead of throwing from

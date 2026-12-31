@@ -12,7 +12,6 @@ import { PendingText, PendingTextBar } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
-import { PendingInvitations } from "@/routes/_protected.settings/organization/-components/members-invitations.pending";
 
 import { SettingsFoldLine } from "./-components/settings-fold.pending";
 
@@ -104,7 +103,8 @@ export const MembersPending = framePendingView(() => {
       <MembersShell
         sort={<InlineSkeleton className="block size-8 sm:size-7" />}
         busy
-        invitations={<PendingInvitations />}
+        // Most organizations have none open, and they stand last on the page.
+        invitations={null}
         toolbar={
           <MembersToolbarFace
             invite={<InviteMemberTriggerFace />}

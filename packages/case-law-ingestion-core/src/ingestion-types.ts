@@ -1,3 +1,4 @@
+// parser-output-unchanged: Only the collection adapter opts into explicit field refutations and advances its version.
 // parser-output-unchanged: Scoping the decision-index document read adds a callback without changing parsed decisions.
 // parser-output-unchanged: Scoping the disabled decision-index read adds a callback without changing parsed decisions.
 // parser-output-unchanged: Proceeding withdrawal callbacks fence reads without changing parsed decisions.
@@ -18,6 +19,7 @@ import type {
 } from "@stll/api-contract/case-law-text-field";
 import {
   DECISION_TEXT_FIELD,
+  TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import type { DecisionDocumentRole } from "@stll/api-contract/decision-document-role";
@@ -182,8 +184,67 @@ type DocumentDelivery =
 
 export type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 
+/** Optional publisher values for which an omission leaves the stored column alone. */
+export const CORRECTABLE_DECISION_FIELDS = [
+  "ecli",
+  "sheetNumber",
+  "decisionDate",
+  "decisionType",
+  "sourceUrl",
+  "documentUrl",
+] as const;
+export type CorrectableDecisionField =
+  (typeof CORRECTABLE_DECISION_FIELDS)[number];
+
+type DecisionFieldObservations = {
+  [K in CorrectableDecisionField]?: RawIngestionResult[K] | null;
+} & {
+  textFields?: Readonly<Record<DecisionTextFieldKey, TextField | null>>;
+};
+
+/**
+ * Null refutes a prior value. Keep that instruction through plain-text
+ * assembly and sanitization without passing a non-value to identity readers.
+ */
+export const decisionFields = (fields: DecisionFieldObservations) => {
+  const refutedFields: CorrectableDecisionField[] = [];
+  const values: Pick<RawIngestionResult, CorrectableDecisionField> =
+    Object.fromEntries(
+      CORRECTABLE_DECISION_FIELDS.flatMap((key) => {
+        const value = fields[key];
+        if (value === undefined) {
+          return [];
+        }
+        if (value === null) {
+          refutedFields.push(key);
+        }
+        return [[key, value ?? undefined] as const];
+      }),
+    );
+  const { textFields } = fields;
+  if (textFields !== undefined) {
+    const absent = {
+      type: TEXT_FIELD_TYPE.ABSENT,
+      reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+    } as const;
+    return {
+      ...values,
+      refutedFields,
+      textFields: {
+        abstract: textFields.abstract ?? absent,
+        headnote: textFields.headnote ?? absent,
+        legalSentence: textFields.legalSentence ?? absent,
+        summary: textFields.summary ?? absent,
+      } satisfies ReadDecisionTextFields,
+    };
+  }
+  return refutedFields.length === 0 ? values : { ...values, refutedFields };
+};
+
 /** Result of parsing a single court decision from a source. */
 export type RawIngestionResult = {
+  /** Produced by decisionFields. A refutation is only applied by a detail refresh. */
+  refutedFields?: readonly CorrectableDecisionField[] | undefined;
   /**
    * The decision's primary citable reference: the docket, unless
    * `caseNumberType` says otherwise.
@@ -423,6 +484,12 @@ export type IngestionResult = Omit<
     /** Publisher headnotes travel with the write, outside the decision metadata. */
     linkedMassime?: readonly PlainTextMetadataValue[];
   };
+
+/** Read the write instruction only after matching the source identity. */
+export const decisionFieldUpdate = (
+  result: IngestionResult,
+  key: CorrectableDecisionField,
+) => (result.refutedFields?.includes(key) ? null : result[key]);
 
 /** Total over the fields whose source text cannot reach ingestion unbranded. */
 export const PLAIN_TEXT_RESULT_FIELDS = {
@@ -1656,6 +1723,11 @@ export type ReconciliationBuildOutcome =
        * rulings attached to a decision), written after the decision.
        */
       companions?: readonly IngestionResult[] | undefined;
+      /**
+       * A listed file before the one the text is from gave none, or no file
+       * did. A row that holds its document keeps it and stays owed.
+       */
+      textAfterUnreadFile?: true;
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
   | { type: "unkeyable"; evidence?: UnkeyableEvidence }
@@ -1729,6 +1801,7 @@ export type SourceSliceWalk = {
 };
 
 /** See `SourceSliceWalk.wholeSource`. */
+// parser-output-unchanged: a source may name what its rows keep of a listed payload; reconciliation alone reads it.
 // parser-output-unchanged: reconciliation declarations and the basis of a listing total; no decision a parser builds reads them.
 export type WholeSourceSlice = {
   readonly slice: string;
@@ -1874,8 +1947,21 @@ export type SourceReconciliation = SourceSliceWalk & {
   revisionCompatibility?: ReconciliationRevisionCompatibility | undefined;
   /** Secondary part failures participate in the ordered source hold. */
   deferredParts?: true;
-  /** Metadata field storing the last successful `revisionOf` for a document identity. */
+  /**
+   * Metadata field storing what the row's listing stated when it was last read:
+   * `storedListingRevisionOf` where declared, `revisionOf` otherwise.
+   */
   storedListingRevisionKey?: string | undefined;
+  /**
+   * The value a listed payload stores under `storedListingRevisionKey`, for a
+   * source whose rows keep only part of what `revisionOf` signs. Parked and
+   * owed items stay signed by `revisionOf`.
+   * A row without the field stays held while it holds its document, and is
+   * owed otherwise.
+   * A row that states an unread document (`readOutcome`) is owed until its
+   * documents are read.
+   */
+  storedListingRevisionOf?: ((payload: unknown) => unknown) | undefined;
   /**
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.
@@ -2667,6 +2753,10 @@ export const defineSourceAdapter = <
   } = callbacks;
   const reconciliationCallbacks = {
     revisionOf: scoped(reconciliation.revisionOf),
+    storedListingRevisionOf:
+      reconciliation.storedListingRevisionOf === undefined
+        ? undefined
+        : scoped(reconciliation.storedListingRevisionOf),
     sliceOf: scoped(reconciliation.sliceOf),
     nextSlice: scoped(reconciliation.nextSlice),
     previousSlice: scoped(reconciliation.previousSlice),

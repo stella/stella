@@ -313,7 +313,7 @@ const recall = async (matterId: SafeId<"workspace">, query: string) => {
   );
   return {
     loaded: Result.isOk(prompt)
-      ? prompt.value
+      ? prompt.value.block
       : panic("Memory prompt read failed", { cause: prompt.error }),
     found: found.results.map(({ content }) => content),
   };

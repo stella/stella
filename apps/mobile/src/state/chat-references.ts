@@ -85,9 +85,12 @@ export const chatTextReference = (
   if (parsed === null) {
     return undefined;
   }
-  return parsed.type === "unresolved"
-    ? "unresolved"
-    : toTextReference(parsed.reference);
+  // The phone does not read the memory, so it cannot tell a citation of one
+  // the viewer may see from an invented one: both are plain words.
+  if (parsed.type === "unresolved" || parsed.reference.type === "memory") {
+    return "unresolved";
+  }
+  return toTextReference(parsed.reference);
 };
 
 const sourceCitationMimeType = (
@@ -105,7 +108,9 @@ const sourceCitationMimeType = (
   }
 };
 
-const toTextReference = (reference: ChatReference): ChatTextReference => {
+const toTextReference = (
+  reference: Exclude<ChatReference, { type: "memory" }>,
+): ChatTextReference => {
   switch (reference.type) {
     case "entity":
       return {

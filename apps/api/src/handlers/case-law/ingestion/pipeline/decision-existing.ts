@@ -2,7 +2,10 @@
 import { Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
-import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  CorrectableDecisionField,
+  IngestionResult,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -528,9 +531,8 @@ type PublisherDetailsComparison = {
     | "caseNumber"
     | "caseNumberType"
     | "contentHash"
-    | "ecli"
+    | CorrectableDecisionField
     | "hasStoredDocument"
-    | "sheetNumber"
   >;
   result: IngestionResult;
   shape: ObservationShape;
@@ -561,6 +563,7 @@ export const publisherDetailsMatch = ({
     storedPartialObservation.detail !== OBSERVATION_DETAIL.LISTING_ONLY &&
     !corpusCarriesDocument(existing.contentHash)
   ) &&
+  !result.refutedFields?.some((key) => existing[key] !== null) &&
   (result.ecli === undefined || existing.ecli === result.ecli) &&
   (result.sheetNumber === undefined ||
     existing.sheetNumber === result.sheetNumber) &&

@@ -9,6 +9,7 @@ import * as v from "valibot";
 
 import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import {
   createReviewerBridge,
   executeFolioToolCall,
@@ -743,6 +744,14 @@ export const createAutoApplySuggestChangesTools = ({
         }
         const loaded = loadedResult.value;
 
+        if (!(await canEditDocxShapes(loaded.scanned.bytes))) {
+          return Result.err(
+            new ChatToolError({
+              kind: "invalid-input",
+              message: "This Word document can only be opened for reading.",
+            }),
+          );
+        }
         const reviewer = await openScannedDocxReviewer(loaded.scanned, {
           author: authorName ?? "",
         });

@@ -7,6 +7,7 @@ const mergeClasses = extendTailwindMerge({
     theme: {
       shadow: ["popup", "float", "edge", "outcome-tile"],
       "inset-shadow": ["edge"],
+      text: ["2xs", "3xs", "desc"],
     },
   },
 });

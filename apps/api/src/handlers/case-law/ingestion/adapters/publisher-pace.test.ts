@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 
 import { plKisAdapter } from "@stll/case-law-adapters/pl-kis";
+import { publisherGateFixtureGeneration } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import {
   createPublisherGateSlot,
   deferPublisherGate,
@@ -55,6 +56,8 @@ const UNANSWERED_MS = 15_000;
 const ANSWER_MS = 400;
 const PACE_EVENT = "case_law.ingestion.publisher_pace_changed";
 const PACE_UNRECORDED_EVENT = "case_law.ingestion.publisher_pace_unrecorded";
+/** Longer than the window in which a gate warns once of an unrecorded pace. */
+const PAST_WARN_WINDOW_MS = 11 * 60_000;
 
 /** The gate's store on a clock that only its own waits and the test move. */
 const virtualStore = () => {
@@ -436,6 +439,7 @@ describe("adaptive publisher pacing", () => {
 
 describe("what a send tells the pacing", () => {
   afterEach(() => {
+    setSystemTime();
     testFetchState.restore();
   });
 
@@ -583,6 +587,12 @@ describe("what a send tells the pacing", () => {
   });
 
   test("a pace store that fails leaves the request standing and warns once", async () => {
+    // The process remembers its last warning. The fixture generation grows with
+    // every test, so each run starts past the window of the run before it.
+    setSystemTime(
+      Temporal.Now.instant().epochMilliseconds +
+        publisherGateFixtureGeneration() * PAST_WARN_WINDOW_MS,
+    );
     const store = virtualStore();
     const failingPace: PublisherGateClient = {
       send: (command, args) =>
