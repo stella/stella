@@ -6,12 +6,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { useDebouncedCallback } from "@stll/ui/effects";
-import { SearchIcon } from "@stll/ui/icons";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@stll/ui/input-group";
+import { SearchField } from "@stll/ui/search-field";
 
 import { InviteMemberDialog } from "@/components/organization/invite-member-dialog";
 import { detached } from "@/lib/detached";
@@ -92,22 +87,17 @@ export const OrganizationListToolbar = ({
     <MembersToolbarFace
       invite={<InviteMemberDialog suggestedEmail={localQuery} />}
       search={
-        <InputGroup>
-          <InputGroupInput
-            aria-label={t("common.searchMembers")}
-            ref={searchField}
-            onChange={(e) => {
-              const val = e.target.value;
-              setLocalQuery(val);
-              updateSearch(val);
-            }}
-            placeholder={t("common.searchMembers")}
-            value={localQuery}
-          />
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-        </InputGroup>
+        <SearchField
+          aria-label={t("common.searchMembers")}
+          clearLabel={t("common.clearSearch")}
+          onValueChange={(value) => {
+            setLocalQuery(value);
+            updateSearch(value);
+          }}
+          placeholder={t("common.searchMembers")}
+          ref={searchField}
+          value={localQuery}
+        />
       }
     />
   );
