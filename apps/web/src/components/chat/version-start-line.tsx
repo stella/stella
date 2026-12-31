@@ -107,7 +107,7 @@ const VersionLink = ({
       aria-label={t("chat.versionOpen", { version: String(versionNumber) })}
       className="pointer-coarse:min-h-11"
       onClick={() => detached(showVersionFile(file), "version-start-line.open")}
-      size="xs"
+      size="inline"
       variant="link"
     >
       <VersionName version={version} />
