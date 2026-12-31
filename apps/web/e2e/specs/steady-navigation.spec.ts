@@ -209,17 +209,36 @@ const SHARED_LISTS =
  * Which held reply is let in next. No part of a page may count on another
  * being first, its own or the page's.
  */
-const REPLY_ORDERS = ["newest", "oldest"] as const;
-type ReplyOrder = (typeof REPLY_ORDERS)[number];
+type ReplyOrder = "newest" | "oldest";
 
 /**
- * Controls are taller under a finger, so a placeholder can fit one kind of
- * pointer and not the other: one order of replies is measured with each.
+ * Controls are taller under a finger and a phone lays a page out anew, so a
+ * placeholder can fit one screen and not another: every page is measured on
+ * each, and both orders of replies are met.
  */
-const POINTER_OF = {
-  newest: "fine",
-  oldest: "coarse",
-} as const satisfies Record<ReplyOrder, "coarse" | "fine">;
+const SCREEN_KINDS = {
+  desktop: {
+    order: "newest",
+    use: { hasTouch: false, viewport: { width: 1280, height: 720 } },
+  },
+  tablet: {
+    order: "oldest",
+    use: { hasTouch: true, viewport: { width: 1280, height: 720 } },
+  },
+  phone: {
+    order: "newest",
+    use: { hasTouch: true, viewport: { width: 390, height: 844 } },
+  },
+} as const satisfies Record<
+  string,
+  {
+    order: ReplyOrder;
+    use: {
+      hasTouch: boolean;
+      viewport: { width: number; height: number };
+    };
+  }
+>;
 
 /** Frames each reply is on screen alone before the next one is let in. */
 const REPLY_FRAMES = 12;
@@ -425,9 +444,9 @@ test.describe("arrives once on a slow connection", () => {
     });
   };
 
-  for (const order of REPLY_ORDERS) {
-    test.describe(`${POINTER_OF[order]} pointer`, () => {
-      test.use({ hasTouch: POINTER_OF[order] === "coarse" });
+  for (const [kind, { order, use }] of Object.entries(SCREEN_KINDS)) {
+    test.describe(`on a ${kind}`, () => {
+      test.use(use);
       for (const screen of SCREENS) {
         declareScreen(screen, order);
       }
