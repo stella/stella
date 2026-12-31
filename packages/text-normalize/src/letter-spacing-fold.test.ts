@@ -322,6 +322,7 @@ test.each([
   ["před n i m i stál", "před nimi stál"],
   ["č i l i", "čili"],
   ["Soud Z A M Í T L žalobu", "Soud ZAMÍTL žalobu"],
+  ["Soud U S N E S E N Í M rozhodl", "Soud USNESENÍM rozhodl"],
 ])("joins the short word or the capitals in %s", (printed, expected) => {
   expect(collapseSpacedLetters(printed)).toBe(expected);
 });

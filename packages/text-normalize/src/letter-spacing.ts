@@ -496,7 +496,7 @@ const wordEvidence = (
       (WHOLE_WORDS.has(key) ||
         (run.letters >= MIN_CAPITAL_WORD &&
           spellsWord(word) &&
-          !HEADING_WORDS.has(key.slice(0, -1)) &&
+          !(/[aeio]$/u.test(key) && HEADING_WORDS.has(key.slice(0, -1))) &&
           !besideCapitalPiece(tokens, run))) &&
       !interruptsTracking(tokens, run, key)
       ? "retained"

@@ -1257,7 +1257,12 @@ export const InlineContent = ({
   initialOffset?: number | undefined;
   /** The block these inlines are part of. */
   blockAnchorId?: string | undefined;
-  storedBlock?: Parameters<typeof blockSpacingReading>[0];
+  /**
+   * The saved block or cell these inlines belong to, which decides how its
+   * spaced letters read. Stated also where none is saved, so that no caller
+   * leaves it out by mistake.
+   */
+  storedBlock: Parameters<typeof blockSpacingReading>[0] | undefined;
   inlines: Inline[];
   pieceId: string;
   ranges: ReaderMarkRange[];

@@ -90,6 +90,7 @@ test("plain supplements keep the published reading with no stored block", () => 
   const markup = renderToStaticMarkup(
     <InlineContent
       activeMatchIndex={-1}
+      storedBlock={undefined}
       initialOffset={4}
       inlines={[{ type: "text", text: "Text x y z q text" }]}
       pieceId="abstract"
