@@ -133,6 +133,7 @@ import {
 } from "@stll/legal-ast/separate-opinion-heading";
 import type { LetterSpacingOptions } from "@stll/text-normalize";
 
+// parser-output-unchanged: [cz-us] Both spacing passes keep the reading of this version, so every recorded decision parses as before.
 /**
  * The court's stored decisions carry the published reading, and this version
  * of the parser keeps it: both of its spacing passes ask for it by name.
