@@ -1,9 +1,16 @@
-import { panic } from "better-result";
-
-import type { ConditionNode, Operand } from "@stll/conditions";
+import { foldCondition } from "@stll/conditions";
+import type {
+  CompareNode,
+  ConditionNode,
+  Operand,
+  PredicateNode,
+} from "@stll/conditions";
 
 import type { FieldContent } from "@/api/db/schema-validators";
-import { isSameDocumentType } from "@/api/lib/document-types/type-names";
+import {
+  isOnlyAmongDocumentTypes,
+  isSameDocumentType,
+} from "@/api/lib/document-types/type-names";
 import type { NamedDocumentType } from "@/api/lib/document-types/type-names";
 import { evaluateGatingCondition } from "@/api/lib/workflow/utils";
 
@@ -45,10 +52,23 @@ export const areColumnGatesOpen = ({
   );
 };
 
+/** What a match of the condition does to the column: gives it, or keeps it
+ *  from the document. */
+type Match = "gives" | "excludes";
+
+const OPPOSITE = {
+  gives: "excludes",
+  excludes: "gives",
+} as const satisfies Record<Match, Match>;
+
 /**
  * The condition with each name of the document's type written as the document
  * has it. Only operators that compare whole names are rewritten; the others
  * read the text as it is.
+ *
+ * A document whose name two types shared may be of either. It gets a column
+ * for each of them, and is kept from one only if both are excluded: a column
+ * it does not get loses the answer it has.
  */
 const inDocumentsWords = ({
   condition,
@@ -59,41 +79,57 @@ const inDocumentsWords = ({
   documentTypes: DocumentTypeColumn;
   documentName: string;
 }): ConditionNode => {
-  const reword = (name: string): string =>
-    isSameDocumentType(documentTypes.types, name, documentName)
-      ? documentName
-      : name;
+  const { types } = documentTypes;
+  const reword = (names: string[], match: Match): string[] => {
+    const isMeant =
+      match === "gives"
+        ? names.some((name) => isSameDocumentType(types, name, documentName))
+        : isOnlyAmongDocumentTypes(types, documentName, names);
+    return isMeant ? [documentName] : names;
+  };
   const isTypeColumn = (operand: Operand): boolean =>
     operand.type === "property" &&
     operand.propertyId === documentTypes.propertyId;
-  const rewordOperand = (operand: Operand): Operand =>
+  const rewordOperand = (operand: Operand, match: Match): Operand =>
     operand.type === "literal" && typeof operand.value === "string"
-      ? { type: "literal", value: reword(operand.value) }
+      ? {
+          type: "literal",
+          value: reword([operand.value], match).at(0) ?? operand.value,
+        }
       : operand;
 
-  const rewrite = (node: ConditionNode): ConditionNode => {
-    switch (node.type) {
-      case "group":
-        return { ...node, children: node.children.map(rewrite) };
-      case "compare":
-        return (node.op === "eq" || node.op === "neq") &&
-          (isTypeColumn(node.left) || isTypeColumn(node.right))
-          ? {
-              ...node,
-              left: rewordOperand(node.left),
-              right: rewordOperand(node.right),
-            }
-          : node;
-      case "predicate":
-        return node.op === "in" &&
-          isTypeColumn(node.operand) &&
-          node.value !== undefined
-          ? { ...node, value: [node.value].flat().map(reword) }
-          : node;
-      default:
-        node satisfies never;
-        return panic("Unhandled condition", node);
+  const rewordLeaf = (
+    node: CompareNode | PredicateNode,
+    match: Match,
+  ): ConditionNode => {
+    if (node.type === "predicate") {
+      return node.op === "in" &&
+        isTypeColumn(node.operand) &&
+        node.value !== undefined
+        ? { ...node, value: reword([node.value].flat(), match) }
+        : node;
     }
+    if (
+      (node.op !== "eq" && node.op !== "neq") ||
+      !(isTypeColumn(node.left) || isTypeColumn(node.right))
+    ) {
+      return node;
+    }
+    const named = node.op === "eq" ? match : OPPOSITE[match];
+    return {
+      ...node,
+      left: rewordOperand(node.left, named),
+      right: rewordOperand(node.right, named),
+    };
   };
-  return rewrite(condition);
+  // What a match does is known only from the groups around a name, so each
+  // part waits to be told.
+  const reworded = foldCondition<(match: Match) => ConditionNode>(condition, {
+    leaf: (node) => (match) => rewordLeaf(node, match),
+    group: (node, children) => (match) => {
+      const inside = node.negated === true ? OPPOSITE[match] : match;
+      return { ...node, children: children.map((child) => child(inside)) };
+    },
+  });
+  return reworded === null ? condition : reworded("gives");
 };

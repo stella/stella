@@ -60,6 +60,29 @@ export const isSameDocumentType = (
   return documentTypesNamed(types, right).some(({ id }) => meant.has(id));
 };
 
+/**
+ * Whether every type `name` may mean is one of those the other names mean, so
+ * that no other type can have been meant by it.
+ */
+export const isOnlyAmongDocumentTypes = (
+  types: readonly NamedDocumentType[],
+  name: string,
+  others: readonly string[],
+): boolean => {
+  if (others.includes(name)) {
+    return true;
+  }
+  const meant = documentTypesNamed(types, name);
+  return (
+    meant.length > 0 &&
+    meant.every(({ id }) =>
+      others.some((other) =>
+        documentTypesNamed(types, other).some((type) => type.id === id),
+      ),
+    )
+  );
+};
+
 type DocumentTypeRename<TType extends NamedDocumentType> =
   | { type: "renamed"; label: string; formerNames: string[] }
   | { type: "name-taken"; by: TType }

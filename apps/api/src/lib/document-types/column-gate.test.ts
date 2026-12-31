@@ -125,6 +125,38 @@ describe("a condition on the document type column", () => {
     expect(opens(equals("Lease"), "Tenancy", shared)).toBe(true);
   });
 
+  test("a condition that excludes a type keeps a document that may be of another", () => {
+    // "Lease" says neither which of the two types was meant.
+    const shared: DocumentTypeColumn = {
+      propertyId: COLUMN,
+      types: [
+        type("first", "Tenancy", "Lease"),
+        type("second", "Secrecy", "Lease"),
+      ],
+    };
+    for (const excluding of [
+      differs("Secrecy"),
+      every(differs("Secrecy")),
+      none(equals("Secrecy")),
+      none(isOneOf("Secrecy", "Loan")),
+      none(none(differs("Secrecy"))),
+    ]) {
+      expect(opens(excluding, "Lease", shared)).toBe(true);
+      expect(opens(excluding, "Tenancy", shared)).toBe(true);
+      expect(opens(excluding, "Secrecy", shared)).toBe(false);
+    }
+    // Both types are excluded, so whichever was meant is.
+    for (const excluding of [
+      differs("Lease"),
+      every(differs("lease")),
+      none(isOneOf("Tenancy", "Secrecy")),
+    ]) {
+      for (const documentName of ["Lease", "Tenancy", "Secrecy"]) {
+        expect(opens(excluding, documentName, shared)).toBe(false);
+      }
+    }
+  });
+
   test("operators on the text read the name as it is written", () => {
     expect(opens(reads("contains", "Lea"), "Lease", RENAMED)).toBe(true);
     expect(opens(reads("contains", "Lease"), "Tenancy", RENAMED)).toBe(false);
