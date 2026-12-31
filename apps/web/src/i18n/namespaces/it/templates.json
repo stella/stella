@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Salvataggio della decisione di revisione…",
     "barLabel": "Revisione dei suggerimenti",
     "blockedCollaboration": "La sessione di modifica condivisa è ancora in apertura. Riprova tra un momento.",
+    "blockedOlderVersion": "Questa è una versione precedente. Si può modificare solo la versione corrente.",
     "blockedOpening": "Il documento è ancora in apertura. Riprova tra un momento.",
     "blockedReadOnly": "Questo documento condiviso è aperto solo in visualizzazione.",
     "change": {

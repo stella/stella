@@ -92,17 +92,33 @@ export const createOscillationBreaker = (
 };
 
 /**
+ * Stands for a system outside the DOM. Its protected member keeps every other
+ * object out: a ref would not be seen when it attaches later, and a literal
+ * would be a new system on each render.
+ */
+class SystemToken {
+  protected readonly token = "observed-system";
+}
+export type ObservedSystem = SystemToken;
+
+export const createObservedSystem = (): ObservedSystem => new SystemToken();
+
+/**
  * Runs `observe(element, emit)` while `element` is non-null (from a layout
  * effect, so a synchronous first emit lands before paint) and returns the
  * last emitted value, or `fallback` while there is no element or nothing
  * has been emitted for it. Pass the element held in state
  * (`const [el, setEl] = useState<HTMLElement | null>(null)`, `ref={setEl}`)
- * so a node that mounts later is observed too.
+ * so a node that mounts later is observed too. Another system than the DOM
+ * is observed through an `ObservedSystem`, held in state like an element.
  *
  * `observe` is read at subscription time; it re-subscribes when `element`
  * or `deps` change, never because `observe` is a new function.
  */
-export const useObservedValue = <E extends Element, T extends Flat>(
+export const useObservedValue = <
+  E extends Element | ObservedSystem,
+  T extends Flat,
+>(
   element: E | null,
   observe: (element: E, emit: (value: T) => void) => () => void,
   deps: DependencyList,

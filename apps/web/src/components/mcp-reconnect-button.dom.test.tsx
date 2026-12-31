@@ -371,7 +371,7 @@ test("multiple matches share one notice, show two names and isolate names in Ara
       name: arabicMessages.common.reconnect,
     }),
   ).toHaveLength(2);
-  const visible = view.container.querySelector(".bg-muted\\/40");
+  const visible = view.container.querySelector(".bg-muted-subtle");
   expect(visible?.textContent).toContain("Example Server");
   expect(visible?.textContent).toContain("Another Server");
   expect(visible?.textContent).not.toContain("Third Server");

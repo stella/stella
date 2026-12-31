@@ -20,6 +20,7 @@ const portaled = "Portaled action";
 const approval = "Allow once";
 const assistant = "Assistant message";
 const paragraph = "Document paragraph";
+const link = "Clause 4";
 
 test.each([zoom, portaled, approval, assistant])(
   "%s leaves the document read-only until content is clicked",
@@ -60,3 +61,28 @@ test.each([zoom, portaled, approval, assistant])(
     expect(handleUnlock).toHaveBeenCalledTimes(1);
   },
 );
+
+test("a locked document reports a click into its text, not a link or the end of a selection", () => {
+  const attempt = mock(() => {});
+  render(
+    <DocxEditSurface
+      canUnlock={false}
+      isEditing={false}
+      onEditAttempt={attempt}
+    >
+      <div>
+        <p>{paragraph}</p>
+        <a href="#clause">{link}</a>
+      </div>
+    </DocxEditSurface>,
+  );
+  const text = screen.getByText(paragraph);
+  fireEvent.mouseDown(text);
+  fireEvent.click(screen.getByText(link));
+  window.getSelection()?.selectAllChildren(text);
+  fireEvent.click(text);
+  expect(attempt).not.toHaveBeenCalled();
+  window.getSelection()?.removeAllRanges();
+  fireEvent.click(screen.getByText(paragraph));
+  expect(attempt).toHaveBeenCalledTimes(1);
+});

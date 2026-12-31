@@ -8,6 +8,11 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { displayNameSchema, fileSchema } from "@/api/lib/custom-schema";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import {
   extractStyleSetFile,
   normalizeStyleSetName,
@@ -63,11 +68,13 @@ const config = {
     },
   },
   body: bodySchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(
   config,
   async function* ({
+    request,
     safeDb,
     session,
     user,
@@ -75,21 +82,28 @@ export default createSafeRootHandler(
     recordAuditEvent,
     requestReceipt,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const name = yield* normalizeStyleSetName(body.name);
     const file = yield* Result.await(
-      extractStyleSetFile(body.styleSource, name),
+      extractStyleSetFile(body.styleSource, name, budget),
     );
 
     const created = yield* Result.await(
-      createStoredStyleSet({
-        safeDb,
-        organizationId: session.activeOrganizationId,
-        userId: user.id,
-        name,
-        file,
-        recordAuditEvent,
-        requestReceipt,
-      }),
+      budget.store(
+        async () =>
+          await createStoredStyleSet({
+            safeDb,
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+            name,
+            file,
+            recordAuditEvent,
+            requestReceipt,
+          }),
+      ),
     );
     return Result.ok(created);
   },

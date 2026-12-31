@@ -127,7 +127,7 @@ export const SkillPreviewCard = ({
           ) : null}
           {showFooter ? (
             <div
-              className="border-border/60 text-muted-foreground flex min-w-0 flex-col gap-1.5 border-t pt-2 text-xs"
+              className="border-border-subtle text-muted-foreground flex min-w-0 flex-col gap-1.5 border-t pt-2 text-xs"
               data-slot="skill-preview-card-footer"
             >
               {hasAuthor ? <SkillAuthorByline author={lastChange} /> : null}

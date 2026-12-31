@@ -333,7 +333,7 @@ const WorkspaceKanbanColumnHeading = ({
   return (
     <div
       className={cn(
-        "group/column bg-muted/20 relative w-full rounded-lg transition-opacity",
+        "group/column bg-muted-subtle relative w-full rounded-lg transition-opacity",
         isDragging && "opacity-40",
       )}
       ref={headingRef}

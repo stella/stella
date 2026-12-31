@@ -1485,7 +1485,7 @@ const ExtractionAdvanced = ({
           {t("knowledge.playbooks.derivedAutomatically")}
         </p>
         {ask.derived ? (
-          <div className="border-border/60 rounded-md border p-2.5">
+          <div className="border-border-subtle rounded-md border p-2.5">
             <DetailsGrid orientation="vertical">
               <DetailsItem
                 label={t("knowledge.playbooks.derivedQuestion")}

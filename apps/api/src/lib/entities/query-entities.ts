@@ -596,6 +596,11 @@ const internalSortKey = (
       });
     case "_created-at":
       return timestampSortKey({ direction, expr: sql`${entities.createdAt}` });
+    case "_activity-at":
+      return timestampSortKey({
+        direction,
+        expr: sql`COALESCE(${entities.updatedAt}, ${entities.createdAt})`,
+      });
     case "_updated-at":
       return timestampSortKey({
         direction,

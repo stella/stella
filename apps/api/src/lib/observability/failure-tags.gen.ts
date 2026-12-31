@@ -259,6 +259,7 @@ export const FAILURE_TAGS = [
   "DocumentNamingError",
   "DocumentOcrError",
   "DocumentPackageError",
+  "DocumentParserLimitError",
   "DocumentProcessingJobError",
   "DocumentProcessingRunSettledError",
   "DocumentPropertiesParseError",

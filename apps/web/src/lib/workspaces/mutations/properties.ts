@@ -180,6 +180,8 @@ type UpdatePropertyVars = {
   // accepts manual/AI tools, so excluding it here makes editing one a compile
   // error rather than a runtime rejection.
   tool: Exclude<WorkspaceProperty["tool"], { type: "playbook-verdict" }>;
+  /** Whether the editor says the whole failure where it stands, not a toast. */
+  showInPlace?: (error: Error) => boolean;
 };
 
 export const useUpdateProperty = () => {
@@ -222,12 +224,14 @@ export const useUpdateProperty = () => {
         throw toAPIError(response.error);
       }
     },
-    onError: (error) => {
+    onError: (error, { showInPlace }) => {
       analytics.captureError(error, {
         fingerprintKey: "useUpdateProperty:failure",
         scope: { type: "handler", handlerId: "useUpdateProperty:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"), {
+        showInPlace: () => showInPlace?.(error) ?? false,
+      });
     },
   });
 };

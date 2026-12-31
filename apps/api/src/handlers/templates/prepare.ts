@@ -19,6 +19,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
@@ -176,6 +177,10 @@ export const createPrepareTemplate = (
               },
             }),
           catch: (cause) => {
+            const refusal = docxParserRefusalHandlerError(cause);
+            if (refusal !== null) {
+              return refusal;
+            }
             aiAnalytics.captureError(cause);
             if (cause instanceof ActionUnavailableError) {
               return cause;

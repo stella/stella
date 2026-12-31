@@ -78,7 +78,7 @@ const ConsentAiClientRefusal = ({ refused }: { refused: boolean }) => {
   return (
     <p
       role="alert"
-      className="border-border bg-muted/50 text-foreground rounded-md border p-3 text-sm text-pretty"
+      className="border-border bg-muted-subtle text-foreground rounded-md border p-3 text-sm text-pretty"
     >
       {t("consent.aiClientNotAllowed")}
     </p>
@@ -132,7 +132,7 @@ const ConsentJurisdictionsNotice = ({
     return null;
   }
   return (
-    <div className="border-border bg-muted/50 flex flex-col gap-2 rounded-md border p-3">
+    <div className="border-border bg-muted-subtle flex flex-col gap-2 rounded-md border p-3">
       <p className="text-foreground text-sm">
         {t("consent.missingJurisdictions")}
       </p>

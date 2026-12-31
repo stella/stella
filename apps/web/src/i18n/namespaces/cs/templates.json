@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Ukládá se rozhodnutí z kontroly…",
     "barLabel": "Revize návrhů",
     "blockedCollaboration": "Sdílená úprava se teprve otevírá. Zkuste to za chvíli znovu.",
+    "blockedOlderVersion": "Toto je starší verze. Upravovat lze jen aktuální verzi.",
     "blockedOpening": "Dokument se teprve otevírá. Zkuste to za chvíli znovu.",
     "blockedReadOnly": "Tento sdílený dokument je otevřený jen ke čtení.",
     "change": {

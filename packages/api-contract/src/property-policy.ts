@@ -1,5 +1,8 @@
 export const FILE_PROPERTY_TYPE_IMMUTABLE_CODE = "file_property_type_immutable";
 
+/** A change would rename or remove an option the condition of a column uses. */
+export const PROPERTY_OPTION_IN_USE_CODE = "property_option_in_use";
+
 /** An AI money column was asked for by a caller without the table-analysis feature. */
 export const AI_MONEY_COLUMN_UNAVAILABLE_CODE = "ai_money_column_unavailable";
 

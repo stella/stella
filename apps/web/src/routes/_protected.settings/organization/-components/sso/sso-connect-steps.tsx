@@ -208,7 +208,7 @@ const DomainChoice = ({
 const ParsedMetadata = ({ details }: { details: SamlIdpDetails }) => {
   const t = useTranslations();
   return (
-    <section className="bg-muted/40 flex flex-col gap-3 rounded-lg p-4">
+    <section className="bg-muted-subtle flex flex-col gap-3 rounded-lg p-4">
       <Heading level={2} variant="label">
         {t("settings.organization.sso.connect.parsed")}
       </Heading>

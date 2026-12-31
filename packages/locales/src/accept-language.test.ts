@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { negotiateAcceptLanguage, resolveAcceptLanguage } from "./helpers";
+import {
+  matchAcceptLanguage,
+  negotiateAcceptLanguage,
+  resolveAcceptLanguage,
+} from "./helpers";
 import { UI_LOCALES } from "./languages";
 
 test("every supported locale is selectable with browser quality weights", () => {
@@ -62,4 +66,12 @@ test("catalogue and region come from the same winning browser language", () => {
     expect(negotiateAcceptLanguage(header)).toEqual({ locale, region });
     expect(resolveAcceptLanguage(header)).toBe(locale);
   }
+});
+
+test("a header that accepts no catalogue matches none", () => {
+  expect(matchAcceptLanguage(undefined)).toBeNull();
+  expect(matchAcceptLanguage("*")).toBeNull();
+  expect(matchAcceptLanguage("ja-JP")).toBeNull();
+  expect(matchAcceptLanguage("cs;q=0")).toBeNull();
+  expect(matchAcceptLanguage("en;q=0.5,cs;q=0.9")?.locale).toBe("cs");
 });

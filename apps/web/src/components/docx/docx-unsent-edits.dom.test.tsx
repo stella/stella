@@ -328,6 +328,7 @@ const openSharedDocument = async (
     return (
       <DocxBrowserEditor
         canUnlock={canUnlock}
+        isOlderVersion={false}
         entityId={ENTITY_ID}
         fieldId={FIELD_ID}
         hostActionsRef={hostActionsRef}

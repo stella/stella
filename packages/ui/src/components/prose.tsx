@@ -40,7 +40,7 @@ const quoteVariants = cva("border-border border-s ps-3", {
     variant: {
       citation: cn(
         LEGAL_TEXT_CLASS_NAME,
-        "text-foreground-strong-muted border-border/60 m-0 ps-2 text-xs leading-snug",
+        "text-foreground-strong-muted border-border-subtle m-0 ps-2 text-xs leading-snug",
       ),
       answer: "text-foreground-strong-muted italic [&>p]:my-1.5",
       annotation: "text-foreground ps-2 wrap-break-word",

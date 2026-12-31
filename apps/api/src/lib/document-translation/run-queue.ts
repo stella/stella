@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { DelayedError } from "bullmq";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -106,12 +107,14 @@ import {
   createBilingualDocxFromScanned,
   readScannedBilingualDocx,
 } from "@/api/lib/file-scan/document-parsers";
+import { isTransientDocxParserError } from "@/api/lib/file-scan/docx-parser-errors";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
   detectFileEncryption,
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
+import { WorkRefusal } from "@/api/lib/load/work-admission";
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
@@ -129,6 +132,8 @@ const QUEUE_NAME = "document-translation-runs";
 const JOB_NAME = "run-document-translation";
 const WORKER_CONCURRENCY = 2;
 const JOB_ATTEMPTS = 1;
+const BUSY_RETRY_DELAYS_MS = [15_000, 60_000, 300_000] as const;
+const TIMEOUT_RETRY_DELAYS_MS = [15_000, 15_000, 15_000] as const;
 const QUEUE_OPERATION_TIMEOUT_MS = 2000;
 const RUN_TIMEOUT_MS = 45 * 60 * 1000;
 const ORPHAN_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
@@ -140,6 +145,7 @@ type DocumentTranslationRunJobData = {
   workspaceId: string;
   organizationId: string;
   userId: string;
+  parserRetries?: number | undefined;
 };
 
 export type EnqueueDocumentTranslationRunArgs = {
@@ -387,15 +393,21 @@ const failRedeliveredRun = async (actor: RunActor): Promise<boolean> =>
     return failed.length === 1;
   });
 
-const setRunFailed = async (
-  actor: RunActor,
-  errorCode: DocumentTranslationRunErrorCode,
+const updateActiveRunStatus = async (
+  actor: Pick<RunActor, "runId" | "writeDb">,
+  patch:
+    | { status: "queued" }
+    | {
+        status: "failed";
+        errorCode: DocumentTranslationRunErrorCode;
+        finishedAt: Date;
+      },
 ): Promise<void> => {
   await actor.writeDb(async (tx) => {
     // audit: skip — lifecycle bookkeeping on the run audited at create.
     await tx
       .update(documentTranslationRuns)
-      .set({ status: "failed", errorCode, finishedAt: new Date() })
+      .set(patch)
       .where(
         and(
           eq(documentTranslationRuns.id, actor.runId),
@@ -404,6 +416,17 @@ const setRunFailed = async (
           ]),
         ),
       );
+  });
+};
+
+const setRunFailed = async (
+  actor: Pick<RunActor, "runId" | "writeDb">,
+  errorCode: DocumentTranslationRunErrorCode,
+): Promise<void> => {
+  await updateActiveRunStatus(actor, {
+    status: "failed",
+    errorCode,
+    finishedAt: new Date(),
   });
 };
 
@@ -880,10 +903,14 @@ const translateBilingualWithAI = async (
     return Result.err("unsupported_format");
   }
   const manifest = await Result.tryPromise({
-    try: async () => await readScannedBilingualDocx(conversion.value.file),
+    try: async () =>
+      await readScannedBilingualDocx(conversion.value.file, "background"),
     catch: (cause) => cause,
   });
   if (Result.isError(manifest)) {
+    if (isTransientDocxParserError(manifest.error)) {
+      throw manifest.error;
+    }
     return Result.err("unsupported_format");
   }
   const { units, dropped } = flattenBilingualRows(manifest.value);
@@ -1420,9 +1447,53 @@ const executeRun = async ({
   return null;
 };
 
+export type ProcessDocumentTranslationRunOptions = {
+  readonly parserRetries?: number | undefined;
+  readonly delayJob?:
+    | ((params: {
+        readonly nextAttempt: number;
+        readonly delayMs: number;
+      }) => Promise<never>)
+    | undefined;
+};
+
+export const handleTransientParserFailure = async ({
+  actor,
+  error,
+  parserRetries = 0,
+  delayJob,
+}: {
+  readonly actor: Pick<RunActor, "runId" | "writeDb">;
+  readonly error: unknown;
+  readonly parserRetries?: number | undefined;
+  readonly delayJob?:
+    | ((params: {
+        readonly nextAttempt: number;
+        readonly delayMs: number;
+      }) => Promise<never>)
+    | undefined;
+}): Promise<void> => {
+  const isBusy = WorkRefusal.is(error);
+  const delays = isBusy ? BUSY_RETRY_DELAYS_MS : TIMEOUT_RETRY_DELAYS_MS;
+  const delayMs = delays.at(parserRetries);
+  if (delayMs !== undefined && delayJob !== undefined) {
+    await updateActiveRunStatus(actor, { status: "queued" });
+    // Move THIS SAME job (keeping the single deterministic jobId) to
+    // delayed via BullMQ moveToDelayed + DelayedError so worker.on("failed")
+    // does not fire and the reconciler sees a queue-owned delayed job.
+    await delayJob({
+      nextAttempt: parserRetries + 1,
+      delayMs,
+    });
+    return;
+  }
+  await setRunFailed(actor, isBusy ? "internal" : "unsupported_format");
+};
+
 export const processDocumentTranslationRun = async (
   actor: RunActor,
   admission: ModelDispatchAdmission,
+  options?: ProcessDocumentTranslationRunOptions,
 ): Promise<void> => {
   const run = await claimRun(actor);
   if (run === RUN_AUTHORITY_REVOKED) {
@@ -1443,6 +1514,15 @@ export const processDocumentTranslationRun = async (
     catch: (cause) => cause,
   });
   if (Result.isError(result)) {
+    if (isTransientDocxParserError(result.error)) {
+      await handleTransientParserFailure({
+        actor,
+        error: result.error,
+        parserRetries: options?.parserRetries,
+        delayJob: options?.delayJob,
+      });
+      return;
+    }
     captureError(
       result.error,
       handlerErrorContext(
@@ -1533,7 +1613,7 @@ export const initDocumentTranslationRunWorker = ({
 }: BullMqWorkerContext) => {
   const worker = new BullMqWorker<DocumentTranslationRunJobData>(
     QUEUE_NAME,
-    async (job) => {
+    async (job, token) => {
       const actor = brandActor(job.data);
       // The run's period action was drawn when it was queued; the job takes
       // a background slot. The run bounds its own time.
@@ -1545,7 +1625,20 @@ export const initDocumentTranslationRunWorker = ({
         job,
         signal: new AbortController().signal,
         run: async (_signal, admission) =>
-          await processDocumentTranslationRun(actor, admission),
+          await processDocumentTranslationRun(actor, admission, {
+            parserRetries: job.data.parserRetries,
+            delayJob: async ({ nextAttempt, delayMs }) => {
+              await job.updateData({
+                ...job.data,
+                parserRetries: nextAttempt,
+              });
+              await job.moveToDelayed(
+                Temporal.Now.instant().epochMilliseconds + delayMs,
+                token,
+              );
+              throw new DelayedError();
+            },
+          }),
       });
     },
     {

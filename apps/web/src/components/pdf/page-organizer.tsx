@@ -1533,7 +1533,7 @@ const LoadedPDFPageOrganizer = ({
           </div>
         </div>
 
-        <ScrollArea className="bg-muted/30 min-h-0 flex-1">
+        <ScrollArea className="bg-muted-subtle min-h-0 flex-1">
           <ol
             aria-label={tPageEditor("pages")}
             className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-2 p-4 sm:p-6"

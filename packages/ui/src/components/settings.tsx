@@ -270,7 +270,7 @@ const SettingsRow = (props: SettingsRowProps) => {
           field &&
             "in-[[data-slot=settings-page]]:has-[[data-slot=select-trigger],[data-slot=combobox-input],[data-slot=toggle-group]]:flex-nowrap",
           controlId !== null &&
-            "has-[label:hover]:bg-muted/50 has-data-disabled:has-[label:hover]:bg-transparent",
+            "has-[label:hover]:bg-muted-subtle has-data-disabled:has-[label:hover]:bg-transparent",
         )}
       >
         {media}

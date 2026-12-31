@@ -52,6 +52,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -550,6 +551,11 @@ const MappingStep = ({
             })}
           </span>
           <span aria-hidden="true" className="flex items-center gap-1">
+            <DocumentIcon
+              className="size-4 shrink-0"
+              fileName={state.file.name}
+              mimeType={state.file.type}
+            />
             <BidiText>{state.file.name}</BidiText>
             <span>·</span>
             <span className="tabular-nums">

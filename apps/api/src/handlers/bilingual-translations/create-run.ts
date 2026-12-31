@@ -12,8 +12,8 @@ import {
   bilingualTranslationRows,
   bilingualTranslationRuns,
 } from "@/api/db/schema";
+import { readBilingualManifestForHandler } from "@/api/handlers/bilingual-translations/read-manifest";
 import { createBilingualRunBodySchema } from "@/api/handlers/bilingual-translations/schemas";
-import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -31,8 +31,14 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { workspaceParams } from "@/api/lib/custom-schema";
 import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { readScannedBilingualDocx } from "@/api/lib/file-scan/document-parsers";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import {
+  createRequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 
 const config = {
   effect: "write",
@@ -52,6 +58,7 @@ const config = {
   params: workspaceParams({}),
   body: createBilingualRunBodySchema,
   requiresUsage: { actionType: "doc_review", modelTask: "chat" },
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
 const createBilingualRun = createSafeHandler(
@@ -59,11 +66,16 @@ const createBilingualRun = createSafeHandler(
   async function* ({
     body,
     recordAuditEvent,
+    request,
     safeDb,
     session,
     user,
     workspaceId,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const organizationId = session.activeOrganizationId;
 
     const loaded = yield* Result.await(
@@ -73,6 +85,7 @@ const createBilingualRun = createSafeHandler(
         workspaceId,
         entityId: body.entityId,
         fileFieldId: body.fieldId,
+        signal: budget.signal,
       }),
     );
     if (loaded.entityVersionId !== body.entityVersionId) {
@@ -85,25 +98,18 @@ const createBilingualRun = createSafeHandler(
       );
     }
 
-    const manifest = await Result.tryPromise({
-      try: async () => await readScannedBilingualDocx(loaded.scanned),
-      catch: (cause) => cause,
+    const manifest = await readBilingualManifestForHandler({
+      file: loaded.scanned,
+      budget,
+      source: "bilingual-create-run",
     });
     if (Result.isError(manifest)) {
-      captureError(
-        manifest.error,
-        handlerErrorContext(
-          "bilingualtranslations.createBilingualRun.manifest_error",
-          {
-            source: "bilingual-create-run",
-          },
-        ),
-      );
       return Result.err(
-        new HandlerError({
-          status: 422,
-          message: "The document could not be read",
-        }),
+        manifest.error ??
+          new HandlerError({
+            status: 422,
+            message: "The document could not be read",
+          }),
       );
     }
     const { units } = flattenBilingualRows(manifest.value);
@@ -164,70 +170,73 @@ const createBilingualRun = createSafeHandler(
 
     const runId = createSafeId<"bilingualTranslationRun">();
     const inserted = yield* Result.await(
-      safeDb(async (tx) => {
-        const active = await tx
-          .select({ id: bilingualTranslationRuns.id })
-          .from(bilingualTranslationRuns)
-          .where(
-            and(
-              eq(bilingualTranslationRuns.workspaceId, workspaceId),
-              eq(bilingualTranslationRuns.entityId, body.entityId),
-              eq(bilingualTranslationRuns.fileFieldId, body.fieldId),
-              inArray(bilingualTranslationRuns.status, [
-                ...BILINGUAL_RUN_ACTIVE_STATUSES,
-              ]),
-            ),
-          )
-          .limit(1);
-        if (active.length > 0) {
-          return false;
-        }
-        await tx.insert(bilingualTranslationRuns).values({
-          id: runId,
-          organizationId,
-          workspaceId,
-          entityId: body.entityId,
-          fileFieldId: body.fieldId,
-          entityVersionId: loaded.entityVersionId,
-          sourceLang: body.sourceLang,
-          targetLang: body.targetLang,
-          glossary: body.glossary,
-          status: "queued",
-          total,
-          requestedBy: user.id,
-        });
-        await tx.insert(bilingualTranslationRows).values(
-          assigned.map(({ unit, disposition }) => ({
-            id: createSafeId<"bilingualTranslationRow">(),
-            organizationId,
-            workspaceId,
-            runId,
-            rowId: unit.rowId,
-            ordinal: unit.ordinal,
-            kind: unit.kind,
-            inTable: unit.inTable,
-            tableLayout: unit.tableLayout,
-            disposition,
-            dispositionOrigin: "user" as const,
-            sourceParaId: unit.sourceParaId,
-            sourceText: unit.sourceText,
-          })),
-        );
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.EXECUTE,
-          resourceType: AUDIT_RESOURCE_TYPE.BILINGUAL_TRANSLATION_RUN,
-          resourceId: runId,
-          metadata: {
-            entityId: body.entityId,
-            rowCount: units.length,
-            translatedRowCount: total,
-            glossaryCount: body.glossary.length,
-            sourceLang: body.sourceLang,
-            targetLang: body.targetLang,
-          },
-        });
-        return true;
-      }),
+      budget.store(
+        async () =>
+          await safeDb(async (tx) => {
+            const active = await tx
+              .select({ id: bilingualTranslationRuns.id })
+              .from(bilingualTranslationRuns)
+              .where(
+                and(
+                  eq(bilingualTranslationRuns.workspaceId, workspaceId),
+                  eq(bilingualTranslationRuns.entityId, body.entityId),
+                  eq(bilingualTranslationRuns.fileFieldId, body.fieldId),
+                  inArray(bilingualTranslationRuns.status, [
+                    ...BILINGUAL_RUN_ACTIVE_STATUSES,
+                  ]),
+                ),
+              )
+              .limit(1);
+            if (active.length > 0) {
+              return false;
+            }
+            await tx.insert(bilingualTranslationRuns).values({
+              id: runId,
+              organizationId,
+              workspaceId,
+              entityId: body.entityId,
+              fileFieldId: body.fieldId,
+              entityVersionId: loaded.entityVersionId,
+              sourceLang: body.sourceLang,
+              targetLang: body.targetLang,
+              glossary: body.glossary,
+              status: "queued",
+              total,
+              requestedBy: user.id,
+            });
+            await tx.insert(bilingualTranslationRows).values(
+              assigned.map(({ unit, disposition }) => ({
+                id: createSafeId<"bilingualTranslationRow">(),
+                organizationId,
+                workspaceId,
+                runId,
+                rowId: unit.rowId,
+                ordinal: unit.ordinal,
+                kind: unit.kind,
+                inTable: unit.inTable,
+                tableLayout: unit.tableLayout,
+                disposition,
+                dispositionOrigin: "user" as const,
+                sourceParaId: unit.sourceParaId,
+                sourceText: unit.sourceText,
+              })),
+            );
+            await recordAuditEvent(tx, {
+              action: AUDIT_ACTION.EXECUTE,
+              resourceType: AUDIT_RESOURCE_TYPE.BILINGUAL_TRANSLATION_RUN,
+              resourceId: runId,
+              metadata: {
+                entityId: body.entityId,
+                rowCount: units.length,
+                translatedRowCount: total,
+                glossaryCount: body.glossary.length,
+                sourceLang: body.sourceLang,
+                targetLang: body.targetLang,
+              },
+            });
+            return true;
+          }),
+      ),
     );
     if (!inserted) {
       return Result.err(
@@ -238,30 +247,41 @@ const createBilingualRun = createSafeHandler(
       );
     }
 
-    const enqueued = await Result.tryPromise({
-      try: async () =>
-        await enqueueBilingualRun({
-          runId,
-          workspaceId,
-          organizationId,
-          userId: user.id,
+    const enqueued = await budget.store(
+      async () =>
+        await Result.tryPromise({
+          try: async () =>
+            await enqueueBilingualRun({
+              runId,
+              workspaceId,
+              organizationId,
+              userId: user.id,
+            }),
+          catch: (cause) => cause,
         }),
-      catch: (cause) => cause,
-    });
+    );
     if (Result.isError(enqueued)) {
       const failed = yield* Result.await(
-        safeDb(
-          async (tx) =>
-            await failUnqueuedBilingualRun(tx, { runId, workspaceId }),
+        budget.finish(
+          async () =>
+            await safeDb(
+              async (tx) =>
+                await failUnqueuedBilingualRun(tx, { runId, workspaceId }),
+            ),
         ),
       );
       if (failed) {
+        if (enqueued.error instanceof RequestOutOfTimeError) {
+          return Result.err(enqueued.error);
+        }
         return Result.err(
-          new HandlerError({
-            status: 500,
-            message: "Failed to start the translation.",
-            cause: enqueued.error,
-          }),
+          budget.explain(
+            new HandlerError({
+              status: 500,
+              message: "Failed to start the translation.",
+              cause: enqueued.error,
+            }),
+          ),
         );
       }
     }

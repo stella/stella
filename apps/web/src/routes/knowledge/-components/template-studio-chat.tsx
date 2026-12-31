@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -69,6 +69,7 @@ import type { PromptBarPresetScope } from "@/components/ai-suggestions/host";
 import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
 import { scrollEditorToPos } from "@/components/ai-suggestions/scroll-editor-to-pos";
 import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { useEditorReady } from "@/components/ai-suggestions/use-editor-ready";
 import {
   CHAT_SEND_KEPT,
   useChatEditor,
@@ -370,44 +371,10 @@ const OpenTemplateStudioChat = ({
   const upsertField = useTemplateStudioState((s) => s.upsertField);
 
   // ---- editor readiness gate ------------------------------------------------
-  // Folio's PM view exists almost immediately, but there is a window
-  // where `createAIEditSnapshot()` still returns null. A send in that
-  // window gives the model no editable blocks. Poll until the first
-  // non-null snapshot, then stop (mirrors the file overlay).
-  // oxlint-disable-next-line react/refs -- mount-time seed of readiness from the imperative Folio editor instance; the ref read runs once in the useState initializer, and the poll below keeps it in sync
-  const [editorReady, setEditorReady] = useState(() =>
-    Boolean(editorRef.current?.createAIEditSnapshot()),
-  );
-  useExternalSyncEffect(() => {
-    if (editorReady) {
-      return undefined;
-    }
-    ensureView();
-    // Every check runs from a timer, the first one at once: a view that
-    // became ready after the render is picked up on the next task. Once
-    // ready, this effect's cleanup stops the timers.
-    const probe = () => {
-      if (editorRef.current?.createAIEditSnapshot()) {
-        setEditorReady(true);
-      }
-    };
-    const first = window.setTimeout(probe, 0);
-    const id = window.setInterval(() => {
-      ensureView();
-      probe();
-    }, 80);
-    // Never gate the input forever; `canSubmitNow` re-checks the
-    // snapshot at submit time anyway.
-    const fallback = window.setTimeout(() => {
-      window.clearInterval(id);
-      setEditorReady(true);
-    }, 3000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(id);
-      window.clearTimeout(fallback);
-    };
-  }, [editorReady, editorRef, ensureView]);
+  const { editorReady, waitAgain } = useEditorReady({
+    documentKey: templateId,
+    editorRef,
+  });
 
   // ---- per-turn template context --------------------------------------------
 
@@ -438,10 +405,7 @@ const OpenTemplateStudioChat = ({
       decorationStore.setState(update, true);
     },
   );
-  const suggestions = useMemo(
-    () => reviewableStudioSuggestions(decorations),
-    [decorations],
-  );
+  const suggestions = reviewableStudioSuggestions(decorations);
   useMountEffect(() => {
     documentChangeRef.current = (doc) => {
       setDecorations((previous) => {
@@ -692,13 +656,9 @@ const OpenTemplateStudioChat = ({
       scrollEditorToPos(view, anchor.from);
     }
   };
-  const orderedPending = useMemo(
-    () =>
-      suggestions
-        .filter((s) => s.status === "pending")
-        .toSorted((a, b) => a.range.from - b.range.from),
-    [suggestions],
-  );
+  const orderedPending = suggestions
+    .filter((s) => s.status === "pending")
+    .toSorted((a, b) => a.range.from - b.range.from);
   const focusedPendingIndex = focusedId
     ? orderedPending.findIndex((s) => s.id === focusedId)
     : -1;
@@ -746,10 +706,10 @@ const OpenTemplateStudioChat = ({
 
   // ---- chat session -----------------------------------------------------------
 
-  const threadRef = useMemo<ChatThreadRef>(
-    () => ({ scope: "global", threadId: chatThreadId }),
-    [chatThreadId],
-  );
+  const threadRef: ChatThreadRef = {
+    scope: "global",
+    threadId: chatThreadId,
+  };
   // Shared per-thread send-mode source, same as every other chat
   // surface: the dock's shield shows `useChatAnonymized(threadRef)`, the
   // transport reads `getChatSendMode(threadRef)`, and the anonymization
@@ -1284,7 +1244,7 @@ const OpenTemplateStudioChat = ({
     if (snapshot) {
       return true;
     }
-    setEditorReady(false);
+    waitAgain();
     return false;
   });
 
@@ -1401,57 +1361,28 @@ const OpenTemplateStudioChat = ({
     return sent.value;
   }
 
-  // Bailed out of the React Compiler (scripts/react-compiler-bailouts.json),
-  // so the provider values are memoized by hand: a new object per render
-  // would re-render every consumer whenever this component renders.
-  const chatMatters = useMemo(
-    () => ({ createDocumentMattersView }),
-    [createDocumentMattersView],
-  );
-  const chatApproval = useMemo(
-    () => ({
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation,
-      handleAlwaysAllow,
-      handleApprove: handleApproveForTemplate,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-    }),
-    [
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation,
-      handleAlwaysAllow,
-      handleApproveForTemplate,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-    ],
-  );
+  const chatMatters = { createDocumentMattersView };
+  const chatApproval = {
+    activeOrganizationId,
+    threadRef,
+    approvalIdsAwaitedAtOpen,
+    questionAnswers,
+    browserGate,
+    alwaysApprovedTools,
+    conversationApprovedTools,
+    confirmStoredApprovalGrant,
+    handleAllowInConversation,
+    handleAlwaysAllow,
+    handleApprove: handleApproveForTemplate,
+    handleDeny,
+    handleApproveForRun,
+    handleRequestSecret,
+    continueRequestSecret,
+    handleConnectConnector,
+    continueConnectConnector,
+    resolveSecretTarget,
+    secretAvailabilityKey,
+  };
   return (
     <ChatMattersContext value={chatMatters}>
       <ChatApprovalContext value={chatApproval}>

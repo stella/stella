@@ -247,7 +247,7 @@ test("the summary is quiet text with a trailing chevron that opens the steps fro
   // No box around the line, closed or open.
   for (const node of [list, ...trigger.querySelectorAll("*")]) {
     expect(node?.className.toString() ?? "").not.toMatch(
-      /(?:^|\s)(?:border|shadow-sm|bg-muted\/20|bg-background\/70)(?:\s|$)/u,
+      /(?:^|\s)(?:border|shadow-sm|bg-muted-subtle|bg-muted\/20|bg-background\/70)(?:\s|$)/u,
     );
   }
   // The chevron follows the words.

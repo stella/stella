@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Zapisywanie decyzji z przeglądu…",
     "barLabel": "Przegląd sugestii",
     "blockedCollaboration": "Sesja wspólnej edycji dopiero się otwiera. Spróbuj ponownie za chwilę.",
+    "blockedOlderVersion": "To jest starsza wersja. Edytować można tylko bieżącą wersję.",
     "blockedOpening": "Dokument dopiero się otwiera. Spróbuj ponownie za chwilę.",
     "blockedReadOnly": "Ten udostępniony dokument jest otwarty tylko do odczytu.",
     "change": {

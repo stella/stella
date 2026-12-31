@@ -147,12 +147,12 @@ const ColorSwatch = ({
   onClick: () => void;
   presentation: "inline" | "popover";
 }) => {
-  let selectionClassName = "border-border/40";
+  let selectionClassName = "border-border-subtle";
   if (selected) {
     selectionClassName =
       presentation === "inline"
         ? "border-transparent ring-2 ring-ring"
-        : "border-foreground ring-ring/24 ring-1";
+        : "border-foreground ring-ring-soft ring-1";
   }
   const swatch = (
     <button

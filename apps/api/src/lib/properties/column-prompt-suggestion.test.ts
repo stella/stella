@@ -46,9 +46,62 @@ describe("matter column prompts", () => {
     });
 
     expect(message).toContain(
-      "Output language: Match the column name's language.",
+      "Output language: Match the column name's language.\n",
     );
+    expect(message).not.toContain("interface language");
     expect(message).toContain("Write the extraction prompt:");
+  });
+
+  test("adds the interface language tiebreaker when known and no draft exists", () => {
+    const message = buildSuggestPromptUserMessage({
+      name: "Typ dokumentu",
+      contentType: "text",
+      options: undefined,
+      currentPrompt: undefined,
+      instruction: "Polish the writing.",
+      context: WORKSPACE_CONTEXT,
+      interfaceLanguage: "cs",
+    });
+
+    expect(message).toContain(
+      "Output language: Match the column name's language. If the column name is clearly in one language, keep that language. If it could be in several, because it is short or spelled the same, write in Czech, the reader's interface language.",
+    );
+  });
+
+  test("keeps a clearly Polish column name in Polish even when the interface is Czech", () => {
+    const message = buildSuggestPromptUserMessage({
+      name: "Data zawarcia umowy",
+      contentType: "date",
+      options: undefined,
+      currentPrompt: undefined,
+      instruction: "Polish the writing.",
+      context: WORKSPACE_CONTEXT,
+      interfaceLanguage: "cs",
+    });
+
+    expect(message).toContain("Column name: Data zawarcia umowy");
+    expect(message).toContain("Match the column name's language.");
+    expect(message).toContain(
+      "If the column name is clearly in one language, keep that language.",
+    );
+  });
+
+  test("keeps callers without a known interface language (MCP/CLI) unchanged", () => {
+    const withoutLanguage = buildSuggestPromptUserMessage({
+      name: "Typ dokumentu",
+      contentType: "text",
+      options: undefined,
+      currentPrompt: undefined,
+      instruction: "Polish the writing.",
+      context: WORKSPACE_CONTEXT,
+      interfaceLanguage: null,
+    });
+
+    expect(withoutLanguage).toContain(
+      "Output language: Match the column name's language.\n",
+    );
+    expect(withoutLanguage).not.toContain("English");
+    expect(withoutLanguage).not.toContain("interface language");
   });
 
   test("uses the current draft's language when refining a prompt", () => {
@@ -59,11 +112,13 @@ describe("matter column prompts", () => {
       currentPrompt: "Popište rozsah odpovědnosti jednatele.",
       instruction: "Make it concise.",
       context: WORKSPACE_CONTEXT,
+      interfaceLanguage: "cs",
     });
 
     expect(message).toContain(
-      "Output language: Match the current draft's language.",
+      "Output language: Match the current draft's language. If the current draft is clearly in one language, keep that language.",
     );
+    expect(message).not.toContain("column name's language");
     expect(message).toContain("Requested adjustment: Make it concise.");
   });
 
@@ -174,6 +229,45 @@ describe("question column prompts", () => {
     expect(message).toContain("Asked of: court decisions.");
     expect(message).not.toContain("country code");
     expect(message).not.toContain("Current search:");
+  });
+
+  test("prefers the interface language over the search language when a question name leaves it open", () => {
+    const message = buildSuggestPromptUserMessage({
+      name: "Typ dokumentu",
+      contentType: "text",
+      options: undefined,
+      currentPrompt: undefined,
+      instruction: "Polish the writing.",
+      context: caseLawContext({
+        country: "PL",
+        query: "odszkodowanie",
+        filters: { ...NO_FILTERS, language: "pl" },
+      }),
+      interfaceLanguage: "cs",
+    });
+
+    expect(message).toContain("country code PL");
+    expect(message).toContain("language pl");
+    expect(message).toContain(
+      "Output language: Match the column name's language. If the column name is clearly in one language, keep that language. If it could be in several, because it is short or spelled the same, write in Czech, the reader's interface language.",
+    );
+  });
+
+  test("omits the interface language sentence in case-law context when unknown", () => {
+    const message = buildSuggestPromptUserMessage({
+      name: "Typ dokumentu",
+      contentType: "text",
+      options: undefined,
+      currentPrompt: undefined,
+      instruction: "Polish the writing.",
+      context: caseLawContext({ country: "PL" }),
+      interfaceLanguage: null,
+    });
+
+    expect(message).toContain(
+      "Output language: Match the column name's language.\n",
+    );
+    expect(message).not.toContain("interface language");
   });
 });
 

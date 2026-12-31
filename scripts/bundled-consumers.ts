@@ -379,6 +379,16 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming docx-parser-worker.js apps/api/src/lib/file-scan/docx-parser-worker.ts",
+    bootCheck: {
+      type: "none",
+      reason:
+        "This operator or worker entrypoint is packaged for runtime dispatch and is not booted by CI.",
+    },
+  },
+  {
+    file: "apps/api/Dockerfile",
+    command:
       "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming office-evidence-worker.js apps/api/src/lib/files/office-evidence-worker.ts",
     bootCheck: {
       type: "none",
@@ -788,6 +798,16 @@ export const BUNDLED_CONSUMERS = [
       type: "docker-run",
       dockerfile: "apps/legal-atlas-runner/Dockerfile",
       run: 'RUN status=0; printf \'not a pdf\' | bun dist/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }',
+    },
+  },
+  {
+    file: "apps/legal-atlas-runner/Dockerfile",
+    command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --public-path /app/dist/workers/ --outdir dist/workers --entry-naming docx-parser-worker.js apps/api/src/lib/file-scan/docx-parser-worker.ts",
+    bootCheck: {
+      type: "docker-run",
+      dockerfile: "apps/legal-atlas-runner/Dockerfile",
+      run: "RUN bun apps/legal-atlas-runner/src/smoke-docx-worker.ts",
     },
   },
   {

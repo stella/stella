@@ -2,7 +2,10 @@ import { UnhandledException } from "better-result";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { isAIFailureCode } from "@stll/api-contract/ai-errors";
-import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
+import {
+  API_VALIDATION_ERROR_CODE,
+  SERVICE_BUSY_CODE,
+} from "@stll/api-contract/error";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 
@@ -39,6 +42,7 @@ const CONNECTOR_GATEWAY_CODES: ReadonlySet<string> = new Set([
 const isActionableServerError = ({ code }: APIError): boolean =>
   isAIFailureCode(code) ||
   code === REQUEST_OUT_OF_TIME_CODE ||
+  code === SERVICE_BUSY_CODE ||
   code === "ai_config_provider_unavailable" ||
   (typeof code === "string" && CONNECTOR_GATEWAY_CODES.has(code));
 

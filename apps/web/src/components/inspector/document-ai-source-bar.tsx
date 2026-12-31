@@ -414,7 +414,7 @@ export const DocumentAiSourceBar = ({
     : [];
 
   return (
-    <div className="bg-muted/30 relative flex shrink-0 flex-col border-b px-3">
+    <div className="bg-muted-subtle relative flex shrink-0 flex-col border-b px-3">
       {/* One-shot tint pulse so a freshly activated justification
           reads as a connected event, not a quiet re-render. Keyed
           on the justification id so each new activation re-mounts
@@ -570,7 +570,7 @@ const useFolioBlockPage = (
 // The chip's surface is the outline button's; its tiny type and inset sit on
 // the label inside, so the chip stays the height of the line it cites from.
 const SOURCE_CITATION_CHIP_CLASS =
-  "border-border bg-muted/64 text-foreground-strong-muted hover:bg-muted hover:text-foreground hover:border-foreground/24 inline-flex items-center rounded-md border px-1.5 py-0.5 text-2xs font-medium tracking-tight";
+  "border-border bg-muted-subtle text-foreground-strong-muted hover:bg-muted hover:text-foreground hover:border-foreground/24 inline-flex items-center rounded-md border px-1.5 py-0.5 text-2xs font-medium tracking-tight";
 
 const SourceCitationChip = ({
   citation,

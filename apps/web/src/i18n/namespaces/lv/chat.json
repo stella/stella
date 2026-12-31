@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Tērzēt par {title}",
     "sourcePlaceholderAction": "Tērzēt par",
+    "sourceVersion": "{version, number}. versiju",
     "sources": "Avoti:",
     "steerPrompt": "Sūtīt AI tā darba laikā",
     "steerRefused": {

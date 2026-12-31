@@ -389,7 +389,7 @@ export const DayCalendarTimeline = (props: TimelineProps) => {
               <span
                 aria-hidden="true"
                 key={tick}
-                className="border-border/50 pointer-events-none absolute inset-y-0 border-s"
+                className="border-border-subtle pointer-events-none absolute inset-y-0 border-s"
                 style={{ left: position(tick) }}
               />
             ))}

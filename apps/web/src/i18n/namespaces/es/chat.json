@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Chat sobre {title}",
     "sourcePlaceholderAction": "Chat sobre",
+    "sourceVersion": "la versión {version, number}",
     "sources": "Fuentes:",
     "steerPrompt": "Enviar a la IA mientras trabaja",
     "steerRefused": {

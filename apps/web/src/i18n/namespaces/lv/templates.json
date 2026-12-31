@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Pārskatīšanas lēmums tiek saglabāts…",
     "barLabel": "Ieteikumu pārskatīšana",
     "blockedCollaboration": "Koplietotā rediģēšanas sesija vēl tiek atvērta. Mēģiniet vēlreiz pēc brīža.",
+    "blockedOlderVersion": "Šī ir vecāka versija. Rediģēt var tikai pašreizējo versiju.",
     "blockedOpening": "Dokuments vēl tiek atvērts. Mēģiniet vēlreiz pēc brīža.",
     "blockedReadOnly": "Šis koplietotais dokuments ir atvērts tikai lasīšanai.",
     "change": {

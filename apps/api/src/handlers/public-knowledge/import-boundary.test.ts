@@ -28,6 +28,8 @@ const boundaryLeaves = new Set([
   "lib/errors/tagged-errors.ts",
   // Per-process work admission counts scan slots and memory; it reads no data.
   "lib/load/work-admission.ts",
+  // Bounded DOCX parser child worker host operates only on caller-supplied bytes; it reads no data.
+  "lib/file-scan/docx-parser-host.ts",
 ]);
 
 const allowedModules = new Set([
@@ -67,6 +69,7 @@ const allowedModules = new Set([
   // alone: a bounded compound-file reader and the encrypted layout check.
   "lib/files/compound-file.ts",
   "lib/files/encrypted-ooxml.ts",
+  "lib/runtime-worker-path.ts",
   "lib/sanitize-filename.ts",
   "lib/type-guards.ts",
   "lib/workflow/starter-playbooks.ts",

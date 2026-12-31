@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Ülevaatuse otsust salvestatakse…",
     "barLabel": "Soovituste ülevaatus",
     "blockedCollaboration": "Jagatud muutmisseanss on veel avanemas. Proovi hetke pärast uuesti.",
+    "blockedOlderVersion": "See on vanem versioon. Muuta saab ainult praegust versiooni.",
     "blockedOpening": "Dokument on veel avanemas. Proovi hetke pärast uuesti.",
     "blockedReadOnly": "See jagatud dokument on avatud ainult lugemiseks.",
     "change": {

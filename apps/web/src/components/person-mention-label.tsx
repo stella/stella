@@ -26,9 +26,6 @@ export const PersonMentionLabel = ({
       name={mention.name}
       nameClassName="text-inherit font-normal"
       {...(className === undefined ? {} : { className: cn(className) })}
-      {...(mention.hideAvatar === undefined
-        ? {}
-        : { hideAvatar: mention.hideAvatar })}
     />
   );
 };

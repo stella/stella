@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "تحدّث عن {title}",
     "sourcePlaceholderAction": "تحدّث عن",
+    "sourceVersion": "الإصدار {version, number}",
     "sources": "المصادر:",
     "steerPrompt": "إرسال إلى الذكاء الاصطناعي أثناء عمله",
     "steerRefused": {

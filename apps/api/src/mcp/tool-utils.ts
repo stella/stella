@@ -48,7 +48,10 @@ import {
   reportToolOutputDegrade,
 } from "@/api/lib/chat/tool-output-degrade";
 import { maskUuids } from "@/api/lib/chat/uuid-mask";
-import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
+import {
+  docxParserRefusalHandlerError,
+  resolveHandlerError,
+} from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
@@ -1038,6 +1041,22 @@ export const internalFailureResult = (
   }
   if (timeout === null && isSearchIndexUnavailable(error)) {
     return searchIndexUnavailableResult(error);
+  }
+  const docxRefusal =
+    timeout === null ? docxParserRefusalHandlerError(error) : null;
+  if (docxRefusal !== null) {
+    if (docxRefusal.status === 503) {
+      return structuredErrorResult({
+        code: "upstream_unavailable",
+        message: docxRefusal.message,
+        hint: MCP_UPSTREAM_UNAVAILABLE_HINT,
+        retryable: true,
+        ...(docxRefusal.retryAfterMs === undefined
+          ? {}
+          : { retryAfterMs: docxRefusal.retryAfterMs }),
+      });
+    }
+    return structuredErrorResult(projectMcpRefusal(docxRefusal));
   }
   if (
     timeout === null &&

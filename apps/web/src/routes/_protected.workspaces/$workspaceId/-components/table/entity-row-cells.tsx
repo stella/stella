@@ -60,7 +60,10 @@ import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
-import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
+import {
+  EntryNameEditor,
+  FileNameEditor,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import {
   inspectorTabForEntity,
   useInspectorFlash,
@@ -163,6 +166,37 @@ const areDraggableRowPropsEqual = (
   prev.onStopEditing === next.onStopEditing &&
   prev.onToggleExpandedCell === next.onToggleExpandedCell;
 
+const useRowInspector = (
+  entity: TableTreeNode,
+  rowRef: React.RefObject<HTMLDivElement | null>,
+  visibleCells: TableCell[],
+) => {
+  const rowState = useInspectorTabsStore(
+    useShallow((state) => {
+      const tab = inspectorTabForEntity(state, entity.entityId);
+      return {
+        activeEntityId: tab?.type === "pdf" ? tab.entityId : null,
+        activeRow:
+          tab?.type === "task" ||
+          (tab?.type === "pdf" && cellProperty(entity, tab) === null),
+      };
+    }),
+  );
+
+  useInspectorFlash(entity.entityId, rowRef, (rowElement, tab) => {
+    const property = cellProperty(entity, tab);
+    if (property === null) {
+      return rowElement;
+    }
+    const cellIndex = visibleCells.findIndex(
+      (cell) => cell.column.id === property,
+    );
+    return cellIndex === -1 ? null : rowElement.children.item(cellIndex);
+  });
+
+  return rowState;
+};
+
 export const DraggableRow = memo(
   ({
     row,
@@ -215,28 +249,11 @@ export const DraggableRow = memo(
       : undefined;
     const name = getEntityName(entity);
     const file = getFirstFile(entity);
-    const { activeEntityId, activeRow } = useInspectorTabsStore(
-      useShallow((state) => {
-        const tab = inspectorTabForEntity(state, entity.entityId);
-        return {
-          activeEntityId: tab?.type === "pdf" ? tab.entityId : null,
-          activeRow:
-            tab?.type === "task" ||
-            (tab?.type === "pdf" && cellProperty(entity, tab) === null),
-        };
-      }),
+    const { activeEntityId, activeRow } = useRowInspector(
+      entity,
+      rowRef,
+      visibleCells,
     );
-
-    useInspectorFlash(entity.entityId, rowRef, (rowElement, tab) => {
-      const property = cellProperty(entity, tab);
-      if (property === null) {
-        return rowElement;
-      }
-      const cellIndex = visibleCells.findIndex(
-        (cell) => cell.column.id === property,
-      );
-      return cellIndex === -1 ? null : rowElement.children.item(cellIndex);
-    });
 
     const { isDropTarget, pendingDrop } = useVersionOrNewFileDrop({
       entity,
@@ -353,7 +370,9 @@ export const DraggableRow = memo(
             }
           }}
           onRename={
-            isFolder ? () => onStartEditing(entity.entityId) : undefined
+            isFolder || (entity.kind === "document" && file)
+              ? () => onStartEditing(entity.entityId)
+              : undefined
           }
           open={contextOpen}
           selectedEntities={contextOpen ? bulkEntities : undefined}
@@ -458,6 +477,20 @@ export const DraggableRow = memo(
           ref={setRowRef}
         >
           <DataRowCells
+            rename={
+              isEditing && file
+                ? {
+                    propertyId: file.propertyId,
+                    editor: (
+                      <FileNameEditor
+                        name={name}
+                        onClose={onStopEditing}
+                        onRename={(typed) => onRename(entity.entityId, typed)}
+                      />
+                    ),
+                  }
+                : null
+            }
             expandedCellId={expandedCellId}
             contentMode={contentMode}
             hasExpandedCell={isFocusedExpansionRow}
@@ -612,6 +645,7 @@ const FolderTableRow = ({
 };
 
 type DataRowCellsProps = {
+  rename: { propertyId: string; editor: React.ReactNode } | null;
   expandedCellId: string | null;
   contentMode: TableContentMode;
   hasExpandedCell: boolean;
@@ -628,6 +662,7 @@ type DataRowCellsProps = {
 };
 
 const DataRowCells = ({
+  rename,
   expandedCellId,
   contentMode,
   hasExpandedCell,
@@ -641,6 +676,10 @@ const DataRowCells = ({
   const firstValueCell = visibleCells.find(
     ({ column }) => column.id !== selectColId,
   );
+  const editingCell =
+    rename &&
+    (visibleCells.find((cell) => cell.column.id === rename.propertyId) ??
+      firstValueCell);
   return visibleCells.map((cell, cellIndex) => {
     const isSelectCell = cell.column.id === selectColId;
     const isAddPropertyCell = cell.column.id === addPropertyColId;
@@ -704,7 +743,9 @@ const DataRowCells = ({
             actions={cell === firstValueCell ? rowActions : undefined}
             layout={getCellContentLayout({ contentMode, isExpandedCell })}
           >
-            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+            {cell === editingCell
+              ? rename?.editor
+              : flexRender(cell.column.columnDef.cell, cell.getContext())}
           </EntityCellContent>
         )}
       </Cell>
@@ -762,7 +803,7 @@ const getEntityCellContentClasses = (
     case "expanded":
       return {
         frame:
-          "border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-40 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
+          "border-border bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-40 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
         items: "flex min-w-0 flex-1 items-start gap-1.5",
       };
     default:

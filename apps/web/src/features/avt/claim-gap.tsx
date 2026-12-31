@@ -823,7 +823,7 @@ export const RecheckSummary = ({ recheck, state }: RecheckSummaryProps) => {
   );
   const original = recheck.original.verdict.state;
   return (
-    <div className="bg-muted/60 flex flex-col gap-1.5 rounded-md p-3">
+    <div className="bg-muted flex flex-col gap-1.5 rounded-md p-3">
       <p className="text-muted-foreground flex items-start gap-1.5 text-xs leading-relaxed">
         <RefreshCwIcon
           aria-hidden="true"

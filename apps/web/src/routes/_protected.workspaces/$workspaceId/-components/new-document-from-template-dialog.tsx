@@ -189,7 +189,7 @@ const TemplatePickList = ({
               onClick={() => onPick({ id: template.id, name: template.name })}
               variant="plain"
             >
-              <span className="hover:bg-muted/50 flex w-full items-center gap-3 px-3 py-2.5">
+              <span className="hover:bg-muted-subtle flex w-full items-center gap-3 px-3 py-2.5">
                 <div className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-lg">
                   <LayoutTemplateIcon className="text-muted-foreground size-4" />
                 </div>

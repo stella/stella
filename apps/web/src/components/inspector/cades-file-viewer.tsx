@@ -11,6 +11,7 @@ import { cn } from "@stll/ui/utils";
 
 import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
+import { DocumentIcon } from "@/components/document-icon";
 import {
   FilePartList,
   FilePartViewer,
@@ -89,9 +90,15 @@ export const CadesFileViewer = ({
           {...(hasPdf ? {} : DOCKED_COMPOSER_CLEARANCE)}
           className="space-y-3 p-4"
         >
-          <Heading className="wrap-break-word" level={2} variant="section">
-            <BidiText>{data.fileName}</BidiText>
-          </Heading>
+          <div className="flex items-center gap-2">
+            <DocumentIcon
+              className="size-4 shrink-0"
+              fileName={data.fileName}
+            />
+            <Heading className="wrap-break-word" level={2} variant="section">
+              <BidiText>{data.fileName}</BidiText>
+            </Heading>
+          </div>
           <p className="text-muted-foreground text-sm">
             {t("signedFile.unverified")}
           </p>

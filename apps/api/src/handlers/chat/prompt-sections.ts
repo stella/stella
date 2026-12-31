@@ -1,4 +1,6 @@
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
+import type { SafeId } from "@/api/lib/branded-types";
+import { redactPromptText } from "@/api/lib/chat/model-ingress-guard";
 import { fittedPart } from "@/api/lib/chat/prompt-parts";
 import type { FittedPromptPart } from "@/api/lib/chat/prompt-parts";
 
@@ -74,3 +76,29 @@ export const fixedPromptSection = (
   section: PromptSectionName,
   text: string,
 ): PromptSection => promptSection(section, () => text);
+
+/** Sections stella words itself, matters included: a withheld id in one of
+ *  them is refused by `guardModelSystemPrompt`, not redacted. */
+const STELLA_WORDED_SECTIONS: ReadonlySet<PromptSectionName> = new Set([
+  "browser",
+  "connectedMatter",
+  "matterScope",
+]);
+
+/** The sections with withheld matter ids taken out of the text that people,
+ *  documents and connectors bring into them. */
+export const redactAuthoredSections = (
+  sections: readonly PromptSection[],
+  withheldMatterIds: readonly SafeId<"workspace">[],
+): PromptSection[] =>
+  sections.map((part) =>
+    STELLA_WORDED_SECTIONS.has(part.section)
+      ? part
+      : promptSection(part.section, (maxChars) =>
+          redactPromptText({
+            path: `$.${part.section}`,
+            text: part.fit(maxChars),
+            workspaceIds: withheldMatterIds,
+          }),
+        ),
+  );

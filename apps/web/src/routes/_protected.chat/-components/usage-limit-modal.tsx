@@ -53,7 +53,7 @@ export const UsageLimitModal = ({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="bg-muted/40 rounded-md p-3 text-sm">
+        <div className="bg-muted-subtle rounded-md p-3 text-sm">
           <div className="flex justify-between">
             <span className="text-muted-foreground">
               {t("settings.organization.usageLimitNeeded")}

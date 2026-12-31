@@ -134,7 +134,8 @@ type DocxBrowserEditorBaseProps = {
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;
   canUnlock: boolean;
-  onBlockedUnlock?: (() => void) | undefined;
+  /** Read, not edited: `canUnlock` is false then, and this is why. */
+  isOlderVersion: boolean;
   onUnlockedChange?: ((isUnlocked: boolean) => void) | undefined;
   onSaved?: ((fieldId: string) => void) | undefined;
   onScrollTopChange?: ((scrollTop: number) => void) | undefined;
@@ -354,7 +355,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     canUnlock,
     isEditing = true,
     onClose,
-    onBlockedUnlock,
+    isOlderVersion,
     onEvidenceReferencesDialogStateChange,
     onUnlockedChange,
     scaleOffset = 0,
@@ -435,7 +436,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     editSession,
     fieldId,
     isEditing,
-    onBlockedUnlock,
+    isOlderVersion,
     onClose,
     pendingEditRequestRef,
     previewFile,

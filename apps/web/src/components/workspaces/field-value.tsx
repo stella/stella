@@ -196,7 +196,7 @@ const PersonFieldValue = ({
       className={cn(
         "flex max-w-full min-w-0 items-center",
         resolvedVariant === "kanban"
-          ? "text-muted-foreground bg-muted/60 gap-1 rounded-sm px-1.5 py-0.5 text-xs leading-none"
+          ? "text-muted-foreground bg-muted gap-1 rounded-sm px-1.5 py-0.5 text-xs leading-none"
           : "gap-1.5 text-sm",
       )}
     >
@@ -362,7 +362,7 @@ const DateFieldValue = ({
 
   if (variant === "kanban") {
     return (
-      <span className="text-muted-foreground bg-muted/60 rounded-sm px-1.5 py-0.5 text-xs leading-none">
+      <span className="text-muted-foreground bg-muted rounded-sm px-1.5 py-0.5 text-xs leading-none">
         {formatted}
       </span>
     );

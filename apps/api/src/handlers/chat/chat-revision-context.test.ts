@@ -14,6 +14,7 @@ import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   wholeChatPrompt,
@@ -86,6 +87,27 @@ describe("accepted answer edits in later-turn context", () => {
     expect(edited.safePrompt).not.toContain("ACCEPTED ANSWER EDITS");
     expect(edited.cacheStablePrefix).toBe(unedited.cacheStablePrefix);
     expect(wholeChatPrompt(unedited)).not.toContain("ACCEPTED ANSWER EDITS");
+  });
+
+  test("names matters and documents in quoted edits by chat ref", async () => {
+    const matterId = "00000000-0000-4000-8000-000000000003";
+    const documentId = "00000000-0000-4000-8000-000000000004";
+    const prompt = wholeChatPrompt(
+      (
+        await assemble([
+          change(
+            `See [Lease](#stella-entity=${matterId}:${documentId}).`,
+            `Open [Matter](#stella-workspace=${matterId}) or ${getAppBaseUrl()}/workspaces/${matterId}/files now.`,
+          ),
+        ])
+      ).unwrap(),
+    );
+
+    expect(prompt).toContain("[Lease](#stella-entity-ref=");
+    expect(prompt).toContain("[Matter](#stella-workspace-ref=");
+    expect(prompt).toContain("[matter](#stella-workspace-ref=");
+    expect(prompt).not.toContain(matterId);
+    expect(prompt).not.toContain(documentId);
   });
 
   test("caps the entire attached section and each changed excerpt", async () => {

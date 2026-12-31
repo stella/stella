@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Chat über {title}",
     "sourcePlaceholderAction": "Chat über",
+    "sourceVersion": "Version {version, number}",
     "sources": "Quellen:",
     "steerPrompt": "An die KI senden, während sie arbeitet",
     "steerRefused": {

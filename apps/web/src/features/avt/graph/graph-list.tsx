@@ -136,7 +136,7 @@ export const GraphList = ({
                       onClick={() => onOpenClaim(claim)}
                       variant="plain"
                     >
-                      <span className="hover:bg-muted/60 flex items-start gap-2 rounded-md px-1.5 py-1 text-start text-sm">
+                      <span className="hover:bg-muted flex items-start gap-2 rounded-md px-1.5 py-1 text-start text-sm">
                         <span className="mt-1.5">
                           <StateSwatch state={claim.state} />
                         </span>
