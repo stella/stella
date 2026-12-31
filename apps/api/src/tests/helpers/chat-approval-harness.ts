@@ -361,6 +361,7 @@ export const createApprovalHarness = ({
   beforeTurnSettles,
   boundaryAnonymizer,
   browserExtension,
+  duringApprovedCall,
   failingApprovalNames = [],
   grantableApprovalConnectorId,
   ids,
@@ -420,6 +421,8 @@ export const createApprovalHarness = ({
    * `executions`. None by default.
    */
   failingApprovalNames?: readonly string[] | undefined;
+  /** Runs inside the approval-gated tool, which goes on once it resolves. */
+  duringApprovedCall?: ((name: string) => Promise<void>) | undefined;
   /**
    * Serves `APPROVAL_TOOL_NAME` from this installed connector, so a stored
    * grant on the connector covers it, as it covers a real connector's tools.
@@ -544,6 +547,7 @@ export const createApprovalHarness = ({
       needsApproval: true,
     }).server(async ({ name }) => {
       executions.push(name);
+      await duringApprovedCall?.(name);
       if (failingApprovalNames.includes(name)) {
         throw new ApprovalToolFailure({
           message: `The external service could not delete ${name}`,

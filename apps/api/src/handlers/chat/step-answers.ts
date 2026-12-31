@@ -131,48 +131,121 @@ const answerIndexInStep = (
 };
 
 /**
- * Each call answered in its own step, including results reconstructed by a
- * snapshot and answers synthesized by the SDK (a denial, most often). The
- * SDK can append either after later steps, so a request rebuilt from the
- * thread no longer begins with the request that answered the call. Only the
+ * `parts` with one result for each call: a finished one before an error, and
+ * the first of either. Returns the input when every call has one at most.
+ */
+const withOneResultPerCall = (
+  parts: readonly ChatPart[],
+): readonly ChatPart[] => {
+  const chosen = new Map<string, ToolResultPart>();
+  for (const part of parts) {
+    if (part.type !== "tool-result" || part.state === "streaming") {
+      continue;
+    }
+    const earlier = chosen.get(part.toolCallId);
+    if (
+      earlier === undefined ||
+      (earlier.state === "error" && part.state === "complete")
+    ) {
+      chosen.set(part.toolCallId, part);
+    }
+  }
+  const kept = parts.filter(
+    (part) =>
+      part.type !== "tool-result" ||
+      part.state === "streaming" ||
+      chosen.get(part.toolCallId) === part,
+  );
+  return kept.length === parts.length ? parts : kept;
+};
+
+/**
+ * Whether the result at `resultIndex` comes after the model message of its
+ * call at `callIndex` was answered. The SDK ends a model message at a result,
+ * so any other part behind one begins the next; so does a call of another
+ * step.
+ */
+const isOutsideItsStep = (
+  parts: readonly ChatPart[],
+  call: ToolCallPart,
+  callIndex: number,
+  resultIndex: number,
+): boolean => {
+  if (resultIndex < callIndex) {
+    return true;
+  }
+  const between = parts.slice(callIndex + 1, resultIndex);
+  const firstResult = between.findIndex((part) => part.type === "tool-result");
+  return between.some(
+    (part, index) =>
+      (part.type === "tool-call" && !callOfSameStep(call, part)) ||
+      (part.type !== "tool-result" &&
+        firstResult !== -1 &&
+        index > firstResult),
+  );
+};
+
+/**
+ * `parts` with every result among its own step's. Moving one can part another
+ * from its call, so this goes on until none is outside its step. A moved
+ * result stays right behind its run of calls, so each moves once at most and
+ * the number of results bounds the passes; an order still open after them is
+ * refused and logged where the request's transcript is closed.
+ */
+const withResultsInTheirStep = (
+  inputParts: readonly ChatPart[],
+  progress: MessageProgress,
+): readonly ChatPart[] => {
+  let parts = inputParts;
+  const results = inputParts.filter((part) => part.type === "tool-result");
+  for (let pass = 0; pass <= results.length; pass += 1) {
+    const before = parts;
+    for (const result of before) {
+      if (result.type !== "tool-result") {
+        continue;
+      }
+      const callIndex = parts.findIndex(
+        (part) => part.type === "tool-call" && part.id === result.toolCallId,
+      );
+      const call = parts[callIndex];
+      if (
+        call?.type !== "tool-call" ||
+        !isOutsideItsStep(parts, call, callIndex, parts.indexOf(result))
+      ) {
+        continue;
+      }
+      const reordered = parts.filter((part) => part !== result);
+      reordered.splice(
+        answerIndexInStep(reordered, call, reordered.indexOf(call), progress),
+        0,
+        result,
+      );
+      parts = reordered;
+    }
+    if (parts === before) {
+      break;
+    }
+  }
+  return parts;
+};
+
+/**
+ * Each call answered once, in its own step, including results reconstructed
+ * by a snapshot and answers synthesized by the SDK (a denial, most often). A
+ * result can be stored after later steps, or behind a later part of its own
+ * step, where the SDK no longer reads it as the call's answer. Only the
  * provider request reads this: the stored message keeps its parts.
- * Idempotent; returns the input when nothing moves.
+ * Returns the input when nothing moves. Idempotent for finished results; while
+ * one still streams behind text, a second pass can add its call's answer.
  */
 export const answerCallsInTheirStep = (
   inputParts: readonly ChatPart[],
   progress: MessageProgress = "ended",
 ): readonly ChatPart[] => {
-  let parts = inputParts;
-  // SDK snapshots append results after later steps' calls. Provider history
-  // must keep each result with its own step, whether stored or synthesized.
-  for (const result of inputParts) {
-    if (result.type !== "tool-result") {
-      continue;
-    }
-    const callIndex = parts.findIndex(
-      (part) => part.type === "tool-call" && part.id === result.toolCallId,
-    );
-    const call = parts[callIndex];
-    const resultIndex = parts.indexOf(result);
-    if (
-      call?.type !== "tool-call" ||
-      !parts
-        .slice(callIndex + 1, resultIndex)
-        .some(
-          (part) => part.type === "tool-call" && !callOfSameStep(call, part),
-        )
-    ) {
-      continue;
-    }
-    const reordered = [...parts];
-    reordered.splice(resultIndex, 1);
-    reordered.splice(
-      answerIndexInStep(reordered, call, callIndex, progress),
-      0,
-      result,
-    );
-    parts = reordered;
-  }
+  const parts = withResultsInTheirStep(
+    withOneResultPerCall(inputParts),
+    progress,
+  );
   const answeredIds = new Set(
     parts.flatMap((part) =>
       part.type === "tool-result" && part.state !== "streaming"
@@ -195,10 +268,15 @@ export const answerCallsInTheirStep = (
   }
   return answers.length === 0
     ? parts
-    : parts.flatMap((part, index) => [
-        ...answers.flatMap(({ answer, at }) => (at === index ? [answer] : [])),
-        part,
-      ]);
+    : withResultsInTheirStep(
+        parts.flatMap((part, index) => [
+          ...answers.flatMap(({ answer, at }) =>
+            at === index ? [answer] : [],
+          ),
+          part,
+        ]),
+        progress,
+      );
 };
 
 /** `messages` with every assistant message's calls answered in their own
