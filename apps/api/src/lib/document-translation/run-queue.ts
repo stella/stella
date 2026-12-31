@@ -880,7 +880,8 @@ const translateBilingualWithAI = async (
     return Result.err("unsupported_format");
   }
   const manifest = await Result.tryPromise({
-    try: async () => await readScannedBilingualDocx(conversion.value.file),
+    try: async () =>
+      await readScannedBilingualDocx(conversion.value.file, "background"),
     catch: (cause) => cause,
   });
   if (Result.isError(manifest)) {

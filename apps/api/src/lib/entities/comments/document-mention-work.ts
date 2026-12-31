@@ -313,10 +313,13 @@ export const documentCommentMentionWork = defineOwedWork(
     const scope = { db, organizationId, propertyId, workspaceId };
     const storedResult = await readVersionComments({ ...scope, versionId });
     if (Result.isError(storedResult)) {
-      if (isDocumentParserLimitError(storedResult.error)) {
-        const kind =
-          storedResult.error.reason === "timeout" ? "timeout" : "resource";
-        logger.info("document_mention.parser_limit_skipped", { kind });
+      if (
+        isDocumentParserLimitError(storedResult.error) &&
+        storedResult.error.reason !== "timeout"
+      ) {
+        logger.info("document_mention.parser_limit_skipped", {
+          kind: "resource",
+        });
         return Result.ok();
       }
       return Result.err(storedResult.error);
@@ -332,10 +335,13 @@ export const documentCommentMentionWork = defineOwedWork(
       versionId: startedFromVersionId,
     });
     if (Result.isError(beforeResult)) {
-      if (isDocumentParserLimitError(beforeResult.error)) {
-        const kind =
-          beforeResult.error.reason === "timeout" ? "timeout" : "resource";
-        logger.info("document_mention.parser_limit_skipped", { kind });
+      if (
+        isDocumentParserLimitError(beforeResult.error) &&
+        beforeResult.error.reason !== "timeout"
+      ) {
+        logger.info("document_mention.parser_limit_skipped", {
+          kind: "resource",
+        });
         return Result.ok();
       }
       return Result.err(beforeResult.error);

@@ -72,6 +72,8 @@ export const readDocxVersionMarkdown = async ({
               mimeType: DOCX_MIME_TYPE,
               signal,
             }),
+            undefined,
+            "background",
           ),
         {
           label: "read_content_across_matters:docx-to-markdown",

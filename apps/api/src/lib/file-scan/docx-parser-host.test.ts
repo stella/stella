@@ -12,9 +12,11 @@ import {
   parseDocx,
   readBilingualDocx,
 } from "@stll/folio-core/server";
+import { waitFor } from "@stll/test-kit";
 
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
+import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { httpFailureAnswer } from "@/api/lib/errors/http-failure-answer";
@@ -29,7 +31,7 @@ import {
   DOCX_PARSER_VERSION,
 } from "@/api/lib/file-scan/docx-parser-host";
 import {
-  admitWork,
+  acquireChildWorkerRss,
   readChildWorkerBudgetMetrics,
   resetWorkAdmissionForTesting,
   WorkRefusal,
@@ -102,6 +104,19 @@ for await (const chunk of Bun.stdin.stream()) {
     }
     if (marker === "SLOW_20MS") {
       await Bun.sleep(20);
+    }
+    if (marker === "SLOW_80MS") {
+      await Bun.sleep(80);
+    }
+    if (marker === "HIGH_RSS_DELAYED_EXIT") {
+      writeFrame({
+        id: req.id,
+        ok: true,
+        result: { echoed: marker, pid: process.pid },
+        rssBytes: 300 * 1024 * 1024,
+      });
+      await Bun.sleep(150);
+      continue;
     }
     writeFrame({
       id: req.id,
@@ -284,7 +299,36 @@ describe("docx-parser-host (binary light lane)", () => {
     expect(answer.retryAfterSeconds).toBe(3);
   });
 
-  test("idle persistent worker holds its RSS reservation and is cleanly evicted when another pool needs budget", async () => {
+  test("recycled worker with delayed exit never kills the next call on a replacement worker", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 512 * 1024 * 1024,
+      softRecycleRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const first = v.parse(
+        echoResponseSchema,
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("HIGH_RSS_DELAYED_EXIT"),
+        }),
+      );
+      // Immediately issue a second call (80ms) while worker #1 is exiting.
+      const second = v.parse(
+        echoResponseSchema,
+        await host.execute({ op: "parseDocx", bytes: toAb("SLOW_80MS") }),
+      );
+      expect(second.echoed).toBe("SLOW_80MS");
+      expect(second.pid).not.toBe(first.pid);
+      expect(host.stats().outcomes["parseDocx"]?.crashed ?? 0).toBe(0);
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("busy light worker cannot be evicted mid-turn, and notifies waiting child RSS callers the instant it becomes idle", async () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
     const host = createDocxLightWorkerHost({
       workerPath,
@@ -292,44 +336,110 @@ describe("docx-parser-host (binary light lane)", () => {
       maxRssBytes: 512 * 1024 * 1024,
     });
     try {
-      await host.execute({ op: "parseDocx", bytes: toAb("WARM") });
-      expect(host.stats().workerAlive).toBe(true);
-      expect(readChildWorkerBudgetMetrics().bytesInFlight).toBe(
-        512 * 1024 * 1024,
+      const busyCall = host.execute({
+        op: "parseDocx",
+        bytes: toAb("SLOW_80MS"),
+      });
+      await waitFor(
+        () =>
+          readChildWorkerBudgetMetrics().bytesInFlight === 512 * 1024 * 1024,
       );
 
-      // Acquire docx-heavy (896 MiB) + pdf-render (512 MiB) = 1408 MiB:
-      // idle light worker (512 MiB) must be evicted so total stays <= 1408 MiB.
-      const releaseHeavy = Promise.withResolvers<undefined>();
-      const heavyEntered = Promise.withResolvers<undefined>();
-      const heavy = admitWork({
-        pool: "docx-heavy",
-        kind: "compare",
-        run: async () => {
-          heavyEntered.resolve(undefined);
-          await releaseHeavy.promise;
-        },
+      const contender = await acquireChildWorkerRss({
+        bytes: 512 * 1024 * 1024,
+        maxWaitMs: 2000,
       });
-      await heavyEntered.promise;
-      expect(readChildWorkerBudgetMetrics().bytesInFlight).toBe(
-        1408 * 1024 * 1024,
-      );
-
-      const pdf = await admitWork({
-        pool: "pdf-render",
-        kind: "pdf",
-        run: async () => {
-          expect(host.stats().workerAlive).toBe(false);
-          expect(readChildWorkerBudgetMetrics().bytesInFlight).toBe(
-            1408 * 1024 * 1024,
-          );
-          return "ok";
-        },
-      });
-      expect(pdf.isOk()).toBe(true);
-      releaseHeavy.resolve(undefined);
-      await heavy;
+      expect(contender.isOk()).toBe(true);
+      expect(host.stats().workerAlive).toBe(false);
+      if (contender.isOk()) {
+        contender.value();
+      }
+      await busyCall;
       expect(readChildWorkerBudgetMetrics().bytesInFlight).toBe(0);
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("binary frame reader handles a 60 MiB frame in 64 KiB chunks in linear time", () => {
+    const totalBytes = 60 * 1024 * 1024;
+    const chunkSize = 64 * 1024;
+    let receivedLength = 0;
+    let firstByte = -1;
+    let lastByte = -1;
+
+    const reader = createBinaryFrameReader({
+      maxFrameBytes: 64 * 1024 * 1024,
+      onFrame: (frame) => {
+        receivedLength = frame.byteLength;
+        firstByte = frame[0] ?? -1;
+        lastByte = frame[frame.byteLength - 1] ?? -1;
+      },
+    });
+
+    const header = new Uint8Array(4);
+    new DataView(header.buffer).setUint32(0, totalBytes, false);
+    expect(reader.push(header)).toBe("ok");
+
+    const chunk = new Uint8Array(chunkSize);
+    chunk.fill(0x5a);
+    let sent = 0;
+    let chunkCount = 0;
+    while (sent < totalBytes) {
+      const size = Math.min(chunkSize, totalBytes - sent);
+      const slice = size === chunkSize ? chunk : chunk.subarray(0, size);
+      expect(reader.push(slice)).toBe("ok");
+      sent += size;
+      chunkCount += 1;
+    }
+
+    expect(chunkCount).toBe(960);
+    expect(receivedLength).toBe(totalBytes);
+    expect(firstByte).toBe(0x5a);
+    expect(lastByte).toBe(0x5a);
+  });
+
+  test("verifySafeToOpen retries a timeout once before short-TTL caching and re-tries after TTL expiry", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    let now = 1_000_000;
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 120,
+      maxRssBytes: 256 * 1024 * 1024,
+      openCheckTimeoutTtlMs: 60_000,
+      nowMs: () => now,
+    });
+    try {
+      let err1: unknown;
+      try {
+        await host.verifySafeToOpen(toAb("HANG"));
+      } catch (error) {
+        err1 = error;
+      }
+      expect(DocumentParserLimitError.is(err1)).toBe(true);
+      // Must have tried twice (initial + 1 solo retry).
+      expect(host.stats().outcomes["openCheck"]?.timeout).toBe(2);
+
+      // Within TTL: served from cache without spawning another worker.
+      let err2: unknown;
+      try {
+        await host.verifySafeToOpen(toAb("HANG"));
+      } catch (error) {
+        err2 = error;
+      }
+      expect(DocumentParserLimitError.is(err2)).toBe(true);
+      expect(host.stats().outcomes["openCheck"]?.timeout).toBe(2);
+
+      // After TTL expiry: runs again (2 more attempts).
+      now += 61_000;
+      let err3: unknown;
+      try {
+        await host.verifySafeToOpen(toAb("HANG"));
+      } catch (error) {
+        err3 = error;
+      }
+      expect(DocumentParserLimitError.is(err3)).toBe(true);
+      expect(host.stats().outcomes["openCheck"]?.timeout).toBe(4);
     } finally {
       host.shutdown();
     }

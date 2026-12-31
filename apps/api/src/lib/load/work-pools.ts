@@ -6,8 +6,6 @@ export const WORK_POOLS = [
   "pdf-render",
   "document-mask",
   "chat-script",
-  "docx-light",
-  "docx-heavy",
 ] as const;
 export type WorkPool = (typeof WORK_POOLS)[number];
 
@@ -18,9 +16,6 @@ export type WorkPoolLimits = {
   maxWaitMs: number;
   deadlineMs: number;
   memoryCloseAt: number;
-  /** Child-process RSS reservation charged against the shared child-worker
-   *  budget (`LIMITS.childWorkerRssBudgetBytes`); 0 for in-process pools. */
-  childRssBytes: number;
 };
 
 export const WORK_POOL_LIMITS = {
@@ -31,7 +26,6 @@ export const WORK_POOL_LIMITS = {
     maxWaitMs: LIMITS.workPoolHeavySidecarMaxWaitMs,
     deadlineMs: LIMITS.workPoolHeavySidecarDeadlineMs,
     memoryCloseAt: 0.6,
-    childRssBytes: LIMITS.pdfRenderWorkerRssMaxBytes,
   },
   "file-scan": {
     slots: LIMITS.workPoolFileScanSlots,
@@ -42,7 +36,6 @@ export const WORK_POOL_LIMITS = {
     // Scans already hold the upload's bytes; the slot bounds their CPU, and
     // refusing on memory would fail ordinary uploads on a busy process.
     memoryCloseAt: Number.POSITIVE_INFINITY,
-    childRssBytes: 0,
   },
   "pdf-render": {
     slots: LIMITS.workPoolPdfRenderSlots,
@@ -56,7 +49,6 @@ export const WORK_POOL_LIMITS = {
     // The memory a render uses is the worker's, which this process's RSS
     // does not show; the worker's ceiling bounds it instead.
     memoryCloseAt: Number.POSITIVE_INFINITY,
-    childRssBytes: LIMITS.pdfRenderWorkerRssMaxBytes,
   },
   "document-mask": {
     slots: LIMITS.workPoolDocumentMaskSlots,
@@ -67,7 +59,6 @@ export const WORK_POOL_LIMITS = {
     // The worker's own timeout stops it first.
     deadlineMs: LIMITS.documentMaskSearchTimeoutMs + 5000,
     memoryCloseAt: 0.6,
-    childRssBytes: LIMITS.documentMaskWorkerRssMaxBytes,
   },
   "chat-script": {
     slots: LIMITS.workPoolChatScriptSlots,
@@ -78,27 +69,5 @@ export const WORK_POOL_LIMITS = {
     deadlineMs: LIMITS.workPoolChatScriptDeadlineMs,
     // The memory is the script process's, bounded by its own ceiling.
     memoryCloseAt: Number.POSITIVE_INFINITY,
-    childRssBytes: LIMITS.chatScriptWorkerRssMaxBytes,
-  },
-  "docx-light": {
-    slots: LIMITS.workPoolDocxLightSlots,
-    bytes: 0,
-    maxWaiters: LIMITS.workPoolDocxLightMaxWaiters,
-    maxWaitMs: LIMITS.workPoolDocxLightMaxWaitMs,
-    deadlineMs: LIMITS.workPoolDocxLightDeadlineMs,
-    memoryCloseAt: Number.POSITIVE_INFINITY,
-    // The persistent light worker holds its 512 MiB child-worker reservation
-    // for its entire live lifetime (including idle time) via
-    // `acquireChildWorkerRss` rather than per-call release.
-    childRssBytes: 0,
-  },
-  "docx-heavy": {
-    slots: LIMITS.workPoolDocxHeavySlots,
-    bytes: 0,
-    maxWaiters: LIMITS.workPoolDocxHeavyMaxWaiters,
-    maxWaitMs: LIMITS.workPoolDocxHeavyMaxWaitMs,
-    deadlineMs: LIMITS.workPoolDocxHeavyDeadlineMs,
-    memoryCloseAt: Number.POSITIVE_INFINITY,
-    childRssBytes: LIMITS.docxHeavyWorkerRssMaxBytes,
   },
 } as const satisfies Record<WorkPool, WorkPoolLimits>;

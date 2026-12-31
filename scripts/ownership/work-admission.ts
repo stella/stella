@@ -45,10 +45,6 @@ export default {
         path: "apps/api/src/handlers/chat/tools/execute/sandbox/run-sandbox.ts",
         reason: "Chat scripts hold the chat-script pool.",
       },
-      {
-        path: "apps/api/src/lib/file-scan/docx-parser-host.ts",
-        reason: "Bounded DOCX parser workers hold the docx-light pool.",
-      },
     ],
   },
 } as const satisfies OwnershipEntry;

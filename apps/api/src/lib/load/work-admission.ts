@@ -141,7 +141,7 @@ const createChildWorkerTracker = () => {
     slots: 6,
     bytes: LIMITS.childWorkerRssBudgetBytes,
     maxWaiters: 32,
-    maxWaitMs: LIMITS.workPoolDocxLightMaxWaitMs,
+    maxWaitMs: LIMITS.docxLightInteractiveMaxWaitMs,
     memoryOpen: () => true,
   });
   const idleEvictors = new Set<() => boolean>();
@@ -159,6 +159,22 @@ const createChildWorkerTracker = () => {
         budget.stats().bytesInFlight + neededBytes <=
           LIMITS.childWorkerRssBudgetBytes
       ) {
+        return;
+      }
+    }
+  };
+
+  /**
+   * Called by persistent child workers the moment they become idle. If another
+   * caller is already waiting on `childWorkerBudget`, immediately evicts idle
+   * children instead of letting the waiter time out beside a sleeping worker.
+   */
+  const notifyIdleAvailable = (): void => {
+    if (budget.stats().queued === 0) {
+      return;
+    }
+    for (const evict of idleEvictors) {
+      if (evict() && budget.stats().queued === 0) {
         return;
       }
     }
@@ -194,6 +210,7 @@ const createChildWorkerTracker = () => {
   return {
     budget,
     evictIdleFor,
+    notifyIdleAvailable,
     acquireRss,
     registerIdleEvictor: (evict: () => boolean): (() => void) => {
       idleEvictors.add(evict);
@@ -239,16 +256,6 @@ export const createWorkAdmission = ({
       processMemoryBytes,
       readRssBytes,
     ),
-    "docx-light": createPoolStateFor(
-      "docx-light",
-      processMemoryBytes,
-      readRssBytes,
-    ),
-    "docx-heavy": createPoolStateFor(
-      "docx-heavy",
-      processMemoryBytes,
-      readRssBytes,
-    ),
   } as const satisfies Record<WorkPool, PoolState>;
 
   const childWorkers = createChildWorkerTracker();
@@ -290,33 +297,6 @@ export const createWorkAdmission = ({
           bytes,
         });
       case "admitted": {
-        const childRssBytes = WORK_POOL_LIMITS[pool].childRssBytes;
-        let releaseChildBudget: (() => void) | undefined;
-        if (childRssBytes > 0) {
-          const remainingWaitMs =
-            maxWaitMs === undefined
-              ? WORK_POOL_LIMITS[pool].maxWaitMs
-              : Math.min(maxWaitMs, WORK_POOL_LIMITS[pool].maxWaitMs);
-          childWorkers.evictIdleFor(childRssBytes);
-          const childAcquired = await childWorkers.budget.acquire({
-            bytes: childRssBytes,
-            maxWaitMs: remainingWaitMs,
-            ...(signal === undefined ? {} : { signal }),
-          });
-          if (childAcquired.type === "refused") {
-            acquired.release();
-            return recordWorkRefusal({
-              state,
-              pool,
-              kind,
-              reason: childAcquired.reason,
-              startedAt,
-              retryAfterMs: childAcquired.retryAfterMs,
-              bytes: childRssBytes,
-            });
-          }
-          releaseChildBudget = childAcquired.release;
-        }
         const deadline = Math.min(
           deadlineMs ?? WORK_POOL_LIMITS[pool].deadlineMs,
           WORK_POOL_LIMITS[pool].deadlineMs,
@@ -333,7 +313,6 @@ export const createWorkAdmission = ({
           settled = true;
           clearTimeout(timer);
           hold.status = "settled";
-          releaseChildBudget?.();
           acquired.release();
         };
         const timer = setTimeout(() => {
@@ -385,6 +364,7 @@ export const createWorkAdmission = ({
     admit,
     acquireChildRss: childWorkers.acquireRss,
     registerIdleChildEvictor: childWorkers.registerIdleEvictor,
+    notifyIdleChildAvailable: childWorkers.notifyIdleAvailable,
     childWorkerStats: childWorkers.stats,
     stats: () =>
       ({
@@ -393,8 +373,6 @@ export const createWorkAdmission = ({
         "pdf-render": poolMetrics("pdf-render"),
         "document-mask": poolMetrics("document-mask"),
         "chat-script": poolMetrics("chat-script"),
-        "docx-light": poolMetrics("docx-light"),
-        "docx-heavy": poolMetrics("docx-heavy"),
       }) as const satisfies Record<WorkPool, ReturnType<typeof poolMetrics>>,
   };
 };
@@ -414,6 +392,9 @@ export const acquireChildWorkerRss: ReturnType<
   await getWorkAdmission().acquireChildRss(options);
 export const registerIdleChildEvictor = (evict: () => boolean): (() => void) =>
   getWorkAdmission().registerIdleChildEvictor(evict);
+export const notifyIdleChildAvailable = (): void => {
+  getWorkAdmission().notifyIdleChildAvailable();
+};
 export const readChildWorkerBudgetMetrics = () =>
   getWorkAdmission().childWorkerStats();
 export const readWorkPoolMetrics = () => getWorkAdmission().stats();

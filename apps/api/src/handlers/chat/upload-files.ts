@@ -780,7 +780,7 @@ export const hydrateFilePart = async ({
         Result.tryPromise({
           try: async () =>
             headOf(
-              await scannedDocxToMarkdown(stored),
+              await scannedDocxToMarkdown(stored, undefined, "interactive"),
               LIMITS.chatContextFileMaxChars,
             ),
           catch: (cause) =>

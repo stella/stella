@@ -56,8 +56,8 @@ export const derivedScannedFile = (
 
 export const parseScannedDocx = async (
   file: ScannedFile,
-  options?: Parameters<typeof parseDocx>[1],
-  priority: DocxLightPriority = "interactive",
+  options: Parameters<typeof parseDocx>[1] | undefined,
+  priority: DocxLightPriority,
 ): Promise<Awaited<ReturnType<typeof parseDocx>>> => {
   recordReadWork("astParses");
   if (isDocxParserInProcessFallback()) {
@@ -73,8 +73,8 @@ export const parseScannedDocx = async (
 
 export const scannedDocxToMarkdown = async (
   file: ScannedFile,
-  options?: Parameters<typeof docxToMarkdown>[1],
-  priority: DocxLightPriority = "interactive",
+  options: Parameters<typeof docxToMarkdown>[1] | undefined,
+  priority: DocxLightPriority,
 ): Promise<Awaited<ReturnType<typeof docxToMarkdown>>> => {
   recordReadWork("documentConversions");
   if (isDocxParserInProcessFallback()) {
@@ -90,7 +90,7 @@ export const scannedDocxToMarkdown = async (
 
 export const extractScannedDocxText = async (
   file: ScannedFile,
-  priority: DocxLightPriority = "interactive",
+  priority: DocxLightPriority,
 ): Promise<Awaited<ReturnType<typeof extractDocxText>>> => {
   recordReadWork("documentConversions");
   if (isDocxParserInProcessFallback()) {
@@ -145,7 +145,7 @@ export const createBilingualDocxFromScanned = async (
 
 export const readScannedBilingualDocx = async (
   file: ScannedFile,
-  priority: DocxLightPriority = "interactive",
+  priority: DocxLightPriority,
 ): Promise<Awaited<ReturnType<typeof readBilingualDocx>>> => {
   if (isDocxParserInProcessFallback()) {
     return await readBilingualDocx(file.bytes);
@@ -160,7 +160,7 @@ export const readScannedBilingualDocx = async (
 export const extractScannedDocumentStyleSet = async (
   file: ScannedFile,
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
-  priority: DocxLightPriority = "interactive",
+  priority: DocxLightPriority,
 ): Promise<Awaited<ReturnType<typeof extractDocumentStyleSetFromDocx>>> => {
   if (isDocxParserInProcessFallback()) {
     return await extractDocumentStyleSetFromDocx(file.bytes, options);

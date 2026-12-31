@@ -821,6 +821,7 @@ const readHuBhgyDocument = async (
       detectVariables: false,
       preloadFonts: false,
     },
+    "background",
   );
 };
 

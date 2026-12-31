@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
+import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
 import {
   SUBPROCESS_TERMINATION_REASON,
   SubprocessError,
@@ -710,32 +711,10 @@ const readBoundedFrames = async ({
   maxFrameBytes: number;
   onFrame: (payload: Uint8Array) => void;
 }): Promise<"eof" | "overflow"> => {
-  let buffered = new Uint8Array(0);
+  const reader = createBinaryFrameReader({ maxFrameBytes, onFrame });
   for await (const chunk of stream) {
-    if (buffered.byteLength === 0) {
-      buffered = new Uint8Array(chunk);
-    } else {
-      const merged = new Uint8Array(buffered.byteLength + chunk.byteLength);
-      merged.set(buffered);
-      merged.set(chunk, buffered.byteLength);
-      buffered = merged;
-    }
-    while (buffered.byteLength >= 4) {
-      const view = new DataView(
-        buffered.buffer,
-        buffered.byteOffset,
-        buffered.byteLength,
-      );
-      const frameLen = view.getUint32(0, false);
-      if (frameLen > maxFrameBytes) {
-        return "overflow";
-      }
-      if (buffered.byteLength < 4 + frameLen) {
-        break;
-      }
-      const frame = buffered.slice(4, 4 + frameLen);
-      buffered = buffered.subarray(4 + frameLen);
-      onFrame(frame);
+    if (reader.push(chunk) === "overflow") {
+      return "overflow";
     }
   }
   return "eof";

@@ -86,7 +86,8 @@ const createBilingualRun = createSafeHandler(
     }
 
     const manifest = await Result.tryPromise({
-      try: async () => await readScannedBilingualDocx(loaded.scanned),
+      try: async () =>
+        await readScannedBilingualDocx(loaded.scanned, "interactive"),
       catch: (cause) => cause,
     });
     if (Result.isError(manifest)) {

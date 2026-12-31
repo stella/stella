@@ -17,9 +17,13 @@ export const createTemplateBuffer = async (
 ): Promise<Buffer> => {
   const preset = createStellaStyleDocumentPreset();
   if (options.type === "style-source") {
-    preset.styleSet = await extractScannedDocumentStyleSet(options.file, {
-      name: options.name,
-    });
+    preset.styleSet = await extractScannedDocumentStyleSet(
+      options.file,
+      {
+        name: options.name,
+      },
+      "interactive",
+    );
   }
 
   return Buffer.from(

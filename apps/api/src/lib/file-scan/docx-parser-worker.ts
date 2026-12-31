@@ -15,6 +15,8 @@ import {
   readBilingualDocx,
 } from "@stll/folio-core/server";
 
+import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
+
 /**
  * Persistent binary-framed worker for single-document DOCX parsing operations.
  * Spawned via `openBinaryMessageWorker` (`--smol --no-orphans`) with closed
@@ -185,29 +187,25 @@ const isWorkerRequest = (value: unknown): value is WorkerRequest =>
   typeof (value as { op?: unknown }).op === "string" &&
   (value as { docxBytes?: unknown }).docxBytes instanceof Uint8Array;
 
+const MAX_INCOMING_FRAME_BYTES = 256 * 1024 * 1024;
+
 const main = async (): Promise<void> => {
-  let buffered = new Uint8Array(0);
+  const pendingFrames: Uint8Array[] = [];
+  const reader = createBinaryFrameReader({
+    maxFrameBytes: MAX_INCOMING_FRAME_BYTES,
+    onFrame: (frame) => {
+      pendingFrames.push(frame);
+    },
+  });
   for await (const chunk of Bun.stdin.stream()) {
-    if (buffered.byteLength === 0) {
-      buffered = new Uint8Array(chunk);
-    } else {
-      const merged = new Uint8Array(buffered.byteLength + chunk.byteLength);
-      merged.set(buffered);
-      merged.set(chunk, buffered.byteLength);
-      buffered = merged;
+    if (reader.push(chunk) === "overflow") {
+      process.exit(2);
     }
-    while (buffered.byteLength >= 4) {
-      const view = new DataView(
-        buffered.buffer,
-        buffered.byteOffset,
-        buffered.byteLength,
-      );
-      const len = view.getUint32(0, false);
-      if (buffered.byteLength < 4 + len) {
+    while (pendingFrames.length > 0) {
+      const payload = pendingFrames.shift();
+      if (payload === undefined) {
         break;
       }
-      const payload = buffered.subarray(4, 4 + len);
-      buffered = buffered.subarray(4 + len);
       let decoded: unknown;
       try {
         decoded = deserialize(payload);

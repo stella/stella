@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { deserialize, serialize } from "node:v8";
+import { Temporal } from "temporal-polyfill";
 
 import { DocxArchiveError } from "@stll/docx-utils";
 import {
@@ -22,12 +23,12 @@ import {
 import {
   DOCUMENT_PARSER_LIMIT_MESSAGE,
   DocumentParserLimitError,
-  type DocumentParserLimitReason,
 } from "@/api/lib/file-scan/docx-parser-errors";
 import type { SerializedDocxRefusal } from "@/api/lib/file-scan/docx-parser-worker";
 import { LIMITS } from "@/api/lib/limits";
 import {
   acquireChildWorkerRss,
+  notifyIdleChildAvailable,
   registerIdleChildEvictor,
   WorkRefusal,
 } from "@/api/lib/load/work-admission";
@@ -126,13 +127,18 @@ export type DocxLightWorkerHostOptions = {
   readonly maxFrameBytes?: number | undefined;
   readonly parserVersion?: string | undefined;
   readonly openCheckCacheMaxEntries?: number | undefined;
+  readonly openCheckTimeoutTtlMs?: number | undefined;
+  readonly nowMs?: (() => number) | undefined;
   readonly interactiveMaxWaiters?: number | undefined;
   readonly backgroundMaxWaiters?: number | undefined;
   readonly interactiveMaxWaitMs?: number | undefined;
   readonly backgroundMaxWaitMs?: number | undefined;
 };
 
-type OpenCheckCacheEntry = "ok" | DocumentParserLimitReason;
+type OpenCheckCacheEntry =
+  | { readonly kind: "ok" }
+  | { readonly kind: "permanent"; readonly reason: "memory" | "size" }
+  | { readonly kind: "timeout"; readonly expiresAtMs: number };
 const DEFAULT_OPEN_CHECK_CACHE_MAX = 2000;
 
 const reconstructRefusal = (refusal: SerializedDocxRefusal): Error | null => {
@@ -276,11 +282,16 @@ const classifyWorkerFailure = ({
   return error;
 };
 
-type WorkerSlotState = {
-  activeWorker: BinaryMessageWorker | null;
+type ManagedWorker = {
+  readonly worker: BinaryMessageWorker;
   releaseChildRss: (() => void) | null;
-  activeCall: PendingCall | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
+  activeCall: PendingCall | null;
+  disposed: boolean;
+};
+
+type WorkerSlotState = {
+  current: ManagedWorker | null;
   nextRequestId: number;
 };
 
@@ -393,58 +404,73 @@ const createPriorityGate = ({
     next.resolve();
   };
 
-  return { acquire };
+  return { acquire, isHeld: () => busy };
 };
 
 const createWorkerLifecycle = ({
   state,
+  isTurnHeld,
   workerPath,
   maxRssBytes,
   maxFrameBytes,
   idleMs,
 }: {
   state: WorkerSlotState;
+  isTurnHeld: () => boolean;
   workerPath: string;
   maxRssBytes: number;
   maxFrameBytes: number;
   idleMs: number;
 }) => {
-  const clearIdleTimer = (): void => {
-    if (state.idleTimer !== null) {
-      clearTimeout(state.idleTimer);
-      state.idleTimer = null;
+  const clearIdleTimer = (managed: ManagedWorker): void => {
+    if (managed.idleTimer !== null) {
+      clearTimeout(managed.idleTimer);
+      managed.idleTimer = null;
     }
   };
 
-  const releaseLifetimeRss = (): void => {
-    const release = state.releaseChildRss;
+  const disposeManaged = (managed: ManagedWorker | null): void => {
+    if (managed === null || managed.disposed) {
+      return;
+    }
+    managed.disposed = true;
+    clearIdleTimer(managed);
+    if (state.current === managed) {
+      state.current = null;
+    }
+    const release = managed.releaseChildRss;
     if (release !== null) {
-      state.releaseChildRss = null;
+      managed.releaseChildRss = null;
       release();
     }
+    managed.worker.kill();
   };
 
-  const disposeWorker = (worker: BinaryMessageWorker | null): void => {
-    clearIdleTimer();
-    if (worker !== null && state.activeWorker === worker) {
-      state.activeWorker = null;
-      releaseLifetimeRss();
+  const rejectManagedCall = (
+    managed: ManagedWorker,
+    error: SubprocessError,
+  ): void => {
+    const pending = managed.activeCall;
+    managed.activeCall = null;
+    disposeManaged(managed);
+    pending?.reject(error);
+  };
+
+  const scheduleIdleRecycle = (managed: ManagedWorker): void => {
+    if (managed.disposed) {
+      return;
     }
-    worker?.kill();
-  };
-
-  const scheduleIdleRecycle = (worker: BinaryMessageWorker): void => {
-    clearIdleTimer();
-    state.idleTimer = setTimeout(() => {
-      if (state.activeWorker === worker && state.activeCall === null) {
-        disposeWorker(worker);
+    clearIdleTimer(managed);
+    managed.idleTimer = setTimeout(() => {
+      if (state.current === managed && !isTurnHeld()) {
+        disposeManaged(managed);
       }
     }, idleMs);
   };
 
   const evictIfIdle = (): boolean => {
-    if (state.activeWorker !== null && state.activeCall === null) {
-      disposeWorker(state.activeWorker);
+    if (state.current !== null && !isTurnHeld()) {
+      disposeManaged(state.current);
       return true;
     }
     return false;
@@ -452,25 +478,29 @@ const createWorkerLifecycle = ({
 
   const ensureWorker = async (
     signal?: AbortSignal,
-  ): Promise<Result<BinaryMessageWorker, SubprocessError | WorkRefusal>> => {
-    if (state.activeWorker !== null) {
-      return Result.ok(state.activeWorker);
+  ): Promise<Result<ManagedWorker, SubprocessError | WorkRefusal>> => {
+    if (state.current !== null && !state.current.disposed) {
+      return Result.ok(state.current);
     }
     const rssReservation = await acquireChildWorkerRss({
       bytes: maxRssBytes,
-      maxWaitMs: LIMITS.workPoolDocxLightMaxWaitMs,
+      maxWaitMs: LIMITS.docxLightInteractiveMaxWaitMs,
       signal,
     });
     if (Result.isError(rssReservation)) {
       return rssReservation;
     }
-    let spawned: BinaryMessageWorker | null = null;
+    let managedRef: ManagedWorker | null = null;
     const opened = openBinaryMessageWorker({
       workerPath,
       maxRssBytes,
       maxFrameBytes,
       onFrame: (frame) => {
-        const pending = state.activeCall;
+        const managed = managedRef;
+        if (managed === null) {
+          return;
+        }
+        const pending = managed.activeCall;
         if (pending === null) {
           return;
         }
@@ -478,8 +508,8 @@ const createWorkerLifecycle = ({
         try {
           decoded = deserialize(frame);
         } catch (error) {
-          activeCallReject(
-            spawned,
+          rejectManagedCall(
+            managed,
             new SubprocessError({
               cause: error,
               exitCode: null,
@@ -490,8 +520,8 @@ const createWorkerLifecycle = ({
           return;
         }
         if (!isResponseEnvelope(decoded) || decoded.id !== pending.id) {
-          activeCallReject(
-            spawned,
+          rejectManagedCall(
+            managed,
             new SubprocessError({
               exitCode: null,
               message: "DOCX parser worker returned invalid response envelope",
@@ -500,7 +530,7 @@ const createWorkerLifecycle = ({
           );
           return;
         }
-        state.activeCall = null;
+        managed.activeCall = null;
         pending.resolve(decoded);
       },
     });
@@ -508,20 +538,21 @@ const createWorkerLifecycle = ({
       rssReservation.value();
       return opened;
     }
-    spawned = opened.value;
-    state.activeWorker = spawned;
-    state.releaseChildRss = rssReservation.value;
-    const watcher = spawned;
+    const managed: ManagedWorker = {
+      worker: opened.value,
+      releaseChildRss: rssReservation.value,
+      idleTimer: null,
+      activeCall: null,
+      disposed: false,
+    };
+    managedRef = managed;
+    state.current = managed;
     detached(async () => {
-      const exitResult = await watcher.readToExit();
-      if (state.activeWorker === watcher) {
-        state.activeWorker = null;
-        releaseLifetimeRss();
-      }
-      clearIdleTimer();
-      const pending = state.activeCall;
+      const exitResult = await managed.worker.readToExit();
+      disposeManaged(managed);
+      const pending = managed.activeCall;
       if (pending !== null) {
-        state.activeCall = null;
+        managed.activeCall = null;
         pending.reject(
           Result.isError(exitResult)
             ? exitResult.error
@@ -533,22 +564,12 @@ const createWorkerLifecycle = ({
         );
       }
     }, "docx-parser.worker-exit");
-    return Result.ok(spawned);
-  };
-
-  const activeCallReject = (
-    worker: BinaryMessageWorker | null,
-    error: SubprocessError,
-  ): void => {
-    const pending = state.activeCall;
-    state.activeCall = null;
-    disposeWorker(worker);
-    pending?.reject(error);
+    return Result.ok(managed);
   };
 
   return {
     clearIdleTimer,
-    disposeWorker,
+    disposeManaged,
     scheduleIdleRecycle,
     evictIfIdle,
     ensureWorker,
@@ -591,7 +612,11 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   const workerResult = await lifecycle.ensureWorker(signal);
   if (Result.isError(workerResult)) {
     if (WorkRefusal.is(workerResult.error)) {
-      recordOutcome(op, "busy", performance.now() - startedAt);
+      recordOutcome(
+        op,
+        workerResult.error.reason === "aborted" ? "cancelled" : "busy",
+        performance.now() - startedAt,
+      );
       throw workerResult.error;
     }
     recordOutcome(op, "crashed", performance.now() - startedAt);
@@ -601,20 +626,20 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
     });
     throw workerResult.error;
   }
-  const worker = workerResult.value;
-  lifecycle.clearIdleTimer();
+  const managed = workerResult.value;
+  lifecycle.clearIdleTimer(managed);
 
   const id = state.nextRequestId;
   state.nextRequestId += 1;
   const callState = { timedOut: false, callerCancelled: false };
   const onAbort = () => {
     callState.callerCancelled = true;
-    lifecycle.disposeWorker(worker);
+    lifecycle.disposeManaged(managed);
   };
   signal?.addEventListener("abort", onAbort, { once: true });
   const callTimer = setTimeout(() => {
     callState.timedOut = true;
-    lifecycle.disposeWorker(worker);
+    lifecycle.disposeManaged(managed);
   }, effectiveTimeoutMs);
 
   try {
@@ -626,14 +651,14 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
     });
     const response = await new Promise<WorkerResponseEnvelope>(
       (resolve, reject) => {
-        state.activeCall = { id, op, resolve, reject };
-        worker.sendFrame(framePayload);
+        managed.activeCall = { id, op, resolve, reject };
+        managed.worker.sendFrame(framePayload);
       },
     );
     if (response.rssBytes > softRecycleRssBytes) {
-      lifecycle.disposeWorker(worker);
+      lifecycle.disposeManaged(managed);
     } else {
-      lifecycle.scheduleIdleRecycle(worker);
+      lifecycle.scheduleIdleRecycle(managed);
     }
     if (!response.ok) {
       const typed = reconstructRefusal(response.refusal);
@@ -693,32 +718,32 @@ export const createDocxLightWorkerHost = ({
   maxFrameBytes = LIMITS.docxLightMaxOutputBytes,
   parserVersion = DOCX_PARSER_VERSION,
   openCheckCacheMaxEntries = DEFAULT_OPEN_CHECK_CACHE_MAX,
+  openCheckTimeoutTtlMs = LIMITS.docxLightOpenCheckTimeoutTtlMs,
+  nowMs = () => Temporal.Now.instant().epochMilliseconds,
   interactiveMaxWaiters = 32,
   backgroundMaxWaiters = 128,
-  interactiveMaxWaitMs = LIMITS.workPoolDocxLightMaxWaitMs,
+  interactiveMaxWaitMs = LIMITS.docxLightInteractiveMaxWaitMs,
   backgroundMaxWaitMs = 60_000,
 }: DocxLightWorkerHostOptions = {}) => {
   const state: WorkerSlotState = {
-    activeWorker: null,
-    releaseChildRss: null,
-    activeCall: null,
-    idleTimer: null,
+    current: null,
     nextRequestId: 1,
   };
-  const lifecycle = createWorkerLifecycle({
-    state,
-    workerPath,
-    maxRssBytes,
-    maxFrameBytes,
-    idleMs,
-  });
-  const unregisterEvictor = registerIdleChildEvictor(lifecycle.evictIfIdle);
   const gate = createPriorityGate({
     interactiveMaxWaiters,
     backgroundMaxWaiters,
     interactiveMaxWaitMs,
     backgroundMaxWaitMs,
   });
+  const lifecycle = createWorkerLifecycle({
+    state,
+    isTurnHeld: gate.isHeld,
+    workerPath,
+    maxRssBytes,
+    maxFrameBytes,
+    idleMs,
+  });
+  const unregisterEvictor = registerIdleChildEvictor(lifecycle.evictIfIdle);
 
   const outcomeCounts = new Map<string, OutcomeCounts>();
   const openCheckCache = new Map<string, OpenCheckCacheEntry>();
@@ -793,6 +818,9 @@ export const createDocxLightWorkerHost = ({
       });
     } finally {
       releaseTurn();
+      if (!gate.isHeld()) {
+        notifyIdleChildAvailable();
+      }
     }
   };
 
@@ -803,31 +831,63 @@ export const createDocxLightWorkerHost = ({
     const hash = sha256Hex(new Uint8Array(bytes));
     const key = `${parserVersion}:${hash}`;
     const cached = openCheckCache.get(key);
-    if (cached === "ok") {
-      return;
-    }
     if (cached !== undefined) {
-      throw new DocumentParserLimitError({
-        message: DOCUMENT_PARSER_LIMIT_MESSAGE,
-        reason: cached,
-        op: "openCheck",
-      });
+      if (cached.kind === "ok") {
+        return;
+      }
+      if (cached.kind === "permanent") {
+        throw new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: cached.reason,
+          op: "openCheck",
+        });
+      }
+      if (nowMs() < cached.expiresAtMs) {
+        throw new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: "timeout",
+          op: "openCheck",
+        });
+      }
+      openCheckCache.delete(key);
     }
 
-    try {
-      await execute({
-        op: "openCheck",
-        bytes,
-        signal,
-        priority: "interactive",
-        callTimeoutMs: Math.min(timeoutMs, 15_000),
-      });
-      putBounded(openCheckCache, openCheckCacheMaxEntries, key, "ok");
-    } catch (error) {
-      if (DocumentParserLimitError.is(error)) {
-        putBounded(openCheckCache, openCheckCacheMaxEntries, key, error.reason);
+    const openCheckTimeoutMs = Math.min(timeoutMs, 15_000);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await execute({
+          op: "openCheck",
+          bytes,
+          signal,
+          priority: "interactive",
+          callTimeoutMs: openCheckTimeoutMs,
+        });
+        putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
+          kind: "ok",
+        });
+        return;
+      } catch (error) {
+        if (!DocumentParserLimitError.is(error)) {
+          throw error;
+        }
+        if (error.reason === "timeout") {
+          if (attempt === 0) {
+            // Timeout can be transient on a busy 0.5 vCPU box: retry once
+            // alone on a fresh replacement worker before short-TTL caching.
+            continue;
+          }
+          putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
+            kind: "timeout",
+            expiresAtMs: nowMs() + openCheckTimeoutTtlMs,
+          });
+          throw error;
+        }
+        putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
+          kind: "permanent",
+          reason: error.reason,
+        });
+        throw error;
       }
-      throw error;
     }
   };
 
@@ -839,11 +899,11 @@ export const createDocxLightWorkerHost = ({
         [...outcomeCounts.entries()].map(([op, counts]) => [op, { ...counts }]),
       ),
       cacheSize: openCheckCache.size,
-      workerAlive: state.activeWorker !== null,
+      workerAlive: state.current !== null && !state.current.disposed,
     }),
     shutdown: (): void => {
       unregisterEvictor();
-      lifecycle.disposeWorker(state.activeWorker);
+      lifecycle.disposeManaged(state.current);
     },
   };
 };

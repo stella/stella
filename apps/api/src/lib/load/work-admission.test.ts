@@ -220,73 +220,59 @@ test("deadline aborts with a typed reason but holds the slot until run settles",
   expect(() => assertWorkAdmission(settledProof)).toThrow("outlived");
 });
 
-test("shared child-worker RSS budget allows heavy + pdf-render together but never exceeds the container ceiling", async () => {
+test("existing pools stay outside the DOCX child-worker budget and notifyIdleChildAvailable wakes queued waiters", async () => {
   const admission = createWorkAdmission({ readRssBytes: () => 0 });
-  const releaseHeavy = Promise.withResolvers<undefined>();
-  const releasePdf = Promise.withResolvers<undefined>();
-  const heavyEntered = Promise.withResolvers<undefined>();
-  const pdfEntered = Promise.withResolvers<undefined>();
-  const maskEntered = Promise.withResolvers<undefined>();
+  let releaseIdleHolder: (() => void) | null = null;
+  let holderBusy = true;
 
-  let peakChildRssBytes = 0;
-  const trackPeak = () => {
-    const active = admission.childWorkerStats().bytesInFlight;
-    if (active > peakChildRssBytes) {
-      peakChildRssBytes = active;
-    }
-  };
-
-  const heavy = admission.admit({
-    pool: "docx-heavy",
-    kind: "compare",
-    run: async () => {
-      trackPeak();
-      heavyEntered.resolve(undefined);
-      await releaseHeavy.promise;
-      return "heavy";
-    },
-  });
-  await heavyEntered.promise;
-
-  // pdf-render (512 MiB) enters immediately alongside docx-heavy (896 MiB):
-  // 896 + 512 = 1408 MiB == childWorkerRssBudgetBytes.
-  const pdf = admission.admit({
+  // Existing pools (pdf-render, document-mask, chat-script) do not draw from
+  // childWorkerBudget in 1a, so they keep their full concurrency unchanged.
+  const pdf = await admission.admit({
     pool: "pdf-render",
     kind: "pdf",
     run: async () => {
-      trackPeak();
-      pdfEntered.resolve(undefined);
-      await releasePdf.promise;
+      expect(admission.childWorkerStats().bytesInFlight).toBe(0);
       return "pdf";
     },
   });
-  await pdfEntered.promise;
-  expect(admission.childWorkerStats().bytesInFlight).toBe(1408 * 1024 * 1024);
+  expect(pdf.isOk()).toBe(true);
 
-  // A 3rd child (document-mask, 384 MiB) would exceed 1408 MiB, so it waits
-  // until one of the active children releases.
-  let maskStarted = false;
-  const mask = admission.admit({
-    pool: "document-mask",
-    kind: "mask",
-    run: async () => {
-      maskStarted = true;
-      trackPeak();
-      maskEntered.resolve(undefined);
-      return "mask";
-    },
+  const first = await admission.acquireChildRss({
+    bytes: 512 * 1024 * 1024,
+    maxWaitMs: 5000,
+  });
+  expect(first.isOk()).toBe(true);
+  if (first.isOk()) {
+    releaseIdleHolder = first.value;
+  }
+
+  admission.registerIdleChildEvictor(() => {
+    if (holderBusy || releaseIdleHolder === null) {
+      return false;
+    }
+    const release = releaseIdleHolder;
+    releaseIdleHolder = null;
+    release();
+    return true;
+  });
+
+  // Second 512 MiB child queues while first is busy.
+  const secondPromise = admission.acquireChildRss({
+    bytes: 512 * 1024 * 1024,
+    maxWaitMs: 5000,
   });
   await Promise.resolve();
-  expect(maskStarted).toBe(false);
   expect(admission.childWorkerStats().queued).toBe(1);
 
-  releasePdf.resolve(undefined);
-  await pdf;
-  await maskEntered.promise;
-  expect(maskStarted).toBe(true);
-  releaseHeavy.resolve(undefined);
-  await Promise.all([heavy, mask]);
+  // The moment first becomes idle, notifyIdleChildAvailable evicts it and
+  // unblocks the waiter immediately.
+  holderBusy = false;
+  admission.notifyIdleChildAvailable();
 
-  expect(peakChildRssBytes).toBeLessThanOrEqual(1408 * 1024 * 1024);
+  const second = await secondPromise;
+  expect(second.isOk()).toBe(true);
+  if (second.isOk()) {
+    second.value();
+  }
   expect(admission.childWorkerStats().bytesInFlight).toBe(0);
 });
