@@ -671,6 +671,24 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test("answers stay when a column waits for something that cannot be read", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        await matter.garbleGates("lease");
+        const before = await matter.stored();
+
+        await matter.runColumnsOf("lease");
+        expect(await matter.answered()).toEqual(
+          expect.arrayContaining(["Office", "Warehouse"]),
+        );
+        await matter.run("lease");
+        expect(answersOf(await matter.stored())).toEqual(
+          expect.arrayContaining(answersOf(before)),
+        );
+      });
+    });
+
     test("answers stay under every name once people fill in the Document Type column", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await answeredLeases(matter);

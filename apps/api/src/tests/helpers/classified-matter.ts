@@ -580,6 +580,25 @@ const openMatter = async (
           ),
         );
     },
+    /** Replaces what the playbook's columns wait for with something this
+     *  release cannot read. */
+    garbleGates: async (key: TypeKey) => {
+      await database
+        .update(propertyDependencies)
+        .set({ condition: sql`'{"type":"from-another-release"}'::jsonb` })
+        .where(
+          and(
+            eq(propertyDependencies.dependsOnPropertyId, classifierId),
+            inArray(
+              propertyDependencies.propertyId,
+              database
+                .select({ id: properties.id })
+                .from(properties)
+                .where(eq(properties.playbookDefinitionId, playbookIds[key])),
+            ),
+          ),
+        );
+    },
     /** Makes the Document Type column one that people fill in, as saving it
      *  with that setting does. */
     fillInByHand: async () => {
