@@ -278,6 +278,10 @@ pub(crate) const SHORT_PIECE_LANGUAGE_LIMIT: ShortPieceLimit = ShortPieceLimit {
 /// speech in an unlisted language never burns the cloud request budget.
 pub(crate) const MAX_LANGUAGE_RETRIES_PER_DICTATION: usize = 3;
 
+/// The most a second request may delay the text: the first text is already
+/// there, and a short piece needs far less than a full-length one.
+pub(crate) const LANGUAGE_RETRY_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Result of one stella AI transcription attempt, including the normalized
 /// detected language when the server reported one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1450,8 +1454,8 @@ impl<T: Transcribe> Transcription<T> {
   }
 
   /// For Automatic cloud dictation with inferred languages, re-asks once for a
-  /// short piece whose detected language (or script when unknown) is outside
-  /// the speaker's languages, using the first speaker language. Runs under
+  /// short piece in a script the speaker never uses, with their first
+  /// language. Runs under
   /// `CloudGate` and `CloudBudget` before any text is recorded or previewed;
   /// any failure, delay, cancel, or implausible answer keeps the first text.
   fn maybe_retry_language(
@@ -1477,15 +1481,11 @@ impl<T: Transcribe> Transcription<T> {
       }
       return text;
     }
-    let mismatch = detected_language.is_some()
-      || crate::dictation_language::text_mostly_foreign_script(
-        &text,
-        &self.own_languages,
-      );
-    if !mismatch {
-      return text;
-    }
-    let Some(&retry_language) = self.own_languages.first() else {
+    let Some(retry_language) = crate::dictation_language::language_to_ask_again(
+      &text,
+      detected_language,
+      &self.own_languages,
+    ) else {
       return text;
     };
     if self.initial_language_hint == Some(retry_language) {
@@ -1540,6 +1540,9 @@ impl<T: Transcribe> Transcription<T> {
       );
       return text;
     }
+    let max_duration = Some(max_duration.map_or(LANGUAGE_RETRY_TIMEOUT, |limit| {
+      limit.min(LANGUAGE_RETRY_TIMEOUT)
+    }));
     self.language_retries += 1;
     self.tally.requests += 1;
     let answer =
@@ -7844,6 +7847,11 @@ mod tests {
     assert_eq!(mock.calls.len(), 2);
     assert_eq!(mock.calls[0].1, None);
     assert_eq!(mock.calls[1].1, Some("cs"));
+    assert!(
+      mock.calls[1]
+        .2
+        .is_some_and(|limit| limit <= LANGUAGE_RETRY_TIMEOUT)
+    );
     assert_eq!(mock.calls[0].0, mock.calls[1].0);
     assert_eq!(mock.previews, vec!["Ahoj kamaráde"]);
     assert_eq!(tally.requests, 2);
@@ -7892,6 +7900,28 @@ mod tests {
     assert_eq!(result, Ok("Hello world".to_string()));
     assert_eq!(mock.calls.len(), 1);
     assert_eq!(tally.requests, 1);
+  }
+
+  #[test]
+  fn short_piece_in_the_speakers_script_is_kept_whatever_its_language() {
+    for (own, text, detected) in [
+      ("cs", "Ďakujem pekne", "sk"),
+      ("sk", "Děkuji pěkně", "cs"),
+      ("cs", "Dziękuję", "pl"),
+      ("cs", "Guten Tag", "de"),
+    ] {
+      let mock = LanguageMock::new([CloudAnswer::Text {
+        text: text.into(),
+        detected_language: Some(detected),
+      }]);
+      let mut tr = Transcription::new(mock, Destination::Cloud, false)
+        .with_own_languages(vec![own, "en"], None);
+      tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+      let (result, mock, tally) = tr.finish_tallied();
+      assert_eq!(result, Ok(text.to_string()));
+      assert_eq!(mock.calls.len(), 1, "{text}");
+      assert_eq!(tally.requests, 1, "{text}");
+    }
   }
 
   #[test]
@@ -8029,10 +8059,10 @@ mod tests {
         text: "druhý".into(),
         detected_language: Some("cs"),
       },
-      // Piece 2 (2 s, final): misdetected as Slovak -> retried with cs.
+      // Piece 2 (2 s, final): misdetected as Russian -> retried with cs.
       CloudAnswer::Text {
-        text: "tretí".into(),
-        detected_language: Some("sk"),
+        text: "третий".into(),
+        detected_language: Some("ru"),
       },
       CloudAnswer::Text {
         text: "třetí".into(),

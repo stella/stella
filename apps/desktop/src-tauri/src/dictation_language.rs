@@ -279,6 +279,24 @@ pub fn text_mostly_foreign_script(text: &str, allowed_languages: &[&str]) -> boo
   total > 0 && foreign * 2 > total
 }
 
+/// The language to ask for again when `text` is in a script the speaker never
+/// uses, so it cannot be what they said. Any answer in their own script is
+/// kept, whatever language was detected: Czech and Slovak are both everyday
+/// languages here, and text alone cannot tell a misheard word from one said
+/// on purpose.
+pub fn language_to_ask_again(
+  text: &str,
+  detected: Option<&str>,
+  own: &[&'static str],
+) -> Option<&'static str> {
+  if detected.is_some_and(|language| own.contains(&language))
+    || !text_mostly_foreign_script(text, own)
+  {
+    return None;
+  }
+  own.first().copied()
+}
+
 /// Each model language in its own name, the way a language menu lists it
 /// whatever the interface language.
 pub const fn autonym(language: &str) -> Option<&'static str> {
@@ -567,5 +585,38 @@ mod tests {
     assert!(!text_mostly_foreign_script("test α", &["cs", "en"]));
     assert!(!text_mostly_foreign_script("12345 ...", &["cs", "en"]));
     assert!(!text_mostly_foreign_script("", &["cs", "en"]));
+  }
+
+  #[test]
+  fn only_a_script_the_speaker_never_uses_questions_an_answer() {
+    let own = &["cs", "en"];
+    for detected in [Some("uk"), Some("ru"), Some("bg"), None] {
+      assert_eq!(language_to_ask_again("Агов", detected, own), Some("cs"));
+    }
+    assert_eq!(language_to_ask_again("Γεια", Some("el"), own), Some("cs"));
+    for (text, detected) in [
+      ("Dobrý den", Some("cs")),
+      ("Dobrý den", None),
+      ("Ďakujem pekne", Some("sk")),
+      ("Dziękuję", Some("pl")),
+      ("Guten Tag", Some("de")),
+      ("Pacta sunt servanda", Some("la")),
+    ] {
+      assert_eq!(language_to_ask_again(text, detected, own), None, "{text}");
+    }
+    assert_eq!(language_to_ask_again("Агов", Some("uk"), &[]), None);
+  }
+
+  #[test]
+  fn czech_and_slovak_never_question_each_other() {
+    for (own, text, detected) in [
+      ("cs", "Ďakujem, vidíme sa zajtra", "sk"),
+      ("sk", "Děkuji, uvidíme se zítra", "cs"),
+    ] {
+      for own in [vec![own], vec![own, "en"]] {
+        assert_eq!(language_to_ask_again(text, Some(detected), &own), None);
+        assert_eq!(language_to_ask_again(text, None, &own), None);
+      }
+    }
   }
 }
