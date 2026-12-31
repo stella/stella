@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_VWGH",
   "key": "at-vwgh",
-  "parserVersion": 17,
+  "parserVersion": 18,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."
+    "reason": "Read RIS margin numbers, marked list depth, data tables, and emphasis."
   }
 }
