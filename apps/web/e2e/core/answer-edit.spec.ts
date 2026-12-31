@@ -91,6 +91,15 @@ test(
         .getByRole("paragraph")
         .filter({ hasText: "I’ll look in" });
       await dragOver(page, sentence);
+      // What a quote or a copy takes: the matter's name without its icon.
+      const linked = /\[(?<name>[^\]]+)\]/u.exec(answer?.text ?? "");
+      const linkedName = linked?.groups?.["name"] ?? "";
+      const selected = await page.evaluate(() =>
+        String(document.getSelection()),
+      );
+      expect(selected.split(/\s+/u).join(" ").replace(" .", ".").trim()).toBe(
+        `I’ll look in ${linkedName}.`,
+      );
       await page
         .getByRole("button", { name: messages.chat.answerEdit.formatKind })
         .click(ready);
