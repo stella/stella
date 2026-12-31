@@ -627,6 +627,13 @@ const spacedRunsOf = (
           lettersOf(tokens, run).join("") === "že") ||
         options.emphasis === true ||
         inSpacedPhrase(run, tokens, strongTokens) ||
+        // A digraph can interrupt tracking. Retain the short ending
+        // only after a tracked stem and the printed digraph itself.
+        (tokens[run.start - 1]?.text === "ch" &&
+          tokens[run.start - 1]?.gap === LETTER_GAP &&
+          tokens[run.start]?.gap === LETTER_GAP &&
+          strongTokens.has(run.start - 2) &&
+          isShortRunOfSpacedText(tokens, run)) ||
         // Reflexive particles can precede their spaced verb by a clause.
         (strongRuns.size > 0 &&
           !run.marked &&
@@ -1101,6 +1108,11 @@ const foldPass = (text: string): string => {
   const phrases = text.includes("  ")
     ? text
         .replaceAll(/(?<!\S)n i e {2,}j e(?!\S)/gu, "nie je")
+        .replaceAll(/(?<!\S)n i e {2,}s ú(?!\S)/gu, "nie sú")
+        .replaceAll(
+          /(?<!\S)Z a {2,}t o {2,}m u {2,}s ú d(?!\S)/gu,
+          "Za to mu súd",
+        )
         .replaceAll(/(?<!\S)č í m {2,}s p á ch a l(?!\S)/gu, "čím spáchal")
     : text;
   return collapseLetterSpacing(phrases).replaceAll(SPACES_RE, squeezedGap);

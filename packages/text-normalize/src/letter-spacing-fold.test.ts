@@ -241,3 +241,15 @@ test("whole words preserve only existing joins, never a printed boundary", () =>
   );
   expect(collapseSpacedLetters("Text B U D E text")).toBe("Text B U D E text");
 });
+
+test("keeps the short words of separated court phrases distinct", () => {
+  expect(collapseSpacedLetters("Predpisy   n i e   s ú   v súlade.")).toBe(
+    "Predpisy nie sú v súlade.",
+  );
+  expect(collapseSpacedLetters("Z a   t o   m u   s ú d   u k l a…")).toBe(
+    "Za to mu súd u k l a…",
+  );
+  expect(collapseSpacedLetters("Text  M a l o ch o v á   text")).toBe(
+    "Text Malo ch ová text",
+  );
+});
