@@ -636,7 +636,7 @@ const tableRoleInRuling = ({
   if (!bodyStarted) {
     return undefined;
   }
-  if (courtTextSection(item.contentType) === "spruch") {
+  if (courtTextSection(item.contentType) === "ruling") {
     return "holding";
   }
   if (prevBlock?.type === "paragraph" && prevBlock.role === "holding") {
