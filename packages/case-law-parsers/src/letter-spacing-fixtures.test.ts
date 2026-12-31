@@ -32,6 +32,7 @@ import {
   WHOLE_WORDS,
 } from "../../text-normalize/src/court-words";
 import { collapseSpacedLetters } from "../../text-normalize/src/letter-spacing";
+import { publishedSpacing } from "../../text-normalize/tests/published-spacing";
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 import { readRtf } from "./rtf-reader";
 
@@ -458,9 +459,7 @@ test("the fixture vocabulary reads whole in every surrounding", async () => {
       letters,
       `Text ${letters} ho v texte`,
     ].some(
-      (printed) =>
-        collapseSpacedLetters(printed) !==
-        collapseSpacedLetters(printed, "published"),
+      (printed) => collapseSpacedLetters(printed) !== publishedSpacing(printed),
     );
   });
   expect(refused.toSorted()).toEqual([...REFUSED_FIXTURE_WORDS]);

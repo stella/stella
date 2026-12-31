@@ -12,14 +12,14 @@ import type { Block } from "./document-ast";
 export type DocumentTextPiece = {
   id: string;
   text: string;
-  spacing?: ReturnType<typeof blockSpacingReading>["reading"];
+  /** The reading its block was stored with, which a find has to share. */
+  spacing: ReturnType<typeof blockSpacingReading>["reading"];
 };
 
-const pieceText = (block: Parameters<typeof blockSpacingReading>[0]) => {
-  const text = plainTextOf(block.inlines);
-  const { reading } = blockSpacingReading(block);
-  return reading === "word-evidence" ? { text } : { text, spacing: reading };
-};
+const pieceText = (block: Parameters<typeof blockSpacingReading>[0]) => ({
+  text: plainTextOf(block.inlines),
+  spacing: blockSpacingReading(block).reading,
+});
 
 /** The piece a paragraph's hanging number is rendered as. */
 export const getParagraphNumberPieceId = (blockId: string): string =>
@@ -66,6 +66,7 @@ export const buildDocumentAstSearchPieces = (
       pieces.push({
         id: getParagraphNumberPieceId(block.id),
         text: String(block.number),
+        spacing: "published",
       });
     }
   }

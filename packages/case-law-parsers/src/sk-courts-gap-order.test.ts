@@ -24,6 +24,7 @@ import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
+import { publishedSpacing } from "../../text-normalize/tests/published-spacing";
 import { PARSER_FIXTURES_DIR as PARSER_FIXTURES } from "./parser-fixtures-dir";
 
 const ADAPTER_FIXTURES = new URL(
@@ -283,7 +284,7 @@ describe("letter spacing across layout boundaries", () => {
       });
     });
     const title = projectedTexts.join(" ");
-    expect(title).toBe(collapseSpacedLetters("S Ú D S R", "published"));
+    expect(title).toBe(publishedSpacing("S Ú D S R"));
     expect(collapseSpacedLetters(title)).toBe(title);
   });
 

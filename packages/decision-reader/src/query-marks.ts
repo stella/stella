@@ -16,11 +16,11 @@
 
 import { panic } from "better-result";
 
-import { displaySpacingJoins } from "@stll/legal-ast/display-elision";
 import {
-  foldSearchMatchTextWithOffsets,
-  type LetterSpacingOptions,
-} from "@stll/text-normalize";
+  displaySpacingJoins,
+  type SpacingReading,
+} from "@stll/legal-ast/display-elision";
+import { foldSearchMatchTextWithOffsets } from "@stll/text-normalize";
 
 /**
  * Below this a token matches too much to mean anything: in an inflected
@@ -108,7 +108,7 @@ export type FoldedMarkText = {
  */
 export const foldMarkText = (
   text: string,
-  reading?: LetterSpacingOptions["reading"] | "drawn",
+  reading: SpacingReading | "drawn",
 ): FoldedMarkText => {
   const joins = new Set(
     reading === "drawn" ? [] : displaySpacingJoins(text, reading),
@@ -160,6 +160,12 @@ export const foldMarkText = (
   return { endMap, startMap, text: parts.join("") };
 };
 
+/**
+ * A headnote is plain text with no stored block to say how it was read, so
+ * its letters and the query's are joined by the published reading.
+ */
+const HEADNOTE_READING = "published";
+
 declare const QUERY_MARK_TOKENS: unique symbol;
 
 /**
@@ -183,7 +189,7 @@ const foldedQueryWords = (
 ): string[] => {
   const tokens: string[] = [];
   if (query !== undefined) {
-    const { text } = foldMarkText(query);
+    const { text } = foldMarkText(query, HEADNOTE_READING);
     for (const { end, start } of wordSpans(text)) {
       const token = text.slice(start, end);
       if (token.length >= minimumLength && !tokens.includes(token)) {
@@ -231,7 +237,7 @@ export const queryFindTokens = (query: string | undefined): QueryMarkTokens =>
  */
 export const queryFindPhrase = (
   query: string | undefined,
-  reading?: LetterSpacingOptions["reading"],
+  reading: SpacingReading,
 ): string[] => {
   if (query === undefined) {
     return [];
@@ -339,7 +345,7 @@ const markableText = (text: string): MarkableText => {
   if (markableTexts.size >= MARKABLE_TEXT_CACHE_LIMIT) {
     markableTexts.clear();
   }
-  const folded = foldMarkText(text);
+  const folded = foldMarkText(text, HEADNOTE_READING);
   const entry = { folded, words: wordSpans(folded.text) };
   markableTexts.set(text, entry);
   return entry;

@@ -23,6 +23,12 @@ import {
   type LetterSpacingOptions,
 } from "@stll/text-normalize";
 
+/**
+ * Which reading a text's letters are joined by. A stored block settles its
+ * own (`blockSpacingReading`), so every caller has to say which it means.
+ */
+export type SpacingReading = NonNullable<LetterSpacingOptions["reading"]>;
+
 export const DISPLAY_ELISION_KIND = {
   /** A space between the letters of a letter-spaced word. */
   LETTER_SPACING: "letter-spacing",
@@ -62,10 +68,7 @@ const elisionRanges = (
  * owner's fold removes, so the drawn text, its spaces squeezed as a browser
  * draws them, is the fold.
  */
-export const displaySpacingJoins = (
-  text: string,
-  reading?: LetterSpacingOptions["reading"],
-) =>
+export const displaySpacingJoins = (text: string, reading: SpacingReading) =>
   // Published pages took joins on the original inline text even when the
   // separate plain-text projection converted no-break spaces.
   letterSpacingJoins(
@@ -112,7 +115,7 @@ const escapedQuoteElisions = (text: string): DisplayElision[] => {
 /** Every elision in `text`, ordered by start and non-overlapping. */
 export const displayElisions = (
   text: string,
-  reading?: LetterSpacingOptions["reading"],
+  reading: SpacingReading,
 ): DisplayElision[] =>
   [
     ...elisionRanges(

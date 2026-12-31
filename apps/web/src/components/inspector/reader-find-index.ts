@@ -4,7 +4,10 @@ import {
   createReaderSearchIndex,
   searchReaderIndex,
 } from "@stll/decision-reader/reader-search";
-import type { ReaderSearchIndex } from "@stll/decision-reader/reader-search";
+import type {
+  ReaderSearchIndex,
+  SearchPiece,
+} from "@stll/decision-reader/reader-search";
 
 type TextNodeSegment = { node: Node; start: number; end: number };
 
@@ -45,7 +48,7 @@ const BLOCK_SELECTOR =
 /** Inline markup shares a search piece; paragraph boundaries keep words apart. */
 export const buildReaderFindIndex = (root: HTMLElement): ReaderFindIndex => {
   const pieces: DomTextPiece[] = [];
-  const texts: { id: string; text: string }[] = [];
+  const texts: SearchPiece[] = [];
   const textRoot = root.matches('[data-slot="reader-document-column"]')
     ? root
     : (root.querySelector<HTMLElement>(
@@ -72,7 +75,11 @@ export const buildReaderFindIndex = (root: HTMLElement): ReaderFindIndex => {
     const block = parent?.closest(BLOCK_SELECTOR) ?? textRoot;
     if (piece === undefined || block !== previousBlock) {
       if (piece !== undefined) {
-        texts.push({ id: String(texts.length), text: pieceText });
+        texts.push({
+          id: String(texts.length),
+          spacing: "drawn",
+          text: pieceText,
+        });
       }
       piece = { block, nodes: [] };
       pieceText = "";
@@ -87,11 +94,15 @@ export const buildReaderFindIndex = (root: HTMLElement): ReaderFindIndex => {
     pieceText += text;
   }
   if (piece !== undefined) {
-    texts.push({ id: String(texts.length), text: pieceText });
+    texts.push({
+      id: String(texts.length),
+      spacing: "drawn",
+      text: pieceText,
+    });
   }
   // Elisions were already skipped in the walk. Folding the spacing a second
   // time can hide a visible word or change which source characters it spans.
-  return { pieces, root, search: createReaderSearchIndex(texts, "drawn") };
+  return { pieces, root, search: createReaderSearchIndex(texts) };
 };
 
 /** Every match of the query, in document order. */

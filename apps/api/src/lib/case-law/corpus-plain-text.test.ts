@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
@@ -17,6 +18,11 @@ import {
   projectCorpusFulltext,
 } from "@/api/lib/case-law/corpus-plain-text";
 import { verifyQuote } from "@/api/mcp/verify-quote.logic";
+
+import {
+  publishedSpacing,
+  publishedSpacingJoins,
+} from "../../../../../packages/text-normalize/tests/published-spacing";
 
 const noteCall = (label: string, href = "#note"): Inline => ({
   type: "link",
@@ -160,6 +166,19 @@ test("adding note brackets preserves the stored spacing reading", () => {
   }
 });
 
+// What the served page drew and stored before a block had a reading.
+const publishedPlainText = (text: string) =>
+  publishedSpacing(text.replaceAll("\u00a0", " ").trim());
+
+const publishedPage = (text: string) => {
+  const joins = new Set(publishedSpacingJoins(text));
+  return text
+    .split("")
+    .filter((_, index) => !joins.has(index))
+    .join("")
+    .replaceAll(/\s+/gu, " ");
+};
+
 test("stored readings preserve published display gaps alongside the plain-text projection", async () => {
   await assertProperty(
     "stored readings preserve published display gaps alongside the plain-text projection",
@@ -199,7 +218,7 @@ test("stored readings preserve published display gaps alongside the plain-text p
           },
         ];
         for (const plainText of [
-          projectPlainText(inlines, "published"),
+          publishedPlainText(text),
           projectPlainText(inlines),
         ]) {
           const cell = { inlines, plainText };
@@ -229,16 +248,16 @@ test("stored readings preserve published display gaps alongside the plain-text p
             const pieces = buildDocumentAstSearchPieces([block]);
             const copy = drawnText(
               text,
-              displayElisions(text, pieces.at(0)?.spacing),
+              displayElisions(
+                text,
+                pieces.at(0)?.spacing ?? panic("Expected a search piece"),
+              ),
             ).replaceAll(/\s+/gu, " ");
             // Published display used the original gaps, while the plain
             // projection first turned no-break spaces into ordinary spaces.
             const visible =
-              plainText === projectPlainText(inlines, "published")
-                ? drawnText(
-                    text,
-                    displayElisions(text, "published"),
-                  ).replaceAll(/\s+/gu, " ")
+              plainText === publishedPlainText(text)
+                ? publishedPage(text)
                 : plainText.replaceAll(/\s+/gu, " ");
             expect(copy).toBe(visible);
             expect(
@@ -277,7 +296,7 @@ test("a stored text that no reading gives keeps the published reading", () => {
       inlines,
       plainText: stored,
     } satisfies Block;
-    const published = projectPlainText(inlines, "published");
+    const published = publishedPlainText(printed);
     expect(stored).not.toBe(published);
     expect(stored).not.toBe(projectPlainText(inlines));
     // The served text is the stored one; page and index read as published.

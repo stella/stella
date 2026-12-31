@@ -60,7 +60,7 @@ describe("the reader's display elisions", () => {
       "draw the text as the shared letter-spacing rule folds it",
       fc.property(textArb, (text) => {
         const spacing = ofKind(
-          displayElisions(text),
+          displayElisions(text, "word-evidence"),
           DISPLAY_ELISION_KIND.LETTER_SPACING,
         );
         expect(squeeze(drawnText(text, spacing))).toBe(
@@ -78,9 +78,12 @@ describe("the reader's display elisions", () => {
         const folded = collapseSpacedLetters(text);
         const once = drawnText(
           folded,
-          ofKind(displayElisions(folded), DISPLAY_ELISION_KIND.ESCAPED_QUOTE),
+          ofKind(
+            displayElisions(folded, "word-evidence"),
+            DISPLAY_ELISION_KIND.ESCAPED_QUOTE,
+          ),
         );
-        expect(displayElisions(once)).toEqual([]);
+        expect(displayElisions(once, "word-evidence")).toEqual([]);
       }),
     );
   });
@@ -91,7 +94,7 @@ describe("the reader's display elisions", () => {
       fc.property(
         fc.array(word, { maxLength: 12 }).map((words) => words.join(" ")),
         (text) => {
-          expect(displayElisions(text)).toEqual([]);
+          expect(displayElisions(text, "word-evidence")).toEqual([]);
         },
       ),
     );
@@ -101,7 +104,7 @@ describe("the reader's display elisions", () => {
     await assertProperty(
       "map back: elided and drawn characters partition the source",
       fc.property(textArb, (text) => {
-        const elisions = displayElisions(text);
+        const elisions = displayElisions(text, "word-evidence");
         let cursor = 0;
         let rebuilt = "";
         for (const elision of elisions) {
@@ -137,7 +140,7 @@ describe("the reader's display elisions", () => {
         (text) => {
           const escaped = escapeQuotes(text);
           const quotes = ofKind(
-            displayElisions(escaped),
+            displayElisions(escaped, "word-evidence"),
             DISPLAY_ELISION_KIND.ESCAPED_QUOTE,
           );
           expect(drawnText(escaped, quotes)).toBe(text);
@@ -151,7 +154,7 @@ describe("the reader's display elisions", () => {
       "keep every backslash of a text that is not escaped throughout",
       fc.property(rawTextArb, (text) => {
         const quotes = ofKind(
-          displayElisions(text),
+          displayElisions(text, "word-evidence"),
           DISPLAY_ELISION_KIND.ESCAPED_QUOTE,
         );
         const quoteMarks = [...text.matchAll(/"/gu)];

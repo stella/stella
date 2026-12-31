@@ -14,6 +14,7 @@ import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
+import { publishedSpacing } from "../tests/published-spacing.js";
 import { WHOLE_WORDS } from "./court-words.js";
 import {
   collapseLetterSpacing,
@@ -285,9 +286,7 @@ test("evidence retains a complete typographic join or the printed run", async ()
       fc.constantFrom("", " text", " m“", "“", ".", " .", "\n"),
       (word, before, after) => {
         const input = before + Array.from(word).join(" ") + after;
-        const published = collapseLetterSpacing(input, {
-          reading: "published",
-        });
+        const published = publishedSpacing(input);
         for (const fold of [
           collapseLetterSpacing,
           collapseSpacedLetters,
@@ -352,9 +351,7 @@ test("single lower-case words in prose retain the published join", async () => {
         // A row of one-letter words, which the published reading keeps too.
         fc.pre(!/^[ai]+[aikosuvwz]$/u.test(word));
         const printed = `Text ${letters.join(" ")} text`;
-        expect(collapseSpacedLetters(printed)).toBe(
-          collapseSpacedLetters(printed, "published"),
-        );
+        expect(collapseSpacedLetters(printed)).toBe(publishedSpacing(printed));
         expect(
           collapseSpacedLetters(`Text  s a dnes ${letters.join(" ")} text`),
         ).toBe(`Text s a dnes ${word} text`);
@@ -374,5 +371,29 @@ test("two court words without their gap never become one", async () => {
         `Text ${printed} text`,
       );
     }),
+  );
+});
+
+test("the published reading is the rule pages were stored with", async () => {
+  const tracked = fc
+    .tuple(
+      fc.array(letter, { minLength: 2, maxLength: 12 }),
+      fc.constantFrom(" ", "  ", NBSP),
+    )
+    .map(([letters, gap]) => letters.join(gap));
+  const line = fc
+    .array(
+      fc.oneof(noisyLine, tracked, fc.constantFrom("Text", "s e", "A B", "\n")),
+      { maxLength: 6 },
+    )
+    .chain((parts) => fc.constantFrom(" ", "  ").map((gap) => parts.join(gap)));
+  await assertProperty(
+    "the published reading is the rule pages were stored with",
+    fc.property(line, (text) => {
+      expect(collapseSpacedLetters(text, "published")).toBe(
+        publishedSpacing(text),
+      );
+    }),
+    { numRuns: 1000, seed: propertySeed() },
   );
 });

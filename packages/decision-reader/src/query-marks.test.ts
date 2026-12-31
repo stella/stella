@@ -7,8 +7,9 @@ import {
   drawnText,
 } from "@stll/legal-ast/display-elision";
 import { assertProperty } from "@stll/property-testing";
-import { foldSearchMatchText, letterSpacingJoins } from "@stll/text-normalize";
+import { foldSearchMatchText } from "@stll/text-normalize";
 
+import { publishedSpacingJoins } from "../../text-normalize/tests/published-spacing";
 import {
   foldMarkText,
   MIN_HIGHLIGHT_TOKEN_LENGTH,
@@ -131,7 +132,7 @@ describe("marks in the original text", () => {
   test("a character that folds around a separator stays one word", () => {
     // "½" folds to "1⁄2"; were the fraction slash a separator, the one
     // character would carry two words and draw two overlapping marks.
-    expect(foldMarkText("½").text).toBe("12");
+    expect(foldMarkText("½", "word-evidence").text).toBe("12");
     expect(queryMarkRanges("½0 let", queryHighlightTokens("120"))).toEqual([
       { start: 0, end: 2 },
     ]);
@@ -183,7 +184,7 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "folded words map to disjoint, ordered ranges on character boundaries",
       fc.property(foldText, (text) => {
-        const folded = foldMarkText(text);
+        const folded = foldMarkText(text, "word-evidence");
         expect(folded.startMap).toHaveLength(folded.text.length);
         expect(folded.endMap).toHaveLength(folded.text.length);
         let previousEnd = 0;
@@ -210,13 +211,13 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "the run a folded word maps to folds back to that word",
       fc.property(foldText, (text) => {
-        const folded = foldMarkText(text);
+        const folded = foldMarkText(text, "word-evidence");
         for (const span of wordSpans(folded.text)) {
           const start = folded.startMap.at(span.start) ?? -1;
           const end = folded.endMap.at(span.end - 1) ?? -1;
-          expect(foldMarkText(text.slice(start, end)).text).toBe(
-            folded.text.slice(span.start, span.end),
-          );
+          expect(
+            foldMarkText(text.slice(start, end), "word-evidence").text,
+          ).toBe(folded.text.slice(span.start, span.end));
         }
       }),
     );
@@ -230,9 +231,9 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "the folded words are the shared search key's letters and digits",
       fc.property(foldText, (text) => {
-        expect(foldMarkText(text).text.replaceAll(" ", "")).toBe(
-          foldSearchMatchText(text).replaceAll(/[^\p{L}\p{N}]/gu, ""),
-        );
+        expect(
+          foldMarkText(text, "word-evidence").text.replaceAll(" ", ""),
+        ).toBe(foldSearchMatchText(text).replaceAll(/[^\p{L}\p{N}]/gu, ""));
       }),
     );
   });
@@ -241,7 +242,7 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "every word of a text is marked when the query is that text",
       fc.property(foldText, (text) => {
-        const folded = foldMarkText(text);
+        const folded = foldMarkText(text, "published");
         const longWords = wordSpans(folded.text).filter(
           ({ end, start }) => end - start >= MIN_HIGHLIGHT_TOKEN_LENGTH,
         );
@@ -254,8 +255,13 @@ describe("the folded text's map back to the original", () => {
 
 test("a copied phrase marks the spaced word and leaves initials separate", () => {
   const printed = "Osoby A B C D oraz   p r á v a   stron";
-  expect(foldMarkText(printed).text).toBe("osoby a b c d oraz prava stron");
-  expect(queryMarkRanges(printed, queryHighlightTokens("ABCD"))).toEqual([]);
+  expect(foldMarkText(printed, "word-evidence").text).toBe(
+    "osoby a b c d oraz prava stron",
+  );
+  // A headnote is marked as it always was: its letters join.
+  expect(queryMarkRanges(printed, queryHighlightTokens("ABCD"))).toEqual([
+    { start: printed.indexOf("A"), end: printed.indexOf("D") + 1 },
+  ]);
   expect(queryMarkRanges("práva", queryHighlightTokens(printed))).toEqual([
     { start: 0, end: 5 },
   ]);
@@ -264,7 +270,7 @@ test("a copied phrase marks the spaced word and leaves initials separate", () =>
 // ab05fc966a passed the original string to the published spacing rule. On
 // letters and whitespace the only elisions are contiguous ranges of joins.
 const publishedPage = (text: string) => {
-  const joins = new Set(letterSpacingJoins(text, "published"));
+  const joins = new Set(publishedSpacingJoins(text));
   const elisions: DisplayElision[] = [];
   let drawn = "";
   for (let i = 0; i < text.length; i++) {

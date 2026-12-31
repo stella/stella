@@ -56,7 +56,7 @@ describe("find in a decision, across languages", () => {
         expect(foldSearchMatchText(word)).not.toBe(word);
       }
       const result = buildSearchResults({
-        pieces: [{ id: "p1", text }],
+        pieces: [{ id: "p1", spacing: "word-evidence", text }],
         query: typed,
       });
 
@@ -73,7 +73,9 @@ describe("find in a decision, across languages", () => {
 describe("buildSearchResults", () => {
   it("matches case-insensitively and ignores diacritics", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "Ústavní soud rozhodl." }],
+      pieces: [
+        { id: "p1", spacing: "word-evidence", text: "Ústavní soud rozhodl." },
+      ],
       query: "ustavni",
     });
 
@@ -89,7 +91,7 @@ describe("buildSearchResults", () => {
   it("marks every word of a phrase the text never uses", () => {
     const text = "Náhrada škody a jiné újmy.";
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text }],
       query: "náhrada újmy",
     });
 
@@ -105,9 +107,14 @@ describe("buildSearchResults", () => {
   // same digits standing alone in an article number or a date are noise.
   it("marks only the phrase where the text uses it", () => {
     const pieces = [
-      { id: "p1", text: "práva na ochranu (čl. 7 odst. 1 a čl. 10 Listiny)." },
+      {
+        id: "p1",
+        spacing: "word-evidence",
+        text: "práva na ochranu (čl. 7 odst. 1 a čl. 10 Listiny).",
+      },
       {
         id: "p2",
+        spacing: "word-evidence",
         text: "nález ze dne 12. 10. 1994. Jak uzavřel v rozsudku č. j. 10 As 245/2016-41 Nejvyšší správní soud.",
       },
     ];
@@ -126,7 +133,7 @@ describe("buildSearchResults", () => {
   it("does not run a phrase on from a longer number", () => {
     const text = "Rozsudek 100 As 245/2016 a rozsudek 10 As 245/2016.";
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text }],
       query: "10 as 245/2016",
     });
 
@@ -141,7 +148,7 @@ describe("buildSearchResults", () => {
   it("lets the phrase's last word be a prefix", () => {
     const text = "Náhrada škody a náhrada škodné události.";
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text }],
       query: "nahrada skod",
     });
 
@@ -155,8 +162,8 @@ describe("buildSearchResults", () => {
   it("does not join a phrase across pieces", () => {
     const result = buildSearchResults({
       pieces: [
-        { id: "p1", text: "Krajský soud 10" },
-        { id: "p2", text: "As rozhodl." },
+        { id: "p1", spacing: "word-evidence", text: "Krajský soud 10" },
+        { id: "p2", spacing: "word-evidence", text: "As rozhodl." },
       ],
       query: "10 As",
     });
@@ -168,7 +175,13 @@ describe("buildSearchResults", () => {
   // reader typed; marking the prefix alone would leave a stray ending behind.
   it("marks the whole inflected word, not the prefix that matched", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "Rozsah odpovědnosti žalovaného." }],
+      pieces: [
+        {
+          id: "p1",
+          spacing: "word-evidence",
+          text: "Rozsah odpovědnosti žalovaného.",
+        },
+      ],
       query: "odpovědnost",
     });
 
@@ -183,7 +196,9 @@ describe("buildSearchResults", () => {
     expect("doprava").toContain("pra");
 
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "Doprava a pravidlo." }],
+      pieces: [
+        { id: "p1", spacing: "word-evidence", text: "Doprava a pravidlo." },
+      ],
       query: "pra",
     });
 
@@ -195,7 +210,13 @@ describe("buildSearchResults", () => {
 
   it("treats punctuation and repeated whitespace as separators", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "§ 13, odst. 1  obč. zák." }],
+      pieces: [
+        {
+          id: "p1",
+          spacing: "word-evidence",
+          text: "§ 13, odst. 1  obč. zák.",
+        },
+      ],
       query: "odst obc zak",
     });
 
@@ -210,8 +231,12 @@ describe("buildSearchResults", () => {
   it("counts matches across multiple pieces in render order", () => {
     const result = buildSearchResults({
       pieces: [
-        { id: "p1", text: "Smith v. Jones" },
-        { id: "p2", text: "Jones cited Smith again." },
+        { id: "p1", spacing: "word-evidence", text: "Smith v. Jones" },
+        {
+          id: "p2",
+          spacing: "word-evidence",
+          text: "Jones cited Smith again.",
+        },
       ],
       query: "smith",
     });
@@ -226,9 +251,9 @@ describe("buildSearchResults", () => {
   it("groups repeated piece IDs without moving their first encounter order", () => {
     const result = buildSearchResults({
       pieces: [
-        { id: "p1", text: "Smith" },
-        { id: "p2", text: "Smith" },
-        { id: "p1", text: "Smith" },
+        { id: "p1", spacing: "word-evidence", text: "Smith" },
+        { id: "p2", spacing: "word-evidence", text: "Smith" },
+        { id: "p1", spacing: "word-evidence", text: "Smith" },
       ],
       query: "smith",
     });
@@ -246,9 +271,13 @@ describe("buildSearchResults", () => {
   it("finds a provision by its one-digit number", () => {
     const result = buildSearchResults({
       pieces: [
-        { id: "p1", text: "ČÁST PRVNÍ" },
-        { id: "p2", text: "§ 1" },
-        { id: "p3", text: "(2) Podle odstavce 1 písm. a)" },
+        { id: "p1", spacing: "word-evidence", text: "ČÁST PRVNÍ" },
+        { id: "p2", spacing: "word-evidence", text: "§ 1" },
+        {
+          id: "p3",
+          spacing: "word-evidence",
+          text: "(2) Podle odstavce 1 písm. a)",
+        },
       ],
       query: "§ 1",
     });
@@ -263,11 +292,11 @@ describe("buildSearchResults", () => {
   it("finds the short words a reader types", () => {
     const text = "Za to je odpovědný, a to platí za vše.";
     const phrase = buildSearchResults({
-      pieces: [{ id: "p1", text }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text }],
       query: "za to",
     });
     const words = buildSearchResults({
-      pieces: [{ id: "p1", text }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text }],
       query: "to za",
     });
 
@@ -285,7 +314,7 @@ describe("buildSearchResults", () => {
 
   it("handles contextual lowercasing such as Greek final sigma", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "ΛΟΓΟΣ" }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text: "ΛΟΓΟΣ" }],
       query: "λόγος",
     });
 
@@ -297,7 +326,7 @@ describe("buildSearchResults", () => {
 
   it("folds Arabic presentation forms copied from a PDF", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "ﺍﺣﻤﺪ" }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text: "ﺍﺣﻤﺪ" }],
       query: "احمد",
     });
 
@@ -313,7 +342,7 @@ describe("buildSearchResults", () => {
     expect(decomposed).toHaveLength(5);
 
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: decomposed }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text: decomposed }],
       query: "احمد",
     });
 
@@ -325,7 +354,7 @@ describe("buildSearchResults", () => {
 
   it("folds Arabic alef-hamza and teh-marbuta variants", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "خدمة أحمد" }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text: "خدمة أحمد" }],
       query: "خدمه احمد",
     });
 
@@ -338,7 +367,7 @@ describe("buildSearchResults", () => {
 
   it("ignores Arabic tatweel and folds Arabic-Indic digits", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "رقم ٢٠٢٤" }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text: "رقم ٢٠٢٤" }],
       query: "2024",
     });
 
@@ -352,7 +381,7 @@ describe("buildSearchResults", () => {
   // word start: a unit-wise boundary check would mark the tail of the word.
   it("does not mark inside a word that opens with an astral letter", () => {
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "\u{10348}abc" }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text: "\u{10348}abc" }],
       query: "abc",
     });
 
@@ -365,7 +394,7 @@ describe("buildSearchResults", () => {
     // and the offset maps must stay aligned with those units even when a
     // single code point consumes two of them in the source.
     const result = buildSearchResults({
-      pieces: [{ id: "p1", text: "𐍈 abc" }],
+      pieces: [{ id: "p1", spacing: "word-evidence", text: "𐍈 abc" }],
       query: "abc",
     });
 

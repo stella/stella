@@ -8,8 +8,13 @@ import {
 } from "./query-marks";
 import type { FoldedMarkText } from "./query-marks";
 
-/** One rendered stretch of a reader's text; legal-ast owns the shape. */
-export type SearchPiece = DocumentTextPiece;
+/**
+ * One rendered stretch of a reader's text; legal-ast owns the shape. Text
+ * read off the page has its spaced letters joined already: it is `drawn`.
+ */
+export type SearchPiece = Omit<DocumentTextPiece, "spacing"> & {
+  spacing: DocumentTextPiece["spacing"] | "drawn";
+};
 
 /**
  * What a marked span of a reader's text means. A search match carries its
@@ -38,7 +43,7 @@ export type SearchResults = {
 type IndexedPiece = {
   id: string;
   folded: FoldedMarkText;
-  spacing: NonNullable<SearchPiece["spacing"]> | "drawn";
+  spacing: SearchPiece["spacing"];
 };
 
 /**
@@ -64,7 +69,6 @@ export type ReaderSearchIndex = {
 
 export const createReaderSearchIndex = (
   pieces: readonly SearchPiece[],
-  source: "inlines" | "drawn" = "inlines",
 ): ReaderSearchIndex => {
   const indexed: IndexedPiece[] = [];
   const wordText: string[] = [];
@@ -72,10 +76,8 @@ export const createReaderSearchIndex = (
   const starts: number[] = [];
   const ends: number[] = [];
   for (const [pieceIndex, piece] of pieces.entries()) {
-    const spacing =
-      source === "drawn" ? source : (piece.spacing ?? "word-evidence");
-    const folded = foldMarkText(piece.text, spacing);
-    indexed.push({ id: piece.id, folded, spacing });
+    const folded = foldMarkText(piece.text, piece.spacing);
+    indexed.push({ id: piece.id, folded, spacing: piece.spacing });
     for (const span of wordSpans(folded.text)) {
       wordText.push(folded.text.slice(span.start, span.end));
       piecesOfWords.push(pieceIndex);
@@ -241,7 +243,7 @@ export const searchReaderIndex = (
 ): SearchResults => {
   // A pasted phrase must be read as its block was. The DOM supplies only
   // drawn characters, so either spelling can locate the complete phrase.
-  const current = queryFindPhrase(query);
+  const current = queryFindPhrase(query, "word-evidence");
   const published = queryFindPhrase(query, "published");
   const lookup = (mode: "phrase" | "words") => {
     const matches = (words: string[]) =>

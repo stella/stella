@@ -14,6 +14,7 @@ import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
+import { publishedSpacing } from "../../text-normalize/tests/published-spacing.js";
 import { replacedBlockAnchorsOf } from "./anchor-redirects.js";
 import { normalizeCaseLawDecisionAst } from "./case-law-normalize.js";
 import type { ReporterCitationIdentifier } from "./decision-identifier.js";
@@ -644,6 +645,14 @@ test("raw inline projection removes only gaps removed by the published projectio
     fc.property(raw, (text) => {
       const rawInlines = [{ type: "text", text }] as const;
       const published = projectPlainText(rawInlines, "published");
+      expect(published).toBe(
+        publishedSpacing(
+          text
+            .replaceAll("\u00a0", " ")
+            .replaceAll(/(?<![ \t])[ \t]+\n/gu, "\n")
+            .trim(),
+        ),
+      );
       const current = projectPlainText(rawInlines);
       expect(current.replaceAll(/\s/gu, "")).toBe(text.replaceAll(/\s/gu, ""));
       expect(boundaries(published).isSubsetOf(boundaries(current))).toBe(true);

@@ -108,7 +108,11 @@ const textArb = fc
 const piecesArb = fc
   .array(textArb, { minLength: 1, maxLength: 6 })
   .map((texts) =>
-    texts.map((text, index) => ({ id: `p${String(index)}`, text })),
+    texts.map((text, index) => ({
+      id: `p${String(index)}`,
+      spacing: "published" as const,
+      text,
+    })),
   );
 
 /** One to three words, each possibly cut short, or loose text. */
@@ -299,7 +303,11 @@ describe("indexed reader search", () => {
     // Guards the property above against a generator that never matches: a
     // fixed piece built from the same characters has hits both ways.
     const index = createReaderSearchIndex([
-      { id: "p0", text: "Ábč ábčd éab \u{10348}abc ΣΣΣ abc_abc" },
+      {
+        id: "p0",
+        spacing: "published",
+        text: "Ábč ábčd éab \u{10348}abc ΣΣΣ abc_abc",
+      },
     ]);
     const scanned = scanResults(index, "abc");
     expect(scanned.matchCount).toBeGreaterThan(1);
