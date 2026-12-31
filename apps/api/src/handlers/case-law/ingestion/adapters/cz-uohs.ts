@@ -143,6 +143,7 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
+import { isDocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -647,7 +648,8 @@ export const czUohsDocumentFormatOf = (
 type CzUohsDocumentText =
   | { type: "read"; value: CzUohsText; headersRead: boolean }
   | { type: "unsupported" }
-  | { type: "over-ceiling"; maxBytes: number };
+  | { type: "over-ceiling"; maxBytes: number }
+  | { type: "parser-limit" };
 
 const readCzUohsDocumentText = async (
   bytes: Uint8Array,
@@ -668,22 +670,31 @@ const readCzUohsDocumentText = async (
             value: readCzUohsFolio(readRtf(bytes)),
             headersRead: false,
           };
-    case CZ_UOHS_DOCUMENT_FORMAT.DOCX:
-      return {
-        type: "read",
-        headersRead: false,
-        value: readCzUohsFolio(
-          await parseScannedDocx(
-            publisherDocument({
-              bytes,
-              mimeType: CZ_UOHS_DOCUMENT_FORMAT.DOCX,
-              fileName: "decision.docx",
-              adapterKey: ADAPTER_KEYS.CZ_UOHS,
-            }),
-            { detectVariables: false, preloadFonts: false },
+    case CZ_UOHS_DOCUMENT_FORMAT.DOCX: {
+      try {
+        return {
+          type: "read",
+          headersRead: false,
+          value: readCzUohsFolio(
+            await parseScannedDocx(
+              publisherDocument({
+                bytes,
+                mimeType: CZ_UOHS_DOCUMENT_FORMAT.DOCX,
+                fileName: "decision.docx",
+                adapterKey: ADAPTER_KEYS.CZ_UOHS,
+              }),
+              { detectVariables: false, preloadFonts: false },
+              "background",
+            ),
           ),
-        ),
-      };
+        };
+      } catch (error) {
+        if (isDocumentParserLimitError(error)) {
+          return { type: "parser-limit" };
+        }
+        throw error;
+      }
+    }
     case CZ_UOHS_DOCUMENT_FORMAT.DOC:
     case CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN:
       return { type: "unsupported" };
@@ -1004,6 +1015,9 @@ export const parseCzUohsDocument = async (
       `ÚOHS evidence file over the ${document.maxBytes}-byte ceiling`,
     );
   }
+  if (document.type === "parser-limit") {
+    return panic("ÚOHS evidence file exceeded parser safety limits");
+  }
   const read = document.value;
   return czUohsDocumentAst({
     ...identity,
@@ -1308,6 +1322,17 @@ const readCzUohsFile = async ({
         index,
         type: "parse-failed",
         reason: `RTF file over the ${document.maxBytes}-byte reading ceiling`,
+        url,
+      },
+    };
+  }
+  if (document.type === "parser-limit") {
+    return {
+      type: "failed",
+      failure: {
+        index,
+        type: "parse-failed",
+        reason: "Document processing limit exceeded",
         url,
       },
     };

@@ -1270,6 +1270,31 @@ export const LIMITS = {
   /** Resident memory of one script process: the engine's own memory ceiling
    *  plus the runtime around it. */
   chatScriptWorkerRssMaxBytes: 256 * 1024 * 1024,
+  /** Combined resident-memory ceiling across all concurrent child workers
+   *  spawned by one API process (pdf-render, document-mask, chat-script,
+   *  heavy-sidecar, docx-light, docx-heavy). Leaves headroom for the API
+   *  process itself (~1.6 GiB peak) and Gotenberg (1 GiB) within the 4 GiB
+   *  container. */
+  childWorkerRssBudgetBytes: 1408 * 1024 * 1024,
+  /** Single-document DOCX parser worker (persistent light lane): one slot,
+   *  isolated from heavy 2-doc comparisons/bilingual conversions. */
+  workPoolDocxLightSlots: 1,
+  workPoolDocxLightMaxWaiters: 16,
+  workPoolDocxLightMaxWaitMs: 15_000,
+  workPoolDocxLightDeadlineMs: 35_000,
+  docxLightTimeoutMs: 30_000,
+  docxLightWorkerRssMaxBytes: 512 * 1024 * 1024,
+  docxLightWorkerSoftRecycleRssBytes: 256 * 1024 * 1024,
+  docxLightWorkerIdleMs: 60_000,
+  docxLightMaxOutputBytes: 64 * 1024 * 1024,
+  /** Two-document / heavy DOCX parser worker (one-shot heavy lane): one slot,
+   *  separate from light document opens so comparisons do not block opens. */
+  workPoolDocxHeavySlots: 1,
+  workPoolDocxHeavyMaxWaiters: 4,
+  workPoolDocxHeavyMaxWaitMs: 30_000,
+  workPoolDocxHeavyDeadlineMs: 55_000,
+  docxHeavyTimeoutMs: 45_000,
+  docxHeavyWorkerRssMaxBytes: 896 * 1024 * 1024,
   /** Max distinct footer parts one DOCX stamp operation may update. */
   docxStampFooterPartsMax: 64,
   /** Max org-wide custom blacklist terms for anonymization. */

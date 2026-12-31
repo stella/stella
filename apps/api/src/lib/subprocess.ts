@@ -684,6 +684,182 @@ export const openMessageWorker = ({
   });
 };
 
+export const WORKER_FRAME_OVERFLOW_MESSAGE =
+  "Worker frame exceeded the allowed size";
+
+export type BinaryMessageWorker = {
+  readonly pid: number;
+  readonly sendFrame: (payload: Uint8Array) => void;
+  readonly kill: () => void;
+  readonly readToExit: () => Promise<Result<void, SubprocessError>>;
+};
+
+type OpenBinaryMessageWorkerOptions = {
+  readonly workerPath: string;
+  readonly maxRssBytes: number;
+  readonly maxFrameBytes: number;
+  readonly onFrame: (payload: Uint8Array) => void;
+};
+
+const readBoundedFrames = async ({
+  stream,
+  maxFrameBytes,
+  onFrame,
+}: {
+  stream: ReadableStream<Uint8Array>;
+  maxFrameBytes: number;
+  onFrame: (payload: Uint8Array) => void;
+}): Promise<"eof" | "overflow"> => {
+  let buffered = new Uint8Array(0);
+  for await (const chunk of stream) {
+    if (buffered.byteLength === 0) {
+      buffered = new Uint8Array(chunk);
+    } else {
+      const merged = new Uint8Array(buffered.byteLength + chunk.byteLength);
+      merged.set(buffered);
+      merged.set(chunk, buffered.byteLength);
+      buffered = merged;
+    }
+    while (buffered.byteLength >= 4) {
+      const view = new DataView(
+        buffered.buffer,
+        buffered.byteOffset,
+        buffered.byteLength,
+      );
+      const frameLen = view.getUint32(0, false);
+      if (frameLen > maxFrameBytes) {
+        return "overflow";
+      }
+      if (buffered.byteLength < 4 + frameLen) {
+        break;
+      }
+      const frame = buffered.slice(4, 4 + frameLen);
+      buffered = buffered.subarray(4 + frameLen);
+      onFrame(frame);
+    }
+  }
+  return "eof";
+};
+
+/**
+ * Starts a long-lived worker exchanging 4-byte big-endian length-prefixed
+ * binary frames over stdin/stdout (no base64 inflation, no newline scans).
+ */
+export const openBinaryMessageWorker = ({
+  workerPath,
+  maxRssBytes,
+  maxFrameBytes,
+  onFrame,
+}: OpenBinaryMessageWorkerOptions): Result<
+  BinaryMessageWorker,
+  SubprocessError
+> => {
+  let input: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const spawned = spawn({
+    args: [],
+    env: {},
+    runtimeFlags: ["--smol", "--no-orphans"],
+    stdin: new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        input = controller;
+      },
+      cancel: () => {
+        input = null;
+      },
+    }),
+    workerPath,
+  });
+  if (Result.isError(spawned)) {
+    return Result.err(spawned.error);
+  }
+  const subprocess = spawned.value;
+  let killed = false;
+  let memoryAbort = false;
+  const kill = () => {
+    killed = true;
+    subprocess.kill("SIGKILL");
+  };
+  const stopMemoryWatch = watchWorkerMemory({
+    maxRssBytes,
+    pid: subprocess.pid,
+    onExceeded: () => {
+      memoryAbort = true;
+      subprocess.kill("SIGKILL");
+    },
+  });
+
+  const readToExit = async (): Promise<Result<void, SubprocessError>> => {
+    const output = await Result.tryPromise(async () => {
+      const [read] = await Promise.all([
+        readBoundedFrames({
+          stream: subprocess.stdout,
+          maxFrameBytes,
+          onFrame: (frame) => {
+            if (!killed) {
+              onFrame(frame);
+            }
+          },
+        }).finally(() => {
+          subprocess.kill("SIGKILL");
+        }),
+        drainStreamTail(subprocess.stderr, 0),
+      ]);
+      return read;
+    });
+    const exitCode = await subprocess.exited;
+    input = null;
+    stopMemoryWatch();
+    if (Result.isOk(output) && output.value === "overflow") {
+      return Result.err(
+        new SubprocessError({
+          message: WORKER_FRAME_OVERFLOW_MESSAGE,
+          exitCode: null,
+          termination: null,
+        }),
+      );
+    }
+    if (Result.isError(output)) {
+      return Result.err(
+        new SubprocessError({
+          message: "Worker output could not be read",
+          exitCode: null,
+          termination: null,
+          cause: output.error,
+        }),
+      );
+    }
+    return exitCode === 0
+      ? Result.ok(undefined)
+      : Result.err(
+          exitFailure({
+            callerAbort: killed,
+            exitCode,
+            memoryAbort,
+            signalCode: subprocess.signalCode,
+            stderr: "",
+            timeoutAbort: false,
+          }),
+        );
+  };
+
+  return Result.ok({
+    pid: subprocess.pid,
+    sendFrame: (payload) => {
+      const header = new Uint8Array(4);
+      new DataView(header.buffer).setUint32(0, payload.byteLength, false);
+      const queued = Result.try(() => {
+        input?.enqueue(header);
+        input?.enqueue(payload);
+      });
+      if (Result.isError(queued)) {
+        input = null;
+      }
+    },
+    kill,
+    readToExit,
+  });
+};
+
 export const spawnWorker = async ({
   workerPath,
   args = [],

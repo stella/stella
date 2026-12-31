@@ -219,3 +219,74 @@ test("deadline aborts with a typed reason but holds the slot until run settles",
   }
   expect(() => assertWorkAdmission(settledProof)).toThrow("outlived");
 });
+
+test("shared child-worker RSS budget allows heavy + pdf-render together but never exceeds the container ceiling", async () => {
+  const admission = createWorkAdmission({ readRssBytes: () => 0 });
+  const releaseHeavy = Promise.withResolvers<undefined>();
+  const releasePdf = Promise.withResolvers<undefined>();
+  const heavyEntered = Promise.withResolvers<undefined>();
+  const pdfEntered = Promise.withResolvers<undefined>();
+  const maskEntered = Promise.withResolvers<undefined>();
+
+  let peakChildRssBytes = 0;
+  const trackPeak = () => {
+    const active = admission.childWorkerStats().bytesInFlight;
+    if (active > peakChildRssBytes) {
+      peakChildRssBytes = active;
+    }
+  };
+
+  const heavy = admission.admit({
+    pool: "docx-heavy",
+    kind: "compare",
+    run: async () => {
+      trackPeak();
+      heavyEntered.resolve(undefined);
+      await releaseHeavy.promise;
+      return "heavy";
+    },
+  });
+  await heavyEntered.promise;
+
+  // pdf-render (512 MiB) enters immediately alongside docx-heavy (896 MiB):
+  // 896 + 512 = 1408 MiB == childWorkerRssBudgetBytes.
+  const pdf = admission.admit({
+    pool: "pdf-render",
+    kind: "pdf",
+    run: async () => {
+      trackPeak();
+      pdfEntered.resolve(undefined);
+      await releasePdf.promise;
+      return "pdf";
+    },
+  });
+  await pdfEntered.promise;
+  expect(admission.childWorkerStats().bytesInFlight).toBe(1408 * 1024 * 1024);
+
+  // A 3rd child (document-mask, 384 MiB) would exceed 1408 MiB, so it waits
+  // until one of the active children releases.
+  let maskStarted = false;
+  const mask = admission.admit({
+    pool: "document-mask",
+    kind: "mask",
+    run: async () => {
+      maskStarted = true;
+      trackPeak();
+      maskEntered.resolve(undefined);
+      return "mask";
+    },
+  });
+  await Promise.resolve();
+  expect(maskStarted).toBe(false);
+  expect(admission.childWorkerStats().queued).toBe(1);
+
+  releasePdf.resolve(undefined);
+  await pdf;
+  await maskEntered.promise;
+  expect(maskStarted).toBe(true);
+  releaseHeavy.resolve(undefined);
+  await Promise.all([heavy, mask]);
+
+  expect(peakChildRssBytes).toBeLessThanOrEqual(1408 * 1024 * 1024);
+  expect(admission.childWorkerStats().bytesInFlight).toBe(0);
+});

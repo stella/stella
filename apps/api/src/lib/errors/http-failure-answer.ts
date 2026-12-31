@@ -13,6 +13,11 @@ import { HTTP_FAILURE, isHttpFailure } from "@/api/http/errors";
 import type { HttpFailureKind } from "@/api/http/errors";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { httpError } from "@/api/lib/errors/http-error";
+import {
+  DOCUMENT_PARSER_LIMIT_CODE,
+  isDocumentParserLimitError,
+} from "@/api/lib/file-scan/docx-parser-errors";
+import { WorkRefusal } from "@/api/lib/load/work-admission";
 import type { FrameworkFailure } from "@/api/lib/observability/failure";
 
 export type HttpFailureAnswer = {
@@ -20,6 +25,7 @@ export type HttpFailureAnswer = {
   readonly message: string;
   readonly code?: string;
   readonly retryable?: boolean;
+  readonly retryAfterSeconds?: number;
   readonly hint?: string;
   /** Which request fields failed and why; never the rejected values. */
   readonly issues?: readonly ApiValidationIssue[];
@@ -70,6 +76,23 @@ const ANSWER_BY_KIND = {
 export const httpFailureAnswer = (error: unknown): HttpFailureAnswer => {
   if (resolveHandlerError(error)?.code === LIMITER_STORE_UNAVAILABLE.code) {
     return LIMITER_STORE_UNAVAILABLE;
+  }
+  if (isDocumentParserLimitError(error)) {
+    return {
+      status: 422,
+      message: error.message,
+      code: DOCUMENT_PARSER_LIMIT_CODE,
+      retryable: false,
+    };
+  }
+  if (WorkRefusal.is(error)) {
+    return {
+      status: 503,
+      message: "Service is busy; please retry shortly.",
+      code: "service_busy",
+      retryable: true,
+      retryAfterSeconds: Math.max(1, Math.ceil(error.retryAfterMs / 1000)),
+    };
   }
   if (!isHttpFailure(error)) {
     return INTERNAL_ANSWER;

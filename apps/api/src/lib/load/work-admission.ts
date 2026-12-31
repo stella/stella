@@ -71,6 +71,140 @@ export type AdmittedWork<T> = (
   admission: WorkAdmission,
 ) => Promise<T extends GeneratorResult ? never : T>;
 
+const createPoolStateFor = (
+  pool: WorkPool,
+  processMemoryBytes: number,
+  readRssBytes: () => number,
+): PoolState => {
+  const limits = WORK_POOL_LIMITS[pool];
+  const memoryGate = createMemoryPressureGate({
+    holdMs: 0,
+    now: () => Temporal.Now.instant().epochMilliseconds,
+    readRssBytes,
+    rssHighBytes: Math.floor(processMemoryBytes * limits.memoryCloseAt),
+  });
+  return {
+    budget: createWorkBudget({
+      slots: limits.slots,
+      bytes: limits.bytes,
+      maxWaiters: limits.maxWaiters,
+      maxWaitMs: limits.maxWaitMs,
+      memoryOpen: () => memoryGate.read().cause === null,
+    }),
+    refusedBusy: 0,
+    refusedMemory: 0,
+    deadlineCancelled: 0,
+  };
+};
+
+const recordWorkRefusal = ({
+  state,
+  pool,
+  kind,
+  reason,
+  startedAt,
+  retryAfterMs,
+  bytes,
+}: {
+  state: PoolState;
+  pool: WorkPool;
+  kind: string;
+  reason: WorkRefusal["reason"];
+  startedAt: number;
+  retryAfterMs: number;
+  bytes: number;
+}) => {
+  if (reason === "memory") {
+    state.refusedMemory += 1;
+  } else if (reason === "busy") {
+    state.refusedBusy += 1;
+  }
+  logger.warn("work.refused", {
+    pool,
+    kind,
+    reason,
+    waitedMs: Math.max(0, Temporal.Now.instant().epochMilliseconds - startedAt),
+    retryAfterMs,
+    bytes,
+  });
+  return Result.err(
+    new WorkRefusal({
+      message: "Work capacity is unavailable",
+      reason,
+      retryAfterMs,
+    }),
+  );
+};
+
+const createChildWorkerTracker = () => {
+  const budget = createWorkBudget({
+    slots: 6,
+    bytes: LIMITS.childWorkerRssBudgetBytes,
+    maxWaiters: 32,
+    maxWaitMs: LIMITS.workPoolDocxLightMaxWaitMs,
+    memoryOpen: () => true,
+  });
+  const idleEvictors = new Set<() => boolean>();
+
+  const evictIdleFor = (neededBytes: number): void => {
+    if (
+      budget.stats().bytesInFlight + neededBytes <=
+      LIMITS.childWorkerRssBudgetBytes
+    ) {
+      return;
+    }
+    for (const evict of idleEvictors) {
+      if (
+        evict() &&
+        budget.stats().bytesInFlight + neededBytes <=
+          LIMITS.childWorkerRssBudgetBytes
+      ) {
+        return;
+      }
+    }
+  };
+
+  const acquireRss = async ({
+    bytes,
+    maxWaitMs,
+    signal,
+  }: {
+    bytes: number;
+    maxWaitMs: number;
+    signal?: AbortSignal | undefined;
+  }): Promise<Result<() => void, WorkRefusal>> => {
+    evictIdleFor(bytes);
+    const acquired = await budget.acquire({
+      bytes,
+      maxWaitMs,
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (acquired.type === "refused") {
+      return Result.err(
+        new WorkRefusal({
+          message: "Work capacity is unavailable",
+          reason: acquired.reason,
+          retryAfterMs: acquired.retryAfterMs,
+        }),
+      );
+    }
+    return Result.ok(acquired.release);
+  };
+
+  return {
+    budget,
+    evictIdleFor,
+    acquireRss,
+    registerIdleEvictor: (evict: () => boolean): (() => void) => {
+      idleEvictors.add(evict);
+      return () => {
+        idleEvictors.delete(evict);
+      };
+    },
+    stats: () => budget.stats(),
+  };
+};
+
 export const createWorkAdmission = ({
   readRssBytes = readAdmissionRssBytes,
 }: CreateWorkAdmissionOptions = {}) => {
@@ -79,34 +213,45 @@ export const createWorkAdmission = ({
     memoryLimit.type === "limited"
       ? memoryLimit.bytes
       : LIMITS.fileDerivativeDeferRssFallbackBytes;
-  const createPoolState = (pool: WorkPool): PoolState => {
-    const limits = WORK_POOL_LIMITS[pool];
-    const memoryGate = createMemoryPressureGate({
-      holdMs: 0,
-      now: () => Temporal.Now.instant().epochMilliseconds,
-      readRssBytes,
-      rssHighBytes: Math.floor(processMemoryBytes * limits.memoryCloseAt),
-    });
-    return {
-      budget: createWorkBudget({
-        slots: limits.slots,
-        bytes: limits.bytes,
-        maxWaiters: limits.maxWaiters,
-        maxWaitMs: limits.maxWaitMs,
-        memoryOpen: () => memoryGate.read().cause === null,
-      }),
-      refusedBusy: 0,
-      refusedMemory: 0,
-      deadlineCancelled: 0,
-    };
-  };
   const states = {
-    "heavy-sidecar": createPoolState("heavy-sidecar"),
-    "file-scan": createPoolState("file-scan"),
-    "pdf-render": createPoolState("pdf-render"),
-    "document-mask": createPoolState("document-mask"),
-    "chat-script": createPoolState("chat-script"),
+    "heavy-sidecar": createPoolStateFor(
+      "heavy-sidecar",
+      processMemoryBytes,
+      readRssBytes,
+    ),
+    "file-scan": createPoolStateFor(
+      "file-scan",
+      processMemoryBytes,
+      readRssBytes,
+    ),
+    "pdf-render": createPoolStateFor(
+      "pdf-render",
+      processMemoryBytes,
+      readRssBytes,
+    ),
+    "document-mask": createPoolStateFor(
+      "document-mask",
+      processMemoryBytes,
+      readRssBytes,
+    ),
+    "chat-script": createPoolStateFor(
+      "chat-script",
+      processMemoryBytes,
+      readRssBytes,
+    ),
+    "docx-light": createPoolStateFor(
+      "docx-light",
+      processMemoryBytes,
+      readRssBytes,
+    ),
+    "docx-heavy": createPoolStateFor(
+      "docx-heavy",
+      processMemoryBytes,
+      readRssBytes,
+    ),
   } as const satisfies Record<WorkPool, PoolState>;
+
+  const childWorkers = createChildWorkerTracker();
 
   type AcquireOptions = {
     pool: WorkPool;
@@ -135,30 +280,43 @@ export const createWorkAdmission = ({
     });
     switch (acquired.type) {
       case "refused":
-        if (acquired.reason === "memory") {
-          state.refusedMemory += 1;
-        } else if (acquired.reason === "busy") {
-          state.refusedBusy += 1;
-        }
-        logger.warn("work.refused", {
+        return recordWorkRefusal({
+          state,
           pool,
           kind,
           reason: acquired.reason,
-          waitedMs: Math.max(
-            0,
-            Temporal.Now.instant().epochMilliseconds - startedAt,
-          ),
+          startedAt,
           retryAfterMs: acquired.retryAfterMs,
           bytes,
         });
-        return Result.err(
-          new WorkRefusal({
-            message: "Work capacity is unavailable",
-            reason: acquired.reason,
-            retryAfterMs: acquired.retryAfterMs,
-          }),
-        );
       case "admitted": {
+        const childRssBytes = WORK_POOL_LIMITS[pool].childRssBytes;
+        let releaseChildBudget: (() => void) | undefined;
+        if (childRssBytes > 0) {
+          const remainingWaitMs =
+            maxWaitMs === undefined
+              ? WORK_POOL_LIMITS[pool].maxWaitMs
+              : Math.min(maxWaitMs, WORK_POOL_LIMITS[pool].maxWaitMs);
+          childWorkers.evictIdleFor(childRssBytes);
+          const childAcquired = await childWorkers.budget.acquire({
+            bytes: childRssBytes,
+            maxWaitMs: remainingWaitMs,
+            ...(signal === undefined ? {} : { signal }),
+          });
+          if (childAcquired.type === "refused") {
+            acquired.release();
+            return recordWorkRefusal({
+              state,
+              pool,
+              kind,
+              reason: childAcquired.reason,
+              startedAt,
+              retryAfterMs: childAcquired.retryAfterMs,
+              bytes: childRssBytes,
+            });
+          }
+          releaseChildBudget = childAcquired.release;
+        }
         const deadline = Math.min(
           deadlineMs ?? WORK_POOL_LIMITS[pool].deadlineMs,
           WORK_POOL_LIMITS[pool].deadlineMs,
@@ -175,6 +333,7 @@ export const createWorkAdmission = ({
           settled = true;
           clearTimeout(timer);
           hold.status = "settled";
+          releaseChildBudget?.();
           acquired.release();
         };
         const timer = setTimeout(() => {
@@ -224,6 +383,9 @@ export const createWorkAdmission = ({
 
   return {
     admit,
+    acquireChildRss: childWorkers.acquireRss,
+    registerIdleChildEvictor: childWorkers.registerIdleEvictor,
+    childWorkerStats: childWorkers.stats,
     stats: () =>
       ({
         "heavy-sidecar": poolMetrics("heavy-sidecar"),
@@ -231,6 +393,8 @@ export const createWorkAdmission = ({
         "pdf-render": poolMetrics("pdf-render"),
         "document-mask": poolMetrics("document-mask"),
         "chat-script": poolMetrics("chat-script"),
+        "docx-light": poolMetrics("docx-light"),
+        "docx-heavy": poolMetrics("docx-heavy"),
       }) as const satisfies Record<WorkPool, ReturnType<typeof poolMetrics>>,
   };
 };
@@ -244,6 +408,14 @@ const getWorkAdmission = () => {
 export const admitWork: ReturnType<
   typeof createWorkAdmission
 >["admit"] = async (options) => await getWorkAdmission().admit(options);
+export const acquireChildWorkerRss: ReturnType<
+  typeof createWorkAdmission
+>["acquireChildRss"] = async (options) =>
+  await getWorkAdmission().acquireChildRss(options);
+export const registerIdleChildEvictor = (evict: () => boolean): (() => void) =>
+  getWorkAdmission().registerIdleChildEvictor(evict);
+export const readChildWorkerBudgetMetrics = () =>
+  getWorkAdmission().childWorkerStats();
 export const readWorkPoolMetrics = () => getWorkAdmission().stats();
 
 export const resetWorkAdmissionForTesting = (

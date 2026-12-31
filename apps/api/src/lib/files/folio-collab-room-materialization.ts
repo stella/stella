@@ -22,6 +22,7 @@ import {
 import {
   openScannedDocxReviewer,
   openScannedRoomBase,
+  verifyScannedDocxSafeToOpen,
 } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { FolioCollabSnapshotTarget } from "@/api/lib/folio-collab-rooms";
@@ -51,6 +52,7 @@ const replayRoomJournalOverScannedDocx = async ({
       }),
     );
   }
+  await verifyScannedDocxSafeToOpen(source);
   const reviewer = await openScannedDocxReviewer(source, {
     session: "canonical",
   });

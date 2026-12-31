@@ -28,9 +28,14 @@ import {
   readBilingualDocx,
 } from "@stll/folio-core/server";
 
+import {
+  type DocxLightPriority,
+  getDocxLightWorkerHost,
+} from "@/api/lib/file-scan/docx-parser-host";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { mintScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { recordReadWork } from "@/api/lib/observability/request-work";
+import { isDocxParserInProcessFallback } from "@/api/lib/runtime-worker-path";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 /**
@@ -52,22 +57,50 @@ export const derivedScannedFile = (
 export const parseScannedDocx = async (
   file: ScannedFile,
   options?: Parameters<typeof parseDocx>[1],
-) => {
+  priority: DocxLightPriority = "interactive",
+): Promise<Awaited<ReturnType<typeof parseDocx>>> => {
   recordReadWork("astParses");
-  return await parseDocx(file.bytes, options);
+  if (isDocxParserInProcessFallback()) {
+    return await parseDocx(file.bytes, options);
+  }
+  return await getDocxLightWorkerHost().execute({
+    op: "parseDocx",
+    bytes: file.bytes,
+    options,
+    priority,
+  });
 };
 
 export const scannedDocxToMarkdown = async (
   file: ScannedFile,
   options?: Parameters<typeof docxToMarkdown>[1],
-) => {
+  priority: DocxLightPriority = "interactive",
+): Promise<Awaited<ReturnType<typeof docxToMarkdown>>> => {
   recordReadWork("documentConversions");
-  return await docxToMarkdown(file.bytes, options);
+  if (isDocxParserInProcessFallback()) {
+    return await docxToMarkdown(file.bytes, options);
+  }
+  return await getDocxLightWorkerHost().execute({
+    op: "docxToMarkdown",
+    bytes: file.bytes,
+    options,
+    priority,
+  });
 };
 
-export const extractScannedDocxText = async (file: ScannedFile) => {
+export const extractScannedDocxText = async (
+  file: ScannedFile,
+  priority: DocxLightPriority = "interactive",
+): Promise<Awaited<ReturnType<typeof extractDocxText>>> => {
   recordReadWork("documentConversions");
-  return await extractDocxText(file.bytes);
+  if (isDocxParserInProcessFallback()) {
+    return await extractDocxText(file.bytes);
+  }
+  return await getDocxLightWorkerHost().execute({
+    op: "extractDocxText",
+    bytes: file.bytes,
+    priority,
+  });
 };
 
 const readOnlyMessage = "This Word document can only be opened for reading.";
@@ -110,13 +143,48 @@ export const createBilingualDocxFromScanned = async (
   return { ...result, file: derivedScannedFile(file, result.buffer) };
 };
 
-export const readScannedBilingualDocx = async (file: ScannedFile) =>
-  await readBilingualDocx(file.bytes);
+export const readScannedBilingualDocx = async (
+  file: ScannedFile,
+  priority: DocxLightPriority = "interactive",
+): Promise<Awaited<ReturnType<typeof readBilingualDocx>>> => {
+  if (isDocxParserInProcessFallback()) {
+    return await readBilingualDocx(file.bytes);
+  }
+  return await getDocxLightWorkerHost().execute({
+    op: "readBilingualDocx",
+    bytes: file.bytes,
+    priority,
+  });
+};
 
 export const extractScannedDocumentStyleSet = async (
   file: ScannedFile,
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
-) => await extractDocumentStyleSetFromDocx(file.bytes, options);
+  priority: DocxLightPriority = "interactive",
+): Promise<Awaited<ReturnType<typeof extractDocumentStyleSetFromDocx>>> => {
+  if (isDocxParserInProcessFallback()) {
+    return await extractDocumentStyleSetFromDocx(file.bytes, options);
+  }
+  return await getDocxLightWorkerHost().execute({
+    op: "extractDocumentStyleSet",
+    bytes: file.bytes,
+    options,
+    priority,
+  });
+};
+
+/**
+ * Bounded pre-check in the light worker before opening a DOCX in-process for
+ * a live collaboration room. Cached per `${parserVersion}:${sha256}`.
+ */
+export const verifyScannedDocxSafeToOpen = async (
+  file: ScannedFile,
+): Promise<void> => {
+  if (isDocxParserInProcessFallback()) {
+    return;
+  }
+  await getDocxLightWorkerHost().verifySafeToOpen(file.bytes);
+};
 
 export const openScannedDocxReviewer = async (
   file: ScannedFile,
@@ -125,8 +193,10 @@ export const openScannedDocxReviewer = async (
 
 export const openScannedRoomBase = async (
   file: ScannedFile,
-): ReturnType<typeof FolioDocxReviewer.openRoomBase> =>
-  await FolioDocxReviewer.openRoomBase(file.bytes);
+): ReturnType<typeof FolioDocxReviewer.openRoomBase> => {
+  await verifyScannedDocxSafeToOpen(file);
+  return await FolioDocxReviewer.openRoomBase(file.bytes);
+};
 
 // A decision may succeed in memory while its mark remains in a saved part.
 // Count the changes in the bytes that actually enter the comparison.

@@ -379,6 +379,16 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming docx-parser-worker.js apps/api/src/lib/file-scan/docx-parser-worker.ts",
+    bootCheck: {
+      type: "none",
+      reason:
+        "This operator or worker entrypoint is packaged for runtime dispatch and is not booted by CI.",
+    },
+  },
+  {
+    file: "apps/api/Dockerfile",
+    command:
       "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming office-evidence-worker.js apps/api/src/lib/files/office-evidence-worker.ts",
     bootCheck: {
       type: "none",
@@ -788,6 +798,16 @@ export const BUNDLED_CONSUMERS = [
       type: "docker-run",
       dockerfile: "apps/legal-atlas-runner/Dockerfile",
       run: 'RUN status=0; printf \'not a pdf\' | bun dist/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }',
+    },
+  },
+  {
+    file: "apps/legal-atlas-runner/Dockerfile",
+    command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --public-path /app/dist/workers/ --outdir dist/workers --entry-naming docx-parser-worker.js apps/api/src/lib/file-scan/docx-parser-worker.ts",
+    bootCheck: {
+      type: "docker-run",
+      dockerfile: "apps/legal-atlas-runner/Dockerfile",
+      run: 'RUN bun -e \'import { serialize } from "node:v8"; const p = serialize({ id: 1, op: "extractDocxText", docxBytes: new Uint8Array([1,2,3]) }); const h = new Uint8Array(4); new DataView(h.buffer).setUint32(0, p.byteLength, false); const proc = Bun.spawn(["bun", "dist/workers/docx-parser-worker.js"], { stdin: new Blob([h, p]), stdout: "pipe", stderr: "pipe" }); const out = new Uint8Array(await new Response(proc.stdout).arrayBuffer()); const code = await proc.exited; if (code !== 0 || out.byteLength < 8) { console.error("ERROR: docx worker smoke failed", code, out.byteLength); process.exit(1); }\'',
     },
   },
   {

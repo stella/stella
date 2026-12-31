@@ -1,0 +1,856 @@
+import { panic, Result } from "better-result";
+import { deserialize, serialize } from "node:v8";
+
+import { DocxArchiveError } from "@stll/docx-utils";
+import {
+  type docxToMarkdown,
+  type extractDocumentStyleSetFromDocx,
+  type extractDocxText,
+  FolioDocxPackageInspectionError,
+  InvalidBilingualDocumentOptionsError,
+  InvalidFolioOptionsError,
+  type parseDocx,
+  type readBilingualDocx,
+} from "@stll/folio-core/server";
+import { sha256Hex } from "@stll/sha256/bun";
+
+import { detached } from "@/api/lib/analytics/capture";
+import {
+  SUBPROCESS_TERMINATION_REASON,
+  SubprocessError,
+} from "@/api/lib/errors/tagged-errors";
+import {
+  DOCUMENT_PARSER_LIMIT_MESSAGE,
+  DocumentParserLimitError,
+  type DocumentParserLimitReason,
+} from "@/api/lib/file-scan/docx-parser-errors";
+import type { SerializedDocxRefusal } from "@/api/lib/file-scan/docx-parser-worker";
+import { LIMITS } from "@/api/lib/limits";
+import {
+  acquireChildWorkerRss,
+  registerIdleChildEvictor,
+  WorkRefusal,
+} from "@/api/lib/load/work-admission";
+import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  resolveRuntimeWorkerPath,
+  RUNTIME_WORKER_FILES,
+} from "@/api/lib/runtime-worker-path";
+import {
+  type BinaryMessageWorker,
+  openBinaryMessageWorker,
+  WORKER_FRAME_OVERFLOW_MESSAGE,
+} from "@/api/lib/subprocess";
+
+import rootManifest from "../../../../../package.json" with { type: "json" };
+
+/**
+ * Parser version derived from the workspace `@stll/folio-core` catalog entry so
+ * upgrading folio-core automatically invalidates cached open-check refusals.
+ */
+export const DOCX_PARSER_VERSION = `folio-core@${rootManifest.catalog["@stll/folio-core"]}`;
+
+const DEFAULT_WORKER_PATH = resolveRuntimeWorkerPath({
+  outputFile: RUNTIME_WORKER_FILES.docxParser,
+  sourceDir: import.meta.dir,
+  sourceFile: "docx-parser-worker.ts",
+});
+
+const DOCX_PARSER_CRASH_SINK = failureSink({
+  event: "docx_parser.worker_crashed",
+  expected: [],
+});
+
+export type DocxLightOpResultMap = {
+  readonly parseDocx: Awaited<ReturnType<typeof parseDocx>>;
+  readonly docxToMarkdown: Awaited<ReturnType<typeof docxToMarkdown>>;
+  readonly extractDocxText: Awaited<ReturnType<typeof extractDocxText>>;
+  readonly readBilingualDocx: Awaited<ReturnType<typeof readBilingualDocx>>;
+  readonly extractDocumentStyleSet: Awaited<
+    ReturnType<typeof extractDocumentStyleSetFromDocx>
+  >;
+  readonly openCheck: { readonly ok: true };
+};
+
+export type DocxLightOp = keyof DocxLightOpResultMap;
+export type DocxLightPriority = "interactive" | "background";
+
+export type DocxParserOutcome =
+  | "ok"
+  | "timeout"
+  | "memory"
+  | "size"
+  | "cancelled"
+  | "refused"
+  | "crashed"
+  | "busy";
+
+type OutcomeCounts = Record<DocxParserOutcome, number>;
+
+type WorkerResponseEnvelope =
+  | {
+      readonly id: number;
+      readonly ok: true;
+      readonly result: unknown;
+      readonly rssBytes: number;
+    }
+  | {
+      readonly id: number;
+      readonly ok: false;
+      readonly refusal: SerializedDocxRefusal;
+      readonly rssBytes: number;
+    };
+
+type PendingCall = {
+  readonly id: number;
+  readonly op: string;
+  readonly resolve: (response: WorkerResponseEnvelope) => void;
+  readonly reject: (error: unknown) => void;
+};
+
+type QueuedTurn = {
+  readonly priority: DocxLightPriority;
+  readonly resolve: () => void;
+  readonly reject: (error: WorkRefusal) => void;
+  readonly cancelTimer: () => void;
+};
+
+export type DocxLightWorkerHostOptions = {
+  readonly workerPath?: string | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly maxRssBytes?: number | undefined;
+  readonly softRecycleRssBytes?: number | undefined;
+  readonly idleMs?: number | undefined;
+  readonly maxFrameBytes?: number | undefined;
+  readonly parserVersion?: string | undefined;
+  readonly openCheckCacheMaxEntries?: number | undefined;
+  readonly interactiveMaxWaiters?: number | undefined;
+  readonly backgroundMaxWaiters?: number | undefined;
+  readonly interactiveMaxWaitMs?: number | undefined;
+  readonly backgroundMaxWaitMs?: number | undefined;
+};
+
+type OpenCheckCacheEntry = "ok" | DocumentParserLimitReason;
+const DEFAULT_OPEN_CHECK_CACHE_MAX = 2000;
+
+const reconstructRefusal = (refusal: SerializedDocxRefusal): Error | null => {
+  switch (refusal.kind) {
+    case "DocxArchiveError":
+      return new DocxArchiveError({
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- closed refusal reason union from docx-utils
+        reason: refusal.reason as DocxArchiveError["reason"],
+        message: "Invalid archive",
+      });
+    case "DocxEncryptionError":
+      return new DocxArchiveError({
+        reason: "load-failed",
+        message: "Invalid or encrypted Word archive",
+      });
+    case "DocxParseError":
+      return new DocxArchiveError({
+        reason: "load-failed",
+        message: "Invalid archive",
+      });
+    case "FolioDocxPackageInspectionError":
+      return new FolioDocxPackageInspectionError({
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- closed inspection error code union from folio-core
+        code: refusal.code as FolioDocxPackageInspectionError["code"],
+        message: "Document package inspection failed",
+      });
+    case "InvalidBilingualDocumentOptionsError":
+      return new InvalidBilingualDocumentOptionsError({
+        option: refusal.option,
+        message: "Invalid bilingual document options",
+      });
+    case "InvalidFolioOptionsError":
+      return new InvalidFolioOptionsError({
+        entry: refusal.entry,
+        path: refusal.path,
+        reason: refusal.reason,
+        message: "Invalid document parser options",
+      });
+    case "unknown":
+      return null;
+    default: {
+      refusal satisfies never;
+      return panic("Unhandled serialized DOCX refusal");
+    }
+  }
+};
+
+const isResponseEnvelope = (value: unknown): value is WorkerResponseEnvelope =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { id?: unknown }).id === "number" &&
+  typeof (value as { ok?: unknown }).ok === "boolean" &&
+  typeof (value as { rssBytes?: unknown }).rssBytes === "number";
+
+const putBounded = <K, V>(
+  map: Map<K, V>,
+  maxEntries: number,
+  key: K,
+  val: V,
+) => {
+  if (map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) {
+      map.delete(oldest);
+    }
+  }
+  map.set(key, val);
+};
+
+const classifyWorkerFailure = ({
+  error,
+  op,
+  timedOut,
+  callerCancelled,
+  durationMs,
+  recordOutcome,
+}: {
+  error: unknown;
+  op: string;
+  timedOut: boolean;
+  callerCancelled: boolean;
+  durationMs: number;
+  recordOutcome: (
+    op: string,
+    outcome: DocxParserOutcome,
+    durationMs: number,
+  ) => void;
+}): unknown => {
+  if (callerCancelled) {
+    recordOutcome(op, "cancelled", durationMs);
+    return error;
+  }
+  if (timedOut) {
+    recordOutcome(op, "timeout", durationMs);
+    return new DocumentParserLimitError({
+      message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+      reason: "timeout",
+      op,
+    });
+  }
+  if (
+    SubprocessError.is(error) &&
+    error.message === WORKER_FRAME_OVERFLOW_MESSAGE
+  ) {
+    recordOutcome(op, "size", durationMs);
+    return new DocumentParserLimitError({
+      message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+      reason: "size",
+      op,
+    });
+  }
+  if (
+    SubprocessError.is(error) &&
+    error.termination?.reason === SUBPROCESS_TERMINATION_REASON.memory
+  ) {
+    recordOutcome(op, "memory", durationMs);
+    return new DocumentParserLimitError({
+      message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+      reason: "memory",
+      op,
+    });
+  }
+  if (
+    SubprocessError.is(error) &&
+    error.termination?.reason === SUBPROCESS_TERMINATION_REASON.timeout
+  ) {
+    recordOutcome(op, "timeout", durationMs);
+    return new DocumentParserLimitError({
+      message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+      reason: "timeout",
+      op,
+    });
+  }
+  if (SubprocessError.is(error)) {
+    recordOutcome(op, "crashed", durationMs);
+    observeFailure(error, {
+      sink: DOCX_PARSER_CRASH_SINK,
+      ctx: { operation: op },
+    });
+  }
+  return error;
+};
+
+type WorkerSlotState = {
+  activeWorker: BinaryMessageWorker | null;
+  releaseChildRss: (() => void) | null;
+  activeCall: PendingCall | null;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  nextRequestId: number;
+};
+
+const createPriorityGate = ({
+  interactiveMaxWaiters,
+  backgroundMaxWaiters,
+  interactiveMaxWaitMs,
+  backgroundMaxWaitMs,
+}: {
+  interactiveMaxWaiters: number;
+  backgroundMaxWaiters: number;
+  interactiveMaxWaitMs: number;
+  backgroundMaxWaitMs: number;
+}) => {
+  let busy = false;
+  const interactiveQueue: QueuedTurn[] = [];
+  const backgroundQueue: QueuedTurn[] = [];
+
+  const acquire = async (
+    priority: DocxLightPriority,
+    signal?: AbortSignal,
+  ): Promise<Result<() => void, WorkRefusal>> => {
+    if (signal?.aborted) {
+      return Result.err(
+        new WorkRefusal({
+          message: "Work cancelled",
+          reason: "aborted",
+          retryAfterMs: 0,
+        }),
+      );
+    }
+    if (!busy) {
+      busy = true;
+      return Result.ok(release);
+    }
+    const queue =
+      priority === "interactive" ? interactiveQueue : backgroundQueue;
+    const maxWaiters =
+      priority === "interactive" ? interactiveMaxWaiters : backgroundMaxWaiters;
+    const maxWaitMs =
+      priority === "interactive" ? interactiveMaxWaitMs : backgroundMaxWaitMs;
+    if (queue.length >= maxWaiters) {
+      return Result.err(
+        new WorkRefusal({
+          message: "Work capacity is unavailable",
+          reason: "busy",
+          retryAfterMs: 1000,
+        }),
+      );
+    }
+    return await new Promise<Result<() => void, WorkRefusal>>((resolve) => {
+      const removeFromQueue = (item: QueuedTurn) => {
+        const idx = queue.indexOf(item);
+        if (idx !== -1) {
+          queue.splice(idx, 1);
+        }
+      };
+      const onAbort = () => {
+        clearTimeout(waitTimer);
+        removeFromQueue(turn);
+        resolve(
+          Result.err(
+            new WorkRefusal({
+              message: "Work cancelled",
+              reason: "aborted",
+              retryAfterMs: 0,
+            }),
+          ),
+        );
+      };
+      const waitTimer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        removeFromQueue(turn);
+        resolve(
+          Result.err(
+            new WorkRefusal({
+              message: "Work capacity is unavailable",
+              reason: "busy",
+              retryAfterMs: 1000,
+            }),
+          ),
+        );
+      }, maxWaitMs);
+      const turn: QueuedTurn = {
+        priority,
+        resolve: () => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve(Result.ok(release));
+        },
+        reject: (err) => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve(Result.err(err));
+        },
+        cancelTimer: () => {
+          clearTimeout(waitTimer);
+        },
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      queue.push(turn);
+    });
+  };
+
+  const release = (): void => {
+    const next = interactiveQueue.shift() ?? backgroundQueue.shift();
+    if (next === undefined) {
+      busy = false;
+      return;
+    }
+    next.cancelTimer();
+    next.resolve();
+  };
+
+  return { acquire };
+};
+
+const createWorkerLifecycle = ({
+  state,
+  workerPath,
+  maxRssBytes,
+  maxFrameBytes,
+  idleMs,
+}: {
+  state: WorkerSlotState;
+  workerPath: string;
+  maxRssBytes: number;
+  maxFrameBytes: number;
+  idleMs: number;
+}) => {
+  const clearIdleTimer = (): void => {
+    if (state.idleTimer !== null) {
+      clearTimeout(state.idleTimer);
+      state.idleTimer = null;
+    }
+  };
+
+  const releaseLifetimeRss = (): void => {
+    const release = state.releaseChildRss;
+    if (release !== null) {
+      state.releaseChildRss = null;
+      release();
+    }
+  };
+
+  const disposeWorker = (worker: BinaryMessageWorker | null): void => {
+    clearIdleTimer();
+    if (worker !== null && state.activeWorker === worker) {
+      state.activeWorker = null;
+      releaseLifetimeRss();
+    }
+    worker?.kill();
+  };
+
+  const scheduleIdleRecycle = (worker: BinaryMessageWorker): void => {
+    clearIdleTimer();
+    state.idleTimer = setTimeout(() => {
+      if (state.activeWorker === worker && state.activeCall === null) {
+        disposeWorker(worker);
+      }
+    }, idleMs);
+  };
+
+  const evictIfIdle = (): boolean => {
+    if (state.activeWorker !== null && state.activeCall === null) {
+      disposeWorker(state.activeWorker);
+      return true;
+    }
+    return false;
+  };
+
+  const ensureWorker = async (
+    signal?: AbortSignal,
+  ): Promise<Result<BinaryMessageWorker, SubprocessError | WorkRefusal>> => {
+    if (state.activeWorker !== null) {
+      return Result.ok(state.activeWorker);
+    }
+    const rssReservation = await acquireChildWorkerRss({
+      bytes: maxRssBytes,
+      maxWaitMs: LIMITS.workPoolDocxLightMaxWaitMs,
+      signal,
+    });
+    if (Result.isError(rssReservation)) {
+      return rssReservation;
+    }
+    let spawned: BinaryMessageWorker | null = null;
+    const opened = openBinaryMessageWorker({
+      workerPath,
+      maxRssBytes,
+      maxFrameBytes,
+      onFrame: (frame) => {
+        const pending = state.activeCall;
+        if (pending === null) {
+          return;
+        }
+        let decoded: unknown;
+        try {
+          decoded = deserialize(frame);
+        } catch (error) {
+          activeCallReject(
+            spawned,
+            new SubprocessError({
+              cause: error,
+              exitCode: null,
+              message: "DOCX parser worker returned unreadable binary frame",
+              termination: null,
+            }),
+          );
+          return;
+        }
+        if (!isResponseEnvelope(decoded) || decoded.id !== pending.id) {
+          activeCallReject(
+            spawned,
+            new SubprocessError({
+              exitCode: null,
+              message: "DOCX parser worker returned invalid response envelope",
+              termination: null,
+            }),
+          );
+          return;
+        }
+        state.activeCall = null;
+        pending.resolve(decoded);
+      },
+    });
+    if (Result.isError(opened)) {
+      rssReservation.value();
+      return opened;
+    }
+    spawned = opened.value;
+    state.activeWorker = spawned;
+    state.releaseChildRss = rssReservation.value;
+    const watcher = spawned;
+    detached(async () => {
+      const exitResult = await watcher.readToExit();
+      if (state.activeWorker === watcher) {
+        state.activeWorker = null;
+        releaseLifetimeRss();
+      }
+      clearIdleTimer();
+      const pending = state.activeCall;
+      if (pending !== null) {
+        state.activeCall = null;
+        pending.reject(
+          Result.isError(exitResult)
+            ? exitResult.error
+            : new SubprocessError({
+                exitCode: 0,
+                message: "DOCX parser worker exited before answering",
+                termination: null,
+              }),
+        );
+      }
+    }, "docx-parser.worker-exit");
+    return Result.ok(spawned);
+  };
+
+  const activeCallReject = (
+    worker: BinaryMessageWorker | null,
+    error: SubprocessError,
+  ): void => {
+    const pending = state.activeCall;
+    state.activeCall = null;
+    disposeWorker(worker);
+    pending?.reject(error);
+  };
+
+  return {
+    clearIdleTimer,
+    disposeWorker,
+    scheduleIdleRecycle,
+    evictIfIdle,
+    ensureWorker,
+  };
+};
+
+const isTypedFolioRefusal = (error: unknown): boolean =>
+  DocxArchiveError.is(error) ||
+  FolioDocxPackageInspectionError.is(error) ||
+  InvalidBilingualDocumentOptionsError.is(error) ||
+  InvalidFolioOptionsError.is(error);
+
+const executeOnWorker = async <TOp extends DocxLightOp>({
+  state,
+  lifecycle,
+  softRecycleRssBytes,
+  recordOutcome,
+  op,
+  bytes,
+  options,
+  signal,
+  effectiveTimeoutMs,
+  startedAt,
+}: {
+  readonly state: WorkerSlotState;
+  readonly lifecycle: ReturnType<typeof createWorkerLifecycle>;
+  readonly softRecycleRssBytes: number;
+  readonly recordOutcome: (
+    op: string,
+    outcome: DocxParserOutcome,
+    durationMs: number,
+  ) => void;
+  readonly op: TOp;
+  readonly bytes: ArrayBuffer;
+  readonly options?: unknown;
+  readonly signal?: AbortSignal | undefined;
+  readonly effectiveTimeoutMs: number;
+  readonly startedAt: number;
+}): Promise<DocxLightOpResultMap[TOp]> => {
+  const workerResult = await lifecycle.ensureWorker(signal);
+  if (Result.isError(workerResult)) {
+    if (WorkRefusal.is(workerResult.error)) {
+      recordOutcome(op, "busy", performance.now() - startedAt);
+      throw workerResult.error;
+    }
+    recordOutcome(op, "crashed", performance.now() - startedAt);
+    observeFailure(workerResult.error, {
+      sink: DOCX_PARSER_CRASH_SINK,
+      ctx: { operation: op },
+    });
+    throw workerResult.error;
+  }
+  const worker = workerResult.value;
+  lifecycle.clearIdleTimer();
+
+  const id = state.nextRequestId;
+  state.nextRequestId += 1;
+  const callState = { timedOut: false, callerCancelled: false };
+  const onAbort = () => {
+    callState.callerCancelled = true;
+    lifecycle.disposeWorker(worker);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const callTimer = setTimeout(() => {
+    callState.timedOut = true;
+    lifecycle.disposeWorker(worker);
+  }, effectiveTimeoutMs);
+
+  try {
+    const framePayload = serialize({
+      id,
+      op,
+      docxBytes: new Uint8Array(bytes),
+      ...(options === undefined ? {} : { options }),
+    });
+    const response = await new Promise<WorkerResponseEnvelope>(
+      (resolve, reject) => {
+        state.activeCall = { id, op, resolve, reject };
+        worker.sendFrame(framePayload);
+      },
+    );
+    if (response.rssBytes > softRecycleRssBytes) {
+      lifecycle.disposeWorker(worker);
+    } else {
+      lifecycle.scheduleIdleRecycle(worker);
+    }
+    if (!response.ok) {
+      const typed = reconstructRefusal(response.refusal);
+      if (typed !== null) {
+        recordOutcome(op, "refused", performance.now() - startedAt);
+        throw typed;
+      }
+      const crash = new SubprocessError({
+        exitCode: 0,
+        message: "DOCX parser worker failed unexpectedly",
+        termination: null,
+      });
+      recordOutcome(op, "crashed", performance.now() - startedAt);
+      observeFailure(crash, {
+        sink: DOCX_PARSER_CRASH_SINK,
+        ctx: { operation: op },
+      });
+      throw crash;
+    }
+    recordOutcome(op, "ok", performance.now() - startedAt);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- typed by DocxLightOpResultMap[TOp]
+    return response.result as DocxLightOpResultMap[TOp];
+  } catch (error) {
+    if (isTypedFolioRefusal(error)) {
+      throw error;
+    }
+    throw classifyWorkerFailure({
+      error,
+      op,
+      timedOut: callState.timedOut,
+      callerCancelled: callState.callerCancelled,
+      durationMs: performance.now() - startedAt,
+      recordOutcome,
+    });
+  } finally {
+    clearTimeout(callTimer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+};
+
+/**
+ * Persistent light-lane host for single-document DOCX parsing operations.
+ *
+ * - Exchanges raw binary length-prefixed `node:v8` frames (zero base64).
+ * - Holds its `512 MiB` reservation in the shared child-worker budget for the
+ *   worker's entire lifetime (with idle eviction when another pool needs RSS).
+ * - Interactive callers jump ahead of background callers in the priority gate.
+ * - Reconstructs closed-list typed folio-core refusals; unknown errors stay
+ *   500 crashes; caller abort records `cancelled` (never crash).
+ */
+export const createDocxLightWorkerHost = ({
+  workerPath = DEFAULT_WORKER_PATH,
+  timeoutMs = LIMITS.docxLightTimeoutMs,
+  maxRssBytes = LIMITS.docxLightWorkerRssMaxBytes,
+  softRecycleRssBytes = LIMITS.docxLightWorkerSoftRecycleRssBytes,
+  idleMs = LIMITS.docxLightWorkerIdleMs,
+  maxFrameBytes = LIMITS.docxLightMaxOutputBytes,
+  parserVersion = DOCX_PARSER_VERSION,
+  openCheckCacheMaxEntries = DEFAULT_OPEN_CHECK_CACHE_MAX,
+  interactiveMaxWaiters = 32,
+  backgroundMaxWaiters = 128,
+  interactiveMaxWaitMs = LIMITS.workPoolDocxLightMaxWaitMs,
+  backgroundMaxWaitMs = 60_000,
+}: DocxLightWorkerHostOptions = {}) => {
+  const state: WorkerSlotState = {
+    activeWorker: null,
+    releaseChildRss: null,
+    activeCall: null,
+    idleTimer: null,
+    nextRequestId: 1,
+  };
+  const lifecycle = createWorkerLifecycle({
+    state,
+    workerPath,
+    maxRssBytes,
+    maxFrameBytes,
+    idleMs,
+  });
+  const unregisterEvictor = registerIdleChildEvictor(lifecycle.evictIfIdle);
+  const gate = createPriorityGate({
+    interactiveMaxWaiters,
+    backgroundMaxWaiters,
+    interactiveMaxWaitMs,
+    backgroundMaxWaitMs,
+  });
+
+  const outcomeCounts = new Map<string, OutcomeCounts>();
+  const openCheckCache = new Map<string, OpenCheckCacheEntry>();
+
+  const recordOutcome = (
+    op: string,
+    outcome: DocxParserOutcome,
+    durationMs: number,
+  ): void => {
+    let counts = outcomeCounts.get(op);
+    if (counts === undefined) {
+      counts = {
+        ok: 0,
+        timeout: 0,
+        memory: 0,
+        size: 0,
+        cancelled: 0,
+        refused: 0,
+        crashed: 0,
+        busy: 0,
+      };
+      outcomeCounts.set(op, counts);
+    }
+    counts[outcome] += 1;
+    logger.info("docx_parser.outcome", {
+      op,
+      outcome,
+      durationMs: Math.round(durationMs),
+    });
+  };
+
+  const execute = async <TOp extends DocxLightOp>({
+    op,
+    bytes,
+    options,
+    signal,
+    priority = "interactive",
+    callTimeoutMs,
+  }: {
+    readonly op: TOp;
+    readonly bytes: ArrayBuffer;
+    readonly options?: unknown;
+    readonly signal?: AbortSignal | undefined;
+    readonly priority?: DocxLightPriority | undefined;
+    readonly callTimeoutMs?: number | undefined;
+  }): Promise<DocxLightOpResultMap[TOp]> => {
+    const startedAt = performance.now();
+    const effectiveTimeoutMs = callTimeoutMs ?? timeoutMs;
+    const turn = await gate.acquire(priority, signal);
+    if (Result.isError(turn)) {
+      recordOutcome(
+        op,
+        turn.error.reason === "aborted" ? "cancelled" : "busy",
+        performance.now() - startedAt,
+      );
+      throw turn.error;
+    }
+    const releaseTurn = turn.value;
+
+    try {
+      return await executeOnWorker({
+        state,
+        lifecycle,
+        softRecycleRssBytes,
+        recordOutcome,
+        op,
+        bytes,
+        options,
+        signal,
+        effectiveTimeoutMs,
+        startedAt,
+      });
+    } finally {
+      releaseTurn();
+    }
+  };
+
+  const verifySafeToOpen = async (
+    bytes: ArrayBuffer,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const hash = sha256Hex(new Uint8Array(bytes));
+    const key = `${parserVersion}:${hash}`;
+    const cached = openCheckCache.get(key);
+    if (cached === "ok") {
+      return;
+    }
+    if (cached !== undefined) {
+      throw new DocumentParserLimitError({
+        message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+        reason: cached,
+        op: "openCheck",
+      });
+    }
+
+    try {
+      await execute({
+        op: "openCheck",
+        bytes,
+        signal,
+        priority: "interactive",
+        callTimeoutMs: Math.min(timeoutMs, 15_000),
+      });
+      putBounded(openCheckCache, openCheckCacheMaxEntries, key, "ok");
+    } catch (error) {
+      if (DocumentParserLimitError.is(error)) {
+        putBounded(openCheckCache, openCheckCacheMaxEntries, key, error.reason);
+      }
+      throw error;
+    }
+  };
+
+  return {
+    execute,
+    verifySafeToOpen,
+    stats: () => ({
+      outcomes: Object.fromEntries(
+        [...outcomeCounts.entries()].map(([op, counts]) => [op, { ...counts }]),
+      ),
+      cacheSize: openCheckCache.size,
+      workerAlive: state.activeWorker !== null,
+    }),
+    shutdown: (): void => {
+      unregisterEvictor();
+      lifecycle.disposeWorker(state.activeWorker);
+    },
+  };
+};
+
+let defaultHost: ReturnType<typeof createDocxLightWorkerHost> | undefined;
+
+export const getDocxLightWorkerHost = () => {
+  defaultHost ??= createDocxLightWorkerHost();
+  return defaultHost;
+};

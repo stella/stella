@@ -18,11 +18,13 @@ import { settleRoomIntents } from "@/api/lib/entities/comments/document-mentions
 import { readMentionablePeople } from "@/api/lib/entities/comments/people";
 import { readVersionDocxTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
+import { isDocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { defineOwedWork } from "@/api/lib/idempotency/owed-work";
 import { fanOutNotifications } from "@/api/lib/notifications/notifications";
 import type { NewNotification } from "@/api/lib/notifications/notifications";
+import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 
@@ -116,7 +118,7 @@ const readVersionComments = async ({
   propertyId,
   versionId,
   workspaceId,
-}: ReadCommentsOptions): Promise<StoredComment[] | null> => {
+}: ReadCommentsOptions): Promise<Result<StoredComment[] | null, unknown>> => {
   const file = await readVersionDocxTarget({
     entityVersionId: versionId,
     propertyId,
@@ -124,20 +126,27 @@ const readVersionComments = async ({
     workspaceId,
   });
   if (file === null) {
-    return null;
+    return Result.ok(null);
   }
-  const parsed = await parseScannedDocx(
-    await readStoredFile({
-      key: createFileKey({
-        fileId: file.id,
-        mimeType: DOCX_MIME_TYPE,
-        organizationId,
-        workspaceId,
-      }),
-      mimeType: DOCX_MIME_TYPE,
-    }),
-  );
-  return storedComments(parsed.package.document.comments);
+  return await Result.tryPromise({
+    try: async () => {
+      const parsed = await parseScannedDocx(
+        await readStoredFile({
+          key: createFileKey({
+            fileId: file.id,
+            mimeType: DOCX_MIME_TYPE,
+            organizationId,
+            workspaceId,
+          }),
+          mimeType: DOCX_MIME_TYPE,
+        }),
+        undefined,
+        "background",
+      );
+      return storedComments(parsed.package.document.comments);
+    },
+    catch: (cause) => cause,
+  });
 };
 
 type AuthorScope = {
@@ -302,16 +311,36 @@ export const documentCommentMentionWork = defineOwedWork(
       workspaceId,
     } = owed.payload;
     const scope = { db, organizationId, propertyId, workspaceId };
-    const stored = await readVersionComments({ ...scope, versionId });
+    const storedResult = await readVersionComments({ ...scope, versionId });
+    if (Result.isError(storedResult)) {
+      if (isDocumentParserLimitError(storedResult.error)) {
+        const kind =
+          storedResult.error.reason === "timeout" ? "timeout" : "resource";
+        logger.info("document_mention.parser_limit_skipped", { kind });
+        return Result.ok();
+      }
+      return Result.err(storedResult.error);
+    }
+    const stored = storedResult.value;
     // A version withdrawn since has no comment to point at.
     if (stored === null) {
       return Result.ok();
     }
     // Without the version before the edit, no comment is shown to be new.
-    const before = await readVersionComments({
+    const beforeResult = await readVersionComments({
       ...scope,
       versionId: startedFromVersionId,
     });
+    if (Result.isError(beforeResult)) {
+      if (isDocumentParserLimitError(beforeResult.error)) {
+        const kind =
+          beforeResult.error.reason === "timeout" ? "timeout" : "resource";
+        logger.info("document_mention.parser_limit_skipped", { kind });
+        return Result.ok();
+      }
+      return Result.err(beforeResult.error);
+    }
+    const before = beforeResult.value;
     if (before === null) {
       return Result.ok();
     }
