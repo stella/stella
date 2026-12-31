@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Kalbėtis apie {title}",
     "sourcePlaceholderAction": "Kalbėtis apie",
+    "sourceVersion": "{version, number} versiją",
     "sources": "Šaltiniai:",
     "steerPrompt": "Siųsti DI jam dirbant",
     "steerRefused": {

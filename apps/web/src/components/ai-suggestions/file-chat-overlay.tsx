@@ -1209,6 +1209,7 @@ const OpenFileChatOverlay = ({
     activeFile,
     activeLegal,
     docxEditSafety,
+    workspaceId,
   });
 
   const { handleAskUserEditingChange, lastMessageId, suggestedPrompts } =

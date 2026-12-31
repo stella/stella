@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Ellenőrzési döntés mentése…",
     "barLabel": "Javaslatok áttekintése",
     "blockedCollaboration": "A közös szerkesztési munkamenet még betöltődik. Próbálja meg újra egy pillanat múlva.",
+    "blockedOlderVersion": "Ez egy korábbi verzió. Csak a jelenlegi verzió szerkeszthető.",
     "blockedOpening": "A dokumentum még betöltődik. Próbálja meg újra egy pillanat múlva.",
     "blockedReadOnly": "Ez a megosztott dokumentum csak olvasásra van megnyitva.",
     "change": {

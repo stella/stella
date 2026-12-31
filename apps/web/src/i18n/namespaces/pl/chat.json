@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Czat o {title}",
     "sourcePlaceholderAction": "Czat o",
+    "sourceVersion": "wersji {version, number}",
     "sources": "Źródła:",
     "steerPrompt": "Wyślij do AI w trakcie pracy",
     "steerRefused": {

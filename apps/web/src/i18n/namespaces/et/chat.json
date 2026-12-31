@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Vestle teemal {title}",
     "sourcePlaceholderAction": "Vestle teemal",
+    "sourceVersion": "versioon {version, number}",
     "sources": "Allikad:",
     "steerPrompt": "Saada AI-le töö ajal",
     "steerRefused": {
