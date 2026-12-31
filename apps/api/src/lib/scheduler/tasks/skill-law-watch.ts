@@ -228,16 +228,21 @@ export const watchSkillLawChanges = async (
     queueMayHaveMore: queuedAtStart === WORK_PAGE,
   };
   const seen = new Set<string>();
-  for (const work of works) {
+  const distinct = works.filter((work) => {
     const key = JSON.stringify([work.country, work.eli]);
     if (seen.has(key)) {
-      continue;
+      return false;
     }
-    if (seen.size >= MAX_PAGES) {
+    seen.add(key);
+    return true;
+  });
+  for (let index = 0; index < MAX_PAGES; index++) {
+    const work = distinct[index];
+    if (!work) {
       break;
     }
-    if (seen.size > 0) {
-      // db-await-in-loop: check admission between independently committed pages
+    if (index > 0) {
+      // Each page commits independently. Check admission again before the next one.
       const decision = await nextPage?.();
       if (decision === "held") {
         return { ...totals, held: true };
@@ -246,8 +251,6 @@ export const watchSkillLawChanges = async (
         break;
       }
     }
-    seen.add(key);
-    // db-await-in-loop: stop at the first page that reads legal text
     const result = await processSkillLawChange(
       db,
       work,
