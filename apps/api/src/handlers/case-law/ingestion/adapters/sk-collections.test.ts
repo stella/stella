@@ -488,7 +488,8 @@ describe("publisher collection enrichment", () => {
             issueUrl: issue.url,
             cause: {
               stopKind: "publisher_refusal",
-              refusalScope: "part",
+              reason: "interstitial",
+              refusalScope: header === "cf-mitigated" ? "source" : "part",
               responseStatus: 200,
               cooldownUntil: new Date(until).toISOString(),
             },

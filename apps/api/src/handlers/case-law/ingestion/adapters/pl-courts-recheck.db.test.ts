@@ -25,6 +25,10 @@ import type {
   StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  PUBLISHER_REFUSAL_UNTIL,
+  storedPublisherRefusalDeadline,
+} from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { defaultConfig } from "@stll/db-load-gate/health";
 import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
@@ -36,9 +40,11 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCoverageSlices,
   caseLawDecisions,
+  caseLawReconciliationItems,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
@@ -54,6 +60,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
+import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import {
   PARTIAL_OBSERVATION_FIELD,
@@ -63,9 +70,12 @@ import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { postgresOnly } from "@/api/tests/helpers/ingestion-cycle-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
 
@@ -97,14 +107,14 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 let fake: FakeS3;
 
-const scopedDb: ScopedDb = async (callback) =>
-  await transactionScopedDb(db)(callback);
+let scopedDb: ScopedDb;
 
 const originalFetch = globalThis.fetch;
 
 beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
+  scopedDb = createIngestionRoleScopedDb(db);
 }, 120_000);
 
 afterAll(async () => {
@@ -122,7 +132,10 @@ afterEach(() => {
   fake.stop();
 });
 
-const NOW = new Date();
+/** Yesterday's noon: a retry due minutes later stays on the same day. */
+const NOW = new Date(
+  `${toUtcDateString(addUtcDays(new Date(), -1))}T12:00:00.000Z`,
+);
 const day = (offset: number): string =>
   toUtcDateString(addUtcDays(NOW, offset));
 /** The judgment date the walk reconciles; also the walk's first slice. */
@@ -361,6 +374,98 @@ const runUnit = async ({
     listingAdmission: governor?.listingAdmission,
   });
 
+test.each(["crawl", "reconciliation"])(
+  "SAOS detail 429 holds the %s and the listed judgment is read after expiry",
+  async (lane) => {
+    const sourceId = await seedSource();
+    let requests = 0;
+    serveSaos(() => {
+      requests++;
+      return requests === 1
+        ? new Response(null, { status: 429 })
+        : Response.json({ data: JUDGMENT });
+    });
+    const crawl = async () =>
+      await withCaseLawSourceIngestionLease(
+        { scopedDb, sourceId },
+        async (sourceLease) =>
+          await runIngestionPipeline({
+            source: sourceLease.source,
+            sourceLease,
+            scopedDb,
+            publisherGate: getPublisherRequestGate(),
+            checkPublisherProceedings: undefined,
+            maxPages: 1,
+            corpus: postgresOnly,
+          }),
+      );
+    if (lane === "crawl") {
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: plCourtsAdapter.key })
+        .where(eq(caseLawSources.id, sourceId));
+      expect(await crawl()).toMatchObject({ stopKind: "publisher_refusal" });
+    } else {
+      await seedLedger(sourceId);
+      expect(await runUnit({ sourceId })).toMatchObject({
+        summary: { slice: SLICE, scheduled: 1 },
+      });
+      expect(await runUnit({ sourceId })).toMatchObject({
+        summary: { unit: "parked-retries", written: 0 },
+      });
+    }
+    const [held] = await db
+      .select({
+        cursor: caseLawSources.syncCursor,
+        config: caseLawSources.config,
+      })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId));
+    expect(held?.cursor).toBeNull();
+    expect(storedPublisherRefusalDeadline(held?.config) ?? 0).toBeGreaterThan(
+      NOW.getTime(),
+    );
+    expect(
+      await db
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId)),
+    ).toEqual([]);
+    if (lane === "crawl") {
+      expect(await crawl()).toMatchObject({ outcome: "held" });
+    } else {
+      expect(await runUnit({ sourceId })).toEqual({ type: "idle" });
+    }
+    expect(requests).toBe(1);
+
+    // The database clock owns the hold. Expire only its deadline and leave
+    // both the crawl checkpoint and any owed reconciliation payload intact.
+    await db
+      .update(caseLawSources)
+      .set({
+        config: sql`jsonb_set(${caseLawSources.config}, array[${PUBLISHER_REFUSAL_UNTIL}::text], '0')`,
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    if (lane === "crawl") {
+      await crawl();
+    } else {
+      const [owed] = await db
+        .select({ due: caseLawReconciliationItems.nextAttemptAt })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+      const due =
+        owed?.due ?? panic("Expected the refused judgment to remain due");
+      expect(await runUnit({ sourceId, now: () => due })).toMatchObject({
+        summary: { unit: "parked-retries", written: 1 },
+      });
+    }
+    expect(requests).toBe(2);
+    expect((await storedRow(sourceId)).metadata["detailReadState"]).toBe(
+      "read",
+    );
+  },
+);
+
 test("a judgment whose detail read failed is read again by the reconciliation and settles enriched", async () => {
   const sourceId = await seedSource();
 
@@ -568,6 +673,7 @@ test("textless held rechecks claim each capped page in one statement before read
     .where(
       and(
         eq(caseLawDecisions.sourceId, sourceId),
+        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- NOW is a whole hour, so it carries no lost microseconds
         eq(caseLawDecisions.textlessDetailRecheckedAt, NOW),
       ),
     );

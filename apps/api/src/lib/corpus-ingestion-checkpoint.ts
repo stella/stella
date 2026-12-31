@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
+import { REFUSED_DOCUMENTS } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawSources,
@@ -60,6 +62,7 @@ type CorpusSource =
       id: SafeId<"caseLawSource">;
       leaseToken: SafeId<"caseLawSourceIngestionLease">;
       observationOrder: bigint;
+      remainingRefusals?: Record<string, number> | null;
       publisherCheck: PublisherCheck;
       type: typeof CORPUS_SOURCE_TYPE.CASE_LAW;
     }
@@ -133,6 +136,14 @@ export const advanceCorpusIngestionCheckpoint = async ({
               ? { lastCompleteListingAt: sql`now()` }
               : {}),
             checkpointObservationOrder: source.observationOrder,
+            ...(source.remainingRefusals !== undefined
+              ? {
+                  config:
+                    source.remainingRefusals === null
+                      ? sql`${caseLawSources.config} - ${REFUSED_DOCUMENTS}::text`
+                      : sql`jsonb_set(${caseLawSources.config},array[${REFUSED_DOCUMENTS}::text],${JSON.stringify(source.remainingRefusals)}::text::jsonb)`,
+                }
+              : {}),
           })
           .where(
             and(

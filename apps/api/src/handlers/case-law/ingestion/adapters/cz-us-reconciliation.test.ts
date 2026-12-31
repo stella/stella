@@ -20,6 +20,7 @@ import type {
   ReconciliationListingItem,
   ReconciliationSlicePage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 
 import {
   czUsAdapter,
@@ -79,7 +80,10 @@ const makeTextPage = (row: MockRow, counter: string): string => `
   <span id="lblPopularName"></span>
   <input name="registrySignHidden" value="${row.caseNumber} #${counter} ze dne ${row.date}" />
   <table class="DocContent"><tr><td>
-    ${"Lorem ipsum dolor sit amet. ".repeat(10)}
+    Ústavní soud rozhodl ve věci vedené pod sp. zn. ${row.caseNumber}.
+    Napadeným rozsudkem bylo porušeno právo stěžovatelky na soudní ochranu.
+    Rozsudek se proto ruší a věc se vrací obecnému soudu, který se v dalším
+    řízení vypořádá se všemi námitkami stěžovatelky.
     Jan Novák (soudce zpravodaj)
   </td></tr></table>
 </body></html>`;
@@ -143,6 +147,7 @@ type MockOptions = {
   formStatus?: number;
   resultsStatus?: number;
   textStatus?: number;
+  cardStatus?: number;
   /** Serve a GetText page the decision parser cannot read. */
   unparseableText?: boolean;
   onPost?: (form: URLSearchParams) => void;
@@ -170,6 +175,7 @@ const installSearchMock = ({
   formStatus = 200,
   resultsStatus = 200,
   textStatus = 200,
+  cardStatus = 500,
   unparseableText = false,
   onPost,
   onResults,
@@ -231,6 +237,9 @@ const installSearchMock = ({
               { status: textStatus },
             ),
           );
+        }
+        if (url.pathname.endsWith("/Search/ResultDetail.aspx")) {
+          return Promise.resolve(new Response(null, { status: cardStatus }));
         }
         if (url.pathname.endsWith("/Search/GetAbstract.aspx")) {
           return Promise.resolve(new Response(makeAbstractPage()));
@@ -569,6 +578,45 @@ describe("cz-us buildDecision", () => {
     return onlyItem(await listSlice("2024"));
   };
 
+  test("served judgments continue through consecutive refused record cards", async () => {
+    installSearchMock({
+      rows: [
+        servedRow,
+        {
+          id: "104388",
+          sz: "1-1058-24_1",
+          caseNumber: "I.ÚS 1058/24",
+          date: "12. 3. 2024",
+        },
+      ],
+      cardStatus: 403,
+    });
+    const read = createDocumentReadSequence(czUsAdapter.key);
+    const listed = await listSlice("2024");
+    expect(listed.items).toHaveLength(2);
+    for (const { payload, identity } of listed.items) {
+      const built = await read(
+        async () => await reconciliation.buildDecision(payload),
+      );
+      expect(built).toMatchObject({
+        type: "built",
+        decision: {
+          fulltext: expect.stringContaining(
+            "Napadeným rozsudkem bylo porušeno",
+          ),
+          metadata: {
+            readOutcome: { scope: "part", type: "refused", status: 403 },
+          },
+        },
+      });
+      if (built.type === "built") {
+        expect(listingIdentityKey(identity)).toBe(
+          `document:${built.decision.sourceDocumentId ?? ""}`,
+        );
+      }
+    }
+  });
+
   test("builds the decision the walk keyed, under the same identity", async () => {
     const item = await itemFor({ rows: [servedRow], reported: 1 });
 
@@ -591,7 +639,9 @@ describe("cz-us buildDecision", () => {
       decisionDate: "2024-03-12",
     });
     expect(built.decision.isListingOnly).toBeUndefined();
-    expect(built.decision.fulltext).toContain("Lorem ipsum");
+    expect(built.decision.fulltext).toContain(
+      "Ústavní soud rozhodl ve věci vedené pod sp. zn. I.ÚS 1057/24",
+    );
   });
 
   test.each([

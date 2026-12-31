@@ -1079,59 +1079,77 @@ describe("a crawl page against the portal", () => {
     );
   });
 
-  test("a case refusal holds the row visibly for a 72-hour Retry-After", async () => {
-    const seen = installPortal({
-      listingPage: () =>
-        printViewPage(
-          [
-            { id: "16941", date: "2026-03-02" },
-            { id: "16940", date: "2026-03-01" },
-          ],
-          1,
-          1,
-        ),
-      casePage: () =>
-        new Response(null, {
-          headers: { "cf-mitigated": "challenge", "Retry-After": "259200" },
-        }),
-    });
-    const cursor = "preliminary:0,0,0";
-    const startedAt = Temporal.Now.instant().epochMilliseconds;
-    const expiresAt = startedAt + 3 * DAY_IN_MS;
-    const cooldownUntil = new Date(expiresAt).toISOString();
-    const page = (await plTkAdapter.fetchPage(cursor, {})).unwrap();
-    expect(page.unreadItemsHoldCursor).toBe(cursor);
-    expect(page.orderedDocumentHold?.state.marker).toMatchObject({
-      scope: "document",
-      retryAfter: "259200",
-      stopKind: "publisher_refusal",
-      cooldownUntil,
-      reason: expect.stringContaining(
-        `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`,
-      ),
-    });
-    expect((await plTkSessionCooldown.read(cursor)).unwrap()?.epochMs).toBe(
-      expiresAt,
-    );
-    setSystemTime(startedAt + 2 * DAY_IN_MS);
-    const parked = await plTkAdapter.fetchPage(cursor, {});
-    expect(parked.isErr() && parked.error).toMatchObject({
-      stopKind: "publisher_refusal",
-      cooldownUntil,
-      message: `Publisher refusal holds the session until ${cooldownUntil}`,
-    });
-    setSystemTime(expiresAt - 1);
-    expect((await plTkAdapter.fetchPage(cursor, {})).isErr()).toBe(true);
-    expect(
-      seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
-    ).toHaveLength(1);
-    expect(seen.filter(({ url }) => url.pathname === "/ipo/")).toHaveLength(1);
-    setSystemTime(expiresAt);
-    await plTkAdapter.fetchPage(cursor, {});
-    expect(
-      seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
-    ).toHaveLength(2);
-  });
+  test.each(["source", "document"] as const)(
+    "a %s refusal on a case holds the gate for a 72-hour Retry-After",
+    async (scope) => {
+      const seen = installPortal({
+        listingPage: () =>
+          printViewPage(
+            [
+              { id: "16941", date: "2026-03-02" },
+              { id: "16940", date: "2026-03-01" },
+            ],
+            1,
+            1,
+          ),
+        casePage: () =>
+          new Response(null, {
+            headers: {
+              ...(scope === "source" ? { "cf-mitigated": "challenge" } : {}),
+              "Retry-After": "259200",
+            },
+          }),
+      });
+      const cursor = "preliminary:0,0,0";
+      const startedAt = Temporal.Now.instant().epochMilliseconds;
+      const expiresAt = startedAt + 3 * DAY_IN_MS;
+      const cooldownUntil = new Date(expiresAt).toISOString();
+      const attempt = await plTkAdapter.fetchPage(cursor, {});
+      if (scope === "source") {
+        expect(attempt.isErr() && attempt.error).toMatchObject({
+          refusalScope: "source",
+          stopKind: "publisher_refusal",
+          retryAfter: "259200",
+          cooldownUntil,
+        });
+      } else {
+        const page = attempt.unwrap();
+        expect(page.unreadItemsHoldCursor).toBe(cursor);
+        expect(page.orderedDocumentHold?.state.marker).toMatchObject({
+          scope: "document",
+          retryAfter: "259200",
+          stopKind: "publisher_refusal",
+          cooldownUntil,
+          reason: expect.stringContaining(
+            `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`,
+          ),
+        });
+      }
+      expect((await plTkSessionCooldown.read(cursor)).unwrap()?.epochMs).toBe(
+        expiresAt,
+      );
+      setSystemTime(startedAt + 2 * DAY_IN_MS);
+      const parked = await plTkAdapter.fetchPage(cursor, {});
+      expect(parked.isErr() && parked.error).toMatchObject({
+        stopKind: "publisher_refusal",
+        cooldownUntil,
+        message: `Publisher refusal holds the session until ${cooldownUntil}`,
+      });
+      setSystemTime(expiresAt - 1);
+      expect((await plTkAdapter.fetchPage(cursor, {})).isErr()).toBe(true);
+      expect(
+        seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
+      ).toHaveLength(1);
+      expect(seen.filter(({ url }) => url.pathname === "/ipo/")).toHaveLength(
+        1,
+      );
+      setSystemTime(expiresAt);
+      await plTkAdapter.fetchPage(cursor, {});
+      expect(
+        seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
+      ).toHaveLength(2);
+    },
+  );
 
   test.each([
     { status: 403, afterRedirect: false },
@@ -1167,14 +1185,25 @@ describe("a crawl page against the portal", () => {
             casePage: () =>
               afterRedirect ? redirectTo("/ipo/Blad") : refused(),
           });
-          const page = (
-            await plTkAdapter.fetchPage("preliminary:0,0,0", {})
-          ).unwrap();
-          expect(page.orderedDocumentHold?.state.marker).toMatchObject({
-            status,
-            stopKind: "publisher_refusal",
-            cooldownUntil: new Date(fixtureClock + 60_000).toISOString(),
-          });
+          const cursor = "preliminary:0,0,0";
+          const result = await plTkAdapter.fetchPage(cursor, {});
+          if (status === 429) {
+            // The rate limit stops the source before the ordered row can advance.
+            expect(result.isErr() && result.error).toMatchObject({
+              cursor,
+              httpStatus: status,
+              stopKind: "publisher_refusal",
+              retryAfter: "60",
+            });
+          } else {
+            expect(
+              result.unwrap().orderedDocumentHold?.state.marker,
+            ).toMatchObject({
+              status,
+              stopKind: "publisher_refusal",
+              cooldownUntil: new Date(fixtureClock + 60_000).toISOString(),
+            });
+          }
           expect(
             seen.filter(({ url }) => url.pathname === "/ipo/Sprawa"),
           ).toHaveLength(1);
@@ -1184,7 +1213,7 @@ describe("a crawl page against the portal", () => {
     },
   );
 
-  test("an expired refusal at the threshold returns the held row without reading another document or listing page", async () => {
+  test("an expired document 403 at the threshold returns the held row without reading another document or listing page", async () => {
     const good = await caseFixture("pl-tk-case-k-2-26.html.gz");
     const cursor = "merits:25,0,0";
     const config: Record<string, unknown> = {};
@@ -1208,7 +1237,7 @@ describe("a crawl page against the portal", () => {
         id === "25564"
           ? good
           : new Response(null, {
-              status: 429,
+              status: 403,
               headers: { "Retry-After": "60" },
             }),
     });

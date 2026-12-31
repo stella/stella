@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as fc from "fast-check";
@@ -87,6 +87,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await client.close();
+});
+
+beforeEach(async () => {
+  // The round-trip property and confidence refresh use the same decision.
+  await db
+    .delete(caseLawCitations)
+    .where(eq(caseLawCitations.citingDecisionId, decisionId));
 });
 
 const headers = async () =>

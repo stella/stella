@@ -18,11 +18,11 @@ import {
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
-  defineSourceAdapter,
   type SourceAdapter,
   sourceTotalProbeFailed,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";

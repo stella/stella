@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Only the collection adapter opts into explicit field refutations and advances its version.
 // parser-output-unchanged: Scoping the decision-index document read adds a callback without changing parsed decisions.
 // parser-output-unchanged: Scoping the disabled decision-index read adds a callback without changing parsed decisions.
@@ -24,7 +25,6 @@ import {
 } from "@stll/api-contract/case-law-text-field";
 import type { DecisionDocumentRole } from "@stll/api-contract/decision-document-role";
 import type { DecisionInstance } from "@stll/api-contract/decision-instance";
-import { withExceptionScope } from "@stll/errors/exception-scope-context";
 import type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 import {
   type DecisionIdentifier,
@@ -76,13 +76,10 @@ import {
 // parser-output-unchanged: a page may name the walk it read to its end; built decisions are unchanged.
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
-import { ADAPTER_MANIFESTS } from "./adapter-manifest";
+import type { AdapterFetchError } from "./adapter-fetch-error";
+import { ingestionStopKindOf } from "./adapter-fetch-error";
 import type { DecisionSupplementKind } from "./decision-supplement-kind";
-import {
-  type DocumentStagePageOptions,
-  withDocumentStageWindow,
-} from "./document-stage-observation";
+import type { DocumentStagePageOptions } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
 import type { IdentityFailure, ItemBuildFailure } from "./item-build-failure";
@@ -121,7 +118,6 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   type SourceRawParts,
 } from "./source-raw-envelope";
-import { readStoredRawReparseResult } from "./stored-raw-reparse-boundary";
 import {
   STORED_RAW_REPARSE_REJECTION,
   type StoredRawReparseRejection,
@@ -484,6 +480,9 @@ export type IngestionResult = Omit<
     /** Publisher headnotes travel with the write, outside the decision metadata. */
     linkedMassime?: readonly PlainTextMetadataValue[];
   };
+
+export const acceptedDocument = (decision: IngestionResult | undefined) =>
+  decision?.plainTextOutcome.type === "accepted" && !decision.isListingOnly;
 
 /** Read the write instruction only after matching the source identity. */
 export const decisionFieldUpdate = (
@@ -1836,7 +1835,7 @@ type HeldRecheck = {
 };
 
 /** A held listing-only row whose detail can become available without a new listing version. */
-type TextlessHeldRecheck = {
+export type TextlessHeldRecheck = {
   readonly metadataKey: string;
   readonly values: readonly [string, ...string[]];
   readonly minimumAgeDays: number;
@@ -2031,6 +2030,7 @@ export type SourceReconciliation = SourceSliceWalk & {
   buildDecision: (
     payload: unknown,
     signal?: AbortSignal,
+    observation?: { refused?: true },
   ) => Promise<ReconciliationBuildOutcome>;
   /** Creates a reader owned by one slice walk or one slice's bounded retry batch. */
   createSliceBuildDecision?:
@@ -2521,326 +2521,4 @@ export type SourceAdapter = {
    * state.
    */
   reconciliation: SourceReconciliation;
-};
-
-type SourceAdapterDefinition<TKey extends AdapterKey> = Omit<
-  SourceAdapter,
-  "country" | "key" | "name" | "observeDocumentStage" | "reparseStoredRaw"
-> & {
-  readonly key: TKey;
-  readonly documentStage: (typeof ADAPTER_MANIFESTS)[TKey]["documentStage"];
-  reparseStoredRaw?:
-    | ((
-        stored: StoredRawReparseInput,
-      ) => StoredRawReparseValue | Promise<StoredRawReparseValue>)
-    | undefined;
-};
-
-type ScopedCallbacks<TSource> = {
-  [
-    TKey in keyof TSource as Extract<
-      TSource[TKey],
-      (...args: never[]) => unknown
-    > extends never
-      ? never
-      : TKey
-  ]-?: TSource[TKey] | undefined;
-};
-
-/** The publisher record a stored replay produced, for field-coverage inspection. */
-const replayedPublisherRecord = (
-  outcome: StoredRawReparseOutcome,
-): IngestionResult | undefined => {
-  switch (outcome.type) {
-    case "parsed":
-      return outcome.result;
-    case "supplement":
-      return outcome.supplement.document;
-    case "rejected":
-      return undefined;
-    default:
-      outcome satisfies never;
-      return panic("Unhandled publisher replay outcome");
-  }
-};
-
-/**
- * A page fetch that threw, as the failure a cycle stores. It keeps the
- * cause's own words: they are stored on the cycle event, logged when the
- * cycle stops and what a park compares, and the wrapper's text alone says
- * nothing about why the page failed. A thrown adapter failure passes through
- * as it was raised.
- */
-const thrownPageFailure = (
-  adapterKey: AdapterKey,
-  cursor: string | null,
-  cause: unknown,
-): AdapterFetchError =>
-  cause instanceof AdapterFetchError
-    ? cause
-    : new AdapterFetchError({
-        message: `Adapter page fetch failed: ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
-        adapterKey,
-        cursor,
-        cause,
-      });
-
-const inspectBuiltPublisherRecords = async (
-  outcome: StoredDocumentBuildOutcome,
-  inspectRecord: (result: IngestionResult) => Promise<void>,
-) => {
-  switch (outcome.type) {
-    case "built":
-      await inspectRecord(outcome.decision);
-      if (outcome.companions !== undefined) {
-        for (const companion of outcome.companions) {
-          await inspectRecord(companion);
-        }
-      }
-      break;
-    case "built-supplement":
-      await inspectRecord(outcome.supplement.document);
-      break;
-    case "unkeyable":
-    case "excluded":
-    case "detail-unavailable":
-    case "incomplete-locator":
-      break;
-    default:
-      outcome satisfies never;
-      panic("Unhandled publisher build outcome");
-  }
-};
-
-const observePublisherAdapterPage =
-  (
-    adapter: Pick<SourceAdapter, "key" | "fetchPage">,
-    observeDocumentStage: SourceAdapter["observeDocumentStage"],
-    inspectRecord: (record: IngestionResult) => Promise<void>,
-  ): SourceAdapter["fetchPage"] =>
-  async (cursor, config, signal, pageCallbacks) => {
-    const callbacks: SourcePageCallbacks | undefined =
-      typeof pageCallbacks === "function"
-        ? { onDocumentObservation: pageCallbacks }
-        : pageCallbacks;
-    return await observeDocumentStage({
-      fetchPage: async () => {
-        const fetched = await Result.tryPromise({
-          try: async () =>
-            await adapter.fetchPage(cursor, config, signal, {
-              refreshPartRetries: callbacks?.refreshPartRetries,
-              checkPublisherProceedings: callbacks?.checkPublisherProceedings,
-            }),
-          catch: (cause) => thrownPageFailure(adapter.key, cursor, cause),
-        });
-        const page = fetched.andThen((outcome) => outcome);
-        if (Result.isError(page)) {
-          return page;
-        }
-        for (const decision of page.value.decisions) {
-          await inspectRecord(decision);
-        }
-        if (page.value.supplements !== undefined) {
-          for (const supplement of page.value.supplements) {
-            await inspectRecord(supplement.document);
-          }
-        }
-        if (page.value.orderedDocumentHold !== undefined) {
-          await inspectRecord(page.value.orderedDocumentHold.listing);
-        }
-        if (page.value.unreadItems !== undefined) {
-          for (const unread of page.value.unreadItems) {
-            await inspectRecord(unread.listing);
-          }
-        }
-        return page;
-      },
-      observe: callbacks?.onDocumentObservation,
-    });
-  };
-
-/** Build an adapter from the source facts declared for its registry key. */
-export const defineSourceAdapter = <
-  const TKey extends AdapterKey,
-  const TAdapter extends SourceAdapterDefinition<TKey>,
->(
-  // `key` names TKey for inference; the constraint then binds documentStage to
-  // that key's manifest instead of the union of every manifest's stage.
-  adapter: TAdapter & { readonly key: TKey },
-): Omit<SourceAdapter, "key" | "documentStage" | "reconciliation"> & {
-  readonly key: TAdapter["key"];
-  readonly documentStage: TAdapter["documentStage"];
-  readonly reconciliation: TAdapter["reconciliation"] & SourceReconciliation;
-} => {
-  const scope = { type: "ingestion", adapterKey: adapter.key } as const;
-  const scoped = <TArgs extends unknown[], TResult>(
-    operation: (...args: TArgs) => TResult,
-  ) =>
-    function (this: unknown, ...args: TArgs) {
-      return withExceptionScope(scope, () => operation.apply(this, args));
-    };
-  const inspectRecord = async (result: IngestionResult) => {
-    const { inspectPublisherFieldCoverage } =
-      await import("./publisher-field-coverage");
-    await inspectPublisherFieldCoverage({
-      adapterKey: adapter.key,
-      inventory: adapter.sourceFields,
-      result,
-    });
-  };
-  const inspectBuild = <
-    TArgs extends unknown[],
-    TOutcome extends StoredDocumentBuildOutcome,
-  >(
-    operation: (...args: TArgs) => Promise<TOutcome>,
-  ) =>
-    scoped(async function (this: unknown, ...args: TArgs) {
-      const outcome = await operation.apply(this, args);
-      await inspectBuiltPublisherRecords(outcome, inspectRecord);
-      return outcome;
-    });
-  const reconciliation = adapter.reconciliation;
-  const createSliceBuildDecision = reconciliation.createSliceBuildDecision;
-  const textlessHeldRecheck = reconciliation.textlessHeldRecheck;
-  const reparseStoredRaw = adapter.reparseStoredRaw;
-  const buildStoredDocument = adapter.buildStoredDocument;
-  const collectionEnrichment = adapter.collectionEnrichment;
-  const observeDocumentStage = async (
-    options: Omit<DocumentStagePageOptions, "source">,
-  ) =>
-    await withExceptionScope(
-      scope,
-      async () =>
-        await withDocumentStageWindow({ ...options, source: adapter.key }),
-    );
-  // Total callback projections make a new callback require a scope decision.
-  const callbacks = {
-    buildStoredDocument:
-      buildStoredDocument === undefined
-        ? undefined
-        : inspectBuild(buildStoredDocument),
-    observeDocumentStage,
-    getTotalCount: scoped(adapter.getTotalCount),
-    reparseStoredRaw:
-      reparseStoredRaw === undefined
-        ? undefined
-        : scoped(async function (this: unknown, stored: StoredRawReparseInput) {
-            const outcome = readStoredRawReparseResult(
-              await reparseStoredRaw.call(this, stored),
-            );
-            const record = replayedPublisherRecord(outcome);
-            if (
-              record !== undefined &&
-              (stored.contentType === SOURCE_RAW_ENVELOPE_CONTENT_TYPE ||
-                decodeSourceRawEnvelope(record.sourceRaw ?? "") !== null)
-            ) {
-              await inspectRecord(record);
-            }
-            return outcome;
-          }),
-    fetchPage: observePublisherAdapterPage(
-      adapter,
-      observeDocumentStage,
-      inspectRecord,
-    ),
-  } satisfies ScopedCallbacks<SourceAdapter>;
-  const {
-    reparseStoredRaw: scopedReparseStoredRaw,
-    buildStoredDocument: scopedStoredDocument,
-    ...requiredCallbacks
-  } = callbacks;
-  const reconciliationCallbacks = {
-    revisionOf: scoped(reconciliation.revisionOf),
-    storedListingRevisionOf:
-      reconciliation.storedListingRevisionOf === undefined
-        ? undefined
-        : scoped(reconciliation.storedListingRevisionOf),
-    sliceOf: scoped(reconciliation.sliceOf),
-    nextSlice: scoped(reconciliation.nextSlice),
-    previousSlice: scoped(reconciliation.previousSlice),
-    listSlicePage: scoped(reconciliation.listSlicePage),
-    listingInScope:
-      reconciliation.listingInScope === undefined
-        ? undefined
-        : scoped(reconciliation.listingInScope),
-    proceedingOfListing:
-      reconciliation.proceedingOfListing === undefined
-        ? undefined
-        : scoped(reconciliation.proceedingOfListing),
-    identityOfStoredListing:
-      reconciliation.identityOfStoredListing === undefined
-        ? undefined
-        : scoped(reconciliation.identityOfStoredListing),
-    buildDecision: inspectBuild(reconciliation.buildDecision),
-    heldWithoutDetail:
-      reconciliation.heldWithoutDetail === undefined
-        ? undefined
-        : scoped(reconciliation.heldWithoutDetail),
-    createSliceBuildDecision:
-      createSliceBuildDecision === undefined
-        ? undefined
-        : scoped(function (this: unknown) {
-            return inspectBuild(createSliceBuildDecision.call(this));
-          }),
-  } satisfies ScopedCallbacks<SourceReconciliation>;
-  const recapture =
-    reconciliation.recapture === undefined
-      ? undefined
-      : ({
-          lookupOf: scoped(reconciliation.recapture.lookupOf),
-          listLookup: scoped(reconciliation.recapture.listLookup),
-          matchesStored: scoped(reconciliation.recapture.matchesStored),
-          recaptureStoredRaw:
-            reconciliation.recapture.recaptureStoredRaw === undefined
-              ? undefined
-              : scoped(reconciliation.recapture.recaptureStoredRaw),
-        } satisfies SourceRecapture);
-  const sourceFieldCallbacks = {
-    listSourceFields: scoped(adapter.sourceFields.listSourceFields),
-  } satisfies ScopedCallbacks<SourceFieldInventory>;
-  const collection =
-    collectionEnrichment === undefined
-      ? undefined
-      : {
-          ...collectionEnrichment,
-          ...({
-            readIssue: scoped(collectionEnrichment.readIssue),
-            readIndexPage: scoped(collectionEnrichment.readIndexPage),
-            readDecisionPdf: scoped(collectionEnrichment.readDecisionPdf),
-            join: scoped(collectionEnrichment.join),
-          } satisfies ScopedCallbacks<SkCollectionConnector>),
-        };
-  const textless =
-    textlessHeldRecheck === undefined
-      ? undefined
-      : {
-          ...textlessHeldRecheck,
-          ...({
-            buildDecisionFromStored: inspectBuild(
-              textlessHeldRecheck.buildDecisionFromStored,
-            ),
-          } satisfies ScopedCallbacks<TextlessHeldRecheck>),
-        };
-  return {
-    ...adapter,
-    ...requiredCallbacks,
-    ...(scopedStoredDocument === undefined
-      ? {}
-      : { buildStoredDocument: scopedStoredDocument }),
-    ...(scopedReparseStoredRaw === undefined
-      ? {}
-      : { reparseStoredRaw: scopedReparseStoredRaw }),
-    country: ADAPTER_MANIFESTS[adapter.key].country,
-    name: ADAPTER_MANIFESTS[adapter.key].name,
-    sourceFields: { ...adapter.sourceFields, ...sourceFieldCallbacks },
-    collectionEnrichment: collection,
-    reconciliation: {
-      ...reconciliation,
-      ...reconciliationCallbacks,
-      textlessHeldRecheck: textless,
-      recapture,
-    },
-  };
 };

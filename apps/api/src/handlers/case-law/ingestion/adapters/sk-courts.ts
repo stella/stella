@@ -1,3 +1,4 @@
+// parser-output-unchanged: Settle publisher reads after validation without changing parsed decisions.
 // parser-output-unchanged: [sk-courts] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: [sk-courts] the tip window revisit cadence is a listing setting; parsed output is unchanged.
@@ -61,7 +62,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   DOCUMENT_DELIVERY,
   EMPTY_AST,
   encodeSourceRawEnvelope,
@@ -100,6 +100,8 @@ import {
   WALK_WINDOW_REWALK,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtPdfOutcome } from "@stll/case-law-parsers/court-pdf-text";
@@ -762,6 +764,7 @@ export type SkCourtsDetailReader = (
 const createSkCourtsDetailReader = (
   signal?: AbortSignal,
 ): SkCourtsDetailReader => {
+  const readDocument = createDocumentReadSequence(ADAPTER_KEYS.SK_COURTS);
   const reads = new Map<string, Promise<SkCourtsDetailFetch>>();
   return async (item, requestSignal, dispatchFence) => {
     const guid = toOptionalValue(item.guid) ?? "";
@@ -769,10 +772,10 @@ const createSkCourtsDetailReader = (
     if (cached !== undefined) {
       return await cached;
     }
-    const pending = fetchDetailForItem(
-      item,
-      requestSignal ?? signal,
-      dispatchFence,
+    const pending = readDocument(
+      async () =>
+        await fetchDetailForItem(item, requestSignal ?? signal, dispatchFence),
+      { accepted: (result) => result.type === "detail" },
     );
     reads.set(guid, pending);
     return await pending;

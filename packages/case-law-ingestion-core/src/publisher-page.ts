@@ -1,3 +1,5 @@
+// parser-output-unchanged: Refusal identity includes the request body.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: A run control receives the same refusal the reader throws; accepted pages are unchanged.
 // parser-output-unchanged: Keep transport facts on classified page failures without changing page validation or accepted records.
 // parser-output-unchanged: A refusal hold's minimum length changes when the next request goes out, not what any read returns.
@@ -16,9 +18,11 @@
 // parser-output-unchanged: a bot-management challenge is rejected as a refusal; accepted pages and parsed records are unchanged.
 // parser-output-unchanged: a closed gate is reported before any request leaves; accepted pages are unchanged.
 import { panic, Result } from "better-result";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { parseXmlDocument } from "slimdom";
 
 import {
+  EXCLUDED_HTML_SELECTOR,
   isExcludedHtmlTag,
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
@@ -30,15 +34,18 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
+import { sha256Hex } from "@stll/sha256/bun";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
+import { ADAPTER_TIMEOUT } from "./case-law-consts";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { OWNER_STOP_KIND } from "./owned-adapter-failure";
 import {
   publisherResponseEvidence,
   rememberPublisherFailure,
 } from "./publisher-failure-evidence";
+import { isExclusivePublisherGate } from "./publisher-gates";
 import {
   ADAPTER_PUBLISHER_GATES,
   deferPublisherGate,
@@ -48,12 +55,18 @@ import {
   readPublisherCooldown,
 } from "./publisher-policy";
 import {
+  MAX_REFUSED_DOCUMENTS,
+  PUBLISHER_REFUSAL_BASE_HOLD_MS,
+  refusedDocuments,
+} from "./publisher-refusal-hold";
+import {
   getPublisherRequestGate,
   type PublisherGateClosedError,
   type PublisherRequestGateConfig,
   type PublisherRequestGateImplementation,
   type PublisherRequestSlot,
 } from "./publisher-request-gate-hook";
+import { peekPublisherResponse } from "./publisher-response-limit";
 import {
   parsePublisherRetryAfter,
   PUBLISHER_REFUSAL_MIN_HOLD_MS,
@@ -73,7 +86,10 @@ import {
   type UnavailablePublisherPageCause,
 } from "./read-outcome";
 
+export const CONSECUTIVE_DOCUMENT_REFUSALS = "consecutive-document-refusals";
+
 type PublisherPageReason =
+  | typeof CONSECUTIVE_DOCUMENT_REFUSALS
   | "too-small"
   | "content-type"
   | "interstitial"
@@ -88,6 +104,7 @@ const PUBLISHER_PAGE_CLASSIFICATION = {
   "unexpected-format": "unavailable",
   interstitial: "refusal",
   "relayed-refusal": "refusal",
+  [CONSECUTIVE_DOCUMENT_REFUSALS]: "refusal",
   "invalid-syntax": "unusable",
   "invalid-shape": "unusable",
 } as const satisfies Record<PublisherPageReason, string>;
@@ -251,6 +268,7 @@ export const unavailablePublisherPageCause = (
     case "unexpected-format":
       return { kind: "publisher-page", reason: error.reason };
     case "interstitial":
+    case CONSECUTIVE_DOCUMENT_REFUSALS:
     case "relayed-refusal":
     case "invalid-syntax":
     case "invalid-shape":
@@ -277,9 +295,13 @@ const publisherSessionCooldownError = ({
     failure?.retryAfter !== undefined
       ? ` (Retry-After: ${failure.retryAfter})`
       : "";
-  return pageFailure({
+  const held = pageFailure({
     ...context,
     failure,
+    refusalScope:
+      failure instanceof PublisherPageError
+        ? failure.refusalScope
+        : context.refusalScope,
     cooldownUntil,
     reason,
     message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}${persistenceFailed ? " (shared cooldown could not be stored)" : ""}`,
@@ -288,6 +310,16 @@ const publisherSessionCooldownError = ({
         ? failure.responseStatus
         : failure?.httpStatus,
   });
+  const run = publisherReadRun.getStore();
+  if (
+    run !== undefined &&
+    failure instanceof PublisherPageError &&
+    failure.refusalScope === "source" &&
+    failure.adapterKey === run.key
+  ) {
+    run.sequence.refusal = held;
+  }
+  return held;
 };
 
 /**
@@ -413,6 +445,278 @@ export const plTkSessionCooldown = createPublisherSessionGate({
   fallbackMs: PL_TK_SESSION_REFUSAL_COOLDOWN_MS,
 });
 
+type DocumentRead = {
+  refused?: { identity: string; response: Response };
+  answered?: true;
+  replayed?: true;
+};
+type ReadSequence = {
+  lastRefused?: DocumentRead["refused"];
+  replay?: ReturnType<typeof refusedDocuments>;
+  replayed?: Record<string, number>;
+  liveRefusal?: true;
+  held?: Record<string, number>;
+  refusal?: PublisherPageError;
+};
+
+const replayOnly = (sequence: ReadSequence) =>
+  sequence.replayed !== undefined && !sequence.liveRefusal;
+
+type PublisherRun = {
+  key: AdapterKey;
+  sequence: ReadSequence;
+  cursor?: string | null;
+  document?: DocumentRead;
+  wire?: string;
+  observation: { refused?: true };
+};
+
+// context-store: case-law-ingestion.publisher-read
+const publisherReadRun = new AsyncLocalStorage<PublisherRun>();
+
+export const isPublisherReadActive = (key: AdapterKey) =>
+  publisherReadRun.getStore()?.key === key;
+
+export const publisherReadRefusal = (gate: PublisherGateId) => {
+  const run = publisherReadRun.getStore();
+  return run !== undefined && ADAPTER_PUBLISHER_GATES[run.key] === gate
+    ? run.sequence.refusal
+    : undefined;
+};
+
+// Documents read at the same time are counted in the order in which they finish.
+const countDocument = async (
+  { key, cursor, sequence }: PublisherRun,
+  { refused, answered }: DocumentRead,
+) => {
+  if (!refused) {
+    if (answered) {
+      sequence.lastRefused = undefined;
+    }
+    return;
+  }
+  const previous = sequence.lastRefused;
+  sequence.lastRefused = refused;
+  // A single remaining slot cannot admit another pair without eviction.
+  if (
+    (previous && previous.identity !== refused.identity) ||
+    Object.keys(sequence.replay ?? {}).length === MAX_REFUSED_DOCUMENTS - 1
+  ) {
+    sequence.held = {
+      ...(previous ? { [previous.identity]: previous.response.status } : {}),
+      [refused.identity]: refused.response.status,
+    };
+    const context = { adapterKey: key, cursor: cursor ?? null };
+    const refusal = pageFailure({
+      ...context,
+      reason: CONSECUTIVE_DOCUMENT_REFUSALS,
+      httpStatus: refused.response.status,
+      headers: refused.response.headers,
+    });
+    sequence.refusal = refusal;
+    await Promise.reject(
+      await parkPublisherReadRefusal(
+        ADAPTER_PUBLISHER_GATES[key],
+        refusal,
+        context,
+      ),
+    );
+  }
+};
+
+const runPublisherRead = async <T>(
+  run: PublisherRun,
+  read: () => Promise<T>,
+  accepted?: (value: T) => boolean,
+): Promise<T> => {
+  if (run.sequence.refusal) {
+    return await Promise.reject(run.sequence.refusal);
+  }
+  const nested = publisherReadRun.getStore()?.sequence === run.sequence;
+  return await publisherReadRun.run(run, async () => {
+    const attempt = read();
+    const result = await Result.tryPromise({
+      try: async () => await attempt,
+      catch: (cause) => cause,
+    });
+    const { document, sequence } = run;
+    if (sequence.refusal) {
+      // A nested reader can return the refusal as a value. Let its page attach
+      // the cursor and cause. The shared stop already blocks further sends.
+      if (nested && result.isOk()) {
+        return result.value;
+      }
+      // Preserve the reader's cursor and failure context if it propagated the hold.
+      if (
+        result.isErr() &&
+        result.error instanceof AdapterFetchError &&
+        result.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+      ) {
+        return await attempt;
+      }
+      return await Promise.reject(sequence.refusal);
+    }
+    if (
+      document &&
+      !document.replayed &&
+      (document.refused ||
+        (document.answered &&
+          result.isOk() &&
+          (accepted?.(result.value) ?? true)))
+    ) {
+      await countDocument(run, document);
+    }
+    if (result.isErr()) {
+      return await attempt;
+    }
+    return result.value;
+  });
+};
+
+export const withPublisherReadRun = async <T>(
+  key: AdapterKey,
+  read: () => Promise<T>,
+  cursor: string | null = null,
+): Promise<T> => {
+  const parent = publisherReadRun.getStore();
+  if (parent?.key === key) {
+    return parent.sequence.refusal
+      ? await Promise.reject(parent.sequence.refusal)
+      : await read();
+  }
+  return await runPublisherRead(
+    { key, cursor, sequence: {}, observation: {} },
+    read,
+  );
+};
+
+type PublisherReadOptions<T> = {
+  cursor?: string | null;
+  observation?: PublisherRun["observation"];
+  accepted?: (value: T) => boolean;
+};
+
+export const createPublisherReadSequence = (
+  adapterKey: string,
+  config?: Record<string, unknown> | null,
+) => {
+  const key = Object.values(ADAPTER_KEYS).find(
+    (candidate) => candidate === adapterKey,
+  );
+  const sequence: ReadSequence = config
+    ? { replay: refusedDocuments(config) }
+    : {};
+  const reader =
+    (stage: "page" | "document") =>
+    async <T>(
+      read: () => Promise<T>,
+      options?: PublisherReadOptions<T>,
+    ): Promise<T> => {
+      if (key === undefined) {
+        return await read();
+      }
+      const current = publisherReadRun.getStore();
+      const parent = current?.key === key ? current : undefined;
+      // An item builder inside pagination belongs to the enclosing judgment.
+      if (parent?.document) {
+        return await read();
+      }
+      return await runPublisherRead(
+        {
+          key,
+          sequence: parent?.sequence ?? sequence,
+          cursor: parent?.cursor ?? options?.cursor ?? null,
+          observation: parent?.observation ?? options?.observation ?? {},
+          ...(stage === "document" ? { document: {} } : {}),
+        },
+        read,
+        options?.accepted,
+      );
+    };
+  return {
+    readPage: reader("page"),
+    readDocument: reader("document"),
+    heldDocuments: () => sequence.held,
+    replayedDocuments: () => sequence.replayed,
+    onlyReplayed: () => replayOnly(sequence),
+  };
+};
+
+export const createDocumentReadSequence = (key: string) =>
+  createPublisherReadSequence(key).readDocument;
+
+class ReplayedDocumentRefusal extends Response {}
+
+// A parked status belongs only to the reader. It must not pause a gate or spend a retry.
+export const isReplayedDocumentRefusal = (response: Response): boolean =>
+  response instanceof ReplayedDocumentRefusal;
+
+export const checkDocumentResponse = async (
+  send: () => Promise<Response>,
+  {
+    gate,
+    target,
+    request,
+    scope,
+    session,
+  }: {
+    session?: boolean;
+    gate: PublisherGateId;
+    target: string | URL;
+    request: Pick<RequestInit, "body" | "headers">;
+    scope?: ReadRefusalScope | undefined;
+  },
+) => {
+  const run = publisherReadRun.getStore();
+  if (
+    !run ||
+    scope === "part" ||
+    ADAPTER_PUBLISHER_GATES[run.key] !== gate ||
+    session
+  ) {
+    return await send();
+  }
+  if (run.sequence.refusal) {
+    return await Promise.reject(run.sequence.refusal);
+  }
+  const identity = sha256Hex(
+    JSON.stringify([
+      String(target),
+      request.body instanceof URLSearchParams
+        ? request.body.toString()
+        : request.body,
+      new Headers(request.headers).get("range"),
+    ]),
+  ).slice(0, 32);
+  const stored = run.sequence.replay?.[identity];
+  if (stored !== undefined) {
+    (run.sequence.replayed ??= {})[identity] = stored;
+    if (run.document) {
+      run.document.replayed = true;
+    }
+    return new ReplayedDocumentRefusal(null, { status: stored });
+  }
+  const response = await publisherReadRun.run({ ...run, wire: identity }, send);
+  const document: DocumentRead = run.document ?? {};
+  if (response.ok) {
+    document.answered = true;
+  } else if ([401, 403, 451].includes(response.status)) {
+    run.sequence.liveRefusal = true;
+    run.observation.refused = true;
+    // One address may serve many documents, told apart by the form sent or
+    // the byte range asked for. Keep the first refused request per owner and
+    // compare retries by their wire identity.
+    document.refused ??= {
+      identity,
+      response,
+    };
+  }
+  if (!run.document) {
+    await countDocument(run, document);
+  }
+  return response;
+};
+
 /** Hold a publisher after evidence from its checked reader or live HTTP response. */
 export const parkPublisherReadRefusal = async (
   gateId: PublisherGateId,
@@ -435,7 +739,7 @@ export const parkPublisherReadRefusal = async (
       ? (refusal.retryAfter ?? null)
       : refusal.cause.retryAfter;
   const now = Temporal.Now.instant().epochMilliseconds;
-  const delay = Math.ceil(
+  const retryDelay = Math.ceil(
     publisherRetryDelay({
       attempt: 0,
       retryAfter,
@@ -445,10 +749,24 @@ export const parkPublisherReadRefusal = async (
       minMs: PUBLISHER_REFUSAL_MIN_HOLD_MS,
     }),
   );
-  const deferred = await Result.tryPromise({
-    try: async () => await deferPublisherGate(gateId, delay, signal),
-    catch: (cause) => cause,
-  });
+  // An exclusive connection can be taken by another source as soon as the
+  // reader releases it, before the crawl commits the source hold.
+  const delay =
+    isExclusivePublisherGate(gateId) &&
+    (refusal instanceof PublisherPageError
+      ? refusal.refusalScope
+      : refusal.scope) === "source" &&
+    (parsePublisherRetryAfter(retryAfter, now) ?? 0) <= 0
+      ? Math.max(retryDelay, PUBLISHER_REFUSAL_BASE_HOLD_MS)
+      : retryDelay;
+  const run = publisherReadRun.getStore();
+  const replay = run?.key === context.adapterKey && replayOnly(run.sequence);
+  const deferred = replay
+    ? Result.ok(now)
+    : await Result.tryPromise({
+        try: async () => await deferPublisherGate(gateId, delay, signal),
+        catch: (cause) => cause,
+      });
   signal?.throwIfAborted();
   const deadline = deferred.unwrapOr(null) ?? now + delay;
   const held =
@@ -467,7 +785,9 @@ export const parkPublisherReadRefusal = async (
           retryAfter,
           cooldownUntilEpochMs: deadline,
         });
-  publisherRunControls(gateId)?.onRefusal?.(held);
+  if (!replay) {
+    publisherRunControls(gateId)?.onRefusal?.(held);
+  }
   return held;
 };
 
@@ -475,18 +795,20 @@ export const settleCheckedPublisherPage = async <TValue>(
   checked: Result<TValue, PublisherPageError>,
   context: { adapterKey: AdapterKey; cursor: string | null },
   signal?: AbortSignal,
-): Promise<Result<TValue, AdapterFetchError>> => {
+): Promise<Result<TValue, PublisherPageError>> => {
   if (checked.isOk() || checked.error.classification !== "refusal") {
     return checked;
   }
-  return Result.err(
-    await parkPublisherReadRefusal(
-      ADAPTER_PUBLISHER_GATES[context.adapterKey],
-      checked.error,
-      context,
-      signal,
-    ),
+  const held = await parkPublisherReadRefusal(
+    ADAPTER_PUBLISHER_GATES[context.adapterKey],
+    checked.error,
+    context,
+    signal,
   );
+  if (!(held instanceof PublisherPageError)) {
+    return panic("A checked refusal must retain its page evidence");
+  }
+  return Result.err(held);
 };
 
 /** Report an active shared publisher hold before a crawl sends a request. */
@@ -514,6 +836,16 @@ export const readPublisherHold = async (
     },
     { ...context, message: "Publisher cooldown could not be read" },
   );
+
+/** Check even a short hold before starting work on an exclusive connection. */
+export const readListingHold = async (
+  adapterKey: AdapterKey,
+  cursor: string | null,
+) =>
+  await readPublisherHold(ADAPTER_PUBLISHER_GATES[adapterKey], {
+    adapterKey,
+    cursor,
+  });
 
 /** A portal-entry status can withhold the session without stating a refusal. */
 export const publisherSessionLandingFailure = (
@@ -547,23 +879,23 @@ export const publisherSessionLandingFailure = (
  * Their challenge pages answer an automated client in place of the page it
  * asked for, often with a 200, so a parser reads them as a malformed or empty
  * answer and the source fails as if our code were broken. Each is recognised
- * by a challenge header, or by a body marker when expected content is absent.
+ * by a header or challenge markup. Passive scripts need missing content too.
  */
 type BotChallengeVendor = "imperva" | "cloudflare" | "aws-waf" | "datadome";
 
 const BOT_CHALLENGE_BODY_MARKERS = [
   { vendor: "imperva", marker: "_Incapsula_Resource" },
   { vendor: "imperva", marker: "Incapsula incident ID" },
+  { vendor: "cloudflare", marker: "_cf_chl_opt" },
   { vendor: "cloudflare", marker: "/cdn-cgi/challenge-platform/" },
   { vendor: "aws-waf", marker: "AwsWafIntegration" },
   { vendor: "datadome", marker: "captcha-delivery.com" },
 ] as const satisfies readonly { vendor: BotChallengeVendor; marker: string }[];
 
-/**
- * A challenge is a stub that loads a script or an iframe; a body longer than
- * this is a page someone published, whatever words it quotes.
- */
+/** Limit markup inspection to the opening of the response, even for archives. */
 const BOT_CHALLENGE_MAX_CHARS = 64 * 1024;
+/** Elements that say nothing by themselves; any other may be the answer. */
+const EMPTY_CONTAINER_SELECTOR = "link, meta, div, span, p, br";
 const HTML_PAGE_PREFIX =
   /^\s*(?:<!doctype\s+html\b|<html\b|<head\b|<body\b|<form\b|<script\b|<iframe\b|<meta\b)/iu;
 const EXPLICIT_INTERSTITIAL_HINT = /\b(?:password|http-equiv)\b/iu;
@@ -586,9 +918,13 @@ const readBotChallengeHeader = (
   return null;
 };
 
-const readBotChallenge = (text: string): BotChallengeVendor | null => {
+const readBotChallenge = (
+  text: string,
+  phase: "before-inspection" | "missing-content",
+  /** The text is the page's start only, so what it lacks may still follow. */
+  cut = false,
+): BotChallengeVendor | null => {
   if (
-    text.length > BOT_CHALLENGE_MAX_CHARS ||
     !text.trimStart().startsWith("<") ||
     !BOT_CHALLENGE_BODY_MARKERS.some(({ marker }) => text.includes(marker))
   ) {
@@ -597,20 +933,34 @@ const readBotChallenge = (text: string): BotChallengeVendor | null => {
   // A decision can quote a vendor marker as text. Check the markup that
   // loads the challenge and stay out of the decision's visible text.
   const $ = load(text);
-  const challengeMarkup = $("*")
-    .toArray()
-    .filter(
-      (node) =>
-        isTag(node) &&
-        (isExcludedHtmlTag(node.name.toLowerCase()) || node.name === "iframe"),
-    )
-    .map((node) => $(node).toString())
-    .join("\n");
-  return (
-    BOT_CHALLENGE_BODY_MARKERS.find(({ marker }) =>
-      challengeMarkup.includes(marker),
-    )?.vendor ?? null
-  );
+  // A passive script beside nothing to read is all the publisher answered.
+  const conclusive =
+    phase === "missing-content" ||
+    (!cut &&
+      visibleHtmlText($("body")).trim() === "" &&
+      $("body *, frame").not(
+        `${EXCLUDED_HTML_SELECTOR}, ${EMPTY_CONTAINER_SELECTOR}`,
+      ).length === 0);
+  for (const node of $(`${EXCLUDED_HTML_SELECTOR}, iframe`).toArray()) {
+    const markup = $(node).toString();
+    for (const { marker, vendor } of BOT_CHALLENGE_BODY_MARKERS) {
+      if (!markup.includes(marker)) {
+        continue;
+      }
+      if (
+        conclusive ||
+        node.name === "iframe" ||
+        marker === "Incapsula incident ID" ||
+        (node.name === "script" &&
+          (vendor === "datadome" ||
+            marker === "_cf_chl_opt" ||
+            (vendor === "cloudflare" && /chl_page|orchestrate/u.test(markup))))
+      ) {
+        return vendor;
+      }
+    }
+  }
+  return null;
 };
 
 type PublisherPageKind = "json" | "html" | "xml" | "pdf" | "zip";
@@ -706,21 +1056,162 @@ export const checkPublisherPageRefusalHeader = (
   const challenge = readBotChallengeHeader(context.headers);
   return challenge === null
     ? Result.ok(undefined)
-    : Result.err(publisherPageRefusal(context, challenge));
+    : Result.err(
+        publisherPageRefusal({ ...context, refusalScope: "source" }, challenge),
+      );
 };
 
-const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
-  {
-    body,
-    inspect,
-    isEmpty,
-    ...context
-  }: PublisherPageReaderOptions<TBody, TValue, PageInspectionFailure>,
-  challengeText: string,
-): Result<TValue, PublisherPageError> => {
+export const RATE_LIMIT_PAGE =
+  /(?:\brate[\s-]*limit|too\s*many\s*requests|request\s*limit|throttl)/iu;
+
+const REFUSAL_TITLE =
+  /^(?:request rejected|access denied|too many requests|attention required|just a moment(?:\.\.\.|…))$/iu;
+
+// Only markup in the head can establish a refusal title. Court text can
+// quote the same phrases or share the page with a vendor's script.
+const checkPublisherEvidence = (
+  context: PublisherPageContext,
+  body: string | Uint8Array,
+  /** The caller read the body's start only. */
+  cut = false,
+): Result<void, PublisherPageError> => {
   const header = checkPublisherPageRefusalHeader(context);
   if (header.isErr()) {
-    return Result.err(header.error);
+    return header;
+  }
+  const prefix =
+    typeof body === "string"
+      ? body.slice(0, BOT_CHALLENGE_MAX_CHARS)
+      : decodeUtf8(body.subarray(0, BOT_CHALLENGE_MAX_CHARS));
+  if (
+    (context.httpStatus === 404 || context.httpStatus === 410) &&
+    // A missing page's own script may name throttling.
+    RATE_LIMIT_PAGE.test(
+      prefix.trimStart().startsWith("<")
+        ? visibleHtmlText(load(prefix).root())
+        : prefix,
+    )
+  ) {
+    return Result.err(
+      publisherPageRefusal({ ...context, refusalScope: "source" }, null),
+    );
+  }
+  if (!prefix.trimStart().startsWith("<")) {
+    return Result.ok(undefined);
+  }
+  const challenge = readBotChallenge(
+    prefix,
+    "before-inspection",
+    cut || body.length > BOT_CHALLENGE_MAX_CHARS,
+  );
+  const head = prefix.slice(0, /<\/head\s*>|<body\b/iu.exec(prefix)?.index);
+  const title =
+    /<\/title\s*>/iu.test(head) &&
+    REFUSAL_TITLE.test(
+      visibleHtmlText(load(head)("head > title").first())
+        .trim()
+        .replace(/\s+/gu, " "),
+    );
+  if (!title && challenge === null) {
+    return Result.ok(undefined);
+  }
+  return Result.err(
+    publisherPageRefusal({ ...context, refusalScope: "source" }, challenge),
+  );
+};
+
+// Inspect a bounded prefix without consuming the caller's response. A
+// header challenge needs no bytes, even if the body never arrives.
+export const checkPublisherResponse = async (
+  adapterKey: AdapterKey,
+  response: Response,
+  {
+    gate = ADAPTER_PUBLISHER_GATES[adapterKey],
+    timeoutMs = ADAPTER_TIMEOUT.REQUEST,
+  }: {
+    gate?: PublisherGateId;
+    timeoutMs?: number;
+  } = {},
+) => {
+  const run = publisherReadRun.getStore();
+  const context = {
+    adapterKey,
+    cursor: run?.cursor ?? null,
+    headers: response.headers,
+    httpStatus: response.status,
+  };
+  // Let the transport own rate limits, including the gate deadline and retry policy.
+  if (response.status === 429) {
+    if (run?.key === adapterKey) {
+      run.sequence.liveRefusal = true;
+      run.sequence.refusal ??= publisherPageRefusal(context, null);
+    }
+    return response;
+  }
+  const inspected =
+    readBotChallengeHeader(response.headers) === null
+      ? await peekPublisherResponse(response, {
+          limit: BOT_CHALLENGE_MAX_CHARS,
+          idleMs: timeoutMs,
+        })
+      : { response, prefix: "" };
+  const checked = checkPublisherEvidence(
+    context,
+    inspected.prefix,
+    inspected.prefix.length >= BOT_CHALLENGE_MAX_CHARS ||
+      "failure" in inspected,
+  );
+  if (checked.isOk()) {
+    const absence = response.status === 404 || response.status === 410;
+    if ((response.ok || absence) && "failure" in inspected) {
+      return await Promise.reject(
+        inspected.failure instanceof Error
+          ? inspected.failure
+          : new AdapterFetchError({
+              adapterKey,
+              cursor: context.cursor,
+              message: "Publisher response body could not be read",
+              cause: inspected.failure,
+            }),
+      );
+    }
+    return inspected.response;
+  }
+  if (run?.key === adapterKey) {
+    if (
+      run.wire &&
+      !run.sequence.refusal &&
+      [401, 403, 451].includes(response.status)
+    ) {
+      run.sequence.held = { [run.wire]: response.status };
+    }
+    run.sequence.liveRefusal = true;
+    run.sequence.refusal = checked.error;
+  }
+  (
+    await Result.tryPromise(async () => await inspected.response.body?.cancel())
+  ).unwrapOr(undefined);
+  return await Promise.reject(
+    await parkPublisherReadRefusal(gate, checked.error, context),
+  );
+};
+
+const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>({
+  body,
+  inspect,
+  isEmpty,
+  ...evidence
+}: PublisherPageReaderOptions<TBody, TValue, PageInspectionFailure>): Result<
+  TValue,
+  PublisherPageError
+> => {
+  const context =
+    typeof body === "string"
+      ? evidence
+      : { ...evidence, bytesRead: body.byteLength };
+  const checked = checkPublisherEvidence(context, body);
+  if (checked.isErr()) {
+    return Result.err(checked.error);
   }
   const refusal = (challenge: BotChallengeVendor | null) =>
     Result.err(publisherPageRefusal(context, challenge));
@@ -734,20 +1225,26 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
       ? refusal(null)
       : Result.ok(inspected.value);
   }
+  if (inspected.error.type !== "expected-content-invalid") {
+    const challengeText = challengeTextOf(body);
+    const challenge = readBotChallenge(challengeText, "missing-content");
+    if (challenge !== null) {
+      return Result.err(
+        publisherPageRefusal({ ...context, refusalScope: "source" }, challenge),
+      );
+    }
+
+    if (
+      challengeText.length <= BOT_CHALLENGE_MAX_CHARS &&
+      challengeText.trimStart().startsWith("<") &&
+      EXPLICIT_INTERSTITIAL_HINT.test(challengeText) &&
+      isExplicitHtmlInterstitial(load(challengeText))
+    ) {
+      return refusal(null);
+    }
+  }
   if (hasRetryAfter) {
     return refusal(null);
-  }
-  if (inspected.error.type !== "expected-content-invalid") {
-    const challenge = readBotChallenge(challengeText);
-    if (
-      challenge !== null ||
-      (challengeText.length <= BOT_CHALLENGE_MAX_CHARS &&
-        challengeText.trimStart().startsWith("<") &&
-        EXPLICIT_INTERSTITIAL_HINT.test(challengeText) &&
-        isExplicitHtmlInterstitial(load(challengeText)))
-    ) {
-      return refusal(challenge);
-    }
   }
   const { message, httpStatus, cause } = inspected.error;
   return Result.err(
@@ -770,16 +1267,11 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
 
 export const readPublisherTextPage = <TValue>(
   options: PublisherPageReaderOptions<string, TValue>,
-): Result<TValue, PublisherPageError> =>
-  readCheckedPublisherPage(options, options.body);
+): Result<TValue, PublisherPageError> => readCheckedPublisherPage(options);
 
 export const readPublisherBytesPage = <TValue>(
   options: PublisherPageReaderOptions<Uint8Array, TValue>,
-): Result<TValue, PublisherPageError> =>
-  readCheckedPublisherPage(
-    { ...options, bytesRead: options.body.byteLength },
-    challengeTextOf(options.body),
-  );
+): Result<TValue, PublisherPageError> => readCheckedPublisherPage(options);
 
 const challengeTextOf = (body: string | Uint8Array): string => {
   if (typeof body === "string") {
@@ -964,15 +1456,40 @@ export const validatePublisherPage = ({
   expectation,
   ...context
 }: ValidatePublisherPageOptions): Result<unknown, PublisherPageError> =>
-  readCheckedPublisherPage(
-    {
-      ...context,
-      body,
-      bytesRead: typeof body === "string" ? context.bytesRead : body.byteLength,
-      inspect: (payload) =>
-        inspectPublisherPage(payload, expectation, context.headers),
-    },
-    challengeTextOf(body),
+  readCheckedPublisherPage({
+    ...context,
+    body,
+    inspect: (payload) =>
+      inspectPublisherPage(payload, expectation, context.headers),
+  });
+
+type LivePageContext = {
+  adapterKey: AdapterKey;
+  signal?: AbortSignal | undefined;
+};
+
+/** A live response settles its refusal before control returns to the adapter. */
+export const readLivePublisherPage = async <
+  TValue,
+  TBody extends string | Uint8Array = string,
+>({
+  signal,
+  ...options
+}: PublisherPageReaderOptions<TBody, TValue> & LivePageContext) =>
+  await settleCheckedPublisherPage(
+    readCheckedPublisherPage(options),
+    { adapterKey: options.adapterKey, cursor: options.cursor },
+    signal,
+  );
+
+export const validateLivePublisherPage = async ({
+  signal,
+  ...options
+}: ValidatePublisherPageOptions & LivePageContext) =>
+  await settleCheckedPublisherPage(
+    validatePublisherPage(options),
+    { adapterKey: options.adapterKey, cursor: options.cursor },
+    signal,
   );
 
 const inspectPublisherPage = (
@@ -1032,7 +1549,7 @@ const inspectPublisherPage = (
     expectation.kind === "html" &&
     expectation.shape === undefined &&
     text.length <= BOT_CHALLENGE_MAX_CHARS &&
-    (readBotChallenge(text) !== null || isHtmlInterstitial(text))
+    isHtmlInterstitial(text)
   ) {
     return reject("interstitial");
   }
