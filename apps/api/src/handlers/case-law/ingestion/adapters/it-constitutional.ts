@@ -1185,10 +1185,6 @@ const formatNextCursor = ({
     : `${nextYear}:0`;
 };
 
-export const resetItalianArchiveReaderForTesting = () => {
-  readAnnual = undefined;
-};
-
 let readAnnual: ReturnType<typeof archiveReader> | undefined;
 
 export const resetItalianArchiveForTests = (): void => {

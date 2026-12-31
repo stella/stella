@@ -3088,7 +3088,10 @@ test("the owning Italian decision replaces only its linked massime under the obs
     },
   ]);
   expect(host.fulltext).toBe(
-    first.fulltext ?? panic("Missing recorded Italian decision text"),
+    (first.fulltext ?? panic("Missing recorded Italian decision text")).replace(
+      /[ \t]+/gu,
+      " ",
+    ),
   );
   await apply(first, 2);
   expect(await rows()).toEqual(stored);

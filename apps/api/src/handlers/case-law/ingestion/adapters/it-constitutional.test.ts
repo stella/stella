@@ -44,7 +44,7 @@ import {
   italianDecisionCensus,
   itConstitutionalAdapter,
   openItalianArchive,
-  resetItalianArchiveReaderForTesting,
+  resetItalianArchiveForTests,
 } from "./it-constitutional";
 
 const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
@@ -1998,28 +1998,25 @@ test("walk rests at the end without refetching, stops on broken archives with cu
   );
 });
 
-test.failing(
-  "headnotes preserve words inside double angle brackets in titles and text",
-  () => {
-    const built1984 = buildItalianDecision({
-      period: "1981_2000",
-      asOf: "2026-12-30",
-      archiveYear: 1984,
-      decisionXml: `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1984</anno_pronuncia><numero_pronuncia>136</numero_pronuncia><ecli>ECLI:IT:COST:1984:136</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>01/02/1984</data_decisione><data_deposito>10/02/1984</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>CORTE</titolo></collegio><epigrafe/><testo>Testo</testo><dispositivo>FINE</dispositivo></pronuncia_testo></pronuncia></elenco_pronunce>`,
-      massimeXml: `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata><anno_pronuncia>1984</anno_pronuncia><numero_pronuncia>136</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>01/02/1984</data_decisione><data_deposito>10/02/1984</data_deposito><tipologia_giudizio/></pronuncia_testata><massime><massima><numero>1</numero><titolo>ALTERAZIONE &lt;&lt;IN MISURA RILEVANTE&gt;&gt;</titolo><testo>La &lt;&lt;Cassa per il trattamento di richiamo alle armi&gt;&gt; è tenuta.</testo></massima></massime></pronuncia></corte_costituzionale_archiviomassime>`,
-      retrieval: {
-        retrievedAt: "2026-12-30T00:00:00Z",
-        pronunceSha256: "a".repeat(64),
-        massimeSha256: "b".repeat(64),
-      },
-    }).unwrap();
-    const serialized = JSON.stringify(built1984.linkedMassime ?? []);
-    expect(serialized).toContain("IN MISURA RILEVANTE");
-    expect(serialized).toContain(
-      "Cassa per il trattamento di richiamo alle armi",
-    );
-  },
-);
+test("headnotes preserve words inside double angle brackets in titles and text", () => {
+  const built1984 = buildItalianDecision({
+    period: "1981_2000",
+    asOf: "2026-12-30",
+    archiveYear: 1984,
+    decisionXml: `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1984</anno_pronuncia><numero_pronuncia>136</numero_pronuncia><ecli>ECLI:IT:COST:1984:136</ecli><tipologia_pronuncia>S</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>01/02/1984</data_decisione><data_deposito>10/02/1984</data_deposito></pronuncia_testata><pronuncia_testo><collegio><titolo>CORTE</titolo></collegio><epigrafe/><testo>Testo</testo><dispositivo>FINE</dispositivo></pronuncia_testo></pronuncia></elenco_pronunce>`,
+    massimeXml: `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata><anno_pronuncia>1984</anno_pronuncia><numero_pronuncia>136</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia><data_decisione>01/02/1984</data_decisione><data_deposito>10/02/1984</data_deposito><tipologia_giudizio/></pronuncia_testata><massime><massima><numero>1</numero><titolo>ALTERAZIONE &lt;&lt;IN MISURA RILEVANTE&gt;&gt;</titolo><testo>La &lt;&lt;Cassa per il trattamento di richiamo alle armi&gt;&gt; è tenuta.</testo></massima></massime></pronuncia></corte_costituzionale_archiviomassime>`,
+    retrieval: {
+      retrievedAt: "2026-12-30T00:00:00Z",
+      pronunceSha256: "a".repeat(64),
+      massimeSha256: "b".repeat(64),
+    },
+  }).unwrap();
+  const serialized = JSON.stringify(built1984.linkedMassime ?? []);
+  expect(serialized).toContain("IN MISURA RILEVANTE");
+  expect(serialized).toContain(
+    "Cassa per il trattamento di richiamo alle armi",
+  );
+});
 
 test("long unwrapped lines in short runs, centered headings, signatures and recitals stay separate while mid-sentence wraps join", () => {
   const longLine =
@@ -2253,7 +2250,7 @@ test("getTotalCount returns no-count-endpoint with zero requests, cursor carries
       expect(fetches).toBe(0);
 
       // 2) Same digests across a simulated process restart continue normally.
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const page2001 = (
         await itConstitutionalAdapter.fetchPage("2001:0", {})
       ).unwrap();
@@ -2261,7 +2258,7 @@ test("getTotalCount returns no-count-endpoint with zero requests, cursor carries
       const cursor2002 = page2001.nextCursor;
       expect(cursor2002).toMatch(/^2002:0::[a-f0-9]{64}:[a-f0-9]{64}$/u);
 
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const page2002 = (
         await itConstitutionalAdapter.fetchPage(cursor2002, {})
       ).unwrap();
@@ -2271,7 +2268,7 @@ test("getTotalCount returns no-count-endpoint with zero requests, cursor carries
       // 3) 2025 changes AFTER the cursor is at 2003 -> after restart, digests differ,
       //    so the walk restarts from 2001:0 (beginning of 2001_oggi) instead of mixing versions.
       mutated2025 = true;
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const restarted = (
         await itConstitutionalAdapter.fetchPage(cursor2003, {})
       ).unwrap();
@@ -2279,7 +2276,7 @@ test("getTotalCount returns no-count-endpoint with zero requests, cursor carries
       expect(restarted.nextCursor).not.toBe(cursor2002);
 
       // 4) Legacy cursor without digests in mid-period restarts once at period start.
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const legacy = (
         await itConstitutionalAdapter.fetchPage("2025:0", {})
       ).unwrap();
@@ -2293,7 +2290,7 @@ test("getTotalCount returns no-count-endpoint with zero requests, cursor carries
         slice1.items[0]?.payload,
       );
       masV2 = true;
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const slice2 = await itConstitutionalAdapter.reconciliation.listSlicePage(
         { slice: "2025", page: 0 },
       );
@@ -2495,7 +2492,7 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
     }),
     async () => {
       // Page 0 of 2001 (20 of 25 decisions) succeeds.
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const page0 = (
         await itConstitutionalAdapter.fetchPage("2001:0", {})
       ).unwrap();
@@ -2508,7 +2505,7 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
 
       // 1) Transient 503 once in the middle of the year:
       //    must fail with error (NOT restart from 2001:0), then next run resumes at page 1.
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       failNext = 1;
       const fetchesBefore503 = fetches;
       const transientErr = await itConstitutionalAdapter.fetchPage(
@@ -2520,7 +2517,7 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
 
       // Next run uses the exact same stored cursorPage1 against the unchanged archive:
       // resumes at page 1 (decisions 21..25), never re-reading page 0.
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const page1 = (
         await itConstitutionalAdapter.fetchPage(cursorPage1, {})
       ).unwrap();
@@ -2530,7 +2527,7 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
 
       // 2) Really changed archive mid-year: restarts at 2001:0 exactly once, then page 1 succeeds.
       suffix = "-v2";
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const restartedPage0 = (
         await itConstitutionalAdapter.fetchPage(cursorPage1, {})
       ).unwrap();
@@ -2538,7 +2535,7 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
       expect(restartedPage0.decisions[0]?.sourceDocumentId).toBe("2001:1:O");
       expect(restartedPage0.nextCursor).not.toBe(cursorPage1);
 
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       const restartedPage1 = (
         await itConstitutionalAdapter.fetchPage(restartedPage0.nextCursor, {})
       ).unwrap();
@@ -2546,7 +2543,7 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
       expect(restartedPage1.decisions[0]?.sourceDocumentId).toBe("2001:21:O");
 
       // 3) Persistent 503 forever: returns error immediately with no loop.
-      resetItalianArchiveReaderForTesting();
+      resetItalianArchiveForTests();
       alwaysFail = true;
       const fetchesBeforeAlways503 = fetches;
       const persistentErr = await itConstitutionalAdapter.fetchPage(
