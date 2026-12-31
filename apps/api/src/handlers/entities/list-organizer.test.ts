@@ -102,7 +102,7 @@ beforeAll(async () => {
     });
     await database
       .update(entities)
-      .set({ currentVersionId: versionId })
+      .set({ currentVersionId: versionId, updatedAt: new Date(CREATED_AT) })
       .where(eq(entities.id, id));
     if (id === contract || id === notes) {
       await database.insert(fields).values({
@@ -266,4 +266,32 @@ test("the table and the list show every row once, with its file, across pages", 
     [row(pleadings), row(evidence), row(drafts), row(contract, "Contract.pdf")],
     [row(notes, "Notes.pdf"), row(task)],
   ]);
+});
+
+test("the picker pages only requested items by most recent activity", async () => {
+  await database
+    .update(entities)
+    .set({ updatedAt: new Date(UPLOADED_AT) })
+    .where(eq(entities.id, notes));
+  expect(
+    await pagesOf(
+      1,
+      async (page) =>
+        await readEntitiesWindow.handler(
+          createTestHandlerContext<
+            Parameters<typeof readEntitiesWindow.handler>[0]
+          >({
+            ...caller(),
+            body: {
+              ...page,
+              filters: [],
+              sorts: [{ propertyId: "_activity-at", desc: true }],
+              fieldMode: "visible",
+              fieldIds: [],
+              entityIds: [contract, notes],
+            },
+          }),
+        ),
+    ),
+  ).toEqual([[row(notes, "Notes.pdf")], [row(contract, "Contract.pdf")]]);
 });

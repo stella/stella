@@ -251,15 +251,11 @@ export type WorkspaceView<T extends ViewLayoutType = ViewLayoutType> = {
 };
 
 // ── Inline mention types ─────────────────────────────────
-// Default renders icon/avatar; callers must explicitly
-// opt out via hideIcon / hideAvatar.
 
 export type PersonMention = {
   name: string;
   image: string | null;
   deletedAt?: string | null;
-  /** Only set when space is extremely constrained. */
-  hideAvatar?: boolean;
 };
 
 type PdfBatesJustificationBlock = {

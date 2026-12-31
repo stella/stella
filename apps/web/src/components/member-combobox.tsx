@@ -291,7 +291,7 @@ export const MemberCombobox = ({
             switch (item.type) {
               case "none":
                 return (
-                  <ComboboxItem key={item.key} value={item}>
+                  <ComboboxItem data-unassigned="" key={item.key} value={item}>
                     <span className="text-muted-foreground">{item.label}</span>
                   </ComboboxItem>
                 );
