@@ -44,7 +44,7 @@
  *   to the gap or mark that ends the word.
  */
 
-import { COURT_WORDS } from "./court-words.js";
+import { BOUNDARY_WORDS, WHOLE_WORDS } from "./court-words.js";
 import { normalizeUnicode } from "./unicode.js";
 
 type Token = {
@@ -223,8 +223,6 @@ const isShortRunOfSpacedText = (tokens: readonly Token[], run: Run): boolean =>
     .every(({ text }) => LOWERCASE_LETTER_RE.test(text)) &&
   !isRowOfWords(lettersOf(tokens, run));
 
-const WHOLE_WORDS = new Set<string>(Object.values(COURT_WORDS).flat());
-
 const HEADING_WORDS = new Set(["decisão", "despacho", "usnesení", "rozsudek"]);
 
 const LATIN_POINT_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -255,8 +253,8 @@ const hasExtraWord = (key: string): boolean => {
     PREDICATE.test(key) ||
     HEADING_WORDS.has(prefix) ||
     HEADING_WORDS.has(key.slice(1)) ||
-    (!WHOLE_WORDS.has(key) &&
-      WHOLE_WORDS.has(prefix) &&
+    (!BOUNDARY_WORDS.has(key) &&
+      BOUNDARY_WORDS.has(prefix) &&
       ONE_LETTER_WORDS.has(key.slice(-1)))
   );
 };

@@ -9,12 +9,12 @@
  * committed fixtures then supplied back as pretty-printer newlines.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
-import { COURT_WORDS } from "./court-words.js";
+import { COURT_WORDS, WHOLE_WORDS } from "./court-words.js";
 import {
   collapseLetterSpacing,
   collapsePrintedSpacing,
@@ -329,5 +329,60 @@ test("a chunk witness cannot cut into a longer run", async () => {
       const options = { spacedWords: new Set([word]) };
       expect(collapseLetterSpacing(printed, options)).toBe(printed);
     }),
+  );
+});
+
+test("adding evidence changes only that whole run within the published joins", async () => {
+  const has = WHOLE_WORDS.has.bind(WHOLE_WORDS);
+  await assertProperty(
+    "adding evidence changes only that whole run within the published joins",
+    fc.property(
+      fc.oneof(collapsibleWord, fc.constantFrom(...WHOLE_WORDS)),
+      fc.constantFrom("", "Text ", "Text s e  ", "Text z a m í t á  ", "„"),
+      fc.constantFrom("", " text", "  s a text", "  a b c d", "“"),
+      fc.constantFrom("a", "i", "s", "v", "z"),
+      (word, before, after, suffix) => {
+        const target = word.toLowerCase();
+        const printed = Array.from(word).join(" ");
+        const inputs = [
+          before + printed + after,
+          `${printed} ${suffix}`,
+          `${suffix} ${printed}`,
+          `${before}${printed} ${suffix}${after}`,
+          before + printed.slice(2) + after,
+        ];
+        const lookup = spyOn(WHOLE_WORDS, "has");
+        try {
+          lookup.mockImplementation((key) => key !== target && has(key));
+          const without = inputs.map((input) => ({
+            input,
+            original: collapseLetterSpacing(input),
+          }));
+          lookup.mockImplementation((key) => key === target || has(key));
+          for (const [index, { input, original }] of without.entries()) {
+            const result = collapseLetterSpacing(input);
+            if (result === original) {
+              continue;
+            }
+            expect(index).toBe(0);
+            expect(result).toBe(original.replace(printed, () => word));
+            const published = collapseLetterSpacing(input, {
+              reading: "cz-us-v53",
+            });
+            // Locate this occurrence even when the same word appears
+            // elsewhere or the published reader joined a neighbour.
+            const start = nonSpace(before).length;
+            for (const gap of published.matchAll(/ +/gu)) {
+              const offset = nonSpace(published.slice(0, gap.index)).length;
+              expect(offset <= start || offset >= start + word.length).toBe(
+                true,
+              );
+            }
+          }
+        } finally {
+          lookup.mockRestore();
+        }
+      },
+    ),
   );
 });
