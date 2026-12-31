@@ -681,6 +681,7 @@
       "cancel": "Mantener el modo actual",
       "closeUnconfirmed": "No hay cambios que guardar. No se pudo confirmar el cierre de la sesión de edición.",
       "done": "Listo",
+      "draftKept": "Tus cambios están guardados como borrador. Puedes descargarlos en la web durante {days, plural, one {# día} many {# de días} other {# días}}, desde Borradores guardados en este asunto.",
       "finishFailed": "Sus cambios están guardados. No se pudo confirmar si se creó una nueva versión. Toque Listo para volver a intentarlo o abra de nuevo el documento para comprobarlo.",
       "leaseLost": "Se ha detenido la edición. Vuelve a abrir el documento para continuar. Si sales, perderás los cambios sin guardar.",
       "leave": "Salir",

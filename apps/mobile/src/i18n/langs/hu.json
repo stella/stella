@@ -681,6 +681,7 @@
       "cancel": "Jelenlegi mód megtartása",
       "closeUnconfirmed": "Nincs mentendő módosítás. Nem sikerült megerősíteni, hogy a szerkesztési munkamenet véget ért.",
       "done": "Kész",
+      "draftKept": "A módosításai piszkozatként el vannak mentve. Böngészőben még {days, plural, one {# napig} other {# napig}} letöltheti őket ebben az ügyben, a Mentett piszkozatok között.",
       "finishFailed": "A módosításokat mentettük. Nem sikerült ellenőrizni, hogy létrejött-e új verzió. Az újrapróbálkozáshoz koppintson a Kész gombra, vagy nyissa meg újra a dokumentumot az ellenőrzéshez.",
       "leaseLost": "A szerkesztés leállt. A folytatáshoz nyissa meg újra a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek.",
       "leave": "Kilépés",

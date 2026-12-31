@@ -681,6 +681,7 @@
       "cancel": "Saglabāt pašreizējo režīmu",
       "closeUnconfirmed": "Nav izmaiņu, ko saglabāt. Neizdevās apstiprināt, ka rediģēšanas sesija ir beigusies.",
       "done": "Gatavs",
+      "draftKept": "Jūsu izmaiņas ir saglabātas kā melnraksts. Pārlūkā varat tās lejupielādēt šīs lietas sadaļā „Saglabātie melnraksti” vēl {days, plural, zero {# dienu} one {# dienu} other {# dienas}}.",
       "finishFailed": "Jūsu izmaiņas ir saglabātas. Neizdevās apstiprināt, vai ir izveidota jauna versija. Pieskarieties pogai “Gatavs”, lai mēģinātu vēlreiz, vai atveriet dokumentu no jauna, lai to pārbaudītu.",
       "leaseLost": "Rediģēšana ir apturēta. Lai turpinātu, vēlreiz atveriet dokumentu. Izejot zaudēsiet nesaglabātās izmaiņas.",
       "leave": "Iziet",

@@ -681,6 +681,7 @@
       "cancel": "Aktuellen Modus beibehalten",
       "closeUnconfirmed": "Es gibt keine Änderungen zu speichern. Das Ende der Bearbeitung konnte nicht bestätigt werden.",
       "done": "Fertig",
+      "draftKept": "Ihre Änderungen sind als Entwurf gespeichert. Sie können sie im Web noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen.",
       "finishFailed": "Ihre Änderungen sind gespeichert. Ob eine neue Version erstellt wurde, ließ sich nicht bestätigen. Tippen Sie für einen weiteren Versuch auf „Fertig“ oder öffnen Sie das Dokument erneut, um nachzusehen.",
       "leaseLost": "Die Bearbeitung wurde unterbrochen. Öffnen Sie das Dokument erneut, um fortzufahren. Beim Verlassen gehen nicht gespeicherte Änderungen verloren.",
       "leave": "Verlassen",

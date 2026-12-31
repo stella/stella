@@ -1,3 +1,4 @@
+import { KEPT_DRAFT_DAYS } from "@stll/api-contract/desktop-edit-file-types";
 import { DAY_IN_MS } from "@stll/time";
 
 import {
@@ -15,7 +16,8 @@ import {
 import { createFileKey } from "@/api/lib/file-key";
 
 /** How long a checkpoint that became no version outlives its session. */
-export const UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS = 30 * DAY_IN_MS;
+export const UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS =
+  KEPT_DRAFT_DAYS * DAY_IN_MS;
 
 type UnlandedDesktopEditCheckpoint = {
   checkpointFileId: SafeId<"userFile">;

@@ -681,6 +681,7 @@
       "cancel": "Säilita praegune režiim",
       "closeUnconfirmed": "Salvestatavaid muudatusi pole. Redigeerimisseansi lõppu ei õnnestunud kinnitada.",
       "done": "Valmis",
+      "draftKept": "Teie muudatused on mustandina salvestatud. Saate need veebis selle toimiku jaotisest „Salvestatud mustandid“ alla laadida veel {days, plural, one {# päeva} other {# päeva}}.",
       "finishFailed": "Teie muudatused on salvestatud. Uue versiooni loomist ei õnnestunud kinnitada. Uuesti proovimiseks puudutage nuppu „Valmis“ või avage dokument uuesti, et tulemust kontrollida.",
       "leaseLost": "Redigeerimine peatus. Jätkamiseks ava dokument uuesti. Lahkumisel kaotad salvestamata muudatused.",
       "leave": "Lahku",

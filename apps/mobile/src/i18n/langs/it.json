@@ -681,6 +681,7 @@
       "cancel": "Mantieni la modalità attuale",
       "closeUnconfirmed": "Nessuna modifica da salvare. Non è stato possibile confermare la chiusura della sessione di modifica.",
       "done": "Fatto",
+      "draftKept": "Le tue modifiche sono salvate come bozza. Puoi scaricarle sul web per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}, da Bozze salvate in questa pratica.",
       "finishFailed": "Le modifiche sono salvate. Non è stato possibile verificare se è stata creata una nuova versione. Tocca Fatto per riprovare o riapri il documento per controllare.",
       "leaseLost": "La modifica è stata interrotta. Riapri il documento per continuare. Se esci, perderai le modifiche non salvate.",
       "leave": "Esci",

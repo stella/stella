@@ -681,6 +681,7 @@
       "cancel": "Conserver le mode actuel",
       "closeUnconfirmed": "Aucune modification à enregistrer. La fin de la session de modification n’a pas pu être confirmée.",
       "done": "Terminé",
+      "draftKept": "Vos modifications sont enregistrées comme brouillon. Vous pouvez les télécharger sur le Web pendant {days, plural, one {# jour} many {# de jours} other {# jours}}, depuis Brouillons enregistrés dans ce dossier.",
       "finishFailed": "Vos modifications sont enregistrées. Impossible de confirmer si une nouvelle version a été créée. Touchez « Terminé » pour réessayer ou rouvrez le document pour vérifier.",
       "leaseLost": "La modification a été interrompue. Rouvrez le document pour continuer. Si vous quittez le document, les modifications non enregistrées seront perdues.",
       "leave": "Quitter",

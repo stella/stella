@@ -603,6 +603,7 @@
   "document.edit.cancel": "Keep current mode",
   "document.edit.closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
   "document.edit.done": "Done",
+  "document.edit.draftKept": "Your changes are kept as a draft. You can download them on the web for {days, plural, one {# day} other {# days}}, under Saved drafts in this matter.",
   "document.edit.finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
   "document.edit.leaseLost": "Editing stopped. Reopen the document to continue. If you leave, you’ll lose any unsaved changes.",
   "document.edit.leave": "Leave",

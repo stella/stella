@@ -4,6 +4,9 @@ export const DESKTOP_EDIT_FILE_TYPES = ["docx", "xlsx", "pptx"] as const;
 
 export type DesktopEditFileType = (typeof DESKTOP_EDIT_FILE_TYPES)[number];
 
+/** How long the draft of an ended edit stays among the saved drafts. */
+export const KEPT_DRAFT_DAYS = 30;
+
 type DesktopEditFileTypeConfig = {
   extension: `.${DesktopEditFileType}`;
   mainPartContentType: string;

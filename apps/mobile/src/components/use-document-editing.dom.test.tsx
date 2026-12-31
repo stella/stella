@@ -24,11 +24,15 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 type AlertButton = { text: string; onPress?: () => void };
 
 /** What the person was told, with the buttons under it. */
-const alerts: { message: string; buttons: AlertButton[] }[] = [];
+const alerts: {
+  message: string;
+  detail: string | undefined;
+  buttons: AlertButton[];
+}[] = [];
 void mock.module("react-native", () => ({
   Alert: {
-    alert: (message: string, _detail?: string, buttons: AlertButton[] = []) => {
-      alerts.push({ message, buttons });
+    alert: (message: string, detail?: string, buttons: AlertButton[] = []) => {
+      alerts.push({ message, detail, buttons });
     },
   },
   AppState: {
@@ -383,6 +387,10 @@ test("an edit whose document opens for reading only ends with Done", async () =>
     message: edit.readOnly,
     buttons: [],
   });
+  // The phone lists no drafts, so the message names the place that does.
+  expect(alerts.at(-1)?.detail).toBe(
+    "Your changes are kept as a draft. You can download them on the web for 30 days, under Saved drafts in this matter.",
+  );
   expect(editing()).toMatchObject({
     canEdit: false,
     phase: { status: "viewing" },

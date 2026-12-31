@@ -681,6 +681,7 @@
       "cancel": "Zachowaj bieżący tryb",
       "closeUnconfirmed": "Nie ma zmian do zapisania. Nie udało się potwierdzić zakończenia sesji edycji.",
       "done": "Gotowe",
+      "draftKept": "Twoje zmiany są zapisane jako wersja robocza. Możesz je pobrać w przeglądarce w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}.",
       "finishFailed": "Zmiany są zapisane. Nie udało się potwierdzić, czy powstała nowa wersja. Stuknij Gotowe, aby spróbować ponownie, lub otwórz dokument jeszcze raz, aby to sprawdzić.",
       "leaseLost": "Edycja została zatrzymana. Otwórz dokument ponownie, aby kontynuować. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
       "leave": "Wyjdź",

@@ -681,6 +681,7 @@
       "cancel": "Manter o modo atual",
       "closeUnconfirmed": "Não há alterações para salvar. Não foi possível confirmar o encerramento da sessão de edição.",
       "done": "Concluído",
+      "draftKept": "Suas alterações estão salvas como rascunho. Você pode baixá-las na web por {days, plural, one {# dia} many {# de dias} other {# dias}}, em Rascunhos salvos neste caso.",
       "finishFailed": "Suas alterações estão salvas. Não foi possível confirmar se uma nova versão foi criada. Toque em Concluído para tentar novamente ou reabra o documento para conferir.",
       "leaseLost": "A edição foi interrompida. Abra o documento novamente para continuar. Se sair, você perderá as alterações não salvas.",
       "leave": "Sair",

@@ -8,6 +8,7 @@ import { fetch as streamingFetch } from "expo/fetch";
 import { Alert, AppState } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { KEPT_DRAFT_DAYS } from "@stll/api-contract/desktop-edit-file-types";
 import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
@@ -737,9 +738,13 @@ export const useDocumentEditing = ({
         stayOrLeave(t("storageFullVersion"));
         return;
       case "closeUnconfirmed":
-      case "readOnly":
         editor.reloadReadOnly();
-        Alert.alert(t(closed));
+        Alert.alert(t("closeUnconfirmed"));
+        break;
+      case "readOnly":
+        // Only text the server has stored can end this way.
+        editor.reloadReadOnly();
+        Alert.alert(t("readOnly"), t("draftKept", { days: KEPT_DRAFT_DAYS }));
         break;
       case "finalized":
       case "no_changes":

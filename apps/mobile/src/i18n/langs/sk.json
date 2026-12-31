@@ -681,6 +681,7 @@
       "cancel": "Ponechať aktuálny režim",
       "closeUnconfirmed": "Nie sú žiadne zmeny na uloženie. Ukončenie úprav sa nepodarilo potvrdiť.",
       "done": "Hotovo",
+      "draftKept": "Vaše zmeny zostali uložené ako koncept. Stiahnuť si ich môžete na webe ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}}, v tomto spise v časti Uložené koncepty.",
       "finishFailed": "Zmeny sú uložené. Nepodarilo sa overiť, či vznikla nová verzia. Skúste to znova ťuknutím na Hotovo alebo dokument znova otvorte a skontrolujte.",
       "leaseLost": "Úpravy sa zastavili. Ak chcete pokračovať, dokument znova otvorte. Ak odídete, prídete o neuložené zmeny.",
       "leave": "Odísť",
