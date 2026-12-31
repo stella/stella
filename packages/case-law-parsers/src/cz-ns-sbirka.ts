@@ -207,9 +207,19 @@ export type CzNsSbirkaParsedDocument = {
 };
 
 type BlockDraft =
-  | { type: "heading"; role: HeadingRole; inlines: Inline[] }
-  | { type: "paragraph"; role: ParagraphRole | undefined; inlines: Inline[] }
-  | { type: "table"; rows: TableCell[][] };
+  | {
+      type: "heading";
+      role: HeadingRole;
+      inlines: Inline[];
+      sourceGroup: number;
+    }
+  | {
+      type: "paragraph";
+      role: ParagraphRole | undefined;
+      inlines: Inline[];
+      sourceGroup: number;
+    }
+  | { type: "table"; rows: TableCell[][]; sourceGroup: number };
 
 /** Whether every visible character of `element` sits inside `selector`. */
 const wholly = (
@@ -273,6 +283,7 @@ const parseSpan = (value: string | undefined): number | undefined => {
 const tableDrafts = (
   $: cheerio.CheerioAPI,
   element: cheerio.Cheerio<AnyNode>,
+  nextGroup: () => number,
 ): BlockDraft[] => {
   const out: BlockDraft[] = [];
   const caption = element.children("caption").first();
@@ -285,6 +296,7 @@ const tableDrafts = (
         type: "paragraph",
         role: undefined,
         inlines: captionInlines,
+        sourceGroup: nextGroup(),
       });
     }
   }
@@ -318,7 +330,7 @@ const tableDrafts = (
     );
   }
   if (rows.some((row) => row.some((cell) => collapse(cell.plainText) !== ""))) {
-    out.push({ type: "table", rows });
+    out.push({ type: "table", rows, sourceGroup: nextGroup() });
   }
   return out;
 };
@@ -335,6 +347,7 @@ const tableDrafts = (
 const paragraphDrafts = (
   $: cheerio.CheerioAPI,
   element: cheerio.Cheerio<AnyNode>,
+  sourceGroup: number,
 ): BlockDraft[] => {
   const inlines = walkInlines($, element, {
     scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
@@ -343,7 +356,7 @@ const paragraphDrafts = (
     CENTRED_STYLE.test(element.attr("style") ?? "") &&
     wholly(element, "strong, b")
   ) {
-    return [{ type: "heading", role: "section-heading", inlines }];
+    return [{ type: "heading", role: "section-heading", inlines, sourceGroup }];
   }
   const role: ParagraphRole | undefined = wholly(element, "em, i")
     ? "apparatus"
@@ -353,9 +366,14 @@ const paragraphDrafts = (
       normalizeInlineLine(collapseHtmlWhitespace(segment)).plainText,
     );
     if (COLLECTION_REASONS_HEADING_RE.test(plain)) {
-      return { type: "heading", role: "section-heading", inlines: segment };
+      return {
+        type: "heading",
+        role: "section-heading",
+        inlines: segment,
+        sourceGroup,
+      };
     }
-    return { type: "paragraph", role, inlines: segment };
+    return { type: "paragraph", role, inlines: segment, sourceGroup };
   });
 };
 
@@ -365,12 +383,18 @@ const textDrafts = (
   root: cheerio.Cheerio<AnyNode>,
 ): BlockDraft[] => {
   const drafts: BlockDraft[] = [];
+  let groupCounter = 0;
+  const nextGroup = (): number => {
+    groupCounter += 1;
+    return groupCounter;
+  };
   const visit = (node: AnyNode): void => {
     if (isText(node)) {
       drafts.push({
         type: "paragraph",
         role: undefined,
         inlines: [{ type: "text", text: node.data }],
+        sourceGroup: nextGroup(),
       });
       return;
     }
@@ -380,12 +404,12 @@ const textDrafts = (
     const element = $(node);
     switch (node.name) {
       case "p":
-        for (const draft of paragraphDrafts($, element)) {
+        for (const draft of paragraphDrafts($, element, nextGroup())) {
           drafts.push(draft);
         }
         return;
       case "table":
-        for (const draft of tableDrafts($, element)) {
+        for (const draft of tableDrafts($, element, nextGroup)) {
           drafts.push(draft);
         }
         return;
@@ -413,6 +437,7 @@ const textDrafts = (
           inlines: walkInlines($, element, {
             scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
           }),
+          sourceGroup: nextGroup(),
         });
     }
   };
@@ -429,8 +454,11 @@ const textDrafts = (
  * opens the text, before the court's words: a wholly italic paragraph after
  * the body has started is the court's own emphasis, not apparatus.
  */
-const numberedBlocks = (drafts: readonly BlockDraft[]): Block[] => {
+const numberedBlocks = (
+  drafts: readonly BlockDraft[],
+): { blocks: Block[]; sourceGroups: number[] } => {
   const blocks: Block[] = [];
+  const sourceGroups: number[] = [];
   let bodyStarted = false;
   for (const candidate of drafts) {
     if (candidate.type === "table") {
@@ -446,6 +474,7 @@ const numberedBlocks = (drafts: readonly BlockDraft[]): Block[] => {
         rows: candidate.rows,
         plainText,
       });
+      sourceGroups.push(candidate.sourceGroup);
       continue;
     }
     const line = normalizeInlineLine(collapseHtmlWhitespace(candidate.inlines));
@@ -482,42 +511,56 @@ const numberedBlocks = (drafts: readonly BlockDraft[]): Block[] => {
             plainText: line.plainText,
           },
     );
+    sourceGroups.push(candidate.sourceGroup);
   }
-  return blocks;
+  return { blocks, sourceGroups };
 };
 
 const chapterTitle = (value: string) =>
   collapse(value.replaceAll(".", "")).toLocaleLowerCase("cs");
 
 const NUMBERED_SUBSECTION = /^(?<number>[1-9]\d{0,5})\.\s+\p{L}/u;
-const ROMAN_CONTENTS_ITEM_RE = /^[IVX]+\.\s+\p{L}/u;
+
+/**
+ * The contents block's span, bounded strictly by the source HTML block that
+ * produced it: `<br>` splits inside `<p>OBSAH<br>…</p>` stay one group, and
+ * the next source block begins a new group.
+ */
+const findContentsGroup = (
+  blocks: readonly Block[],
+  sourceGroups: readonly number[],
+): { end: number; text: string } | undefined => {
+  for (let start = 0; start < blocks.length;) {
+    const group = sourceGroups[start];
+    let end = start;
+    while (end + 1 < blocks.length && sourceGroups[end + 1] === group) {
+      end += 1;
+    }
+    if (blocks[start]?.type !== "table") {
+      const text = blocks
+        .slice(start, end + 1)
+        .map(({ plainText }) => plainText)
+        .join(" ");
+      if (/^OBSAH\s+I\./u.test(text)) {
+        return { end, text };
+      }
+    }
+    start = end + 1;
+  }
+  return undefined;
+};
 
 /** Both editions print a contents block naming the chapters around the numbered sections. */
 const reportEdition = (
   blocks: readonly Block[],
+  sourceGroups: readonly number[],
 ): CzNsReportEdition | undefined => {
-  const contentsIndex = blocks.findIndex(({ plainText }) =>
-    /^OBSAH(?:\s+I\.|$)/u.test(plainText),
-  );
-  const contents = blocks.at(contentsIndex);
-  if (contentsIndex === -1 || contents === undefined) {
+  const contents = findContentsGroup(blocks, sourceGroups);
+  if (contents === undefined) {
     return undefined;
   }
-  // When `OBSAH<br>I. …<br>II. …<br>III. …` was split on `<br>`, gather its
-  // contiguous Roman chapter list so chapter headings match past the TOC.
-  let contentsEnd = contentsIndex;
-  if (/^OBSAH$/u.test(contents.plainText)) {
-    while (
-      contentsEnd + 1 < blocks.length &&
-      ROMAN_CONTENTS_ITEM_RE.test(blocks.at(contentsEnd + 1)?.plainText ?? "")
-    ) {
-      contentsEnd += 1;
-    }
-  }
-  const contentsText = blocks
-    .slice(contentsIndex, contentsEnd + 1)
-    .map(({ plainText }) => plainText)
-    .join(" ");
+  const contentsEnd = contents.end;
+  const contentsText = contents.text;
   const titles = chapterTitle(contentsText);
   const chapter = (marker: string, after: number) =>
     blocks.findIndex(({ plainText }, index) => {
@@ -619,17 +662,22 @@ export const parseCzNsSbirkaText = (
   }
   // Recent entries number their paragraphs ("1. Žalobou …"); the number
   // moves onto the block where the paragraphs read as one numbering.
-  const printedBlocks = numberedBlocks([
-    { type: "heading", role: "publisher-heading", inlines: headingInlines },
+  const printed = numberedBlocks([
+    {
+      type: "heading",
+      role: "publisher-heading",
+      inlines: headingInlines,
+      sourceGroup: 0,
+    },
     ...drafts,
   ]);
-  const blocks = courtParagraphNumbers(printedBlocks, {
+  const blocks = courtParagraphNumbers(printed.blocks, {
     parser: "cz-ns-sbirka",
     caseNumber: identity.caseNumber,
     url: identity.sourceUrl,
   });
   return Result.ok({
-    reportEdition: reportEdition(printedBlocks),
+    reportEdition: reportEdition(printed.blocks, printed.sourceGroups),
     documentAst: {
       version: 1,
       source: {

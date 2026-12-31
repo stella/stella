@@ -389,4 +389,119 @@ describe("the collection's text", () => {
       ).toEqual(["heading", "table"]);
     }
   });
+
+  test("reportEdition keeps section edition when body chapter I has no prose before chapter II (review input A)", () => {
+    const inputA = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 36</p>` +
+        `<p>Zpráva</p>` +
+        `<p>OBSAH<br>I. Úvod<br>II. Předměty průzkumu<br>III. Závěry</p>` +
+        `<p>I. ÚVOD</p>` +
+        `<p>II. PŘEDMĚTY PRŮZKUMU</p>` +
+        `<p>1. Dokazování</p>` +
+        `<p>Obsah.</p>` +
+        `<p>III. ZÁVĚRY</p>` +
+        `<p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(inputA)) {
+      throw inputA.error;
+    }
+    expect(inputA.value.reportEdition).toMatchObject({
+      extent: "section",
+      number: "36",
+      sectionPart: {
+        sectionNumber: 1,
+        collectionLabel: "Č. 36",
+      },
+    });
+    if (inputA.value.reportEdition?.extent !== "section") {
+      throw new Error("Expected section edition for Input A");
+    }
+    expect(
+      inputA.value.documentAst.blocks
+        .slice(
+          inputA.value.reportEdition.sectionPart.firstBlock,
+          inputA.value.reportEdition.sectionPart.afterLastBlock,
+        )
+        .map((block) => block.plainText),
+    ).toEqual(["1. Dokazování", "Obsah."]);
+  });
+
+  test("reportEdition keeps section edition when OBSAH includes numbered sub-items (review input B)", () => {
+    const inputB = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 1</p>` +
+        `<p>Zpráva</p>` +
+        `<p>OBSAH<br>I. Úvod<br>1. Podkapitola<br>II. Rozhodnutí<br>III. Závěr</p>` +
+        `<p>I. ÚVOD</p>` +
+        `<p>Úvod.</p>` +
+        `<p>II. ROZHODNUTÍ</p>` +
+        `<p>1. Podkapitola</p>` +
+        `<p>Obsah.</p>` +
+        `<p>III. ZÁVĚR</p>` +
+        `<p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(inputB)) {
+      throw inputB.error;
+    }
+    expect(inputB.value.reportEdition).toMatchObject({
+      extent: "section",
+      number: "1",
+      sectionPart: {
+        sectionNumber: 1,
+        collectionLabel: "Č. 1",
+      },
+    });
+    if (inputB.value.reportEdition?.extent !== "section") {
+      throw new Error("Expected section edition for Input B");
+    }
+    expect(
+      inputB.value.documentAst.blocks
+        .slice(
+          inputB.value.reportEdition.sectionPart.firstBlock,
+          inputB.value.reportEdition.sectionPart.afterLastBlock,
+        )
+        .map((block) => block.plainText),
+    ).toEqual(["1. Podkapitola", "Obsah."]);
+
+    // Separate `<p>OBSAH</p>` without chapter lines inside its own block is not a contents block (v6 parity).
+    const separateObsah = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 36</p>` +
+        `<p>OBSAH</p>` +
+        `<p>I. Úvod</p>` +
+        `<p>II. Předměty průzkumu</p>` +
+        `<p>III. Závěry</p>` +
+        `<p>I. ÚVOD</p>` +
+        `<p>II. PŘEDMĚTY PRŮZKUMU</p>` +
+        `<p>1. Dokazování</p>` +
+        `<p>Obsah.</p>` +
+        `<p>III. ZÁVĚRY</p>` +
+        `<p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(separateObsah)) {
+      throw separateObsah.error;
+    }
+    expect(separateObsah.value.reportEdition).toBeUndefined();
+  });
+
+  test("reportEdition agrees with v6 on every recorded page", () => {
+    for (const postId of CZ_NS_SBIRKA_RECORDINGS) {
+      const page = readCzNsSbirkaPage(czNsSbirkaRecordedPage(postId));
+      const parsed = parseCzNsSbirkaText(page.textHtml ?? "", {
+        ...IDENTITY,
+        postId,
+      });
+      if (Result.isError(parsed)) {
+        throw parsed.error;
+      }
+      expect({ postId, reportEdition: parsed.value.reportEdition }).toEqual({
+        postId,
+        reportEdition: undefined,
+      });
+    }
+  });
 });
