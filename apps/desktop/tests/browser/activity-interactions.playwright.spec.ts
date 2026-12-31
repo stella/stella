@@ -3751,6 +3751,12 @@ test("a range a matter holds only a minority of starts on no matter, billable an
   await expect(
     chosen.getByRole("switch", { name: enMessages.activity.entryBillable }),
   ).not.toBeChecked();
+  // Only a billable entry says what it bills.
+  await expect(chosen).not.toContainText(/\bbills\b/u);
+  await chosen
+    .getByRole("switch", { name: enMessages.activity.entryBillable })
+    .click();
+  await expect(chosen).toContainText(/\bbills\b/u);
   await expect(
     chosen.getByText(enMessages.activity.rangeMostlyUnmatched),
   ).toHaveCount(0);
