@@ -2820,7 +2820,32 @@ const scriptTestsWithoutLimit = (file: string, text: string): string[] =>
         : [`${file}: ${command.trim()} (expected --timeout ${expected})`];
     });
 
-test("every CI step that names a script or lint test states its limit", () => {
+/**
+ * The package scripts that run at the repository root: the root's own, and a
+ * workspace's that goes there first. Any other `scripts/` is the package's.
+ */
+const rootPackageCommands = () =>
+  [...trackedFiles]
+    .filter((file) => /(?:^|\/)package\.json$/u.test(file))
+    .toSorted()
+    .flatMap((file) => {
+      const { scripts = {} } = v.parse(
+        v.looseObject({
+          scripts: v.optional(v.record(v.string(), v.string())),
+        }),
+        JSON.parse(
+          readFileSync(new URL(`../${file}`, import.meta.url), "utf-8"),
+        ),
+      );
+      return Object.entries(scripts)
+        .filter(
+          ([, command]) =>
+            file === "package.json" || command.startsWith("cd ../.. && "),
+        )
+        .map(([name, text]) => ({ file: `${file} ${name}`, text }));
+    });
+
+test("every CI step and command that names a script or lint test states its limit", () => {
   const files = [
     ...new Bun.Glob(
       ".github/{ci-checks,workflows,actions}/**/*.{yml,yaml}",
@@ -2828,10 +2853,17 @@ test("every CI step that names a script or lint test states its limit", () => {
   ].toSorted();
   expect(files).toContain(".github/ci-checks/ci-checks-policy.yml");
   expect(files).toContain(".github/workflows/nightly-test.yml");
-  const texts = files.map((file) => ({
-    file,
-    text: readFileSync(new URL(`../${file}`, import.meta.url), "utf-8"),
-  }));
+  const shellFiles = [
+    ...new Bun.Glob("scripts/**/*.sh").scanSync({ cwd: repository }),
+  ].toSorted();
+  expect(shellFiles).toContain("scripts/lint-oxlint-fixtures.sh");
+  const texts = [
+    ...[...files, ...shellFiles].map((file) => ({
+      file,
+      text: readFileSync(new URL(`../${file}`, import.meta.url), "utf-8"),
+    })),
+    ...rootPackageCommands(),
+  ];
   expect(
     texts.flatMap(({ file, text }) => scriptTestsWithoutLimit(file, text)),
   ).toEqual([]);

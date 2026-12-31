@@ -29,9 +29,9 @@ bun scripts/check-swallowed-item-error-ledger.ts
 bun scripts/check-test-state-baseline.ts --kind ambient-time --base "$base_ref"
 bun scripts/check-test-state-baseline.ts --kind real-timers --base "$base_ref"
 bun scripts/check-rust-test-determinism.ts --base "$base_ref"
-bun test ./scripts/check-rust-test-determinism.test.ts
+bun test --timeout 35000 ./scripts/check-rust-test-determinism.test.ts
 bun scripts/check-concurrency-exceptions.ts
-bun test ./scripts/check-concurrency-exceptions.test.ts
+bun test --timeout 35000 ./scripts/check-concurrency-exceptions.test.ts
 bun scripts/check-contract-domain-ledger.ts --self-test
 bun scripts/check-contract-domain-ledger.ts
 bun scripts/check-audit-mutation-ledger.ts --base "$base_ref"
@@ -64,10 +64,10 @@ fi
 
 bun scripts/lint.ts "${plugin_sources[@]}"
 
-bun test ./scripts/oxlint-safe-fixers.test.ts
-bun test ./scripts/oxlint-additional-guards.test.ts
-bun test ./scripts/check-oxlint-plugin-registry.test.ts
-bun test ./scripts/check-oxlint-fixture-counts.test.ts
+bun test --timeout 35000 ./scripts/oxlint-safe-fixers.test.ts
+bun test --timeout 35000 ./scripts/oxlint-additional-guards.test.ts
+bun test --timeout 35000 ./scripts/check-oxlint-plugin-registry.test.ts
+bun test --timeout 35000 ./scripts/check-oxlint-fixture-counts.test.ts
 # One isolated worker per core: the rule test files share no state, and run
 # serially they dominate this check.
 bun scripts/run-custom-lint-tests.ts --parallel
