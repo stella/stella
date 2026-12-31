@@ -12,7 +12,7 @@ const IMAGE = { height: 520, width: 860 };
 
 const INVOICE_HTML = `<body style="margin:0;background:#fff;color:#1c1c1e;font:15px/1.5 Helvetica,Arial,sans-serif">
 <div style="padding:34px 44px">
-<div style="display:flex;justify-content:space-between"><b style="font-size:21px">Invoice 2026-0418</b><span style="color:#666">Due 14 December 2026</span></div>
+<div style="display:flex;justify-content:space-between"><b style="font-size:21px;color:black">Invoice 2026-0418</b><span style="color:#666">Due 14 December 2026</span></div>
 <p style="margin:18px 0 4px;color:#666">Bill to</p><div>Northgate Estates Ltd<br>IBAN GB33 BUKB 2020 1555 5555 55</div>
 <table style="width:100%;margin-top:24px;border-collapse:collapse">
 <tr style="color:#666;text-align:left"><th style="padding:8px 0;border-bottom:1px solid #ddd">Service</th><th style="border-bottom:1px solid #ddd">Hours</th><th style="text-align:right;border-bottom:1px solid #ddd">Amount</th></tr>
@@ -566,3 +566,164 @@ test("a preview shown while a tall picture loads stays in its frame", async ({
   expect(shown.y + shown.height).toBeLessThan(save.y);
   expect(shown.width).toBeLessThanOrEqual(size.width);
 });
+
+test("custom ink edits the current word as one step and exports both colours", async ({
+  page,
+}) => {
+  const { drag, pick } = await openImageClip(page);
+  await drag([100, 460], [300, 460]);
+  await pick("Text");
+  await drag([420, 460], [420, 460]);
+  const text = page.getByRole("textbox", { name: "Text", exact: true });
+  await text.fill("TOTAL");
+  await pick("Blue");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveCSS("color", "rgb(57, 139, 208)");
+  await text.press("Shift+Tab");
+  await expect(
+    page.getByRole("button", { name: "Red", exact: true }),
+  ).toBeFocused();
+  const custom = page.getByRole("button", { name: "More colors" });
+  await custom.press("Enter");
+  const area = page.getByRole("slider", { name: "Saturation and brightness" });
+  await area.press("ArrowRight");
+  const bounds = await area.boundingBox();
+  if (!bounds) {
+    throw new TypeError("Expected the colour field");
+  }
+  await page.mouse.move(bounds.x + 20, bounds.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 80, bounds.y + 40, { steps: 5 });
+  await page.mouse.up();
+  const hex = page.getByRole("textbox", { name: "Custom hex color" });
+  await hex.fill("167A56");
+  await expect(text).toHaveCSS("color", "rgb(22, 122, 86)");
+  await hex.press("Escape");
+  await expect(custom).toBeFocused();
+  await expect(custom).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(text).toHaveValue("TOTAL");
+  await text.click();
+  await custom.click();
+  await expect(hex).toHaveValue("167A56");
+  await hex.press("Escape");
+  await expect(text).toHaveValue("TOTAL");
+  await text.press("Enter");
+  await pick("Undo");
+  await pick("Undo");
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await pick("Redo");
+  await pick("Redo");
+  await pick("White");
+  await pick("Save as new clip");
+  await savedClip(page, []);
+  const colors = await page.evaluate(() => {
+    const context: CanvasRenderingContext2D = Reflect.get(window, "savedClip");
+    const hasPixel = (x: number, rgb: number[]) => {
+      const { data } = context.getImageData(x, 440, 120, 40);
+      return data.some(
+        (_, i) =>
+          i % 4 === 0 && rgb.every((channel, j) => data[i + j] === channel),
+      );
+    };
+    return {
+      arrow: hasPixel(200, [229, 72, 77]),
+      text: hasPixel(410, [22, 122, 86]),
+    };
+  });
+  expect(colors).toEqual({ arrow: true, text: true });
+});
+
+test("multiply highlights tint the paper and leave black lettering black", async ({
+  page,
+}) => {
+  const { pick, drag } = await openImageClip(page);
+  await pick("Blue");
+  await pick("Highlight");
+  const palette = page.getByRole("group", { name: "Color", exact: true });
+  await expect(palette.getByRole("button")).toHaveCount(4);
+  await expect(palette.getByRole("button", { name: "Yellow" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await pick("Light blue");
+  await drag([20, 20], [340, 80]);
+  await pick("More colors");
+  const hex = page.getByRole("textbox", { name: "Custom hex color" });
+  await hex.fill("FFDDAA");
+  await hex.press("Escape");
+  await drag([370, 20], [520, 80]);
+  await pick("Redact");
+  await expect(palette).toBeHidden();
+  await pick("Crop");
+  await expect(palette).toBeHidden();
+  await pick("Draw");
+  await expect(palette.getByRole("button", { name: "Blue" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await pick("Highlight");
+  await expect(
+    palette.getByRole("button", { name: "More colors" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await pick("Save as new clip");
+  const { pixels } = await savedClip(page, [
+    [300, 42],
+    [400, 42],
+  ]);
+  expect(pixels).toEqual([
+    [169, 216, 251, 255],
+    [255, 221, 170, 255],
+  ]);
+  const black = await page.evaluate(() => {
+    const context: CanvasRenderingContext2D = Reflect.get(window, "savedClip");
+    const { data } = context.getImageData(45, 34, 170, 33);
+    return data.some(
+      (r, i) =>
+        i % 4 === 0 &&
+        r === 0 &&
+        data[i + 1] === 0 &&
+        data[i + 2] === 0 &&
+        data[i + 3] === 255,
+    );
+  });
+  expect(black).toBe(true);
+});
+
+for (const language of ["en", "ar"] as const) {
+  test(`at minimum size all picture controls fit in ${language}`, async ({
+    page,
+  }) => {
+    const messages = language === "ar" ? ar : en;
+    await page.emulateMedia({
+      reducedMotion: "reduce",
+      colorScheme: language === "ar" ? "dark" : "light",
+    });
+    const { canvas, drag, pick } = await openImageClip(page, {
+      language,
+      platform: "mac",
+    });
+    await page.setViewportSize({ width: 560, height: 420 });
+    await page.evaluate(async () => await document.fonts.ready);
+    await drag([140, 240], [310, 310]);
+    const palette = page.getByRole("group", {
+      name: messages.clipboard.markupColor,
+      exact: true,
+    });
+    await expect(palette.getByRole("button")).toHaveCount(6);
+    await expect(canvas).toBeInViewport({ ratio: 1 });
+    for (const button of await page.getByRole("button").all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    await pick(messages.clipboard.customColor);
+    const field = page.getByRole("textbox", {
+      name: messages.clipboard.customHexColor,
+    });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await field.press("Escape");
+    await expect(field).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: messages.clipboard.saveAsNewClip }),
+    ).toBeVisible();
+  });
+}

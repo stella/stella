@@ -2476,6 +2476,7 @@
     "ColorPicker.align": ["center", "end", "start"],
     "ColorPicker.side": ["bottom", "left", "right", "top"],
     "ColorPickerContent.presentation": ["inline", "popover"],
+    "ColorPickerContent.size": ["default", "sm"],
     "ComboboxTrigger.variant": ["field", "plain", "row"],
     "CommandItem.size": ["default", "row"],
     "ComposerFrame.ring": ["anonymized", "attention", "focus", "none"],

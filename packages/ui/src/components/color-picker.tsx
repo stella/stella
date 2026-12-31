@@ -1,10 +1,11 @@
 "use client";
 
+import { lazy, Suspense, useState } from "react";
 import type * as React from "react";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
-import { CheckIcon } from "../icons";
+import { CheckIcon, PlusIcon } from "../icons";
 import {
   optionColors,
   paletteColorOf,
@@ -13,6 +14,21 @@ import {
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
+import type { HexColorPickerLabels } from "./hex-color-picker";
+import { Input } from "./input";
+import { Popover, PopoverPopup, PopoverTrigger } from "./popover";
+
+const HexColorPicker = lazy(async () => {
+  const module = await import("./hex-color-picker");
+  return { default: module.HexColorPicker };
+});
+
+type CustomColorLabels = HexColorPickerLabels & {
+  more: string;
+  customHex: string;
+};
+
+type InlineSize = "default" | "sm";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -72,6 +88,8 @@ type ColorPickerContentProps = ColorPickerContentBaseProps &
         columns: number;
         /** Popover content closes on preset selection. */
         presentation?: "popover";
+        custom?: never;
+        size?: never;
       })
     | {
         columns?: never;
@@ -79,6 +97,9 @@ type ColorPickerContentProps = ColorPickerContentBaseProps &
         clearLabel?: never;
         /** Inline content stays mounted. */
         presentation: "inline";
+        size?: InlineSize;
+        /** Picture ink only. Preset values and onSelect use six hex digits without #. */
+        custom?: CustomColorLabels;
       }
   );
 
@@ -132,8 +153,38 @@ const looksLikeHex = (v: string) => /^[0-9A-Fa-f]{6}$/u.test(v);
 // ColorSwatch (internal)
 // ---------------------------------------------------------------------------
 
+const inlineSwatch = (size: InlineSize) =>
+  cn(
+    "ring-offset-popover relative grid shrink-0 place-items-center rounded-full border ring-offset-2 outline-none focus-visible:ring-2",
+    size === "sm"
+      ? "focus-visible:outline-ring size-5 focus-visible:outline-2 focus-visible:outline-offset-2"
+      : "size-11 transition-transform hover:scale-105",
+  );
+
+const inlineCheck = (size: InlineSize, cssColor: string) => {
+  if (size === "default") {
+    return "bg-background/88 text-foreground size-5 rounded-full p-0.5 shadow-sm";
+  }
+
+  // A disc would cover most of a compact swatch. Compare WCAG contrast
+  // against both black and white using linear sRGB luminance.
+  const channel = (offset: number) => {
+    const value = Number.parseInt(cssColor.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  const black = (luminance + 0.05) / 0.05;
+  const white = 1.05 / (luminance + 0.05);
+  return cn(
+    "size-3.5 stroke-3",
+    checkIconColorClassNames[black >= white ? "light" : "dark"],
+  );
+};
+
 const ColorSwatch = ({
   cssColor,
+  size = "default",
   selected,
   label,
   isLight,
@@ -141,6 +192,7 @@ const ColorSwatch = ({
   presentation,
 }: {
   cssColor: string;
+  size?: InlineSize | undefined;
   selected: boolean;
   label: string;
   isLight: boolean;
@@ -160,10 +212,11 @@ const ColorSwatch = ({
       aria-pressed={selected}
       className={cn(
         presentation === "inline"
-          ? "ring-offset-popover relative grid size-11 shrink-0 place-items-center rounded-full border ring-offset-2 transition-transform outline-none hover:scale-105 focus-visible:ring-2"
+          ? inlineSwatch(size)
           : "hover:border-foreground relative flex size-6 items-center justify-center rounded-md border transition-transform hover:scale-115 sm:size-5",
         selectionClassName,
         isLight && !selected && "border-border",
+        size === "sm" && "border-foreground/25",
       )}
       onClick={onClick}
       style={{ backgroundColor: cssColor }}
@@ -174,7 +227,7 @@ const ColorSwatch = ({
           className={cn(
             "pointer-events-none",
             presentation === "inline"
-              ? "bg-background/88 text-foreground size-5 rounded-full p-0.5 shadow-sm"
+              ? inlineCheck(size, cssColor)
               : "size-3 sm:size-2.5",
             presentation === "popover" &&
               checkIconColorClassNames[isLight ? "light" : "dark"],
@@ -192,10 +245,118 @@ const ColorSwatch = ({
 };
 
 // ---------------------------------------------------------------------------
+// A partial hex edit lives only as long as this popup. Only complete colours
+// go to the picture, so leaving halfway through a value preserves the last ink.
+const CustomColorControls = ({
+  labels,
+  initial,
+  onSelect,
+}: {
+  labels: CustomColorLabels;
+  initial: string;
+  onSelect: ColorPickerContentBaseProps["onSelect"];
+}) => {
+  const [hex, setHex] = useState(initial);
+  const [input, setInput] = useState(initial);
+  const change = (raw: string) => {
+    const next = raw.replace(/^#/u, "").toUpperCase();
+    setInput(next);
+    if (looksLikeHex(next)) {
+      setHex(next);
+      onSelect?.(next);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2" dir="ltr">
+      <Suspense fallback={<div aria-hidden className="h-36" />}>
+        <HexColorPicker color={hex} labels={labels} onChange={change} />
+      </Suspense>
+      <div className="flex items-center gap-2">
+        <span className="text-muted-foreground text-xs">#</span>
+        <Input
+          aria-label={labels.customHex}
+          aria-invalid={!looksLikeHex(input)}
+          dir="ltr"
+          maxLength={7}
+          onChange={(event) => change(event.currentTarget.value)}
+          size="sm"
+          value={input}
+        />
+        <span
+          className="size-6 shrink-0 rounded-sm border"
+          style={{ backgroundColor: `#${hex}` }}
+        />
+      </div>
+    </div>
+  );
+};
+
+const InlineCustomColor = ({
+  labels,
+  onSelect,
+  presets,
+  size,
+  value,
+}: ColorPickerContentBaseProps & {
+  labels: CustomColorLabels;
+  size: InlineSize;
+}) => {
+  const hex = value && looksLikeHex(value) ? value.toUpperCase() : undefined;
+  const selected =
+    hex !== undefined &&
+    !presets.some((preset) => preset.value.toUpperCase() === hex);
+  const [lastCustom, setLastCustom] = useState(selected ? hex : undefined);
+  const swatch = selected ? hex : lastCustom;
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={labels.more}
+        aria-pressed={selected}
+        className={cn(
+          inlineSwatch(size),
+          "border-foreground/25 text-muted-foreground",
+          selected && "ring-ring ring-2",
+        )}
+        style={swatch ? { backgroundColor: `#${swatch}` } : undefined}
+      >
+        {!swatch && (
+          <PlusIcon
+            aria-hidden="true"
+            className={size === "sm" ? "size-3" : "size-5"}
+          />
+        )}
+        {selected && <CheckIcon className={inlineCheck(size, `#${hex}`)} />}
+      </PopoverTrigger>
+      <PopoverPopup
+        align="end"
+        aria-label={labels.more}
+        className="w-56"
+        data-slot="color-picker-custom-popup"
+        padding="sm"
+      >
+        <CustomColorControls
+          labels={labels}
+          initial={swatch ?? hex ?? "000000"}
+          onSelect={(next) => {
+            if (
+              !presets.some((preset) => preset.value.toUpperCase() === next)
+            ) {
+              setLastCustom(next);
+            }
+            onSelect?.(next);
+          }}
+        />
+      </PopoverPopup>
+    </Popover>
+  );
+};
+
 // ColorPickerContent (public — for embedding without popover)
 // ---------------------------------------------------------------------------
 
 const ColorPickerContent = ({
+  custom,
+  size = "default",
   value,
   onSelect,
   onClear,
@@ -211,7 +372,10 @@ const ColorPickerContent = ({
       : (paletteColorOf(value) ?? value);
   if (presentation === "inline") {
     return (
-      <div className="flex items-center gap-1" data-slot="color-picker">
+      <div
+        className={cn("flex items-center", size === "sm" ? "gap-2" : "gap-1")}
+        data-slot="color-picker"
+      >
         {presets.map((preset) => (
           <ColorSwatch
             key={preset.value}
@@ -220,9 +384,23 @@ const ColorPickerContent = ({
             label={preset.label}
             onClick={() => onSelect?.(preset.value)}
             presentation="inline"
-            selected={selectedValue === preset.value}
+            size={size}
+            selected={
+              custom
+                ? value?.toUpperCase() === preset.value.toUpperCase()
+                : selectedValue === preset.value
+            }
           />
         ))}
+        {custom && (
+          <InlineCustomColor
+            labels={custom}
+            value={value}
+            onSelect={onSelect}
+            presets={presets}
+            size={size}
+          />
+        )}
       </div>
     );
   }

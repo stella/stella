@@ -33,3 +33,43 @@ test("a chosen colour closes the picker, and no other colour can be entered", as
     "3B82F6",
   );
 });
+
+test("inline custom ink supports keyboard edits and commits only complete hex colours @webkit", async ({
+  page,
+}) => {
+  await page.goto(fixturePath);
+  const trigger = page.getByRole("button", { name: "Custom color" });
+  await expect(trigger).toHaveCSS("background-image", "none");
+  await trigger.press("Enter");
+  const area = page.getByRole("slider", { name: "Saturation and brightness" });
+  const hue = page.getByRole("slider", { name: "Hue" });
+  const selected = page.getByRole("status", { name: "Selected color" });
+  await area.press("ArrowDown");
+  await expect(selected).not.toHaveText("EF4444");
+  const first = await selected.textContent();
+  await hue.press("ArrowRight");
+  await expect(selected).not.toHaveText(first ?? "");
+  const input = page.getByRole("textbox", { name: "Custom hex color" });
+  await input.fill("757575");
+  const tick = trigger.locator("svg");
+  await expect(tick).toHaveCSS("color", "rgb(255, 255, 255)");
+  await input.fill("767676");
+  await expect(tick).toHaveCSS("color", "rgb(0, 0, 0)");
+  await input.fill("#112233");
+  await expect(selected).toHaveText("112233");
+  await input.fill("abcd");
+  await expect(selected).toHaveText("112233");
+  await page.keyboard.press("Escape");
+  await expect(input).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-pressed", "true");
+  await trigger.press("Enter");
+  await expect(input).toHaveValue("112233");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Red", exact: true }).click();
+  await expect(trigger).toHaveAttribute("aria-pressed", "false");
+  await expect(trigger).toHaveCSS("background-color", "rgb(17, 34, 51)");
+  await expect(tick).toHaveCount(0);
+  await trigger.press("Enter");
+  await expect(input).toHaveValue("112233");
+});

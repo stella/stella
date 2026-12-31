@@ -93,6 +93,8 @@ always names its parts.
 Red, green and amber carry a meaning (failed, done, careful) and are the status
 tokens. They never mark a person or a matter. Someone may pick them for the
 options of a list, where a value such as "High risk" means exactly that.
+Marks people draw on their own pictures are part of the picture, so the
+picker also offers any colour there.
 
 ### Brand Colours (Reference)
 
@@ -446,6 +448,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ColorPicker`, `EntityActionsButton`, `SortableHead`, `SortableHeadFace`, `TableCell`, `TableCellFace`, `TableHead` `align`: `center`, `end`, `start`
 - `ColorPicker`, `EntityActionsButton` `side`: `bottom`, `left`, `right`, `top`
 - `ColorPickerContent` `presentation`: `inline`, `popover`
+- `ColorPickerContent` `size`: `default`, `sm`
 - `ComboboxTrigger` `variant`: `field`, `plain`, `row`
 - `CommandItem` `size`: `default`, `row`
 - `CopyFeedback` `labelWidth`: `shown`, `widest`

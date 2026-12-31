@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
 
-import { ColorPicker } from "../color-picker";
+import { ColorPicker, ColorPickerContent } from "../color-picker";
 
 const PRESETS = [
   { color: "#ef4444", label: "Red", value: "EF4444" },
@@ -27,6 +27,21 @@ const ColorPickerFixture = () => {
         onSelect={setValue}
         presets={PRESETS}
         trigger={<button type="button">Choose color</button>}
+        value={value}
+      />
+      <ColorPickerContent
+        presentation="inline"
+        size="sm"
+        custom={{
+          area: "Saturation and brightness",
+          areaValue: ({ brightness, saturation }) =>
+            `Saturation ${saturation}%, brightness ${brightness}%`,
+          customHex: "Custom hex color",
+          hue: "Hue",
+          more: "Custom color",
+        }}
+        onSelect={setValue}
+        presets={PRESETS}
         value={value}
       />
       <output aria-label="Selected color">{value}</output>
