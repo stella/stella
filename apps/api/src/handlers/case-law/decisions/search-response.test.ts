@@ -157,6 +157,15 @@ test("a search hit preserves each language version's reference type", () => {
   expect(response.hits.at(0)?.languageAlternates).toMatchObject(references);
 });
 
+test("quoted case numbers stay literal in search and highlighted excerpts", () => {
+  const title = "<<i diritti>> <</script>> <<img src=x onerror=1>>";
+  const hit = projectCaseLawSearchResponse(responseWithText(title)).hits.at(0);
+  expect(hit?.caseNumber).toBe(title);
+  expect(hit?.headline).toBe(
+    "<mark>&lt;&lt;i diritti&gt;&gt; &lt;&lt;/script&gt;&gt; &lt;&lt;img src=x onerror=1&gt;&gt;</mark>",
+  );
+});
+
 test("case-law search envelopes bound Unicode and every nested collection", async () => {
   await assertProperty(
     "case-law search envelopes bound Unicode and every nested collection",

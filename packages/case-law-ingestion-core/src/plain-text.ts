@@ -63,6 +63,7 @@ export class PlainTextError extends TaggedError("PlainTextError")<{
   }
 }
 
+// parser-output-unchanged: quoted words survive in labels outside the recorded fixtures.
 const TAG = new RegExp(TAG_LIKE_MARKUP_SOURCE, "gu");
 export const validatePlainTextControls = (
   text: string | undefined,
@@ -132,6 +133,8 @@ export const normalizePlainTextInput = (
       .join("\n")
       .replace(/\n{3,}/gu, "\n\n")
       .trim();
+    // A space keeps neighbouring words apart. Recheck newly exposed markup
+    // on the next pass, including tags joined by removing a comment.
     const stripped = containsTagLikeMarkup(normalized)
       ? normalized
           .replace(
