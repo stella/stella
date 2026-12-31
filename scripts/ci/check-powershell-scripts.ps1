@@ -42,7 +42,8 @@ $findings = @(
     foreach ($scriptPath in $scriptPaths) {
         $literalPath = [System.Management.Automation.WildcardPattern]::Escape($scriptPath)
         Invoke-ScriptAnalyzer -Path $literalPath -Severity @('ParseError', 'Warning', 'Error') -ErrorAction Stop |
-            Select-Object ScriptName, Line, RuleName, Severity, Message
+            # The record names only the file, and JSON would write the severity as a number.
+            Select-Object @{ Name = 'Path'; Expression = { $scriptPath } }, Line, RuleName, @{ Name = 'Severity'; Expression = { "$($_.Severity)" } }, Message
     }
 )
 ConvertTo-Json -InputObject $findings -Depth 4 -Compress

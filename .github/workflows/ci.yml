@@ -7040,6 +7040,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: &native_inputs
           persist-credentials: false
+          # The commit before it: the script analysis reads the changed lines.
+          fetch-depth: 2
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
       - &native_checkout_retry
@@ -7101,6 +7103,11 @@ jobs:
         if: ${{ !cancelled() && (steps.install-scripts.outcome == 'success' || steps.install-cli.outcome == 'success') }}
         timeout-minutes: 6
         shell: bash
+        env:
+          RATCHET_BASE_REF: HEAD^1
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 90
+          # Findings are an answer; only the module's download is worth another try.
+          RETRY_PASSTHROUGH_EXIT_CODES: 3
         run: bash scripts/retry.sh bun scripts/ci/check-powershell-scripts.ts
 
       - name: Test dev runner and process tree cleanup
