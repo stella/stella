@@ -830,7 +830,7 @@ const TierSection = ({
 // ── Rule row ──────────────────────────────────────────
 
 const WORDING_CLASS =
-  "border-input text-foreground has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring/24 has-[textarea:focus-visible]:ring-2 rounded-lg border px-3 pb-3 text-base leading-relaxed [&_textarea:focus-visible]:ring-0 [&_textarea]:mx-0 [&_textarea]:px-0";
+  "border-input text-foreground has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring-soft has-[textarea:focus-visible]:ring-2 rounded-lg border px-3 pb-3 text-base leading-relaxed [&_textarea:focus-visible]:ring-0 [&_textarea]:mx-0 [&_textarea]:px-0";
 
 // Each caller keys this dialog by the wording being confirmed. A refreshed
 // row must not inherit consent to remove its previous contents.
