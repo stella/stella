@@ -451,6 +451,7 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
   live: &mut Live<T>,
   keying: Keying,
   listening: bool,
+  recorded: Duration,
 ) -> bool {
   // Drain any outstanding answer even when paused. The next stream must
   // not act on a stop phrase heard before the microphone closed.
@@ -467,7 +468,7 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
       if let Some(stretch) = segmenter.cut_at_pause() {
         live.send(stretch);
       }
-      live.pause();
+      live.pause(recorded);
       false
     }
     StopStep::Finish => true,
@@ -1081,15 +1082,23 @@ impl Capture {
     );
   }
 
+  fn recorded_duration(&self) -> Duration {
+    Duration::from_secs_f64(
+      self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
+    )
+  }
+
   /// Whether a hands-free dictation's last words were a stop phrase and
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
+    let recorded = self.recorded_duration();
     check_stop_phrase(
       &mut self.segmenter,
       &mut self.live,
       self.keying,
       !self.stop_phrases.is_empty(),
+      recorded,
     )
   }
 
@@ -4545,12 +4554,18 @@ mod tests {
       false
     }
 
+    fn recorded_duration(&self) -> Duration {
+      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate))
+    }
+
     fn tick(&mut self) -> bool {
+      let recorded = self.recorded_duration();
       check_stop_phrase(
         &mut self.segmenter,
         &mut self.live,
         self.keying,
         self.listening,
+        recorded,
       )
     }
 

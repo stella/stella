@@ -66,16 +66,16 @@ const FIRST_UPLOAD_MILLIS: usize = 3_000;
 pub(crate) const CLOUD_WINDOW: Duration = Duration::from_secs(60);
 /// Server-enforced ceiling on cloud transcription requests in any 60 s window.
 const CLOUD_REQUESTS_PER_MINUTE: usize = 30;
-/// Slots reserved in the rolling 60 s window for regular 5 s uploads (up to
-/// 13/min), pause-deferred spillovers, and the final upload at finish.
-const PAUSE_BUDGET_RESERVE: usize = 17;
+/// One early upload at a pause per four seconds of recording, plus the first
+/// one; keeps quick pause-resume cycles within 16 requests a minute.
+const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
 /// Slot reserved in the rolling 60 s window for the final upload at finish.
 const FINAL_UPLOAD_RESERVE: usize = 1;
 /// Slots reserved in the rolling 60 s window for live dictation when a
-/// background recording transcription sends a piece: 6 of 30 (20%) covers a
-/// dictation's opening 3 s stretch, ~20 s of 5 s stretches, and its final
-/// upload/repair without starvation while recordings still run up to 24/min.
-pub(crate) const RECORDING_BUDGET_RESERVE: usize = 6;
+/// background recording transcription sends a piece: 15 of 30 (half) leaves
+/// room for a concurrent hands-free dictation, its pauses, and its final
+/// upload/repair while recordings use at most 15/min.
+pub(crate) const RECORDING_BUDGET_RESERVE: usize = 15;
 /// Maximum time the final upload waits for a slot to open in a full 60 s window
 /// when no local speech model is installed (cloud-only).
 pub(crate) const FINAL_UPLOAD_MAX_WAIT: Duration = CLOUD_WINDOW;
@@ -789,23 +789,36 @@ impl<T: Transcribe> Transcription<T> {
     })
   }
 
-  /// The speaker paused: sends stella AI any waiting batches in order when
-  /// post-resume audio waits and the rolling 60 s budget still keeps its
-  /// reserve for regular and final uploads; then whether the text from the
-  /// last resume on, with no post-resume audio left waiting, ends with a stop
-  /// phrase.
-  pub fn pause(&mut self) -> bool {
+  /// Whether stella AI may get an early upload at a pause, `recorded` into
+  /// the recording (all requests of this dictation counted).
+  const fn may_upload_early(&self, recorded: Duration) -> bool {
+    (self.tally.requests as u128) < 1 + recorded.as_millis() / PAUSE_UPLOAD_EVERY_MILLIS
+  }
+
+  /// The speaker paused after `recorded` of recording: sends stella AI any
+  /// waiting batches in order when post-resume audio waits, the per-dictation
+  /// early-upload rule allows it, and the rolling 60 s budget still keeps its
+  /// final-upload reserve; then whether the text from the last resume on,
+  /// with no post-resume audio left waiting, ends with a stop phrase.
+  pub fn pause(&mut self, recorded: Duration) -> bool {
     if self.stop_phrases.is_empty() || !self.wants_audio() {
       return false;
     }
-    while self
+    if self
       .waiting
       .back()
       .is_some_and(|waiting| waiting.index >= self.stop_phrase_from)
+      && self.may_upload_early(recorded)
     {
-      let mut slot_wait = self.slot_wait_limit();
-      if !self.upload_front(PAUSE_BUDGET_RESERVE, &mut slot_wait) {
-        break;
+      while self
+        .waiting
+        .back()
+        .is_some_and(|waiting| waiting.index >= self.stop_phrase_from)
+      {
+        let mut slot_wait = self.slot_wait_limit();
+        if !self.upload_front(FINAL_UPLOAD_RESERVE, &mut slot_wait) {
+          break;
+        }
       }
     }
     self
@@ -1495,8 +1508,8 @@ pub enum FinishRun<T> {
 /// What the recording thread hands the background thread.
 enum Input {
   Stretch(usize, Vec<f32>, Speech),
-  /// The speaker paused.
-  Pause,
+  /// The speaker paused after this much recorded audio.
+  Pause(Duration),
   /// The recording resumed; stretches before this index cannot trigger a stop phrase.
   Resume(usize),
   #[cfg(test)]
@@ -1557,8 +1570,8 @@ impl<T: Transcribe + Send + 'static> Live<T> {
                 }
               }
               // Unanswered once the dictation ended meanwhile.
-              Input::Pause => {
-                if transcription.pause() && tell_heard.send(taken).is_err() {
+              Input::Pause(recorded) => {
+                if transcription.pause(recorded) && tell_heard.send(taken).is_err() {
                   tracing::debug!("dictation ended before its stop phrase was heard");
                 }
               }
@@ -1640,9 +1653,9 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     }
   }
 
-  /// Tells the thread the speaker paused.
-  pub fn pause(&self) {
-    if self.inputs.send(Input::Pause).is_err() {
+  /// Tells the thread the speaker paused after `recorded` of recording.
+  pub fn pause(&self, recorded: Duration) {
+    if self.inputs.send(Input::Pause(recorded)).is_err() {
       tracing::warn!("dictation transcription stopped early");
     }
   }
@@ -2443,9 +2456,9 @@ mod tests {
       Destination::Local,
     );
     transcription.add(0, stretch(1), Speech::Sustained);
-    assert!(!transcription.pause());
+    assert!(!transcription.pause(Duration::from_secs(1)));
     transcription.add(1, stretch(2), Speech::Sustained);
-    assert!(transcription.pause());
+    assert!(transcription.pause(Duration::from_secs(2)));
   }
 
   #[test]
@@ -2453,7 +2466,7 @@ mod tests {
     let mut transcription =
       Transcription::new(saying(vec![(1, "konec diktátu")]), Destination::Local, true);
     transcription.add(0, stretch(1), Speech::Sustained);
-    assert!(!transcription.pause());
+    assert!(!transcription.pause(Duration::from_secs(1)));
   }
 
   fn fake_clock() -> (
@@ -2469,38 +2482,23 @@ mod tests {
 
   #[test]
   fn a_pause_sends_stella_ai_what_waits_within_the_budget() {
-    let (clock_ms, clock) = fake_clock();
-    let max_pause_uploads = CLOUD_REQUESTS_PER_MINUTE - PAUSE_BUDGET_RESERVE;
     let mut transcription = listening(
-      saying(vec![(max_pause_uploads + 1, "konec diktátu")]),
+      saying(vec![(1, "Děkuji"), (2, "konec diktátu")]),
       Destination::Cloud,
-    )
-    .with_clock(clock);
-    // Pause uploads succeed up to the rolling-window allowance, leaving the
-    // reserve for regular and final uploads.
-    for index in 0..max_pause_uploads {
-      clock_ms.store((index as u64 + 1) * 1_000, Ordering::Relaxed);
-      transcription.add(index, stretch(index + 1), Speech::Sustained);
-      assert!(!transcription.pause());
-    }
-    assert_eq!(transcription.tally.requests, max_pause_uploads);
-    // The next pause within the same 60 s window defers rather than spending
-    // the reserve; nothing is dropped.
-    clock_ms.store(30_000, Ordering::Relaxed);
-    transcription.add(
-      max_pause_uploads,
-      stretch(max_pause_uploads + 1),
-      Speech::Sustained,
     );
-    assert!(!transcription.pause());
-    assert_eq!(transcription.tally.requests, max_pause_uploads);
-    // Once the first request ages out of the 60 s window, the deferred stretch
-    // uploads and matches the stop phrase.
-    clock_ms.store(61_000, Ordering::Relaxed);
-    assert!(transcription.pause());
-    assert_eq!(transcription.tally.requests, max_pause_uploads + 1);
+    // First early pause upload is allowed right away (requests 0 < 1 + 1/4).
+    transcription.add(0, stretch(1), Speech::Sustained);
+    assert!(!transcription.pause(Duration::from_secs(1)));
+    assert_eq!(transcription.tally.requests, 1);
+    // A second pause before 4 s of recorded time defers; nothing is dropped.
+    transcription.add(1, stretch(2), Speech::Sustained);
+    assert!(!transcription.pause(Duration::from_secs(3)));
+    assert_eq!(transcription.tally.requests, 1);
+    // Once recorded time reaches 4 s, the deferred stretch uploads and matches.
+    assert!(transcription.pause(Duration::from_secs(4)));
+    assert_eq!(transcription.tally.requests, 2);
     let (result, _) = transcription.finish();
-    assert!(result.unwrap().ends_with("konec diktátu"));
+    assert_eq!(result, Ok("Děkuji konec diktátu".to_string()));
   }
 
   #[test]
@@ -2510,10 +2508,11 @@ mod tests {
       listening(Fake::default(), Destination::Cloud).with_clock(clock);
     // A one-second stretch, then a pause, every two seconds over 58 s.
     for index in 0..30 {
-      clock_ms.store((index as u64) * 2_000, Ordering::Relaxed);
+      let at = Duration::from_secs((index as u64) * 2);
+      clock_ms.store(at.as_millis() as u64, Ordering::Relaxed);
       transcription.add(index, stretch(index + 1), Speech::Sustained);
       transcription.upload_due();
-      transcription.pause();
+      transcription.pause(at);
     }
     assert!(
       transcription.tally.requests <= 16,
@@ -2531,7 +2530,7 @@ mod tests {
     let mut live =
       Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
     live.send(stretch(1));
-    live.pause();
+    live.pause(Duration::from_secs(1));
     // The answer counts the one stretch queued.
     assert_eq!(live.heard.recv(), Ok(live.sent()));
     let (ended, _) = live.finish().unwrap();
@@ -2595,7 +2594,7 @@ mod tests {
     transcription.resume(2);
     clock_ms.store(10_000, Ordering::Relaxed);
     transcription.add(2, stretch(3), Speech::Sustained);
-    assert!(transcription.pause());
+    assert!(transcription.pause(Duration::from_secs(10)));
     let (result, fake) = transcription.finish();
     assert_eq!(fake.cloud_calls, 3);
     assert_eq!(result, Ok("first second konec diktátu".to_string()));
@@ -2616,12 +2615,12 @@ mod tests {
     clock_ms.store(1_500, Ordering::Relaxed);
     transcription.resume(1);
     clock_ms.store(2_500, Ordering::Relaxed);
-    assert!(!transcription.pause());
+    assert!(!transcription.pause(Duration::from_millis(2_500)));
     assert_eq!(transcription.tally.requests, 0);
     clock_ms.store(3_000, Ordering::Relaxed);
     transcription.add(1, stretch(2), Speech::Sustained);
     clock_ms.store(3_500, Ordering::Relaxed);
-    assert!(transcription.pause());
+    assert!(transcription.pause(Duration::from_millis(3_500)));
     assert_eq!(transcription.tally.requests, 2);
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("hello konec diktátu".to_string()));
@@ -2668,10 +2667,11 @@ mod tests {
     clock_ms.store(120_000, Ordering::Relaxed);
     // 35 closely spaced 1 s stretches with pauses inside 10 seconds.
     for index in 0..35 {
-      clock_ms.store(120_000 + (index as u64) * 250, Ordering::Relaxed);
+      let at = Duration::from_millis(120_000 + (index as u64) * 250);
+      clock_ms.store(at.as_millis() as u64, Ordering::Relaxed);
       transcription.add(index, stretch(index + 1), Speech::Sustained);
       transcription.upload_due();
-      assert!(!transcription.pause());
+      assert!(!transcription.pause(at));
     }
     clock_ms.store(130_000, Ordering::Relaxed);
     let (result, cloud) = transcription.finish();
@@ -2710,18 +2710,19 @@ mod tests {
       .with_clock(clock);
     // 10 quick resumes, each with a pre-resume word that even says the stop phrase.
     for cycle in 0..10 {
-      clock_ms.store((cycle as u64 + 1) * 500, Ordering::Relaxed);
+      let at = Duration::from_millis((cycle as u64 + 1) * 500);
+      clock_ms.store(at.as_millis() as u64, Ordering::Relaxed);
       transcription.add(cycle, stretch(cycle + 1), Speech::Sustained);
       transcription.resume(cycle + 1);
       // Silence after each resume must never finish on the pre-resume stop phrase.
-      assert!(!transcription.pause());
+      assert!(!transcription.pause(at));
     }
     assert_eq!(transcription.tally.requests, 0);
     // Now say the stop phrase after the 10th resume: pre-resume batch uploads
     // first, post-resume batch uploads second, and the stop phrase finishes.
     clock_ms.store(6_000, Ordering::Relaxed);
     transcription.add(10, stretch(11), Speech::Sustained);
-    assert!(transcription.pause());
+    assert!(transcription.pause(Duration::from_secs(6)));
     assert_eq!(transcription.tally.requests, 2);
   }
 
@@ -2764,7 +2765,7 @@ mod tests {
     transcription.add(1, stretch(2), Speech::Sustained);
     transcription.resume(2);
     transcription.add(2, stretch(3), Speech::Sustained);
-    assert!(transcription.pause());
+    assert!(transcription.pause(Duration::from_secs(3)));
     let (result, _) = transcription.finish();
     assert_eq!(
       result,
@@ -2791,7 +2792,7 @@ mod tests {
     transcription.add(1, stretch(2), Speech::Sustained);
     transcription.resume(2);
     transcription.add(2, stretch(3), Speech::Sustained);
-    assert!(!transcription.pause());
+    assert!(!transcription.pause(Duration::from_secs(3)));
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("earlier ordinary konec diktátu".to_string()));
   }
@@ -3018,7 +3019,7 @@ mod tests {
         }
         2 => {
           // Pause check.
-          assert!(!transcription.pause());
+          assert!(!transcription.pause(Duration::from_millis(now_ms)));
         }
         3 => {
           // Pause + resume (monotonic clock keeps advancing across pause).
@@ -3067,7 +3068,7 @@ mod tests {
     transcription.resume(1);
     transcription.add(1, stretch(2), Speech::Sustained);
     transcription.add(2, stretch(3), Speech::Sustained);
-    assert!(transcription.pause());
+    assert!(transcription.pause(Duration::from_secs(9)));
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("hello end dictation".to_string()));
   }
@@ -3093,44 +3094,31 @@ mod tests {
   #[test]
   fn a_stop_phrase_after_an_early_resume_is_heard() {
     let mut transcription = resumed_before_the_second_request();
-    // Separate pre- and post-resume batches let the stop phrase finish on the
-    // very first pause, even in the first seconds after a resume.
+    // Separate pre- and post-resume batches let both upload at the first pause
+    // once 4 s of recorded time allow an early upload.
     transcription.resume(2);
     transcription.add(2, stretch(3), Speech::Sustained);
-    assert!(transcription.pause());
+    assert!(transcription.pause(Duration::from_secs(4)));
     assert_eq!(transcription.tally.requests, 3);
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("first word konec diktátu".to_string()));
   }
 
   #[test]
-  fn a_stop_phrase_said_again_after_an_early_resume_is_heard() {
-    let (clock_ms, clock) = fake_clock();
-    let budget = CloudBudget::with_clock(clock);
-    let mut transcription = listening(
-      saying(vec![
-        (1, "first"),
-        (2, "word"),
-        (3, "konec diktátu"),
-        (4, "konec diktátu"),
-      ]),
-      Destination::Cloud,
-    )
-    .with_budget(budget.clone());
-    transcription.add(0, long(1), Speech::Sustained);
-    transcription.upload_due();
-    transcription.add(1, stretch(2), Speech::Sustained);
-    // Exhaust the early-pause budget (13 of 30 slots used) so the first pause defers.
-    for _ in 0..(CLOUD_REQUESTS_PER_MINUTE - PAUSE_BUDGET_RESERVE - 1) {
-      assert!(budget.try_take(0));
-    }
+  fn a_stop_phrase_deferred_before_four_seconds_is_heard_at_four_seconds() {
+    let mut transcription = resumed_before_the_second_request();
     transcription.resume(2);
     transcription.add(2, stretch(3), Speech::Sustained);
-    assert!(!transcription.pause());
-    // Once the rolling window advances, saying the stop phrase again finishes.
-    clock_ms.store(61_000, Ordering::Relaxed);
-    transcription.add(3, stretch(4), Speech::Sustained);
-    assert!(transcription.pause());
+    // At 3 s only 1 request is allowed (1 + 3/4 = 1) and 1 was already spent:
+    // both pre- and post-resume batches stay queued.
+    assert!(!transcription.pause(Duration::from_secs(3)));
+    assert_eq!(transcription.tally.requests, 1);
+    // At 4 s (1 + 4/4 = 2), the pause uploads both waiting batches in order
+    // and hears the stop phrase.
+    assert!(transcription.pause(Duration::from_secs(4)));
+    assert_eq!(transcription.tally.requests, 3);
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("first word konec diktátu".to_string()));
   }
 
   #[test]
@@ -3180,11 +3168,12 @@ mod tests {
     // One word a second, each followed by a pause, over several windows.
     const CYCLES: usize = 150;
     for cycle in 0..CYCLES {
-      clock_ms.store((cycle as u64 + 1) * 1_000, Ordering::Relaxed);
+      let at = Duration::from_secs(cycle as u64 + 1);
+      clock_ms.store(at.as_millis() as u64, Ordering::Relaxed);
       transcription.add(cycle, stretch(cycle + 1), Speech::Sustained);
       transcription.upload_due();
       in_pause.store(true, Ordering::Relaxed);
-      assert!(!transcription.pause());
+      assert!(!transcription.pause(at));
       in_pause.store(false, Ordering::Relaxed);
       transcription.resume(cycle + 1);
     }
@@ -3194,20 +3183,151 @@ mod tests {
       .collect::<Vec<_>>()
       .join(" ");
     assert_eq!(result, Ok(every_word));
-    // In any 60 s sliding window: at most 30 total requests and at most 16 early pause uploads.
+    // In any 60 s sliding window: at most 16 total requests (as in 5d24d72ff1).
     for (i, &(start, _)) in cloud.at.iter().enumerate() {
-      let window = cloud.at[i..]
+      let total = cloud.at[i..]
         .iter()
-        .take_while(|&&(t, _)| t < start + CLOUD_WINDOW);
-      let total = window.clone().count();
-      let early = window.filter(|&&(_, is_early)| is_early).count();
+        .take_while(|&&(t, _)| t < start + CLOUD_WINDOW)
+        .count();
       assert!(
-        total <= CLOUD_REQUESTS_PER_MINUTE,
-        "exceeded 30 requests/min: {total} starting at {start:?}"
+        total <= 16,
+        "exceeded 16 requests/min: {total} starting at {start:?}"
       );
+    }
+  }
+
+  #[test]
+  fn a_recording_at_its_limit_still_hears_hands_free_stop_phrase_at_first_pause() {
+    let (_clock_ms, clock) = fake_clock();
+    let budget = CloudBudget::with_clock(clock);
+    // Recording uses its entire allowed share of the 60 s window.
+    let mut recording_slots = 0;
+    while budget.try_take(RECORDING_BUDGET_RESERVE) {
+      recording_slots += 1;
+    }
+    assert!(
+      recording_slots <= CLOUD_REQUESTS_PER_MINUTE / 2,
+      "recording used {recording_slots} slots, more than half of {CLOUD_REQUESTS_PER_MINUTE}"
+    );
+    let mut transcription = Transcription::new(
+      saying(vec![(1, "end dictation")]),
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["end dictation".to_string()])
+    .with_budget(budget);
+    transcription.add(0, stretch(1), Speech::Sustained);
+    assert!(
+      transcription.pause(Duration::from_secs(1)),
+      "hands-free stop phrase must be heard at the first pause even when a recording is at its limit"
+    );
+  }
+
+  #[test]
+  fn thirteen_quick_pauses_still_hear_stop_phrase_within_four_seconds() {
+    let (clock_ms, clock) = fake_clock();
+    let mut transcription = Transcription::new(
+      saying(vec![(13, "word end dictation"), (14, "end dictation")]),
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["end dictation".to_string()])
+    .with_clock(clock);
+    for i in 0..13 {
+      let at = Duration::from_secs(i as u64 + 1);
+      clock_ms.store(at.as_millis() as u64, Ordering::Relaxed);
+      transcription.add(i, stretch(i + 1), Speech::Sustained);
+      assert!(!transcription.pause(at));
+    }
+    // Say the stop phrase and pause; within 4 s of additional recorded time it is heard.
+    clock_ms.store(14_000, Ordering::Relaxed);
+    transcription.add(13, stretch(14), Speech::Sustained);
+    let mut heard = transcription.pause(Duration::from_secs(14));
+    if !heard {
+      clock_ms.store(18_000, Ordering::Relaxed);
+      heard = transcription.pause(Duration::from_secs(18));
+    }
+    assert!(
+      heard,
+      "stop phrase after 13 quick pauses must be heard within 4 s"
+    );
+  }
+
+  #[test]
+  fn recording_dictation_repairs_and_retries_never_exceed_thirty_requests_per_minute() {
+    let (clock_ms, clock) = fake_clock();
+    let budget = CloudBudget::with_clock(clock);
+    let all_requests = Arc::new(Mutex::new(Vec::<Duration>::new()));
+
+    struct MixedCloud {
+      clock: Arc<std::sync::atomic::AtomicU64>,
+      all_requests: Arc<Mutex<Vec<Duration>>>,
+      call: usize,
+    }
+    impl Transcribe for MixedCloud {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.call += 1;
+        self
+          .all_requests
+          .lock()
+          .unwrap()
+          .push(Duration::from_millis(self.clock.load(Ordering::Relaxed)));
+        match self.call % 4 {
+          // Periodic empty reply to trigger gap repairs.
+          1 => CloudOutcome::Text(String::new()),
+          // Periodic transient refusal to trigger retries.
+          2 => CloudOutcome::RetryLater,
+          _ => CloudOutcome::Text(format!("word{}", self.call)),
+        }
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let mut transcription = Transcription::new(
+      MixedCloud {
+        clock: Arc::clone(&clock_ms),
+        all_requests: Arc::clone(&all_requests),
+        call: 0,
+      },
+      Destination::Cloud,
+      false,
+    )
+    .listening_for(vec!["end dictation".to_string()])
+    .with_budget(budget.clone())
+    .with_sleep({
+      let clock_ms = Arc::clone(&clock_ms);
+      move |step| {
+        clock_ms.fetch_add(step.as_millis() as u64, Ordering::Relaxed);
+      }
+    });
+
+    // Interleave recording uploads, dictation stretches, pauses, repairs, and retries over 120 s.
+    for sec in 1..=120u64 {
+      let at = Duration::from_secs(sec);
+      clock_ms.store(at.as_millis() as u64, Ordering::Relaxed);
+      if budget.try_take(RECORDING_BUDGET_RESERVE) {
+        all_requests.lock().unwrap().push(at);
+      }
+      transcription.add(sec as usize - 1, stretch(sec as usize), Speech::Sustained);
+      transcription.upload_due();
+      let _ = transcription.pause(at);
+      transcription.resume(sec as usize);
+    }
+    let _ = transcription.finish();
+
+    let mut times = all_requests.lock().unwrap().clone();
+    times.sort();
+    assert!(!times.is_empty());
+    for (i, &start) in times.iter().enumerate() {
+      let in_minute = times[i..]
+        .iter()
+        .take_while(|&&t| t < start + CLOUD_WINDOW)
+        .count();
       assert!(
-        early <= 16,
-        "exceeded 16 early uploads/min: {early} starting at {start:?}"
+        in_minute <= CLOUD_REQUESTS_PER_MINUTE,
+        "exceeded 30 requests/min across recording+dictation+repairs+retries: {in_minute} starting at {start:?}"
       );
     }
   }
@@ -3231,7 +3351,7 @@ mod tests {
         transcription.resume(1);
         transcription.add(1, long(2), Speech::Sustained);
         transcription.upload_due();
-        assert!(!transcription.pause());
+        assert!(!transcription.pause(Duration::from_secs(6)));
         let (result, _) = transcription.finish();
         assert_eq!(
           result,
@@ -3253,10 +3373,10 @@ mod tests {
       for index in 1..=stretches {
         transcription.add(index, stretch(index + 1), Speech::Sustained);
       }
-      let heard = transcription.pause();
+      let heard = transcription.pause(Duration::from_secs(stretches as u64 + 1));
       transcription.resume(stretches + 1);
       // What was said before a resume never ends the dictation after it.
-      assert!(!transcription.pause());
+      assert!(!transcription.pause(Duration::from_secs(stretches as u64 + 2)));
       heard
     };
     // Said after the resume, and still there once repaired.
@@ -4195,7 +4315,7 @@ mod tests {
     t1.resume(1);
     t1.record_chunk(1, &speech(1, SECOND), "end dictation", false);
     assert!(
-      !t1.pause(),
+      !t1.pause(Duration::from_secs(2)),
       "repaired text 'don't end dictation now' does not end with stop phrase"
     );
 
@@ -4210,7 +4330,7 @@ mod tests {
     t2.resume(1);
     t2.record_chunk(1, &speech(1, SECOND), "end dictation", false);
     assert!(
-      t2.pause(),
+      t2.pause(Duration::from_secs(2)),
       "repaired text 'gap words end dictation' ends with stop phrase"
     );
 
@@ -4224,7 +4344,7 @@ mod tests {
     t3.record_chunk(0, &speech(0, SECOND), "end dictation", false);
     t3.resume(1);
     assert!(
-      !t3.pause(),
+      !t3.pause(Duration::from_secs(2)),
       "pre-resume stop phrase must never end dictation"
     );
   }
@@ -4280,7 +4400,7 @@ mod tests {
     t1.record_chunk(1, &speech(1, SECOND), "end", false);
     t1.record_chunk(2, &speech(2, SECOND), "dictation", false);
     assert!(
-      t1.pause(),
+      t1.pause(Duration::from_secs(3)),
       "stop phrase spanning repaired stretch ('end') + next stretch ('dictation') must match"
     );
 
@@ -4296,7 +4416,7 @@ mod tests {
     t2.record_chunk(1, &speech(1, SECOND), "end", false);
     t2.record_chunk(2, &speech(2, SECOND), "dictation", false);
     assert!(
-      !t2.pause(),
+      !t2.pause(Duration::from_secs(3)),
       "repaired text 'gap words start dictation' does not end with stop phrase"
     );
   }
