@@ -2119,7 +2119,7 @@
       "promulgatedNotice": "Sākotnējais teksts, kāds tas tika izsludināts. Šajā tekstā nav atspoguļoti vēlāki grozījumi vai spēka zaudēšana, un tas var atšķirties no spēkā esošajām tiesībām.",
       "withdrawn": "Izdevējs to vairs nepublicē"
     },
-    "forceUnknownFrom": "spēkā esība no {from} nav zināma",
+    "forceUnknownFrom": "spēkā esamība no {from} nav zināma",
     "inForceSince": "Spēkā no {date}",
     "inForceSinceAtLeast": "Spēkā vēlākais no {date}",
     "ineligibleVersion": "{range} ({label})",

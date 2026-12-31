@@ -368,17 +368,17 @@ describe("decision text and cited provisions", () => {
     [
       "2026-03-01",
       "from 2026-01-01, stated until 2026-02-28",
-      "force unknown from 2026-03-01",
+      "not known if in force from 2026-03-01",
     ],
     [
       "2026-01-01",
-      "force unknown from 2026-01-01",
-      "force unknown from 2026-03-01",
+      "not known if in force from 2026-01-01",
+      "not known if in force from 2026-03-01",
     ],
     [
       "2025-12-31",
-      "force unknown from 2026-01-01",
-      "force unknown from 2026-03-01",
+      "not known if in force from 2026-01-01",
+      "not known if in force from 2026-03-01",
     ],
   ])(
     "the cited act and its printed wording each read a limit before %s from their own start",

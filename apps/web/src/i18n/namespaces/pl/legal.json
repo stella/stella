@@ -2119,7 +2119,7 @@
       "promulgatedNotice": "Tekst pierwotny w brzmieniu ogłoszonym. Nie uwzględnia późniejszych zmian ani uchylenia aktu i może się różnić od obowiązującego stanu prawnego.",
       "withdrawn": "Wydawca już go nie publikuje"
     },
-    "forceUnknownFrom": "obowiązywanie od {from} nieznane",
+    "forceUnknownFrom": "nie wiadomo, czy obowiązuje od {from}",
     "inForceSince": "Obowiązuje od {date}",
     "inForceSinceAtLeast": "Obowiązuje co najmniej od {date}",
     "ineligibleVersion": "{range} ({label})",

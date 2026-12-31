@@ -15,7 +15,7 @@ const endLabels = {
   "not-stated": NOT_STATED,
   "stated-until": (date: string, from: string | null) =>
     from === null ? `uvedeno do ${date}` : `od ${from}, uvedeno do ${date}`,
-  "force-unknown": (from: string) => `účinnost od ${from} není známa`,
+  "force-unknown": (from: string) => `není známo, zda je od ${from} účinné`,
 };
 
 const endOn = (versionValidTo: string | null) =>
@@ -138,7 +138,7 @@ test("a claim that ends on or before the start leaves force unknown from the sta
     const end = claimUntil(claimCutoff);
     expect(
       formatValidityRange({ ...LABELS, validFrom: "2017-01-01", end }),
-    ).toBe(`účinnost od ${day("2017-01-01")} není známa`);
+    ).toBe(`není známo, zda je od ${day("2017-01-01")} účinné`);
   }
   expect(
     formatValidityRange({

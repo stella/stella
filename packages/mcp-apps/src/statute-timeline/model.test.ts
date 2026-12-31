@@ -243,7 +243,9 @@ describe("statute timeline model", () => {
         date: (value: string) => value,
         t: createTranslator({ locale: "en", messages: MCP_APP_MESSAGES.en }),
       };
-      expect(windowLabel(item, words)).toBe("force unknown from 2024-01-01");
+      expect(windowLabel(item, words)).toBe(
+        "not known if in force from 2024-01-01",
+      );
       const row = timelineWindows([item], "2024-06-01").rows.at(0);
       expect(row?.current).toBe(false);
       // The bar never runs back over days before the start.
