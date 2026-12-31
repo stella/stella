@@ -361,6 +361,7 @@ export const MemoryRow = ({
           onConfirm={confirmRemoval}
           onOpenChange={setRemoving}
           open={removing}
+          phrase="in-label"
           title={t("deleteTitle")}
         />
       )}

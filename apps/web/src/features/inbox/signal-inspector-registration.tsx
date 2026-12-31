@@ -1,8 +1,7 @@
-import { lazy } from "react";
-
 import { InboxIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import { inspectorViewPart } from "@/components/inspector/inspector-view-part";
 import {
   INSPECTOR_VIEW_AUDIENCE,
   registerInspectorView,
@@ -19,7 +18,7 @@ import type { InboxSignalViewPayload } from "@/features/inbox/signal-inspector.l
 
 // The feed registers the kind on load; the evidence view itself arrives
 // with the first card a reader opens.
-const LazySignalInspectorView = lazy(async () => {
+const LazySignalInspectorView = inspectorViewPart(async () => {
   const module =
     await import("@/features/inbox/components/signal-inspector-view");
   return { default: module.SignalInspectorView };

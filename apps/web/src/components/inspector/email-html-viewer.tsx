@@ -1,11 +1,4 @@
-import {
-  Fragment,
-  lazy,
-  type ReactNode,
-  Suspense,
-  useRef,
-  useState,
-} from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -34,6 +27,7 @@ import { cn } from "@stll/ui/utils";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { DocumentIcon } from "@/components/document-icon";
+import { framePart } from "@/components/frame-part";
 import {
   EMAIL_CHAT_HOST,
   EMAIL_CHAT_MODE,
@@ -62,11 +56,11 @@ import { revealEnclosingDisclosures } from "@/lib/platform/reveal-disclosures";
 import { formatFullTimestamp } from "@/lib/relative-time";
 
 // Only a certified email needs its envelope; other emails never load it.
-const CertifiedEmailEnvelope = lazy(async () => {
+const CertifiedEmailEnvelope = framePart(async () => {
   const m =
     await import("@/features/correspondence/certified-email/certified-email-envelope");
   return { default: m.CertifiedEmailEnvelope };
-});
+}, "inline");
 
 /** A header field a citation points at wears the active text mark. */
 const ACTIVE_CITATION_CLASS = textMarkClass({
@@ -491,9 +485,7 @@ export const EmailHtmlViewer = ({
       </header>
       {preview.certified ? (
         <div className="shrink-0 border-b p-4">
-          <Suspense fallback={null}>
-            <CertifiedEmailEnvelope envelope={preview.certified} />
-          </Suspense>
+          <CertifiedEmailEnvelope envelope={preview.certified} />
         </div>
       ) : null}
       <div className="bg-muted-subtle min-w-0 shrink-0 p-2">

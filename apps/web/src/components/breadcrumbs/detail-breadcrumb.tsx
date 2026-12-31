@@ -47,7 +47,8 @@ export const DetailBreadcrumb = ({
         <>
           <BreadcrumbSeparator className="shrink-0" />
           <BreadcrumbItem
-            className="text-foreground max-w-64 min-w-0 font-semibold"
+            aria-current="page"
+            className="text-foreground max-w-64 min-w-0 font-medium"
             dir="auto"
           >
             <TruncatedText>{open.name}</TruncatedText>

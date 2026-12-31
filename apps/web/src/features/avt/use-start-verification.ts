@@ -17,6 +17,7 @@ import {
 import { api } from "@/lib/api";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 
 const RUN_ALREADY_ACTIVE_STATUS = 409;
@@ -125,11 +126,14 @@ export const useStartVerification = ({
         ]);
         const latest = await Result.tryPromise(
           async () =>
-            await queryClient.query(
-              latestVerificationsOptions({
-                workspaceId,
-                documents: [target],
-              }),
+            await readUnlessOffline(
+              async () =>
+                await queryClient.query(
+                  latestVerificationsOptions({
+                    workspaceId,
+                    documents: [target],
+                  }),
+                ),
             ),
         );
         const active = Result.isError(latest)

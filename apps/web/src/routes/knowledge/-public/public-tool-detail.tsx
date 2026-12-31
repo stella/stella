@@ -1,11 +1,10 @@
-import { lazy, Suspense } from "react";
-
 import { ClientOnly, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import type { LoadedCatalogueEntry } from "@stll/catalogue";
 
 import { nativeToolLabelKey } from "@/components/catalogue/native-tool-label";
+import { framePart } from "@/components/frame-part";
 import { toKnowledgeToolDetail } from "@/features/knowledge/public/public-tools";
 import {
   DownloadAffordance,
@@ -16,10 +15,14 @@ import { ToolDetailPanelView } from "@/features/knowledge/views/tools/tool-detai
 import { detached } from "@/lib/detached";
 import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues";
 
-const AddToStella = lazy(async () => ({
-  default: (await import("@/features/knowledge/public/tools/add-to-stella"))
-    .AddToStella,
-}));
+const AddToStella = framePart(
+  async () => ({
+    default: (await import("@/features/knowledge/public/tools/add-to-stella"))
+      .AddToStella,
+  }),
+  "inline",
+  () => <InstallButtonPlaceholder />,
+);
 
 type PublicToolDetailProps = {
   entry: LoadedCatalogueEntry;
@@ -47,14 +50,12 @@ export function PublicToolDetail({
       footer={
         <>
           <ClientOnly fallback={<InstallButtonPlaceholder />}>
-            <Suspense fallback={<InstallButtonPlaceholder />}>
-              <AddToStella
-                displayName={displayName}
-                entry={entry}
-                installIntent={installIntent}
-                onClearInstallIntent={onClearInstallIntent}
-              />
-            </Suspense>
+            <AddToStella
+              displayName={displayName}
+              entry={entry}
+              installIntent={installIntent}
+              onClearInstallIntent={onClearInstallIntent}
+            />
           </ClientOnly>
           <DownloadAffordance entry={entry} />
         </>

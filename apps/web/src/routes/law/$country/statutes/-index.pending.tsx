@@ -2,17 +2,15 @@ import type { ReactNode, Ref } from "react";
 
 import { useParams, useSearch } from "@tanstack/react-router";
 
-import { FaceLabelPending } from "@stll/ui/control-face";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PendingText } from "@/components/pending-text";
 import { PublicLawPagerPending } from "@/components/public-law-table/public-law-pager.pending";
 import {
-  PublicLawColumnsFace,
-  PublicLawContentModeFace,
   PublicLawFiltersFace,
   PublicLawFindFace,
   PublicLawResultsToolbarFace,
+  PublicLawViewFace,
 } from "@/components/public-law-table/public-law-results-toolbar.pending";
 import { publicLawPageSize } from "@/components/public-law-table/public-law-route-pagination.logic";
 import { StatuteSearchResultsPending } from "@/features/statutes/components/statute-search-results.pending";
@@ -146,11 +144,9 @@ export const PublicStatutesIndexPending = framePendingView(() => {
       title={title}
       toolbar={
         <PublicLawResultsToolbarFace
-          columns={<PublicLawColumnsFace />}
-          contentMode={<PublicLawContentModeFace />}
           filters={<PublicLawFiltersFace />}
           find={<PublicLawFindFace />}
-          summary={<FaceLabelPending className="w-14" />}
+          view={<PublicLawViewFace />}
         />
       }
     />

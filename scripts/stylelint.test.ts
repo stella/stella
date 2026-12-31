@@ -111,6 +111,18 @@ describe("CSS correctness guard", () => {
       "rule-selector-property-disallowed-list",
       "@keyframes grow { from { height: 0; } to { height: 100%; } }",
     ],
+    [
+      "rule-selector-property-disallowed-list",
+      '.reader [data-slot="composer-veil"] {display:none;}',
+    ],
+    [
+      "rule-selector-property-disallowed-list",
+      "[data-slot=docked-chat-column] {background:var(--background);}",
+    ],
+    [
+      "rule-selector-property-disallowed-list",
+      "[data-slot='composer-veil'] {backdrop-filter:none;}",
+    ],
     // conventions-ux: touch reveals use `pointer: coarse`, never `hover: none`.
     [
       "media-feature-name-value-allowed-list",

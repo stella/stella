@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
@@ -1013,7 +1014,7 @@ const plKioParserOptions = (
 ) =>
   ({
     htmlExpansionBudget: PL_KIO_HTML_BUDGET,
-    superscripts: true,
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     loadHtml: (html: string) =>
       loadPlKioHtmlForParser(
         html,

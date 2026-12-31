@@ -1008,6 +1008,10 @@ describe("the document", () => {
       const serverHtml = await fixture(`pl-ncourt-content-${id}.html.gz`);
       const parse = (html: string) =>
         parsePlDecisionContent({
+          scripts: {
+            sup: "unwrap-output-unchanged",
+            sub: "unwrap-output-unchanged",
+          },
           caseNumber: id,
           ecli: undefined,
           court: "",
@@ -1104,6 +1108,10 @@ describe("the document", () => {
     expect(content.html).toContain("<p> Bare &amp; text </p>");
     expect(content.html).toContain("<p>CDATA &lt;content&gt;</p>");
     const parsed = parsePlDecisionContent({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       caseNumber: "I C 1/15",
       ecli: undefined,
       court: "",
@@ -1178,6 +1186,10 @@ describe("the document", () => {
     expect(content.unmappedMarkup).toEqual(["xCOLGROUPx", "xCOLx", "#cdata"]);
 
     const parsed = parsePlDecisionContent({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       caseNumber: "I C 1/15",
       ecli: undefined,
       court: "",
@@ -1252,6 +1264,10 @@ describe("the document", () => {
       expect(content.unmappedMarkup).toEqual([layoutTag, "#text", "#cdata"]);
 
       const parsed = parsePlDecisionContent({
+        scripts: {
+          sup: "unwrap-output-unchanged",
+          sub: "unwrap-output-unchanged",
+        },
         caseNumber: "I C 1/15",
         ecli: undefined,
         court: "",
@@ -1341,6 +1357,10 @@ describe("the document", () => {
     expect(html).toContain("</dl>\n<p>Loose in a list</p>");
     expect(content.unmappedMarkup).toEqual([]);
     const blocks = parsePlDecisionContent({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       caseNumber: "I ACa 1/13",
       ecli: undefined,
       court: "",
@@ -1373,6 +1393,10 @@ describe("the document", () => {
     const content =
       readPlNcourtContent(documentXml) ?? panic("the document did not read");
     const blocks = parsePlDecisionContent({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       caseNumber: LIST_DOC,
       ecli: undefined,
       court: "",
@@ -1401,6 +1425,10 @@ describe("the document", () => {
     const content =
       readPlNcourtContent(boundaryXml) ?? panic("the XML did not read");
     const parsed = parsePlDecisionContent({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       caseNumber: "I C 1/2026",
       ecli: undefined,
       court: "",
@@ -1458,6 +1486,10 @@ describe("the document", () => {
     const content =
       readPlNcourtContent(documentXml) ?? panic("the XML did not read");
     const blocks = parsePlDecisionContent({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       caseNumber: "I C 2/2026",
       ecli: undefined,
       court: "",

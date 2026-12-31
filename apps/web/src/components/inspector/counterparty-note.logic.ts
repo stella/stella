@@ -33,6 +33,7 @@ type CounterpartyNoteTitleKey = Extract<
 type CounterpartyNoteDescriptionKey =
   | Extract<
       TranslationKey,
+      | "docxReview.blockedOlderVersion"
       | "folio.editSessionReleased"
       | "folio.unsupportedDocxEditDescription"
       | "inspector.review.noteBlockedChecking"
@@ -80,6 +81,11 @@ export const COUNTERPARTY_NOTE_BLOCKED_MESSAGES = {
     tone: "warning",
     title: "inspector.review.noteNotAdded",
     description: "inspector.review.noteBlockedReadOnly",
+  },
+  olderVersion: {
+    tone: "info",
+    title: "inspector.review.noteNotAdded",
+    description: "docxReview.blockedOlderVersion",
   },
   opening: {
     tone: "info",

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -6,6 +6,7 @@ import { MegaphoneIcon } from "@stll/ui/icons";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
 import type { FeedbackChannel } from "@/components/feedback-dialog.logic";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import {
   SidebarMenuButton,
   SidebarMenuItem,
@@ -15,10 +16,10 @@ import { useAnalytics } from "@/lib/analytics/provider";
 
 // Lazy so the form stack stays out of the shell bundle until someone reports
 // something.
-const FeedbackDialog = lazy(async () => {
+const FeedbackDialog = frameDialog(async () => {
   const module = await import("@/components/feedback-dialog");
   return { default: module.FeedbackDialog };
-});
+}, controlledDialog("feedback.trigger"));
 
 const DIALOG_STATES = {
   idle: "idle",
@@ -63,18 +64,16 @@ export const useSidebarFeedback = (channel: FeedbackChannel | null) => {
     </SidebarMenuItem>
   );
   const dialog = channel !== null && dialogState !== DIALOG_STATES.idle && (
-    <Suspense fallback={null}>
-      <FeedbackDialog
-        channel={channel}
-        finalFocus={feedbackFinalFocus}
-        popupRef={feedbackPopup}
-        onOpenChange={(nextOpen) =>
-          setDialogState(nextOpen ? DIALOG_STATES.open : DIALOG_STATES.closed)
-        }
-        open={open}
-        source="sidebar"
-      />
-    </Suspense>
+    <FeedbackDialog
+      channel={channel}
+      finalFocus={feedbackFinalFocus}
+      popupRef={feedbackPopup}
+      onOpenChange={(nextOpen) =>
+        setDialogState(nextOpen ? DIALOG_STATES.open : DIALOG_STATES.closed)
+      }
+      open={open}
+      source="sidebar"
+    />
   );
   return { item, dialog, open };
 };

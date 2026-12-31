@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -77,6 +77,7 @@ import {
   withDragAnnouncementData,
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MatterActivityRow } from "@/components/matter-activity-row";
 import {
@@ -186,15 +187,15 @@ import { DEFAULT_WORKSPACE_VIEW_ID } from "@/lib/workspaces/view-params.logic";
 
 // Lazy so the guides feature stays out of the shell bundle until the user
 // opens Help. The spotlight engine remains a second, runner-owned lazy chunk.
-const GuideHelpDrawer = lazy(async () => {
+const GuideHelpDrawer = frameDialog(async () => {
   const module = await import("@/features/guides/guide-help-drawer");
   return { default: module.GuideHelpDrawer };
-});
+}, controlledDialog("guides.help.buttonLabel"));
 
-const SearchDialog = lazy(async () => {
+const SearchDialog = frameDialog(async () => {
   const module = await import("@/components/search-dialog");
   return { default: module.SearchDialog };
-});
+}, controlledDialog("workspaces.partSearch"));
 
 // Hide scrollbars in the collapsed icon rail, where a track over the narrow
 // icon strip reads as an artifact rather than chrome.
@@ -950,29 +951,25 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     <>
       {navigation}
       {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
-        <Suspense fallback={null}>
-          <GuideHelpDrawer
-            finalFocus={helpFinalFocus}
-            popupRef={helpPopup}
-            onOpenChange={setGuideDrawerOpen}
-            open={guideDrawerState === GUIDE_DRAWER_STATES.open}
-            workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
-            workspaceList={guideWorkspaceList}
-          />
-        </Suspense>
+        <GuideHelpDrawer
+          finalFocus={helpFinalFocus}
+          popupRef={helpPopup}
+          onOpenChange={setGuideDrawerOpen}
+          open={guideDrawerState === GUIDE_DRAWER_STATES.open}
+          workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
+          workspaceList={guideWorkspaceList}
+        />
       )}
       {/* Retain the dialog after first opening so its close-completion actions run. */}
       {searchState !== SEARCH_DIALOG_STATES.idle && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            finalFocus={searchFinalFocus}
-            popupRef={searchPopup}
-            initialQuery={searchHandOff.query}
-            key={searchHandOff.id}
-            onOpenChange={setSearchOpen}
-            open={searchState === SEARCH_DIALOG_STATES.open}
-          />
-        </Suspense>
+        <SearchDialog
+          finalFocus={searchFinalFocus}
+          popupRef={searchPopup}
+          initialQuery={searchHandOff.query}
+          key={searchHandOff.id}
+          onOpenChange={setSearchOpen}
+          open={searchState === SEARCH_DIALOG_STATES.open}
+        />
       )}
     </>
   );

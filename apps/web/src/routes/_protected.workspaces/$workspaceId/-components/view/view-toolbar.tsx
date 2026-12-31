@@ -100,6 +100,10 @@ import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-compone
 import { KanbanGroupingSettings } from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls";
 import { useFilterControls } from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
+import {
+  autoRunNotices,
+  isPlaybookTypeRefusal,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/playbook-run-notice.logic";
 import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import {
   admitsOnlyTaskKind,
@@ -875,7 +879,16 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
 
     const response = result.value;
     if (response.error) {
-      analytics.captureError(toAPIError(response.error), {
+      const refusal = toAPIError(response.error);
+      if (isPlaybookTypeRefusal(refusal)) {
+        const title = t("workspaces.playbooks.runFailed");
+        // A type that no longer exists has no name to give a reason with.
+        notifyUserProblem("expected", title, {
+          description: refusal.message === title ? undefined : refusal.message,
+        });
+        return null;
+      }
+      analytics.captureError(refusal, {
         fingerprintKey: "RunPlaybookControl.requestRun:failure-2",
         scope: {
           type: "handler",
@@ -883,7 +896,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         },
       });
       reportFailure(
-        toAPIError(response.error),
+        refusal,
         userErrorMessage(response.error, t("common.unexpectedError")),
       );
       return null;
@@ -914,12 +927,46 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     if (started === null) {
       return;
     }
-    stellaToast.add({
-      type: "success",
-      title: t("workspaces.playbooks.autoRunStarted", {
-        count: started.playbooksRun,
-      }),
-    });
+    for (const notice of autoRunNotices(started)) {
+      switch (notice.type) {
+        case "started":
+          stellaToast.add({
+            type: "success",
+            title: t("workspaces.playbooks.autoRunStarted", {
+              count: notice.count,
+            }),
+          });
+          break;
+        case "refused":
+          notifyUserProblem(
+            "expected",
+            t("workspaces.playbooks.autoRunRefused", { count: notice.count }),
+            {
+              description: started.refusals
+                .map((refusal) =>
+                  t("workspaces.playbooks.autoRunRefusal", {
+                    name: refusal.playbookName,
+                    reason: userErrorMessage(
+                      { status: refusal.status, value: refusal },
+                      t("workspaces.playbooks.runFailed"),
+                    ),
+                  }),
+                )
+                .join("\n"),
+            },
+          );
+          break;
+        case "no-match":
+          stellaToast.add({
+            type: "info",
+            title: t("workspaces.playbooks.autoRunNoMatch"),
+          });
+          break;
+        default:
+          notice satisfies never;
+          panic("Unknown auto-run notice", notice);
+      }
+    }
   };
 
   const handleRun = async (playbookId: string) => {
@@ -937,8 +984,12 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     if (started === null) {
       return;
     }
+    const startedCount =
+      projection === "none"
+        ? started.documentRunCount
+        : started.runPropertyCount;
     stellaToast.add({
-      type: "success",
+      type: startedCount === 0 ? "info" : "success",
       title:
         projection === "none"
           ? t("workspaces.playbooks.reviewStarted", {

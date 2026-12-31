@@ -276,6 +276,7 @@ const SharepointEnablement = ({
         onConfirm={confirmDisable}
         onOpenChange={setConfirmingDisable}
         open={confirmingDisable}
+        phrase="in-label"
         title={t("sharepoint.admin.disableTitle")}
       />
     </>

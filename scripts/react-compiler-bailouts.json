@@ -17,10 +17,6 @@
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
   },
-  "apps/web/src/components/ai-suggestions/file-chat-overlay.tsx::OpenFileChatOverlay": {
-    "memos": 5,
-    "reasons": ["Cannot access refs during render"]
-  },
   "apps/web/src/components/chat-editor-provider.tsx::useChatEditor": {
     "memos": 20,
     "reasons": [
@@ -187,10 +183,6 @@
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
-  },
-  "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx::OpenTemplateStudioChat": {
-    "memos": 4,
-    "reasons": ["Cannot access refs during render"]
   },
   "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioSurface": {
     "memos": 7,

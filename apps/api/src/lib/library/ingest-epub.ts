@@ -140,7 +140,7 @@ const extractBlocksFromChapterHtml = (
         sanitizeHref: sanitizeUrl,
         parseImgAlt: true,
         parseSpanStyle: true,
-        superscripts: true,
+        scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
       }),
     );
     return { plainText, inlines };

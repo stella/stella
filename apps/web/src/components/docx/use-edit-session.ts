@@ -40,7 +40,7 @@ import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { isVersionConflict, toAPIError } from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -293,6 +293,7 @@ export const useEditSession = ({
   const unanswered = useRef<Upload | null>(null);
   const [conflict, setConflict] = useState<{
     file: File;
+    diverged: boolean;
     resolve: (discard: boolean) => void;
   } | null>(null);
   /** The copy the open session keeps: its editor shows that text already. */
@@ -342,12 +343,22 @@ export const useEditSession = ({
     const response = await entitiesApi["desktop-edit-sessions"].open.post({
       entityId: toSafeId<"entity">(entityId),
       propertyId: toSafeId<"property">(propertyId),
+      shownFieldId: toSafeId<"field">(fieldId),
       onExpiry: "finalize",
       ...(force && { force }),
     });
 
     if (response.error) {
       if (!isMounted()) {
+        return false;
+      }
+      if (isVersionConflict(toAPIError(response.error))) {
+        setState({ status: "error", reason: "olderVersion", source: "open" });
+        await invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [entityId],
+        });
         return false;
       }
       setState(
@@ -468,13 +479,13 @@ export const useEditSession = ({
     return true;
   };
 
-  const confirmDraftDiscard = async (file: File) => {
+  const confirmDraftDiscard = async (file: File, diverged = false) => {
     if (!isMounted() || pendingDecision.current) {
       return false;
     }
     const { promise, resolve } = Promise.withResolvers<boolean>();
     pendingDecision.current = resolve;
-    setConflict({ file, resolve });
+    setConflict({ file, resolve, diverged });
     const discard = await promise;
     pendingDecision.current = null;
     setConflict(null);
@@ -931,6 +942,7 @@ export const useEditSession = ({
       new File([latestDraft.current], session.fileName, {
         type: DOCX_MIME_TYPE,
       }),
+      true,
     );
     return discard ? await send("discard") : null;
   };

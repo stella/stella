@@ -31,6 +31,13 @@ export const entityQueryWindowBodySchema = v.object({
     ),
   ),
   find: v.optional(tFind),
+  entityIds: v.optional(
+    v.pipe(
+      v.array(resourceIdSchema("entity")),
+      v.minLength(1),
+      v.maxLength(LIMITS.entitiesWindowSizeDefault),
+    ),
+  ),
   limit: v.optional(
     v.pipe(
       v.number(),

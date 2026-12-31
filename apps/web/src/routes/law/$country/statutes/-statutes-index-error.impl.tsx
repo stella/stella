@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { framePart } from "@/components/frame-part";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -23,16 +24,16 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { PublicLawListFailure } from "@/routes/law/-components/public-law-list-failure";
 
-const StatuteFilterPopover = lazy(async () => {
+const StatuteFilterPopover = framePart(async () => {
   const module =
     await import("@/features/statutes/components/statute-filter-popover");
   return { default: module.StatuteFilterPopover };
-});
+}, "quiet");
 
-const LazyStatuteSearch = lazy(async () => {
+const LazyStatuteSearch = framePart(async () => {
   const module = await import("@/features/statutes/components/statute-search");
   return { default: module.StatuteSearch };
-});
+}, "quiet");
 
 /** Keeps statute search and filters available after a route-level failure. */
 export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
@@ -83,28 +84,24 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
         />
       </QuerySuspenseBoundary>
       <QueryViewFeedback view={facetsView} />
-      <Suspense fallback={null}>
-        <StatuteFilterPopover
-          activeFilterCount={activeStatuteFilterCount(search)}
-          onSelect={(key, value) =>
-            recoverSearch(
-              changeStatutesIndexQuery({
-                country: params.country,
-                previous: withStatuteFilter(search, key, value),
-                query,
-              }),
-            )
-          }
-          selection={{
-            type: search.type,
-            validity: search.validity,
-            year: search.year,
-          }}
-          types={
-            facetsView.type === "items" ? facetsView.items.documentType : []
-          }
-        />
-      </Suspense>
+      <StatuteFilterPopover
+        activeFilterCount={activeStatuteFilterCount(search)}
+        onSelect={(key, value) =>
+          recoverSearch(
+            changeStatutesIndexQuery({
+              country: params.country,
+              previous: withStatuteFilter(search, key, value),
+              query,
+            }),
+          )
+        }
+        selection={{
+          type: search.type,
+          validity: search.validity,
+          year: search.year,
+        }}
+        types={facetsView.type === "items" ? facetsView.items.documentType : []}
+      />
       <PublicLawListFailure
         error={error}
         reset={() => {

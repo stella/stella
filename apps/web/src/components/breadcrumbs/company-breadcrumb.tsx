@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 
 import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
@@ -7,7 +7,7 @@ import { BreadcrumbItem } from "@stll/ui/breadcrumb";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
-import { BreadcrumbLink } from "@/components/breadcrumbs/shared";
+import { BreadcrumbLink, TrailLink } from "@/components/breadcrumbs/shared";
 import {
   companyRecordHit,
   companyRecordQueryOptions,
@@ -66,7 +66,8 @@ const OriginContact = ({ contactId }: { contactId: string }) => {
   return (
     <BreadcrumbQueryContent view={view}>
       <BreadcrumbItem>
-        <Link
+        <TrailLink
+          isParent
           className="hover:text-foreground max-w-64 min-w-6 py-0.5"
           params={{ contactId }}
           to="/contacts/$contactId"
@@ -76,7 +77,7 @@ const OriginContact = ({ contactId }: { contactId: string }) => {
               {view.type === "items" ? view.items.displayName : contactId}
             </BidiText>
           </TruncatedText>
-        </Link>
+        </TrailLink>
       </BreadcrumbItem>
     </BreadcrumbQueryContent>
   );

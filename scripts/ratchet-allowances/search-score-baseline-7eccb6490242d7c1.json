@@ -1,0 +1,6 @@
+{
+  "metric": "search-score-baseline",
+  "file": "phrase/other/1/first#engineOrLeaves",
+  "delta": 6,
+  "reason": "The type-other filter excludes every known decision-type spelling; classifying the Hungarian interim and partial judgments adds two spellings, so each excluded field gains two leaves. Inherent to the filter's definition."
+}

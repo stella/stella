@@ -317,6 +317,7 @@ const NON_DETAIL_KEYS = new Set([
   "code",
   "message",
   "blockedInvoiceNumbers",
+  "existingInvoice",
   "blockedInvoiceDocuments",
 ]);
 

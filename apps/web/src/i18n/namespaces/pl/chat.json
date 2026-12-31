@@ -208,6 +208,38 @@
       "searchAllPastChatsQuestion": "Przeszukać wszystkie Twoje czaty?",
       "searchAndOpen": "Zawsze zezwalaj: {program} przeszukuje internet i otwiera znalezione strony bez wcześniejszego wyświetlania szukanych słów.",
       "searchWithoutAsking": "Zawsze zezwalaj: {program} przeszukuje internet bez wcześniejszego wyświetlania szukanych słów.",
+      "steps": {
+        "addComment": "Dodawanie komentarzy do dokumentów",
+        "calendarEvents": "Odczytywanie wydarzeń z Twojego kalendarza Outlook",
+        "calendarFree": "Sprawdzanie, kiedy Ty i inne osoby macie wolny czas",
+        "counterparty": "Weryfikacja kontrahentów",
+        "courtProceeding": "Wyszukiwanie postępowań sądowych i upadłościowych",
+        "createDocument": "Tworzenie nowych dokumentów w Twoich sprawach",
+        "documentReview": "Rozpoczynanie przeglądów dokumentów według playbooka",
+        "filingRead": "Odczytywanie dokumentów złożonych przez spółki",
+        "filingsList": "Wyświetlanie listy dokumentów złożonych przez spółki",
+        "fillTemplate": "Wypełnianie szablonów",
+        "houseStyle": "Tworzenie kopii dokumentów w stylu kancelarii",
+        "italianRead": "Odczytywanie włoskich aktów prawnych",
+        "italianSearch": "Wyszukiwanie we włoskich aktach prawnych",
+        "italianTypes": "Wyświetlanie rodzajów włoskich aktów prawnych",
+        "readPage": "Odczytywanie stron internetowych",
+        "registrySearch": "Wyszukiwanie w rejestrach przedsiębiorców",
+        "replyComment": "Odpowiadanie na komentarze w dokumentach",
+        "resolveComment": "Oznaczanie komentarzy jako rozwiązanych",
+        "saveSkill": "Tworzenie i zmienianie umiejętności, także usuwanie ich plików",
+        "searchChats": "Przeszukiwanie wszystkich Twoich czatów",
+        "skillAddFile": "Dodawanie plików do umiejętności, z której otwarto czat",
+        "skillFiles": "Nadpisywanie plików umiejętności, z której otwarto czat",
+        "skillInstructions": "Nadpisywanie instrukcji umiejętności, z której otwarto czat",
+        "spanishAmendments": "Wyszukiwanie nowelizacji hiszpańskich aktów prawnych",
+        "spanishArticle": "Odczytywanie pojedynczych artykułów hiszpańskich aktów prawnych",
+        "spanishContents": "Odczytywanie spisów treści hiszpańskich aktów prawnych",
+        "spanishGazette": "Odczytywanie hiszpańskiego dziennika ogłoszeń spółek",
+        "spanishRead": "Odczytywanie hiszpańskich aktów prawnych",
+        "spanishSearch": "Wyszukiwanie w hiszpańskich aktach prawnych",
+        "updateDetails": "Zmienianie danych dokumentów i zadań, także nadpisywanie istniejących"
+      },
       "uploadedDocumentPlaceholder": "(przesłany dokument)"
     },
     "askUser": {
@@ -257,12 +289,12 @@
       "notConnected": "Wtyczka Chrome jest zainstalowana, ale jeszcze niepołączona.",
       "notInstalled": "Wtyczka Chrome nie jest jeszcze zainstalowana.",
       "page": "§ 2000 Każda strona może odstąpić przed spełnieniem świadczenia. <passage>§ 2001 Odstąpienie wymaga pisemnego zawiadomienia drugiej strony.</passage>",
-      "prompt": "Co mój portal mówi o odstąpieniu?",
+      "prompt": "Co jest napisane na tej stronie o odstąpieniu?",
       "reload": "Wtyczka Chrome została zaktualizowana: odśwież tę kartę.",
       "steps": {
         "ask": "Pytasz",
         "cited": "stella odpowiada",
-        "read": "stella czyta Twój portal"
+        "read": "stella czyta stronę"
       },
       "updating": "Oczekuje na aktualizację wtyczki Chrome."
     },
@@ -1050,6 +1082,7 @@
     },
     "sourcePlaceholder": "Czat o {title}",
     "sourcePlaceholderAction": "Czat o",
+    "sourceVersion": "wersji {version, number}",
     "sources": "Źródła:",
     "steerPrompt": "Wyślij do AI w trakcie pracy",
     "steerRefused": {

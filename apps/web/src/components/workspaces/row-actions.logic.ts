@@ -153,7 +153,11 @@ const ROW_SECTIONS = [
 export const ROW_MENU_SECTIONS = {
   row: ROW_SECTIONS,
   bulk: [...ROW_SECTIONS, "new-folder-from-selection"],
-  "row-file-cell": [...ROW_FILE_SECTIONS, ...cellReviewSections("file")],
+  "row-file-cell": [
+    ...ROW_FILE_SECTIONS,
+    "rename",
+    ...cellReviewSections("file"),
+  ],
   "file-cell": [
     "run-ocr",
     "edit-pages",

@@ -2931,7 +2931,7 @@ for (const [key, fixtures] of standInCasesBySource) {
               documentUrl: undefined,
               keywords: [],
               statutes: [],
-              superscripts: true,
+              scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
             },
             manifest.key,
           );

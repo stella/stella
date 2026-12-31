@@ -17,6 +17,7 @@ import {
   getChatToolPolicy,
 } from "@/api/handlers/chat/tools/tool-policy";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 
 const inputSchema = toTanStackToolSchema(v.strictObject({}));
@@ -59,18 +60,33 @@ const connector = (
 
 let grantSequence = 0;
 const grant = (
-  subject: Pick<StoredChatToolGrant, "toolName" | "mcpConnectorId">,
+  subject:
+    | { toolName: string; mcpConnectorId: null }
+    | { toolName: null; mcpConnectorId: SafeId<"mcpConnector"> },
 ): StoredChatToolGrant => {
   grantSequence += 1;
-  return {
+  const stored = {
     id: toSafeId<"chatToolGrant">(
       `00000000-0000-4000-8000-${String(grantSequence).padStart(12, "0")}`,
     ),
     scope: "conversation",
     chatThreadId: threadId,
-    mcpConnectorToolNamespace: null,
-    ...subject,
-  };
+  } as const;
+  return subject.toolName === null
+    ? {
+        ...stored,
+        ...subject,
+        mcpConnectorToolNamespace: "example_notes",
+        mcpConnectorName: "Example Notes",
+        mcpConnectorCovers: "reading",
+      }
+    : {
+        ...stored,
+        ...subject,
+        mcpConnectorToolNamespace: null,
+        mcpConnectorName: null,
+        mcpConnectorCovers: null,
+      };
 };
 
 describe("applyChatToolGrants", () => {

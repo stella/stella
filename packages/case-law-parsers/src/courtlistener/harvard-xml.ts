@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 // parser-output-unchanged: validation reads the source paragraphs directly, as the markup built from them parsed to.
@@ -280,6 +281,10 @@ export const parseHarvardXml = ({
     },
   };
   const { noteCalls, unknownConstructs } = walkBody({
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
     $,
     root,
     vocabulary,

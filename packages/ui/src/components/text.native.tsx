@@ -10,6 +10,16 @@ import {
   type TextFace,
 } from "./text.shared";
 
+/** Settings retain the kit's regular, medium and caption faces at phone reading sizes. */
+export const SETTINGS_TEXT = {
+  title: { fontSize: 17, lineHeight: 22 },
+  section: { fontSize: 15, lineHeight: 20 },
+  note: {
+    className: "text-[length:var(--text-desc)]!",
+    style: { lineHeight: 17 },
+  },
+} as const;
+
 /** The embedded face of one weight, for a glyph set outside every role. */
 export const sansFontFamily = (weight: TextFace["weight"]): string =>
   SANS_FACES[weight];

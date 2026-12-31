@@ -1,3 +1,4 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 
 import { fetchWithTimeout } from "@stll/fetch";
@@ -152,6 +153,8 @@ type LastChange = {
 
 let lastChange: LastChange | null = null;
 let isSaving = () => false;
+/** A newer build is out and open work held back its reload. */
+let isUpdateHeld = false;
 
 /** The field with the cursor; the body stands for none. */
 const activeField = (): Element | null =>
@@ -172,13 +175,12 @@ const isChangeOpen = ({ pathname, field }: LastChange): boolean => {
   const changed = field?.deref();
   return (
     pathname === window.location.pathname ||
-    (changed !== undefined && changed === activeField()) ||
-    isSaving()
+    (changed !== undefined && changed === activeField())
   );
 };
 
-/** Has a save the server has not answered count once the person went on from
- *  the page they changed, until the returned function is called. */
+/** Has a save the server has not answered hold the reload, until the returned
+ *  function is called. */
 export const holdReloadWhileSaving = (saving: () => boolean): (() => void) => {
   isSaving = saving;
   return () => {
@@ -189,13 +191,20 @@ export const holdReloadWhileSaving = (saving: () => boolean): (() => void) => {
 };
 
 /**
- * Whether a reload nobody asked for could take something with it. Editors tell
- * of their own work; any other field counts from the first change until the
- * person goes on to another page. In doubt the page stays: asking for the
- * reload costs one press.
+ * Whether a reload nobody asked for has to wait: it could take work with it, or
+ * leave the browser's own error page where stella was. In doubt the page stays:
+ * asking for the reload costs one press.
  */
 export const shouldHoldReload = (): boolean =>
-  isEditorWorkOpen() || (lastChange !== null && isChangeOpen(lastChange));
+  !navigator.onLine || isWorkOpen();
+
+/** Whether a reload could take something with it. Editors tell of their own
+ *  work; any other field counts from the first change until the person goes on
+ *  to another page. */
+export const isWorkOpen = (): boolean =>
+  isEditorWorkOpen() ||
+  isSaving() ||
+  (lastChange !== null && isChangeOpen(lastChange));
 
 const isEditorWorkOpen = () => hasUnsavedWork() || isTypedTextHeld();
 
@@ -211,7 +220,8 @@ type ReloadAsker = "nobody" | "person";
 const reloadForStaleDeployment = (
   asker: ReloadAsker,
 ): StaleDeploymentReloadOutcome => {
-  if (asker === "person" ? isEditorWorkOpen() : shouldHoldReload()) {
+  isUpdateHeld = asker === "person" ? isEditorWorkOpen() : shouldHoldReload();
+  if (isUpdateHeld) {
     return { type: "refused-open-work" };
   }
   const last = readReloadAt();
@@ -230,6 +240,24 @@ const reloadForStaleDeployment = (
   window.location.reload();
   return { type: "started" };
 };
+
+/** Takes up an update that open work held back; for moments where a reload
+ *  goes unnoticed. It stays held while there is still work to lose. */
+const resumeHeldUpdate = (): void => {
+  if (isUpdateHeld) {
+    reloadForStaleDeployment("nobody");
+  }
+};
+
+/** A held update also gets its turn whenever the person opens another page. */
+export const resumeHeldUpdateOnNavigation = (
+  router: Pick<AnyRouter, "subscribe">,
+): (() => void) =>
+  router.subscribe("onResolved", ({ pathChanged }) => {
+    if (pathChanged) {
+      resumeHeldUpdate();
+    }
+  });
 
 /** Route lazy imports and Vite preload failures share this recovery owner. */
 export const recoverFromStaleDeploymentLoad = async (
@@ -262,6 +290,11 @@ export const installPreloadErrorRecovery = (): void => {
   for (const type of ["input", "paste", "drop"]) {
     window.addEventListener(type, noteChange, { capture: true, passive: true });
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      resumeHeldUpdate();
+    }
+  });
   window.addEventListener("vite:preloadError", (event: Event) => {
     const error = "payload" in event ? event.payload : undefined;
     if (isStaleDeploymentLoadError(error)) {

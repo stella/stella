@@ -2154,6 +2154,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   message: error.message,
   ...(error.hint ? { hint: error.hint } : {}),
   ...(error.clause ? { clause: error.clause } : {}),
+  ...(error.playbookType ? { playbookType: error.playbookType } : {}),
   ...(error.contactUrl ? { contactUrl: error.contactUrl } : {}),
   ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
   ...(error.retryAfterMs === undefined
@@ -2179,11 +2180,13 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.attachments ? { attachments: error.attachments } : {}),
   ...(error.unsavedText ? { unsavedText: error.unsavedText } : {}),
   ...(error.taskLinks ? { taskLinks: error.taskLinks } : {}),
+  ...(error.droppedColumns ? { droppedColumns: error.droppedColumns } : {}),
   ...(error.endingText ? { endingText: error.endingText } : {}),
   ...(error.providerRefusals
     ? { providerRefusals: error.providerRefusals }
     : {}),
   ...(error.creditLimit ? { creditLimit: error.creditLimit } : {}),
+  ...(error.existingInvoice ? { existingInvoice: error.existingInvoice } : {}),
   ...(error.blockedInvoiceDocuments
     ? { blockedInvoiceDocuments: error.blockedInvoiceDocuments }
     : {}),

@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { SSO_DOMAIN_STATUSES } from "@stll/api-contract/sso";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({
@@ -10,7 +11,7 @@ GlobalRegistrator.register({
 const originalFetch = globalThis.fetch;
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -33,6 +34,61 @@ afterAll(async () => {
 
 const Issuers = () => (
   <AutoConnectSection settingsQuery={useAutoConnectSettingsQuery()} />
+);
+
+test.each(SSO_DOMAIN_STATUSES)(
+  "removing a %s domain is one question, with what follows only where people sign in",
+  async (status) => {
+    const client = new QueryClient();
+    clients.push(client);
+    const removed: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        removed.push(`${request.method} ${new URL(request.url).pathname}`);
+        return await Promise.resolve(Response.json({ id: "domain_1" }));
+      },
+      { preconnect: () => undefined },
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages}>
+          <FormattingProvider locale="en" timeZone="UTC">
+            <SsoDomains
+              domains={[
+                {
+                  createdAt: "2026-01-05T10:00:00.000Z",
+                  domain: "example.test",
+                  id: "domain_1",
+                  status,
+                  txtHost: "_check.example.test",
+                  txtValue: "token",
+                  verifiedAt: null,
+                  lastCheckedAt: null,
+                },
+              ]}
+              domainsTruncated={false}
+              onChanged={async () => await Promise.resolve()}
+            />
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.remove }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("example.test");
+    expect(within(dialog).queryAllByRole("textbox").length).toBe(0);
+    expect(dialog.textContent.includes("@example.test")).toBe(
+      status === "verified",
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: messages.common.remove }),
+    );
+    await waitFor(() => expect(removed).toHaveLength(1));
+    expect(removed.at(0)).toMatch(/^DELETE .*\/domain_1$/u);
+  },
 );
 
 for (const field of [

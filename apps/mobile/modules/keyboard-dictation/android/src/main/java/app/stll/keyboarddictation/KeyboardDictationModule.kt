@@ -1,5 +1,6 @@
 package app.stll.keyboarddictation
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -140,6 +141,8 @@ class KeyboardDictationModule : Module() {
         )
       }
 
+      Function("endPractice") { KeyboardDictationSession.endPractice() }
+
       Function("end") {
         KeyboardDictationSession.end()
       }
@@ -181,6 +184,21 @@ class KeyboardDictationModule : Module() {
           }
         context.startActivity(intent)
         true
+      }
+
+      Function("inputMethodState") {
+        val context = appContext.reactContext ?: return@Function null
+        val manager = context.getSystemService(InputMethodManager::class.java) ?: return@Function null
+        val keyboard = ComponentName(context, StellaInputMethodService::class.java)
+        try {
+          val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+          buildMap {
+            put("added", manager.enabledInputMethodList.any { it.component == keyboard })
+            current?.let { ComponentName.unflattenFromString(it) }?.let { put("selected", it == keyboard) }
+          }
+        } catch (_: SecurityException) {
+          null
+        }
       }
 
       Function("showInputMethodPicker") {

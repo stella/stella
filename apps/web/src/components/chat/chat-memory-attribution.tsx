@@ -288,6 +288,7 @@ export const MemoryAttributionItem = ({
         }}
         onOpenChange={setConfirmForgetOpen}
         open={confirmForgetOpen}
+        phrase="in-label"
         title={rootT("memory.deleteTitle")}
       />
     </div>

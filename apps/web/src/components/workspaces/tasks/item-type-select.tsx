@@ -66,7 +66,7 @@ export const ItemTypeSelect = ({
           placement === "form" ? (
             <Button variant="outline" className="w-48 justify-between" />
           ) : (
-            <Button variant="ghost" size="sm" className="min-w-0" />
+            <Button variant="ghost" size="sm" className="-ms-2.5 min-w-0" />
           )
         }
       >

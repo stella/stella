@@ -10,8 +10,8 @@ import {
   CheckIcon,
   CircleCheckIcon,
   CircleIcon,
-  FileTextIcon,
   HistoryIcon,
+  Maximize2Icon,
   PlusIcon,
 } from "@stll/ui/icons";
 import {
@@ -190,7 +190,11 @@ const EntryRow = ({
   return (
     <EntityActions
       actions={[
-        { icon: <FileTextIcon />, label: entry.name, onClick: openEntry },
+        {
+          icon: <Maximize2Icon />,
+          label: t("common.open"),
+          onClick: openEntry,
+        },
         {
           icon: <HistoryIcon />,
           label: t("workspaces.lists.proofAndHistory"),

@@ -848,6 +848,7 @@ const CODE_ERROR_KEYS = {
   anonymization_term_limit_reached:
     "errors.apiCodes.anonymizationTermLimitReached",
   document_mask_over_limit: "errors.apiCodes.documentMaskOverLimit",
+  document_type_name_taken: "errors.apiCodes.documentTypeNameTaken",
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",
@@ -886,6 +887,10 @@ const CODE_ERROR_KEYS = {
   memory_already_everywhere: "memory.everywhere.alreadySaved",
   memory_content_changed: "memory.everywhere.changed",
   memory_not_in_use: "memory.everywhere.changed",
+  // `playbookTypeMessage` says it by the type's names; a type that no longer
+  // exists has none.
+  playbook_document_type_renamed: "workspaces.playbooks.runFailed",
+  playbook_scope_unresolved: "workspaces.playbooks.runFailed",
   practice_jurisdiction_limit_reached:
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
@@ -1150,6 +1155,36 @@ const creditLimitMessage = (
       });
 };
 
+const playbookTypeSchema = v.object({
+  current: v.string(),
+  columns: v.optional(v.string()),
+});
+
+/** Why a playbook does not run in a matter, by the names of the types. */
+const playbookTypeMessage = (
+  code: string | undefined,
+  details: Record<string, unknown> | undefined,
+): string | undefined => {
+  if (
+    code !== "playbook_document_type_renamed" &&
+    code !== "playbook_scope_unresolved"
+  ) {
+    return undefined;
+  }
+  const names = v.safeParse(playbookTypeSchema, details?.["playbookType"]);
+  if (!names.success) {
+    return undefined;
+  }
+  const { current, columns } = names.output;
+  const t = getCoreTranslator();
+  return columns === undefined
+    ? t("errors.apiCodes.playbookScopeUnresolved", { type: current })
+    : t("errors.apiCodes.playbookDocumentTypeRenamed", {
+        former: columns,
+        current,
+      });
+};
+
 type LocalizeAPIErrorInput = {
   code?: string | undefined;
   details?: Record<string, unknown> | undefined;
@@ -1189,6 +1224,10 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
   }
   if (isActionAdmissionCode(code)) {
     return translateError(ACTION_ADMISSION_ERROR_KEYS[code]);
+  }
+  const playbookType = playbookTypeMessage(code, details);
+  if (playbookType !== undefined) {
+    return playbookType;
   }
   const creditLimit =
     code === CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE

@@ -10,8 +10,9 @@
  * and a dropped edit session.
  */
 
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/shallow";
@@ -23,13 +24,16 @@ import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
+import { FramePart } from "@/components/frame-part";
 import { detached } from "@/lib/detached";
 
 import { useDocxDocumentStatusStore } from "./docx-document-status-store";
 import {
   nextDocxEditorSlotSequence,
   retryDocxEditorRelease,
+  selectDocxEditorClaim,
   selectDocxEditorHostKeys,
+  selectDocxEditorSlotElement,
   useDocxEditorHostStore,
 } from "./docx-editor-host-store";
 import { DOCX_EDITOR_SLOT, docxEditorHostKey } from "./docx-editor-host.logic";
@@ -41,17 +45,48 @@ import type {
 
 // The editor graph (Folio, prosemirror-tables, yjs, utif2, …) stays out of the
 // eager preload: the host is only reached once a slot has claimed a document.
-const LazyHostedDocxEditor = lazy(async () => {
+const loadEditor = async () => {
   const m = await import("./docx-editor-host-instance");
   return { default: m.HostedDocxEditor };
-});
+};
+
+// Keep the notice in the claiming slot even when the reader moves between panes.
+const EditorLoadFailure = ({
+  hostKey,
+  children,
+}: {
+  hostKey: string;
+  children: ReactNode;
+}) => {
+  const slot = useDocxEditorHostStore(
+    (state) => selectDocxEditorClaim(state, hostKey)?.slot,
+  );
+  const target = useDocxEditorHostStore((state) =>
+    selectDocxEditorSlotElement(state, hostKey, slot),
+  );
+  const setAttachedSlot = useDocxEditorHostStore(
+    (state) => state.setAttachedSlot,
+  );
+  useExternalSyncEffect(() => {
+    if (!target || !slot) {
+      return undefined;
+    }
+    setAttachedSlot(hostKey, slot);
+    return () => setAttachedSlot(hostKey, null);
+  }, [hostKey, setAttachedSlot, slot, target]);
+  return target ? createPortal(children, target) : null;
+};
 
 /**
  * Mounted once, above both places a document can be read. Renders nothing
  * until a slot claims a document, so a page that shows no DOCX never pulls the
  * editor chunk.
  */
-export const DocxEditorHost = () => {
+export const DocxEditorHost = ({
+  load = loadEditor,
+}: {
+  load?: typeof loadEditor;
+}) => {
   const t = useTranslations();
   const failedKey = useDocxEditorHostStore((state) =>
     Object.keys(state.registry).find(
@@ -77,7 +112,7 @@ export const DocxEditorHost = () => {
   }
 
   return (
-    <Suspense fallback={null}>
+    <>
       {failedKey && (
         <div
           role="alert"
@@ -113,9 +148,18 @@ export const DocxEditorHost = () => {
         </div>
       )}
       {hostKeys.map((hostKey) => (
-        <LazyHostedDocxEditor hostKey={hostKey} key={hostKey} />
+        <FramePart
+          key={hostKey}
+          load={load}
+          props={{ hostKey }}
+          place={{
+            wrap: (notice) => (
+              <EditorLoadFailure hostKey={hostKey}>{notice}</EditorLoadFailure>
+            ),
+          }}
+        />
       ))}
-    </Suspense>
+    </>
   );
 };
 

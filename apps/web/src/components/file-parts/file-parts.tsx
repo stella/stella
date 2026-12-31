@@ -1,11 +1,4 @@
-import {
-  lazy,
-  type ReactElement,
-  type ReactNode,
-  Suspense,
-  useId,
-  useState,
-} from "react";
+import { type ReactElement, type ReactNode, useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -48,6 +41,7 @@ import {
   isFilePartPdfPreviewKind,
 } from "@/components/file-parts/file-parts.logic";
 import type { FilePartActions } from "@/components/file-parts/use-file-part-actions";
+import { framePart } from "@/components/frame-part";
 import { MeasuredPdfProvider } from "@/components/inspector/measured-pdf-provider";
 import type { ZoomDirection } from "@/components/inspector/zoom-controls";
 import { PeekPdfControls } from "@/components/pdf/peek/peek-pdf-viewer";
@@ -68,22 +62,34 @@ import {
 // A Word part draws in the read-only document view, a spreadsheet or a
 // presentation in the office canvas: the views a stored file of the type
 // opens in. Both load with the first such part opened.
-const ReadOnlyDocxDocument = lazy(async () => {
-  const m = await import("@/components/docx/read-only-docx-document");
-  return { default: m.ReadOnlyDocxDocument };
-});
+const ReadOnlyDocxDocument = framePart(
+  async () => {
+    const m = await import("@/components/docx/read-only-docx-document");
+    return { default: m.ReadOnlyDocxDocument };
+  },
+  "inline",
+  () => <Skeleton className="size-full rounded-sm" />,
+);
 
-const OfficeDocumentCanvas = lazy(async () => {
-  const m = await import("@/components/office/office-document-canvas");
-  return { default: m.OfficeDocumentCanvas };
-});
+const OfficeDocumentCanvas = framePart(
+  async () => {
+    const m = await import("@/components/office/office-document-canvas");
+    return { default: m.OfficeDocumentCanvas };
+  },
+  "inline",
+  () => <Skeleton className="size-full rounded-sm" />,
+);
 
 // An email part (a mailbox's message) opens in the email viewer an email
 // file opens in, loaded with the first one opened.
-const EmailHtmlViewer = lazy(async () => {
-  const m = await import("@/components/inspector/email-html-viewer");
-  return { default: m.EmailHtmlViewer };
-});
+const EmailHtmlViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/email-html-viewer");
+    return { default: m.EmailHtmlViewer };
+  },
+  "inline",
+  () => <Skeleton className="size-full rounded-sm" />,
+);
 
 /** Kinds whose preview zooms with the header's controls. */
 const isZoomablePreviewKind = (kind: FilePartPreviewKind) =>
@@ -604,14 +610,12 @@ const EmailPart = ({
   source: FilePartSource;
 }) => (
   <div className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm">
-    <Suspense fallback={<Skeleton className="size-full rounded-sm" />}>
-      <EmailHtmlViewer
-        fieldId={source.fieldId}
-        onOpenPart={onOpen}
-        part={row.part}
-        workspaceId={source.workspaceId}
-      />
-    </Suspense>
+    <EmailHtmlViewer
+      fieldId={source.fieldId}
+      onOpenPart={onOpen}
+      part={row.part}
+      workspaceId={source.workspaceId}
+    />
   </div>
 );
 
@@ -812,13 +816,11 @@ const FilePartPreview = ({
   if (kind === FILE_PART_PREVIEW_KIND.docx) {
     return (
       <div className="bg-background size-full min-h-0 overflow-hidden rounded-sm">
-        <Suspense fallback={<Skeleton className="size-full rounded-sm" />}>
-          <ReadOnlyDocxDocument
-            documentBuffer={content.data}
-            fileName={fileName}
-            scaleOffset={scaleOffset}
-          />
-        </Suspense>
+        <ReadOnlyDocxDocument
+          documentBuffer={content.data}
+          fileName={fileName}
+          scaleOffset={scaleOffset}
+        />
       </div>
     );
   }
@@ -832,13 +834,11 @@ const FilePartPreview = ({
         className="bg-muted flex size-full min-h-0 flex-col overflow-hidden rounded-sm"
         role="document"
       >
-        <Suspense fallback={<Skeleton className="size-full rounded-sm" />}>
-          <OfficeDocumentCanvas
-            documentBuffer={content.data}
-            documentKey={viewId}
-            format={kind}
-          />
-        </Suspense>
+        <OfficeDocumentCanvas
+          documentBuffer={content.data}
+          documentKey={viewId}
+          format={kind}
+        />
       </div>
     );
   }

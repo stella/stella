@@ -4,10 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import {
-  type InvoiceXmlRefusalReason,
-  invoiceXmlRefusalSchema,
-} from "@stll/api-contract/invoice-report";
+import { invoiceXmlRefusalSchema } from "@stll/api-contract/invoice-report";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -20,18 +17,9 @@ import {
 } from "@stll/ui/dialog";
 
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
-import type { TranslationKey } from "@/i18n/types";
+import { INVOICE_XML_REASON_KEYS } from "@/features/billing/invoice-export-formats";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
-
-const reasonKey = {
-  company_method: "billing.invoiceComposer.xmlCompanyMethod",
-  slovak_invoice: "billing.invoiceComposer.xmlSlovakInvoice",
-  number: "billing.invoiceComposer.xmlNumber",
-  reference: "billing.invoiceComposer.xmlReference",
-  vat_mix: "billing.invoiceComposer.xmlVatMix",
-  seller_registration: "billing.invoiceComposer.xmlSellerRegistration",
-} as const satisfies Record<InvoiceXmlRefusalReason, TranslationKey>;
 
 type InvoiceXmlRefusalOptions = {
   selection: string;
@@ -104,7 +92,7 @@ export const useInvoiceXmlRefusal = ({
                       </Link>
                       {item.reason && (
                         <p className="text-muted-foreground text-sm">
-                          {t(reasonKey[item.reason])}
+                          {t(INVOICE_XML_REASON_KEYS[item.reason])}
                         </p>
                       )}
                     </li>

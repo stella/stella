@@ -84,7 +84,10 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { ActiveEditBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/active-edit-badge";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
-import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
+import {
+  EntryNameEditor,
+  FileNameEditor,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
@@ -1194,11 +1197,7 @@ export const FilesystemRow = ({
       : persistedName;
   const file = isFolder ? null : getFirstFile(node);
 
-  // Preserve file extension during rename
-  const extIndex = isFolder ? -1 : name.lastIndexOf(".");
-  const ext = extIndex > 0 ? name.slice(extIndex) : "";
-  const baseName = extIndex > 0 ? name.slice(0, extIndex) : name;
-
+  const RenameEditor = isFolder ? EntryNameEditor : FileNameEditor;
   const startEditing = () => {
     if (optimisticRename !== null) {
       return;
@@ -1207,7 +1206,7 @@ export const FilesystemRow = ({
   };
 
   const commitRename = (typed: string) => {
-    const pendingRename = { previousName: name, name: `${typed}${ext}` };
+    const pendingRename = { previousName: name, name: typed };
     setOptimisticRename(pendingRename);
     const clearPendingRename = () => {
       setOptimisticRename((current) =>
@@ -1340,16 +1339,11 @@ export const FilesystemRow = ({
         isFolder={isFolder}
       >
         {isEditing ? (
-          <EntryNameEditor
+          <RenameEditor
             className="max-w-full min-w-0"
-            name={baseName}
+            name={name}
             onClose={() => onStartEditing(null)}
             onRename={commitRename}
-            suffix={
-              ext ? (
-                <span className="text-muted-foreground text-sm">{ext}</span>
-              ) : undefined
-            }
           />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">

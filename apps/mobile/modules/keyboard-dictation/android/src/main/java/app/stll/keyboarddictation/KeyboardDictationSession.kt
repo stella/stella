@@ -69,6 +69,7 @@ object KeyboardDictationSession {
   private const val PREFS_NAME = "stella_keyboard_dictation"
   private const val KEY_KEEP_WARM = "keepWarmSeconds"
   private const val KEY_LAYOUT = "layout"
+  private const val KEY_LAST_STRENGTH = "lastStrength"
   private const val KEY_HAPTICS = "haptics"
   private const val KEY_CLOUD_MODELS = "cloudModels"
   private const val KEY_CLOUD_MODEL_ID = "cloudModelId"
@@ -79,7 +80,6 @@ object KeyboardDictationSession {
 
   val SUPPORTED_LANGUAGES = listOf("auto", "cs", "sk", "en", "de", "pl")
   val SUPPORTED_LAYOUTS = setOf("qwertz", "qwerty")
-  val SUPPORTED_HAPTICS = setOf("off", "light", "medium", "strong")
   val SUPPORTED_MICROPHONES = setOf("built-in", "system")
 
   @Volatile var onCapture: (() -> Unit)? = null
@@ -95,6 +95,14 @@ object KeyboardDictationSession {
   private var active = false
   private var phase = "ready"
   private var currentJobId: String? = null
+  private var insertion: Map<String, Any>? = null
+
+  @Synchronized
+  fun inserted(jobId: String) {
+    insertion = mapOf("jobId" to jobId, "at" to System.currentTimeMillis().toDouble())
+    emitStatus()
+  }
+
   private var currentRules = ChunkRules()
   private var warmUntilMs: Long = 0L
 
@@ -166,9 +174,15 @@ object KeyboardDictationSession {
     context: Context,
     haptics: String,
   ): Boolean {
-    if (!SUPPORTED_HAPTICS.contains(haptics)) return false
+    val settings = prefs(context)
+    val next =
+      HapticPreference(getHaptics(context), settings.getString(KEY_LAST_STRENGTH, null))
+        .change(haptics) ?: return false
     appContext = context.applicationContext
-    prefs(context).edit().putString(KEY_HAPTICS, haptics).apply()
+    val edit = settings.edit().putString(KEY_HAPTICS, next.strength)
+    if (next.remembered != null) edit.putString(KEY_LAST_STRENGTH, next.remembered)
+    edit.apply()
+    if (next.strength != "off") context.performHaptic(HapticKind.KEY)
     emitStatus()
     return true
   }
@@ -176,7 +190,7 @@ object KeyboardDictationSession {
   @Synchronized
   fun getHaptics(context: Context): String {
     val saved = prefs(context).getString(KEY_HAPTICS, null)
-    return if (saved != null && SUPPORTED_HAPTICS.contains(saved)) saved else "off"
+    return if (saved != null && HapticPreference.supported.contains(saved)) saved else "off"
   }
 
   @Synchronized
@@ -299,7 +313,13 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
+  fun endPractice() {
+    insertion = null
+  }
+
+  @Synchronized
   fun end() {
+    insertion = null
     if (phase == "recording") {
       cancelCaptureLocked()
     }
@@ -452,6 +472,7 @@ object KeyboardDictationSession {
         put("warmUntil", warmUntilMs.toDouble())
       }
       currentJobId?.let { put("jobId", it) }
+      insertion?.let { put("inserted", it) }
       if (seenAt > 0L) {
         put("keyboardSeenAt", seenAt.toDouble())
       }

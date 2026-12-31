@@ -13,7 +13,7 @@ extension KeyboardDictationSession {
       return
     }
     let now = KeyboardDictationBridge.now()
-    if audioState.phase == .ready, now >= warmUntil {
+    if audioState.phase == .ready, now >= readyUntil {
       endSession()
       return
     }
@@ -58,6 +58,8 @@ extension KeyboardDictationSession {
         let session = Unmanaged<KeyboardDictationSession>.fromOpaque(observer).takeUnretainedValue()
         session.queue.async {
           session.handleCommands()
+          // The extension also wakes the app after appearing or inserting a result.
+          DispatchQueue.main.async { session.onStatus?() }
         }
       },
       KeyboardDictationBridge.commandNotification(group: group) as CFString,

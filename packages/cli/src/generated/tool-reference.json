@@ -86,7 +86,7 @@
   {
     "access": "read",
     "command": ["case-law", "verify-quote"],
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "name": "verify_quote",
     "title": "Verify a decision quotation"
   },
@@ -1154,7 +1154,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "create"],
-    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused once the organization holds the maximum number of document types.",
+    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused when another document type has the name, and once the organization holds the maximum number of document types.",
     "name": "capability:document-types.create",
     "title": "document-types.create"
   },
@@ -1182,7 +1182,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "update"],
-    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder.",
+    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder. Refused when another document type has the name.",
     "name": "capability:document-types.update",
     "title": "document-types.update"
   },
@@ -1245,7 +1245,7 @@
   {
     "access": "destructive",
     "command": ["capability", "entities", "copy"],
-    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused, and so is a move while an edit holds text that is in no version: nothing moves, and the answer names the document. A move also removes the links between its items and tasks: it is refused with their number until you repeat it with that number as confirmedTaskLinks. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
+    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Columns are matched by name and type. A copy leaves out the values and files of columns the target matter does not have and lists them as droppedColumns and droppedFiles. A move that would lose such values, or the links between its items and tasks, is refused with the list until you repeat it with confirmedDroppedColumns and confirmedTaskLinks from that answer; a file without a file column there is always refused. Read-only entities are refused, and so is a move while an edit holds text that is in no version: nothing moves, and the answer names the document. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
     "name": "capability:entities.copy",
     "title": "entities.copy"
   },
@@ -2591,7 +2591,7 @@
   {
     "access": "write",
     "command": ["capability", "matters", "workflow-start"],
-    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds, set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
+    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds: a named playbook column whose document type name the matter would no longer give its documents is refused, and without propertyIds such columns are left as they are while the rest run. Set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
     "name": "capability:matters.workflow.start",
     "title": "matters.workflow.start"
   },
@@ -3028,7 +3028,7 @@
   {
     "access": "write",
     "command": ["capability", "playbooks", "applicable-run"],
-    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that hits a limit is skipped while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
+    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that cannot run is refused while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
     "name": "capability:playbooks.applicable.run",
     "title": "playbooks.applicable.run"
   },
@@ -4096,7 +4096,7 @@
   {
     "access": "read",
     "command": ["capability", "tasks", "entity-links-list"],
-    "description": "List the links one task has, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
+    "description": "List task links for a task or linked item, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
     "name": "capability:tasks.entity-links.list",
     "title": "tasks.entity-links.list"
   },

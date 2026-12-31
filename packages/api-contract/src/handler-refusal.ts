@@ -170,6 +170,38 @@ export type HandlerErrorTaskLinks = {
   count: number;
 };
 
+/** A column and how many of the moved or copied documents hold a value in it. */
+export type DroppedColumn = {
+  columnName: string;
+  documents: number;
+};
+
+/** Files whose column the other matter does not have. */
+export type DroppedFiles = {
+  count: number;
+  /** The first few of them. */
+  files: { columnName: string; documentName: string; fileName: string }[];
+};
+
+/** What a copy lacks, as its answer says it; both empty when nothing does. */
+export type TransferLeftOut = {
+  droppedColumns: DroppedColumn[];
+  droppedFiles: DroppedFiles;
+};
+
+/**
+ * What a move has no place for in the other matter. Values go once the person
+ * agrees: a client repeats the move with `confirmation`. Files never do.
+ */
+export type HandlerErrorDroppedColumns =
+  | {
+      type: "values";
+      /** Stands for exactly these columns; others need a new answer. */
+      confirmation: string;
+      columns: DroppedColumn[];
+    }
+  | ({ type: "files" } & DroppedFiles);
+
 /**
  * What a credit note over its original's total could still credit: the
  * largest net amount of one of its lines, the others unchanged; 0 when none
@@ -200,6 +232,9 @@ export type SafeErrorBody = {
   clause?:
     | { slotKey: string; id?: string | undefined; name?: string | undefined }
     | undefined;
+  /** The name of the document type a refused playbook is for, and the one its
+   *  columns in the matter wait for when that is another. */
+  playbookType?: { current: string; columns?: string | undefined } | undefined;
   contactUrl?: string;
   retryable?: boolean;
   /** Advised wait before retrying, in milliseconds. */
@@ -257,6 +292,9 @@ export type SafeErrorBody = {
   /** The task links a move would remove (see HandlerErrorTaskLinks).
    *  Optional everywhere. */
   taskLinks?: HandlerErrorTaskLinks;
+  /** What a move has no place for (see HandlerErrorDroppedColumns).
+   *  Optional everywhere. */
+  droppedColumns?: HandlerErrorDroppedColumns;
   /** The saved text a deletion would end (see EndingText).
    *  Optional everywhere. */
   endingText?: EndingText;
@@ -266,6 +304,8 @@ export type SafeErrorBody = {
   /** What a credit note could still credit (see HandlerErrorCreditLimit).
    *  Optional everywhere. */
   creditLimit?: HandlerErrorCreditLimit;
+  /** Only when the caller can open the invoice that already holds this work. */
+  existingInvoice?: { workspaceId: string; invoiceId: string };
   /** Authorized billing view only. Keep both fields out of diagnostics. */
   blockedInvoiceDocuments?: BlockedInvoiceDocument[];
   blockedInvoiceNumbers?: string[];

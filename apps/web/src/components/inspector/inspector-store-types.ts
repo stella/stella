@@ -522,6 +522,7 @@ type InspectorTabsActions = {
     oldFieldId: string,
     replacement: string | FileFieldReplacement,
   ) => void;
+  setFilePropertiesOpen: (tabId: string, open: boolean) => void;
   setFileMetadataLane: (
     tabId: string,
     metadataLane: FileTab["metadataLane"],

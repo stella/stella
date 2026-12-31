@@ -243,6 +243,7 @@ mod tests {
   /// empty keychain, a populated one and a container with no keychain at all
   /// are all valid outcomes, and none of them may panic or prompt.
   #[test]
+  #[ignore = "reads the keychain of this Mac; CI runs it"]
   fn every_listed_identity_is_addressable_and_signable() {
     let Ok(identities) = list_identities() else {
       return;
@@ -264,6 +265,7 @@ mod tests {
   }
 
   #[test]
+  #[ignore = "reads the keychain of this Mac; CI runs it"]
   fn reports_a_fingerprint_no_identity_carries() {
     assert!(matches!(
       sign_digest(&"0".repeat(64), &[0; 32], SigningKeyType::Rsa),

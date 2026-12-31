@@ -28,7 +28,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
-import { BidiText } from "@stll/ui/bidi-text";
+import { BidiText, stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import {
@@ -160,6 +160,14 @@ const TechnicalDetails = ({
   );
 };
 
+/** The name somebody gave the connection; null where none can be read. */
+const nameOf = ({
+  displayName,
+}: OrganizationSsoProviderSummary): string | null => {
+  const visible = stripDirectionalControls(displayName ?? "").trim();
+  return visible === "" ? null : visible;
+};
+
 /** The connected providers, each with its sign-in link and test. */
 const SsoConnections = ({
   onChanged,
@@ -177,9 +185,13 @@ const SsoConnections = ({
   const queryClient = useQueryClient();
   const [pendingDelete, setPendingDelete] =
     useState<OrganizationSsoProviderSummary | null>(null);
-  const pendingDeleteLabel =
-    pendingDelete?.displayName ?? pendingDelete?.providerId ?? "";
-  const providerName = isolatedText(pendingDeleteLabel);
+  const givenName = pendingDelete === null ? null : nameOf(pendingDelete);
+  const providerName = isolatedText(
+    givenName ?? pendingDelete?.providerId ?? "",
+  );
+  // An early connection can have an id only, which nobody should type.
+  const isUnnamed = givenName === null;
+  const confirmation = givenName ?? t("common.remove");
   const capabilities = useQuery({
     ...authCapabilitiesOptions,
     enabled: pendingDelete !== null,
@@ -257,7 +269,7 @@ const SsoConnections = ({
               }
               title={
                 <>
-                  {provider.displayName ?? provider.providerId}{" "}
+                  {nameOf(provider) ?? provider.providerId}{" "}
                   <span className="text-muted-foreground font-normal">
                     {SSO_PROTOCOL_NAMES[provider.protocol]}
                   </span>
@@ -314,8 +326,8 @@ const SsoConnections = ({
       )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
-        confirmation={pendingDeleteLabel}
-        confirmLabel={t("common.delete")}
+        confirmation={confirmation}
+        confirmLabel={t("common.remove")}
         description={
           <>
             {t("settings.organization.sso.active.providerRemoval", {
@@ -342,9 +354,11 @@ const SsoConnections = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("admin.deleteTypeToConfirm", {
-          name: providerName,
-        })}
+        inputLabel={
+          isUnnamed
+            ? t("common.typeWordsToConfirm", { words: confirmation })
+            : t("common.typeNameToConfirm")
+        }
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
@@ -353,7 +367,10 @@ const SsoConnections = ({
           }
         }}
         open={pendingDelete !== null}
-        title={t("common.confirmAction")}
+        phrase={isUnnamed ? "in-label" : "in-title"}
+        title={t("settings.organization.sso.active.removeProviderTitle", {
+          name: providerName,
+        })}
       />
     </SettingsSection>
   );

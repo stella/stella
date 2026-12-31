@@ -15,7 +15,6 @@ import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
-  DialogClose,
   DialogFooter,
   DialogFormState,
   DialogPopup,
@@ -230,7 +229,7 @@ const BulkTrigger = ({ triggerVariant }: BulkTriggerProps) => {
             "hidden",
             triggerVariant === "primary"
               ? "@min-[44rem]/view-chrome:inline"
-              : "sm:inline",
+              : "@2xl/results-toolbar:inline",
           )}
         >
           {t("workspaces.properties.newColumn")}
@@ -394,6 +393,7 @@ type BulkColumnsFormProps = React.PropsWithChildren<{
   isPending: boolean;
   dirty: boolean;
   /** Omitted while one existing column is being reworded. */
+  onCancel: () => void;
   onAddDraft?: (() => void) | undefined;
   onSubmit: () => void;
 }>;
@@ -409,6 +409,7 @@ const BulkColumnsForm = ({
   isPending,
   mode,
   onAddDraft,
+  onCancel,
   onSubmit,
 }: BulkColumnsFormProps) => {
   const t = useTranslations();
@@ -444,12 +445,17 @@ const BulkColumnsForm = ({
           footer
           start={footerExtra ?? null}
           others={[
-            <DialogClose
+            <Button
               key="cancel"
-              render={<Button size="sm" variant="outline" />}
+              type="button"
+              disabled={isPending}
+              disabledReason={t("common.saving")}
+              onClick={onCancel}
+              size="sm"
+              variant="outline"
             >
               {t("common.cancel")}
-            </DialogClose>,
+            </Button>,
           ]}
           main={
             <CapabilityAction action={action} surface="control">
@@ -644,6 +650,7 @@ const PropertyColumnsBody = ({
 
   return (
     <BulkColumnsForm
+      onCancel={onClose}
       action={
         validDrafts
           .map((draft) => propertyToolAction(draft.tool))
@@ -798,6 +805,7 @@ const QuestionColumnsBody = ({
 
   return (
     <BulkColumnsForm
+      onCancel={onClose}
       action={{ capability: "ai", actionKind: "case-law.research-answers" }}
       dirty={isDirty}
       canSubmit={canSubmit}

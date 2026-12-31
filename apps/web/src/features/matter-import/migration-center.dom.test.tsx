@@ -10,7 +10,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 
 const previousFetch = globalThis.fetch;
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -47,6 +47,7 @@ beforeAll(async () => {
 afterEach(() => {
   testing.cleanup();
   globalThis.fetch = previousFetch;
+  onlineManager.setOnline(true);
 });
 afterAll(unregisterDomEnvironment);
 
@@ -128,6 +129,25 @@ test("a failed refresh keeps the jobs already shown", async () => {
     center.workerUnavailable,
   );
   expect(ui.queryByText(progress) === null).toBe(false);
+});
+
+test("a refresh without a connection asks the worker and says that it did not answer", async () => {
+  let reachable = true;
+  const ui = await openCenter(() => {
+    if (!reachable) {
+      throw new TypeError("Failed to fetch");
+    }
+    return Response.json([job]);
+  });
+  await ui.findByText(`${center.review} · 1,234 / 5,000`);
+
+  reachable = false;
+  onlineManager.setOnline(false);
+  testing.fireEvent.click(ui.getByRole("button", { name: center.refresh }));
+
+  expect((await ui.findByRole("alert")).textContent).toBe(
+    center.workerUnavailable,
+  );
 });
 
 /** The worker's jobs after each command; a command answers with the next set. */

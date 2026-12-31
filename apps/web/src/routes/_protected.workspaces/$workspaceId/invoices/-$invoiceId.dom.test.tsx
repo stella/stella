@@ -199,6 +199,7 @@ class InvoiceStatusServer {
   status: InvoiceStatus;
   updatedAt: Invoice["updatedAt"];
   buyerName: Invoice["buyerName"];
+  totalAmount: Invoice["totalAmount"];
   /** Holds back the answer to every read until it settles. */
   held: Promise<undefined> | undefined;
   /** The version each transition was decided on. */
@@ -210,6 +211,7 @@ class InvoiceStatusServer {
     this.status = original.status;
     this.updatedAt = original.updatedAt;
     this.buyerName = original.buyerName;
+    this.totalAmount = original.totalAmount;
   }
 
   async answer(request: Request): Promise<Response> {
@@ -222,6 +224,7 @@ class InvoiceStatusServer {
         ...this.original,
         status: this.status,
         buyerName: this.buyerName,
+        totalAmount: this.totalAmount,
         updatedAt: this.updatedAt,
       });
     }
@@ -1440,27 +1443,63 @@ test("an action someone else already took shows the new status without a failure
 
 const EDITED_AT = "2026-01-16T09:00:00.000Z";
 
-test("review the requested payment method and XML limitation before issuing", async () => {
+test("review the buyer, amount and requested method before issuing", async () => {
   const page = await mountStatusActions("draft", {
-    shown: { paymentInstruction: "card", currency: "CZK", finalizedAt: null },
+    shown: {
+      paymentInstruction: "card",
+      currency: "CZK",
+      totalAmount: cents(435_600),
+      finalizedAt: null,
+    },
   });
   try {
-    await page.press(messages.billing.invoices.finalize);
+    expect(
+      await page.view.findByText(
+        messages.billing.invoices.payments.methods.card,
+      ),
+    ).toBeDefined();
+    await page.press(messages.billing.invoiceComposer.issueInvoice);
     const review = within(await page.view.findByRole("alertdialog"));
     expect(
       review.getByText(messages.billing.invoices.payments.methods.card),
     ).toBeDefined();
+    const { formatCurrencyAmount } =
+      await import("@/components/billing/format-currency");
+    expect(review.getByText("Kovář Legal")).toBeDefined();
+    expect(
+      review.getByText(formatCurrencyAmount(435_600, "CZK"), {
+        normalizer: (value) => value,
+      }),
+    ).toBeDefined();
     expect(
       review.queryByText(messages.billing.invoiceComposer.instructionNotice),
     ).toBeNull();
-    expect(
-      review.getByText(messages.billing.invoiceComposer.instructionReview),
-    ).toBeDefined();
+    const copy = messages.billing.invoiceComposer;
+    expect(review.getByText(copy.instructionReview)).toBeDefined();
+    const limits = review.getByRole("button", { name: copy.xmlPaymentLimits });
+    await act(async () => {
+      fireEvent.click(limits);
+    });
+    const details = within(
+      await page.view.findByRole("dialog", {
+        name: copy.xmlFormats,
+      }),
+    );
+    expect(details.getByText(copy.xmlCompanyMethod)).toBeDefined();
+    expect(details.getByText(copy.xmlSlovakInvoice)).toBeDefined();
+    await act(async () => {
+      fireEvent.click(limits);
+    });
+    await waitFor(() =>
+      expect(
+        page.view.queryByRole("dialog", { name: copy.xmlFormats }) === null,
+      ).toBe(true),
+    );
     expect(page.server.requests).toEqual([]);
     await act(async () => {
       fireEvent.click(
         review.getByRole("button", {
-          name: messages.billing.invoices.finalize,
+          name: messages.billing.invoiceComposer.issueInvoice,
         }),
       );
     });
@@ -1477,67 +1516,106 @@ test("review the requested payment method and XML limitation before issuing", as
   }
 });
 
-test("a cash draft edited after review opened needs a fresh confirmation", async () => {
-  const page = await mountStatusActions("draft", {
-    shown: { paymentInstruction: "cash", currency: "CZK", finalizedAt: null },
-  });
-  try {
-    await page.press(messages.billing.invoices.finalize);
-    const review = within(await page.view.findByRole("alertdialog"));
-    expect(
-      review.getByText(messages.billing.invoices.payments.methods.cash),
-    ).toBeDefined();
-    expect(
-      review.getByText(messages.billing.invoiceComposer.instructionReview),
-    ).toBeDefined();
-    const answer = async (label: string) => {
-      const dialog = within(await page.view.findByRole("alertdialog"));
-      await act(async () => {
-        fireEvent.click(dialog.getByRole("button", { name: label }));
-      });
-    };
-    page.server.updatedAt = EDITED_AT;
-    page.server.buyerName = "Edited buyer";
-    await answer(messages.billing.invoices.finalize);
-    expect(
-      await review.findByText(messages.billing.invoices.changedMeanwhile),
-    ).toBeDefined();
-    expect(page.server.status).toBe("draft");
-    await waitFor(() =>
-      expect(document.body.textContent).toContain("Edited buyer"),
-    );
-    const request = {
-      action: "finalize_with_payment_instruction",
-      expectedUpdatedAt: invoice.updatedAt,
-      confirmPaymentInstruction: { method: "cash", xml: "unavailable" },
-    };
-    expect(page.server.requests).toEqual([request]);
-    await answer(messages.billing.invoices.finalize);
-    await page.settled();
-    expect(page.server.requests).toEqual([request, request]);
-    expect(page.server.status).toBe("draft");
-    expect(page.toast).not.toHaveBeenCalled();
-    await answer(messages.common.cancel);
-    await waitFor(() =>
-      expect(page.view.queryByRole("alertdialog") === null).toBe(true),
-    );
-    await page.press(messages.billing.invoices.finalize);
-    const reopened = within(await page.view.findByRole("alertdialog"));
-    expect(
-      reopened.getByText(messages.billing.invoices.payments.methods.cash),
-    ).toBeDefined();
-    await answer(messages.billing.invoices.finalize);
-    await page.findButton(messages.billing.invoices.markSent);
-    expect(page.server.status).toBe("finalized");
-    expect(page.server.requests).toEqual([
-      request,
-      request,
-      { ...request, expectedUpdatedAt: EDITED_AT },
-    ]);
-  } finally {
-    page.close();
-  }
-});
+test.each([true, false])(
+  "an edited cash draft needs a fresh review (refreshed before confirmation: %s)",
+  async (refreshedBeforeConfirmation) => {
+    const page = await mountStatusActions("draft", {
+      shown: {
+        paymentInstruction: "cash",
+        currency: "CZK",
+        totalAmount: cents(435_600),
+        finalizedAt: null,
+      },
+    });
+    try {
+      const { formatCurrencyAmount } =
+        await import("@/components/billing/format-currency");
+      await page.press(messages.billing.invoiceComposer.issueInvoice);
+      const review = within(await page.view.findByRole("alertdialog"));
+      expect(
+        review.getByText(messages.billing.invoices.payments.methods.cash),
+      ).toBeDefined();
+      expect(
+        review.getByText(messages.billing.invoiceComposer.instructionReview),
+      ).toBeDefined();
+      const answer = async (label: string) => {
+        const dialog = within(await page.view.findByRole("alertdialog"));
+        await act(async () => {
+          fireEvent.click(dialog.getByRole("button", { name: label }));
+        });
+      };
+      page.server.updatedAt = EDITED_AT;
+      page.server.buyerName = "Edited buyer";
+      page.server.totalAmount = cents(512_900);
+      if (refreshedBeforeConfirmation) {
+        await act(async () => {
+          await page.client.invalidateQueries();
+        });
+        await waitFor(() =>
+          expect(document.body.textContent).toContain("Edited buyer"),
+        );
+        expect(review.getByText("Kovář Legal")).toBeDefined();
+      }
+      await answer(messages.billing.invoiceComposer.issueInvoice);
+      await page.view.findByText(messages.billing.invoices.changedMeanwhile);
+      const changed = within(await page.view.findByRole("alertdialog"));
+      expect(
+        changed.queryByRole("button", {
+          name: messages.billing.invoiceComposer.issueInvoice,
+        }),
+      ).toBeNull();
+      expect(
+        changed.queryByText(messages.billing.invoiceComposer.instructionReview),
+      ).toBeNull();
+      expect(
+        changed.queryByText(messages.billing.invoiceComposer.xmlPaymentLimits),
+      ).toBeNull();
+      expect(page.server.status).toBe("draft");
+      await waitFor(() =>
+        expect(document.body.textContent).toContain("Edited buyer"),
+      );
+      expect(changed.getByText("Kovář Legal")).toBeDefined();
+      expect(changed.queryByText("Edited buyer")).toBeNull();
+      expect(
+        changed.getByText(formatCurrencyAmount(435_600, "CZK"), {
+          normalizer: (value) => value,
+        }),
+      ).toBeDefined();
+      const request = {
+        action: "finalize_with_payment_instruction",
+        expectedUpdatedAt: invoice.updatedAt,
+        confirmPaymentInstruction: { method: "cash", xml: "unavailable" },
+      };
+      const staleRequests = refreshedBeforeConfirmation ? [] : [request];
+      expect(page.server.requests).toEqual(staleRequests);
+      expect(page.toast).not.toHaveBeenCalled();
+      await answer(messages.common.back);
+      await waitFor(() =>
+        expect(page.view.queryByRole("alertdialog") === null).toBe(true),
+      );
+      await page.press(messages.billing.invoiceComposer.issueInvoice);
+      const reopened = within(await page.view.findByRole("alertdialog"));
+      expect(reopened.getByText("Edited buyer")).toBeDefined();
+      expect(
+        reopened.getByText(formatCurrencyAmount(512_900, "CZK"), {
+          normalizer: (value) => value,
+        }),
+      ).toBeDefined();
+      expect(
+        reopened.getByText(messages.billing.invoices.payments.methods.cash),
+      ).toBeDefined();
+      await answer(messages.billing.invoiceComposer.issueInvoice);
+      await page.findButton(messages.billing.invoices.markSent);
+      expect(page.server.status).toBe("finalized");
+      expect(page.server.requests).toEqual([
+        ...staleRequests,
+        { ...request, expectedUpdatedAt: EDITED_AT },
+      ]);
+    } finally {
+      page.close();
+    }
+  },
+);
 
 test("finalizing an invoice someone edited meanwhile issues nothing until the edit was shown", async () => {
   const page = await mountStatusActions("draft");

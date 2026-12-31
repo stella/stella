@@ -13,6 +13,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
@@ -2154,7 +2155,7 @@ const MemberLibraryPage = () => {
         describeFailure={(error) =>
           describeUserError(error, t("common.unexpectedError"))
         }
-        inputLabel={t("clauses.titleLabel")}
+        inputLabel={t("common.typeNameToConfirm")}
         onConfirm={async () => {
           if (deleteTarget) {
             await deleteWorkMutation.mutateAsync(deleteTarget.id);
@@ -2167,7 +2168,10 @@ const MemberLibraryPage = () => {
           }
         }}
         open={deleteTarget !== null}
-        title={t("internalLibrary.deleteConfirmTitle")}
+        phrase="in-title"
+        title={t("internalLibrary.deleteConfirmTitle", {
+          name: isolatedText(deleteTarget?.title ?? ""),
+        })}
       />
     </div>
   );

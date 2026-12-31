@@ -2,6 +2,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
@@ -311,7 +312,7 @@ export const DocumentDesignLibrary = ({
           ? t("styleSets.compose.inUse")
           : describeUserError(error, t("errors.actionFailed"))
       }
-      inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
+      inputLabel={t("common.typeNameToConfirm")}
       loading={writes.saving}
       onConfirm={remove}
       onOpenChange={(open) => {
@@ -320,7 +321,13 @@ export const DocumentDesignLibrary = ({
         }
       }}
       open
-      title={t("common.confirmAction")}
+      phrase="in-title"
+      title={t(
+        target.type === "design"
+          ? "styleSets.compose.removeDesignTitle"
+          : "styleSets.compose.removeLetterheadTitle",
+        { name: isolatedText(target.name) },
+      )}
     />
   );
   if (catalog.failed || catalog.opening) {

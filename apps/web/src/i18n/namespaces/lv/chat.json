@@ -208,6 +208,38 @@
       "searchAllPastChatsQuestion": "Meklēt visās jūsu tērzēšanās?",
       "searchAndOpen": "Vienmēr atļaut: {program} meklēs tīmeklī un atvērs atrastās lapas, iepriekš nerādot jums meklēšanas vārdus.",
       "searchWithoutAsking": "Vienmēr atļaut: {program} meklēs tīmeklī, iepriekš nerādot jums meklēšanas vārdus.",
+      "steps": {
+        "addComment": "Pievienot komentārus dokumentiem",
+        "calendarEvents": "Lasīt notikumus jūsu Outlook kalendārā",
+        "calendarFree": "Pārbaudīt, kad jūs un citi esat brīvi",
+        "counterparty": "Pārbaudīt pretpuses",
+        "courtProceeding": "Meklēt tiesvedības un maksātnespējas procesus",
+        "createDocument": "Veidot jaunus dokumentus jūsu lietās",
+        "documentReview": "Sākt dokumentu pārbaudes pēc pārbaudes ceļveža",
+        "filingRead": "Lasīt uzņēmumu reģistram iesniegtos dokumentus",
+        "filingsList": "Rādīt uzņēmumu reģistram iesniegto dokumentu sarakstu",
+        "fillTemplate": "Aizpildīt veidnes",
+        "houseStyle": "Veidot dokumentu kopijas vienotā biroja stilā",
+        "italianRead": "Lasīt Itālijas tiesību aktus",
+        "italianSearch": "Meklēt Itālijas tiesību aktos",
+        "italianTypes": "Rādīt Itālijas tiesību aktu veidus",
+        "readPage": "Lasīt tīmekļa lapas",
+        "registrySearch": "Meklēt uzņēmumu reģistros",
+        "replyComment": "Atbildēt uz komentāriem dokumentos",
+        "resolveComment": "Atzīmēt komentārus kā atrisinātus",
+        "saveSkill": "Veidot un mainīt prasmes, arī dzēst to failus",
+        "searchChats": "Meklēt visās jūsu tērzēšanās",
+        "skillAddFile": "Pievienot failus prasmei, no kuras atvērta tērzēšana",
+        "skillFiles": "Pārrakstīt tās prasmes failus, no kuras atvērta tērzēšana",
+        "skillInstructions": "Pārrakstīt tās prasmes norādījumus, no kuras atvērta tērzēšana",
+        "spanishAmendments": "Meklēt Spānijas tiesību aktu grozījumus",
+        "spanishArticle": "Lasīt atsevišķus Spānijas tiesību aktu pantus",
+        "spanishContents": "Lasīt Spānijas tiesību aktu satura rādītājus",
+        "spanishGazette": "Lasīt Spānijas uzņēmumu reģistra vēstnesi",
+        "spanishRead": "Lasīt Spānijas tiesību aktus",
+        "spanishSearch": "Meklēt Spānijas tiesību aktos",
+        "updateDetails": "Mainīt dokumentu un uzdevumu datus, arī pārrakstīt esošos"
+      },
       "uploadedDocumentPlaceholder": "(augšupielādēts dokuments)"
     },
     "askUser": {
@@ -257,12 +289,12 @@
       "notConnected": "Chrome spraudnis ir instalēts, bet vēl nav savienots.",
       "notInstalled": "Chrome spraudnis vēl nav instalēts.",
       "page": "§ 2000 Jebkura puse var atkāpties pirms izpildes. <passage>§ 2001 Atkāpšanai nepieciešams rakstisks paziņojums otrai pusei.</passage>",
-      "prompt": "Ko mans portāls saka par atkāpšanos?",
+      "prompt": "Kas šajā vietnē rakstīts par atkāpšanos?",
       "reload": "Chrome spraudnis tika atjaunināts: pārlādējiet šo cilni.",
       "steps": {
         "ask": "Jautājat",
         "cited": "stella atbild",
-        "read": "stella lasa jūsu portālu"
+        "read": "stella lasa vietni"
       },
       "updating": "Gaida Chrome spraudņa atjauninājumu."
     },
@@ -1050,6 +1082,7 @@
     },
     "sourcePlaceholder": "Tērzēt par {title}",
     "sourcePlaceholderAction": "Tērzēt par",
+    "sourceVersion": "{version, number}. versiju",
     "sources": "Avoti:",
     "steerPrompt": "Sūtīt AI tā darba laikā",
     "steerRefused": {

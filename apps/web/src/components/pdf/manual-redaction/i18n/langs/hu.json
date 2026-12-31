@@ -5,7 +5,6 @@
     "pageArea": "Terület ({page}. oldal)",
     "removeArea": "Megjelölt terület eltávolítása ({page}. oldal)",
     "startMarking": "Területek megjelölése",
-    "stopMarking": "Jelölés befejezése",
-    "title": "Megjelölt területek"
+    "stopMarking": "Jelölés befejezése"
   }
 }

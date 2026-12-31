@@ -856,6 +856,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       RESOURCE_TYPE.USER,
     ] satisfies typeof STANDING_PERMISSION_RESOURCES,
   },
+  // An open chat keeps the approvals it read, so it reads them again too.
+  removeStandingToolGrant: {
+    resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.CHAT_THREAD],
+  },
   disconnectOAuthConnection: {
     resources: [RESOURCE_TYPE.USER],
   },

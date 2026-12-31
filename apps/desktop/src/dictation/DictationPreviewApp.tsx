@@ -17,11 +17,7 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { DictationBubble } from "./DictationBubble";
-import {
-  DEFAULT_DOT_SCOPE_CONFIG,
-  DOT_SCOPE_PHASES,
-  SILENT_DBFS,
-} from "./dot-scope.logic";
+import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
 import { FloatingDictationBar } from "./FloatingDictationBar";
 import type { PreviewRegions } from "./FloatingDictationBar";
@@ -266,7 +262,6 @@ const DictationPreviewApp = () => {
   const tStage = useTranslations();
   const [snapshot, setSnapshot] = useState<PreviewSnapshot>(HIDDEN);
   const loudnessRef = useRef(SILENT_DBFS);
-  const wave = useRef<HTMLDivElement>(null);
 
   useMountEffect(() => {
     let disposed = false;
@@ -311,12 +306,6 @@ const DictationPreviewApp = () => {
       handler: ({ payload }) => {
         if (isPreviewLevel(payload)) {
           loudnessRef.current = payload.loudness;
-          const floor = DEFAULT_DOT_SCOPE_CONFIG.noiseFloor;
-          const level = Math.min(
-            1,
-            Math.max(0, (payload.loudness - floor) / 40),
-          );
-          wave.current?.style.setProperty("--voice-level", String(level));
         }
       },
       onError: (rejection) => {
@@ -368,7 +357,7 @@ const DictationPreviewApp = () => {
           <FloatingDictationBar
             key={snapshot.id}
             snapshot={snapshot}
-            wave={wave}
+            loudnessRef={loudnessRef}
             control={control}
             drag={drag}
             onRegions={reportRegions}

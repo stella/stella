@@ -15,10 +15,11 @@ export const typeLists = ({ people, request, eventsAbout, testDb }: Actors) => {
     by: "owner" | "stranger",
     label: string,
     sortOrder: number,
+    key = label.toLowerCase(),
   ) => {
     const type = {
       id: createSafeId<"documentType">(),
-      key: label.toLowerCase(),
+      key,
       label,
       sortOrder,
     };

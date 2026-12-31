@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -10,6 +10,7 @@ import { monthOf } from "@/components/billing/month.logic";
 import { MonthNavigator } from "@/components/billing/period-navigator";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
 import { useDayReading } from "@/lib/organization/day-reading";
@@ -27,15 +28,18 @@ import { MatterTimesheetsShell } from "./-timesheets.pending";
 
 const route = getRouteApi("/_protected/workspaces/$workspaceId/timesheets");
 
-const RateManagementDialog = lazy(async () => {
+const RateManagementDialog = frameDialog(async () => {
   const module = await import("@/components/billing/rate-management-dialog");
   return { default: module.RateManagementDialog };
-});
+}, controlledDialog("billing.rates.rateTables"));
 
-const BillingCodesDialog = lazy(async () => {
-  const module = await import("@/components/billing/billing-codes-dialog");
-  return { default: module.BillingCodesDialog };
-});
+const BillingCodesDialog = frameDialog(
+  async () => {
+    const module = await import("@/components/billing/billing-codes-dialog");
+    return { default: module.BillingCodesDialog };
+  },
+  ({ onOpenChange }) => ({ close: () => onOpenChange(false) }),
+);
 
 export function TimesheetsPage() {
   const t = useTranslations();
@@ -138,22 +142,20 @@ export function TimesheetsPage() {
         open={logTime.open}
         workspaceId={workspaceId}
       />
-      <Suspense fallback={null}>
-        {rateDialogOpen && (
-          <RateManagementDialog
-            onOpenChange={setRateDialogOpen}
-            open
-            owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
-          />
-        )}
-        {codesDialogOpen && (
-          <BillingCodesDialog
-            onOpenChange={setCodesDialogOpen}
-            open
-            owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
-          />
-        )}
-      </Suspense>
+      {rateDialogOpen && (
+        <RateManagementDialog
+          onOpenChange={setRateDialogOpen}
+          open
+          owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
+        />
+      )}
+      {codesDialogOpen && (
+        <BillingCodesDialog
+          onOpenChange={setCodesDialogOpen}
+          open
+          owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
+        />
+      )}
     </MatterTimesheetsShell>
   );
 }

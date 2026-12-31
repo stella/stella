@@ -85,8 +85,20 @@ const ComposerStepsPending = () => (
   />
 );
 
-export const ComposerFooterFrame = ({ children }: { children: ReactNode }) => (
-  <div className="bg-background sticky bottom-0 border-t py-3">
+export const ComposerFooterFrame = ({
+  children,
+  step,
+}: {
+  children: ReactNode;
+  step: ComposerStep;
+}) => (
+  // On the last step a sticky bar can cover the payment choices while they have focus.
+  <div
+    className={cn(
+      "bg-background border-t py-3",
+      step !== "issue" && "sticky bottom-0",
+    )}
+  >
     <div
       className={cn(
         COMPOSER_WIDTH_CLASS,
@@ -213,7 +225,7 @@ export const InvoiceComposerSkeleton = () => (
     }
     navigation={<ComposerStepsPending />}
     footer={
-      <ComposerFooterFrame>
+      <ComposerFooterFrame step="items">
         <ButtonFace size="default" variant="default">
           <PendingText id="billing.invoiceComposer.continueToDetails" />
           <DirectionalIcon className="size-4" icon={ArrowRightIcon} />
