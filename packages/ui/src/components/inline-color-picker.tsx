@@ -6,6 +6,7 @@ import { cn } from "../lib/utils";
 import type { ColorPickerContentProps } from "./color-picker";
 import {
   checkIconColorClassNames,
+  hexToRgb,
   isLightHex,
   looksLikeHex,
 } from "./color-swatch";
@@ -73,17 +74,12 @@ const InlineCheck = ({
       />
     );
   }
-  const channel = (offset: number) =>
-    Number.parseInt(cssColor.slice(offset, offset + 2), 16);
+  const { r, g, b } = hexToRgb(cssColor.slice(1));
   return (
     <CheckIcon
       className={cn(
         "pointer-events-none size-3.5 stroke-3",
-        checkIconColorClassNames[
-          prefersBlackTick(channel(1), channel(3), channel(5))
-            ? "light"
-            : "dark"
-        ],
+        checkIconColorClassNames[prefersBlackTick(r, g, b) ? "light" : "dark"],
       )}
     />
   );

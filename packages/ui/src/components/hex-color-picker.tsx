@@ -19,6 +19,7 @@ import type * as React from "react";
 import { useState } from "react";
 
 import { containedEventHandler } from "../hooks/use-contained-handler";
+import { hexToRgb } from "./color-swatch";
 
 // Types
 
@@ -45,12 +46,6 @@ type HexColorPickerProps = {
 // Math helpers
 
 const clamp = (n: number, min = 0, max = 1) => Math.min(max, Math.max(min, n));
-
-const hexToRgb = (h: string): RgbColor => ({
-  r: Number.parseInt(h.slice(0, 2), 16),
-  g: Number.parseInt(h.slice(2, 4), 16),
-  b: Number.parseInt(h.slice(4, 6), 16),
-});
 
 const rgbToHsv = ({ r, g, b }: RgbColor): HsvColor => {
   const max = Math.max(r, g, b);
