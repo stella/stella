@@ -1114,7 +1114,10 @@ const LibraryCatalogueHeader = ({
   onSortChange: (value: LibraryWorkSort) => void;
 }) => {
   const t = useTranslations();
-  const phone = useIsMobile();
+  // The field is called what it shows.
+  const searchHint = useIsMobile()
+    ? t("navigation.search")
+    : t("internalLibrary.searchBooksPlaceholder");
   const format = useFormatter();
 
   const activeSortOption =
@@ -1234,16 +1237,12 @@ const LibraryCatalogueHeader = ({
       }
       search={
         <SearchField
-          aria-label={t("internalLibrary.searchBooksPlaceholder")}
+          aria-label={searchHint}
           clearLabel={t("common.clearSearch")}
           groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
           maxLength={LIBRARY_WORK_SEARCH_MAX_LENGTH}
           onValueChange={onSearchChange}
-          placeholder={
-            phone
-              ? t("navigation.search")
-              : t("internalLibrary.searchBooksPlaceholder")
-          }
+          placeholder={searchHint}
           size="sm"
           value={searchQuery}
         />

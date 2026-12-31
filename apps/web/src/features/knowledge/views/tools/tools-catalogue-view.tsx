@@ -305,7 +305,10 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
   children,
 }: ToolsCatalogueViewProps<TTool>) => {
   const t = useTranslations();
-  const phone = useIsMobile();
+  // The field is called what it shows.
+  const searchHint = useIsMobile()
+    ? t("navigation.search")
+    : t("onboarding.catalogueSearchPlaceholder");
   const format = useFormatter();
   const locale = useFormattingLocale();
   const [filter, setFilter] = useState<ToolsCatalogueKind>(
@@ -438,15 +441,11 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
         search={
           <SearchField
             ref={searchFieldRef}
-            aria-label={t("onboarding.catalogueSearchPlaceholder")}
+            aria-label={searchHint}
             clearLabel={t("common.clearSearch")}
             groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
             onValueChange={setQuery}
-            placeholder={
-              phone
-                ? t("navigation.search")
-                : t("onboarding.catalogueSearchPlaceholder")
-            }
+            placeholder={searchHint}
             size="sm"
             value={query}
           />
