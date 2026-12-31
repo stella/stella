@@ -43,7 +43,7 @@ import {
   DEFAULT_DETECTORS,
 } from "./ci-plan-scope";
 import { ROUTE_SMOKE_SPEC_PATH } from "./detect-route-smoke-changes";
-import { GEOMETRY_SPEC_PATH, selectedE2ePlan } from "./e2e-spec-shards";
+import { selectedE2ePlan, SHARDED_SPEC_PATHS } from "./e2e-spec-shards";
 import { compareCodeUnit } from "./e2e-spec-shards-core";
 import { type Context, evaluate, type Value } from "./github-expression";
 import { lexShell } from "./install-free-ci";
@@ -558,7 +558,7 @@ test.each(BROWSER_SUITES.map(({ id }) => id))(
           if (spec === ROUTE_SMOKE_SPEC_PATH) {
             expect(plan.matrix.shard, spec).toContain("network-baseline");
           } else if (plan.status === "selected") {
-            expect(spec, spec).not.toBe(GEOMETRY_SPEC_PATH);
+            expect(SHARDED_SPEC_PATHS, spec).not.toContain(spec);
             expect(plan.specs, spec).toContain(spec);
           } else {
             expect(plan.matrix.shard.length, spec).toBeGreaterThan(1);

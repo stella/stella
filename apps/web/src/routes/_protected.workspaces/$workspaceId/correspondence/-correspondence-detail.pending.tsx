@@ -1,5 +1,7 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 
+import type { QueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 
 import type { CorrespondenceHandlingState } from "@stll/api-contract/correspondence";
@@ -187,6 +189,78 @@ const CorrespondencePendingBody = ({
   );
 };
 
+type CorrespondencePendingViewProps = {
+  canUpdate: boolean;
+  summary: CachedCorrespondenceSummary | null;
+};
+
+const CorrespondencePendingView = ({
+  canUpdate,
+  summary,
+}: CorrespondencePendingViewProps) => (
+  <CorrespondenceDetailShell
+    actions={
+      <CorrespondenceDetailActions>
+        <CorrespondenceAssigneePending />
+        {canUpdate && (
+          <ButtonFace
+            size="sm"
+            variant={HANDLING_BUTTON_VARIANT[summary?.handlingState ?? "new"]}
+          >
+            {summary === null ? (
+              <FaceLabelPending className="w-20" />
+            ) : (
+              <PendingText
+                barClassName="w-20"
+                id={handlingActionLabelKey(summary.handlingState)}
+              />
+            )}
+          </ButtonFace>
+        )}
+      </CorrespondenceDetailActions>
+    }
+    bar={
+      <span className="text-muted-foreground flex items-center gap-2 text-sm">
+        <PageBackIcon />
+        <PendingText id="correspondence.allMessages" />
+      </span>
+    }
+    title={
+      summary === null || summary.subject === "" ? (
+        <FaceLabelPending className="w-48" />
+      ) : (
+        <bdi dir="auto">{summary.subject}</bdi>
+      )
+    }
+  >
+    <CorrespondencePendingBody summary={summary} />
+  </CorrespondenceDetailShell>
+);
+
+type CachedPendingViewProps = {
+  cache: QueryClient;
+  correspondenceId: string;
+  workspaceId: string;
+};
+
+/** What was known when the view was first drawn stays until the page is here:
+ *  a subject read meanwhile may take more lines than its bar. */
+const CachedPendingView = ({
+  cache,
+  correspondenceId,
+  workspaceId,
+}: CachedPendingViewProps) => {
+  const [summary] = useState(() =>
+    cachedCorrespondenceSummary(cache, { correspondenceId, workspaceId }),
+  );
+  return (
+    <CorrespondencePendingView
+      canUpdate={cachedRoleGrants(cache, { workspace: ["update"] })}
+      summary={summary}
+    />
+  );
+};
+
 /**
  * A filed message before its read: the header row and the sections its
  * channel gives it, from what the cache already holds (the matter's list, an
@@ -202,52 +276,20 @@ const CorrespondenceDetailPendingView = () => {
     }),
   });
   const cache = usePendingCache();
-  const summary =
+  if (
     cache === null ||
     correspondenceId === undefined ||
     workspaceId === undefined
-      ? null
-      : cachedCorrespondenceSummary(cache, { correspondenceId, workspaceId });
-  const canUpdate =
-    cache !== null && cachedRoleGrants(cache, { workspace: ["update"] });
+  ) {
+    return <CorrespondencePendingView canUpdate={false} summary={null} />;
+  }
   return (
-    <CorrespondenceDetailShell
-      actions={
-        <CorrespondenceDetailActions>
-          <CorrespondenceAssigneePending />
-          {canUpdate && (
-            <ButtonFace
-              size="sm"
-              variant={HANDLING_BUTTON_VARIANT[summary?.handlingState ?? "new"]}
-            >
-              {summary === null ? (
-                <FaceLabelPending className="w-20" />
-              ) : (
-                <PendingText
-                  barClassName="w-20"
-                  id={handlingActionLabelKey(summary.handlingState)}
-                />
-              )}
-            </ButtonFace>
-          )}
-        </CorrespondenceDetailActions>
-      }
-      bar={
-        <span className="text-muted-foreground flex items-center gap-2 text-sm">
-          <PageBackIcon />
-          <PendingText id="correspondence.allMessages" />
-        </span>
-      }
-      title={
-        summary === null || summary.subject === "" ? (
-          <FaceLabelPending className="w-48" />
-        ) : (
-          <bdi dir="auto">{summary.subject}</bdi>
-        )
-      }
-    >
-      <CorrespondencePendingBody summary={summary} />
-    </CorrespondenceDetailShell>
+    <CachedPendingView
+      cache={cache}
+      correspondenceId={correspondenceId}
+      key={correspondenceId}
+      workspaceId={workspaceId}
+    />
   );
 };
 

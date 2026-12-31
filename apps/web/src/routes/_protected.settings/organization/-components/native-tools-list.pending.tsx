@@ -1,5 +1,4 @@
-import { InputFace } from "@stll/ui/control-face";
-import { SearchIcon } from "@stll/ui/icons";
+import { SearchFieldFace } from "@stll/ui/control-face";
 import { List, ListItemSkeleton } from "@stll/ui/list-shell";
 
 import { PendingText } from "@/components/pending-text";
@@ -8,9 +7,9 @@ const ROW_KEYS = ["first", "second", "third", "fourth", "fifth"];
 
 export function NativeToolsSearchFace() {
   return (
-    <InputFace className="min-h-11 sm:min-h-0" icon={<SearchIcon />}>
+    <SearchFieldFace>
       <PendingText barClassName="w-48" id="admin.toolHints.search" />
-    </InputFace>
+    </SearchFieldFace>
   );
 }
 

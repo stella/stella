@@ -10,6 +10,8 @@ import { panic } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
+import { toSafeId } from "@stll/api-contract/safe-id";
+
 import { apiPut, E2E_API_ORIGIN } from "../helpers/api";
 import { LOADED_MAIN } from "../helpers/app-shell";
 import { gotoWithBusyRetry } from "../helpers/busy-navigation";
@@ -23,7 +25,7 @@ import {
   registerDeferredE2eCleanup,
 } from "../helpers/deferred-cleanup";
 import { createUploadedDocumentRoute } from "../helpers/document";
-import { relay } from "../helpers/route-mock";
+import { apiJson, relay, respond } from "../helpers/route-mock";
 import {
   SMOKE_ROUTE_DEFS,
   type SmokeRouteDef,
@@ -152,7 +154,9 @@ const record = async (page: Page) => {
       steady.frames += 1;
       const seen = new Set<string>();
       for (const heading of document.querySelectorAll("main :is(h1, h2, h3)")) {
-        const text = heading.textContent.trim();
+        // How many a list has arrives with the list: the heading it joins is
+        // the same one.
+        const text = heading.textContent.trim().replace(/[\s\d.,]+$/u, "");
         if (text !== "" && !seen.has(text)) {
           seen.add(text);
           stand(`"${text}"`, heading);
@@ -205,12 +209,44 @@ const NEVER_HELD = /\/v1\/(?:views\/|me\/two-factor-requirement)/u;
 const SHARED_LISTS =
   /\/v1\/(?:workspaces\/navigation|audit-logs|contacts|playbooks(?:\/recent)?)(?:\?|$)/u;
 
+/** What the member always allows: a list shown only when it holds something.
+ *  Stored in the shared account it would join every other test's pages. */
+const STANDING_PERMISSIONS = /\/v1\/chat\/agent-permissions(?:\?|$)/u;
+
 /**
  * Which held reply is let in next. No part of a page may count on another
  * being first, its own or the page's.
  */
-const REPLY_ORDERS = ["newest", "oldest"] as const;
-type ReplyOrder = (typeof REPLY_ORDERS)[number];
+type ReplyOrder = "newest" | "oldest";
+
+/**
+ * Controls are taller under a finger and a phone lays a page out anew, so a
+ * placeholder can fit one screen and not another: every page is measured on
+ * each, and both orders of replies are met.
+ */
+const SCREEN_KINDS = {
+  desktop: {
+    order: "newest",
+    use: { hasTouch: false, viewport: { width: 1280, height: 720 } },
+  },
+  tablet: {
+    order: "oldest",
+    use: { hasTouch: true, viewport: { width: 1280, height: 720 } },
+  },
+  phone: {
+    order: "oldest",
+    use: { hasTouch: true, viewport: { width: 390, height: 844 } },
+  },
+} as const satisfies Record<
+  string,
+  {
+    order: ReplyOrder;
+    use: {
+      hasTouch: boolean;
+      viewport: { width: number; height: number };
+    };
+  }
+>;
 
 /** Frames each reply is on screen alone before the next one is let in. */
 const REPLY_FRAMES = 12;
@@ -284,6 +320,24 @@ const expectSteadyArrival = async (
   const sharedLists = new Map<string, Promise<APIResponse>>();
   const answer = async (route: Route) => {
     const url = route.request().url();
+    if (STANDING_PERMISSIONS.test(url)) {
+      await respond(
+        route,
+        apiJson("v1/chat/agent-permissions", "get", {
+          organizationLimit: "none",
+          permissions: [
+            {
+              harness: "codex",
+              id: toSafeId<"chatAgentPermission">(
+                "0198a2b4-6a1e-7c2d-9a3b-1c2d3e4f5a6b",
+              ),
+              subject: { type: "web_search" },
+            },
+          ],
+        }),
+      );
+      return;
+    }
     if (!SHARED_LISTS.test(url)) {
       await route.continue();
       return;
@@ -293,6 +347,7 @@ const expectSteadyArrival = async (
     await relay(route, await listed);
   };
   await page.route(SHARED_LISTS, answer);
+  await page.route(STANDING_PERMISSIONS, answer);
   await gotoWithBusyRetry(page, from, 30_000);
   const main = page.locator(LOADED_MAIN);
   await expect(main).toBeVisible({
@@ -390,25 +445,7 @@ const SCREENS: readonly Screen[] = [
   { template: "/law", path: () => "/law" },
 ];
 
-/**
- * Until every screen arrives steady in any order of replies, the runs a merge
- * waits for leave this out; the scheduled runs on main keep it and fail on it.
- * It is back in every run once the date has passed.
- */
-const BLOCKS_MERGES_FROM = Date.parse("2027-01-04T00:00:00Z");
-const RUNS_BEFORE_A_MERGE: readonly (string | undefined)[] = [
-  "merge_group",
-  "pull_request",
-];
-
 test.describe("arrives once on a slow connection", () => {
-  test.skip(
-    RUNS_BEFORE_A_MERGE.includes(process.env["GITHUB_EVENT_NAME"]) &&
-      // oxlint-disable-next-line no-ambient-time-in-tests/no-ambient-time-in-tests -- the end date is a real one: the skip ends by itself
-      Date.now() < BLOCKS_MERGES_FROM,
-    "Runs on main until every screen arrives steady in any order of replies.",
-  );
-
   let world: SmokeWorld | null = null;
   let api: APIRequestContext | null = null;
 
@@ -434,9 +471,12 @@ test.describe("arrives once on a slow connection", () => {
     });
   };
 
-  for (const screen of SCREENS) {
-    for (const order of REPLY_ORDERS) {
-      declareScreen(screen, order);
-    }
+  for (const [kind, { order, use }] of Object.entries(SCREEN_KINDS)) {
+    test.describe(`on a ${kind}`, () => {
+      test.use(use);
+      for (const screen of SCREENS) {
+        declareScreen(screen, order);
+      }
+    });
   }
 });

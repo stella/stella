@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
-import { InputFace } from "@stll/ui/control-face";
-import { SearchIcon } from "@stll/ui/icons";
+import { SearchFieldFace } from "@stll/ui/control-face";
 import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { PendingText, useRowsLabel } from "@/components/pending-text";
@@ -55,12 +54,12 @@ const ConnectionsPendingView = () => {
     <SettingsPagePending area="account">
       <ConnectionsPageShell
         search={
-          <InputFace icon={<SearchIcon />}>
+          <SearchFieldFace>
             <PendingText
               barClassName="w-32"
               id="settings.connections.searchPlaceholder"
             />
-          </InputFace>
+          </SearchFieldFace>
         }
       >
         {CONNECTION_GROUPS_PENDING.map(({ title, description }) => (

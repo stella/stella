@@ -27,6 +27,13 @@ export { E2E_SHARD_COUNT, listE2eSpecs } from "./e2e-spec-shards-core";
 const E2E_RUNNER_ROOT = "apps/web/e2e/";
 export const GEOMETRY_SPEC_PATH =
   "apps/web/e2e/specs/docked-chat-geometry.spec.ts";
+export const STEADY_NAVIGATION_SPEC_PATH =
+  "apps/web/e2e/specs/steady-navigation.spec.ts";
+/** Too many cases for one leg: CI shards each of these on its own. */
+export const SHARDED_SPEC_PATHS: readonly string[] = [
+  GEOMETRY_SPEC_PATH,
+  STEADY_NAVIGATION_SPEC_PATH,
+];
 
 type ImportGraph = ReturnType<typeof buildImportGraph>;
 const runnerGraphs = new Map<string, ImportGraph>();
@@ -144,11 +151,11 @@ export const selectedE2ePlan = (
         changedFiles.filter((file) => !hosted.has(file)),
         root,
       );
-  // The growing geometry matrix needs both independently balanced CI shards,
+  // A growing matrix needs every one of its independently balanced CI shards,
   // including when a PR changes only the spec or one of its fixture helpers.
   if (
     selection.status === "all" ||
-    selection.specs.includes(GEOMETRY_SPEC_PATH)
+    selection.specs.some((spec) => SHARDED_SPEC_PATHS.includes(spec))
   ) {
     return {
       status: "full",

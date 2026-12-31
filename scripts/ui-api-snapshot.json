@@ -2064,6 +2064,7 @@
     ],
     "./rows-shell": [
       "RowValueSkeleton",
+      "RowsGridSkeleton",
       "RowsPanel",
       "RowsSection",
       "RowsSkeleton"
@@ -2289,6 +2290,7 @@
     "./touch-target": [
       "TOUCH_TARGET_BEHIND_CLASS",
       "TOUCH_TARGET_CLASS",
+      "TOUCH_TARGET_LINE_CLASS",
       "TOUCH_TARGET_REACH_PX"
     ],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
@@ -2596,6 +2598,7 @@
       "zep",
       "zip"
     ],
+    "DottedDetail.reach": ["line", "words"],
     "DropdownMenuCheckboxItem.variant": ["default", "switch"],
     "DropdownMenuItem.variant": ["default", "destructive"],
     "DropdownMenuRadioItem.appearance": ["row", "segment"],

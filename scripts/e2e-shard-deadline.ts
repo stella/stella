@@ -1,18 +1,34 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { E2E_SHARD_COUNT } from "../apps/web/e2e/shard-count";
 import configuredBudgets from "./code-quality-task-budgets.json" with { type: "json" };
 import { assertOfflineCheckPreload } from "./offline-check-startup";
 
 const CLEANUP_MARGIN_SECONDS = 30;
 
+/**
+ * The measurements that hold for a shard: its own under the current split.
+ * Until it has some, those of the lane it came from in the split measured
+ * before, rather than an invented shorter watchdog.
+ */
+export const shardSamples = (shard: number) => {
+  const { samples } = configuredBudgets.e2eProductionShards;
+  const own = samples.filter(
+    (sample) => sample.of === E2E_SHARD_COUNT && sample.shard === shard,
+  );
+  if (own.length > 0) {
+    return own;
+  }
+  return samples.filter(
+    (sample) =>
+      sample.of !== E2E_SHARD_COUNT &&
+      sample.shard === Math.ceil((shard * sample.of) / E2E_SHARD_COUNT),
+  );
+};
+
 export const measuredShardBudget = (shard: number) => {
-  // The four-way plan subdivides each measured two-way lane. Until the timing
-  // cache accumulates direct samples, inherit the parent lane's conservative
-  // ceiling rather than inventing a shorter watchdog.
-  const measuredParentShard = Math.ceil(shard / 2);
-  const samples = configuredBudgets.e2eProductionShards.samples
-    .filter((sample) => sample.shard === measuredParentShard)
+  const samples = shardSamples(shard)
     .map((sample) => sample.seconds)
     .toSorted((left, right) => left - right);
   const p50 = samples.at(Math.ceil(samples.length * 0.5) - 1);

@@ -71,7 +71,7 @@ import {
 import { selectRootChecks } from "./ci-root-checks";
 import { withoutStaticReuseCondition } from "./ci-static-checks.test-support";
 import depthScriptTests from "./depth-script-tests.json" with { type: "json" };
-import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
+import { allE2eShards, E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 import { GENERATORS } from "./generated-files";
 import {
   type Context,
@@ -4758,7 +4758,7 @@ const runPlaywrightSelection = ({
   );
 };
 
-test.each([1, 2, 3, 4])(
+test.each(allE2eShards())(
   "full Playwright depth shards general and geometry projects independently: %s",
   (shard) => {
     const result = runPlaywrightSelection({ mode: "full", specs: "[]", shard });
@@ -4773,7 +4773,7 @@ test.each([1, 2, 3, 4])(
       "--grep-invert=route-smoke",
       "--project=chromium",
       "--project=heap-growth-canary",
-      `--shard=${shard}/4`,
+      `--shard=${shard}/${E2E_SHARD_COUNT}`,
       `${nodePath.resolve(import.meta.dir, "..")}/.github/actions/setup-playwright/run-in-image.sh`,
       "bun",
       "--filter",
@@ -4781,7 +4781,15 @@ test.each([1, 2, 3, 4])(
       "test:e2e",
       "--",
       "--project=docked-chat-geometry",
-      `--shard=${shard}/4`,
+      `--shard=${shard}/${E2E_SHARD_COUNT}`,
+      `${nodePath.resolve(import.meta.dir, "..")}/.github/actions/setup-playwright/run-in-image.sh`,
+      "bun",
+      "--filter",
+      "@stll/web",
+      "test:e2e",
+      "--",
+      "--project=steady-navigation",
+      `--shard=${shard}/${E2E_SHARD_COUNT}`,
     ]);
   },
 );
@@ -4816,11 +4824,11 @@ test("every production Playwright shard total comes from the matrix shard source
   const invocationLines = steps.flatMap(({ run }) =>
     (run ?? "").split("\n").filter((line) => line.includes("--shard=")),
   );
-  expect(invocationLines).toHaveLength(2);
+  expect(invocationLines).toHaveLength(3);
   expect(invocationLines.every((line) => line.includes(shardArgument))).toBe(
     true,
   );
-  expect(E2E_SHARD_COUNT).toBe(4);
+  expect(E2E_SHARD_COUNT).toBe(5);
 });
 
 const queueOnlyJobs = Object.fromEntries(

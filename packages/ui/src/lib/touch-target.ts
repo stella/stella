@@ -33,3 +33,11 @@ export const TOUCH_TARGET_CLASS =
  * behind the group.
  */
 export const TOUCH_TARGET_BEHIND_CLASS = `${TOUCH_TARGET_CLASS} pointer-coarse:after:-z-10`;
+
+/**
+ * The hit area of a word that stands alone in a line at least 44px tall (a
+ * column's label): the line's whole height around the word, so a finger needs
+ * not meet the letters. Its neighbours leave it 8px on each side.
+ */
+export const TOUCH_TARGET_LINE_CLASS =
+  "pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2.5 pointer-coarse:after:top-1/2 pointer-coarse:after:h-11 pointer-coarse:after:-translate-y-1/2";

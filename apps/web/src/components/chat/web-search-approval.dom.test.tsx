@@ -39,6 +39,8 @@ const {
 } = await import("@tanstack/react-router");
 const { AlwaysAllowedGroup, useAlwaysAllowed } =
   await import("@/routes/_protected.settings/-components/account/connections/always-allowed");
+const { Route: connectionsRoute } =
+  await import("@/routes/_protected.settings/account.connections");
 const original = globalThis.fetch;
 afterEach(async () => {
   await act(async () => cleanup());
@@ -778,24 +780,53 @@ test("a changed connection reads the list again", async () => {
   await waitFor(() => expect(view.container.textContent).toBe(""));
 });
 
-test("the list reads again on remount and never shows the previous member's rows", async () => {
+test("each visit to Connections reads the list once, with what a chat allowed a moment before", async () => {
+  let permissions: (typeof stored)[] = [];
+  const { wrap, calls, grantCalls, client } = fixture((request) =>
+    Response.json(
+      new URL(request.url).pathname === path
+        ? { permissions, organizationLimit: "none" }
+        : {},
+    ),
+  );
+  const { loader } = connectionsRoute.options;
+  if (typeof loader !== "function") {
+    throw new TypeError("Expected a route loader");
+  }
+  const view = render(wrap(null));
+  const visit = async () => {
+    view.rerender(wrap(null));
+    // The page's other reads are not what is shown here.
+    await act(
+      async () =>
+        await Promise.allSettled([
+          Reflect.apply(loader, undefined, [
+            { context: { queryClient: client, user: USER } },
+          ]),
+        ]),
+    );
+    view.rerender(wrap(<PermissionList />));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+  };
+  await visit();
+  expect(view.container.textContent).toBe("");
+  permissions = [stored];
+  await visit();
+  expect(view.getByText(/Antigravity/u)).toBeTruthy();
+  expect(calls.filter((call) => call === `GET ${path}`)).toHaveLength(2);
+  expect(grantCalls).toHaveLength(2);
+});
+
+test("the list never shows the previous member's rows", async () => {
   let reads = 0;
   const other = Promise.withResolvers<Response>();
-  const { wrap, calls, client } = fixture(async () =>
-    ++reads === 3
+  const { wrap } = fixture(async () =>
+    ++reads === 2
       ? await other.promise
-      : Response.json({
-          permissions: reads === 1 ? [] : [stored],
-          organizationLimit: "none",
-        }),
+      : Response.json({ permissions: [stored], organizationLimit: "none" }),
   );
   const view = render(wrap(<PermissionList />));
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(view.container.textContent).toBe("");
-  view.rerender(wrap(null));
-  view.rerender(wrap(<PermissionList />));
   await view.findByText(/Antigravity/u);
-  expect(calls).toEqual([`GET ${path}`, `GET ${path}`]);
   view.rerender(wrap(<PermissionList />, { ...USER, id: "member-two" }));
   expect(view.queryByText(/Antigravity/u)).toBeNull();
   other.resolve(

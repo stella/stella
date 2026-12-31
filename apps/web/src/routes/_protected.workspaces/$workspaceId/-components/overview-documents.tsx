@@ -19,7 +19,6 @@ import {
 import {
   ListGroup,
   ListGroupAction,
-  ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
   ListItemMedia,
@@ -40,7 +39,11 @@ import { useRenameEntity } from "@/lib/workspaces/mutations/entities";
 import { entitiesWindowOptions } from "@/lib/workspaces/queries/entities";
 
 import { FileNameEditor } from "./entry-name-editor";
-import { OverviewDocumentsList } from "./overview-view.pending";
+import {
+  OverviewDocumentActions,
+  OverviewDocumentsList,
+  OverviewGroupHeader,
+} from "./overview-view.pending";
 import { RowActions } from "./row-actions";
 
 const RECENT_DOCUMENTS_SHOWN = 3;
@@ -100,7 +103,7 @@ export const OverviewDocuments = ({
       : [];
   return (
     <ListGroup className="flex-1">
-      <ListGroupHeader>
+      <OverviewGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>
             {t("search.recentDocuments")}
@@ -125,7 +128,7 @@ export const OverviewDocuments = ({
             </Button>
           </ListGroupAction>
         )}
-      </ListGroupHeader>
+      </OverviewGroupHeader>
       <OverviewDocumentsList>
         {documentCount === 0 && (
           <ListItem layout="wrap">
@@ -258,8 +261,8 @@ const DocumentRow = ({
         format="relative"
         value={document.updatedAt ?? document.createdAt}
       />
-      {entity && (
-        <ListItemActions className="relative">
+      <OverviewDocumentActions>
+        {entity && (
           <RowActions
             workspaceId={workspaceId}
             entity={entity}
@@ -272,8 +275,8 @@ const DocumentRow = ({
             }
             onRename={() => setEditing(true)}
           />
-        </ListItemActions>
-      )}
+        )}
+      </OverviewDocumentActions>
     </ContextMenuSurface>
   );
 };
