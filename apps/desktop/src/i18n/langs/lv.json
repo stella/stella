@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Vēlreiz nospiediet <key>Esc</key>, lai atmestu šo diktātu.",
       "cancelHint": "<key>Esc</key> Atcelt",
-      "cleaningUpHint": "Nospiediet <key>Esc</key>, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
       "discard": "Atmest",
       "discardAgain": "Lai atmestu, nospiediet vēlreiz",
       "finish": "Pabeigt diktēšanu",
@@ -1245,6 +1244,7 @@
       "pause": "Apturēt diktēšanu",
       "paused": "Diktēšana apturēta",
       "resume": "Turpināt diktēšanu",
+      "skipHint": "<key>Esc</key> Izlaist",
       "switchFailed": "Neizdevās pārslēgt · <device></device>",
       "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet <key></key>",
       "waiting": "Tiek gaidīts stella AI…"

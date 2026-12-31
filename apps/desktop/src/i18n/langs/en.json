@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Press <key>Esc</key> again to discard this dictation.",
       "cancelHint": "<key>Esc</key> Cancel",
-      "cleaningUpHint": "Press <key>Esc</key> to type the text as heard.",
       "discard": "Discard",
       "discardAgain": "Press again to discard",
       "finish": "Finish dictation",
@@ -1245,6 +1244,7 @@
       "pause": "Pause dictation",
       "paused": "Dictation paused",
       "resume": "Resume dictation",
+      "skipHint": "<key>Esc</key> Skip",
       "switchFailed": "Couldn’t switch · <device></device>",
       "tapHint": "Press <key></key> twice to dictate hands-free",
       "waiting": "Waiting for stella AI…"
