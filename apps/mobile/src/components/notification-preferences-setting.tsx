@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { Linking, ScrollView, useWindowDimensions, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -52,6 +52,7 @@ export const NotificationPreferencesSetting = ({
     NOTIFICATION_CHANNEL.IN_APP,
   );
   const { fontScale, height } = useWindowDimensions();
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollTabs = fontScale > 1.3 || height < 480;
   const view = useSyncExternalStore(store.subscribe, store.read);
   const phone = useSyncExternalStore(phonePush.subscribe, phonePush.read);
@@ -83,7 +84,15 @@ export const NotificationPreferencesSetting = ({
     <SettingSegments
       role="tablist"
       selected={channel}
-      onSelect={setChannel}
+      onSelect={(next) => {
+        if (next === channel) {
+          return;
+        }
+        setChannel(next);
+        if (!scrollTabs) {
+          scroll.current?.scrollTo({ y: 0, animated: false });
+        }
+      }}
       items={NOTIFICATION_CHANNELS.map((value) => ({
         value,
         label: t(CHANNEL_LABEL_KEYS[value]),
@@ -94,7 +103,7 @@ export const NotificationPreferencesSetting = ({
     <View className="flex-1 gap-3">
       {scrollTabs ? null : tabs}
       <ScrollView
-        key={channel}
+        ref={scroll}
         alwaysBounceVertical={false}
         contentContainerStyle={{ paddingBottom: 24 }}
         showsVerticalScrollIndicator={false}
@@ -143,7 +152,7 @@ export const NotificationPreferencesSetting = ({
             />
           </View>
         ))}
-        <SettingsCard>
+        <SettingsCard key={channel}>
           {view.rows.map((row, index) => {
             const key = NOTIFICATION_KIND_MESSAGE_KEY[row.kind];
             const title = t(`kinds.${key}.title`);
