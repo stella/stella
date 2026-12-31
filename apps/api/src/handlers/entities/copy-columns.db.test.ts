@@ -205,21 +205,20 @@ const newMatter = async (columns: readonly Column[] = []) => {
     name: "Lease of the mill",
     reference: workspaceId.slice(-8),
   });
-  const columnIds: SafeId<"property">[] = [];
-  for (const column of [plain(DOCUMENTS, "file"), ...columns]) {
-    const id = createSafeId<"property">();
-    await database.insert(properties).values({
-      ...column,
-      id,
-      workspaceId,
-      status: "fresh",
-      system: columnIds.length === 0,
-      kinds: ["document"],
-    });
-    columnIds.push(id);
+  const rows = [plain(DOCUMENTS, "file"), ...columns].map((column, index) => ({
+    ...column,
+    id: createSafeId<"property">(),
+    workspaceId,
+    status: "fresh" as const,
+    system: index === 0,
+    kinds: ["document" as const],
+  }));
+  // Stored last to first: their order must come from the query, not the table.
+  for (const row of rows.toReversed()) {
+    await database.insert(properties).values(row);
   }
   const [documentColumn = panic("Seeded no column"), ...columnsOfItsOwn] =
-    columnIds;
+    rows.map(({ id }) => id);
   return { workspaceId, documentColumn, columnsOfItsOwn };
 };
 
@@ -1120,6 +1119,336 @@ describe("a move that has no place for something", () => {
     ).toHaveProperty("entityId");
     expect(await itemsIn(from.workspaceId)).toHaveLength(1);
   });
+});
+
+/** What the versions of a document hold in the "Note" columns, left to right. */
+type Notes = readonly (readonly (string | null)[])[];
+
+type NoteColumnsCase = {
+  rule: string;
+  /** How many columns of that one name each matter has. */
+  here: number;
+  there: number;
+  documents: Record<string, Notes>;
+  arrives: Record<string, Notes>;
+  /** In how many documents each column without a place holds a value. */
+  leftOut?: number[];
+};
+
+const NOTE_COLUMNS_CASES: NoteColumnsCase[] = [
+  {
+    rule: "two columns here and two there: each value has a column of its own",
+    here: 2,
+    there: 2,
+    documents: { A: [["a", null]], B: [[null, "b"]] },
+    arrives: { A: [["a", null]], B: [[null, "b"]] },
+  },
+  {
+    rule: "one document fills both of two columns",
+    here: 2,
+    there: 2,
+    documents: { A: [["a", "b"]] },
+    arrives: { A: [["a", "b"]] },
+  },
+  {
+    rule: "a value in the second of two columns stays in the second",
+    here: 2,
+    there: 2,
+    documents: { B: [[null, "b"]] },
+    arrives: { B: [[null, "b"]] },
+  },
+  {
+    rule: "three columns here and three there",
+    here: 3,
+    there: 3,
+    documents: {
+      A: [["a", null, null]],
+      B: [[null, "b", null]],
+      C: [[null, null, "c"]],
+    },
+    arrives: {
+      A: [["a", null, null]],
+      B: [[null, "b", null]],
+      C: [[null, null, "c"]],
+    },
+  },
+  {
+    rule: "with one free column the second is named as left out",
+    here: 2,
+    there: 1,
+    documents: { A: [["a", null]], B: [[null, "b"]] },
+    arrives: { A: [["a"]], B: [[null]] },
+    leftOut: [1],
+  },
+  {
+    rule: "with two free columns the third is named as left out",
+    here: 3,
+    there: 2,
+    documents: { A: [["a", "b", "c"]], C: [[null, null, "c"]] },
+    arrives: { A: [["a", "b"]], C: [[null, null]] },
+    leftOut: [2],
+  },
+  {
+    rule: "with too few free columns the empty one goes without",
+    here: 3,
+    there: 2,
+    documents: { A: [[null, "b", "c"]] },
+    arrives: { A: [["b", "c"]] },
+  },
+  {
+    rule: "one column here takes the first of two there",
+    here: 1,
+    there: 2,
+    documents: { A: [["a"]] },
+    arrives: { A: [["a", null]] },
+  },
+  {
+    rule: "two versions of one document use one column each",
+    here: 2,
+    there: 2,
+    documents: {
+      A: [
+        ["a", null],
+        [null, "b"],
+      ],
+    },
+    arrives: {
+      A: [
+        ["a", null],
+        [null, "b"],
+      ],
+    },
+  },
+];
+
+/** The "Note" values of every document, by version and column. */
+const notesIn = async (
+  workspaceId: SafeId<"workspace">,
+  columns: readonly SafeId<"property">[],
+) => {
+  const versions = await database
+    .select({ id: entityVersions.id, name: entities.name })
+    .from(entityVersions)
+    .innerJoin(entities, eq(entities.id, entityVersions.entityId))
+    .where(
+      and(
+        eq(entityVersions.workspaceId, workspaceId),
+        eq(entities.kind, "document"),
+      ),
+    )
+    .orderBy(entities.name, entityVersions.versionNumber);
+  const values = await database
+    .select({
+      versionId: fields.entityVersionId,
+      propertyId: fields.propertyId,
+      content: fields.content,
+    })
+    .from(fields)
+    .where(eq(fields.workspaceId, workspaceId));
+  const notes: Record<string, (string | null)[][]> = {};
+  for (const { id, name } of versions) {
+    const ofVersion = columns.map((column) => {
+      const content = values.find(
+        ({ versionId, propertyId }) =>
+          versionId === id && propertyId === column,
+      )?.content;
+      return content?.type === "text" ? content.value : null;
+    });
+    notes[name] = [...(notes[name] ?? []), ofVersion];
+  }
+  return notes;
+};
+
+/** A folder with the documents of a case, and the matter it goes to. */
+const folderOfNotes = async ({ here, there, documents }: NoteColumnsCase) => {
+  const noteColumns = (count: number) =>
+    Array.from({ length: count }, () => plain("Note", "text"));
+  const from = await newMatter(noteColumns(here));
+  const to = await newMatter(noteColumns(there));
+  const folderId = await newItem({
+    workspaceId: from.workspaceId,
+    kind: "folder",
+    name: "Contracts",
+  });
+  const valuesOf = (notes: readonly (string | null)[]) =>
+    notes.flatMap((note, index) =>
+      note === null
+        ? []
+        : [
+            {
+              propertyId:
+                from.columnsOfItsOwn[index] ?? panic("A value has no column"),
+              content: written(note),
+            },
+          ],
+    );
+  for (const [name, [first = [], ...later]] of Object.entries(documents)) {
+    const entityId = await newItem({
+      workspaceId: from.workspaceId,
+      parentId: folderId,
+      name,
+      values: valuesOf(first),
+    });
+    for (const [index, notes] of later.entries()) {
+      const versionId = createSafeId<"entityVersion">();
+      await database.insert(entityVersions).values({
+        id: versionId,
+        entityId,
+        workspaceId: from.workspaceId,
+        versionNumber: index + 2,
+      });
+      await database.insert(fields).values(
+        valuesOf(notes).map((value) => ({
+          ...value,
+          id: createSafeId<"field">(),
+          entityVersionId: versionId,
+          workspaceId: from.workspaceId,
+        })),
+      );
+      await database
+        .update(entities)
+        .set({ currentVersionId: versionId })
+        .where(eq(entities.id, entityId));
+    }
+  }
+  return { from, to, folderId };
+};
+
+describe("columns that share one name", () => {
+  test.each(NOTE_COLUMNS_CASES)("copy: $rule", async (columnsCase) => {
+    const { documents, arrives, leftOut = [] } = columnsCase;
+    const { from, to, folderId } = await folderOfNotes(columnsCase);
+
+    expect(
+      await transfer({
+        from: from.workspaceId,
+        to: to.workspaceId,
+        entityId: folderId,
+      }),
+    ).toMatchObject({
+      entityId: expect.any(String),
+      droppedColumns: leftOut.map((count) => ({
+        columnName: "Note",
+        documents: count,
+      })),
+    });
+    // A copy starts from the current version; a move takes them all.
+    expect(await notesIn(to.workspaceId, to.columnsOfItsOwn)).toEqual(
+      Object.fromEntries(
+        Object.entries(arrives).map(([name, notes]) => [name, notes.slice(-1)]),
+      ),
+    );
+    expect(await notesIn(from.workspaceId, from.columnsOfItsOwn)).toEqual(
+      documents,
+    );
+  });
+
+  test.each(NOTE_COLUMNS_CASES)("move: $rule", async (columnsCase) => {
+    const { documents, arrives, leftOut = [] } = columnsCase;
+    const { from, to, folderId } = await folderOfNotes(columnsCase);
+    const move = async (agreed: TransferOptions["agreed"] = {}) =>
+      await transfer({
+        from: from.workspaceId,
+        to: to.workspaceId,
+        entityId: folderId,
+        move: true,
+        agreed,
+      });
+
+    let answer = await move();
+    if (leftOut.length > 0) {
+      expect(answer).toMatchObject(
+        asksAbout(
+          leftOut.map((count) => ({ columnName: "Note", documents: count })),
+        ),
+      );
+      expect(await notesIn(from.workspaceId, from.columnsOfItsOwn)).toEqual(
+        documents,
+      );
+      answer = await move({ confirmedDroppedColumns: confirmationOf(answer) });
+    }
+
+    expect(answer).toMatchObject({ entityId: expect.any(String) });
+    expect(await notesIn(to.workspaceId, to.columnsOfItsOwn)).toEqual(arrives);
+    expect(await itemsIn(from.workspaceId)).toEqual([]);
+  });
+
+  test("a value only an earlier version holds takes no place from a copy, and does from a move", async () => {
+    const { from, to, folderId } = await folderOfNotes({
+      rule: "",
+      here: 2,
+      there: 1,
+      documents: {
+        A: [
+          ["a", null],
+          [null, "b"],
+        ],
+      },
+      arrives: {},
+    });
+    const request = {
+      from: from.workspaceId,
+      to: to.workspaceId,
+      entityId: folderId,
+    };
+
+    expect(await transfer({ ...request, move: true })).toMatchObject(
+      asksAbout([{ columnName: "Note", documents: 1 }]),
+    );
+    expect(await transfer(request)).toMatchObject({ droppedColumns: [] });
+    expect(await notesIn(to.workspaceId, to.columnsOfItsOwn)).toEqual({
+      A: [["b"]],
+    });
+  });
+
+  const byHand = { ...list("Document Type"), tool: BY_HAND };
+  const marked = documentType("Document Type");
+
+  test.each([
+    { there: "after the marked one", target: [marked, byHand], byHandAt: 1 },
+    { there: "before the marked one", target: [byHand, marked], byHandAt: 0 },
+    {
+      there: "after one that carries no mark yet",
+      target: [list("Document Type"), byHand],
+      byHandAt: 1,
+    },
+    {
+      there: "after the marked one, with an empty list before it here",
+      emptyBefore: [byHand],
+      target: [marked, byHand],
+      byHandAt: 1,
+    },
+  ])(
+    "a list filled by hand goes to the one filled by hand, not to the document type column: $there",
+    async ({ emptyBefore = [], target, byHandAt }) => {
+      const from = await newMatter([...emptyBefore, byHand]);
+      const to = await newMatter(target);
+      const source = from.columnsOfItsOwn.at(-1) ?? panic("No column");
+      const entityId = await newItem({
+        workspaceId: from.workspaceId,
+        values: [{ propertyId: source, content: chosen("NDA") }],
+      });
+
+      expect(
+        await transfer({
+          from: from.workspaceId,
+          to: to.workspaceId,
+          entityId,
+        }),
+      ).toMatchObject({ droppedColumns: [] });
+      expect(
+        await database
+          .select({ propertyId: fields.propertyId, content: fields.content })
+          .from(fields)
+          .where(eq(fields.workspaceId, to.workspaceId)),
+      ).toEqual([
+        {
+          propertyId: to.columnsOfItsOwn[byHandAt] ?? panic("No column"),
+          content: chosen("NDA"),
+        },
+      ]);
+    },
+  );
 });
 
 test("a copied folder keeps its documents inside, in the folder that was chosen", async () => {
