@@ -42,18 +42,24 @@ import { Result, TaggedError } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
-import { collapseHtmlWhitespace } from "@stll/case-law-parsers/html-whitespace";
+import {
+  collapseHtmlWhitespace,
+  isHtmlBlock,
+} from "@stll/case-law-parsers/html-whitespace";
+import { createFractionSpacer } from "@stll/case-law-parsers/mixed-fraction";
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import {
+  appendTextInline,
   isExcludedHtmlTag,
   ownTableRows,
   visibleHtmlText,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
-import { type AnyNode, isTag, isText } from "@stll/html/nodes";
+import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
 import {
   type Block,
@@ -239,37 +245,78 @@ const wholly = (
 
 const CENTRED_STYLE = /text-align:\s*center/iu;
 const COLLECTION_REASONS_HEADING_RE = /^z\s+(?:odůvodnění|odôvodnenia)\s*:?$/iu;
-const BLOCK_CHILDREN_SELECTOR =
-  "p, div, section, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6";
 
-const splitInlinesOnLineBreaks = (inlines: readonly Inline[]): Inline[][] => {
-  const segments: Inline[][] = [[]];
-  const pushToCurrent = (node: Inline): void => {
-    const current = segments.at(-1);
-    if (current !== undefined) {
-      current.push(node);
+type InlineMark =
+  | { type: "bold" }
+  | { type: "italic" }
+  | { type: "superscript" }
+  | { type: "link"; href: string };
+
+const sameMark = (inline: Inline, mark: InlineMark): boolean =>
+  inline.type === mark.type &&
+  (mark.type !== "link" ||
+    (inline.type === "link" && inline.href === mark.href));
+
+const appendMarkedInline = (
+  target: Inline[],
+  marks: readonly InlineMark[],
+  leaf: Inline,
+): void => {
+  const [first, ...rest] = marks;
+  if (first === undefined) {
+    if (leaf.type === "text") {
+      appendTextInline(target, leaf.text);
+    } else {
+      target.push(leaf);
     }
-  };
-  for (const inline of inlines) {
-    if (inline.type === "line-break") {
-      segments.push([]);
-      continue;
-    }
-    if (hasInlineChildren(inline)) {
-      const childSegments = splitInlinesOnLineBreaks(inline.children);
-      for (const [index, children] of childSegments.entries()) {
-        if (index > 0) {
-          segments.push([]);
-        }
-        if (children.length > 0) {
-          pushToCurrent({ ...inline, children });
-        }
-      }
-      continue;
-    }
-    pushToCurrent(inline);
+    return;
   }
-  return segments;
+  const last = target.at(-1);
+  if (last !== undefined && hasInlineChildren(last) && sameMark(last, first)) {
+    appendMarkedInline(last.children, rest, leaf);
+    return;
+  }
+  const children: Inline[] = [];
+  appendMarkedInline(children, rest, leaf);
+  if (children.length > 0) {
+    target.push(
+      first.type === "link"
+        ? { type: "link", href: first.href, children }
+        : { type: first.type, children },
+    );
+  }
+};
+
+const inlineMarkOf = (
+  tag: string,
+  element: cheerio.Cheerio<AnyNode>,
+): InlineMark | undefined => {
+  if (tag === "b" || tag === "strong") {
+    return { type: "bold" };
+  }
+  if (tag === "i" || tag === "em") {
+    return { type: "italic" };
+  }
+  if (tag === "sup") {
+    return { type: "superscript" };
+  }
+  if (tag === "a") {
+    const href = element.attr("href");
+    return href ? { type: "link", href } : undefined;
+  }
+  return undefined;
+};
+
+const hasBlockDescendant = (node: Element): boolean => {
+  for (const child of node.children) {
+    if (!isTag(child) || isExcludedHtmlTag(child.tagName.toLowerCase())) {
+      continue;
+    }
+    if (isHtmlBlock(child) || hasBlockDescendant(child)) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const parseSpan = (value: string | undefined): number | undefined => {
@@ -280,170 +327,259 @@ const parseSpan = (value: string | undefined): number | undefined => {
   return Result.isOk(parsed) && parsed.value >= 2 ? parsed.value : undefined;
 };
 
-const tableDrafts = (
+type WalkContext = {
+  inCell: boolean;
+  marks: readonly InlineMark[];
+  paragraphRole: ParagraphRole | undefined;
+  preserveLineBreaks: boolean;
+};
+
+const readTableCell = (
   $: cheerio.CheerioAPI,
-  element: cheerio.Cheerio<AnyNode>,
-  nextGroup: () => number,
-): BlockDraft[] => {
-  const out: BlockDraft[] = [];
-  const caption = element.children("caption").first();
-  if (caption.length > 0) {
-    const captionInlines = walkInlines($, caption, {
-      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
-    });
-    if (collapse(normalizeInlineLine(captionInlines).plainText) !== "") {
-      out.push({
-        type: "paragraph",
-        role: undefined,
-        inlines: captionInlines,
-        sourceGroup: nextGroup(),
-      });
-    }
-  }
-  const rows: TableCell[][] = [];
-  for (const row of ownTableRows(element).toArray()) {
-    const cells = $(row).children("td, th").toArray();
-    if (cells.length === 0) {
+  cell: AnyNode,
+  marks: readonly InlineMark[],
+): TableCell => {
+  const cellDrafts = walkBlocks($, $(cell), {
+    inCell: true,
+    initialMarks: marks,
+  });
+  const parts: Inline[][] = [];
+  for (const draft of cellDrafts) {
+    if (draft.type === "table") {
       continue;
     }
-    rows.push(
-      cells.map((cell): TableCell => {
-        const line = normalizeInlineLine(
-          collapseHtmlWhitespace(
-            walkInlines($, $(cell), {
-              scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
-            }),
-          ),
-        );
-        const colSpan = parseSpan($(cell).attr("colspan"));
-        const rowSpan = parseSpan($(cell).attr("rowspan"));
-        return {
-          inlines: line.inlines,
-          plainText: line.plainText,
-          ...(isTag(cell) && cell.name === "th"
-            ? { header: true as const }
-            : {}),
-          ...(colSpan === undefined ? {} : { colSpan }),
-          ...(rowSpan === undefined ? {} : { rowSpan }),
-        };
-      }),
+    const normalized = normalizeInlineLine(
+      collapseHtmlWhitespace(draft.inlines),
     );
+    if (collapse(normalized.plainText) !== "") {
+      parts.push(normalized.inlines);
+    }
   }
-  if (rows.some((row) => row.some((cell) => collapse(cell.plainText) !== ""))) {
-    out.push({ type: "table", rows, sourceGroup: nextGroup() });
+  const combined: Inline[] = [];
+  for (const [index, part] of parts.entries()) {
+    if (index > 0) {
+      combined.push({ type: "line-break" });
+    }
+    pushEach(combined, part);
   }
-  return out;
+  const line = normalizeInlineLine(combined);
+  const colSpan = parseSpan($(cell).attr("colspan"));
+  const rowSpan = parseSpan($(cell).attr("rowspan"));
+  return {
+    inlines: line.inlines,
+    plainText: line.plainText,
+    ...(isTag(cell) && cell.name === "th" ? { header: true as const } : {}),
+    ...(colSpan === undefined ? {} : { colSpan }),
+    ...(rowSpan === undefined ? {} : { rowSpan }),
+  };
 };
 
 /**
- * A paragraph's shape, read from its markup and collection heading line:
- * - centred bold paragraphs stay one section heading (preserving `<br>` inside
- *   two-line Roman headings like `II.\nDovolání a vyjádření k němu`);
- * - body paragraphs split at `<br>` so older entries that pack an entire
- *   reasoning into one `<p>` become separate paragraphs;
- * - a standalone unbolded `Z odůvodnění:` / `Z odôvodnenia:` line (whether
- *   its own `<p>` or the first line before `<br>`) is a section heading.
+ * One walk for blocks at any depth — in body markup, inside inline wrappers,
+ * and inside table cells (including nested tables):
+ * - block borders always end the current inline run and start a fresh source
+ *   group so adjacent blocks never glue words;
+ * - inline runs stay one paragraph with their formatting marks (`em`,
+ *   `strong`, `sup`, `a`), carrying marks into misnested block descendants;
+ * - centred bold `<p>` headings stay one section heading with `<br>` kept;
+ * - body `<br>` splits into paragraphs within the same source group, and a
+ *   standalone `Z odůvodnění:` / `Z odôvodnenia:` line becomes a heading;
+ * - top-level `<table>` emits caption blocks followed by a `TableBlock` whose
+ *   cells are read through this same walk (`inCell: true`).
  */
-const paragraphDrafts = (
-  $: cheerio.CheerioAPI,
-  element: cheerio.Cheerio<AnyNode>,
-  sourceGroup: number,
-): BlockDraft[] => {
-  const inlines = walkInlines($, element, {
-    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
-  });
-  if (
-    CENTRED_STYLE.test(element.attr("style") ?? "") &&
-    wholly(element, "strong, b")
-  ) {
-    return [{ type: "heading", role: "section-heading", inlines, sourceGroup }];
-  }
-  const role: ParagraphRole | undefined = wholly(element, "em, i")
-    ? "apparatus"
-    : undefined;
-  return splitInlinesOnLineBreaks(inlines).map((segment): BlockDraft => {
-    const plain = collapse(
-      normalizeInlineLine(collapseHtmlWhitespace(segment)).plainText,
-    );
-    if (COLLECTION_REASONS_HEADING_RE.test(plain)) {
-      return {
-        type: "heading",
-        role: "section-heading",
-        inlines: segment,
-        sourceGroup,
-      };
-    }
-    return { type: "paragraph", role, inlines: segment, sourceGroup };
-  });
-};
-
-/** Every block under `root`, in printed order. */
-const textDrafts = (
+const walkBlocks = (
   $: cheerio.CheerioAPI,
   root: cheerio.Cheerio<AnyNode>,
+  options: { inCell: boolean; initialMarks: readonly InlineMark[] },
 ): BlockDraft[] => {
   const drafts: BlockDraft[] = [];
-  let groupCounter = 0;
-  const nextGroup = (): number => {
+  let groupCounter = 1;
+  let currentGroup = groupCounter;
+  let buffer: Inline[] = [];
+  let spacer = createFractionSpacer();
+
+  const bumpGroup = (): void => {
     groupCounter += 1;
-    return groupCounter;
+    currentGroup = groupCounter;
   };
-  const visit = (node: AnyNode): void => {
-    if (isText(node)) {
+
+  const flush = (role: ParagraphRole | undefined, asHeading: boolean): void => {
+    if (buffer.length === 0) {
+      return;
+    }
+    const inlines = buffer;
+    buffer = [];
+    spacer = createFractionSpacer();
+    if (asHeading) {
       drafts.push({
-        type: "paragraph",
-        role: undefined,
-        inlines: [{ type: "text", text: node.data }],
-        sourceGroup: nextGroup(),
+        type: "heading",
+        role: "section-heading",
+        inlines,
+        sourceGroup: currentGroup,
       });
       return;
     }
-    if (!isTag(node) || isExcludedHtmlTag(node.name) || node.name === "hr") {
+    if (!options.inCell) {
+      const plain = collapse(
+        normalizeInlineLine(collapseHtmlWhitespace(inlines)).plainText,
+      );
+      if (COLLECTION_REASONS_HEADING_RE.test(plain)) {
+        drafts.push({
+          type: "heading",
+          role: "section-heading",
+          inlines,
+          sourceGroup: currentGroup,
+        });
+        return;
+      }
+    }
+    drafts.push({
+      type: "paragraph",
+      role,
+      inlines,
+      sourceGroup: currentGroup,
+    });
+  };
+
+  const visit = (node: AnyNode, ctx: WalkContext): void => {
+    if (isText(node)) {
+      if (node.data !== "") {
+        spacer.follow(node.data);
+        appendMarkedInline(buffer, ctx.marks, {
+          type: "text",
+          text: node.data,
+        });
+      }
+      return;
+    }
+    if (!isTag(node)) {
+      return;
+    }
+    const tag = node.tagName.toLowerCase();
+    if (isExcludedHtmlTag(tag)) {
+      return;
+    }
+    if (tag === "hr") {
+      flush(ctx.paragraphRole, false);
+      bumpGroup();
+      return;
+    }
+    if (tag === "br") {
+      if (ctx.preserveLineBreaks) {
+        appendMarkedInline(buffer, ctx.marks, { type: "line-break" });
+        spacer.follow("\n");
+      } else {
+        flush(ctx.paragraphRole, false);
+      }
       return;
     }
     const element = $(node);
-    switch (node.name) {
-      case "p":
-        for (const draft of paragraphDrafts($, element, nextGroup())) {
-          drafts.push(draft);
+    if (tag === "table" && !ctx.inCell) {
+      flush(ctx.paragraphRole, false);
+      bumpGroup();
+      const captionCtx: WalkContext = {
+        ...ctx,
+        paragraphRole: undefined,
+        preserveLineBreaks: false,
+      };
+      for (const caption of element.children("caption").toArray()) {
+        for (const child of caption.children) {
+          visit(child, captionCtx);
         }
-        return;
-      case "table":
-        for (const draft of tableDrafts($, element, nextGroup)) {
-          drafts.push(draft);
+        flush(undefined, false);
+        bumpGroup();
+      }
+      const rows: TableCell[][] = [];
+      for (const row of ownTableRows(element).toArray()) {
+        const cells = $(row).children("td, th").toArray();
+        if (cells.length === 0) {
+          continue;
         }
-        return;
-      case "div":
-      case "section":
-      case "blockquote":
-      case "ul":
-      case "ol":
-        for (const child of node.children) {
-          visit(child);
-        }
-        return;
-      default:
-        // Older entries occasionally leave an unclosed inline wrapper (`<em>`)
-        // around multiple `<p>` blocks; descend so those paragraphs survive.
-        if (element.children(BLOCK_CHILDREN_SELECTOR).length > 0) {
+        rows.push(cells.map((cell) => readTableCell($, cell, ctx.marks)));
+      }
+      if (
+        rows.some((row) => row.some((cell) => collapse(cell.plainText) !== ""))
+      ) {
+        drafts.push({ type: "table", rows, sourceGroup: currentGroup });
+      }
+      bumpGroup();
+      return;
+    }
+    if (isHtmlBlock(node)) {
+      flush(ctx.paragraphRole, false);
+      bumpGroup();
+      if (tag === "p" && !ctx.inCell && !hasBlockDescendant(node)) {
+        if (
+          CENTRED_STYLE.test(element.attr("style") ?? "") &&
+          wholly(element, "strong, b")
+        ) {
+          const headingCtx: WalkContext = {
+            ...ctx,
+            paragraphRole: undefined,
+            preserveLineBreaks: true,
+          };
           for (const child of node.children) {
-            visit(child);
+            visit(child, headingCtx);
           }
+          flush(undefined, true);
+          bumpGroup();
           return;
         }
-        drafts.push({
-          type: "paragraph",
-          role: undefined,
-          inlines: walkInlines($, element, {
-            scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
-          }),
-          sourceGroup: nextGroup(),
-        });
+        const role: ParagraphRole | undefined = wholly(element, "em, i")
+          ? "apparatus"
+          : undefined;
+        const pCtx: WalkContext = {
+          ...ctx,
+          paragraphRole: role,
+          preserveLineBreaks: false,
+        };
+        for (const child of node.children) {
+          visit(child, pCtx);
+        }
+        flush(role, false);
+        bumpGroup();
+        return;
+      }
+      const blockCtx: WalkContext = {
+        ...ctx,
+        paragraphRole: undefined,
+        preserveLineBreaks: false,
+      };
+      for (const child of node.children) {
+        visit(child, blockCtx);
+      }
+      flush(undefined, false);
+      bumpGroup();
+      return;
+    }
+
+    if (tag !== "sup") {
+      const gap = spacer.gapBefore(node);
+      if (gap !== "") {
+        spacer.follow(gap);
+        appendMarkedInline(buffer, ctx.marks, { type: "text", text: gap });
+      }
+    }
+    const addedMark = inlineMarkOf(tag, element);
+    const childCtx =
+      addedMark === undefined
+        ? ctx
+        : { ...ctx, marks: [...ctx.marks, addedMark] };
+    for (const child of node.children) {
+      visit(child, childCtx);
     }
   };
+
+  const rootCtx: WalkContext = {
+    inCell: options.inCell,
+    marks: options.initialMarks,
+    paragraphRole: undefined,
+    preserveLineBreaks: false,
+  };
   for (const node of root.contents().toArray()) {
-    visit(node);
+    visit(node, rootCtx);
   }
+  flush(undefined, false);
   return drafts;
 };
 
@@ -646,12 +782,15 @@ export const parseCzNsSbirkaText = (
     },
   });
   heading.remove();
-  const drafts = textDrafts($, body);
+  const drafts = walkBlocks($, body, { inCell: false, initialMarks: [] });
   if (
     !drafts.some((draft) =>
       draft.type === "table"
         ? true
-        : collapse(normalizeInlineLine(draft.inlines).plainText) !== "",
+        : collapse(
+            normalizeInlineLine(collapseHtmlWhitespace(draft.inlines))
+              .plainText,
+          ) !== "",
     )
   ) {
     return Result.err(

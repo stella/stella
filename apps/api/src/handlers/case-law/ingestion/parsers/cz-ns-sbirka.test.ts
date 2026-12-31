@@ -6,7 +6,11 @@ import {
   parseCzNsSbirkaText as uncheckedParseCzNsSbirkaText,
   readCzNsSbirkaPage,
 } from "@stll/case-law-parsers/cz-ns-sbirka";
+import { isHtmlBlock } from "@stll/case-law-parsers/html-whitespace";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { isExcludedHtmlTag } from "@stll/case-law-parsers/shared-inlines";
+import { load } from "@stll/html";
+import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 
 import {
   CZ_NS_SBIRKA_RECORDINGS,
@@ -390,6 +394,97 @@ describe("the collection's text", () => {
     }
   });
 
+  test("table cells separate block children and nested tables without gluing words", () => {
+    const cellBlocks = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<table><tr>` +
+        `<td><p>První věta</p><p>Druhá věta</p></td>` +
+        `<td><p>Třetí</p><div>Čtvrtá</div></td>` +
+        `</tr></table>`,
+      IDENTITY,
+    );
+    if (Result.isError(cellBlocks)) {
+      throw cellBlocks.error;
+    }
+    const table = cellBlocks.value.documentAst.blocks[1];
+    if (table?.type !== "table") {
+      throw new Error("Expected TableBlock");
+    }
+    expect(table.rows.map((row) => row.map((cell) => cell.plainText))).toEqual([
+      ["První věta\nDruhá věta", "Třetí\nČtvrtá"],
+    ]);
+
+    const nestedTable = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<table><tr><td>Outer<table><tr><td>Inner1</td><td>Inner2</td></tr></table>Tail</td></tr></table>`,
+      IDENTITY,
+    );
+    if (Result.isError(nestedTable)) {
+      throw nestedTable.error;
+    }
+    const outer = nestedTable.value.documentAst.blocks[1];
+    if (outer?.type !== "table") {
+      throw new Error("Expected outer TableBlock");
+    }
+    expect(outer.rows.map((row) => row.map((cell) => cell.plainText))).toEqual([
+      ["Outer\nInner1\nInner2\nTail"],
+    ]);
+  });
+
+  test("blocks at any depth inside inline elements separate cleanly while keeping inline runs and marks", () => {
+    // Review Input A: blocks nested below multiple inline wrappers.
+    const deepInline = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<em><span><p>První odstavec.</p><p>Druhý odstavec.</p></span></em>`,
+      IDENTITY,
+    );
+    if (Result.isError(deepInline)) {
+      throw deepInline.error;
+    }
+    expect(
+      deepInline.value.documentAst.blocks
+        .slice(1)
+        .map((block) => block.plainText),
+    ).toEqual(["První odstavec.", "Druhý odstavec."]);
+
+    // Review Input B: mixed inline run before nested blocks stays one paragraph with marks.
+    const mixedInline = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<em>Úvod <strong>tučně</strong><p>První</p><p>Druhý</p></em>`,
+      IDENTITY,
+    );
+    if (Result.isError(mixedInline)) {
+      throw mixedInline.error;
+    }
+    const bodyBlocks = mixedInline.value.documentAst.blocks.slice(1);
+    expect(bodyBlocks.map((block) => block.plainText)).toEqual([
+      "Úvod tučně",
+      "První",
+      "Druhý",
+    ]);
+    expect(
+      bodyBlocks[0]?.type === "paragraph" ? bodyBlocks[0].inlines : undefined,
+    ).toEqual([
+      {
+        type: "italic",
+        children: [
+          { type: "text", text: "Úvod " },
+          { type: "bold", children: [{ type: "text", text: "tučně" }] },
+        ],
+      },
+    ]);
+    expect(
+      bodyBlocks[1]?.type === "paragraph" ? bodyBlocks[1].inlines : undefined,
+    ).toEqual([
+      { type: "italic", children: [{ type: "text", text: "První" }] },
+    ]);
+    expect(
+      bodyBlocks[2]?.type === "paragraph" ? bodyBlocks[2].inlines : undefined,
+    ).toEqual([
+      { type: "italic", children: [{ type: "text", text: "Druhý" }] },
+    ]);
+  });
+
   test("reportEdition keeps section edition when body chapter I has no prose before chapter II (review input A)", () => {
     const inputA = parseCzNsSbirkaText(
       `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
@@ -501,6 +596,67 @@ describe("the collection's text", () => {
       expect({ postId, reportEdition: parsed.value.reportEdition }).toEqual({
         postId,
         reportEdition: undefined,
+      });
+    }
+  });
+
+  test("every recorded page retains exact words and order against an independent HTML reading", () => {
+    const readIndependentWords = (html: string): string[] => {
+      const $ = load(`<body>${html}</body>`);
+      const parts: string[] = [];
+      const walk = (node: AnyNode): void => {
+        if (isText(node)) {
+          parts.push(node.data);
+          return;
+        }
+        if (!isTag(node) || isExcludedHtmlTag(node.tagName.toLowerCase())) {
+          return;
+        }
+        const tag = node.tagName.toLowerCase();
+        if (tag === "br" || tag === "hr") {
+          parts.push(" ");
+          return;
+        }
+        const block = isHtmlBlock(node);
+        if (block) {
+          parts.push(" ");
+        }
+        for (const child of node.children) {
+          walk(child);
+        }
+        if (block) {
+          parts.push(" ");
+        }
+      };
+      for (const child of $("body").contents().toArray()) {
+        walk(child);
+      }
+      const joined = parts.join("").replace(/\s+/gu, " ").trim();
+      return joined === "" ? [] : joined.split(" ");
+    };
+
+    for (const postId of CZ_NS_SBIRKA_RECORDINGS) {
+      const page = readCzNsSbirkaPage(czNsSbirkaRecordedPage(postId));
+      const parsed = parseCzNsSbirkaText(page.textHtml ?? "", {
+        ...IDENTITY,
+        postId,
+      });
+      if (Result.isError(parsed)) {
+        throw parsed.error;
+      }
+      const actualJoined = parsed.value.documentAst.blocks
+        .map((block) =>
+          block.type === "paragraph" && block.number !== undefined
+            ? `${String(block.number)}. ${block.plainText}`
+            : block.plainText,
+        )
+        .join("\n")
+        .replace(/\s+/gu, " ")
+        .trim();
+      const actualWords = actualJoined === "" ? [] : actualJoined.split(" ");
+      expect({ postId, words: actualWords }).toEqual({
+        postId,
+        words: readIndependentWords(page.textHtml ?? ""),
       });
     }
   });
