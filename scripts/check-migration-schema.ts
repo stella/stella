@@ -22,14 +22,16 @@ const MISSING_MIGRATION_MESSAGE =
   "ERROR: Database schema changed without a migration file in apps/api/drizzle/.";
 
 /**
- * Holds the USING and WITH CHECK texts of every schema policy to the migrated
- * database, so this check leaves those two texts to it. Every change under
- * apps/api/src/db or apps/api/drizzle runs it: `API_ALL_RULES` in
- * api-test-impact.ts selects the full API suite for both.
+ * Hold the USING and WITH CHECK texts of every schema policy to the migrated
+ * database, so this check leaves those two texts to them: the first compares
+ * the schema with the policy census, the second the census with a migrated
+ * Postgres. Every change under apps/api/src/db or apps/api/drizzle runs both:
+ * `API_ALL_RULES` in api-test-impact.ts selects the full suites.
  */
-export const POLICY_TEXT_TEST = "apps/api/src/tests/pglite-policies.db.test.ts";
-
-const MISSING_POLICY_TEXT_TEST_MESSAGE = `ERROR: ${POLICY_TEXT_TEST} is missing. It alone compares policy texts with the migrations; restore it, or compare the texts here again.`;
+export const POLICY_TEXT_TESTS = [
+  "apps/api/src/tests/pglite-policies.db.test.ts",
+  "apps/api/src/lib/db/role-privilege-census.db.test.ts",
+] as const;
 
 const canonicalJson = (value: unknown): string => {
   if (Array.isArray(value)) {
@@ -271,10 +273,13 @@ export const checkMigrationRequirement = async (
   root: string,
   baseRef: string,
 ) => {
-  if (!existsSync(path.join(root, POLICY_TEXT_TEST))) {
+  const missingTests = POLICY_TEXT_TESTS.filter(
+    (file) => !existsSync(path.join(root, file)),
+  );
+  if (missingTests.length > 0) {
     return {
       status: "policy-text-test-missing",
-      message: MISSING_POLICY_TEXT_TEST_MESSAGE,
+      message: `ERROR: ${missingTests.join(", ")} is missing. This check leaves policy texts to it; restore it, or compare the texts here again.`,
     } as const;
   }
 

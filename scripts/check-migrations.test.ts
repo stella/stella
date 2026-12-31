@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { selectApiTestImpact } from "./api-test-impact";
-import { POLICY_TEXT_TEST } from "./check-migration-schema";
+import { POLICY_TEXT_TESTS } from "./check-migration-schema";
+import { changedPathsKeepFullSuite } from "./ci-postgres-test-plan";
 
 const fixtures: string[] = [];
 // Host git config (signed tags, hooks) must not change fixture repositories.
@@ -38,10 +39,10 @@ const createFixture = ({ linkModules = true } = {}) => {
   );
   writeFileSync(path.join(root, "apps/api/src/db/schema/one.ts"), table());
   writeFileSync(path.join(root, "apps/api/src/db/schema/two.ts"), "");
-  mkdirSync(path.dirname(path.join(root, POLICY_TEXT_TEST)), {
-    recursive: true,
-  });
-  writeFileSync(path.join(root, POLICY_TEXT_TEST), "");
+  for (const file of POLICY_TEXT_TESTS) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), "");
+  }
   writeFileSync(path.join(root, ".gitignore"), "node_modules/\n");
   writeFileSync(
     path.join(root, "package.json"),
@@ -185,17 +186,19 @@ test.each([
   );
 });
 
-test("the check fails without the test that compares the policy texts", () => {
+test.each(POLICY_TEXT_TESTS)("the check fails without %s", (file) => {
   const { root } = createFixture();
-  rmSync(path.join(root, POLICY_TEXT_TEST));
+  rmSync(path.join(root, file));
   const result = runGuard(root);
   expect(result.exitCode).toBe(1);
-  expect(result.stderr.toString()).toContain(`${POLICY_TEXT_TEST} is missing`);
+  expect(result.stderr.toString()).toContain(`ERROR: ${file} is missing`);
 });
 
-test("a schema or migration change runs every API test, the policy texts' included", () => {
+test("a schema or migration change runs every API and Postgres test, the policy texts' included", () => {
   const root = path.resolve(import.meta.dir, "..");
-  expect(existsSync(path.join(root, POLICY_TEXT_TEST))).toBe(true);
+  for (const file of POLICY_TEXT_TESTS) {
+    expect(existsSync(path.join(root, file)), file).toBe(true);
+  }
   for (const file of [
     "apps/api/src/db/rls.ts",
     "apps/api/src/db/schema/entities.ts",
@@ -204,6 +207,17 @@ test("a schema or migration change runs every API test, the policy texts' includ
     expect(selectApiTestImpact({ root, changed: [file] }).mode, file).toBe(
       "all",
     );
+    for (const event of ["pull_request", "merge_group"]) {
+      expect(
+        changedPathsKeepFullSuite({
+          event,
+          scopeUnknown: false,
+          changed: [file],
+          root,
+        }),
+        `${event} ${file}`,
+      ).toBe(true);
+    }
   }
 });
 
