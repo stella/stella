@@ -287,6 +287,13 @@ impl Preview {
     true
   }
 
+  /// `cloud_waiting`, blocked first when a password field has focus: waiting
+  /// may open the card, and one never opens beside such a field.
+  fn wait_for_cloud(&mut self, waiting: bool, on_password: bool) -> bool {
+    let blocked = waiting && on_password && self.block();
+    self.cloud_waiting(waiting) || blocked
+  }
+
   fn no_sound(&mut self, device: Option<String>) -> bool {
     if device.is_some() && (self.snapshot.paused || !self.can_warn_about_sound()) {
       return false;
@@ -794,9 +801,14 @@ pub fn text(app: &AppHandle, text: &str, cancelled: &AtomicBool) {
   });
 }
 
-pub(crate) fn cloud_waiting(app: &AppHandle, waiting: bool, cancelled: &AtomicBool) {
+pub(crate) fn cloud_waiting(
+  app: &AppHandle,
+  waiting: bool,
+  on_password: bool,
+  cancelled: &AtomicBool,
+) {
   apply(app, |preview| {
-    !cancelled.load(Ordering::SeqCst) && preview.cloud_waiting(waiting)
+    !cancelled.load(Ordering::SeqCst) && preview.wait_for_cloud(waiting, on_password)
   });
 }
 
@@ -2439,10 +2451,28 @@ mod tests {
 
     assert!(preview.cloud_waiting(false));
     assert!(!preview.visible());
+  }
 
-    // A password field hides the card although stella AI still waits.
+  #[test]
+  fn waiting_never_opens_the_card_beside_a_password_field() {
+    // Focus is on the field when the wait starts, while speaking or after.
+    for released in [false, true] {
+      let mut preview = Preview::default();
+      preview.start();
+      if released {
+        preview.release();
+      }
+      preview.wait_for_cloud(true, true);
+      assert!(!preview.visible(), "released: {released}");
+      assert!(!preview.wait_for_cloud(true, false));
+      assert!(!preview.visible(), "released: {released}");
+    }
+
+    // Focus reaches the field during the wait.
+    let mut preview = Preview::default();
     preview.start();
-    assert!(preview.cloud_waiting(true));
+    assert!(preview.wait_for_cloud(true, false));
+    assert!(preview.visible());
     assert!(preview.block());
     assert!(!preview.visible());
   }

@@ -534,31 +534,37 @@ test("Arabic RTL orders the footer pairs right-to-left with key before label", a
   ).toBeLessThanOrEqual(1);
 });
 
-test("a key named in Arabic words starts with its symbol on the right", async ({
-  page,
-}) => {
-  await openPanel(
+for (const name of ["⌘", "Ctrl"]) {
+  test(`a key named in Arabic words starts on the right (${name})`, async ({
     page,
-    "light",
-    { stage: "locked", text: "", anchor: "top", finishKey: "⌘ الأيمن" },
-    "ar",
-  );
-  const key = page.locator('[data-slot="dictation-footer"] kbd').first();
-  await expect(key).toHaveText("⌘ الأيمن");
-  const { symbol, word } = await key.evaluate((cap) => {
-    const text = cap.firstChild;
-    const left = (start: number, end: number) => {
-      const range = document.createRange();
-      if (text) {
-        range.setStart(text, start);
-        range.setEnd(text, end);
-      }
-      return range.getBoundingClientRect().left;
-    };
-    return { symbol: left(0, 1), word: left(2, 8) };
+  }) => {
+    const label = `${name} الأيمن`;
+    await openPanel(
+      page,
+      "light",
+      { stage: "locked", text: "", anchor: "top", finishKey: label },
+      "ar",
+    );
+    const key = page.locator('[data-slot="dictation-footer"] kbd').first();
+    await expect(key).toHaveText(label);
+    const { symbol, word } = await key.evaluate((cap, split) => {
+      const text = cap.firstChild;
+      const left = (start: number, end: number) => {
+        const range = document.createRange();
+        if (text) {
+          range.setStart(text, start);
+          range.setEnd(text, end);
+        }
+        return range.getBoundingClientRect().left;
+      };
+      return {
+        symbol: left(0, split),
+        word: left(split + 1, cap.textContent.length),
+      };
+    }, name.length);
+    expect(symbol).toBeGreaterThan(word);
   });
-  expect(symbol).toBeGreaterThan(word);
-});
+}
 
 for (const stage of ["listening", "finishing"] as const) {
   test(`the waiting line opens the card before the first words (${stage})`, async ({
