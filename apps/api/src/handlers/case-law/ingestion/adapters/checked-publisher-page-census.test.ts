@@ -8,9 +8,11 @@ import {
   readPublisherCooldown,
 } from "@stll/case-law-adapters/publisher-policy";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { isExclusivePublisherGate } from "@stll/case-law-ingestion-core/publisher-gates";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { parsePlCommonCourtDecision } from "@stll/case-law-parsers/pl-courts";
 import { compareCodeUnit } from "@stll/collation";
 
 import {
@@ -24,6 +26,7 @@ import {
   CZ_NSS_FIRST_PAGE_ROWS,
   resetCzNssSessionForTests,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
+import { resetItalianArchiveForTests } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
 import {
   registerSharedPublisherGate,
@@ -32,10 +35,16 @@ import {
 } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isRecord } from "@/api/lib/type-guards";
 import {
+  parseProvenance,
+  provenancePathOf,
+} from "@/api/tests/fixture-provenance";
+import {
   AT_FINDOK_MANIFEST,
-  type AT_RIS_SOURCES,
+  AT_RIS_SOURCES,
   atRisListingItem,
   brTjdftFixture,
+  brTstCrawlFixture,
+  CASE_LAW_CONFORMANCE_FIXTURES,
   czNsFixture,
   czNsSbirkaFixture,
   czNssFixture,
@@ -46,6 +55,7 @@ import {
   EU_ECJ_BINDING,
   euEcjFixture,
   huBhgyFixture,
+  italianCrawlFixture,
   plKioFixture,
   plKisFixture,
   plNcourtFixture,
@@ -61,12 +71,18 @@ import {
   type CheckedPageFixture,
   isPublisherRefusalFault,
   type PageRequest,
+  pageRequestOf,
   PUBLISHER_PAGE_FAULTS,
   type PublisherPageFault,
   runCheckedPageFixture,
 } from "@/api/tests/helpers/checked-publisher-page-fixtures";
 import { CZ_ISIR_FIXTURE_CURSOR } from "@/api/tests/helpers/cz-isir-fixture";
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
+import {
+  withTestFetch,
+  withTestFetchInterceptor,
+} from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import {
   inspectPublisherModule,
   isPublisherBodyReadChecked,
@@ -120,6 +136,9 @@ type ValidZero = {
 
 type PageCase = CheckedPageFixture & {
   path: PagePath;
+  listingCapture?: { path: string };
+  /** Override when the stand-in targets a different stage or needs a constructed listing. */
+  forbidden?: CheckedPageFixture;
   zero: ValidZero | "no-zero";
   expectOutcome?: (value: unknown, fault: PublisherPageFault) => void;
   requests?: (fault: PublisherPageFault) => number;
@@ -202,9 +221,12 @@ const nssSearchRows = Array.from(
     `<tbody><tr><td>${index + 1}</td><td></td><td>10.06.2026</td><td>${index + 1} As 1/2026</td>
   <td>Nejvyšší správní soud</td><td>Rozsudek</td>
   <td><a href="/DokumentDetail/Index/${780_000 + index}">Detail</a></td></tr></tbody>`,
-).join("");
-const nssSearchPage = `<h6>Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS + 1}</h6>
-<table>${nssSearchRows}</table>
+);
+const nssSearchPage = (
+  rows: string[],
+  total: number,
+) => `<h6>Počet nalezených záznamů: ${total}</h6>
+<table>${rows.join("")}</table>
 <script>var currParams = '[{"Id":19}]'; var currViewId = '1';
 var currSort = ' order by zvhdt1.Hodnota DESC ';</script>`;
 const nssPrerequisite = (request: PageRequest): Response | undefined => {
@@ -212,7 +234,9 @@ const nssPrerequisite = (request: PageRequest): Response | undefined => {
     return publisherHtml(nssLanding);
   }
   if (nssSearch(request)) {
-    return publisherHtml(nssSearchPage);
+    return publisherHtml(
+      nssSearchPage(nssSearchRows, CZ_NSS_FIRST_PAGE_ROWS + 1),
+    );
   }
   return undefined;
 };
@@ -299,12 +323,7 @@ const nssContinuationZero = (accepted: object): ValidZero => ({
   ...zeroPage(() => publisherHtml(""), accepted),
   prerequisite: (request) =>
     nssSearch(request)
-      ? publisherHtml(
-          nssSearchPage.replace(
-            `Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS + 1}`,
-            () => `Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS}`,
-          ),
-        )
+      ? publisherHtml(nssSearchPage(nssSearchRows, CZ_NSS_FIRST_PAGE_ROWS))
       : nssPrerequisite(request),
 });
 
@@ -923,21 +942,31 @@ const checkedPages: readonly PageCase[] = [
   reconciliation("coe-echr", hudocListing, zeroPage(hudocZero, emptyListing)),
 ];
 
-const mayStoreListingOnly = (value: unknown): boolean => {
+function* decisionRows(value: unknown): Generator<Record<string, unknown>> {
   if (!isRecord(value)) {
-    return false;
+    return;
   }
-  return (
-    value["isListingOnly"] === true ||
-    mayStoreListingOnly(value["decision"]) ||
-    mayStoreListingOnly(value["listing"]) ||
-    ["decisions", "unreadItems"].some((key) => {
-      const entries = value[key];
-      return Array.isArray(entries) && entries.some(mayStoreListingOnly);
-    }) ||
-    mayStoreListingOnly(value["orderedDocumentHold"])
-  );
-};
+  yield value;
+  for (const key of [
+    "decision",
+    "listing",
+    "orderedDocumentHold",
+    "document",
+  ]) {
+    yield* decisionRows(value[key]);
+  }
+  for (const key of ["decisions", "unreadItems", "supplements"]) {
+    const entries = value[key];
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        yield* decisionRows(entry);
+      }
+    }
+  }
+}
+
+const mayStoreListingOnly = (value: unknown) =>
+  [...decisionRows(value)].some((row) => row["isListingOnly"] === true);
 
 const expectHeldDetailDeclaration = (key: AdapterKey, value: unknown): void => {
   if (mayStoreListingOnly(value)) {
@@ -1301,6 +1330,7 @@ const originalSleep = Bun.sleep;
 const fixtureDay = Date.parse("2026-12-04T12:00:00.000Z");
 let fixtureTime = fixtureDay;
 beforeEach(() => {
+  resetItalianArchiveForTests();
   resetPublisherGateFixtures();
   resetCzNssSessionForTests();
   fixtureTime = fixtureDay;
@@ -1313,6 +1343,7 @@ beforeEach(() => {
   };
 });
 afterEach(() => {
+  resetItalianArchiveForTests();
   Bun.sleep = originalSleep;
   setSystemTime();
 });
@@ -1475,10 +1506,6 @@ const INVALID_JSON_PATHS = new Set<PagePath>([
   "pl-uokik/reconciliation",
 ]);
 
-const isirListingForHold = await Bun.file(
-  new URL("__fixtures__/cz-isir-feed-page.xml", import.meta.url),
-).text();
-
 // Whether a stand-in can derive a listing-only row, including a held row
 // that the ingestion canary can later release.
 const STAND_IN_LISTING_ONLY = {
@@ -1522,18 +1549,64 @@ const STAND_IN_LISTING_ONLY = {
   "uk-fcl": false,
 } as const satisfies Record<AdapterKey, boolean>;
 
-const recordedCensusHtml = async (path: string): Promise<string> => {
+const LISTING_ORIGIN = {
+  "at-asylgh": "recorded",
+  "at-bks": "recorded",
+  "at-bvwg": "recorded",
+  "at-courts": "recorded",
+  "at-findok": "constructed",
+  "at-lvwg": "recorded",
+  "at-ubas": "recorded",
+  "at-umse": "recorded",
+  "at-uvs": "recorded",
+  "at-verg": "recorded",
+  "at-vfgh": "recorded",
+  "at-vwgh": "recorded",
+  "br-tjdft": "recorded",
+  "br-tst": "recorded",
+  "coe-echr": "recorded",
+  "cz-isir": "constructed",
+  "cz-ns": "constructed",
+  "cz-ns-sbirka": "constructed",
+  "cz-nss": "constructed",
+  "cz-regional": "recorded",
+  "cz-uohs": "recorded",
+  "cz-us": "recorded",
+  "es-tc-boe": "constructed",
+  "eu-ecj": "recorded",
+  "hu-bhgy": "recorded",
+  "it-constitutional": "constructed",
+  "pl-courts": "recorded",
+  "pl-kio": "recorded",
+  "pl-kis": "recorded",
+  "pl-ncourt": "recorded",
+  "pl-nsa": "recorded",
+  "pl-sn": "recorded",
+  "pl-tk": "recorded",
+  "pl-uodo": "recorded",
+  "pl-uokik": "recorded",
+  "sk-courts": "recorded",
+  "sk-us": "recorded",
+  "uk-fcl": "constructed",
+} as const satisfies Record<AdapterKey, "recorded" | "constructed">;
+
+const censusText = async (path: string): Promise<string> => {
   const file = Bun.file(new URL(path, import.meta.url));
   return path.endsWith(".gz")
     ? new TextDecoder().decode(Bun.gunzipSync(await file.bytes()))
     : await file.text();
 };
 
-const recordedCensusRecord = async (
-  path: string,
-): Promise<Record<string, unknown>> => {
-  const record: unknown = JSON.parse(await recordedCensusHtml(path));
-  return isRecord(record) ? record : panic(`Expected an object in ${path}`);
+const listingCapture = async (path: string) => ({
+  path,
+  body: await censusText(path),
+});
+
+const recordedCensusRecord = async (path: string) => {
+  const record: unknown = JSON.parse(await censusText(path));
+  return isRecord(record)
+    ? { path, body: record }
+    : panic(`Expected an object in ${path}`);
 };
 
 const capturedRows = (record: unknown, key: string): readonly unknown[] => {
@@ -1549,7 +1622,7 @@ const [brListing, regionalListing, uohsListing, huListing, skPage] =
     recordedCensusRecord("__fixtures__/hu-bhgy-listing-2000-gazdasagi.json"),
     recordedCensusRecord("__fixtures__/sk-courts-page.json.gz"),
   ]);
-const skStored = capturedRows(skPage["page"], "decisions").at(0);
+const skStored = capturedRows(skPage.body["page"], "decisions").at(0);
 const skEnvelope: unknown =
   isRecord(skStored) && typeof skStored["sourceRaw"] === "string"
     ? JSON.parse(skStored["sourceRaw"])
@@ -1559,6 +1632,9 @@ const skListing =
     ? skEnvelope["listItem"]
     : panic("The Slovak court recording has no listing");
 const brSearch = endpoint(/\/api\/v1\/pesquisa$/u);
+// UUID searches read one decision on the same endpoint as the listing.
+const brDetail = (request: PageRequest) =>
+  brSearch(request) && request.body?.includes('"campo":"uuid"') === true;
 const regionalListingPath = endpoint(/\/api\/opendata\//u);
 const uohsExport = endpoint(/\/opendata\/rozhodnuti\.jsonld$/u);
 const huSearch = endpoint(/\/AnonimizaltHatarozat\/Search\?/u);
@@ -1568,10 +1644,10 @@ const [
   skUsListingBeforeDetail,
   nssDetailBeforeDocument,
 ] = await Promise.all([
-  recordedCensusHtml("__fixtures__/pl-kio-listing-2025-09-01-p1.html"),
-  recordedCensusHtml("__fixtures__/pl-tk-listing-merits-page-0.html.gz"),
-  recordedCensusHtml("__fixtures__/sk-us-listing.json.gz"),
-  recordedCensusHtml("__fixtures__/cz-nss-publisher-field-excerpt.html"),
+  listingCapture("__fixtures__/pl-kio-listing-2025-09-01-p1.html"),
+  listingCapture("__fixtures__/pl-tk-listing-merits-page-0.html.gz"),
+  listingCapture("__fixtures__/sk-us-listing.json.gz"),
+  censusText("__fixtures__/cz-nss-publisher-field-excerpt.html"),
 ]);
 
 const [
@@ -1583,13 +1659,13 @@ const [
   uokikCrawlBody,
   fclCrawlBody,
 ] = await Promise.all([
-  recordedCensusHtml("__fixtures__/pl-courts-dump-day.json.gz"),
-  recordedCensusHtml("__fixtures__/pl-kis-listing-01-ind-2008.json"),
-  recordedCensusHtml("__fixtures__/pl-sn-listing-2016-06-22.json"),
-  recordedCensusHtml("__fixtures__/pl-ncourt-listing-day.xml"),
-  recordedCensusHtml("__fixtures__/pl-uodo-listing-2023.json.gz"),
-  recordedCensusHtml("__fixtures__/pl-uokik-view-2011.json.gz"),
-  recordedCensusHtml("__fixtures__/uk-fcl.atom.xml"),
+  recordedCensusRecord("__fixtures__/pl-courts-dump-day.json.gz"),
+  listingCapture("__fixtures__/pl-kis-listing-01-ind-2008.json"),
+  listingCapture("__fixtures__/pl-sn-listing-2016-06-22.json"),
+  listingCapture("__fixtures__/pl-ncourt-listing-day.xml"),
+  listingCapture("__fixtures__/pl-uodo-listing-2023.json.gz"),
+  listingCapture("__fixtures__/pl-uokik-view-2011.json.gz"),
+  censusText("__fixtures__/uk-fcl.atom.xml"),
 ]);
 
 const oneJsonRow = (body: string, key: string) => {
@@ -1599,7 +1675,32 @@ const oneJsonRow = (body: string, key: string) => {
     : panic(`Expected a recorded ${key} envelope`);
 };
 
-const uodoRows: unknown = JSON.parse(uodoCrawlBody);
+const saosDocument = crawl(
+  "pl-courts",
+  endpoint(/\/api\/judgments\/\d+$/u),
+  "no-zero",
+);
+const saosRows = capturedRows(saosCrawlBody.body, "items");
+const saosDecision =
+  saosRows.find((row) => isRecord(row) && row["judgmentType"] === "DECISION") ??
+  panic("Expected a pl-courts decision in the dump");
+
+if (
+  !isRecord(saosDecision) ||
+  typeof saosDecision["textContent"] !== "string"
+) {
+  panic("Expected the SAOS decision to carry its document");
+}
+const saosText = saosDecision["textContent"];
+const saosListing = (row: Record<string, unknown>): CheckedPageFixture => ({
+  ...saosDocument,
+  prerequisite: (request) =>
+    saosDump(request)
+      ? Response.json({ ...saosCrawlBody.body, items: [row] })
+      : undefined,
+});
+
+const uodoRows: unknown = JSON.parse(uodoCrawlBody.body);
 const uodoDecision = Array.isArray(uodoRows)
   ? uodoRows.find(
       (row: unknown) =>
@@ -1610,13 +1711,13 @@ const uodoDecision = Array.isArray(uodoRows)
 if (uodoDecision === undefined) {
   panic("Expected the recorded privacy decision listing");
 }
-const snEnvelope: unknown = JSON.parse(snCrawlBody);
+const snEnvelope: unknown = JSON.parse(snCrawlBody.body);
 const snAnswer = capturedRows(snEnvelope, "data").at(0);
 const plNcourtEntry =
-  /<judgement>[\s\S]+?<\/judgement>/u.exec(ncourtCrawlBody)?.[0] ??
+  /<judgement>[\s\S]+?<\/judgement>/u.exec(ncourtCrawlBody.body)?.[0] ??
   panic("Expected a recorded common-court listing entry");
 const plUokikEntry =
-  capturedRows(JSON.parse(uokikCrawlBody), "viewentry").find(
+  capturedRows(JSON.parse(uokikCrawlBody.body), "viewentry").find(
     (row) =>
       isRecord(row) && row["@unid"] === "2520D55B0F17A317C1257EC6007B9773",
   ) ?? panic("Expected the recorded competition decision listing");
@@ -1624,7 +1725,9 @@ const plUokikEntry =
 const nalusCapture = await recordedCensusRecord(
   "__fixtures__/cz-us-page.json.gz",
 );
-const nalusDecision = capturedRows(nalusCapture["page"], "decisions").at(0);
+const nalusDecision = capturedRows(nalusCapture.body["page"], "decisions").at(
+  0,
+);
 const nalusRaw: unknown =
   isRecord(nalusDecision) && typeof nalusDecision["sourceRaw"] === "string"
     ? JSON.parse(nalusDecision["sourceRaw"])
@@ -1634,8 +1737,8 @@ const nalusListingRow =
     ? nalusRaw["listingHtml"]
     : panic("Expected the recorded NALUS listing row");
 const [nalusCard, nalusAbstract] = await Promise.all([
-  recordedCensusHtml("__fixtures__/cz-us-record-card.html.gz"),
-  recordedCensusHtml("__fixtures__/cz-us-abstract-i-us-549-2000.html.gz"),
+  censusText("__fixtures__/cz-us-record-card.html.gz"),
+  censusText("__fixtures__/cz-us-abstract-i-us-549-2000.html.gz"),
 ]);
 const nalusSearchForm = `<form><input id="__VIEWSTATE" value="view-state" />
   <input id="__VIEWSTATEGENERATOR" value="generator" />
@@ -1687,7 +1790,7 @@ const hudocRecordedPair = await recordedCensusRecord(
   "__fixtures__/coe-echr/pair.json",
 );
 const hudocEnglishRow =
-  capturedRows(hudocRecordedPair, "results").find(
+  capturedRows(hudocRecordedPair.body, "results").find(
     (row) =>
       isRecord(row) &&
       isRecord(row["columns"]) &&
@@ -1830,6 +1933,29 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   })),
 ];
 
+const cellarCapture = await listingCapture(
+  "../../../../scripts/eu-ecj-maintenance/__fixtures__/cellar-listing.json",
+);
+const isirListingForHold = await censusText(
+  "__fixtures__/cz-isir-feed-page.xml",
+);
+const hudocDocument = endpoint(/^\/app\/conversion\/docx\?/u);
+// None of the recorded sitemap's entries has a captured detail page.
+const sbirkaPath = "/sbirka/18598/";
+const sbirkaEntry = `<url><loc>https://sbirka.nsoud.cz${sbirkaPath}</loc><lastmod>2025-09-09T13:50:34+00:00</lastmod></url>`;
+
+const risCaptures = new Map(
+  await Promise.all(
+    APPROVED_RIS_KEYS.map(async (key) => {
+      const name = AT_RIS_SOURCES[key].application.toLowerCase();
+      const capture = await listingCapture(
+        `__fixtures__/at-ris-listing-${name}.json`,
+      );
+      return [key, capture] as const;
+    }),
+  ),
+);
+
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
     ...crawl(
@@ -1854,11 +1980,24 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
     path: "coe-echr/document",
     zero: "no-zero",
-    matches: endpoint(/^\/app\/conversion\/docx\?/u),
+    matches: hudocDocument,
     run: async () =>
       await adapter("coe-echr").reconciliation.buildDecision(hudocEnglishRow),
     expectOutcome: (value) =>
       expect(value).toMatchObject({ stopKind: "source_unreachable" }),
+    listingCapture: hudocRecordedPair,
+    forbidden: {
+      ...crawl(
+        "coe-echr",
+        hudocDocument,
+        "no-zero",
+        JSON.stringify({ date: "2018-04-05", language: "ENG", page: 0 }),
+      ),
+      prerequisite: (request) =>
+        hudocListing(request)
+          ? Response.json({ resultcount: 1, results: [hudocEnglishRow] })
+          : undefined,
+    },
   },
   {
     // TST supplies the record and document in one response. A stand-in
@@ -1869,15 +2008,19 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
     ),
     path: "br-tst/document",
+    listingCapture: { path: "__fixtures__/br-tst-acordao-2024.json" },
     expectOutcome: expectPageFailure,
   },
   {
-    ...crawl("pl-courts", endpoint(/\/api\/judgments\/\d+$/u), "no-zero"),
+    ...saosDocument,
+    listingCapture: saosCrawlBody,
     path: "pl-courts/document",
     prerequisite: (request) =>
       saosDump(request)
-        ? Response.json(oneJsonRow(saosCrawlBody, "items"))
+        ? Response.json({ ...saosCrawlBody.body, items: saosRows.slice(0, 1) })
         : undefined,
+    // The first dump item is a reasons supplement. Exercise a decision too.
+    forbidden: saosListing(saosDecision),
   },
   {
     ...crawl(
@@ -1886,17 +2029,19 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "sweep|999999|2008-03|0",
     ),
+    listingCapture: kisCrawlBody,
     path: "pl-kis/detail",
     prerequisite: (request) =>
       endpoint(/\/wyszukiwarka\/informacje\//u)(request)
         ? Response.json({
-            ...oneJsonRow(kisCrawlBody, "results"),
+            ...oneJsonRow(kisCrawlBody.body, "results"),
             totalHits: 1,
           })
         : undefined,
   },
   {
     ...crawl("pl-ncourt", endpoint(/\/judgement\/details\?/u), "no-zero"),
+    listingCapture: ncourtCrawlBody,
     path: "pl-ncourt/detail",
     prerequisite: (request) =>
       endpoint(/\/ncourt-api\/judgements\?/u)(request)
@@ -1915,6 +2060,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
     // The requested shard range contains the text and listing together.
     ...crawl("pl-nsa", shardRange, "no-zero"),
+    listingCapture: { path: "__fixtures__/pl-nsa-rows.parquet" },
     path: "pl-nsa/crawl",
     prerequisite: shardLocator,
   },
@@ -1925,6 +2071,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "2016-06:0",
     ),
+    listingCapture: snCrawlBody,
     path: "pl-sn/detail",
     prerequisite: (request) =>
       snSearch(request)
@@ -1941,6 +2088,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   },
   {
     ...crawl("pl-uodo", endpoint(/\/api\/documents\/events\//u), "no-zero"),
+    listingCapture: uodoCrawlBody,
     path: "pl-uodo/detail",
     prerequisite: (request) =>
       endpoint(/\/api\/documents\/search\/PublicDocument/u)(request)
@@ -1949,6 +2097,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   },
   {
     ...crawl("pl-uokik", endpoint(/\?OpenDocument&act=Decyzja$/u), "no-zero"),
+    listingCapture: uokikCrawlBody,
     path: "pl-uokik/detail",
     expectOutcome: expectPageFailure,
     prerequisite: (request) =>
@@ -1975,18 +2124,14 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   },
 
   {
-    ...crawl(
-      "br-tjdft",
-      (request) =>
-        brSearch(request) && request.body?.includes('"campo":"uuid"') === true,
-      "no-zero",
-    ),
+    ...crawl("br-tjdft", brDetail, "no-zero"),
+    listingCapture: brListing,
     path: "br-tjdft/detail",
     prerequisite: (request) =>
-      brSearch(request)
+      brSearch(request) && !brDetail(request)
         ? Response.json({
             hits: { value: 1 },
-            registros: capturedRows(brListing, "registros").slice(0, 1),
+            registros: capturedRows(brListing.body, "registros").slice(0, 1),
           })
         : undefined,
   },
@@ -1997,12 +2142,13 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "2025-06-11:0",
     ),
+    listingCapture: regionalListing,
     path: "cz-regional/document",
     prerequisite: (request) =>
       regionalListingPath(request)
         ? Response.json({
-            ...regionalListing,
-            items: capturedRows(regionalListing, "items").slice(0, 1),
+            ...regionalListing.body,
+            items: capturedRows(regionalListing.body, "items").slice(0, 1),
             totalPages: 1,
           })
         : undefined,
@@ -2013,12 +2159,16 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       endpoint(/\/download\/sbirky_rozhodnuti\/dokumenty\//u),
       "no-zero",
     ),
+    listingCapture: uohsListing,
     path: "cz-uohs/document",
     prerequisite: (request) =>
       uohsExport(request)
         ? Response.json({
-            ...uohsListing,
-            rozhodnutí: capturedRows(uohsListing, "rozhodnutí").slice(0, 1),
+            ...uohsListing.body,
+            rozhodnutí: capturedRows(uohsListing.body, "rozhodnutí").slice(
+              0,
+              1,
+            ),
           })
         : undefined,
   },
@@ -2029,13 +2179,14 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "tip|head|2020-09-29T14:37:32+02:00",
     ),
+    listingCapture: huListing,
     path: "hu-bhgy/document",
     prerequisite: (request) =>
       huSearch(request)
         ? Response.json({
-            ...huListing,
+            ...huListing.body,
             Count: 1,
-            List: capturedRows(huListing, "List").slice(0, 1),
+            List: capturedRows(huListing.body, "List").slice(0, 1),
           })
         : undefined,
   },
@@ -2046,6 +2197,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       `frontier:${DAY}:0`,
     ),
+    listingCapture: skPage,
     path: "sk-courts/detail",
     prerequisite: (request) => {
       if (skDay(request)) {
@@ -2082,6 +2234,18 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       `${DAY}:0`,
     ),
     path: "cz-nss/document",
+    forbidden: {
+      ...crawl(
+        "cz-nss",
+        endpoint(/\/DokumentOriginal\/Html\//u),
+        "no-zero",
+        `${DAY}:0`,
+      ),
+      prerequisite: (request) =>
+        nssSearch(request)
+          ? publisherHtml(nssSearchPage(nssSearchRows.slice(0, 1), 1))
+          : nssPrerequisite(request),
+    },
     prerequisite: (request) =>
       nssPrerequisite(request) ??
       (request.url.pathname.startsWith("/DokumentDetail/Index/")
@@ -2089,24 +2253,28 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
         : undefined),
   },
   {
-    ...crawl("pl-kio", kioDetail, "no-zero", "2025-09:0+0"),
+    // The second row is 30308, the decision served by the document fixture.
+    ...crawl("pl-kio", kioDetail, "no-zero", "2025-09:1+0"),
+    listingCapture: kioListingBeforeDetail,
     path: "pl-kio/detail",
     prerequisite: (request) =>
-      kioList(request) ? publisherHtml(kioListingBeforeDetail) : undefined,
+      kioList(request) ? publisherHtml(kioListingBeforeDetail.body) : undefined,
   },
   {
     ...crawl("pl-tk", endpoint(/\/ipo\/Sprawa\?/u), "no-zero", "merits:0,0,0"),
+    listingCapture: tkPrintBeforeCase,
     path: "pl-tk/case",
     prerequisite: (request) =>
       tkPrerequisite(request) ??
-      (tkListing(request) ? publisherHtml(tkPrintBeforeCase) : undefined),
+      (tkListing(request) ? publisherHtml(tkPrintBeforeCase.body) : undefined),
   },
   {
     ...crawl("sk-us", endpoint(/\/dms\/content$/u), "no-zero", "2022:0"),
+    listingCapture: skUsListingBeforeDetail,
     path: "sk-us/document",
     prerequisite: (request) => {
       if (dmsSearch(request)) {
-        return new Response(skUsListingBeforeDetail, {
+        return new Response(skUsListingBeforeDetail.body, {
           headers: { "content-type": "application/json" },
         });
       }
@@ -2123,6 +2291,21 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       EU_ECJ_BINDING.date.value,
     ),
     path: "eu-ecj/branch-notice",
+    listingCapture: cellarCapture,
+    forbidden: {
+      ...crawl(
+        "eu-ecj",
+        endpoint(/\/resource\/(?:cellar|celex)\//u),
+        "no-zero",
+        "2024-01-18",
+      ),
+      prerequisite: (request) =>
+        cellarSearch(request)
+          ? new Response(cellarCapture.body, {
+              headers: { "content-type": "application/sparql-results+json" },
+            })
+          : undefined,
+    },
     prerequisite: (request) => {
       if (cellarSearch(request)) {
         return Response.json({ results: { bindings: [EU_ECJ_BINDING] } });
@@ -2158,12 +2341,25 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       }),
   },
   ...APPROVED_RIS_KEYS.map((key): PageCase => {
+    const capture =
+      risCaptures.get(key) ?? panic(`Missing RIS listing for ${key}`);
+    const document = crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero");
     const first = atRisListingItem(key);
     const firstId = risFixtureId(first);
     const secondId = `${firstId.slice(0, -1)}1`;
     return {
-      ...crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero"),
+      ...document,
       path: `${key}/document`,
+      listingCapture: capture,
+      forbidden: {
+        ...document,
+        prerequisite: ({ url }) =>
+          url.pathname === "/ris/api/v2.6/Judikatur"
+            ? new Response(capture.body, {
+                headers: { "content-type": "application/json" },
+              })
+            : undefined,
+      },
       prerequisite: ({ url }) =>
         url.pathname === "/ris/api/v2.6/Judikatur"
           ? Response.json({
@@ -2187,17 +2383,30 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
     };
   }),
   {
-    ...crawl("cz-ns-sbirka", endpoint(/\/sbirka\/18598\/$/u), "no-zero"),
+    ...crawl(
+      "cz-ns-sbirka",
+      ({ url }) => url.pathname === sbirkaPath,
+      "no-zero",
+    ),
     path: "cz-ns-sbirka/document",
     prerequisite: (request) =>
       sbirkaPrerequisite(request) ??
       (sbirkaSitemap(request)
-        ? new Response(
-            `<urlset><url><loc>${request.url.origin}/sbirka/18598/</loc><lastmod>2026-06-10T00:00:00Z</lastmod></url></urlset>`,
-          )
+        ? new Response(`<urlset>${sbirkaEntry}</urlset>`)
         : undefined),
   },
-  nalusDocument,
+  {
+    ...nalusDocument,
+    listingCapture: nalusCapture,
+    forbidden: {
+      ...nalusDocument,
+      // Only the search form and results establish the session and listing.
+      prerequisite: (request) =>
+        nalusForm(request) || nalusSubmit(request) || nalusResults(request)
+          ? nalusPrerequisite(request)
+          : undefined,
+    },
+  },
   {
     ...crawl("at-findok", endpoint(/\.zip$/u), "no-zero"),
     path: "at-findok/document",
@@ -2225,7 +2434,313 @@ test("the listing-only census declares and drives every registered adapter", () 
   ).toHaveLength(listAdapters().length);
 });
 
+// Use the enrolled document transport with the census listing. The enrolled
+// builder's own decision cannot prove that the listing produced a decision.
+const documentTransport = async (key: AdapterKey) => {
+  if (key === "pl-kis") {
+    const detail = await censusText(
+      "__fixtures__/pl-kis-detail-01-ind-2008.json.gz",
+    );
+    return asFetchMock(
+      async () =>
+        new Response(detail, {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+  }
+  let transport: typeof fetch | undefined;
+  await withTestFetch(
+    asFetchMock(async () => panic("Missing document mock")),
+    async () =>
+      await withTestFetchInterceptor(async (input, init, delegate) => {
+        transport = delegate;
+        return await delegate(input, init);
+      }, CASE_LAW_CONFORMANCE_FIXTURES[key]().buildDecision),
+  );
+  const enrolled = transport ?? panic(`Missing document transport for ${key}`);
+  if (key === "cz-nss") {
+    // An absent rich original makes the portal's plain-text rendering the document.
+    return asFetchMock(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const { url } = pageRequestOf(input, init);
+        if (url.pathname.includes("/DokumentOriginal/Html/")) {
+          return new Response(null, { status: 404 });
+        }
+        if (url.pathname.includes("/DokumentOriginal/Text/")) {
+          return new Response(
+            Buffer.from(
+              "Rozsudek Nejvyššího správního soudu. ".repeat(5),
+              "utf16le",
+            ),
+          );
+        }
+        return await enrolled(input, init);
+      },
+    );
+  }
+  return enrolled;
+};
+
+const expectListingDecisions = async (
+  key: AdapterKey,
+  fixture: CheckedPageFixture,
+) => {
+  const transport = await documentTransport(key);
+  resetPublisherGateFixtures();
+  resetCzNssSessionForTests();
+  const requests: PageRequest[] = [];
+  const result = await withTestFetch(
+    transport,
+    async () =>
+      await withTestFetchInterceptor(async (input, init, delegate) => {
+        const page = pageRequestOf(input, init);
+        const served = fixture.prerequisite?.(page);
+        if (served) {
+          return served;
+        }
+        requests.push(page);
+        return await delegate(input, init);
+      }, fixture.run),
+  );
+  expect(result, key).toMatchObject({ decisions: expect.any(Array) });
+  expect(capturedRows(result, "decisions").length, key).toBeGreaterThan(0);
+  expect(
+    requests.length,
+    `${key} / ${requests.length} document positions`,
+  ).toBeGreaterThan(0);
+  return { requests, result, transport };
+};
+
+const requestIdentity = ({ method, url, body }: PageRequest) => [
+  method,
+  url.href,
+  body,
+];
+
+async function* refusedDocuments(key: AdapterKey, fixture: CheckedPageFixture) {
+  const { requests, result, transport } = await expectListingDecisions(
+    key,
+    fixture,
+  );
+  const refused = new Set<number>();
+  for (const [position, request] of requests.entries()) {
+    resetPublisherGateFixtures();
+    resetCzNssSessionForTests();
+    const attempted: PageRequest[] = [];
+    const reads: boolean[] = [];
+    const value = await withTestFetch(
+      transport,
+      async () =>
+        await withTestFetchInterceptor(async (input, init, delegate) => {
+          const page = pageRequestOf(input, init);
+          const served = fixture.prerequisite?.(page);
+          if (served) {
+            return served;
+          }
+          attempted.push(page);
+          // Keep the successful prefix. Refuse retries and newly reached fallbacks too.
+          if (attempted.length > position) {
+            refused.add(position);
+            return new Response(null, { status: 403 });
+          }
+          const response = await delegate(input, init);
+          reads.push(response.ok);
+          return response;
+        }, fixture.run),
+    );
+    const message = `${key} / refusal ${position + 1} of ${requests.length} / ${request.url.pathname}`;
+    expect(
+      attempted.slice(0, position + 1).map(requestIdentity),
+      message,
+    ).toEqual(requests.slice(0, position + 1).map(requestIdentity));
+    yield {
+      value,
+      message,
+      successful: reads.some(Boolean) ? result : undefined,
+    };
+  }
+  expect(refused.size, `${key} / ${refused.size} refused positions`).toBe(
+    requests.length,
+  );
+}
+
+const textFields = (row: Record<string, unknown>) => {
+  const ast = row["documentAst"];
+  return [
+    ["fulltext", row["fulltext"]],
+    ["sections", row["sections"]],
+    ["documentAst.blocks", isRecord(ast) ? ast["blocks"] : undefined],
+  ] as const;
+};
+
+const unmarkedText = (value: unknown, successful: unknown) => {
+  // A later refusal may preserve a document already read, but only its exact text for the same decision.
+  const documents = new Map(
+    [...decisionRows(successful)]
+      .filter(
+        (row) =>
+          typeof row["sourceDocumentId"] === "string" &&
+          row["isListingOnly"] !== true,
+      )
+      .map((row) => [row["sourceDocumentId"], new Map(textFields(row))]),
+  );
+  const violations: string[] = [];
+  for (const row of decisionRows(value)) {
+    if (row["isListingOnly"] === true) {
+      continue;
+    }
+    const document = documents.get(row["sourceDocumentId"]);
+    for (const [field, content] of textFields(row)) {
+      if (
+        (typeof content === "string" || Array.isArray(content)) &&
+        content.length > 0 &&
+        !Bun.deepEquals(content, document?.get(field))
+      ) {
+        violations.push(
+          `${String(row["sourceDocumentId"])} / ${field} without isListingOnly`,
+        );
+      }
+    }
+  }
+  return violations;
+};
+
+const expectMarkedText = (
+  value: unknown,
+  message: string,
+  successful?: unknown,
+) => {
+  if (value instanceof AdapterFetchError) {
+    return;
+  }
+  expect(value, message).toMatchObject({ decisions: expect.any(Array) });
+  if (isRecord(value) && Array.isArray(value["unreadItems"])) {
+    for (const item of value["unreadItems"]) {
+      expect(item, message).toMatchObject({ listing: { isListingOnly: true } });
+    }
+  }
+  expect(unmarkedText(value, successful), message).toEqual([]);
+};
+
+test("only previously read document content may survive an unmarked refusal", () => {
+  const document = { sourceDocumentId: "one", fulltext: "Decision" };
+  expect(unmarkedText(document, document)).toEqual([]);
+  expect(unmarkedText(document, undefined)).toHaveLength(1);
+  expect(
+    unmarkedText({ ...document, fulltext: "Listing" }, document),
+  ).toHaveLength(1);
+  expect(
+    unmarkedText({ ...document, sourceDocumentId: "two" }, document),
+  ).toHaveLength(1);
+});
+
+test("pl-courts / refused detail without textContent leaves no unmarked text", async () => {
+  const { textContent, ...withoutDocument } = saosDecision;
+  expect(textContent).toBeTruthy();
+  const fixture = saosListing(withoutDocument);
+  for await (const { value, message, successful } of refusedDocuments(
+    "pl-courts",
+    fixture,
+  )) {
+    expect(value).toMatchObject({
+      decisions: [{ sourceDocumentId: String(saosDecision["id"]) }],
+    });
+    expectMarkedText(value, message, successful);
+  }
+});
+
 for (const [key, fixtures] of standInCasesBySource) {
+  const manifest = ADAPTER_MANIFESTS[key];
+  const contract =
+    "documentSource" in manifest
+      ? {
+          listing: "listing supplies a decision",
+          "listing-with-detail":
+            "refused detail preserves the listing document from textContent",
+        }[manifest.documentSource]
+      : "refused document keeps listing text marked";
+  test(`${key} / ${contract}`, async () => {
+    expect(
+      fixtures.length,
+      `Missing listing fixture for ${key}`,
+    ).toBeGreaterThan(0);
+    for (const fixture of fixtures) {
+      if (LISTING_ORIGIN[key] === "recorded") {
+        const path =
+          fixture.listingCapture?.path ??
+          panic(`Missing recorded listing for ${key}`);
+        const sidecar = Bun.file(
+          new URL(provenancePathOf(path), import.meta.url),
+        );
+        expect(
+          await Bun.file(new URL(path, import.meta.url)).exists(),
+          path,
+        ).toBe(true);
+        expect(parseProvenance(await sidecar.text())?.capture, path).toBe(
+          "recorded",
+        );
+      }
+      if (
+        "documentSource" in manifest &&
+        manifest.documentSource === "listing"
+      ) {
+        const listing = {
+          "br-tst": brTstCrawlFixture,
+          "it-constitutional": italianCrawlFixture,
+          "pl-nsa": plNsaFixture,
+        }[manifest.key];
+        expect(
+          (await listing().buildDecision()).sourceDocumentId,
+          `${key} / 0 refused positions (document in listing)`,
+        ).toBeTruthy();
+        continue;
+      }
+      const crawlFixture = fixture.forbidden ?? fixture;
+      for await (const { value, message, successful } of refusedDocuments(
+        key,
+        crawlFixture,
+      )) {
+        if ("documentSource" in manifest) {
+          const expected = parsePlCommonCourtDecision(
+            {
+              content: saosText,
+              caseNumber: "II Ca 236/18",
+              court: "Sąd powszechny",
+              documentId: String(saosDecision["id"]),
+              ecli: undefined,
+              decisionDate: undefined,
+              decisionType: undefined,
+              sourceUrl: undefined,
+              documentUrl: undefined,
+              keywords: [],
+              statutes: [],
+              superscripts: true,
+            },
+            manifest.key,
+          );
+          expect(expected.fulltext.length).toBeGreaterThan(0);
+          const stored = capturedRows(value, "decisions").at(0);
+          expect(isRecord(stored) && stored["sections"]).toBeUndefined();
+          expect(value).toMatchObject({
+            decisions: [
+              {
+                sourceDocumentId: String(saosDecision["id"]),
+                fulltext: expected.fulltext,
+                documentAst: { blocks: expected.documentAst.blocks },
+              },
+            ],
+          });
+          expectMarkedText(value, message, {
+            ...expected,
+            sourceDocumentId: String(saosDecision["id"]),
+          });
+          continue;
+        }
+        expectMarkedText(value, message, successful);
+      }
+    }
+  });
+
   test(`${key} / listing-only stand-in contract`, async () => {
     expect(fixtures.length).toBeGreaterThan(0);
     const listingOnly: string[] = [];

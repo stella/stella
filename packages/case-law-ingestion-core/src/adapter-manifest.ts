@@ -1,3 +1,5 @@
+// parser-output-unchanged: The publisher census alone reads the distinction between listing documents with and without detail reads.
+// parser-output-unchanged: [case-law-citations] Declaring the SAOS detail read leaves citation inputs unchanged.
 // parser-output-unchanged: the court index sources are new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: [case-law-citations] The court index sources add no citation patterns; existing keys keep theirs.
 // parser-output-unchanged: [case-law-citations] Italian source registration adds no citation patterns or changes to existing court and docket keys.
@@ -306,6 +308,8 @@ type AdapterManifest<TKey extends string> = {
   /** Automatic runner scheduling requires explicit deployment activation. */
   readonly runnerActivation?: "opt-in";
   readonly documentStage: DocumentStage;
+  /** The listing supplies the document. An optional detail read can refine it. */
+  readonly documentSource?: "listing" | "listing-with-detail";
   /** The feed's English label, for operators and logs. */
   readonly name: string;
   /**
@@ -616,6 +620,7 @@ export const ADAPTER_MANIFESTS = {
   },
   [ADAPTER_KEYS.PL_COURTS]: {
     key: ADAPTER_KEYS.PL_COURTS,
+    documentSource: "listing-with-detail",
     documentStage: "inline",
     name: "Polish Courts (SAOS)",
     publisher: "Sądy powszechne (SAOS)",
@@ -734,6 +739,7 @@ export const ADAPTER_MANIFESTS = {
   },
   [ADAPTER_KEYS.PL_NSA]: {
     key: ADAPTER_KEYS.PL_NSA,
+    documentSource: "listing",
     documentStage: "inline",
     name: "Polish Administrative Courts (Hugging Face dataset)",
     publisher:
@@ -805,6 +811,7 @@ export const ADAPTER_MANIFESTS = {
   },
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
     key: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+    documentSource: "listing",
     runnerActivation: "opt-in",
     documentStage: "inline",
     name: "Italian Constitutional Court (Corte costituzionale)",
@@ -1315,6 +1322,7 @@ export const ADAPTER_MANIFESTS = {
   },
   [ADAPTER_KEYS.BR_TST]: {
     key: ADAPTER_KEYS.BR_TST,
+    documentSource: "listing",
     documentStage: "inline",
     name: "Brazilian Superior Labour Court (TST)",
     publisher: "Tribunal Superior do Trabalho",
