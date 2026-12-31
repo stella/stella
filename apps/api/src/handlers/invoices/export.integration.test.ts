@@ -28,6 +28,11 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
+  expectUndeliveredExports,
+  invoiceExportGrants,
+  setInvoiceExportReaders,
+} from "@/api/tests/helpers/invoice-export-fixture";
+import {
   removeIssuingSeller,
   seedSellerProfile,
 } from "@/api/tests/helpers/issuing-seller";
@@ -50,6 +55,7 @@ const clientMatterId = createSafeId<"workspace">();
 
 beforeAll(async () => {
   fixture = await getRlsFixture();
+  await setInvoiceExportReaders(fixture, true);
   const { testDb, ids } = fixture;
   await testDb
     .update(authUser)
@@ -140,6 +146,7 @@ afterAll(async () => {
     .where(eq(workspaceMembers.workspaceId, clientMatterId));
   await testDb.delete(workspaces).where(eq(workspaces.id, clientMatterId));
   await testDb.delete(sellerProfiles).where(eq(sellerProfiles.id, sellerId));
+  await setInvoiceExportReaders(fixture, false);
   await releaseRlsFixture();
 });
 
@@ -192,7 +199,7 @@ const context = (
     body,
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
-    memberRole: sessionMemberRole("owner"),
+    memberRole: sessionMemberRole("member", true),
     getOrgAISettings: createTestOrgAISettingsGetter(),
     request: new Request("https://example.test/invoices/export", {
       method: "POST",
@@ -299,6 +306,10 @@ describe("invoice export", () => {
       const events: AuditEvent[] = [];
       const { handler, writes } = capturingExport();
       const invoiceIds = [cardId, issuedId, cashId];
+      await testDb
+        .update(member)
+        .set({ billingAccess: false })
+        .where(eq(member.id, fixture.ids.memberA1org));
       const deniedBeforeGrant = await handler.handler(
         context("own", { format: "flexibee", invoiceIds }, events),
       );
@@ -473,7 +484,7 @@ describe("invoice export", () => {
     } finally {
       await testDb
         .update(member)
-        .set({ billingAccess: false })
+        .set({ billingAccess: true })
         .where(eq(member.id, fixture.ids.memberA1org));
       await testDb
         .delete(invoiceLines)
@@ -704,37 +715,51 @@ describe("invoice export", () => {
     expect(events).toHaveLength(0);
   });
 
-  test("refuses delivery when matter access is removed after rendering", async () => {
+  test("an ordinary spreadsheet needs current billing access before storage", async () => {
     const events: AuditEvent[] = [];
-    const writes: string[] = [];
-    const { testDb, ids } = fixture;
-    const handler = createInvoicesExport(async ({ key }) => {
-      writes.push(key);
-      await testDb
-        .delete(workspaceMembers)
-        .where(eq(workspaceMembers.id, ids.memberA1wsA1));
-      return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
-    });
-
+    const { handler, writes } = capturingExport();
+    const request = context("own", { format: "xlsx" }, events);
+    await setInvoiceExportReaders(fixture, false);
     try {
-      const response = await handler.handler(
-        context("own", { format: "xlsx" }, events),
+      const response = await expectUndeliveredExports(
+        0,
+        async () => await handler.handler(request),
       );
       expect(response).toMatchObject({ code: 404 });
       expect(response).not.toHaveProperty("downloadUrl");
-      expect(writes).toHaveLength(1);
+      expect(writes).toHaveLength(0);
       expect(events).toHaveLength(0);
     } finally {
-      await testDb
-        .insert(workspaceMembers)
-        .values({
-          id: ids.memberA1wsA1,
-          workspaceId: ids.wsA1,
-          userId: ids.userA1,
-        })
-        .onConflictDoNothing();
+      await setInvoiceExportReaders(fixture, true);
     }
   });
+
+  test.each(invoiceExportGrants)(
+    "refuses delivery when %s access ends after rendering",
+    async (_grant, setAccess) => {
+      const events: AuditEvent[] = [];
+      let writes = 0;
+      const handler = createInvoicesExport(async () => {
+        writes += 1;
+        await setAccess(fixture, false);
+        return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
+      });
+
+      try {
+        const response = await expectUndeliveredExports(
+          1,
+          async () =>
+            await handler.handler(context("own", { format: "xlsx" }, events)),
+        );
+        expect(response).toMatchObject({ code: 404 });
+        expect(response).not.toHaveProperty("downloadUrl");
+        expect(writes).toBe(1);
+        expect(events).toHaveLength(0);
+      } finally {
+        await setAccess(fixture, true);
+      }
+    },
+  );
 
   test.each(["neighbour", "other"] as const)(
     "exports nothing from the %s scope",
