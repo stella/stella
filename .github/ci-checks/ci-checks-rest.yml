@@ -1303,7 +1303,7 @@ checks:
     id: static_check_092
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test CI workflow invariants')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_092 != 'true') }}
     run: >-
-      bun test
+      bun test --timeout 35000
       scripts/detect-e2e-changes.test.ts
       scripts/network-baseline-scope.test.ts
       scripts/autofix-workflow.test.ts

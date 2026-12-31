@@ -2820,6 +2820,16 @@ const scriptTestsWithoutLimit = (file: string, text: string): string[] =>
         : [`${file}: ${command.trim()} (expected --timeout ${expected})`];
     });
 
+/** Every text value, parsed: YAML folds a `>-` command into one line. */
+const yamlTexts = (value: unknown): string[] => {
+  if (typeof value === "string") {
+    return [value];
+  }
+  return typeof value === "object" && value !== null
+    ? Object.values(value).flatMap(yamlTexts)
+    : [];
+};
+
 /**
  * The package scripts that run at the repository root: the root's own, and a
  * workspace's that goes there first. Any other `scripts/` is the package's.
@@ -2857,11 +2867,13 @@ test("every CI step and command that names a script or lint test states its limi
     ...new Bun.Glob("scripts/**/*.sh").scanSync({ cwd: repository }),
   ].toSorted();
   expect(shellFiles).toContain("scripts/lint-oxlint-fixtures.sh");
+  const source = (file: string) =>
+    readFileSync(new URL(`../${file}`, import.meta.url), "utf-8");
   const texts = [
-    ...[...files, ...shellFiles].map((file) => ({
-      file,
-      text: readFileSync(new URL(`../${file}`, import.meta.url), "utf-8"),
-    })),
+    ...files.flatMap((file) =>
+      yamlTexts(Bun.YAML.parse(source(file))).map((text) => ({ file, text })),
+    ),
+    ...shellFiles.map((file) => ({ file, text: source(file) })),
     ...rootPackageCommands(),
   ];
   expect(
@@ -2892,6 +2904,19 @@ test.each([
   ["# bun test scripts/a.test.ts", 0],
 ])("%s: %d without the right limit", (command, count) => {
   expect(scriptTestsWithoutLimit("step.yml", command)).toHaveLength(count);
+});
+
+test("a folded command is read as the one line the shell gets", () => {
+  const texts = yamlTexts(
+    Bun.YAML.parse(
+      "- name: Folded\n  run: >-\n    bun test\n    scripts/a.test.ts\n    scripts/b.test.ts\n",
+    ),
+  );
+  expect(
+    texts.flatMap((text) => scriptTestsWithoutLimit("step.yml", text)),
+  ).toEqual([
+    `step.yml: bun test scripts/a.test.ts scripts/b.test.ts (expected --timeout ${SCRIPT_TEST_TIMEOUT_MS})`,
+  ]);
 });
 
 const expectContinuation = (steps: readonly Step[], leg: string) => {
