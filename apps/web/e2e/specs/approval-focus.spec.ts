@@ -28,9 +28,14 @@ type ApprovalFixtures = {
 const ASKED_TOOL = "counterparty_check";
 
 const test = base.extend<ApprovalFixtures, { world: DockedChatWorld }>({
-  chatIds: async ({ request }, runFixture) => {
+  chatIds: async ({ page, request }, runFixture, testInfo) => {
     const ids = new Set<string>();
     await runFixture(ids);
+    // An open chat reads itself again once it is deleted. After a failure the
+    // page stays for its screenshot.
+    if (testInfo.status === testInfo.expectedStatus) {
+      await page.goto("about:blank", { waitUntil: "commit" });
+    }
     for (const id of ids) {
       await apiDelete(request, `/chat/threads/${id}`);
     }
@@ -69,6 +74,7 @@ const test = base.extend<ApprovalFixtures, { world: DockedChatWorld }>({
   ],
 });
 
+const THREAD_ID = /^[0-9a-f-]{36}$/u;
 const SIDE_PANEL = '[data-slot="inspector-chat-panel"]';
 const DOCUMENT_TEXT = "Stella E2E test document.";
 
@@ -106,8 +112,11 @@ const CHATS = {
         .click(ready);
       return page.locator(SIDE_PANEL);
     },
-    ownChatId: async (page: Page) =>
-      await page.locator(SIDE_PANEL).getAttribute("data-chat-thread-id"),
+    ownChatId: async (page: Page) => {
+      const panel = page.locator(SIDE_PANEL);
+      await expect(panel).toHaveAttribute("data-chat-thread-id", THREAD_ID);
+      return await panel.getAttribute("data-chat-thread-id");
+    },
   },
   "document chat": {
     maxPresses: 4,
@@ -139,6 +148,7 @@ const SENDS = [
 
 const { allowOnce, allowInConversation, alwaysAllow, deny } =
   messages.chat.approval;
+/** Every answer the question offers, in the order they stand. */
 const ANSWERS = [allowOnce, allowInConversation, alwaysAllow, deny];
 
 const focusedText = async (page: Page) =>
@@ -181,11 +191,11 @@ for (const [name, { maxPresses, open, ownChatId }] of Object.entries(CHATS)) {
 
       const stops = await stopsToAllow(page, maxPresses);
       await expect(allow).toBeFocused();
-      // From the first answer on, nothing but answers is on the way.
+      // From the first answer on, every answer is on the way and nothing else.
       const answers = stops.slice(
         stops.findIndex((stop) => ANSWERS.includes(stop)),
       );
-      expect(ANSWERS).toEqual(expect.arrayContaining(answers));
+      expect(answers).toEqual(ANSWERS.toReversed());
 
       // Regenerate shows on the latest answer only, once its turn is over.
       const finished = chat.getByRole("button", {
