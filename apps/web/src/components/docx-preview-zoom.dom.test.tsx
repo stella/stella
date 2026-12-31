@@ -114,7 +114,7 @@ test("Inspector pinch after loading exits fit-width and buttons continue from th
         editorRef,
         surface: "inspector",
         scaleOffset,
-        onWheelZoom: (deltaY) => tabs.handleWheelZoom("doc", deltaY),
+        onWheelZoom: (deltaY, fit) => tabs.handleWheelZoom("doc", deltaY, fit),
       });
       return { ...view, ...tabs };
     },
@@ -146,6 +146,14 @@ test("Inspector pinch after loading exits fit-width and buttons continue from th
   expect(result.current.targetZoom).toBeCloseTo(0.4);
   act(() => result.current.handleZoom("doc", "in"));
   expect(result.current.targetZoom).toBeCloseTo(0.6);
+  pinch(160);
+  expect(result.current.targetZoom).toBe(0.25);
+  pinch(-40);
+  expect(result.current.targetZoom).toBeCloseTo(0.45);
+  pinch(-500);
+  expect(result.current.targetZoom).toBe(2);
+  act(() => result.current.handleZoom("doc", "out"));
+  expect(result.current.targetZoom).toBeCloseTo(1.8);
   act(() => result.current.handleResetZoom("doc"));
   expect(result.current.zoomProps.initialZoom).toBe("fit-width");
   expect(result.current.targetZoom).toBe(0.5);

@@ -139,7 +139,7 @@ type DocxBrowserEditorBaseProps = {
   onSaved?: ((fieldId: string) => void) | undefined;
   onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   collaboration?: DocxEditorCollaboration | undefined;
-  onWheelZoom?: ((deltaY: number) => void) | undefined;
+  onWheelZoom?: ((deltaY: number, fitZoom: number) => void) | undefined;
   scaleOffset?: number | undefined;
   hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   actionsKey?: string | undefined;

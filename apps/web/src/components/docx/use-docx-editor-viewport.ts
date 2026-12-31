@@ -23,7 +23,7 @@ export const DOCX_TIMING_SURFACE = {
 type UseDocxEditorViewportOptions = {
   containerRef: RefObject<HTMLDivElement | null>;
   editorRef: RefObject<DocxEditorRef | null>;
-  onWheelZoom?: ((deltaY: number) => void) | undefined;
+  onWheelZoom?: ((deltaY: number, fitZoom: number) => void) | undefined;
   scaleOffset: number;
   surface: DocxEditorSurface;
 };
@@ -37,7 +37,11 @@ export const useDocxEditorViewport = ({
   surface,
 }: UseDocxEditorViewportOptions) => {
   // A nudge from the fit starts at the zoom the editor's own fit-width shows.
-  const { containerRef: fitZoomRef, fitZoom: targetZoom } = useDocxFitZoom({
+  const {
+    containerRef: fitZoomRef,
+    baseZoom,
+    fitZoom: targetZoom,
+  } = useDocxFitZoom({
     fit: { type: "editor" },
     scaleOffset,
   });
@@ -51,7 +55,10 @@ export const useDocxEditorViewport = ({
   }, [editorRef, zoomMode, targetZoom]);
   // Stable ref callback so React doesn't detach/re-attach the fit-zoom
   // ResizeObserver every render.
-  const wheelRef = useDocxWheelZoom(editorRef, onWheelZoom);
+  const wheelRef = useDocxWheelZoom(
+    editorRef,
+    onWheelZoom ? (deltaY) => onWheelZoom(deltaY, baseZoom) : undefined,
+  );
   const composedContainerRef = useComposedRefs<HTMLDivElement>(
     containerRef,
     fitZoomRef,

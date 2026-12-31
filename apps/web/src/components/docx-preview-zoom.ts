@@ -4,7 +4,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import { panic } from "better-result";
 
 import { fitWidthZoom } from "@stll/folio-core/paged-layout/fitWidthZoom";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useObservedValue } from "@stll/ui/effects-dom";
 
 import { DOCX_PAGE_WIDTH } from "@/components/docx/docx-page.logic";
@@ -40,6 +40,7 @@ const clampDocxZoom = (zoom: number) =>
 type DocxFitZoomResult = {
   containerRef: Dispatch<SetStateAction<HTMLElement | null>>;
   fitZoom: number;
+  baseZoom: number;
 };
 
 /**
@@ -142,6 +143,7 @@ export const useDocxFitZoom = ({
 
   return {
     containerRef: setContainer,
+    baseZoom: fitZoom,
     fitZoom: clampDocxZoom(fitZoom + scaleOffset),
   };
 };
@@ -149,6 +151,18 @@ export const useDocxFitZoom = ({
 const DOCX_ZOOM_STEP = 0.2;
 const stepZoom = (current: number, delta: number) =>
   Math.round(clampDocxZoom(current + delta) * 100) / 100;
+
+// Limit the stored offset as well as the rendered zoom. A reverse pinch
+// should move immediately, even after a long gesture against the limit.
+export const getDocxWheelZoomScaleOffset = (
+  offset: number,
+  deltaY: number,
+  fit: number,
+) => {
+  const current = clampDocxZoom(fit + offset);
+  const next = stepZoom(current, -deltaY * DOCX_PINCH_SENSITIVITY);
+  return Math.round((next - fit) * 100) / 100;
+};
 
 /** Keep manual zoom across document regeneration. Reset follows the current width. */
 export const useDocxPreviewZoom = () => {
@@ -180,6 +194,16 @@ export const useDocxWheelZoom = (
   editorRef: RefObject<ZoomableDocxEditor | null>,
   onWheelZoom?: (deltaY: number) => void,
 ) => {
+  const applyWheel = useLatestCallback((deltaY: number) => {
+    if (onWheelZoom) {
+      onWheelZoom(deltaY);
+    } else {
+      const editor = editorRef.current;
+      editor?.setZoom(
+        stepZoom(editor.getZoom(), -deltaY * DOCX_PINCH_SENSITIVITY),
+      );
+    }
+  });
   // The actual viewport can mount after a loading shell. Follow its node.
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useExternalSyncEffect(() => {
@@ -203,22 +227,13 @@ export const useDocxWheelZoom = (
       if (deltaY === 0) {
         return;
       }
-      if (onWheelZoom) {
-        // The Inspector owns the offset. Updating it also exits fit-width,
-        // so Folio cannot refit over the gesture on the next resize.
-        onWheelZoom(deltaY);
-      } else {
-        const editor = editorRef.current;
-        editor?.setZoom(
-          stepZoom(editor.getZoom(), -deltaY * DOCX_PINCH_SENSITIVITY),
-        );
-      }
+      applyWheel(deltaY);
     };
 
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
       container.removeEventListener("wheel", handleWheel);
     };
-  }, [container, editorRef, onWheelZoom]);
+  }, [container, applyWheel]);
   return setContainer;
 };

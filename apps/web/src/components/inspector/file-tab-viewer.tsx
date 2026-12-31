@@ -327,7 +327,7 @@ type FileTabViewerProps = {
   emailAttachments: EmailAttachmentSelection;
   entity: FileTabEntity;
   handleResetZoom: (tabId: string) => void;
-  handleWheelZoom: (tabId: string, deltaY: number) => void;
+  handleWheelZoom: (tabId: string, deltaY: number, docxFit?: number) => void;
   handleZoom: (tabId: string, direction: "in" | "out") => void;
   isEditingNativeDocx: boolean;
   isZoomOverlayVisible: boolean;
@@ -385,7 +385,7 @@ type DocxFilePreviewProps = Pick<
   | "tab"
 > & {
   scaleOffset: FileTabDisplayState["scaleOffset"];
-  onWheelZoom: (deltaY: number) => void;
+  onWheelZoom: (deltaY: number, fitZoom: number) => void;
   onResetZoom: (() => void) | undefined;
   onZoom: ((direction: "in" | "out") => void) | undefined;
 };
@@ -543,8 +543,9 @@ const FileTabViewerComponent = ({
     onColorModeChange: onPdfColorModeChange,
   });
   const officeResetKeys = [tab.id];
-  const handleTabWheelZoom = useLatestCallback((deltaY: number) =>
-    handleWheelZoom(tab.id, deltaY),
+  const handleTabWheelZoom = useLatestCallback(
+    (deltaY: number, docxFit?: number) =>
+      handleWheelZoom(tab.id, deltaY, docxFit),
   );
   const handleReset = useLatestCallback(() => handleResetZoom(tab.id));
   const handleZoomDirection = useLatestCallback((direction: "in" | "out") =>
