@@ -6,7 +6,7 @@
  * The sources come from the registry, so a new one is covered by itself.
  */
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { DECISION_TEXT_FIELD_KEYS } from "@stll/api-contract/case-law-text-field";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -30,9 +30,12 @@ import {
   type SourceRegistrationKey,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
+import { reparseReadsBeyondRow } from "@/api/lib/case-law/replay-policy";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { CASE_LAW_CONFORMANCE_FIXTURES } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { buildCaseLawFixture } from "@/api/tests/helpers/case-law-parity";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const HELD_TEXTS = {
   abstract: presentTextField("Held abstract."),
@@ -191,6 +194,87 @@ describe("a stored row's own metadata never fails its re-parse", () => {
           name,
         ).toBe(true);
       }
+    });
+  }
+});
+
+/**
+ * Runs a re-parse and names what it read beyond its input: the clock, the
+ * network, or both.
+ */
+const readsBeyondInput = async (
+  run: () => Promise<unknown>,
+): Promise<string[]> => {
+  const reads = new Set<string>();
+  const now = Temporal.Now;
+  const real = {
+    instant: now.instant.bind(now),
+    plainDateISO: now.plainDateISO.bind(now),
+    plainDateTimeISO: now.plainDateTimeISO.bind(now),
+    zonedDateTimeISO: now.zonedDateTimeISO.bind(now),
+  };
+  const realDate = globalThis.Date;
+  const spies = [
+    spyOn(now, "instant").mockImplementation(() => {
+      reads.add("clock");
+      return real.instant();
+    }),
+    spyOn(now, "plainDateISO").mockImplementation((zone) => {
+      reads.add("clock");
+      return real.plainDateISO(zone);
+    }),
+    spyOn(now, "plainDateTimeISO").mockImplementation((zone) => {
+      reads.add("clock");
+      return real.plainDateTimeISO(zone);
+    }),
+    spyOn(now, "zonedDateTimeISO").mockImplementation((zone) => {
+      reads.add("clock");
+      return real.zonedDateTimeISO(zone);
+    }),
+    spyOn(realDate, "now").mockImplementation(() => {
+      reads.add("clock");
+      return 0;
+    }),
+  ];
+  globalThis.Date = new Proxy(realDate, {
+    construct: (target, args: unknown[], newTarget) => {
+      if (args.length === 0) {
+        reads.add("clock");
+      }
+      const made: object = Reflect.construct(target, args, newTarget);
+      return made;
+    },
+  });
+  try {
+    await withTestFetch(
+      asFetchMock(async () => {
+        reads.add("network");
+        return await Promise.reject(new TypeError("a re-parse never fetches"));
+      }),
+      run,
+    );
+  } finally {
+    globalThis.Date = realDate;
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+  return [...reads];
+};
+
+// A source in WITHOUT_REPLAY_FIXTURE is watched only up to its refusal.
+describe("a re-parse reads the stored row and nothing else", () => {
+  for (const { key, reparseStoredRaw } of REPLAYED_SOURCES) {
+    const listed = reparseReadsBeyondRow(key);
+    test(`${key}: ${listed ? "is listed for what it reads" : "reads no clock and no network"}`, async () => {
+      const decision = await buildCaseLawFixture(
+        CASE_LAW_CONFORMANCE_FIXTURES[key](),
+      );
+      const reads = await readsBeyondInput(
+        async () =>
+          await reparseStoredRaw(storedInput(decision, decision.metadata)),
+      );
+      expect(reads.length > 0).toBe(listed);
     });
   }
 });

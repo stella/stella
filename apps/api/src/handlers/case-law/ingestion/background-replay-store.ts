@@ -130,6 +130,7 @@ import {
   selectScopeEnd,
 } from "./replay";
 import {
+  previewRowAttemptLimit,
   REPLAY_PREVIEW_FAILURE,
   type ReplayFailure,
   replayFailure,
@@ -2276,7 +2277,11 @@ const recordPreviewFailure = async (
         : receipt.attempts;
     const exhausted =
       failure.scope === "row" &&
-      attempts >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts;
+      attempts >=
+        previewRowAttemptLimit({
+          adapterKey: batch.source.adapterKey,
+          code: failure.code,
+        });
     const delay = backoffDelay(Math.max(0, attempts - 1), {
       baseMs: BACKGROUND_REPLAY_LIMITS.rowRetryBaseMs,
       maxMs: BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs,

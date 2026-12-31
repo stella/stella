@@ -116,6 +116,25 @@ export const BACKGROUND_REPLAY_LIMITS = {
   maxCompactRows: 600,
 } as const;
 
+/**
+ * Sources whose re-parse reads anything but the stored row and the objects it
+ * names, each with what it reads. Only such a row can fail one inspection and
+ * pass the next, so only it keeps the retries after an adapter failure.
+ */
+const REPARSE_READS_BEYOND_ROW = [
+  {
+    key: IMPORT_SOURCE_KEYS.COURTLISTENER,
+    reads: "the clock: a filing date counts as one up to the coming days",
+  },
+  {
+    key: ADAPTER_KEYS.PL_COURTS,
+    reads: "the clock: a judgment date counts as one up to the coming year",
+  },
+] as const satisfies readonly { key: ReplaySourceKey; reads: string }[];
+
+export const reparseReadsBeyondRow = (key: ReplaySourceKey): boolean =>
+  REPARSE_READS_BEYOND_ROW.some((source) => source.key === key);
+
 export const validateReplayEnrolment = (policy: ReplayEnrolment): void => {
   if (policy.mode === "off") {
     return;
