@@ -40,11 +40,13 @@ export const useTabContextMenu = ({
   tabLabel,
   onClose,
   onMaximize,
+  swaps,
 }: {
   canRename?: boolean;
   tabId: string;
   tabLabel: string;
   onClose: () => void;
+  swaps: boolean;
   onMaximize?: (() => void) | undefined;
 }) => {
   const t = useTranslations();
@@ -67,7 +69,7 @@ export const useTabContextMenu = ({
         {onMaximize && (
           <MenuItem onClick={onMaximize}>
             <Maximize2Icon />
-            {t("inspector.moveToMain")}
+            {swaps ? t("inspector.swapViews") : t("inspector.moveToMain")}
           </MenuItem>
         )}
         <MenuSeparator />

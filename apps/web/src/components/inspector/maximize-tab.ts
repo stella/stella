@@ -1,5 +1,7 @@
-import type { QueryClient } from "@tanstack/react-query";
-import type { useNavigate } from "@tanstack/react-router";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   isCaseDecisionGenericTab,
@@ -7,20 +9,24 @@ import {
 } from "@/components/inspector/case-decision-view";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useOpenChatInMain } from "@/components/inspector/use-open-chat-in-main";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   chatThreadOptions,
   invalidateChatThreadAcrossScopes,
 } from "@/features/chat/queries";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
+import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 
 type MaximizeContext = {
   activeOrganizationId: string;
   navigate: ReturnType<typeof useNavigate>;
   queryClient: QueryClient;
+  moveChat: (thread: ChatThreadRef) => Promise<void>;
 };
 
 /**
@@ -39,7 +45,7 @@ type MaximizeContext = {
  */
 export const buildMaximizeTabAction = (
   tab: InspectorTab,
-  { activeOrganizationId, navigate, queryClient }: MaximizeContext,
+  { activeOrganizationId, navigate, queryClient, moveChat }: MaximizeContext,
 ): (() => void) | undefined => {
   if (isCaseDecisionGenericTab(tab)) {
     return () => {
@@ -100,23 +106,53 @@ export const buildMaximizeTabAction = (
       }),
       "maximize-tab.invalidate-chat-thread-across-scopes",
     );
-    useInspectorTabsStore.getState().closeTab(tab.id, { movedToMain: true });
-    if (tabWorkspaceId === undefined) {
-      detached(
-        navigate({
-          to: "/chat/$threadId",
-          params: { threadId: tab.id },
-        }),
-        "maximize-tab.navigate",
-      );
-      return;
+    detached(moveChat(threadRef), "maximize-tab.navigate");
+  };
+};
+
+export const useMaximizeTabAction = (tab: InspectorTab | undefined) => {
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { mobile, openChat } = useOpenChatInMain();
+  const fieldId = useRouterState({
+    select: ({ matches }) => getCurrentWorkspaceDocument(matches)?.fieldId,
+  });
+  const preview = useInspectorTabsStore(({ activeId, minimized, tabs }) => {
+    if (
+      mobile ||
+      minimized ||
+      tab?.type !== "chat" ||
+      tab.id !== activeId ||
+      !fieldId
+    ) {
+      return undefined;
     }
-    detached(
-      navigate({
-        to: "/chat/workspaces/$workspaceId/$threadId",
-        params: { workspaceId: tabWorkspaceId, threadId: tab.id },
-      }),
-      "maximize-tab.navigate",
+    const file = tabs.find((item) => item.id === fieldId);
+    return file?.type === "pdf" && file.mimeType === PDF_MIME_TYPE
+      ? file
+      : undefined;
+  });
+  const moveChat = async (thread: ChatThreadRef) => {
+    const opened = await openChat(
+      thread,
+      preview && { fieldId: preview.id, entityId: preview.entityId },
     );
+    if (opened) {
+      useInspectorTabsStore
+        .getState()
+        .closeTab(thread.threadId, { movedToMain: !preview });
+    }
+  };
+  return {
+    swaps: preview !== undefined,
+    onMaximize:
+      tab &&
+      buildMaximizeTabAction(tab, {
+        activeOrganizationId,
+        navigate,
+        queryClient,
+        moveChat,
+      }),
   };
 };

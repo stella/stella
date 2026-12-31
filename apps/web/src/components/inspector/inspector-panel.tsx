@@ -35,7 +35,7 @@ import {
 } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { useMarkdownDraftTabIds } from "@/components/inspector/markdown-drafts";
-import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
+import { useMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
 import { RegisteredInspectorView } from "@/components/inspector/registered-inspector-view";
 import { SkillResourcePanel } from "@/components/inspector/skill-resource-panel";
@@ -402,13 +402,7 @@ export const InspectorPanel = ({
         handleCloseTab(activeTab.id);
       }
     },
-    onMaximize: activeTab
-      ? buildMaximizeTabAction(activeTab, {
-          activeOrganizationId,
-          navigate,
-          queryClient: panelQueryClient,
-        })
-      : undefined,
+    ...useMaximizeTabAction(activeTab),
   });
 
   return (

@@ -7,7 +7,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -96,7 +96,7 @@ import {
 } from "@/components/inspector/inspector-tab-header";
 import type { ChatTab } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
+import { useMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { dockNewChatArgs } from "@/components/inspector/new-chat-scope";
 import { useDockedComposerFocus } from "@/components/inspector/use-docked-composer-focus";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
@@ -293,14 +293,9 @@ const LoadedChatTabPanel = ({
       updateLabel: s.updateLabel,
     })),
   );
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const moveToMain = buildMaximizeTabAction(tab, {
-    activeOrganizationId,
-    navigate,
-    queryClient,
-  });
+  const { onMaximize: moveToMain, swaps } = useMaximizeTabAction(tab);
 
   // Tab id is generated client-side at openChat() time; the thread
   // doesn't exist server-side until the first message lands. Allow
@@ -823,6 +818,7 @@ const LoadedChatTabPanel = ({
           onClose={onClose}
           onLabelContextMenu={onLabelContextMenu}
           onMoveToMain={moveToMain}
+          swaps={swaps}
           onStartRename={startLabelEditing}
           rename={{
             active: labelRename.state.mode === "edit",
@@ -1124,6 +1120,7 @@ type ChatTabPanelChromeProps = {
     onCancel: () => void;
     action?: React.ReactNode;
   };
+  swaps?: boolean;
   onMoveToMain?: (() => void) | undefined;
   children: React.ReactNode;
 };
@@ -1145,6 +1142,7 @@ const ChatTabPanelChrome = ({
   onStartRename,
   rename,
   onMoveToMain,
+  swaps = false,
   children,
 }: ChatTabPanelChromeProps) => {
   const t = useTranslations();
@@ -1152,6 +1150,9 @@ const ChatTabPanelChrome = ({
   const boundDocumentLabel = useBoundLegalDocumentLabel(tab);
   // New-chat is not a header action: it lives in the composer's status
   // row (`ChatComposerDock`), uniform with every other chat surface.
+  const moveLabel = swaps
+    ? t("inspector.swapViews")
+    : t("inspector.moveToMain");
   const actions: HeaderAction[] =
     onMoveToMain === undefined
       ? []
@@ -1161,10 +1162,10 @@ const ChatTabPanelChrome = ({
             requires: [REQUIREMENT.sidePanel],
             render: () => (
               <Tooltip
-                content={t("inspector.moveToMain")}
+                content={moveLabel}
                 render={
                   <Button
-                    aria-label={t("inspector.moveToMain")}
+                    aria-label={moveLabel}
                     onClick={onMoveToMain}
                     size="icon-xs"
                     variant="ghost"

@@ -708,8 +708,29 @@ const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
       </ChatEditorProvider>
     ),
   });
+  const DocumentWithSideChat = () => {
+    const active = useInspectorTabsStore(({ tabs, activeId }) =>
+      tabs.find((tab) => tab.id === activeId),
+    );
+    return active?.type === "chat" ? (
+      <ChatEditorProvider>
+        <ChatTabPanel
+          tab={active}
+          onClose={() => undefined}
+          onLabelContextMenu={() => undefined}
+        />
+      </ChatEditorProvider>
+    ) : null;
+  };
+  const documentPage = router.createRoute({
+    getParentRoute: () => protectedRoute,
+    path: "/workspaces/$workspaceId/$viewId/document",
+    component: DocumentWithSideChat,
+  });
   const appRouter = router.createRouter({
-    routeTree: root.addChildren([protectedRoute.addChildren([page])]),
+    routeTree: root.addChildren([
+      protectedRoute.addChildren([page, documentPage]),
+    ]),
     history: router.createMemoryHistory({
       initialEntries: [
         workspaceId === undefined
@@ -738,6 +759,7 @@ const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
       </QueryClientProvider>
     </AnalyticsContext>,
   );
+  return appRouter;
 };
 
 const checkButton = () =>
@@ -749,19 +771,55 @@ const checkButton = () =>
 const reopenButton = () =>
   testing.screen.queryByRole("button", { name: messages.chat.aiThread });
 
+const leaseFile = {
+  id: "lease-field",
+  entityId: "lease",
+  workspaceId: "00000000-0000-7000-8000-0000000000a2",
+  label: "Lease",
+  fileName: "Lease.pdf",
+  mimeType: "application/pdf",
+  pdfFileId: null,
+};
+
+test("swapping the main chat and a PDF keeps both visible in either direction", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  const inspector = useInspectorTabsStore.getState();
+  inspector.openFile({ ...leaseFile, facet: "metadata" });
+  const appRouter = await openSurface(() => (
+    <ChatThreadPage threadRef={threadRef} />
+  ));
+  const ordinary = { name: messages.inspector.moveToSide };
+  const swap = { name: messages.inspector.swapViews };
+  await testing.screen.findByRole("button", ordinary);
+  inspector.setMinimized(true);
+  inspector.setFileFacet(leaseFile.id, "preview");
+  expect(testing.screen.queryByRole("button", swap)).toBeNull();
+  inspector.setMinimized(false);
+  testing.fireEvent.click(await testing.screen.findByRole("button", swap));
+  await testing.waitFor(() => {
+    expect(appRouter.state.location.search).toMatchObject({
+      entity: leaseFile.entityId,
+      field: leaseFile.id,
+    });
+    const { activeId, minimized } = useInspectorTabsStore.getState();
+    expect(activeId).toBe(THREAD_ID);
+    expect(minimized).toBe(false);
+  });
+  testing.fireEvent.click(await testing.screen.findByRole("button", swap));
+  await testing.waitFor(() => {
+    expect(appRouter.state.location.pathname).toBe(`/chat/${THREAD_ID}`);
+    const { activeId, minimized, tabs } = useInspectorTabsStore.getState();
+    expect(activeId).toBe(leaseFile.id);
+    expect(minimized).toBe(false);
+    expect(tabs).toHaveLength(1);
+    expect(tabs.at(0)).toMatchObject({ id: leaseFile.id, facet: "preview" });
+  });
+});
+
 test("moving a file chat to main restores Preview with the conversation tucked away", async () => {
   serve({ thread: { type: "stored", usedAnonymization: false } });
-  const file = {
-    id: "lease-field",
-    entityId: "lease",
-    workspaceId: "00000000-0000-7000-8000-0000000000a2",
-    label: "Lease",
-    fileName: "Lease.pdf",
-    mimeType: "application/pdf",
-    pdfFileId: null,
-  };
   useInspectorTabsStore.getState().openFile({
-    ...file,
+    ...leaseFile,
     metadataLane: "expanded",
     facet: "metadata",
   });
@@ -769,11 +827,11 @@ test("moving a file chat to main restores Preview with the conversation tucked a
     () => (
       <DockedChatStackProvider>
         <FileChatOverlay
-          workspaceId={file.workspaceId}
+          workspaceId={leaseFile.workspaceId}
           activeFile={{
-            entityId: file.entityId,
-            fileFieldId: file.id,
-            fileName: file.fileName,
+            entityId: leaseFile.entityId,
+            fileFieldId: leaseFile.id,
+            fileName: leaseFile.fileName,
           }}
           chatThreadId={THREAD_ID}
           draftPersistence={{ status: "idle" }}
@@ -781,7 +839,7 @@ test("moving a file chat to main restores Preview with the conversation tucked a
         />
       </DockedChatStackProvider>
     ),
-    file.workspaceId,
+    leaseFile.workspaceId,
   );
 
   const move = { name: messages.inspector.moveToMain };
@@ -794,10 +852,10 @@ test("moving a file chat to main restores Preview with the conversation tucked a
   testing.fireEvent.click(link);
   await testing.waitFor(() => {
     const { tabs, activeId, minimized } = useInspectorTabsStore.getState();
-    expect(activeId).toBe(file.id);
+    expect(activeId).toBe(leaseFile.id);
     expect(minimized).toBe(false);
     expect(tabs.at(0)).toMatchObject({
-      id: file.id,
+      id: leaseFile.id,
       facet: "preview",
       metadataLane: "closed",
     });
