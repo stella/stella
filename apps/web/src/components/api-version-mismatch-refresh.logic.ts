@@ -1,6 +1,6 @@
 type VersionRefreshBoundary = {
   currentPathname: string;
-  detectedPathname: string;
+  previousPathname: string;
   isReloadHeld: boolean;
 };
 
@@ -12,10 +12,10 @@ type VersionRefreshBoundary = {
  */
 export const shouldRefreshAfterNavigation = ({
   currentPathname,
-  detectedPathname,
+  previousPathname,
   isReloadHeld,
 }: VersionRefreshBoundary): boolean =>
-  currentPathname !== detectedPathname && !isReloadHeld;
+  currentPathname !== previousPathname && !isReloadHeld;
 
 type HiddenRefreshBoundary = {
   visibilityState: DocumentVisibilityState;
