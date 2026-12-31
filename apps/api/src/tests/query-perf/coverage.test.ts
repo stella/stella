@@ -40,6 +40,31 @@ const COVERAGE_BUDGET_ID = "statement.caseLaw.coverageSources";
 
 const enabled = process.env["STELLA_RUN_QUERY_PERF_TESTS"] === "true";
 
+type CoverageClient = ReturnType<GatedTestClientScope["openClient"]>["sql"];
+
+/**
+ * Pages this database's own tables and their indexes have served so far,
+ * reads inside functions included. A plan's buffers also hold the catalog
+ * pages a function's planning reads again whenever another session's DDL
+ * makes this one drop its caches; the catalog is not in this view.
+ */
+const servedTablePages = async (client: CoverageClient): Promise<number> => {
+  await client.unsafe("SELECT pg_stat_force_next_flush()");
+  const rows = await client.unsafe<unknown[]>(
+    `SELECT sum(
+       coalesce(heap_blks_hit, 0) + coalesce(heap_blks_read, 0)
+       + coalesce(idx_blks_hit, 0) + coalesce(idx_blks_read, 0)
+       + coalesce(toast_blks_hit, 0) + coalesce(toast_blks_read, 0)
+       + coalesce(tidx_blks_hit, 0) + coalesce(tidx_blks_read, 0)
+     )::integer AS pages FROM pg_statio_user_tables`,
+  );
+  const first = rows.at(0);
+  const pages = isRecord(first) ? first["pages"] : undefined;
+  return typeof pages === "number"
+    ? pages
+    : panic("Coverage measurement requires the table page counters");
+};
+
 describe.skipIf(!enabled)("coverage refresh read budget", () => {
   const measureCoverage = async ({
     openClient,
@@ -311,10 +336,16 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
             const metrics = [];
             for (const statement of statements) {
               // db-await-in-loop: sequential cache warmup and five measurements of the actual reader statements.
+              const pagesBefore = await servedTablePages(client);
               const result = await client.unsafe<unknown[]>(
                 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.text}`,
                 statement.params,
               );
+              const sharedBlocks =
+                (await servedTablePages(client)) - pagesBefore;
+              if (sharedBlocks <= 0) {
+                panic("Coverage measurement counted no table pages");
+              }
               const first = result.at(0);
               const documents: unknown = isRecord(first)
                 ? first["QUERY PLAN"]
@@ -338,7 +369,7 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
                   ({ relation }) => relation === "case_law_decisions",
                 ),
               ).toEqual([]);
-              metrics.push(metricsFromPlan(document));
+              metrics.push({ ...metricsFromPlan(document), sharedBlocks });
               if (sample === 5) {
                 console.info(
                   JSON.stringify({
