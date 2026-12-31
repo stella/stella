@@ -54,6 +54,28 @@ const readDevicePixelRatio = (): number =>
     ? 1
     : Math.min(Math.max(window.devicePixelRatio || 1, 1), MAX_DPR);
 
+const watchDevicePixelRatio = (onChange: () => void): (() => void) => {
+  const controller = new AbortController();
+  const watch = () => {
+    if (controller.signal.aborted) {
+      return;
+    }
+    const media = window.matchMedia(
+      `(resolution: ${window.devicePixelRatio}dppx)`,
+    );
+    media.addEventListener(
+      "change",
+      () => {
+        onChange();
+        watch();
+      },
+      { once: true, signal: controller.signal },
+    );
+  };
+  watch();
+  return () => controller.abort();
+};
+
 type DrawOptions = {
   readonly isDark: boolean;
   readonly dpr: number;
@@ -161,6 +183,17 @@ const QUIET_READING = {
   at: () => 0,
 };
 
+const buildPaintOptions = (
+  theme: "dark" | "light" | undefined,
+  scale: number | undefined,
+) =>
+  theme === undefined && scale === undefined
+    ? undefined
+    : {
+        ...(theme === undefined ? {} : { theme }),
+        ...(scale === undefined ? {} : { scale }),
+      };
+
 const RecentSpeech = ({
   loudnessRef,
   className,
@@ -171,36 +204,48 @@ const RecentSpeech = ({
 }: RecentSpeechProps) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const reduceMotion = usePrefersReducedMotion();
+  const still = useLatest(reduceMotion);
+
   useExternalSyncEffect(() => {
+    if (muted) {
+      return undefined;
+    }
     const canvas = ref.current;
     if (!canvas) {
       return undefined;
     }
-    const options =
-      theme === undefined && scale === undefined
-        ? undefined
-        : {
-            ...(theme === undefined ? {} : { theme }),
-            ...(scale === undefined ? {} : { scale }),
-          };
-    if (muted) {
-      paintSpeech(canvas, QUIET_READING, reduceMotion, options);
-      return undefined;
-    }
+    const options = buildPaintOptions(theme, scale);
     const sample = recentSpeech();
     const start = performance.now();
     const tick = () => {
       paintSpeech(
         canvas,
         sample(performance.now() - start, loudnessRef.current),
-        reduceMotion,
+        still.current,
         options,
       );
     };
     tick();
     const timer = window.setInterval(tick, SPEECH_FRAME_MS);
     return () => window.clearInterval(timer);
-  }, [loudnessRef, muted, reduceMotion, scale, theme]);
+  }, [loudnessRef, muted, scale, still, theme]);
+
+  useExternalSyncEffect(() => {
+    if (!muted) {
+      return undefined;
+    }
+    const canvas = ref.current;
+    if (!canvas) {
+      return undefined;
+    }
+    const options = buildPaintOptions(theme, scale);
+    const paint = () => {
+      paintSpeech(canvas, QUIET_READING, reduceMotion, options);
+    };
+    paint();
+    return watchDevicePixelRatio(paint);
+  }, [muted, reduceMotion, scale, theme]);
+
   return (
     <canvas
       aria-hidden="true"
@@ -236,28 +281,13 @@ const TransitionScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
       attributeFilter: ["class"],
     });
 
-    const dprController = new AbortController();
-    const watchDpr = () => {
-      if (dprController.signal.aborted) {
-        return;
-      }
-      const media = window.matchMedia(
-        `(resolution: ${window.devicePixelRatio}dppx)`,
-      );
-      media.addEventListener(
-        "change",
-        () => {
-          setDpr(readDevicePixelRatio());
-          watchDpr();
-        },
-        { once: true, signal: dprController.signal },
-      );
-    };
-    watchDpr();
+    const stopDpr = watchDevicePixelRatio(() => {
+      setDpr(readDevicePixelRatio());
+    });
 
     return () => {
       observer.disconnect();
-      dprController.abort();
+      stopDpr();
     };
   });
 

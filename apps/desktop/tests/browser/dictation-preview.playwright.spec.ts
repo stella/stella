@@ -605,45 +605,51 @@ test("floating bar keeps its size and paints dark-surface speech dots on a light
   await answer(page, { ...floating, paused: true });
   await expect(wave).toHaveAttribute("data-muted", "true");
   expect(await bar.boundingBox()).toEqual(collapsed);
-  const mutedBounds = await wave.evaluate((node) => {
-    if (!(node instanceof HTMLCanvasElement)) {
-      return { rows: 0, minY: 0, maxY: 0, height: 0 };
-    }
-    const ctx = node.getContext("2d");
-    if (!ctx) {
-      return { rows: 0, minY: 0, maxY: 0, height: 0 };
-    }
-    const { data, width, height } = ctx.getImageData(
-      0,
-      0,
-      node.width,
-      node.height,
-    );
-    let rows = 0;
-    let inRow = false;
-    let minY = height;
-    let maxY = -1;
-    for (let y = 0; y < height; y += 1) {
-      let rowLit = false;
-      for (let x = 0; x < width; x += 1) {
-        if ((data[(y * width + x) * 4 + 3] ?? 0) > 15) {
-          rowLit = true;
-          minY = Math.min(minY, y);
-          maxY = Math.max(maxY, y);
+  await expect
+    .poll(async () =>
+      wave.evaluate((node) => {
+        if (!(node instanceof HTMLCanvasElement)) {
+          return { rows: 0, centered: false };
         }
-      }
-      if (rowLit && !inRow) {
-        rows += 1;
-      }
-      inRow = rowLit;
-    }
-    return { rows, minY, maxY, height };
-  });
-  expect(mutedBounds.rows).toBe(1);
-  expect(mutedBounds.maxY).toBeGreaterThanOrEqual(mutedBounds.minY);
-  expect(mutedBounds.maxY - mutedBounds.minY).toBeLessThanOrEqual(6);
-  expect(mutedBounds.minY).toBeGreaterThan(mutedBounds.height / 4);
-  expect(mutedBounds.maxY).toBeLessThan((mutedBounds.height * 3) / 4);
+        const ctx = node.getContext("2d");
+        if (!ctx) {
+          return { rows: 0, centered: false };
+        }
+        const { data, width, height } = ctx.getImageData(
+          0,
+          0,
+          node.width,
+          node.height,
+        );
+        let rows = 0;
+        let inRow = false;
+        let minY = height;
+        let maxY = -1;
+        for (let y = 0; y < height; y += 1) {
+          let rowLit = false;
+          for (let x = 0; x < width; x += 1) {
+            if ((data[(y * width + x) * 4 + 3] ?? 0) > 15) {
+              rowLit = true;
+              minY = Math.min(minY, y);
+              maxY = Math.max(maxY, y);
+            }
+          }
+          if (rowLit && !inRow) {
+            rows += 1;
+          }
+          inRow = rowLit;
+        }
+        return {
+          rows,
+          centered:
+            maxY >= minY &&
+            maxY - minY <= 6 &&
+            minY > height / 4 &&
+            maxY < (height * 3) / 4,
+        };
+      }),
+    )
+    .toEqual({ rows: 1, centered: true });
 });
 
 test("only hands-free hover exposes controls, and a double click sends one discard", async ({
