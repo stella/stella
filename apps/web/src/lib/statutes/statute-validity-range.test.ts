@@ -3,7 +3,7 @@ import { createFormatter } from "use-intl/core";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 
-import { formatValidityRange } from "@/lib/statutes/statute-format";
+import { formatValidityRange } from "@/lib/statutes/statute-validity-range";
 
 const format = createFormatter({ locale: "cs", timeZone: "UTC" });
 

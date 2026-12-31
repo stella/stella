@@ -19,8 +19,10 @@ const { QueryClient, QueryClientProvider } =
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { ineligibleExpressionLabelKey } =
   await import("@/features/statutes/statute-expression");
-const { EM_DASH, formatValidityDate, formatValidityRange } =
+const { EM_DASH, formatValidityDate } =
   await import("@/lib/statutes/statute-format");
+const { formatValidityRange } =
+  await import("@/lib/statutes/statute-validity-range");
 const { IntlProvider, useTranslations } = await import("use-intl");
 const { FormattingProvider, useFormatter } =
   await import("@/i18n/formatting-context");

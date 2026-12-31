@@ -6,11 +6,8 @@ import type {
 } from "@stll/api-contract/legislation-expression";
 
 import { useFormatter } from "@/i18n/formatting-context";
-import {
-  EM_DASH,
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { EM_DASH, formatValidityDate } from "@/lib/statutes/statute-format";
+import { formatValidityRange } from "@/lib/statutes/statute-validity-range";
 
 type StatuteWindow = { validFrom: string | null; end: LegislationWindowEnd };
 

@@ -16,10 +16,8 @@ import { isComingVersion } from "@/features/statutes/statute-expression";
 import { FormattingProvider, useFormatter } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
+import { formatValidityRange } from "@/lib/statutes/statute-validity-range";
 
 const VERSION: PublicStatuteVersion = {
   id: toSafeId<"legislationDocument">("00000000-0000-4000-8000-000000000001"),
