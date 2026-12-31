@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import { sql } from "drizzle-orm";
 
+import type { LibraryParseErrorCode } from "@stll/api-contract/library";
 import { pushEach } from "@stll/collections";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -48,7 +49,9 @@ import { WorkRefusal } from "@/api/lib/load/work-admission";
 import { bindBookSections } from "./bind-book-sections";
 import type { LawReaders } from "./stated-law-before-saving";
 
-export const libraryParseErrorCodeOf = (error: unknown): string | null => {
+export const libraryParseErrorCodeOf = (
+  error: unknown,
+): LibraryParseErrorCode | null => {
   const cause = error instanceof Error ? error.cause : undefined;
   if (WorkRefusal.is(cause)) {
     return "service_busy";
@@ -60,6 +63,8 @@ export const libraryParseErrorCodeOf = (error: unknown): string | null => {
   }
   return null;
 };
+
+/** Another revision became the edition's text while this one was read. */
 export class LibraryRevisionSupersededError extends TaggedError(
   "LibraryRevisionSupersededError",
 )<{ message: string }> {}

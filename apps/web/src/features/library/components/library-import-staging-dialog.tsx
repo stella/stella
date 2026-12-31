@@ -57,7 +57,10 @@ import {
 } from "@/features/library/contributors.logic";
 import type { ContributorRow } from "@/features/library/contributors.logic";
 import { readPublicationYear } from "@/features/library/entered-year";
-import { importFailureMessage } from "@/features/library/import-failure";
+import {
+  importFailureMessage,
+  libraryParseFailureKey,
+} from "@/features/library/import-failure";
 import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
   formatStatuteEliChip,
@@ -795,23 +798,6 @@ const commitLibraryImport = async ({
   return committed;
 };
 
-const libraryParseFailureFallback = (
-  result: object,
-  t: ReturnType<typeof useTranslation>["t"],
-): string => {
-  const code =
-    "parseErrorCode" in result && typeof result.parseErrorCode === "string"
-      ? result.parseErrorCode
-      : null;
-  if (code === "service_busy" || code === "document_parser_timeout") {
-    return t("errors.apiCodes.serviceBusy");
-  }
-  if (code === "document_processing_limit_exceeded") {
-    return t("errors.apiCodes.documentProcessingLimitExceeded");
-  }
-  return t("common.unexpectedError");
-};
-
 export const LibraryImportStagingDialog = ({
   organizationId,
   preview,
@@ -902,7 +888,9 @@ export const LibraryImportStagingDialog = ({
           ? result.parseError
           : null;
       if (parseStatus === "failed") {
-        const fallback = libraryParseFailureFallback(result, t);
+        const fallback = t(
+          libraryParseFailureKey(result, "common.unexpectedError"),
+        );
         notifyUserError(new Error(parseError ?? fallback), fallback);
       } else if (result.statedLinks.type === "not_stored") {
         stellaToast.warning(t("internalLibrary.statedLinksNotStored"));

@@ -20,6 +20,7 @@ import {
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
+  type LibraryParseErrorCode,
 } from "@stll/api-contract/library";
 import {
   libraryAuthorNamesSchema,
@@ -731,7 +732,7 @@ type ImportedRevision = {
 /** A stored revision, with its text or with the reason it has none. */
 type ReadImport =
   | { type: "read"; book: ProcessedLibraryRevision }
-  | { type: "unreadable"; message: string; code: string | null };
+  | { type: "unreadable"; message: string; code: LibraryParseErrorCode | null };
 
 type ReadImportResult = Result<ReadImport, HandlerError | SafeDbError>;
 
