@@ -42,6 +42,7 @@ import {
   globalCaseLawPolicies,
   isNotNull,
   jsonb,
+  namedWorkspacePolicies,
   publicLawReaderPolicies,
   pUuid,
   safeUuid,
@@ -51,7 +52,6 @@ import {
   timestamptz,
   tsvector,
   user,
-  wsPolicies,
 } from "./common";
 import type {
   CorpusSourceDescriptor,
@@ -632,7 +632,7 @@ export const legislationMatterLinks = p.pgTable(
       .uniqueIndex("legislation_matter_links_provision_ws_idx")
       .on(t.documentId, t.provisionId, t.workspaceId),
     p.index("legislation_matter_links_workspace_idx").on(t.workspaceId),
-    ...wsPolicies({ columns: t }),
+    ...namedWorkspacePolicies({ columns: t }),
   ],
 );
 

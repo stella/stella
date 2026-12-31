@@ -705,31 +705,50 @@ type EntityFeaturePolicyOptions = {
   references?: ReadonlyMap<p.AnyPgColumn, EntityReferenceClassification>;
 };
 
-export const wsPolicies = (entityAccess?: EntityFeaturePolicyOptions) => [
+const workspaceRowPolicies = (
+  check: SQL,
+  entityAccess: EntityFeaturePolicyOptions | undefined,
+) => [
   ...(entityAccess === undefined
     ? []
     : entityFeaturePolicies(entityAccess.columns, entityAccess.references)),
   p.pgPolicy("workspace_select", {
     for: "select",
     to: stella,
-    using: workspaceCheck,
+    using: check,
   }),
   p.pgPolicy("workspace_insert", {
     for: "insert",
     to: stella,
-    withCheck: workspaceCheck,
+    withCheck: check,
   }),
   p.pgPolicy("workspace_update", {
     for: "update",
     to: stella,
-    using: workspaceCheck,
+    using: check,
   }),
   p.pgPolicy("workspace_delete", {
     for: "delete",
     to: stella,
-    using: workspaceCheck,
+    using: check,
   }),
 ];
+
+export const wsPolicies = (entityAccess?: EntityFeaturePolicyOptions) =>
+  workspaceRowPolicies(workspaceCheck, entityAccess);
+
+/**
+ * Workspace policies for a table whose rows are reached only through a
+ * workspace the transaction names in `app.workspace_ids`; membership alone
+ * does not reach them. A caller in membership mode names the workspace first.
+ */
+export const namedWorkspacePolicies = (
+  entityAccess?: EntityFeaturePolicyOptions,
+) =>
+  workspaceRowPolicies(
+    sql`workspace_id = ANY((SELECT current_setting('${sql.raw(SETTING_WORKSPACE_IDS)}', true))::uuid[])`,
+    entityAccess,
+  );
 
 const commentAuthorCheck = sql`author_id =
   (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`;
