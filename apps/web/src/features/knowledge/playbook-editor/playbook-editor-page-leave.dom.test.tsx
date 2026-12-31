@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { api } from "@/lib/api";
 
@@ -91,6 +92,10 @@ const {
   GUIDE_REVERSE_BLOCKED_ATTRIBUTE,
 } = await import("@/features/guides/guide-anchor");
 const { GUIDE_ANCHORS } = await import("@/features/guides/guide-anchors");
+const { resolveActionCapabilities } =
+  await import("@/lib/organization/feature-access/action-capabilities.logic");
+const { ActionCapabilitiesProvider } =
+  await import("@/lib/organization/feature-access/capability-actions");
 const { PlaybookEditor } = await import("./playbook-editor");
 
 const detail = (): PlaybookDetailData => ({
@@ -112,7 +117,14 @@ const detail = (): PlaybookDetailData => ({
 const mountPage = async ({
   edited = true,
   creating = false,
-}: { edited?: boolean; creating?: boolean } = {}) => {
+  chat = true,
+}: {
+  edited?: boolean;
+  creating?: boolean;
+  /** Whether a chat can start. */
+  chat?: boolean | "unknown";
+} = {}) => {
+  const checked: string[] = [];
   stored = detail();
   const client = new QueryClient({
     defaultOptions: {
@@ -147,6 +159,9 @@ const mountPage = async ({
             type: "page",
             onBack: toList,
             onSaved: toList,
+            onCheck: (name) => {
+              checked.push(name);
+            },
             tourAnchors: {
               back: (dirty) => ({
                 ...guideAnchor(GUIDE_ANCHORS.playbooksBack),
@@ -176,7 +191,18 @@ const mountPage = async ({
     <IntlProvider locale="en" messages={messages}>
       <FormattingProvider locale="en" timeZone="UTC">
         <QueryClientProvider client={client}>
-          <RouterProvider router={router} />
+          <ActionCapabilitiesProvider
+            value={resolveActionCapabilities({
+              role: "member",
+              ai: chat === "unknown" ? undefined : chat,
+              deepl: false,
+              ocr: undefined,
+              desktop: "none",
+              settings: undefined,
+            })}
+          >
+            <RouterProvider router={router} />
+          </ActionCapabilitiesProvider>
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>,
@@ -195,7 +221,7 @@ const mountPage = async ({
       });
     });
   }
-  return { view, client };
+  return { view, client, checked };
 };
 
 afterEach(() => {
@@ -329,4 +355,55 @@ test("saving an edited playbook goes back to the list without asking", async () 
   await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
   expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
   client.clear();
+});
+
+const CHECK = messages.knowledge.playbooks.checkContract;
+const SAVE = messages.common.save;
+type PageView = Awaited<ReturnType<typeof mountPage>>["view"];
+const rename = async (view: PageView, name: string) => {
+  await act(async () => {
+    fireEvent.change(view.getByLabelText(messages.common.name), {
+      target: { value: name },
+    });
+  });
+};
+
+test("a contract is checked against the saved rules only: unsaved changes put Save in its place", async () => {
+  const { view, checked } = await mountPage({ edited: false });
+  expect(view.queryByRole("button", { name: SAVE })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: CHECK }), { detail: 1 });
+  expect(checked).toEqual(["Saved playbook"]);
+  await rename(view, "Edited playbook");
+  expect(view.queryByRole("button", { name: CHECK })).toBeNull();
+  expect(view.queryByRole("button", { name: SAVE })).not.toBeNull();
+});
+
+test("Save that turns into the check keeps the focus and takes no second press of a double click", async () => {
+  const { view, checked } = await mountPage();
+  const save = view.getByRole("button", { name: SAVE });
+  save.focus();
+  await rename(view, detail().name);
+  const check = view.getByRole("button", { name: CHECK });
+  expect(document.activeElement === check).toBe(true);
+  fireEvent.click(check, { detail: 2 });
+  expect(checked).toEqual([]);
+  // A press of the keyboard counts no clicks.
+  fireEvent.click(check, { detail: 0 });
+  expect(checked).toEqual([detail().name]);
+});
+
+test("the main button never leaves its place empty", async () => {
+  const unknown = await mountPage({ edited: false, chat: "unknown" });
+  const waiting = unknown.view.getByRole("button", { name: CHECK });
+  expect(isDisabledControl(waiting)).toBe(true);
+  cleanup();
+  const without = await mountPage({ edited: false, chat: false });
+  expect(without.view.queryByRole("button", { name: CHECK })).toBeNull();
+  expect(without.view.queryByRole("button", { name: SAVE })).not.toBeNull();
+});
+
+test("a new playbook has nothing to check against yet", async () => {
+  const { view } = await mountPage({ creating: true, edited: false });
+  expect(view.queryByRole("button", { name: CHECK })).toBeNull();
+  expect(view.queryByRole("button", { name: SAVE })).not.toBeNull();
 });

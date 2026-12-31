@@ -556,7 +556,12 @@ test("deleting an edited real draft before autosave closes the tab without parki
   });
   await act(async () => {
     fireEvent.click(
-      view.getByRole("button", {
+      view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );
@@ -1354,7 +1359,12 @@ const persistentFailureLifecycle = async (
 const deleteLifecycle = async (model: LifecycleModel, real: LifecycleReal) => {
   await act(async () => {
     fireEvent.click(
-      real.view.getByRole("button", {
+      real.view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      real.view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );

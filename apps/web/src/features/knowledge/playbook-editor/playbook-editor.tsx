@@ -228,6 +228,8 @@ type PlaybookEditorHost =
       type: "page";
       onBack: () => void;
       onSaved: () => void;
+      /** Checks a contract against the saved playbook of this name. */
+      onCheck?: ((name: string) => void) | undefined;
       tourAnchors: PlaybookEditorTourAnchors;
     }
   | {
@@ -237,6 +239,15 @@ type PlaybookEditorHost =
       isTabOpen: (tabId: string) => boolean;
       onClose: () => void;
     };
+
+/** Beside a chat there is none: the chat itself takes the contract. */
+const checkOf = (
+  host: PlaybookEditorHost,
+  name: string,
+): (() => void) | undefined => {
+  const onCheck = host.type === "page" ? host.onCheck : undefined;
+  return onCheck === undefined ? undefined : () => onCheck(name);
+};
 
 type PlaybookEditorProps = {
   organizationId: string;
@@ -1926,6 +1937,7 @@ const PlaybookEditorForm = ({
       busyReason={saveDisabledReason}
       canApprove={canApprove}
       canDelete={canDelete}
+      onCheck={checkOf(host, name)}
       deleteOpen={deleteOpen}
       isDirty={isDirty}
       isEdit={isEdit}

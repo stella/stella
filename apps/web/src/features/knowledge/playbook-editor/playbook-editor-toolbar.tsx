@@ -12,10 +12,24 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
-import { HistoryIcon, Trash2Icon, TriangleAlertIcon } from "@stll/ui/icons";
+import {
+  EllipsisIcon,
+  HistoryIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+} from "@stll/ui/icons";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "@stll/ui/menu";
 
 import Tooltip from "@/components/tooltip";
 import type { PaneSaveStatus } from "@/features/knowledge/playbook-editor/playbook-editor-sync.logic";
+import { PlaybookMainAction } from "@/features/knowledge/playbook-editor/playbook-main-action";
+import type { PlaybookSaveButton } from "@/features/knowledge/playbook-editor/playbook-main-action";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { PlaybookApprovalStatus } from "@/lib/knowledge/playbook-types";
 
@@ -120,13 +134,7 @@ const PaneSaveStatusContent = ({
 
 /** The save control: a Save button, or the pane's autosave status. */
 type ToolbarSave =
-  | {
-      type: "button";
-      disabled: boolean;
-      disabledReason: string;
-      loading: boolean;
-      onSave: () => void;
-    }
+  | ({ type: "button" } & PlaybookSaveButton)
   | ({ type: "autosave" } & PaneSaveStatusProps);
 
 type PlaybookEditorToolbarProps = {
@@ -148,6 +156,8 @@ type PlaybookEditorToolbarProps = {
   busyReason: string;
   onDelete: () => void;
   save: ToolbarSave;
+  /** Checks a contract against the saved playbook, in Save's place. */
+  onCheck: (() => void) | undefined;
 };
 
 export const PlaybookEditorToolbar = ({
@@ -168,6 +178,7 @@ export const PlaybookEditorToolbar = ({
   busyReason,
   onDelete,
   save,
+  onCheck,
 }: PlaybookEditorToolbarProps) => {
   const t = useTranslations();
   return (
@@ -190,17 +201,42 @@ export const PlaybookEditorToolbar = ({
         </div>
       </div>
       <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+        {isEdit && (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("common.actions")}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <EllipsisIcon />
+                </Button>
+              }
+            />
+            <MenuPopup align="end">
+              <MenuItem onClick={onOpenVersionHistory}>
+                <HistoryIcon />
+                {t("knowledge.playbooks.versions.versionHistory")}
+              </MenuItem>
+              {canDelete && (
+                <>
+                  <MenuSeparator />
+                  <MenuItem
+                    onClick={() => onDeleteOpenChange(true)}
+                    variant="destructive"
+                  >
+                    <Trash2Icon />
+                    {t("knowledge.playbooks.deletePlaybook")}
+                  </MenuItem>
+                </>
+              )}
+            </MenuPopup>
+          </Menu>
+        )}
         {isEdit && canDelete && (
           <AlertDialog onOpenChange={onDeleteOpenChange} open={deleteOpen}>
-            <Button
-              aria-label={t("knowledge.playbooks.deletePlaybook")}
-              onClick={() => onDeleteOpenChange(true)}
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <Trash2Icon />
-            </Button>
             <AlertDialogPopup>
               <AlertDialogHeader>
                 <AlertDialogTitle>
@@ -233,18 +269,6 @@ export const PlaybookEditorToolbar = ({
             </AlertDialogPopup>
           </AlertDialog>
         )}
-        {isEdit && (
-          <Button
-            aria-label={t("knowledge.playbooks.versions.versionHistory")}
-            onClick={onOpenVersionHistory}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <HistoryIcon />
-            <span>{t("common.history")}</span>
-          </Button>
-        )}
         {isEdit && canApprove && (
           <Button
             disabled={isDirty || approving}
@@ -262,7 +286,7 @@ export const PlaybookEditorToolbar = ({
             {t("knowledge.playbooks.approval.approve")}
           </Button>
         )}
-        {save.type === "autosave" ? (
+        {save.type === "autosave" && (
           <div aria-live="polite" className="flex items-center gap-1 text-xs">
             <PaneSaveStatusContent
               onRetry={save.onRetry}
@@ -270,16 +294,13 @@ export const PlaybookEditorToolbar = ({
               status={save.status}
             />
           </div>
-        ) : (
-          <Button
-            disabled={save.disabled}
-            disabledReason={save.disabledReason}
-            loading={save.loading}
-            onClick={save.onSave}
-            type="button"
-          >
-            {t("common.save")}
-          </Button>
+        )}
+        {save.type === "button" && (
+          <PlaybookMainAction
+            onCheck={onCheck}
+            save={save}
+            unsaved={!isEdit || isDirty}
+          />
         )}
       </div>
     </div>
