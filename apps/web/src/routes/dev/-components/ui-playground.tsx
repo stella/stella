@@ -2008,7 +2008,7 @@ function ToolActivityPlayground() {
 
   return (
     <div className="flex flex-col">
-      <div className="bg-muted/25 mb-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg px-3 py-2.5">
+      <div className="bg-muted-subtle mb-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg px-3 py-2.5">
         <div className="text-muted-foreground flex items-center gap-2 text-xs">
           <StatusMark status="pending" />
           <span>{t("chat.toolCall.statusWaiting")}</span>

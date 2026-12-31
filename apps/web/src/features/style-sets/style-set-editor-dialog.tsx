@@ -385,7 +385,7 @@ const StyleSetEditorSkeleton = ({
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-32 w-full" />
       </div>
-      <div className="bg-muted/48 flex justify-center p-10">
+      <div className="bg-muted-subtle flex justify-center p-10">
         <Skeleton className="h-full max-h-[42rem] w-full max-w-[32rem]" />
       </div>
     </div>
