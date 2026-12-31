@@ -130,6 +130,8 @@ const QUEUE_NAME = "document-translation-runs";
 const JOB_NAME = "run-document-translation";
 const WORKER_CONCURRENCY = 2;
 const JOB_ATTEMPTS = 1;
+export const MAX_DOCX_PARSER_RETRIES = 3;
+const DOCX_PARSER_RETRY_DELAY_MS = 15_000;
 const QUEUE_OPERATION_TIMEOUT_MS = 2000;
 const RUN_TIMEOUT_MS = 45 * 60 * 1000;
 const ORPHAN_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
@@ -141,6 +143,7 @@ type DocumentTranslationRunJobData = {
   workspaceId: string;
   organizationId: string;
   userId: string;
+  parserRetries?: number | undefined;
 };
 
 export type EnqueueDocumentTranslationRunArgs = {
@@ -1425,9 +1428,39 @@ const executeRun = async ({
   return null;
 };
 
+export type ProcessDocumentTranslationRunOptions = {
+  readonly parserRetries?: number | undefined;
+  readonly scheduleRetry?: ((nextAttempt: number) => Promise<void>) | undefined;
+};
+
+const enqueueDelayedParserRetry = async (
+  actor: RunActor,
+  nextAttempt: number,
+): Promise<void> => {
+  const queue = getQueue();
+  await queue.add(
+    JOB_NAME,
+    {
+      runId: actor.runId,
+      workspaceId: actor.workspaceId,
+      organizationId: actor.organizationId,
+      userId: actor.userId,
+      parserRetries: nextAttempt,
+    },
+    {
+      jobId: createBullMqJobId(
+        actor.workspaceId,
+        `${actor.runId}:retry:${String(nextAttempt)}`,
+      ),
+      delay: DOCX_PARSER_RETRY_DELAY_MS,
+    },
+  );
+};
+
 export const processDocumentTranslationRun = async (
   actor: RunActor,
   admission: ModelDispatchAdmission,
+  options?: ProcessDocumentTranslationRunOptions,
 ): Promise<void> => {
   const run = await claimRun(actor);
   if (run === RUN_AUTHORITY_REVOKED) {
@@ -1449,21 +1482,33 @@ export const processDocumentTranslationRun = async (
   });
   if (Result.isError(result)) {
     if (isTransientDocxParserError(result.error)) {
-      await actor.writeDb(async (tx) => {
-        // audit: skip — lifecycle bookkeeping on the run audited at create.
-        await tx
-          .update(documentTranslationRuns)
-          .set({ status: "queued" })
-          .where(
-            and(
-              eq(documentTranslationRuns.id, actor.runId),
-              inArray(documentTranslationRuns.status, [
-                ...DOCUMENT_TRANSLATION_RUN_ACTIVE_STATUSES,
-              ]),
-            ),
-          );
-      });
-      throw result.error;
+      const currentAttempt = options?.parserRetries ?? 0;
+      if (currentAttempt < MAX_DOCX_PARSER_RETRIES) {
+        const nextAttempt = currentAttempt + 1;
+        await actor.writeDb(async (tx) => {
+          // audit: skip — lifecycle bookkeeping on the run audited at create.
+          await tx
+            .update(documentTranslationRuns)
+            .set({ status: "queued" })
+            .where(
+              and(
+                eq(documentTranslationRuns.id, actor.runId),
+                inArray(documentTranslationRuns.status, [
+                  ...DOCUMENT_TRANSLATION_RUN_ACTIVE_STATUSES,
+                ]),
+              ),
+            );
+        });
+        // Schedule a delayed retry under a distinct jobId and return normally
+        // so BullMQ does not fire worker.on("failed") and mark the run failed.
+        await (
+          options?.scheduleRetry ??
+          (async (attempt) => await enqueueDelayedParserRetry(actor, attempt))
+        )(nextAttempt);
+        return;
+      }
+      await setRunFailed(actor, "unsupported_format");
+      return;
     }
     captureError(
       result.error,
@@ -1567,7 +1612,9 @@ export const initDocumentTranslationRunWorker = ({
         job,
         signal: new AbortController().signal,
         run: async (_signal, admission) =>
-          await processDocumentTranslationRun(actor, admission),
+          await processDocumentTranslationRun(actor, admission, {
+            parserRetries: job.data.parserRetries,
+          }),
       });
     },
     {

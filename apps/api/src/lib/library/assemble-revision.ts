@@ -37,6 +37,7 @@ import {
   startLibraryRevisionParse,
   startLibraryRevisionPart,
 } from "@/api/lib/library/process-revision";
+import { WorkRefusal } from "@/api/lib/load/work-admission";
 
 import { bindBookSections } from "./bind-book-sections";
 import type { LawReaders } from "./stated-law-before-saving";
@@ -428,11 +429,16 @@ export const assembleMultiPartLibraryRevision = async ({
   });
   if (Result.isError(assembled)) {
     const failure = assembled.error;
-    if (
-      failure.type === "unreadable" &&
-      !isTransientDocxParserError(failure.error.cause)
-    ) {
-      const { errorCode, errorMessage } = failure;
+    if (failure.type === "unreadable") {
+      const transient = isTransientDocxParserError(failure.error.cause);
+      let errorCode = failure.errorCode;
+      let errorMessage = failure.errorMessage;
+      if (transient) {
+        errorCode = WorkRefusal.is(failure.error.cause)
+          ? "service_busy"
+          : "document_parser_timeout";
+        errorMessage = "Service is busy; please retry shortly.";
+      }
       await markRevisionParseFailed({
         safeDb,
         organizationId,

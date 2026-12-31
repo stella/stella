@@ -609,9 +609,39 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   readonly effectiveTimeoutMs: number;
   readonly startedAt: number;
 }): Promise<DocxLightOpResultMap[TOp]> => {
+  const callState = { timedOut: false, callerCancelled: false };
+  const callAbort = new AbortController();
+  const waitSignal =
+    signal === undefined
+      ? callAbort.signal
+      : AbortSignal.any([signal, callAbort.signal]);
+  let managed: ManagedWorker | null = null;
+
+  const onAbort = () => {
+    callState.callerCancelled = true;
+    callAbort.abort();
+    lifecycle.disposeManaged(managed);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const callTimer = setTimeout(() => {
+    callState.timedOut = true;
+    callAbort.abort();
+    lifecycle.disposeManaged(managed);
+  }, effectiveTimeoutMs);
+
   const acquireLiveWorker = async (): Promise<ManagedWorker> => {
-    const workerResult = await lifecycle.ensureWorker(signal);
+    const workerResult = await lifecycle.ensureWorker(waitSignal);
     if (Result.isError(workerResult)) {
+      if (callState.timedOut) {
+        throw new SubprocessError({
+          exitCode: null,
+          message: "DOCX parser worker timed out while acquiring slot",
+          termination: {
+            reason: SUBPROCESS_TERMINATION_REASON.timeout,
+            signalCode: "SIGKILL",
+          },
+        });
+      }
       if (WorkRefusal.is(workerResult.error)) {
         recordOutcome(
           op,
@@ -627,38 +657,41 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
       });
       throw workerResult.error;
     }
-    return workerResult.value;
+    const acquired = workerResult.value;
+    if (callState.timedOut || callState.callerCancelled) {
+      lifecycle.disposeManaged(acquired);
+      throw new SubprocessError({
+        exitCode: null,
+        message: callState.timedOut
+          ? "DOCX parser worker timed out before dispatch"
+          : "DOCX parser worker cancelled before dispatch",
+        termination: {
+          reason: callState.timedOut
+            ? SUBPROCESS_TERMINATION_REASON.timeout
+            : SUBPROCESS_TERMINATION_REASON.cancelled,
+          signalCode: "SIGKILL",
+        },
+      });
+    }
+    return acquired;
   };
-
-  let managed = await acquireLiveWorker();
-  if (managed.disposed) {
-    managed = await acquireLiveWorker();
-  }
-  lifecycle.clearIdleTimer(managed);
-
-  const id = state.nextRequestId;
-  state.nextRequestId += 1;
-  const framePayload = serialize({
-    id,
-    op,
-    docxBytes: new Uint8Array(bytes),
-    ...(options === undefined ? {} : { options }),
-  });
-
-  // If the idle worker died before sendFrame, replace it once immediately
-  // rather than waiting out the full call timeout.
-  const callState = { timedOut: false, callerCancelled: false };
-  const onAbort = () => {
-    callState.callerCancelled = true;
-    lifecycle.disposeManaged(managed);
-  };
-  signal?.addEventListener("abort", onAbort, { once: true });
-  const callTimer = setTimeout(() => {
-    callState.timedOut = true;
-    lifecycle.disposeManaged(managed);
-  }, effectiveTimeoutMs);
 
   try {
+    managed = await acquireLiveWorker();
+    if (managed.disposed) {
+      managed = await acquireLiveWorker();
+    }
+    lifecycle.clearIdleTimer(managed);
+
+    const id = state.nextRequestId;
+    state.nextRequestId += 1;
+    const framePayload = serialize({
+      id,
+      op,
+      docxBytes: new Uint8Array(bytes),
+      ...(options === undefined ? {} : { options }),
+    });
+
     const pending = Promise.withResolvers<WorkerResponseEnvelope>();
     if (managed.disposed) {
       lifecycle.disposeManaged(managed);

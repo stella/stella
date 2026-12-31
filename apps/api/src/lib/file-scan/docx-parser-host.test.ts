@@ -715,4 +715,52 @@ describe("docx-parser-host (binary light lane)", () => {
       ),
     ).toBe(false);
   });
+
+  test("call timeout shorter than worker-acquisition wait aborts acquisition and never leaks a timerless worker", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 80,
+      maxRssBytes: 512 * 1024 * 1024,
+    });
+    // Hold the entire 512 MiB child RSS budget so ensureWorker must wait.
+    const holder = await acquireChildWorkerRss({
+      bytes: 512 * 1024 * 1024,
+      maxWaitMs: 5000,
+    });
+    expect(holder.isOk()).toBe(true);
+    try {
+      let err: unknown;
+      try {
+        await host.execute({ op: "parseDocx", bytes: toAb("WAIT_TIMEOUT") });
+      } catch (error) {
+        err = error;
+      }
+      expect(DocumentParserLimitError.is(err)).toBe(true);
+      if (DocumentParserLimitError.is(err)) {
+        expect(err.reason).toBe("timeout");
+      }
+      expect(host.stats().workerAlive).toBe(false);
+    } finally {
+      if (holder.isOk()) {
+        holder.value();
+      }
+      host.shutdown();
+    }
+    // After releasing the budget, the next call acquires a fresh worker and succeeds.
+    const host2 = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 512 * 1024 * 1024,
+    });
+    try {
+      const ok = v.parse(
+        echoResponseSchema,
+        await host2.execute({ op: "parseDocx", bytes: toAb("AFTER_TIMEOUT") }),
+      );
+      expect(ok.echoed).toBe("AFTER_TIMEOUT");
+    } finally {
+      host2.shutdown();
+    }
+  });
 });

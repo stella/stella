@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SERVICE_BUSY_CODE } from "@stll/api-contract/error";
 import {
   LIBRARY_EDITION_BEING_READ_CODE,
   LIBRARY_EDITION_CHANGED_CODE,
@@ -43,6 +44,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isTransientDocxParserError } from "@/api/lib/file-scan/docx-parser-errors";
 import { normalizeLibraryEli } from "@/api/lib/library/act-address";
 import {
   assembleLibraryBook,
@@ -896,6 +898,16 @@ const createImportedEdition = async (
   });
   if (Result.isOk(assembled)) {
     return Result.ok({ type: "read", book: assembled.value });
+  }
+  if (isTransientDocxParserError(assembled.error.cause)) {
+    return Result.err(
+      new HandlerError({
+        status: 503,
+        code: SERVICE_BUSY_CODE,
+        message: "Service is busy; please retry shortly.",
+        cause: assembled.error,
+      }),
+    );
   }
   return LibraryRevisionSupersededError.is(assembled.error)
     ? Result.err(refuseSuperseded(assembled.error))
