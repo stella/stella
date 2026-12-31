@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
 import type {
+  ComponentProps,
   ComponentPropsWithRef,
   PropsWithChildren,
-  ReactNode,
 } from "react";
 
 import { createLink } from "@tanstack/react-router";
@@ -43,7 +43,7 @@ type BreadcrumbLinkProps = {
   /** A crumb for what is open inside the page follows this one. */
   isParent?: boolean;
   /** The arrow that belongs to the name. */
-  action?: ReactNode;
+  action?: ComponentProps<typeof NameWithSwitcher>["switcher"];
   /** In a tight row it gives up its room after the crumbs above it. */
   keepsName?: boolean;
 };

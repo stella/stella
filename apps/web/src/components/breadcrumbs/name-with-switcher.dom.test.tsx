@@ -13,13 +13,19 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, render, waitFor } =
+  await import("@testing-library/react");
 const { NameWithSwitcher } = await import("./name-with-switcher");
 
 const BOX_WIDTH = 100;
 const DOTS_WIDTH = 12;
 /** The width of a letter in the font on screen. */
 let letterWidth = 10.5;
+
+Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+  configurable: true,
+  value: () => ({ font: "", measureText: () => ({ width: DOTS_WIDTH }) }),
+});
 
 beforeEach(() => {
   letterWidth = 10.5;
@@ -37,11 +43,6 @@ beforeEach(() => {
   ) {
     return new DOMRect(this.startOffset * letterWidth, 0, letterWidth, 20);
   });
-  const pen = { font: "", measureText: () => ({ width: DOTS_WIDTH }) };
-  spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-    // SAFETY: the measurement only sets the font and reads a text's width.
-    () => pen as unknown as null,
-  );
 });
 
 afterEach(() => {
@@ -52,29 +53,45 @@ afterEach(() => {
 
 afterAll(unregisterDomEnvironment);
 
-const name = "Supply agreement for the warehouse";
+const Row = ({ name }: { name: string }) => (
+  <NameWithSwitcher switcher={<i data-testid="arrow" />}>
+    <b data-slot="truncated-text">{name}</b>
+  </NameWithSwitcher>
+);
 
 const renderName = () => {
-  const { getByTestId } = render(
-    <NameWithSwitcher switcher={<i data-testid="arrow" />}>
-      <b data-slot="truncated-text">{name}</b>
-    </NameWithSwitcher>,
+  const { getByTestId, rerender } = render(
+    <Row name="Supply agreement for the warehouse" />,
   );
-  return () => getByTestId("arrow").parentElement?.style.insetInlineEnd;
+  return {
+    arrowOffset: () => getByTestId("arrow").parentElement?.style.insetInlineEnd,
+    rename: (name: string) => {
+      rerender(<Row name={name} />);
+    },
+  };
 };
 
 test("the arrow stands on the blank after a shortened name", () => {
-  const arrowOffset = renderName();
+  const { arrowOffset } = renderName();
   // Eight letters of 10.5 and the dots fill 96 of 100.
   expect(arrowOffset()).toBe("4px");
 });
 
 test("the arrow follows when the font of a shortened name arrives", () => {
-  const arrowOffset = renderName();
+  const { arrowOffset } = renderName();
   letterWidth = 9;
   act(() => {
     document.fonts.dispatchEvent(new Event("loadingdone"));
   });
   // Nine letters of 9 and the dots fill 93 of 100.
   expect(arrowOffset()).toBe("7px");
+});
+
+test("the arrow follows when another name is shortened in the same box", async () => {
+  const { arrowOffset, rename } = renderName();
+  letterWidth = 9;
+  rename("Lease of the northern warehouse");
+  await waitFor(() => {
+    expect(arrowOffset()).toBe("7px");
+  });
 });

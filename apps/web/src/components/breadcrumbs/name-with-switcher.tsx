@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Button } from "@stll/ui/button";
 import { useObservedValue } from "@stll/ui/effects-dom";
@@ -12,13 +12,16 @@ import {
 } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
-import { blankAfterName } from "@/components/breadcrumbs/blank-after-name";
+import {
+  blankAfterName,
+  CUT_TEXT_SELECTOR,
+} from "@/components/breadcrumbs/blank-after-name";
 
 type NameWithSwitcherProps = {
   /** One element: it gives up its room before the arrow does. */
   children: ReactNode;
   /** The arrow that opens what may stand in the name's place. */
-  switcher: ReactNode;
+  switcher: ReactElement | null | undefined;
 };
 
 /**
@@ -32,7 +35,7 @@ export const NameWithSwitcher = ({
   switcher,
 }: NameWithSwitcherProps) => {
   const [row, setRow] = useState<HTMLElement | null>(null);
-  const blank = useObservedValue(row, observeBlank, [children], 0);
+  const blank = useObservedValue(switcher ? row : null, observeBlank, [], 0);
   return (
     <span
       className={cn(
@@ -59,21 +62,31 @@ export const NameWithSwitcher = ({
 };
 
 /**
- * Measured before the first paint, when the row changes its width, and when a
- * font arrives: that changes the letters of a shortened name, not its box.
+ * Measured before the first paint, when the name's box changes (an arrow that
+ * appears on hover narrows it inside the same row), and when the name or its
+ * font does: a shortened name keeps its box then.
  */
 const observeBlank = (row: Element, emit: (blank: number) => void) => {
   const measure = () => {
     const name = row.firstElementChild;
     emit(name === null ? 0 : blankAfterName(name));
   };
-  measure();
   const sizes = new ResizeObserver(measure);
-  sizes.observe(row);
+  const start = () => {
+    measure();
+    sizes.disconnect();
+    for (const text of row.querySelectorAll(CUT_TEXT_SELECTOR)) {
+      sizes.observe(text);
+    }
+  };
+  start();
+  const texts = new MutationObserver(start);
+  texts.observe(row, { characterData: true, childList: true, subtree: true });
   const fonts = "fonts" in document ? document.fonts : undefined;
   fonts?.addEventListener("loadingdone", measure);
   return () => {
     sizes.disconnect();
+    texts.disconnect();
     fonts?.removeEventListener("loadingdone", measure);
   };
 };

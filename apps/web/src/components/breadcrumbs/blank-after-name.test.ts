@@ -47,6 +47,43 @@ describe("the blank after a shortened name", () => {
     ).toBe(0);
   });
 
+  test("is none there on a zoomed page, whose edges differ by a rounding", () => {
+    expect(
+      blankBesideDots({
+        box,
+        dots: 12,
+        letters: letters(20, 10.5, "right").map(({ left, right }) => ({
+          left,
+          right: right + 0.00001,
+        })),
+        rowEnd: "right",
+      }),
+    ).toBe(0);
+  });
+
+  test("counts a letter that is 1/64 px too wide for its place", () => {
+    // Eight letters end just over the 88 the dots leave, seven stay.
+    expect(
+      blankBesideDots({
+        box,
+        dots: 12,
+        letters: letters(20, 11 + 1 / 64 / 8, "left"),
+        rowEnd: "right",
+      }),
+    ).toBe(11);
+  });
+
+  test("is none where only the first letter stays and the dots are cut", () => {
+    expect(
+      blankBesideDots({
+        box: { left: 0, right: 20 },
+        dots: 12,
+        letters: letters(20, 10.5, "left"),
+        rowEnd: "right",
+      }),
+    ).toBe(0);
+  });
+
   test("is none for a name that fits", () => {
     expect(
       blankBesideDots({

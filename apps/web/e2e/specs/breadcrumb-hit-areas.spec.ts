@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiDelete, apiGet, apiPost, apiUploadDocx } from "../helpers/api";
+import { apiJson, type ApiOk, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS,
@@ -18,6 +19,8 @@ import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const LONG_NAME =
   "Supply agreement for the northern warehouse and its two extensions";
+const LONG_HEBREW_NAME = "הסכם אספקה למחסן הצפוני ולשתי ההרחבות שלו ולחצר";
+const LONG_NUMBER = "SYNTH-2024-NORTHERN-WAREHOUSE-AND-EXTENSIONS-0042";
 const PHONE_WIDTH = 390;
 const NARROW_PHONE_WIDTH = 360;
 const WIDTHS = [1440, 1024, 800, PHONE_WIDTH] as const;
@@ -45,38 +48,57 @@ const unreachableControls = (crumb: Element) =>
   });
 
 /**
- * Pairs of controls in one crumb whose boxes cover each other. A name and its
- * own arrow may: the arrow stands on the blank after a shortened name, and
+ * Pairs of controls in one crumb whose boxes cover each other. Only an arrow
+ * and the control right before it may: by the end padding a name shows on
+ * hover, or by the blank after a shortened name, where
  * `expectArrowBesideName` holds the two apart by what is drawn.
  */
 const overlappingControls = (crumb: Element) => {
-  const controls = [...crumb.querySelectorAll("a, button")].map((control) => ({
-    box: control.getBoundingClientRect(),
-    name: control.getAttribute("aria-label") ?? control.textContent,
-    pair: control.closest("[data-slot=name-with-switcher]"),
-  }));
+  const controls = [...crumb.querySelectorAll("a, button")].map((control) => {
+    const pair = control.closest("[data-slot=name-with-switcher]");
+    const text = [...control.querySelectorAll("[data-slot=truncated-text]")].at(
+      -1,
+    );
+    return {
+      box: control.getBoundingClientRect(),
+      isArrow: pair?.lastElementChild?.contains(control) ?? false,
+      isCut: text !== undefined && text.scrollWidth > text.clientWidth,
+      name: control.getAttribute("aria-label") ?? control.textContent,
+      pair,
+    };
+  });
   return controls.flatMap((one, index) =>
     controls
       .slice(index + 1)
-      .filter(
-        (other) =>
-          (one.pair === null || one.pair !== other.pair) &&
+      .filter((other, distance) => {
+        const shared =
           Math.min(one.box.right, other.box.right) -
-            Math.max(one.box.left, other.box.left) >
-            0.5,
-      )
+          Math.max(one.box.left, other.box.left);
+        const isOwnArrow =
+          distance === 0 && other.isArrow && one.pair === other.pair;
+        if (isOwnArrow && one.isCut) {
+          return false;
+        }
+        return shared > (isOwnArrow ? 4.5 : 0.5);
+      })
       .map((other) => `${one.name} / ${other.name}`),
   );
 };
 
+/** The arrows go out of the picture, so what lies under one shows. */
+const WITHOUT_ARROWS =
+  "[data-slot=name-with-switcher] > :last-child:not(:first-child) svg { visibility: hidden !important; }";
+
 type PaintedRow = {
   /** The arrow's own first and last column. */
-  arrow: { end: number; start: number };
+  arrow: { left: number; right: number };
+  isRtl: boolean;
+  /** The row without its arrows. */
   png: string;
 };
 
-/** The empty columns on both sides of the arrow, up to the next paint. */
-const emptyBesideArrow = async ({ arrow, png }: PaintedRow) => {
+/** The empty columns under the arrow and beside it, up to the next paint. */
+const emptyBesideArrow = async ({ arrow, isRtl, png }: PaintedRow) => {
   const bytes = Uint8Array.from(atob(png), (byte) => byte.codePointAt(0) ?? 0);
   const image = await createImageBitmap(new Blob([bytes]));
   const canvas = new OffscreenCanvas(image.width, image.height);
@@ -103,9 +125,14 @@ const emptyBesideArrow = async ({ arrow, png }: PaintedRow) => {
     }
     return empty;
   };
+  const first = Math.floor(arrow.left);
+  const last = Math.ceil(arrow.right);
+  const left = count(first - 1, -1);
+  const right = count(last, 1);
   return {
-    after: count(Math.ceil(arrow.end) + 1, 1) + 1,
-    before: count(Math.floor(arrow.start) - 1, -1),
+    after: isRtl ? left : right,
+    before: isRtl ? right : left,
+    isClear: count(first, 1) >= last - first,
   };
 };
 
@@ -143,15 +170,31 @@ const expectArrowBesideName = async (page: Page, switcher: string) => {
       y: arrow.y - ROW_BAND_PX,
     },
     scale: "css",
+    style: WITHOUT_ARROWS,
   });
   const empty = await page.evaluate(emptyBesideArrow, {
-    arrow: { end: arrow.x + arrow.width - row.x, start: arrow.x - row.x },
+    arrow: { left: arrow.x - row.x, right: arrow.x + arrow.width - row.x },
     png: image.toString("base64"),
+    isRtl: await button.evaluate(
+      (element) => getComputedStyle(element).direction === "rtl",
+    ),
   });
+  expect(empty?.isClear, "nothing is drawn under the arrow").toBe(true);
   expect(empty?.before, "from the name to the arrow").toBeGreaterThan(1);
   expect(empty?.before, "from the name to the arrow").toBeLessThan(8);
   expect(empty?.after, "from the arrow to the next").toBeGreaterThan(11);
   expect(await button.evaluate(takesTapsOnItsArrow, undefined)).toBe(true);
+};
+
+/** A matter's arrow shows only while the pointer is on its crumb. */
+const showMatterArrow = async (page: Page) => {
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .locator('[data-slot="breadcrumb-item"]')
+    .filter({
+      has: page.getByRole("button", { exact: true, name: "Switch matter" }),
+    })
+    .hover(CRUMB_ACTION);
 };
 
 /** Above and below the arrow: enough for the letters and the dots beside it. */
@@ -254,6 +297,88 @@ test("a skill's names and its file switcher have separate hit areas", async ({
     await page.goto(filePage, { waitUntil: "commit" });
     await expectSeparateHitAreas(page, "Switch file");
   });
+});
+
+for (const direction of ["ltr", "rtl"] as const) {
+  test.describe(`names that read both ways (${direction})`, () => {
+    // A zoomed page, where two boxes that share an edge differ by a rounding.
+    test.use({ deviceScaleFactor: 1.25 });
+
+    test("a shortened name keeps its switcher beside it", async ({
+      page,
+      request,
+    }) => {
+      for (const label of [LONG_NAME, LONG_HEBREW_NAME]) {
+        const workspace = await createTestWorkspace(request, label);
+        try {
+          // The direction turns at a width of its own: each one below then lays
+          // the name out in it, as a page that starts in it does.
+          await page.setViewportSize({ height: 800, width: WIDTHS[2] });
+          await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
+            waitUntil: "commit",
+          });
+          await expect(
+            page.getByRole("button", { exact: true, name: "Switch matter" }),
+          ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+          await page.evaluate((dir) => {
+            document.documentElement.dir = dir;
+          }, direction);
+          for (const width of [WIDTHS[0], 1013, PHONE_WIDTH]) {
+            await page.setViewportSize({ height: 800, width });
+            await expect(async () => {
+              await showMatterArrow(page);
+              await expectArrowBesideName(page, "Switch matter");
+            }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
+          }
+        } finally {
+          await deleteTestWorkspace(request, workspace.id);
+        }
+      }
+    });
+  });
+}
+
+test("a long matter number leaves its switcher free", async ({
+  page,
+  request,
+}) => {
+  const workspace = await createTestWorkspace(request, LONG_NAME);
+  try {
+    await apiPost(request, `/workspaces/${workspace.id}`, {
+      // What makes it unique comes after the part that is ever drawn.
+      reference: `${LONG_NUMBER}-${randomUUID().slice(0, 8)}`,
+    });
+    // Only this page numbers its matters; the setting itself is shared.
+    await page.route(/\/organization-settings$/u, async (route) => {
+      const response = await route.fetch();
+      const settings: ApiOk<"v1/organization-settings", "get"> =
+        await response.json();
+      await respond(
+        route,
+        apiJson("v1/organization-settings", "get", {
+          ...settings,
+          matterNumberingEnabled: true,
+        }),
+      );
+    });
+    await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
+      waitUntil: "commit",
+    });
+    await expect(
+      page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByText(LONG_NUMBER),
+    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    for (const width of [...WIDTHS, NARROW_PHONE_WIDTH]) {
+      await page.setViewportSize({ height: 800, width });
+      await expect(async () => {
+        await showMatterArrow(page);
+        await expectArrowBesideName(page, "Switch matter");
+      }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
+    }
+  } finally {
+    await deleteTestWorkspace(request, workspace.id);
+  }
 });
 
 test.describe("on touch", () => {

@@ -261,13 +261,13 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
     if (showMatterNumber && workspace.reference) {
       return (
         <Button
-          className="cursor-text"
+          className="flex min-w-0 cursor-text"
           onClick={() => refRename.startEditing(workspace.reference)}
           variant="plain"
         >
-          <span className="text-foreground-muted hover:text-muted-foreground text-sm whitespace-pre">
+          <TruncatedText className="text-foreground-muted hover:text-muted-foreground text-sm whitespace-pre">
             {workspace.reference}
-          </span>
+          </TruncatedText>
         </Button>
       );
     }
@@ -357,7 +357,7 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
                       to="/workspaces/$workspaceId"
                     >
                       <TruncatedText
-                        className="whitespace-pre"
+                        className="shrink-999 whitespace-pre"
                         render={<BidiText as="span" />}
                       >
                         {displayName}
@@ -371,8 +371,10 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
                           }
                           preserveNativeTargets={false}
                         >
-                          <span className="text-foreground-muted shrink-0 text-sm whitespace-pre">
-                            {workspace.reference}
+                          <span className="text-foreground-muted flex min-w-0 text-sm">
+                            <TruncatedText className="whitespace-pre">
+                              {workspace.reference}
+                            </TruncatedText>
                           </span>
                         </ContextMenuSurface>
                       ) : null}
@@ -426,13 +428,14 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
         <NameWithSwitcher
           switcher={isEditingRef ? null : <MatterSwitcher matter={workspace} />}
         >
+          {/* The number gives up its room only once the name has none left. */}
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <ContextMenuSurface
               onOpenContextMenu={() => startEditingName()}
               preserveNativeTargets={false}
             >
               <TrailLink
-                className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center pointer-coarse:min-h-6 pointer-coarse:min-w-6"
+                className="hover:text-foreground inline-flex max-w-80 min-w-0 shrink-999 items-center pointer-coarse:min-h-6 pointer-coarse:min-w-6"
                 dir="auto"
                 onClick={() => {
                   startEditingName();
