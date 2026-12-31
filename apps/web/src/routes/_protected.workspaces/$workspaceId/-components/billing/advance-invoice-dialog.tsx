@@ -142,11 +142,14 @@ const useCreateAdvanceInvoice = (workspaceId: string) => {
           }),
       );
       if (line.isErr()) {
-        notifyUserError(line.error.cause, t("billing.failedToSave"));
+        notifyUserError(line.error.cause, t("billing.failedToSave"), {
+          unconfirmedWriteMessage: t("common.networkError"),
+        });
       } else if (line.value.error) {
         notifyUserError(
           toAPIError(line.value.error),
           t("billing.failedToSave"),
+          { unconfirmedWriteMessage: t("common.networkError") },
         );
       }
       return created;
@@ -267,7 +270,9 @@ const AdvanceInvoiceForm = ({
           }),
       );
       if (submitted.isErr()) {
-        notifyUserError(submitted.error.cause, t("billing.failedToSave"));
+        notifyUserError(submitted.error.cause, t("billing.failedToSave"), {
+          unconfirmedWriteMessage: t("common.networkError"),
+        });
       }
     }
   };

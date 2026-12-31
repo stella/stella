@@ -127,7 +127,6 @@ const useClauseBodyQueue = ({
   // save, and hold the turn until acknowledgement or conflict recovery.
   const { mutateAsync: run } = useMutation({
     scope: { id: clauseFieldsScopeId(clauseId) },
-    networkMode: "always",
     retry: false,
     mutationFn: async (operation: () => Promise<boolean>) => await operation(),
   });

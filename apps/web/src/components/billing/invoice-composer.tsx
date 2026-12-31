@@ -1060,7 +1060,9 @@ export const useComposerSubmit = ({
       onDone(invoice);
     },
     onError: (error) => {
-      notifyUserError(error, t("billing.failedToSave"));
+      notifyUserError(error, t("billing.failedToSave"), {
+        unconfirmedWriteMessage: t("common.networkError"),
+      });
     },
     onSettled: (_, error) => onSettled(saveOutcomeOf(error)),
   });

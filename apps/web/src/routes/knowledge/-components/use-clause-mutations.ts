@@ -88,6 +88,8 @@ export const useUpdateClause = (clauseId: string, version: ClauseVersion) => {
   });
   const { mutateAsync } = useMutation({
     scope: { id: clauseFieldsScopeId(clauseId) },
+    // The title's field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     meta: INLINE_FIELD_SAVE,
     mutationFn: async (patch: Submission) => {
       // Pin the actual attempt after earlier queued saves advanced the head.

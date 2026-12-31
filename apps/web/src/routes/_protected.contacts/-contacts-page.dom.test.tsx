@@ -30,8 +30,9 @@ GlobalRegistrator.register({
 
 const previousFetch = globalThis.fetch;
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider, useQuery } =
+const { onlineManager, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const router = await import("@tanstack/react-router");
 const { DialogTranslations } = await import("@/i18n/provider");
 const { IntlProvider } = await import("use-intl");
@@ -106,7 +107,7 @@ const exportsRequested: unknown[] = [];
 const availabilityRequests: URL[] = [];
 const connectorRequests: URL[] = [];
 const unexpected: string[] = [];
-const clients: InstanceType<typeof QueryClient>[] = [];
+const clients: ReturnType<typeof createAppQueryClient>[] = [];
 
 type ContactRequests = {
   auth?: (path: string) => Response;
@@ -219,8 +220,10 @@ afterAll(async () => {
 });
 
 const createClient = () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  const client = createAppQueryClient();
+  client.setDefaultOptions({
+    ...client.getDefaultOptions(),
+    queries: { retry: false, staleTime: Infinity },
   });
   clients.push(client);
   // The owner may create contacts, so the empty list offers its first-use
@@ -878,6 +881,41 @@ test("creating a contact holds the draft and portaled choices through refusal, c
   await testing.waitFor(() => expect(firstName.isConnected).toBe(false));
   expect(sent).toHaveLength(2);
   expect(unexpected).toEqual([]);
+});
+
+test("a new contact saved without a connection keeps its form open to people and goes out only when saved again", async () => {
+  let isConnected = false;
+  let refused = 0;
+  let created = 0;
+  await openCreation({
+    create: async () => {
+      if (!isConnected) {
+        refused += 1;
+        return await Promise.reject<Response>(new TypeError("Failed to fetch"));
+      }
+      created += 1;
+      return Response.json(DVORAK);
+    },
+  });
+  const firstName = textField(messages.contacts.fields.firstName);
+  await editField(firstName, "Nina");
+  try {
+    onlineManager.setOnline(false);
+    await testing.act(async () => submitWith(firstName));
+    await testing.waitFor(() => {
+      expect(refused).toBe(1);
+      expect(firstName.closest("fieldset")?.disabled).toBe(false);
+    });
+    expect(inputValue(firstName)).toBe("Nina");
+    isConnected = true;
+    await testing.act(async () => onlineManager.setOnline(true));
+    expect(created).toBe(0);
+    await testing.act(async () => submitWith(firstName));
+    await testing.waitFor(() => expect(firstName.isConnected).toBe(false));
+    expect(created).toBe(1);
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
 
 test("an empty new contact asks for a name where one is typed, and makes the display name itself", async () => {

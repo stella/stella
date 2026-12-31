@@ -187,6 +187,8 @@ export const useUpdateProperty = () => {
 
   return useResourceMutation({
     resource: { mutation: "updateProperty" },
+    // The rename field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     mutationFn: async ({
       workspaceId,
       propertyId,

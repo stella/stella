@@ -165,8 +165,6 @@ export const useMarkdownFileDraft = ({
   const isSaving = useIsMutating({ mutationKey: saveKey }) > 0;
   const { mutate: saveDraft } = useMutation({
     mutationKey: saveKey,
-    // A paused save would lock the text until the connection is back.
-    networkMode: "always",
     // The page has a save under way until the draft is settled too, so nobody
     // is asked about a stored text.
     mutationFn: async (saving: SaveMarkdownDraftOptions) =>

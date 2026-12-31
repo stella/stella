@@ -19,8 +19,9 @@ testEnvironment.setEnvIfAbsent("VITE_API_URL", "http://localhost:3001");
 
 const originalFetch = globalThis.fetch;
 
-const { onlineManager, QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { cleanup, fireEvent, render, waitFor, within } =
@@ -175,8 +176,10 @@ type MountOptions = {
 };
 
 const mountCard = async ({ chat, role = "owner" }: MountOptions) => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  const client = createAppQueryClient();
+  client.setDefaultOptions({
+    ...client.getDefaultOptions(),
+    queries: { retry: false },
   });
   client.setQueryData(roleOptions.queryKey, role);
   const router = createRouter({
