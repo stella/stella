@@ -4700,7 +4700,7 @@ const SubagentRunCard = ({
           </TruncatedText>
         )}
         <CollapsiblePanel>
-          <div className="border-border/50 flex flex-col gap-2 border-t px-3 py-2">
+          <div className="border-border-subtle flex flex-col gap-2 border-t px-3 py-2">
             {messages.map((entry, index) => {
               if (entry.type === "unavailable") {
                 return (

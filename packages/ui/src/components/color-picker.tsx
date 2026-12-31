@@ -152,7 +152,7 @@ const ColorSwatch = ({
     selectionClassName =
       presentation === "inline"
         ? "border-transparent ring-2 ring-ring"
-        : "border-foreground ring-ring/24 ring-1";
+        : "border-foreground ring-ring-soft ring-1";
   }
   const swatch = (
     <button

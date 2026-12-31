@@ -39,7 +39,7 @@ export const DesktopFeatureUpdateNotice = ({
     return null;
   }
   return (
-    <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
+    <div className="border-border-subtle flex flex-wrap items-center gap-2 border-t px-3 py-2">
       <p className="text-muted-foreground min-w-0 flex-1 text-xs">
         {t(DESKTOP_FEATURE_UPDATE_MESSAGES[feature])}
       </p>

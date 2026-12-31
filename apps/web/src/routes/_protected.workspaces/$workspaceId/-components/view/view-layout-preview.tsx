@@ -166,7 +166,7 @@ const PreviewKanbanColumn = ({
   status,
   children,
 }: PreviewKanbanColumnProps) => (
-  <div className="bg-muted/50 flex min-w-0 flex-1 flex-col gap-1.5 rounded-md p-1.5">
+  <div className="bg-muted-subtle flex min-w-0 flex-1 flex-col gap-1.5 rounded-md p-1.5">
     <span className="flex items-center gap-1.5 px-1 text-xs font-medium">
       <span
         className="size-2 shrink-0 rounded-full"

@@ -602,7 +602,7 @@ const AskUserReply = ({
   const t = useTranslations();
   const labelId = useId();
   return (
-    <div className="border-border/50 space-y-1.5 border-t px-3 py-3">
+    <div className="border-border-subtle space-y-1.5 border-t px-3 py-3">
       <p className="text-xs font-medium" id={labelId}>
         {t("chat.askUser.placeholder")}
       </p>
@@ -763,7 +763,7 @@ export const AskUserCard = ({
 
       {/* Analysis */}
       {input.analysis && (
-        <div className="border-border/50 text-muted-foreground border-t px-3 py-2 text-xs [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <div className="border-border-subtle text-muted-foreground border-t px-3 py-2 text-xs [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
           {/* The input is read only once it has streamed in, so the analysis
               is complete and renders without incomplete-Markdown repair. */}
           <Streamdown
@@ -782,7 +782,7 @@ export const AskUserCard = ({
             so the form's gap between children would open a seam. */}
         <div>
           {/* Questions */}
-          <div className="border-border/50 border-t px-3 py-3">
+          <div className="border-border-subtle border-t px-3 py-3">
             <Steps lang={formattingLocale} markerStyle={markerStyle}>
               {input.questions.map((q, i) => {
                 const draft = askUserDraftOf(drafts, i);
@@ -866,7 +866,7 @@ export const AskUserCard = ({
 
           {/* Submit */}
           {!isDone && !isLoading && (
-            <div className="border-border/50 border-t px-3 py-2">
+            <div className="border-border-subtle border-t px-3 py-2">
               {isEditing && discardsDownstream && (
                 <p className="text-muted-foreground mb-2 text-xs">
                   {t("chat.askUser.editWarning")}

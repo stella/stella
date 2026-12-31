@@ -918,7 +918,7 @@ const UserMessageEditForm = ({
         }}
         sending={locked}
       />
-      <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-3">
+      <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring-soft rounded-lg border px-2.5 py-2 focus-within:ring-3">
         <EditorContent editor={editor} />
       </div>
       <p className="text-muted-foreground text-xs">

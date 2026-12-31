@@ -413,7 +413,7 @@ const GeneratedFiles = ({
         )}
       </div>
 
-      <ul className="divide-border/50 divide-y">
+      <ul className="divide-border-subtle divide-y">
         <CappedItems
           className="mx-2.5 my-1.5"
           items={items}

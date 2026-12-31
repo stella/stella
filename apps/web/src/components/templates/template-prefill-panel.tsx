@@ -152,7 +152,7 @@ export const TemplatePrefillPanel = ({
           onClick={() => setExpanded((prev) => !prev)}
           variant="plain"
         >
-          <span className="hover:bg-muted/50 flex w-full items-center gap-2 rounded-lg px-3 py-2.5">
+          <span className="hover:bg-muted-subtle flex w-full items-center gap-2 rounded-lg px-3 py-2.5">
             {expanded ? (
               <ChevronDownIcon className="text-muted-foreground size-4 shrink-0" />
             ) : (

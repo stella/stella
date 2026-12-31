@@ -896,7 +896,7 @@ const TimelineDateMarker = ({ activityAt }: { activityAt: string }) => {
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
     <time
-      className="bg-muted/50 text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
+      className="bg-muted-subtle text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
       dateTime={activityAt}
     >
       {format.dateTime(timestamp, { dateStyle: "long" })}

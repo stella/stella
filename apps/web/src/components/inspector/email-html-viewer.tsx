@@ -460,7 +460,7 @@ export const EmailHtmlViewer = ({
                     }}
                     variant="plain"
                   >
-                    <span className="bg-muted/50 hover:bg-muted inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs">
+                    <span className="bg-muted-subtle hover:bg-muted inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs">
                       <DocumentIcon
                         className="text-muted-foreground size-4 shrink-0"
                         fileName={

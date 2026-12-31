@@ -370,7 +370,7 @@ export const ChatThumbnailCard = ({
 
   return (
     <div
-      className="bg-muted/50 border-border/80 group relative size-20 shrink-0 overflow-hidden rounded-xl border"
+      className="bg-muted-subtle border-border/80 group relative size-20 shrink-0 overflow-hidden rounded-xl border"
       data-attachment-thumbnail-card={kind}
     >
       <ThumbnailCardTrigger filename={filename} open={triggerOpen}>

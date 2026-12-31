@@ -92,7 +92,7 @@ function ProfileActivityLink() {
   return allowed ? (
     <SettingsPanel inset="flush">
       <Link
-        className="hover:bg-muted/50 focus-visible:ring-ring block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset"
+        className="hover:bg-muted-subtle focus-visible:ring-ring block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset"
         to="/settings/account/activity"
       >
         <ProfileActivityLine />

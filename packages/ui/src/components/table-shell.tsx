@@ -122,7 +122,7 @@ const TableHeader = ({
   <thead
     className={cn(
       "[&_tr]:border-b in-data-[slot=frame]:**:[th]:h-9 in-data-[density=prose]:*:[tr]:hover:bg-transparent in-data-[slot=frame]:*:[tr]:border-none in-data-[slot=frame]:*:[tr]:hover:bg-transparent",
-      surface === "muted" && "bg-muted/50",
+      surface === "muted" && "bg-muted-subtle",
       sticky && "soft-surface soft-band bg-muted/80 sticky top-0 z-10",
       // A prose header is opaque: wrapped rows scrolling under it would
       // otherwise read through the band.

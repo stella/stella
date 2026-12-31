@@ -225,7 +225,7 @@ export const LocalRunSubagentGroup = ({
             </span>
           </CollapsibleTrigger>
           <CollapsiblePanel>
-            <div className="border-border/50 flex flex-col gap-1 border-t px-2.5 py-1.5">
+            <div className="border-border-subtle flex flex-col gap-1 border-t px-2.5 py-1.5">
               {uncertain && (
                 <p className="text-muted-foreground text-sm">
                   {t("chat.toolCall.mayHaveStarted")}

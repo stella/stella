@@ -48,11 +48,13 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
   --color-ring: var(--ring);
+  --color-ring-soft: var(--ring-soft);
   --color-input: var(--input);
   --color-switch-track: var(--switch-track);
   --color-switch-track-checked: var(--switch-track-checked);
   --color-switch-thumb: var(--switch-thumb);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-info: var(--info);
@@ -74,6 +76,7 @@
   --color-foreground-label: var(--foreground-label);
   --color-foreground-strong-muted: var(--foreground-strong-muted);
   --color-muted: var(--muted);
+  --color-muted-subtle: var(--muted-subtle);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
@@ -316,6 +319,7 @@
   --secondary: --alpha(var(--color-black) / 4%);
   --secondary-foreground: var(--color-neutral-900);
   --muted: --alpha(var(--color-black) / 4%);
+  --muted-subtle: --alpha(var(--color-black) / 2%);
   --muted-foreground: color-mix(
     in srgb,
     var(--color-neutral-500) 90%,
@@ -353,6 +357,7 @@
   --highlight: --alpha(var(--color-yellow-300) / 50%);
   --highlight-foreground: var(--color-neutral-900);
   --border: --alpha(var(--color-black) / 10%);
+  --border-subtle: --alpha(var(--color-black) / 5%);
   --input: --alpha(var(--color-black) / 12%);
   /* A switch's track, off and on, under a white thumb: each stands at least
      3:1 against the page and the cards it sits on, so "on" never depends on
@@ -365,6 +370,7 @@
   --switch-track-checked: #358540;
   --switch-thumb: var(--color-white);
   --ring: var(--color-neutral-400);
+  --ring-soft: color-mix(in srgb, var(--ring) 24%, transparent);
   --sidebar: var(--color-neutral-50);
   /* Light 80% and dark 72% land at the same contrast (about 9.2:1) on their
      sidebars; dark needs less of the mix to read as strongly. */
@@ -397,6 +403,7 @@
   --secondary: --alpha(var(--color-white) / 4%);
   --secondary-foreground: var(--color-neutral-100);
   --muted: --alpha(var(--color-white) / 4%);
+  --muted-subtle: --alpha(var(--color-white) / 2%);
   /* Lifted toward white as light mode darkens neutral-500, so it stays
      brighter than `--foreground-muted` on the muted surfaces too. */
   --muted-foreground: color-mix(
@@ -421,10 +428,12 @@
   --highlight: --alpha(var(--color-yellow-500) / 20%);
   --highlight-foreground: var(--color-neutral-100);
   --border: --alpha(var(--color-white) / 8%);
+  --border-subtle: --alpha(var(--color-white) / 4%);
   --input: --alpha(var(--color-white) / 10%);
   --switch-track: var(--color-neutral-500);
   --switch-track-checked: #358540;
   --ring: var(--color-neutral-500);
+  --ring-soft: color-mix(in srgb, var(--ring) 24%, transparent);
   --sidebar: color-mix(
     in srgb,
     var(--color-neutral-950) 97%,
@@ -735,6 +744,7 @@
     --secondary: --alpha(var(--color-black) / 4%);
     --secondary-foreground: var(--color-neutral-900);
     --muted: --alpha(var(--color-black) / 4%);
+    --muted-subtle: --alpha(var(--color-black) / 2%);
     --muted-foreground: var(--color-neutral-500);
     --accent: --alpha(var(--color-black) / 4%);
     --accent-foreground: var(--color-neutral-900);
@@ -749,6 +759,7 @@
     --highlight: --alpha(var(--color-yellow-300) / 50%);
     --highlight-foreground: var(--color-neutral-900);
     --border: --alpha(var(--color-black) / 10%);
+    --border-subtle: --alpha(var(--color-black) / 5%);
     --input: --alpha(var(--color-black) / 12%);
     --switch-track: color-mix(
       in srgb,
@@ -757,6 +768,7 @@
     );
     --switch-track-checked: #358540;
     --ring: var(--color-neutral-400);
+    --ring-soft: color-mix(in srgb, var(--ring) 24%, transparent);
     --sidebar: var(--color-neutral-50);
     --sidebar-foreground: var(--color-neutral-900);
     --sidebar-primary: var(--color-neutral-800);

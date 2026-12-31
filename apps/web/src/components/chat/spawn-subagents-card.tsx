@@ -172,7 +172,7 @@ const SpawnSubagentsSubtaskList = ({
   const keyedSubagents = keySpawnSubagents(subagents);
 
   return (
-    <ul className="border-border/50 border-t px-3">
+    <ul className="border-border-subtle border-t px-3">
       {keyedSubagents.map(({ index, key, subagent }) => {
         const result = results?.find((entry) => entry.index === index);
         return (

@@ -238,7 +238,7 @@ type LineColumnProps = {
 
 const LineColumn = ({ line, number, side }: LineColumnProps) =>
   number === null ? (
-    <div className="bg-muted/50" />
+    <div className="bg-muted-subtle" />
   ) : (
     <div className="flex min-w-0 py-px">
       <LineNumber value={number} />

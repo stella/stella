@@ -64,7 +64,7 @@ export const MattersPreview = ({
         const Icon = TASK_STATUS_ICONS[column.status];
         return (
           <div
-            className="bg-muted/50 flex min-w-0 flex-col gap-1.5 rounded-md pb-1.5"
+            className="bg-muted-subtle flex min-w-0 flex-col gap-1.5 rounded-md pb-1.5"
             key={column.status}
           >
             <KanbanColumnHeader

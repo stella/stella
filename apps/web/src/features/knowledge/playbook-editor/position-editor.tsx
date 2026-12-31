@@ -1199,7 +1199,7 @@ const NegotiationSection = ({
       </InlineAction>
 
       {open && (
-        <div className="bg-muted/50 mt-3 space-y-4 rounded-md p-3">
+        <div className="bg-muted-subtle mt-3 space-y-4 rounded-md p-3">
           <div className="grid gap-1.5">
             <Label className="text-xs" htmlFor={rationaleId}>
               {t("knowledge.playbooks.negotiation.rationaleLabel")}
@@ -1397,7 +1397,7 @@ export const PositionSettings = ({
         </Menu>
       </div>
       {position.mode === "graded" && position.check !== undefined && (
-        <div className="bg-muted/50 rounded-md p-3">
+        <div className="bg-muted-subtle rounded-md p-3">
           <CheckEditor
             check={position.check}
             position={position}
@@ -1406,7 +1406,7 @@ export const PositionSettings = ({
         </div>
       )}
       {(hasAnswer || inspectAuto) && (
-        <div className="bg-muted/50 relative rounded-md p-3">
+        <div className="bg-muted-subtle relative rounded-md p-3">
           {position.mode === "extract" ? (
             <AskContentEditor
               content={position.ask.content}
@@ -1444,7 +1444,7 @@ export const PositionSettings = ({
         </div>
       )}
       {showGuidance && (
-        <div className="bg-muted/50 relative rounded-md p-3 pe-10">
+        <div className="bg-muted-subtle relative rounded-md p-3 pe-10">
           <GuidanceField
             position={position}
             onChange={(next) => {

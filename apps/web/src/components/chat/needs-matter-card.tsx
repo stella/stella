@@ -249,7 +249,7 @@ const DocumentPreview = ({ name, source }: DocumentPreviewProps) => {
   }
 
   return (
-    <div className="border-border/50 flex gap-3 border-t px-3 py-3">
+    <div className="border-border-subtle flex gap-3 border-t px-3 py-3">
       <DocumentThumbnail />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {fileName && (
@@ -432,7 +432,7 @@ const MatterPickerSection = ({
 
   return (
     <>
-      <div className="border-border/50 space-y-2 border-t px-3 py-3">
+      <div className="border-border-subtle space-y-2 border-t px-3 py-3">
         <p className="text-xs">{t("chat.createDocument.pickMatterPrompt")}</p>
 
         <SearchField
@@ -545,7 +545,7 @@ const MatterPickerSection = ({
       </div>
 
       {control}
-      <div className="border-border/50 flex items-center justify-end gap-2 border-t px-3 py-2">
+      <div className="border-border-subtle flex items-center justify-end gap-2 border-t px-3 py-2">
         <Button
           disabled={disabledReason !== null || isSubmitting || isDownloading}
           disabledReason={
@@ -646,12 +646,12 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
           }}
           variant="plain"
         >
-          <span className="border-border/50 hover:bg-muted/60 flex w-full items-center gap-3 border-t px-3 py-3">
+          <span className="border-border-subtle hover:bg-muted/60 flex w-full items-center gap-3 border-t px-3 py-3">
             {body}
           </span>
         </Button>
       ) : (
-        <div className="border-border/50 flex w-full items-center gap-3 border-t px-3 py-3 text-start">
+        <div className="border-border-subtle flex w-full items-center gap-3 border-t px-3 py-3 text-start">
           {body}
         </div>
       )}
@@ -669,7 +669,7 @@ const CreatedFailureCard = ({ message }: { message: string }) => {
           {t("chat.createDocument.failedHeader")}
         </span>
       </div>
-      <p className="border-border/50 text-muted-foreground border-t px-3 py-3 text-xs">
+      <p className="border-border-subtle text-muted-foreground border-t px-3 py-3 text-xs">
         {message}
       </p>
     </div>

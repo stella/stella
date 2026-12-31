@@ -167,7 +167,7 @@ export const LocalRunQuestionCard = ({
         {/* One child: the card's sections are divided by their own borders,
             so the form's gap between children would open a seam. */}
         <div>
-          <div className="border-border/50 border-t px-3 py-3">
+          <div className="border-border-subtle border-t px-3 py-3">
             <Steps lang={formattingLocale} markerStyle={markerStyle}>
               {questions.map((question, questionIndex) => {
                 const draft = draftOf(question);
@@ -332,7 +332,7 @@ export const LocalRunQuestionCard = ({
           </div>
 
           {!isDone && (
-            <div className="border-border/50 border-t px-3 py-2">
+            <div className="border-border-subtle border-t px-3 py-2">
               <div className="flex items-center gap-2">
                 <Button
                   disabled={!canSubmit}
@@ -402,7 +402,7 @@ export const LocalRunAnsweredQuestions = ({
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
         <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
       </div>
-      <div className="border-border/50 border-t px-3 py-3">
+      <div className="border-border-subtle border-t px-3 py-3">
         <Steps lang={formattingLocale} markerStyle={markerStyle}>
           {answered.map(({ answers, question }) => (
             <Step key={question.id}>
