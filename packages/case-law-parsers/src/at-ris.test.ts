@@ -1422,21 +1422,30 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     });
 
     it("property: quoted numbers never become host anchors with doubt=false, and clean directed quotes keep host numbers", () => {
-      const DIRECTED_PAIRS = [
-        ["„", "“"],
-        ["„", "”"],
-        ["«", "»"],
-        ["»", "«"],
-        ["‚", "‘"],
-      ] as const;
-      const ALL_MARKS = ["„", "“", "”", "«", "»", "‚", "‘", '"'] as const;
+      const ALL_MARKS = ["„", "“", "”", "«", "»", "‚", "‘", "’", '"'] as const;
 
       const segmentArb = fc.oneof(
         fc.record({
           kind: fc.constant("clean-quote" as const),
-          pair: fc.constantFrom(...DIRECTED_PAIRS),
+          pairKind: fc.constantFrom(
+            "german-double-1" as const,
+            "german-double-2" as const,
+            "guillemet" as const,
+            "german-single-1" as const,
+            "german-single-2" as const,
+          ),
+          openerStyle: fc.constantFrom(
+            "unnumbered-para" as const,
+            "heading" as const,
+            "numbered-host-opener" as const,
+          ),
           quotedCount: fc.integer({ min: 1, max: 3 }),
           continuesHost: fc.boolean(),
+        }),
+        fc.record({
+          kind: fc.constant("nested-guillemets" as const),
+          reversed: fc.boolean(),
+          quotedCount: fc.integer({ min: 1, max: 2 }),
         }),
         fc.record({
           kind: fc.constant("broken-quote" as const),
@@ -1452,10 +1461,40 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         "at-ris-quotation-margin-safety",
         fc.property(
           fc.constantFrom("tab" as const, "bracket" as const),
+          fc.constantFrom(["«", "»"] as const, ["»", "«"] as const),
           fc.integer({ min: 2, max: 4 }),
           fc.array(segmentArb, { minLength: 1, maxLength: 3 }),
           fc.integer({ min: 0, max: 2 }),
-          (mode, leadHost, segments, tailHost) => {
+          fc.boolean(),
+          (
+            mode,
+            guillemetPair,
+            leadHost,
+            segments,
+            tailHost,
+            midlineUnclosedEof,
+          ) => {
+            const pairFor = (
+              pairKind:
+                | "german-double-1"
+                | "german-double-2"
+                | "guillemet"
+                | "german-single-1"
+                | "german-single-2",
+            ): readonly [string, string] => {
+              switch (pairKind) {
+                case "german-double-1":
+                  return ["„", "“"];
+                case "german-double-2":
+                  return ["„", "”"];
+                case "guillemet":
+                  return guillemetPair;
+                case "german-single-1":
+                  return ["‚", "‘"];
+                case "german-single-2":
+                  return ["‚", "’"];
+              }
+            };
             const fmt = (n: number, text: string) =>
               mode === "tab"
                 ? p(`${String(n)}<tab/>${text}`)
@@ -1472,15 +1511,45 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
             }
             for (const [segIdx, seg] of segments.entries()) {
               if (seg.kind === "clean-quote") {
-                const [open, close] = seg.pair;
-                parts.push(p(`${open}Zitat:`));
+                const [open, close] = pairFor(seg.pairKind);
+                if (seg.openerStyle === "heading") {
+                  parts.push(`<ueberschrift>${open}Zitat:</ueberschrift>`);
+                } else if (seg.openerStyle === "numbered-host-opener") {
+                  hostN += 1;
+                  parts.push(
+                    fmt(hostN, `HOST_${String(hostN)} ${open}Auszug:`),
+                  );
+                } else {
+                  parts.push(p(`${open}Zitat:`));
+                }
                 for (let q = 1; q <= seg.quotedCount; q += 1) {
-                  const num = seg.continuesHost ? hostN + q : q;
+                  // A numbered host opener whose inner excerpt starts at 1
+                  // keeps the host number; continuing hostN+1 would be ambiguous.
+                  const num =
+                    seg.continuesHost &&
+                    seg.openerStyle !== "numbered-host-opener"
+                      ? hostN + q
+                      : q;
                   const tag = `QUOTED_${String(segIdx)}_${String(q)}`;
                   quotedTags.add(tag);
                   const suffix = q === seg.quotedCount ? close : "";
                   parts.push(fmt(num, `${tag} Fremd.${suffix}`));
                 }
+              } else if (seg.kind === "nested-guillemets") {
+                hasBroken = true;
+                const [outerOpen, innerOpen, innerClose, outerClose] =
+                  seg.reversed
+                    ? (["»", "«", "»", "«"] as const)
+                    : (["«", "»", "«", "»"] as const);
+                parts.push(p(`${outerOpen}Urteil:`));
+                parts.push(p(`${innerOpen}Begründung:`));
+                for (let q = 1; q <= seg.quotedCount; q += 1) {
+                  const tag = `QUOTED_${String(segIdx)}_${String(q)}`;
+                  quotedTags.add(tag);
+                  const suffix = q === seg.quotedCount ? innerClose : "";
+                  parts.push(fmt(hostN + q, `${tag} Fremd.${suffix}`));
+                }
+                parts.push(p(`Schluss.${outerClose}`));
               } else {
                 hasBroken = true;
                 parts.push(p(`${seg.openMark}Unklar:`));
@@ -1499,28 +1568,39 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
               hostN += 1;
               parts.push(fmt(hostN, `HOST_${String(hostN)} Schluss.`));
             }
+            if (midlineUnclosedEof) {
+              hasBroken = true;
+              hostN += 1;
+              parts.push(
+                fmt(hostN, `HOST_${String(hostN)} Die Partei sagt „Hallo.`),
+              );
+            }
 
             const parsed = parseBody(parts.join(""));
             expect(parsed.textFidelity).toBeUndefined();
             const numberedBlocks = parsed.documentAst.blocks.filter(
               (b) => b.type === "paragraph" && b.number !== undefined,
             );
-            // Invariant 1: NEVER a quoted number with a host anchor and doubt=false
+            // Invariant 1: when doubt is false, every anchor is a host block in
+            // exact 1..hostN order and no quoted number ever receives an anchor.
             if (!parsed.marginNumberDoubt) {
-              for (const block of numberedBlocks) {
-                for (const tag of quotedTags) {
-                  expect(block.plainText).not.toContain(tag);
-                }
-              }
-            }
-            // Invariant 2: Clean directed quotes never break host numbering
-            if (!hasBroken) {
-              expect(parsed.marginNumberDoubt).toBe(false);
               expect(
                 numberedBlocks.map((b) =>
                   b.type === "paragraph" ? b.number : undefined,
                 ),
               ).toEqual(Array.from({ length: hostN }, (_, i) => i + 1));
+              for (const block of numberedBlocks) {
+                expect(block.plainText).toContain(
+                  `HOST_${String(block.type === "paragraph" ? block.number : "")}`,
+                );
+                for (const tag of quotedTags) {
+                  expect(block.plainText).not.toContain(tag);
+                }
+              }
+            }
+            // Invariant 2: clean directed quotes never set doubt or lose hosts.
+            if (!hasBroken) {
+              expect(parsed.marginNumberDoubt).toBe(false);
             }
           },
         ),
