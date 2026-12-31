@@ -193,6 +193,13 @@ test("nothing is asked when the page stays, or once its session is over", async 
   expect(asksOnClose()).toBe(false);
   setLeavePhase("idle");
   expect(asksOnClose()).toBe(true);
-  pageStays("download");
-  expect(asksOnClose()).toBe(false);
+  jest.useFakeTimers();
+  try {
+    pageStays("download");
+    expect(asksOnClose()).toBe(false);
+    jest.runOnlyPendingTimers();
+    expect(asksOnClose()).toBe(true);
+  } finally {
+    restoreRealTimers();
+  }
 });
