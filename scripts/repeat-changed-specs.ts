@@ -26,10 +26,15 @@ export const specsToRepeat = (changedFiles: readonly string[]) =>
     .map((file) => file.replace(/^apps\/web\//u, ""))
     .toSorted();
 
+const errorsSchema = v.optional(
+  v.array(v.looseObject({ message: v.optional(v.string()) })),
+  [],
+);
 const resultSchema = v.looseObject({
   status: v.optional(v.string()),
-  errors: v.optional(
-    v.array(v.looseObject({ message: v.optional(v.string()) })),
+  errors: errorsSchema,
+  stdout: v.optional(
+    v.array(v.looseObject({ text: v.optional(v.string(), "") })),
     [],
   ),
 });
@@ -49,21 +54,38 @@ const suiteSchema: v.GenericSchema<unknown, Suite> = v.looseObject({
   specs: v.optional(v.array(specSchema)),
   suites: v.optional(v.array(v.lazy(() => suiteSchema))),
 });
-const reportSchema = v.looseObject({ suites: v.array(suiteSchema) });
+const reportSchema = v.looseObject({
+  suites: v.array(suiteSchema),
+  errors: errorsSchema,
+});
 
 export type RepeatedTest = {
   name: string;
   place: string;
   /** One entry for each attempt that finished, in the order they ran. */
-  attempts: { failed: boolean; error: string }[];
+  attempts: { failed: boolean; error: string; seeds: string[] }[];
+};
+
+export type Results = {
+  tests: RepeatedTest[];
+  /** Why no test was found, for example a spec that cannot be loaded. */
+  loadError: string | undefined;
 };
 
 // Playwright colours its messages.
 const ANSI = new RegExp(`${String.fromCodePoint(27)}\\[[0-9;]*m`, "gu");
 const plain = (text: string) => text.replaceAll(ANSI, "").trim();
 
+const SEED_LINES = 3;
+/** The lines a test printed that name its seed. */
+const printedSeeds = (stdout: readonly { text: string }[]) =>
+  plain(stdout.map(({ text }) => text).join(""))
+    .split("\n")
+    .filter((line) => /\bseed\b/iu.test(line))
+    .slice(0, SEED_LINES);
+
 /** The attempts of each test. One that was cut off or skipped says nothing. */
-export const repeatedTests = (json: unknown): RepeatedTest[] => {
+export const repeatedTests = (json: unknown): Results => {
   const tests = new Map<string, RepeatedTest>();
   const visit = (suite: Suite, above: readonly string[]) => {
     for (const spec of suite.specs ?? []) {
@@ -71,15 +93,16 @@ export const repeatedTests = (json: unknown): RepeatedTest[] => {
       const name = [...above, spec.title].join(" › ");
       const key = `${place} ${name}`;
       const known = tests.get(key) ?? { name, place, attempts: [] };
-      for (const { status, errors } of spec.tests.flatMap(
+      for (const { status, errors, stdout } of spec.tests.flatMap(
         ({ results }) => results,
       )) {
         if (status === "passed") {
-          known.attempts.push({ failed: false, error: "" });
+          known.attempts.push({ failed: false, error: "", seeds: [] });
         } else if (status === "failed" || status === "timedOut") {
           known.attempts.push({
             failed: true,
             error: plain(errors.at(0)?.message ?? status),
+            seeds: printedSeeds(stdout),
           });
         }
       }
@@ -90,14 +113,20 @@ export const repeatedTests = (json: unknown): RepeatedTest[] => {
     }
   };
   // The outermost suites are the files, which the place already names.
-  for (const file of v.parse(reportSchema, json).suites) {
+  const { suites, errors } = v.parse(reportSchema, json);
+  for (const file of suites) {
     visit(file, []);
   }
-  return [...tests.values()];
+  // With tests an error out here is no finding: the time limit adds one too.
+  const loadError =
+    tests.size === 0 && errors.length > 0
+      ? plain(errors.at(0)?.message ?? "unknown error")
+      : undefined;
+  return { tests: [...tests.values()], loadError };
 };
 
 /** Nothing for a missing report, or one the time limit cut in half. */
-export const readResults = (file: string): RepeatedTest[] | undefined => {
+export const readResults = (file: string): Results | undefined => {
   const read = Result.try(() =>
     repeatedTests(JSON.parse(readFileSync(file, "utf-8"))),
   );
@@ -114,14 +143,30 @@ const isUnsteady = (test: RepeatedTest) => {
 };
 
 const ERROR_LINES = 12;
+const quoted = (error: string) => [
+  "```text",
+  ...error.replaceAll("```", "'''").split("\n").slice(0, ERROR_LINES),
+  "```",
+];
 
-export const report = (tests: readonly RepeatedTest[] | undefined) => {
+export const report = (results: Results | undefined) => {
   const heading = "## Changed browser specs, repeated (report only)";
-  if (!tests) {
+  if (!results) {
     return [
       heading,
       "",
       "The specs did not run to a readable result, so this says nothing.",
+      "",
+    ];
+  }
+  const { tests, loadError } = results;
+  if (loadError !== undefined) {
+    return [
+      heading,
+      "",
+      "Playwright found no test to run, so this says nothing. Its first error:",
+      "",
+      ...quoted(loadError),
       "",
     ];
   }
@@ -145,12 +190,12 @@ export const report = (tests: readonly RepeatedTest[] | undefined) => {
           : "It failed every time."
       }`,
       "",
-      "```text",
-      ...(test.attempts.find((attempt) => attempt.failed)?.error ?? "")
-        .replaceAll("```", "'''")
-        .split("\n")
-        .slice(0, ERROR_LINES),
-      "```",
+      ...quoted(
+        [
+          ...(test.attempts.find((attempt) => attempt.failed)?.seeds ?? []),
+          test.attempts.find((attempt) => attempt.failed)?.error ?? "",
+        ].join("\n"),
+      ),
     ]),
     "",
     "The attempts share one seeded stack and run two at a time, so they can also disturb each other in a way the merge queue does not. A changed helper repeats nothing.",
@@ -162,8 +207,13 @@ const escaped = (text: string) =>
   text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 
 /** One line on the pull request for each test that failed. */
-export const annotations = (tests: readonly RepeatedTest[]) =>
-  tests
+export const annotations = ({ tests, loadError }: Results) => [
+  ...(loadError === undefined
+    ? []
+    : [
+        `::warning title=Changed browser specs did not load::${escaped(loadError.split("\n").at(0) ?? "")}`,
+      ]),
+  ...tests
     .filter((test) => failedAttempts(test).length > 0)
     .map(
       (test) =>
@@ -175,7 +225,8 @@ export const annotations = (tests: readonly RepeatedTest[]) =>
               .at(0) ?? ""
           }`,
         )}`,
-    );
+    ),
+];
 
 const appendTo = (variable: string, text: string) => {
   const file = process.env[variable];
@@ -211,11 +262,15 @@ if (import.meta.main) {
   const command = positionals.at(0);
   if (command === "select") {
     const specs = specsToRepeat(changedSince(values.base ?? panic(usage)));
-    appendTo("GITHUB_OUTPUT", `specs=${specs.join(" ")}\n`);
+    // JSON, because a file name may hold a space; nothing when there is no spec.
+    appendTo(
+      "GITHUB_OUTPUT",
+      `specs=${specs.length === 0 ? "" : JSON.stringify(specs)}\n`,
+    );
   } else if (command === "report") {
-    const tests = readResults(values.results ?? panic(usage));
-    appendTo("GITHUB_STEP_SUMMARY", report(tests).join("\n"));
-    for (const line of annotations(tests ?? [])) {
+    const results = readResults(values.results ?? panic(usage));
+    appendTo("GITHUB_STEP_SUMMARY", report(results).join("\n"));
+    for (const line of results ? annotations(results) : []) {
       process.stdout.write(`${line}\n`);
     }
   } else {

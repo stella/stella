@@ -139,7 +139,7 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.RESULTS }}
           SPECS: ${{ steps.select.outputs.specs }}
         run: |
-          read -r -a specs <<< "$SPECS"
+          mapfile -t specs < <(jq -r '.[]' <<< "$SPECS")
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
             bun --filter @stll/web test:e2e -- \
             --project=chromium \
@@ -163,8 +163,9 @@ jobs:
         if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
         run: bash scripts/ci/guard-committed-side-effects.sh
 
+      # Also after a stack that did not start: its logs say why.
       - name: Upload the traces
-        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.select.outputs.specs != '' }}
         timeout-minutes: 3
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

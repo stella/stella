@@ -30,8 +30,14 @@ test("only changed specs of the general suite are repeated", () => {
 });
 
 // The shape of Playwright's JSON report: one `tests` entry per repetition.
-const attempt = (status: string, message?: string) => ({
-  results: [{ status, errors: message === undefined ? [] : [{ message }] }],
+const attempt = (status: string, message?: string, printed = "") => ({
+  results: [
+    {
+      status,
+      errors: message === undefined ? [] : [{ message }],
+      stdout: [{ text: printed }, { buffer: "AA==" }],
+    },
+  ],
 });
 const spec = (title: string, ...tests: ReturnType<typeof attempt>[]) => ({
   title,
@@ -54,7 +60,11 @@ const results = {
               attempt("passed"),
               attempt("timedOut", "\u001B[31mToo late\u001B[39m\nseed 7, 100%"),
             ),
-            spec("broken", attempt("failed", "no"), attempt("failed", "no")),
+            spec(
+              "broken",
+              attempt("failed", "no", "start\nusing seed 123\n"),
+              attempt("failed", "no"),
+            ),
             spec("skipped", attempt("skipped")),
           ],
         },
@@ -74,6 +84,7 @@ describe("the report", () => {
       "`a.spec.ts:3` failed in attempt 2 of 2. It passes and fails on the same code",
     );
     expect(text).toContain("Too late\nseed 7, 100%");
+    expect(text).toContain("```text\nusing seed 123\nno\n```");
     expect(text).toContain(
       "failed in attempt 1, 2 of 2. It failed every time.",
     );
@@ -96,7 +107,7 @@ describe("the report", () => {
       expect(readResults(file)).toBeUndefined();
       const whole = JSON.stringify(results);
       writeFileSync(file, whole);
-      expect(readResults(file)).toHaveLength(5);
+      expect(readResults(file)?.tests).toHaveLength(5);
       writeFileSync(file, whole.slice(0, whole.length / 2));
       expect(readResults(file)).toBeUndefined();
     } finally {
@@ -104,6 +115,18 @@ describe("the report", () => {
     }
     expect(report(undefined).join("\n")).toContain("The specs did not run");
   });
+});
+
+test("specs that do not load give no result, and the time limit is no error", () => {
+  const errors = [{ message: "Cannot find module 'x'\nat a.spec.ts:1" }];
+  const broken = repeatedTests({ suites: [], errors });
+  expect(report(broken).join("\n")).toContain(
+    "found no test to run, so this says nothing. Its first error:\n\n```text\nCannot find module 'x'",
+  );
+  expect(annotations(broken)).toEqual([
+    "::warning title=Changed browser specs did not load::Cannot find module 'x'",
+  ]);
+  expect(repeatedTests({ ...results, errors })).toEqual(repeatedTests(results));
 });
 
 const workflowSchema = v.object({
