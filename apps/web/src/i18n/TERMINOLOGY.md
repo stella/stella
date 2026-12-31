@@ -351,7 +351,7 @@ Slavic, Baltic, Germanic, Finno-Ugric:
 | **Contact**           | Kontakt             | Kontakt               | Kontakt               | Kontakt               | Kontakt              | Kapcsolat               | Kontaktas                     | Kontakts            |
 | **Playbook**          | Playbook            | Playbook              | Playbook              | Playbook              | Playbook             | Playbook                | Peržiūros vadovas             | Pārbaudes ceļvedis  |
 | **Due diligence**     | Due diligence       | Due diligence         | Due diligence         | Due-Diligence-Prüfung | Õiguslik audit       | Jogi átvilágítás        | Išsamus teisinis patikrinimas | Padziļinātā izpēte  |
-| **Escalation**        | Eskalace            | Eskalácia             | Eskalacja             | Eskalation            | Eskaleerimine        | Eszkaláció              | Eskalavimas                   | Eskalācija          |
+| **Referral**          | Předání dál         | Odovzdanie ďalej      | Przekazanie dalej     | Weitergabe            | Edastamine           | Továbbítás              | Perdavimas                    | Nodošana tālāk      |
 | **Rationale**         | Odůvodnění          | Odôvodnenie           | Uzasadnienie          | Begründung            | Põhjendus            | Indoklás                | Pagrindimas                   | Pamatojums          |
 | **Signed-in devices** | Přihlášená zařízení | Prihlásené zariadenia | Zalogowane urządzenia | Angemeldete Geräte    | Sisselogitud seadmed | Bejelentkezett eszközök | Prisijungę įrenginiai         | Pieslēgtās ierīces  |
 
@@ -378,7 +378,7 @@ Romance:
 | **Contact**           | Contacto                         | Contact             | Contatto             | Contato                 |
 | **Playbook**          | Playbook                         | Playbook            | Playbook             | Playbook                |
 | **Due diligence**     | Diligencia debida                | Due diligence       | Due diligence        | Devida diligência       |
-| **Escalation**        | Escalado                         | Escalade            | Escalation           | Escalonamento           |
+| **Referral**          | Derivación                       | Transmission        | Inoltro              | Encaminhamento          |
 | **Rationale**         | Justificación                    | Justification       | Motivazione          | Justificativa           |
 | **Signed-in devices** | Dispositivos con sesión iniciada | Appareils connectés | Dispositivi connessi | Dispositivos conectados |
 
@@ -405,7 +405,7 @@ Arabic:
 | **Contact**           | جهة اتصال                    |
 | **Playbook**          | دليل مراجعة                  |
 | **Due diligence**     | العناية الواجبة              |
-| **Escalation**        | التصعيد                      |
+| **Referral**          | الإحالة                      |
 | **Rationale**         | المبررات                     |
 | **Signed-in devices** | الأجهزة المسجَّل الدخول منها |
 

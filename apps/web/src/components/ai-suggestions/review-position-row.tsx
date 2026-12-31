@@ -40,7 +40,7 @@ import type {
  *  a caller that knows the run's pinned references can name them. */
 export type ReferenceNameLookup = ReadonlyMap<string, string>;
 
-export const SEVERITY_LABEL_KEYS = {
+const SEVERITY_LABEL_KEYS = {
   blocker: "knowledge.playbooks.severity.blocker",
   high: "common.high",
   medium: "common.medium",
@@ -50,7 +50,7 @@ export const SEVERITY_LABEL_KEYS = {
 /** The playbook's severity vocabulary on the product's shared review scale.
  *  `blocker` has no direct counterpart on the shared scale and carries the
  *  same weight as a `critical` finding. */
-export const POSITION_SEVERITY_LEVEL = {
+const POSITION_SEVERITY_LEVEL = {
   blocker: "critical",
   high: "high",
   medium: "medium",

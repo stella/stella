@@ -868,7 +868,7 @@
         "otherPoints": "Autres points",
         "partiesFailed": "Impossible de lire les parties dans le document.",
         "place": "{at, number} sur {total, number}",
-        "playbookHint": "Les points que vous voulez toujours trouver dans un contrat",
+        "playbookHint": "Les points que vous voulez toujours trouver dans un document",
         "points": "{count, plural, one {# point} many {# de points} other {# points}}",
         "pointsFirst": "Afficher d’abord les points",
         "pointsLabel": "Ce que votre playbook exige",

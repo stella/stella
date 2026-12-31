@@ -16,6 +16,7 @@ import { KnowledgeStatusMessage } from "@/features/knowledge/views/knowledge-sta
 import { usePermissions } from "@/hooks/use-permissions";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
+import { useCheckDocument } from "@/routes/knowledge/-components/check-document";
 import { PlaybookList } from "@/routes/knowledge/-components/playbook-list";
 import { PlaybooksPending } from "@/routes/knowledge/-member/playbooks.pending";
 
@@ -95,6 +96,7 @@ export function MemberPlaybooksPage({
     activeOrganizationId,
     canCreate,
   );
+  const checkDocument = useCheckDocument();
   const playbookActions =
     memberKnowledgeActions.usePlaybookActions(activeOrganizationId);
 
@@ -120,6 +122,7 @@ export function MemberPlaybooksPage({
           type: "page",
           onBack: handleBackToList,
           onSaved: handleBackToList,
+          onCheck: checkDocument ?? undefined,
           tourAnchors: PLAYBOOK_EDITOR_TOUR_ANCHORS,
         }}
         organizationId={activeOrganizationId}

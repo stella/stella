@@ -9,6 +9,12 @@ import {
   pruneIncomplete,
 } from "@stll/conditions";
 import {
+  Accordion,
+  AccordionItem,
+  AccordionPanel,
+  AccordionTrigger,
+} from "@stll/ui/accordion";
+import {
   AlertDialog,
   AlertDialogClose,
   AlertDialogDescription,
@@ -30,19 +36,21 @@ import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useDebouncedCallback } from "@stll/ui/effects";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import { Heading } from "@stll/ui/heading";
 import {
+  CheckIcon,
+  ChevronDownIcon,
   DuplicateIcon,
   Link2Icon,
-  MessageSquareIcon,
-  MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
-  Settings2Icon,
   Trash2Icon,
   XIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
+import { ListGroupHeader } from "@stll/ui/list";
 import {
   Menu,
   MenuItem,
@@ -64,10 +72,7 @@ import { cn } from "@stll/ui/utils";
 
 import type { ReferencePassageTexts } from "@/components/ai-suggestions/document-review-passage-texts";
 import { REVIEW_SECTION_LABEL_CLASS } from "@/components/ai-suggestions/review-passage-side";
-import {
-  POSITION_HEADER_META_CLASS,
-  PositionHeader,
-} from "@/components/ai-suggestions/review-position-header";
+import { POSITION_HEADER_META_CLASS } from "@/components/ai-suggestions/review-position-header";
 import {
   type ReferenceNameLookup,
   ReferencePassageList,
@@ -96,7 +101,6 @@ import {
   type PositionErrors,
   type PositionStandard,
   type PositionTiers,
-  positionTiers,
   type ReferencePassage,
   referencePassagesText,
   type TierRule,
@@ -168,14 +172,16 @@ const contentForType = (
 };
 
 // ── Inline action (muted text-only ghost button) ──────
-// Tier "+ add" affordances read as plain muted text until hover, not filled
-// controls. The muted xs Button keeps focus rings, sizing, and keyboard
-// behaviour consistent.
 const InlineAction = ({
   className,
   ...props
 }: React.ComponentProps<typeof Button>) => (
-  <Button className={className} size="xs" variant="muted" {...props} />
+  <Button
+    className={cn("pointer-coarse:min-h-11", className)}
+    size="xs"
+    variant="muted"
+    {...props}
+  />
 );
 
 // ── Root: position card ───────────────────────────────
@@ -229,127 +235,158 @@ export const PositionEditor = ({
   onFocusLeave,
 }: PositionEditorProps) => {
   const t = useTranslations();
-  const cardRef = useRef<HTMLLIElement>(null);
-  const format = useFormatter();
   const { sourceId } = position;
-  const announcementName =
-    position.issue.trim() || t("knowledge.playbooks.untitledPosition");
   const bodyId = useId();
+  const switchId = useId();
+  const revealAction =
+    !open &&
+    "opacity-0 group-hover/position:opacity-100 group-focus-within/position:opacity-100 pointer-coarse:opacity-100";
   return (
     <li
-      className={cn("bg-card min-w-0 py-2", !position.enabled && "opacity-60")}
+      className="col-span-full grid min-w-0 grid-cols-subgrid"
       data-position-id={sourceId}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
           onFocusLeave();
         }
       }}
-      ref={cardRef}
     >
-      <PositionHeader
-        actions={
-          <span className="ms-auto flex basis-full flex-wrap items-center justify-end gap-1 @lg:basis-auto">
-            {position.mode === "graded" ? (
+      <EntityActions
+        label={t("common.actions")}
+        actions={[
+          {
+            label: t("knowledge.playbooks.duplicatePosition"),
+            icon: <DuplicateIcon />,
+            onClick: onDuplicate,
+          },
+          {
+            label: t("knowledge.playbooks.deletePosition"),
+            icon: <Trash2Icon />,
+            onClick: onRemove,
+            variant: "destructive",
+            separatorBefore: true,
+          },
+        ]}
+      >
+        <div className="group/position col-span-full grid min-h-14 grid-cols-subgrid items-center py-1.5">
+          <div className="flex min-w-0 items-center gap-1">
+            <Heading
+              level={3}
+              variant="section"
+              tone={position.issue ? "default" : "muted"}
+              balance={false}
+              className="relative min-w-0 flex-1 pointer-coarse:py-2.5"
+            >
+              <Input
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (!open) {
+                      onOpenChange(true);
+                    } else {
+                      e.currentTarget.blur();
+                    }
+                  }
+                }}
+                aria-label={t("knowledge.playbooks.issueLabel")}
+                aria-invalid={showErrors && errors.issue !== undefined}
+                inline
+                className="peer absolute inset-0 opacity-0 focus-within:opacity-100 [&_input]:mx-0 [&_input]:px-0"
+                onChange={(e) =>
+                  onChange({ ...position, issue: e.target.value })
+                }
+                onClick={() => {
+                  if (!open) {
+                    onOpenChange(true);
+                  }
+                }}
+                placeholder={t("knowledge.playbooks.issuePlaceholder")}
+                value={position.issue}
+              />
+              <bdi className="pointer-events-none relative block wrap-anywhere peer-focus-within:invisible">
+                {position.issue || t("knowledge.playbooks.issuePlaceholder")}
+              </bdi>
+            </Heading>
+            <span
+              className={cn(
+                revealAction,
+                "relative items-center justify-center pointer-coarse:size-11",
+                open ? "inline-flex" : "hidden @lg:inline-flex",
+              )}
+            >
+              <Label
+                htmlFor={switchId}
+                className="absolute inset-0 cursor-pointer"
+              >
+                <span className="sr-only">
+                  {t("knowledge.playbooks.enablePosition")}
+                </span>
+              </Label>
+              <Switch
+                id={switchId}
+                aria-label={t("knowledge.playbooks.enablePosition")}
+                checked={position.enabled}
+                className="shrink-0"
+                onCheckedChange={(enabled) =>
+                  onChange({ ...position, enabled })
+                }
+              />
+            </span>
+            <span className={cn(open ? "contents" : "hidden @lg:contents")}>
+              {(open || position.enabled) && (
+                <span className="sr-only">
+                  {position.enabled
+                    ? t("knowledge.mcp.on")
+                    : t("knowledge.mcp.off")}
+                </span>
+              )}
+              <span className={cn("inline-flex", revealAction)}>
+                <EntityActionsButton size="sm" />
+              </span>
+            </span>
+          </div>
+          <div className="min-w-0">
+            {position.mode === "graded" && (open || position.enabled) ? (
               <SeverityChip
-                showChevron
-                labelClassName="hidden @xs:inline"
+                showChevron={false}
+                labelClassName="inline whitespace-normal text-start wrap-anywhere"
                 onChange={(severity) => onChange({ ...position, severity })}
                 severity={position.severity}
               />
             ) : (
-              <span className={POSITION_HEADER_META_CLASS}>
-                {t("knowledge.playbooks.extractOnlyBadge")}
+              <span
+                className={cn(
+                  POSITION_HEADER_META_CLASS,
+                  "block ps-2 wrap-anywhere",
+                )}
+              >
+                {t(
+                  !open && !position.enabled
+                    ? "knowledge.mcp.off"
+                    : "knowledge.playbooks.extractOnlyBadge",
+                )}
               </span>
             )}
-            {!open && position.mode === "graded" && (
-              <CollapsedTierDots position={position} />
-            )}
-            <Switch
-              aria-label={t("knowledge.playbooks.enablePosition")}
-              checked={position.enabled}
-              className="shrink-0"
-              onCheckedChange={(enabled) => onChange({ ...position, enabled })}
-            />
-            <span className="sr-only">
-              {position.enabled
-                ? t("knowledge.mcp.on")
-                : t("knowledge.mcp.off")}
-            </span>
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("common.actions")}
-                    size="icon-xs"
-                    type="button"
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={onDuplicate}>
-                  <DuplicateIcon />
-                  {t("knowledge.playbooks.duplicatePosition")}
-                </MenuItem>
-                <MenuItem onClick={onRemove} variant="destructive">
-                  <Trash2Icon />
-                  {t("knowledge.playbooks.deletePosition")}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-            <Button
-              aria-controls={bodyId}
-              aria-expanded={open}
-              aria-label={
-                open
-                  ? t("knowledge.playbooks.collapsePosition")
-                  : t("knowledge.playbooks.expandPosition")
-              }
-              onClick={() => onOpenChange(!open)}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <DisclosureChevron className="size-4" open={open} />
-            </Button>
-          </span>
-        }
-        className="flex-wrap gap-1.5 px-0"
-        leading={
-          <ReorderHandle
-            itemId={sourceId}
-            rowRef={cardRef}
-            label={`${t("knowledge.playbooks.reorderPosition")} ${announcementName}`}
-            positionLabel={t("common.dragAndDrop.movedToPosition", {
-              itemName: announcementName,
-              position: format.number(index + 1),
-              total: format.number(total),
-            })}
-          />
-        }
-        title={
-          <Input
-            aria-label={t("knowledge.playbooks.issueLabel")}
-            aria-invalid={showErrors && errors.issue !== undefined}
-            inline
-            className="text-lg font-medium"
-            onChange={(e) => onChange({ ...position, issue: e.target.value })}
-            onFocus={() => {
-              if (!open) {
-                onOpenChange(true);
-              }
-            }}
-            placeholder={t("knowledge.playbooks.issuePlaceholder")}
-            value={position.issue}
-          />
-        }
-        titleClassName="min-w-16"
-      />
-
+          </div>
+          <Button
+            aria-controls={bodyId}
+            aria-expanded={open}
+            aria-label={
+              open
+                ? t("knowledge.playbooks.collapsePosition")
+                : t("knowledge.playbooks.expandPosition")
+            }
+            onClick={() => onOpenChange(!open)}
+            size="icon-sm"
+            type="button"
+            variant="muted"
+          >
+            <DisclosureChevron className="size-4" open={open} />
+          </Button>
+        </div>
+      </EntityActions>
       {open && (
-        <div className="space-y-3 pt-1 pb-3" id={bodyId}>
+        <div className="col-span-full space-y-1 pb-4" id={bodyId}>
           {position.mode === "graded" ? (
             <GradedBody
               canReorder={canReorder}
@@ -386,48 +423,6 @@ export const PositionEditor = ({
         })}
       </span>
     </li>
-  );
-};
-
-// ── Collapsed tier dots ───────────────────────────────
-
-const CollapsedTierDots = ({ position }: { position: GradedPosition }) => {
-  const t = useTranslations();
-  const tiers = positionTiers(position);
-  // A reference standard has no ladder to count; the collapsed row says where
-  // the standard comes from instead.
-  if (tiers === null) {
-    return (
-      <span className={POSITION_HEADER_META_CLASS}>
-        {t("knowledge.playbooks.referenceStandard")}
-      </span>
-    );
-  }
-  const counts = [
-    { key: "ok", value: tiers.acceptable.rules.length, cls: "bg-success" },
-    { key: "warn", value: tiers.fallback.entries.length, cls: "bg-warning" },
-    {
-      key: "bad",
-      value: tiers.notAcceptable.rules.length,
-      cls: "bg-destructive",
-    },
-  ].filter((entry) => entry.value > 0);
-
-  if (counts.length === 0) {
-    return null;
-  }
-
-  return (
-    <span className="hidden shrink-0 items-center gap-1.5 @xl:flex">
-      {counts.map((entry) => (
-        <span className="flex items-center gap-1" key={entry.key}>
-          <span className={cn("size-1.5 rounded-full", entry.cls)} />
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {entry.value}
-          </span>
-        </span>
-      ))}
-    </span>
   );
 };
 
@@ -648,153 +643,157 @@ const TierLadder = ({
       acceptable: { ...tiers.acceptable, ideal },
     });
 
+  const ok = (
+    <TierSection
+      onAddRule={() =>
+        setAcceptableRules([...tiers.acceptable.rules, newTierRule()])
+      }
+      title={t("knowledge.playbooks.tier.acceptable")}
+      trailingAction={
+        tiers.acceptable.ideal === undefined ? (
+          <Button
+            variant="muted"
+            size="sm"
+            onClick={() => setIdeal({ source: "inline", text: "" })}
+          >
+            <PlusIcon />
+            {t("knowledge.playbooks.idealLanguage")}
+          </Button>
+        ) : null
+      }
+    >
+      {tiers.acceptable.rules.map((rule, ruleIndex) => (
+        <RuleRow
+          key={rule.id}
+          label={
+            tiers.acceptable.rules.length === 1
+              ? t("knowledge.playbooks.addRule")
+              : t("knowledge.playbooks.ruleNumber", {
+                  index: String(ruleIndex + 1),
+                })
+          }
+          onChange={(text) =>
+            setAcceptableRules(
+              tiers.acceptable.rules.map((r) =>
+                r.id === rule.id ? { ...r, text } : r,
+              ),
+            )
+          }
+          onRemove={() =>
+            setAcceptableRules(
+              tiers.acceptable.rules.filter((r) => r.id !== rule.id),
+            )
+          }
+          placeholder={t("knowledge.playbooks.rulePlaceholder")}
+          value={rule.text}
+        />
+      ))}
+      {tiers.acceptable.ideal !== undefined && (
+        <IdealEditor
+          clauseInvalid={clauseInvalid}
+          ideal={tiers.acceptable.ideal}
+          onChange={setIdeal}
+          onRemove={() =>
+            onChange({
+              ...tiers,
+              acceptable: { rules: tiers.acceptable.rules },
+            })
+          }
+          organizationId={organizationId}
+        />
+      )}
+    </TierSection>
+  );
+  const fallback = (
+    <TierSection
+      onAddRule={() =>
+        setEntries([...tiers.fallback.entries, newFallbackEntry()])
+      }
+      title={t("knowledge.playbooks.tier.fallback")}
+    >
+      <ReorderList
+        disabled={!canReorder}
+        disabledReason={t("errors.api.forbidden")}
+        itemIds={tiers.fallback.entries.map((entry) => entry.id)}
+        moveUpLabel={t("common.moveUp")}
+        moveDownLabel={t("common.moveDown")}
+        onMove={(from, to) => {
+          if (!canReorder) {
+            return;
+          }
+          const next = movePlaybookItem(tiers.fallback.entries, from, to);
+          if (next) {
+            setEntries(next);
+          }
+        }}
+      >
+        {tiers.fallback.entries.map((entry, entryIndex) => (
+          <FallbackEntryRow
+            entry={entry}
+            index={entryIndex}
+            key={entry.id}
+            onChange={(next) =>
+              setEntries(
+                tiers.fallback.entries.map((e) =>
+                  e.id === entry.id ? next : e,
+                ),
+              )
+            }
+            onRemove={() =>
+              setEntries(
+                tiers.fallback.entries.filter((e) => e.id !== entry.id),
+              )
+            }
+            total={tiers.fallback.entries.length}
+          />
+        ))}
+      </ReorderList>
+    </TierSection>
+  );
+  const no = (
+    <TierSection
+      onAddRule={() =>
+        setNotAcceptableRules([...tiers.notAcceptable.rules, newTierRule()])
+      }
+      title={t("knowledge.playbooks.tier.notAcceptable")}
+    >
+      {tiers.notAcceptable.rules.map((rule, ruleIndex) => (
+        <RuleRow
+          key={rule.id}
+          label={
+            tiers.notAcceptable.rules.length === 1
+              ? t("knowledge.playbooks.addRule")
+              : t("knowledge.playbooks.ruleNumber", {
+                  index: String(ruleIndex + 1),
+                })
+          }
+          onChange={(text) =>
+            setNotAcceptableRules(
+              tiers.notAcceptable.rules.map((r) =>
+                r.id === rule.id ? { ...r, text } : r,
+              ),
+            )
+          }
+          onRemove={() =>
+            setNotAcceptableRules(
+              tiers.notAcceptable.rules.filter((r) => r.id !== rule.id),
+            )
+          }
+          placeholder={t("knowledge.playbooks.redLinePlaceholder")}
+          value={rule.text}
+        />
+      ))}
+    </TierSection>
+  );
+
   return (
-    <>
-      <TierSection
-        onAddRule={() =>
-          setAcceptableRules([...tiers.acceptable.rules, newTierRule()])
-        }
-        title={t("knowledge.playbooks.tier.acceptable")}
-        trailingAction={
-          tiers.acceptable.ideal === undefined ? (
-            <InlineAction
-              onClick={() => setIdeal({ source: "inline", text: "" })}
-            >
-              + {t("knowledge.playbooks.idealLanguage")}
-            </InlineAction>
-          ) : null
-        }
-      >
-        {tiers.acceptable.rules.map((rule, ruleIndex) => (
-          <RuleRow
-            key={rule.id}
-            label={t("knowledge.playbooks.ruleNumber", {
-              index: String(ruleIndex + 1),
-            })}
-            onChange={(text) =>
-              setAcceptableRules(
-                tiers.acceptable.rules.map((r) =>
-                  r.id === rule.id ? { ...r, text } : r,
-                ),
-              )
-            }
-            onRemove={() =>
-              setAcceptableRules(
-                tiers.acceptable.rules.filter((r) => r.id !== rule.id),
-              )
-            }
-            placeholder={t("knowledge.playbooks.rulePlaceholder")}
-            value={rule.text}
-          />
-        ))}
-        {tiers.acceptable.ideal !== undefined && (
-          <IdealEditor
-            clauseInvalid={clauseInvalid}
-            ideal={tiers.acceptable.ideal}
-            onChange={setIdeal}
-            onRemove={() =>
-              onChange({
-                ...tiers,
-                acceptable: { rules: tiers.acceptable.rules },
-              })
-            }
-            organizationId={organizationId}
-          />
-        )}
-      </TierSection>
-
-      <TierSection
-        onAddRule={() =>
-          setEntries([...tiers.fallback.entries, newFallbackEntry()])
-        }
-        title={t("knowledge.playbooks.tier.fallback")}
-      >
-        <ReorderList
-          disabled={!canReorder}
-          disabledReason={t("errors.api.forbidden")}
-          itemIds={tiers.fallback.entries.map((entry) => entry.id)}
-          moveUpLabel={t("common.moveUp")}
-          moveDownLabel={t("common.moveDown")}
-          onMove={(from, to) => {
-            if (!canReorder) {
-              return;
-            }
-            const next = movePlaybookItem(tiers.fallback.entries, from, to);
-            if (next) {
-              setEntries(next);
-            }
-          }}
-        >
-          {tiers.fallback.entries.map((entry, entryIndex) => (
-            <FallbackEntryRow
-              entry={entry}
-              index={entryIndex}
-              key={entry.id}
-              onChange={(next) =>
-                setEntries(
-                  tiers.fallback.entries.map((e) =>
-                    e.id === entry.id ? next : e,
-                  ),
-                )
-              }
-              onRemove={() =>
-                setEntries(
-                  tiers.fallback.entries.filter((e) => e.id !== entry.id),
-                )
-              }
-              total={tiers.fallback.entries.length}
-            />
-          ))}
-        </ReorderList>
-      </TierSection>
-
-      <TierSection
-        onAddRule={() =>
-          setNotAcceptableRules([...tiers.notAcceptable.rules, newTierRule()])
-        }
-        title={t("knowledge.playbooks.tier.notAcceptable")}
-      >
-        {tiers.notAcceptable.rules.map((rule, ruleIndex) => (
-          <RuleRow
-            key={rule.id}
-            label={t("knowledge.playbooks.ruleNumber", {
-              index: String(ruleIndex + 1),
-            })}
-            onChange={(text) =>
-              setNotAcceptableRules(
-                tiers.notAcceptable.rules.map((r) =>
-                  r.id === rule.id ? { ...r, text } : r,
-                ),
-              )
-            }
-            onRemove={() =>
-              setNotAcceptableRules(
-                tiers.notAcceptable.rules.filter((r) => r.id !== rule.id),
-              )
-            }
-            placeholder={t("knowledge.playbooks.redLinePlaceholder")}
-            value={rule.text}
-          />
-        ))}
-      </TierSection>
-    </>
+    <div className="space-y-3">
+      {ok}
+      {fallback}
+      {no}
+    </div>
   );
 };
-
-const CheckMark = () => (
-  <svg
-    aria-hidden
-    className="size-3"
-    fill="none"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    strokeWidth="3"
-    viewBox="0 0 24 24"
-  >
-    <path d="M20 6 9 17l-5-5" />
-  </svg>
-);
 
 // ── Tier section shell ────────────────────────────────
 
@@ -811,16 +810,18 @@ const TierSection = ({
 }) => {
   const t = useTranslations();
   return (
-    <section className="border-t pt-2">
-      <div className="flex flex-wrap items-center gap-2 pb-2">
-        <span className="text-sm font-medium">{title}</span>
-        <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
+    <section className="flex flex-col gap-1">
+      <ListGroupHeader className="-mx-1 justify-between">
+        <Heading level={4} variant="label">
+          {title}
+        </Heading>
+        <div className="flex flex-wrap items-center gap-1">
           {trailingAction}
-          <InlineAction onClick={onAddRule}>
-            + {t("knowledge.playbooks.addRule")}
-          </InlineAction>
+          <Button size="sm" variant="muted" onClick={onAddRule}>
+            <PlusIcon /> {t("templates.conditionAddRule")}
+          </Button>
         </div>
-      </div>
+      </ListGroupHeader>
       <div className="space-y-2">{children}</div>
     </section>
   );
@@ -829,7 +830,7 @@ const TierSection = ({
 // ── Rule row ──────────────────────────────────────────
 
 const WORDING_CLASS =
-  "border-input rounded-lg border p-4 text-base leading-relaxed focus-within:ring-2";
+  "border-input text-foreground has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring-soft has-[textarea:focus-visible]:ring-2 rounded-lg border px-3 pb-3 text-base leading-relaxed [&_textarea:focus-visible]:ring-0 [&_textarea]:mx-0 [&_textarea]:px-0";
 
 // Each caller keys this dialog by the wording being confirmed. A refreshed
 // row must not inherit consent to remove its previous contents.
@@ -846,10 +847,11 @@ const RemoveWording = ({
     <AlertDialog open={open} onOpenChange={setOpen}>
       <Button
         aria-label={t("common.remove")}
+        className="-me-3 pointer-coarse:size-11"
         onClick={() => setOpen(true)}
-        size="icon-xs"
+        size="icon-sm"
         type="button"
-        variant="ghost"
+        variant="muted-destructive"
       >
         <XIcon />
       </Button>
@@ -893,12 +895,10 @@ const RuleRow = ({
   onChange: (text: string) => void;
   onRemove: () => void;
 }) => (
-  <div className="flex items-start gap-x-2">
-    <span className="text-muted-foreground text-2xs shrink-0 pt-5 tabular-nums">
-      {label}
-    </span>
-    <div className={cn("min-w-0 flex-1", WORDING_CLASS)}>
+  <div className={WORDING_CLASS}>
+    <div className="flex items-start">
       <Textarea
+        className="mt-2"
         rows={1}
         aria-label={label}
         inline
@@ -906,8 +906,8 @@ const RuleRow = ({
         placeholder={placeholder}
         value={value}
       />
+      <RemoveWording key={value} name={label} onRemove={onRemove} />
     </div>
-    <RemoveWording key={value} name={label} onRemove={onRemove} />
   </div>
 );
 
@@ -934,47 +934,51 @@ const FallbackEntryRow = ({
   });
   const name = entry.label?.trim() || entry.text.trim() || rank;
   return (
-    <div ref={rowRef} className="flex items-start gap-x-2">
-      <div className="flex shrink-0 items-center gap-2 pt-4">
-        <ReorderHandle
-          itemId={entry.id}
-          rowRef={rowRef}
-          label={`${name}, ${t("common.moveUp")} / ${t("common.moveDown")}`}
-          positionLabel={t("common.dragAndDrop.movedToPosition", {
-            itemName: name,
-            position: format.number(index + 1),
-            total: format.number(total),
-          })}
-        />
-        <span className="text-muted-foreground w-7 shrink-0 text-center text-xs tabular-nums">
-          {rank}
-        </span>
-      </div>
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <div className={WORDING_CLASS}>
-          <Textarea
-            rows={1}
-            aria-label={t("knowledge.playbooks.entryPlaceholder")}
-            inline
-            onChange={(e) => onChange({ ...entry, text: e.target.value })}
-            placeholder={t("knowledge.playbooks.entryPlaceholder")}
-            value={entry.text}
-          />
-        </div>
-        <Input
-          aria-label={t("knowledge.playbooks.entryLabelPlaceholder")}
+    <div ref={rowRef} className={cn(WORDING_CLASS, "group/entry")}>
+      <div className="flex items-start">
+        {total > 1 && (
+          <div className="text-muted-foreground flex min-h-9 items-center gap-1 pe-2 text-xs">
+            <ReorderHandle
+              itemId={entry.id}
+              rowRef={rowRef}
+              label={`${name}, ${t("common.moveUp")} / ${t("common.moveDown")}`}
+              positionLabel={t("common.dragAndDrop.movedToPosition", {
+                itemName: name,
+                position: format.number(index + 1),
+                total: format.number(total),
+              })}
+            />
+            <span>{rank}</span>
+          </div>
+        )}
+        <Textarea
+          className="mt-2"
+          rows={1}
+          aria-label={t("knowledge.playbooks.entryPlaceholder")}
           inline
-          className="text-muted-foreground text-xs"
-          onChange={(e) => onChange({ ...entry, label: e.target.value })}
-          placeholder={t("knowledge.playbooks.entryLabelPlaceholder")}
-          value={entry.label ?? ""}
+          onChange={(e) => onChange({ ...entry, text: e.target.value })}
+          placeholder={t("knowledge.playbooks.entryPlaceholder")}
+          value={entry.text}
         />
-      </div>
-      <div className="pt-4">
         <RemoveWording
           key={JSON.stringify([entry.id, entry.label, entry.text, index])}
           name={rank}
           onRemove={onRemove}
+        />
+      </div>
+      <div
+        className={cn(
+          "text-muted-foreground text-xs",
+          !entry.label && "hidden group-focus-within/entry:block",
+        )}
+      >
+        <Input
+          aria-label={t("templates.fieldLabel")}
+          inline
+          className="[&_input]:mx-0 [&_input]:px-0 pointer-coarse:[&_input]:min-h-11"
+          onChange={(e) => onChange({ ...entry, label: e.target.value })}
+          placeholder={t("templates.fieldLabel")}
+          value={entry.label ?? ""}
         />
       </div>
     </div>
@@ -998,11 +1002,29 @@ const IdealEditor = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <span className="text-muted-foreground text-2xs shrink-0">
-          {t("knowledge.playbooks.idealLanguage")}
-        </span>
+    <div className={WORDING_CLASS}>
+      <div className="flex items-start gap-1">
+        <div className="mt-2 min-w-0 flex-1">
+          {ideal.source === "inline" ? (
+            <Textarea
+              rows={1}
+              aria-label={t("knowledge.playbooks.idealInline")}
+              inline
+              onChange={(e) =>
+                onChange({ source: "inline", text: e.target.value })
+              }
+              placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
+              value={ideal.text}
+            />
+          ) : (
+            <ClausePicker
+              clauseId={ideal.clauseId}
+              invalid={clauseInvalid}
+              onSelect={(clauseId) => onChange({ source: "clause", clauseId })}
+              organizationId={organizationId}
+            />
+          )}
+        </div>
         <Select
           onValueChange={(value) => {
             if (value === "clause" && ideal.source !== "clause") {
@@ -1016,9 +1038,15 @@ const IdealEditor = ({
         >
           <SelectTrigger
             aria-label={t("knowledge.playbooks.idealLanguage")}
-            className="h-6 w-28 min-w-0 text-xs"
+            variant="text"
+            className="size-7 shrink-0 justify-center pointer-coarse:size-11"
+            aria-description={t(
+              ideal.source === "inline"
+                ? "knowledge.playbooks.idealInline"
+                : "knowledge.playbooks.idealFromClause",
+            )}
           >
-            <SelectValue />
+            <SelectValue className="sr-only" />
           </SelectTrigger>
           <SelectPopup>
             <SelectItem value="inline">
@@ -1035,26 +1063,6 @@ const IdealEditor = ({
           onRemove={onRemove}
         />
       </div>
-      {ideal.source === "inline" ? (
-        <div className={WORDING_CLASS}>
-          <Textarea
-            aria-label={t("knowledge.playbooks.idealInline")}
-            inline
-            onChange={(e) =>
-              onChange({ source: "inline", text: e.target.value })
-            }
-            placeholder={t("knowledge.playbooks.idealInlinePlaceholder")}
-            value={ideal.text}
-          />
-        </div>
-      ) : (
-        <ClausePicker
-          clauseId={ideal.clauseId}
-          invalid={clauseInvalid}
-          onSelect={(clauseId) => onChange({ source: "clause", clauseId })}
-          organizationId={organizationId}
-        />
-      )}
     </div>
   );
 };
@@ -1143,10 +1151,6 @@ const ClausePicker = ({
 };
 
 // ── Negotiation: reviewer-facing guidance for a flagged verdict ──
-// Collapsible like the Advanced panel below, but its own toggle: this is
-// review-time content a reviewer reads (why we want this, what to say,
-// when to escalate), not a technical grading setting.
-
 const NEGOTIATION_FIELD_LIMITS = { escalation: 500 } as const;
 
 const updateNegotiation = (
@@ -1157,11 +1161,24 @@ const updateNegotiation = (
   negotiation: { ...position.negotiation, ...patch },
 });
 
-const hasNegotiationContent = (negotiation: Negotiation | undefined): boolean =>
-  negotiation !== undefined &&
-  ((negotiation.rationale?.trim().length ?? 0) > 0 ||
-    (negotiation.talkingPoints?.length ?? 0) > 0 ||
-    (negotiation.escalation?.trim().length ?? 0) > 0);
+const PositionDisclosure = ({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) => (
+  <Accordion>
+    <AccordionItem>
+      <AccordionTrigger size="sm" className="me-1.5 pointer-coarse:me-3.5">
+        <span className="font-normal">{label}</span>
+      </AccordionTrigger>
+      <AccordionPanel size="sm">
+        <div className="space-y-4">{children}</div>
+      </AccordionPanel>
+    </AccordionItem>
+  </Accordion>
+);
 
 const NegotiationSection = ({
   position,
@@ -1171,7 +1188,6 @@ const NegotiationSection = ({
   onChange: (position: Position) => void;
 }) => {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
   const rationaleId = useId();
   const escalationId = useId();
   const talkingPointsId = useId();
@@ -1182,123 +1198,102 @@ const NegotiationSection = ({
     onChange(updateNegotiation(position, { talkingPoints: points }));
 
   return (
-    <div className="border-border border-t border-dashed pt-3">
-      <InlineAction
-        className="inline-flex items-center gap-2 px-0"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+    <PositionDisclosure label={t("knowledge.playbooks.negotiation.title")}>
+      <div className="grid gap-1.5">
+        <Label className="text-xs" htmlFor={rationaleId}>
+          {t("knowledge.playbooks.negotiation.rationaleLabel")}
+        </Label>
+        <Textarea
+          className="min-h-[52px] text-sm"
+          id={rationaleId}
+          onChange={(e) =>
+            onChange(updateNegotiation(position, { rationale: e.target.value }))
+          }
+          placeholder={t(
+            "knowledge.playbooks.negotiation.rationalePlaceholder",
+          )}
+          value={negotiation?.rationale ?? ""}
+        />
+      </div>
+
+      <div
+        aria-labelledby={talkingPointsId}
+        className="grid gap-1.5"
+        role="group"
       >
-        <MessageSquareIcon className="size-3" />
-        {t("knowledge.playbooks.negotiation.title")}
-        {!open && hasNegotiationContent(negotiation) && (
-          <span
-            aria-hidden="true"
-            className="bg-primary size-1.5 rounded-full"
-          />
-        )}
-      </InlineAction>
-
-      {open && (
-        <div className="bg-muted-subtle mt-3 space-y-4 rounded-md p-3">
-          <div className="grid gap-1.5">
-            <Label className="text-xs" htmlFor={rationaleId}>
-              {t("knowledge.playbooks.negotiation.rationaleLabel")}
-            </Label>
-            <Textarea
-              className="min-h-[52px] text-sm"
-              id={rationaleId}
-              onChange={(e) =>
-                onChange(
-                  updateNegotiation(position, { rationale: e.target.value }),
-                )
-              }
-              placeholder={t(
-                "knowledge.playbooks.negotiation.rationalePlaceholder",
-              )}
-              value={negotiation?.rationale ?? ""}
-            />
-          </div>
-
-          <div
-            aria-labelledby={talkingPointsId}
-            className="grid gap-1.5"
-            role="group"
+        <ListGroupHeader className="-mx-1 justify-between">
+          <Label className="text-xs" id={talkingPointsId} render={<span />}>
+            {t("knowledge.playbooks.negotiation.talkingPointsLabel")}
+          </Label>
+          <Button
+            className="w-fit"
+            onClick={() => setTalkingPoints([...talkingPoints, ""])}
+            size="sm"
+            type="button"
+            variant="muted"
           >
-            <Label className="text-xs" id={talkingPointsId} render={<span />}>
-              {t("knowledge.playbooks.negotiation.talkingPointsLabel")}
-            </Label>
-            <div className="space-y-1.5">
-              {talkingPoints.map((point, index) => (
-                // oxlint-disable-next-line react/no-array-index-key -- talkingPoints is a persisted string[] (playbook negotiation data) with no id field and duplicate values allowed; each Input is fully controlled by its string value, so index-keyed reuse never mismatches rendered content.
-                <div className="flex items-center gap-2" key={index}>
-                  <Input
-                    aria-label={t(
-                      "knowledge.playbooks.negotiation.talkingPointPlaceholder",
-                    )}
-                    className="flex-1"
-                    onChange={(e) =>
-                      setTalkingPoints(
-                        talkingPoints.map((existing, i) =>
-                          i === index ? e.target.value : existing,
-                        ),
-                      )
-                    }
-                    placeholder={t(
-                      "knowledge.playbooks.negotiation.talkingPointPlaceholder",
-                    )}
-                    size="sm"
-                    value={point}
-                  />
-                  <Button
-                    aria-label={t("common.remove")}
-                    onClick={() =>
-                      setTalkingPoints(
-                        talkingPoints.filter((_, i) => i !== index),
-                      )
-                    }
-                    size="icon-xs"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <XIcon />
-                  </Button>
-                </div>
-              ))}
+            <PlusIcon />
+            {t("knowledge.playbooks.negotiation.addTalkingPoint")}
+          </Button>
+        </ListGroupHeader>
+        <div className="space-y-1.5">
+          {talkingPoints.map((point, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- talkingPoints is a persisted string[] (playbook negotiation data) with no id field and duplicate values allowed; each Input is fully controlled by its string value, so index-keyed reuse never mismatches rendered content.
+            <div className="flex items-center gap-2" key={index}>
+              <Input
+                aria-label={t(
+                  "knowledge.playbooks.negotiation.talkingPointPlaceholder",
+                )}
+                className="flex-1"
+                onChange={(e) =>
+                  setTalkingPoints(
+                    talkingPoints.map((existing, i) =>
+                      i === index ? e.target.value : existing,
+                    ),
+                  )
+                }
+                placeholder={t(
+                  "knowledge.playbooks.negotiation.talkingPointPlaceholder",
+                )}
+                size="sm"
+                value={point}
+              />
+              <Button
+                aria-label={t("common.remove")}
+                onClick={() =>
+                  setTalkingPoints(talkingPoints.filter((_, i) => i !== index))
+                }
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <XIcon />
+              </Button>
             </div>
-            <Button
-              className="w-fit"
-              onClick={() => setTalkingPoints([...talkingPoints, ""])}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <PlusIcon />
-              {t("knowledge.playbooks.negotiation.addTalkingPoint")}
-            </Button>
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label className="text-xs" htmlFor={escalationId}>
-              {t("knowledge.playbooks.negotiation.escalationLabel")}
-            </Label>
-            <Input
-              id={escalationId}
-              maxLength={NEGOTIATION_FIELD_LIMITS.escalation}
-              onChange={(e) =>
-                onChange(
-                  updateNegotiation(position, { escalation: e.target.value }),
-                )
-              }
-              placeholder={t(
-                "knowledge.playbooks.negotiation.escalationPlaceholder",
-              )}
-              size="sm"
-              value={negotiation?.escalation ?? ""}
-            />
-          </div>
+          ))}
         </div>
-      )}
-    </div>
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label className="text-xs" htmlFor={escalationId}>
+          {t("knowledge.playbooks.negotiation.escalationLabel")}
+        </Label>
+        <Input
+          id={escalationId}
+          maxLength={NEGOTIATION_FIELD_LIMITS.escalation}
+          onChange={(e) =>
+            onChange(
+              updateNegotiation(position, { escalation: e.target.value }),
+            )
+          }
+          placeholder={t(
+            "knowledge.playbooks.negotiation.escalationPlaceholder",
+          )}
+          size="sm"
+          value={negotiation?.escalation ?? ""}
+        />
+      </div>
+    </PositionDisclosure>
   );
 };
 
@@ -1315,26 +1310,99 @@ export const PositionSettings = ({
   const hasGuidance = Boolean(position.guidance?.trim());
   const showGuidance = hasGuidance || editingGuidance;
   return (
-    <div className="space-y-3">
+    <PositionDisclosure label={t("knowledge.playbooks.positionSettings")}>
+      {position.mode === "graded" && position.check !== undefined && (
+        <div className="space-y-3">
+          <CheckEditor
+            check={position.check}
+            position={position}
+            onChange={onChange}
+          />
+        </div>
+      )}
+      {(hasAnswer || inspectAuto) && (
+        <div className="relative">
+          {position.mode === "extract" ? (
+            <AskContentEditor
+              content={position.ask.content}
+              onChangeContent={(content) =>
+                onChange({ ...position, ask: { ...position.ask, content } })
+              }
+              onChangeQuestion={(question) =>
+                onChange({ ...position, ask: { ...position.ask, question } })
+              }
+              question={position.ask.question}
+            />
+          ) : (
+            <>
+              {!hasAnswer && (
+                <Button
+                  aria-label={t("common.close")}
+                  className="absolute end-0 top-0"
+                  onClick={() => setInspectAuto(false)}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <XIcon />
+                </Button>
+              )}
+              <ExtractionAdvanced
+                position={position}
+                onChange={(next) => {
+                  setInspectAuto(false);
+                  onChange(next);
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
+      {showGuidance && (
+        <GuidanceField
+          remove={
+            <Button
+              aria-label={
+                hasGuidance
+                  ? t("knowledge.playbooks.removeGuidance")
+                  : t("common.close")
+              }
+              className="-me-3 pointer-coarse:size-11"
+              onClick={() => {
+                setEditingGuidance(false);
+                if (hasGuidance) {
+                  const { guidance: _guidance, ...next } = position;
+                  onChange(next);
+                }
+              }}
+              size="icon-sm"
+              type="button"
+              variant="muted-destructive"
+            >
+              <XIcon />
+            </Button>
+          }
+          position={position}
+          onChange={(next) => {
+            setEditingGuidance(true);
+            onChange(next);
+          }}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Menu>
           <MenuTrigger
-            render={
-              <InlineAction
-                className="inline-flex items-center gap-2 px-0"
-                type="button"
-              />
-            }
+            render={<Button size="sm" variant="outline" type="button" />}
           >
-            <Settings2Icon className="size-3" />
-            {t("common.settings")}
+            {t("knowledge.playbooks.customizePosition")}
+            <ChevronDownIcon />
           </MenuTrigger>
           <MenuPopup align="start" className="w-72">
             <MenuItem disabled={hasAnswer} onClick={() => setInspectAuto(true)}>
               <div className="flex flex-col">
                 <span className="flex items-center gap-2">
                   {t("knowledge.playbooks.customizeAnswer")}
-                  {hasAnswer && <CheckMark />}
+                  {hasAnswer && <CheckIcon />}
                 </span>
                 <span className="text-muted-foreground text-xs">
                   {t("knowledge.playbooks.customizeAnswerHint")}
@@ -1348,7 +1416,7 @@ export const PositionSettings = ({
               <div className="flex flex-col">
                 <span className="flex items-center gap-2">
                   {t("knowledge.playbooks.guidanceLabel")}
-                  {hasGuidance && <CheckMark />}
+                  {hasGuidance && <CheckIcon />}
                 </span>
                 <span className="text-muted-foreground text-xs text-pretty">
                   {t("knowledge.playbooks.guidancePlaceholder")}
@@ -1370,7 +1438,7 @@ export const PositionSettings = ({
                     {position.check
                       ? t("knowledge.playbooks.check")
                       : t("knowledge.playbooks.addCheck")}
-                    {position.check !== undefined && <CheckMark />}
+                    {position.check !== undefined && <CheckIcon />}
                   </span>
                   <span className="text-muted-foreground text-xs text-pretty">
                     {t("knowledge.playbooks.checkHint")}
@@ -1383,7 +1451,7 @@ export const PositionSettings = ({
               <div className="flex flex-col">
                 <span>
                   {position.mode === "graded"
-                    ? t("knowledge.playbooks.convertToExtract")
+                    ? t("knowledge.playbooks.extractOnlyBadge")
                     : t("knowledge.playbooks.convertToGraded")}
                 </span>
                 <span className="text-muted-foreground text-xs">
@@ -1396,85 +1464,7 @@ export const PositionSettings = ({
           </MenuPopup>
         </Menu>
       </div>
-      {position.mode === "graded" && position.check !== undefined && (
-        <div className="bg-muted-subtle rounded-md p-3">
-          <CheckEditor
-            check={position.check}
-            position={position}
-            onChange={onChange}
-          />
-        </div>
-      )}
-      {(hasAnswer || inspectAuto) && (
-        <div className="bg-muted-subtle relative rounded-md p-3">
-          {position.mode === "extract" ? (
-            <AskContentEditor
-              content={position.ask.content}
-              onChangeContent={(content) =>
-                onChange({ ...position, ask: { ...position.ask, content } })
-              }
-              onChangeQuestion={(question) =>
-                onChange({ ...position, ask: { ...position.ask, question } })
-              }
-              question={position.ask.question}
-            />
-          ) : (
-            <>
-              {!hasAnswer && (
-                <Button
-                  aria-label={t("common.close")}
-                  className="absolute end-2 top-2"
-                  onClick={() => setInspectAuto(false)}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <XIcon />
-                </Button>
-              )}
-              <ExtractionAdvanced
-                position={position}
-                onChange={(next) => {
-                  setInspectAuto(false);
-                  onChange(next);
-                }}
-              />
-            </>
-          )}
-        </div>
-      )}
-      {showGuidance && (
-        <div className="bg-muted-subtle relative rounded-md p-3 pe-10">
-          <GuidanceField
-            position={position}
-            onChange={(next) => {
-              setEditingGuidance(true);
-              onChange(next);
-            }}
-          />
-          <Button
-            aria-label={
-              hasGuidance
-                ? t("knowledge.playbooks.removeGuidance")
-                : t("common.close")
-            }
-            className="absolute end-2 top-2"
-            onClick={() => {
-              setEditingGuidance(false);
-              if (hasGuidance) {
-                const { guidance: _guidance, ...next } = position;
-                onChange(next);
-              }
-            }}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <XIcon />
-          </Button>
-        </div>
-      )}
-    </div>
+    </PositionDisclosure>
   );
 };
 
@@ -1549,9 +1539,11 @@ const ExtractionAdvanced = ({
       />
       <Button
         onClick={() => onChange({ ...position, ask: { mode: "auto" } })}
-        size="xs"
+        size="sm"
         type="button"
-        variant="ghost"
+        variant="outline"
+        layout="wrap"
+        className="items-center pointer-fine:min-h-7 pointer-fine:py-1"
       >
         {t("knowledge.playbooks.switchToAuto")}
       </Button>
@@ -1764,7 +1756,7 @@ const AskContentEditor = ({
           {t("knowledge.playbooks.askQuestionLabel")}
         </Label>
         <Textarea
-          className="min-h-[52px] text-sm"
+          className="min-h-[52px] sm:text-base"
           id={questionId}
           onChange={(e) => onChangeQuestion(e.target.value)}
           placeholder={t("knowledge.playbooks.askQuestionPlaceholder")}
@@ -1887,9 +1879,11 @@ const SelectOptionsEditor = ({
 // ── Shared: guidance + convert-mode ───────────────────
 
 const GuidanceField = ({
+  remove,
   position,
   onChange,
 }: {
+  remove: React.ReactNode;
   position: Position;
   onChange: (position: Position) => void;
 }) => {
@@ -1899,15 +1893,24 @@ const GuidanceField = ({
   return (
     <div className="grid gap-1.5">
       <Label className="text-xs" htmlFor={guidanceId}>
-        {t("knowledge.playbooks.guidanceLabel")}
+        {t("flows.steps.instructions")}
       </Label>
-      <Textarea
-        className="min-h-[44px] text-sm"
-        id={guidanceId}
-        onChange={(e) => onChange({ ...position, guidance: e.target.value })}
-        placeholder={t("knowledge.playbooks.guidancePlaceholder")}
-        value={position.guidance ?? ""}
-      />
+      <div className={WORDING_CLASS}>
+        <div className="flex items-start">
+          <Textarea
+            inline
+            rows={1}
+            className="mt-2"
+            id={guidanceId}
+            onChange={(e) =>
+              onChange({ ...position, guidance: e.target.value })
+            }
+            placeholder={t("knowledge.playbooks.guidancePlaceholder")}
+            value={position.guidance ?? ""}
+          />
+          {remove}
+        </div>
+      </div>
     </div>
   );
 };

@@ -868,7 +868,7 @@
         "otherPoints": "Weitere Punkte",
         "partiesFailed": "Die Parteien konnten nicht aus dem Dokument gelesen werden.",
         "place": "{at, number} von {total, number}",
-        "playbookHint": "Die Punkte, die Sie in einem Vertrag immer sehen wollen",
+        "playbookHint": "Die Punkte, die Sie in einem Dokument immer sehen möchten",
         "points": "{count, plural, one {# Punkt} other {# Punkte}}",
         "pointsFirst": "Zuerst die Punkte anzeigen",
         "pointsLabel": "Was Ihr Playbook verlangt",
