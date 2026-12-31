@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Este trecho é longo demais para marcar. Selecione um mais curto."
       },
       "backToPeek": "Voltar para prévia",
+      "contentEditor": {
+        "arrow": "Desenhar uma seta",
+        "edit": "Editar PDF",
+        "editText": "Editar texto",
+        "ellipse": "Desenhar uma elipse",
+        "failed": "Não foi possível aplicar a alteração. Tente outra seleção ou um texto mais curto.",
+        "image": "Inserir imagem",
+        "images": "Arraste uma imagem para movê-la ou clique para substituí-la",
+        "ink": "Desenhar à mão livre",
+        "line": "Desenhar uma linha",
+        "rectangle": "Desenhar um retângulo",
+        "text": "Adicionar texto"
+      },
       "evidence": "Justificativa",
       "hiddenText": {
         "heading": "Texto oculto",

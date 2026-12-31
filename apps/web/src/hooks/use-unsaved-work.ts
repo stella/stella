@@ -48,6 +48,7 @@ type UnsavedWorkSurface =
   | "import-report"
   | "knowledge-field"
   | "inspector-tab"
+  | "pdf-content-editor"
   | "pdf-page-organizer"
   | "playbook-editor"
   | "skill-editor"
@@ -108,6 +109,7 @@ const HOLDS_TYPED_TEXT = {
   "import-report": false,
   "knowledge-field": true,
   "inspector-tab": true,
+  "pdf-content-editor": true,
   "pdf-page-organizer": false,
   "playbook-editor": true,
   "skill-editor": true,

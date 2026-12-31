@@ -30,17 +30,16 @@ import {
   type SfntFont,
   type Shaper,
 } from "@stll/folio-core/text-shaping";
-
-import dejaVuBoldPath from "./fonts/DejaVuSans-Bold.ttf" with { type: "file" };
-import dejaVuLicensePath from "./fonts/DejaVuSans-LICENSE.txt" with { type: "file" };
-import dejaVuPath from "./fonts/DejaVuSans.ttf" with { type: "file" };
-import cjkLicensePath from "./fonts/NotoSansCJK-LICENSE.txt" with { type: "file" };
-import devanagariLicensePath from "./fonts/NotoSansDevanagari-LICENSE.txt" with { type: "file" };
-import devanagariPath from "./fonts/NotoSansDevanagari-Subset.ttf" with { type: "file" };
-import hangulPath from "./fonts/NotoSansKR-Subset.ttf" with { type: "file" };
-import hanPath from "./fonts/NotoSansSC-Subset.ttf" with { type: "file" };
-import thaiLicensePath from "./fonts/NotoSansThai-LICENSE.txt" with { type: "file" };
-import thaiPath from "./fonts/NotoSansThai-Subset.ttf" with { type: "file" };
+import dejaVuBoldPath from "@stll/pdf-engine/fonts/DejaVuSans-Bold.ttf" with { type: "file" };
+import dejaVuLicensePath from "@stll/pdf-engine/fonts/DejaVuSans-LICENSE.txt" with { type: "file" };
+import dejaVuPath from "@stll/pdf-engine/fonts/DejaVuSans.ttf" with { type: "file" };
+import cjkLicensePath from "@stll/pdf-engine/fonts/NotoSansCJK-LICENSE.txt" with { type: "file" };
+import devanagariLicensePath from "@stll/pdf-engine/fonts/NotoSansDevanagari-LICENSE.txt" with { type: "file" };
+import devanagariPath from "@stll/pdf-engine/fonts/NotoSansDevanagari-Subset.ttf" with { type: "file" };
+import hangulPath from "@stll/pdf-engine/fonts/NotoSansKR-Subset.ttf" with { type: "file" };
+import hanPath from "@stll/pdf-engine/fonts/NotoSansSC-Subset.ttf" with { type: "file" };
+import thaiLicensePath from "@stll/pdf-engine/fonts/NotoSansThai-LICENSE.txt" with { type: "file" };
+import thaiPath from "@stll/pdf-engine/fonts/NotoSansThai-Subset.ttf" with { type: "file" };
 
 import textShaperPath from "#text-shaper.wasm" with { type: "file" };
 

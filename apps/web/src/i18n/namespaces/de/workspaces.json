@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Diese Passage ist zu lang zum Markieren. Wählen Sie eine kürzere."
       },
       "backToPeek": "Zurück zur Vorschau",
+      "contentEditor": {
+        "arrow": "Pfeil zeichnen",
+        "edit": "PDF bearbeiten",
+        "editText": "Text bearbeiten",
+        "ellipse": "Ellipse zeichnen",
+        "failed": "Die Änderung konnte nicht übernommen werden. Versuchen Sie eine andere Auswahl oder einen kürzeren Text.",
+        "image": "Bild einfügen",
+        "images": "Bild zum Verschieben ziehen oder zum Ersetzen anklicken",
+        "ink": "Freihand zeichnen",
+        "line": "Linie zeichnen",
+        "rectangle": "Rechteck zeichnen",
+        "text": "Text hinzufügen"
+      },
       "evidence": "Begründung",
       "hiddenText": {
         "heading": "Verborgener Text",

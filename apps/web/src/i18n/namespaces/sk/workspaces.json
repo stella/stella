@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Táto pasáž je na označenie príliš dlhá. Vyberte kratšiu."
       },
       "backToPeek": "Späť do náhľadu",
+      "contentEditor": {
+        "arrow": "Nakresliť šípku",
+        "edit": "Upraviť PDF",
+        "editText": "Upraviť text",
+        "ellipse": "Nakresliť elipsu",
+        "failed": "Úpravu sa nepodarilo použiť. Skúste iný výber alebo kratší text.",
+        "image": "Vložiť obrázok",
+        "images": "Potiahnutím obrázok presuniete, kliknutím ho nahradíte",
+        "ink": "Kresliť voľnou rukou",
+        "line": "Nakresliť čiaru",
+        "rectangle": "Nakresliť obdĺžnik",
+        "text": "Pridať text"
+      },
       "evidence": "Odôvodnenie",
       "hiddenText": {
         "heading": "Skrytý text",

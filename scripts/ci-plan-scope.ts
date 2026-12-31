@@ -1863,7 +1863,7 @@ export const OUTPUT_RULES = {
           "scripts/ci/wasm-locks.ts",
           "scripts/ci/wasm-rust.sh",
           ".cargo/config.toml",
-          "apps/api/src/lib/files/pdf-signing/fonts/DejaVuSans.ttf",
+          "packages/pdf-engine/fonts/DejaVuSans.ttf",
           "apps/desktop/src-tauri/crates/recording/*",
           ".github/actions/cargo-deny/*",
           "bun.lock",
