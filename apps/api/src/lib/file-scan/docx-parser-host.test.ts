@@ -1740,7 +1740,7 @@ describe("docx-parser-host (binary light lane)", () => {
       const result = await settledWithin(
         host.execute({
           op: "parseDocx",
-          bytes: toAb("SLEEP:900"),
+          bytes: toAb("HANG"),
           priority: "interactive",
           signal: budget.signal,
           deadlineAtMs: host.nowMonotonicMs() + remaining.value,
