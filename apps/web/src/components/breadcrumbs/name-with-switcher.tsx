@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { Button } from "@stll/ui/button";
-import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { useObservedValue } from "@stll/ui/effects-dom";
 import { ChevronDownIcon } from "@stll/ui/icons";
 import { PopoverTrigger } from "@stll/ui/popover";
 import {
@@ -32,13 +32,7 @@ export const NameWithSwitcher = ({
   switcher,
 }: NameWithSwitcherProps) => {
   const [row, setRow] = useState<HTMLElement | null>(null);
-  const blank = useLayoutMeasurement(
-    row,
-    ({ firstElementChild }) =>
-      firstElementChild === null ? 0 : blankAfterName(firstElementChild),
-    [children],
-    0,
-  );
+  const blank = useObservedValue(row, observeBlank, [children], 0);
   return (
     <span
       className={cn(
@@ -62,6 +56,26 @@ export const NameWithSwitcher = ({
       ) : null}
     </span>
   );
+};
+
+/**
+ * Measured before the first paint, when the row changes its width, and when a
+ * font arrives: that changes the letters of a shortened name, not its box.
+ */
+const observeBlank = (row: Element, emit: (blank: number) => void) => {
+  const measure = () => {
+    const name = row.firstElementChild;
+    emit(name === null ? 0 : blankAfterName(name));
+  };
+  measure();
+  const sizes = new ResizeObserver(measure);
+  sizes.observe(row);
+  const fonts = "fonts" in document ? document.fonts : undefined;
+  fonts?.addEventListener("loadingdone", measure);
+  return () => {
+    sizes.disconnect();
+    fonts?.removeEventListener("loadingdone", measure);
+  };
 };
 
 /** The arrow itself; it stands in the `Popover` whose list it opens. */
