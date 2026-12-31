@@ -3057,68 +3057,71 @@ describe("Austrian Findok adapter", () => {
     }
   });
 
-  it("does not stop the source when a full page of ten rows carries unreadable dockets", async () => {
+  it("stops on the first page when a changed form makes all ten rows unreadable, and stays bounded on pages with fewer than ten", async () => {
     const baseXml = (await xmlFixture()).replace(/<ecli>[^<]*<\/ecli>/gu, "");
-    const manifestRows = Array.from({ length: 11 }, (_, idx) => ({
-      ...MANIFEST_ITEM,
-      dokumentId: `b68202a0-55e4-4dea-9e93-971f0b71ae${String(idx + 10).padStart(2, "0")}`,
-      stammNr: 152_257 + idx,
-      pathZip: `99/${152_257 + idx}/${152_257 + idx}.zip`,
-      pathPdf: `99/${152_257 + idx}/${152_257 + idx}.1.pdf`,
-      gz: `RV/${7_500_368 + idx}/2026`,
-    }));
-    const manifestBytes = Bun.gzipSync(
-      new TextEncoder().encode(
-        JSON.stringify({
-          generierungsdatum: "07.08.2026 06:16",
-          data: manifestRows,
-        }),
-      ),
-    );
-    const zips = new Map<string, Uint8Array>();
-    for (const row of manifestRows) {
-      const archive = new ZipArchive();
-      const xml = baseXml
-        .replaceAll(
-          "<stammnr>152257</stammnr>",
-          () => `<stammnr>${row.stammNr}</stammnr>`,
-        )
-        .replace("<gz>RV/7500368/2026</gz>", () => "<gz>RV/7500368</gz>");
-      archive.set(`Gesamt/${row.stammNr}.Entscheidungstext.xml`, xml);
-      zips.set(row.pathZip, await archive.generate({ compression: "store" }));
-    }
-    const adapter = createAtFindokAdapter({
-      now: () => new Date("2026-08-07T08:00:00Z"),
-      sleep: async () => await Promise.resolve(),
-      request: async (url) => {
-        const urlText = String(url);
-        if (urlText.endsWith("bestandsliste-bfg.gz")) {
+    const buildPageForCount = async (count: number) => {
+      const manifestRows = Array.from({ length: count }, (_, idx) => ({
+        ...MANIFEST_ITEM,
+        dokumentId: `b68202a0-55e4-4dea-9e93-971f0b71ae${String(idx + 10).padStart(2, "0")}`,
+        stammNr: 152_257 + idx,
+        pathZip: `99/${152_257 + idx}/${152_257 + idx}.zip`,
+        pathPdf: `99/${152_257 + idx}/${152_257 + idx}.1.pdf`,
+        gz: `RV/${7_500_368 + idx}/2026`,
+      }));
+      const manifestBytes = Bun.gzipSync(
+        new TextEncoder().encode(
+          JSON.stringify({
+            generierungsdatum: "07.08.2026 06:16",
+            data: manifestRows,
+          }),
+        ),
+      );
+      const zips = new Map<string, Uint8Array>();
+      for (const row of manifestRows) {
+        const archive = new ZipArchive();
+        const xml = baseXml
+          .replaceAll(
+            "<stammnr>152257</stammnr>",
+            () => `<stammnr>${row.stammNr}</stammnr>`,
+          )
+          .replace("<gz>RV/7500368/2026</gz>", () => "<gz>RV/7500368</gz>");
+        archive.set(`Gesamt/${row.stammNr}.Entscheidungstext.xml`, xml);
+        zips.set(row.pathZip, await archive.generate({ compression: "store" }));
+      }
+      const adapter = createAtFindokAdapter({
+        now: () => new Date("2026-08-07T08:00:00Z"),
+        sleep: async () => await Promise.resolve(),
+        request: async (url) => {
+          const urlText = String(url);
+          if (urlText.endsWith("bestandsliste-bfg.gz")) {
+            return await Promise.resolve({
+              type: "present",
+              value: new Response(manifestBytes, { status: 200 }),
+            });
+          }
+          const match = /iwg\/(.+)$/u.exec(urlText);
+          const bytes =
+            match?.[1] === undefined ? undefined : zips.get(match[1]);
+          if (bytes === undefined) {
+            return await Promise.resolve({
+              type: "absent",
+              evidence: "http-404",
+            });
+          }
           return await Promise.resolve({
             type: "present",
-            value: new Response(manifestBytes, { status: 200 }),
+            value: new Response(bytes, { status: 200 }),
           });
-        }
-        const match = /iwg\/(.+)$/u.exec(urlText);
-        const bytes = match?.[1] === undefined ? undefined : zips.get(match[1]);
-        if (bytes === undefined) {
-          return await Promise.resolve({
-            type: "absent",
-            evidence: "http-404",
-          });
-        }
-        return await Promise.resolve({
-          type: "present",
-          value: new Response(bytes, { status: 200 }),
-        });
-      },
-    });
-    const page = (await adapter.fetchPage(null, {})).unwrap();
-    // All 10 unreadable rows stay open (listing-only, detail-unreadable-docket),
-    // carry typed identityFailure via unverifiedListing so they stay unsettled
-    // and re-asked without ever counting as complete, yet never stop the source.
-    expect(page.decisions).toHaveLength(10);
-    expect(page.nextCursor).not.toBeNull();
-    for (const decision of page.decisions) {
+        },
+      });
+      return (await adapter.fetchPage(null, {})).unwrap();
+    };
+
+    // A changed form over the whole list (11 rows, page size 10) stops on the first page.
+    const firstPage = await buildPageForCount(11);
+    expect(firstPage.decisions).toHaveLength(10);
+    expect(firstPage.nextCursor).not.toBeNull();
+    for (const decision of firstPage.decisions) {
       expect(decision.isListingOnly).toBe(true);
       expect(decision.metadata).toMatchObject({
         detailStatus: "detail-unreadable-docket",
@@ -3129,18 +3132,26 @@ describe("Austrian Findok adapter", () => {
       });
       expect(decision.sourceRaw).toBeTruthy();
     }
-    const planned = planIdentityFailures(page.decisions);
-    expect(planned.stop).toBe(false);
-    expect(planned.ready).toHaveLength(0);
-    expect(planned.held).toHaveLength(10);
-    expect(planned.unsettled).toHaveLength(10);
-    for (const failure of planned.unsettled) {
+    const plannedTen = planIdentityFailures(firstPage.decisions);
+    expect(plannedTen.stop).toBe(true);
+    expect(plannedTen.ready).toHaveLength(0);
+    expect(plannedTen.held).toHaveLength(10);
+    expect(plannedTen.unsettled).toHaveLength(10);
+    for (const failure of plannedTen.unsettled) {
       expect(failure).toMatchObject({
         kind: ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED,
         reason: "detail-unreadable-docket",
         rewalk: { fromSlice: "2026-bfg", toSlice: "2026-bfg" },
       });
     }
+
+    // A short page (< 10 rows, e.g. last page) stays held/unsettled without stopping.
+    const shortPage = await buildPageForCount(9);
+    expect(shortPage.decisions).toHaveLength(9);
+    const plannedNine = planIdentityFailures(shortPage.decisions);
+    expect(plannedNine.stop).toBe(false);
+    expect(plannedNine.held).toHaveLength(9);
+    expect(plannedNine.unsettled).toHaveLength(9);
   });
 
   it("never produces a wrong match across a 55 x 55 (3,025-pair) matrix through the real matcher", async () => {

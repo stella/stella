@@ -217,19 +217,49 @@ describe("identity runs on a fetched page", () => {
     expect(mixed.ready).toEqual([good]);
   });
 
-  test("ten unreadable dockets stay held and unsettled without stopping the source", () => {
-    const unreadable = (id: string) => ({
+  test("unreadable dockets count in the same identity run: ten stop, nine or split by readable do not, mixed three reasons stop at ten", () => {
+    const withReason = (
+      id: string,
+      reason: (typeof DETAIL_IDENTITY)[keyof typeof DETAIL_IDENTITY],
+    ) => ({
       ...listing(id),
-      identityFailure: {
-        reason: DETAIL_IDENTITY.UNREADABLE_DOCKET,
-        slice: "2024-01",
-      },
+      identityFailure: { reason, slice: "2024-01" },
     });
-    const ten = Array.from({ length: 10 }, (_, i) => unreadable(String(i)));
-    const planned = planIdentityFailures(ten);
-    expect(planned.stop).toBe(false);
-    expect(planned.ready).toEqual([]);
-    expect(planned.held).toEqual(ten);
-    expect(planned.unsettled).toHaveLength(10);
+    const unreadable = (id: string) =>
+      withReason(id, DETAIL_IDENTITY.UNREADABLE_DOCKET);
+    const nine = Array.from({ length: 9 }, (_, i) => unreadable(String(i)));
+    const ten = [...nine, unreadable("9")];
+
+    expect(planIdentityFailures(ten).stop).toBe(true);
+    const ninePlanned = planIdentityFailures(nine);
+    expect(ninePlanned.stop).toBe(false);
+    expect(ninePlanned.held).toEqual(nine);
+    expect(ninePlanned.unsettled).toHaveLength(9);
+
+    const splitByReadable = [
+      ...nine,
+      good,
+      ...Array.from({ length: 9 }, (_, i) => unreadable(`b-${i}`)),
+    ];
+    expect(planIdentityFailures(splitByReadable).stop).toBe(false);
+
+    const mixedNine = [
+      withReason("m0", DETAIL_IDENTITY.MISSING),
+      withReason("m1", DETAIL_IDENTITY.MISMATCH),
+      withReason("m2", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+      withReason("m3", DETAIL_IDENTITY.MISSING),
+      withReason("m4", DETAIL_IDENTITY.MISMATCH),
+      withReason("m5", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+      withReason("m6", DETAIL_IDENTITY.MISSING),
+      withReason("m7", DETAIL_IDENTITY.MISMATCH),
+      withReason("m8", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+    ];
+    expect(planIdentityFailures(mixedNine).stop).toBe(false);
+    expect(
+      planIdentityFailures([
+        ...mixedNine,
+        withReason("m9", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+      ]).stop,
+    ).toBe(true);
   });
 });

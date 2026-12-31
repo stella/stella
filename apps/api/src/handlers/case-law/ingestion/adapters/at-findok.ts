@@ -2418,7 +2418,6 @@ const listingIdentity = (
   switch (reason) {
     case DETAIL_STATUS.IDENTITY_MISMATCH:
     case DETAIL_STATUS.IDENTITY_MISSING:
-      return unverifiedListing(sourceDocumentId, reason);
     case DETAIL_STATUS.UNREADABLE_DOCKET:
       return unverifiedListing(sourceDocumentId, reason);
     case DETAIL_STATUS.ITEM_BUILD_FAILED:
