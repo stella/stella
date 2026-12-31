@@ -35,7 +35,6 @@ const tags = {
   rename: "@core-file-rename",
   organizeFiles: "@core-file-organize",
   scanToText: "@core-scan-to-text",
-  batesPdf: "@core-pdf-bates",
   editPdf: "@core-pdf-content-edit",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
@@ -273,7 +272,6 @@ export const documentsArea = {
       "versions",
       "download",
     ],
-    [tags.batesPdf]: ["navigation", "versions", "download"],
     [tags.editPdf]: ["upload-version", "navigation", "versions", "download"],
     // The signature itself comes from the computer, not from the page.
     [tags.signPdf]: [
