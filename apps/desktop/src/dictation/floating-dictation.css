@@ -68,60 +68,10 @@
 }
 
 [data-slot="dictation-wave"] {
-  --amplitude: var(--voice-level, 0);
-  display: flex;
+  display: block;
   flex: none;
-  gap: 2px;
   width: 44px;
-  align-items: center;
-}
-
-[data-slot="dictation-wave"] span {
-  width: 3px;
-  border-radius: 1.5px;
-  background: currentColor;
-}
-
-[data-slot="dictation-wave"] span:nth-child(1) {
-  color: var(--dictation-wave-1);
-}
-[data-slot="dictation-wave"] span:nth-child(2) {
-  color: var(--dictation-wave-2);
-}
-[data-slot="dictation-wave"] span:nth-child(3) {
-  color: var(--dictation-wave-3);
-}
-[data-slot="dictation-wave"] span:nth-child(4) {
-  color: var(--dictation-wave-4);
-}
-[data-slot="dictation-wave"] span:nth-child(5) {
-  color: var(--dictation-wave-5);
-}
-[data-slot="dictation-wave"] span:nth-child(6) {
-  color: var(--dictation-wave-6);
-}
-[data-slot="dictation-wave"] span:nth-child(7) {
-  color: var(--dictation-wave-7);
-}
-[data-slot="dictation-wave"] span:nth-child(8) {
-  color: var(--dictation-wave-8);
-}
-[data-slot="dictation-wave"] span:nth-child(9) {
-  color: var(--dictation-wave-9);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="dictation-wave"] {
-    --amplitude: 1;
-  }
-}
-
-[data-slot="dictation-wave"][data-muted="true"] {
-  --amplitude: 0;
-}
-
-[data-slot="dictation-wave"][data-muted="true"] span {
-  background: var(--dictation-silent);
+  height: 24px;
 }
 
 [data-slot="dictation-no-sound"] {
