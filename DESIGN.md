@@ -471,6 +471,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
 - `DropdownMenuTrigger`, `MenuTrigger` `appearance`: `caption`, `default`
+- `DurationField` `readingSpace`: `kept`, `released`
 - `Field`, `FieldFace` `density`: `default`, `snug`
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
