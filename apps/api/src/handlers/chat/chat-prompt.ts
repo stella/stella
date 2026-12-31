@@ -267,6 +267,7 @@ import {
 } from "@/api/lib/chat/ref-registry";
 import { headOf } from "@/api/lib/chat/text-head";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
+import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { readCapped } from "@/api/lib/db/read-bounded";
@@ -299,6 +300,7 @@ import { describeTextGaps } from "@/api/lib/legal-search/statute-text-gaps";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   promptJson,
@@ -1728,6 +1730,7 @@ const activeSkillDocumentedReads = (
 type StoredAnswerSectionsOptions = {
   messages: Parameters<typeof readChatRevisionContextChanges>[0]["messages"];
   promptTarget: ChatPromptTarget;
+  refRegistry: ChatRefRegistry;
   thread: Parameters<typeof readDeliveredFiles>[0];
 };
 
@@ -1735,6 +1738,7 @@ type StoredAnswerSectionsOptions = {
 const storedAnswerSections = async ({
   messages,
   promptTarget,
+  refRegistry,
   thread,
 }: StoredAnswerSectionsOptions): Promise<
   Result<PromptSection[], SafeDbError>
@@ -1744,10 +1748,24 @@ const storedAnswerSections = async ({
     const revisionChanges = yield* Result.await(
       readChatRevisionContextChanges({ messages, threadId, safeDb }),
     );
+    // Before the excerpts are cut, while every link is still whole.
+    const withRefs = (text: string) =>
+      refRegistry.hydrateAssistantTextRefs(
+        rewriteWorkspaceUrlsToMentions({
+          appBaseUrl: getAppBaseUrl(),
+          refRegistry,
+          text,
+        }),
+      );
+    const acceptedEdits = revisionChanges.map((change) => ({
+      ...change,
+      before: withRefs(change.before),
+      after: withRefs(change.after),
+    }));
     return Result.ok([
       yield* Result.await(deliveredFilesSection(promptTarget, thread)),
       promptSection("acceptedEdits", (maxChars) =>
-        buildChatRevisionNoteSection(revisionChanges, maxChars),
+        buildChatRevisionNoteSection(acceptedEdits, maxChars),
       ),
     ]);
   });
@@ -1949,6 +1967,7 @@ export const buildChatSystemPromptParts = async ({
         storedAnswerSections({
           messages,
           promptTarget,
+          refRegistry,
           thread: { caseLawDb, safeDb, threadId },
         }),
       )),
