@@ -235,7 +235,14 @@ const MAX_UNWITNESSED_LINE = 30;
 // Isolated queries can be excerpts from a list of parties or points.
 const PARTY_LETTERS =
   /^(?:[wz]?\p{Lu}(?:[aix][wz]?\p{Lu})+[aiswz]?|\p{Lu}{2,}[ai][wz])$/u;
-const POINT_LETTERS = /^(?!(?:nimi|jimi|čili|lidi|žili)$)\p{Ll}i\p{Ll}[iwz]$/u;
+const POINT_LETTERS = /^(?<first>[a-h])i(?<second>[a-h])[iwz]$/u;
+
+/** Two points of a list in order and the word after them (`b i d w`). */
+const isPointRow = (word: string): boolean => {
+  const { first, second } = POINT_LETTERS.exec(word)?.groups ?? {};
+  return first !== undefined && second !== undefined && first < second;
+};
+
 const TITLE_SEQUENCE = /^(?:\p{Lu}\p{Ll}{2,}){2,}$/u;
 
 // Words that link the parts of a Slovak, Czech or Polish court formula. None
@@ -256,9 +263,9 @@ const ENDINGS: ReadonlySet<string> = new Set(["že", "mu"]);
 // `nie je`, and `za vinného` (guilty): the ordinary word for fault is written
 // with one n (`zavinený`, `zaviněný`).
 const LOST_GAP = /^(?:nie(?:je|sú)|zavinn\p{L}+)$/u;
-// Prepositions no court word takes as an ending; `-ik` ends Hungarian verbs
-// (`kötelezik`).
-const FINAL_PREPOSITION = /(?:(?<!i)k|[vz])$/u;
+// Prepositions no court word takes as an ending. A `k` ends nouns and verbs
+// after these vowels (`vinník`, `kötelezik`, `bírók`).
+const FINAL_PREPOSITION = /(?:(?<![iíóé])k|[vz])$/u;
 // No ending of the three languages is an `a` after another vowel.
 const FINAL_CONJUNCTION = /[aáeéěiíoóuúůyý]a$/u;
 
@@ -348,7 +355,7 @@ const isSingleHeading = (word: string): boolean =>
   !LATIN_POINT_LABELS.includes(word) &&
   !TITLE_SEQUENCE.test(word) &&
   !PARTY_LETTERS.test(word) &&
-  !POINT_LETTERS.test(word);
+  !isPointRow(word);
 
 const hasInlineEmphasis = (
   tokens: readonly Token[],
@@ -436,13 +443,26 @@ const interruptsTracking = (
 
 const VOWEL = /[aeiouy]/iu;
 
-/** Capitals tracked unevenly (`H A T Á R O ZA T`): the run is a word's part. */
+/**
+ * Capitals tracked unevenly (`H A T Á R O ZA T`): the run is a word's part. A
+ * lone letter beyond the short piece tells it from an abbreviation (`ČR`).
+ */
 const besideCapitalPiece = (tokens: readonly Token[], run: Run): boolean =>
-  [tokens[run.start - 1], tokens[run.end]].some(
-    (token) => token !== undefined && /^\p{Lu}{2,3}$/u.test(token.text),
+  (
+    [
+      [run.end, run.end + 1, run.end, run.end + 1],
+      [run.start - 1, run.start - 2, run.start, run.start - 1],
+    ] as const
+  ).some(
+    ([piece, letter, nearGap, farGap]) =>
+      /^\p{Lu}{2,3}$/u.test(tokens[piece]?.text ?? "") &&
+      /^\p{Lu}\p{M}*[.,:;]?$/u.test(tokens[letter]?.text ?? "") &&
+      tokens[nearGap]?.gap === LETTER_GAP &&
+      tokens[farGap]?.gap === LETTER_GAP,
   );
 
-// Up to five capitals in a row are as likely the initials of parties.
+// Up to five capitals between narrow gaps are as likely the initials of
+// parties; a wide gap or the block's edge sets a word apart.
 const MIN_CAPITAL_WORD = 6;
 
 /**
@@ -452,9 +472,42 @@ const MIN_CAPITAL_WORD = 6;
  */
 const spellsWord = (word: string): boolean =>
   (VOWEL.test(normalizeUnicode(word, "NFD")) ||
-    (word.length > STRONG_RUN_LETTERS && word === word.toLowerCase())) &&
+    (word.length > STRONG_RUN_LETTERS && word !== word.toUpperCase())) &&
   isSingleHeading(word) &&
   !isRowOfWords([...word.toLowerCase()]);
+
+type CapitalRun = {
+  tokens: readonly Token[];
+  run: Run;
+  word: string;
+  /** Whether a wide gap or the block's edge is on one side at least. */
+  apart: boolean;
+};
+
+const capitalEvidence = ({
+  tokens,
+  run,
+  word,
+  apart,
+}: CapitalRun): WordEvidence => {
+  const key = word.toLowerCase();
+  const heading = headingEvidence(tokens, run, key);
+  if (heading !== "none" || interruptsTracking(tokens, run, key)) {
+    return heading;
+  }
+  if (WHOLE_WORDS.has(key)) {
+    return "retained";
+  }
+  // The last capital can begin the prose after a heading (`DECISÃO A parte`).
+  const headingAndLetter =
+    /[aeio]$/u.test(key) && HEADING_WORDS.has(key.slice(0, -1));
+  return (run.letters >= MIN_CAPITAL_WORD || apart) &&
+    spellsWord(word) &&
+    !headingAndLetter &&
+    !besideCapitalPiece(tokens, run)
+    ? "retained"
+    : "none";
+};
 
 const wordEvidence = (
   tokens: readonly Token[],
@@ -491,16 +544,7 @@ const wordEvidence = (
       : "none";
   }
   if (word === word.toUpperCase()) {
-    const heading = headingEvidence(tokens, run, key);
-    return heading === "none" &&
-      (WHOLE_WORDS.has(key) ||
-        (run.letters >= MIN_CAPITAL_WORD &&
-          spellsWord(word) &&
-          !(/[aeio]$/u.test(key) && HEADING_WORDS.has(key.slice(0, -1))) &&
-          !besideCapitalPiece(tokens, run))) &&
-      !interruptsTracking(tokens, run, key)
-      ? "retained"
-      : heading;
+    return capitalEvidence({ tokens, run, word, apart: left || right });
   }
   // A capital inside the run is an initial or another word.
   if (!/^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word)) {

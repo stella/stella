@@ -335,7 +335,7 @@ test("single lower-case words in prose retain the published join", async () => {
     "single lower-case words in prose retain the published join",
     fc.property(
       fc.oneof(
-        fc.array(letter, { minLength: 5, maxLength: 20 }),
+        fc.array(letter, { minLength: 4, maxLength: 30 }),
         fc
           .tuple(
             fc.array(letter, { maxLength: 3 }),
@@ -353,6 +353,9 @@ test("single lower-case words in prose retain the published join", async () => {
         // Only what the rule itself calls several words may differ. The
         // fixture vocabulary bounds how many ordinary words that is.
         fc.pre(!readsAsSeveralWords(word, false));
+        // Four letters without a vowel, or two list points in order.
+        fc.pre(word.length > 4 || /[aeiouy]/u.test(word.normalize("NFD")));
+        fc.pre(!/^[a-h]i[a-h][iwz]$/u.test(word));
         // A row of one-letter words, which the published reading keeps too.
         fc.pre(!/^[ai]+[aikosuvwz]$/u.test(word));
         const printed = `Text ${letters.join(" ")} text`;
