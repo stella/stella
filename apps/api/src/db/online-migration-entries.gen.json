@@ -360,6 +360,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-legislation-applicability-and-taken-down-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legislation-binding-status-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3793,6 +3798,11 @@
   {
     "id": "repairs-legal-list-source-decision-backfill",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-legislation-applicability-and-taken-down-constraint-validation",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

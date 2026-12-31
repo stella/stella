@@ -13,6 +13,10 @@ import type {
   LegislationBindingStatus,
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationApplicabilityDateEntry,
+  LegislationValidityEndDateEntry,
+} from "@stll/api-contract/legislation-publisher-evidence";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { STATUTE_SLUG_PATTERN } from "@stll/api-contract/statute-route";
@@ -125,6 +129,28 @@ const WORDING_PUBLICATION_SHAPE = sql.raw(`wording_publication IS NULL
     AND wording_publication - 'type' - 'on' - 'act' = '{}'::jsonb,
     false
   )`);
+
+/**
+ * Derived publisher applicability dates: bounded non-empty JSON array of
+ * `{ on, scope, part? }` entries derived by trigger from `metadata`.
+ */
+const APPLICABILITY_DATES_SHAPE = sql.raw(`applicability_dates IS NULL
+  OR CASE
+    WHEN pg_catalog.jsonb_typeof(applicability_dates) = 'array'
+    THEN pg_catalog.jsonb_array_length(applicability_dates) BETWEEN 1 AND 64
+    ELSE false
+  END`);
+
+/**
+ * Derived publisher end dates: bounded non-empty JSON array of `{ on, scope,
+ * part? }` entries derived by trigger from `metadata`.
+ */
+const VALIDITY_END_DATES_SHAPE = sql.raw(`validity_end_dates IS NULL
+  OR CASE
+    WHEN pg_catalog.jsonb_typeof(validity_end_dates) = 'array'
+    THEN pg_catalog.jsonb_array_length(validity_end_dates) BETWEEN 1 AND 128
+    ELSE false
+  END`);
 
 /**
  * The prefix a source's publisher expression ids carry. Lower-case and
@@ -315,6 +341,25 @@ export const legislationDocuments = p.pgTable(
       "wording_publication",
     ).$type<LegislationWordingPublication>(),
     /**
+     * Publisher-stated applicability dates derived by trigger from
+     * `metadata.publisherEvidence.dates` where `meaning.type = "applicability"`.
+     */
+    applicabilityDates: jsonb("applicability_dates").$type<
+      LegislationApplicabilityDateEntry[]
+    >(),
+    /**
+     * Publisher-stated ends of an EU act and of its parts, derived by the same
+     * trigger where `meaning.type = "end-of-validity"`. Null means not known,
+     * never that no end is stated.
+     */
+    validityEndDates:
+      jsonb("validity_end_dates").$type<LegislationValidityEndDateEntry[]>(),
+    /**
+     * The day a change of the publisher's own text was noticed. Empty on a
+     * withdrawn version, which the same trigger sees to.
+     */
+    textChangedOn: p.date("text_changed_on", { mode: "string" }),
+    /**
      * Whether this text is the legally binding one, as its source states;
      * `not-stated` where the source says nothing.
      */
@@ -411,6 +456,14 @@ export const legislationDocuments = p.pgTable(
     p.check(
       "legislation_documents_wording_publication_shape",
       WORDING_PUBLICATION_SHAPE,
+    ),
+    p.check(
+      "legislation_documents_applicability_dates_shape",
+      APPLICABILITY_DATES_SHAPE,
+    ),
+    p.check(
+      "legislation_documents_validity_end_dates_shape",
+      VALIDITY_END_DATES_SHAPE,
     ),
     p.check(
       "legislation_documents_binding_status_values",

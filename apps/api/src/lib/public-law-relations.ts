@@ -150,6 +150,20 @@ export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
   legislation_documents: { wording_publication: "permitted" },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
+/**
+ * Expansion release: permit what a publisher states about an act's dates and
+ * the day its text was seen to change before a later release grants the
+ * columns and its readers return them. This release neither grants nor reads
+ * them.
+ */
+export const LEGISLATION_PUBLISHER_DATES_COLUMN_GRANTS_BY_RELATION = {
+  legislation_documents: {
+    applicability_dates: "permitted",
+    validity_end_dates: "permitted",
+    text_changed_on: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
 /** The first day a stated version claim needs renewal. */
 const LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION = {
   legislation_documents: { claim_cutoff: "required" },
@@ -1011,6 +1025,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     ...LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_INLINE_SCRIPT_COLUMN_GRANTS_BY_RELATION.legislation_documents,
+    ...LEGISLATION_PUBLISHER_DATES_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     id: "required",
     source_id: "required",

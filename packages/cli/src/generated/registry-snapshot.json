@@ -3933,7 +3933,8 @@
                     "missing-end",
                     "publisher-unlisted",
                     "listed-not-stored",
-                    "deferred-promulgated"
+                    "deferred-promulgated",
+                    "taken-down"
                   ],
                   "type": "string"
                 },
@@ -4215,7 +4216,8 @@
                       "missing-end",
                       "publisher-unlisted",
                       "listed-not-stored",
-                      "deferred-promulgated"
+                      "deferred-promulgated",
+                      "taken-down"
                     ],
                     "type": "string"
                   },
@@ -4406,7 +4408,8 @@
                       "missing-end",
                       "publisher-unlisted",
                       "listed-not-stored",
-                      "deferred-promulgated"
+                      "deferred-promulgated",
+                      "taken-down"
                     ],
                     "type": "string"
                   },

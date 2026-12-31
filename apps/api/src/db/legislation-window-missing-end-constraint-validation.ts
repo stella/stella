@@ -6,16 +6,13 @@ import type { OnlineRepair } from "./online-migration-connection";
 const INTRODUCED_BY = "20261224122012_legislation_window_missing_end";
 
 /**
- * The check migration 20261224122012_legislation_window_missing_end replaces
- * NOT VALID. It admits every pair the former check admitted, so validation has
- * no data work.
+ * What migration 20261224122012_legislation_window_missing_end leaves NOT
+ * VALID: nothing any more. Its pairing check is replaced again by migration
+ * 20270101123500_legislation_applicability_and_taken_down, whose entry
+ * validates it; this entry's id stays, as every shipped entry's does.
  */
-export const LEGISLATION_WINDOW_MISSING_END_CONSTRAINTS = [
-  {
-    tableName: "legislation_documents",
-    constraintName: "legislation_documents_window_disposition_basis_pairing",
-  },
-] as const satisfies readonly OnlineConstraintValidation[];
+export const LEGISLATION_WINDOW_MISSING_END_CONSTRAINTS: readonly OnlineConstraintValidation[] =
+  [];
 
 export const LEGISLATION_WINDOW_MISSING_END_CONSTRAINT_VALIDATIONS =
   LEGISLATION_WINDOW_MISSING_END_CONSTRAINTS.map(
