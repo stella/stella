@@ -125,6 +125,19 @@ export const QueryViewFeedback = <TData, TError>({
 };
 
 /**
+ * Says that something loads without drawing a line, beside a placeholder that
+ * already holds the place: a line would push what stands below it.
+ */
+export const LoadingAnnouncement = () => {
+  const t = useTranslations();
+  return (
+    <p className="sr-only" role="status">
+      {t("common.loading")}
+    </p>
+  );
+};
+
+/**
  * A read's feedback once it has settled: nothing while it is on its way,
  * where the region's own pending view (placeholder rows, a page's pending
  * phase) already stands in for what it fills, then a failure as

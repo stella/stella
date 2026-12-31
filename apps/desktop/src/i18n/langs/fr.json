@@ -164,26 +164,29 @@
         "titles": "les titres de fenêtres et noms de documents enregistrés"
       },
       "aiDraftProvider": "le fournisseur d’IA de votre cabinet, ou celui de stella AI",
-      "control": "Rien n'est enregistré tant que vous n'avez pas cliqué sur Commencer l'enregistrement. Mettez en pause, excluez des apps ou supprimez une journée quand vous le souhaitez.",
+      "control": "Rien n’est enregistré tant que vous n’avez pas cliqué sur Commencer l’enregistrement. Mettez en pause, excluez des apps ou supprimez une journée.",
       "never": {
-        "audio": "Le son du micro",
-        "keystrokes": "Frappes au clavier ou texte saisi",
-        "screen": "Captures ou contenu de l'écran",
+        "audio": "Son du microphone",
+        "keystrokes": "Frappes au clavier",
+        "screen": "Contenu de l’écran",
         "webAddresses": "Adresses web complètes"
       },
       "neverTitle": "Jamais enregistré",
       "recorded": {
-        "activeTime": "Le temps actif uniquement ; l'inactivité est exclue",
-        "app": "L'app au premier plan, toutes les quelques secondes",
-        "browserTitles": "Titres des onglets et domaines, uniquement dans les navigateurs que vous autorisez",
-        "calls": "Temps passé en appel, sauf si vous le désactivez",
-        "detailsMac": "Titres de fenêtres et chemin complet de chaque document ouvert, dossiers compris, seulement si vous les choisissez",
-        "detailsPc": "Titres de fenêtres, seulement si vous les choisissez"
+        "activeTime": "Temps actif, hors inactivité",
+        "app": "L’app au premier plan",
+        "browserTitles": "Titres d’onglets et domaines dans les navigateurs autorisés",
+        "calls": "Temps d’appel, sauf désactivation",
+        "detailsMac": "Titres de fenêtres et chemins de documents, si choisis",
+        "detailsPc": "Titres de fenêtres, si choisis"
       },
       "recordedTitle": "Ce qui est enregistré",
       "sent": {
-        "aiDrafts": "Brouillons de stella AI que vous demandez, une fois autorisés. Pour chacun, stella AI utilise : {inputs}. Le tout part chez {provider}, uniquement pour rédiger le brouillon ; stella ne conserve ni le brouillon ni ce qui a été envoyé pour lui.",
-        "timeEntries": "Saisies de temps que vous créez : dossier, date, durée, description (qui peut citer des fenêtres et des documents), caractère facturable et éventuels codes de facturation"
+        "aiDrafts": "Brouillons d’IA que vous demandez",
+        "aiDraftsDetail": "Une fois autorisés, chaque brouillon envoie : {inputs}. Le tout part chez {provider}, uniquement pour rédiger le brouillon ; stella ne conserve ni le brouillon ni ce qui a été envoyé pour lui.",
+        "aiDraftsTitle": "Brouillons d’IA",
+        "timeEntries": "Saisies de temps que vous créez",
+        "timeEntriesDetail": "Dossier, date, durée, description (qui peut citer des fenêtres et des documents), caractère facturable et éventuels codes de facturation."
       },
       "sentTitle": "Ce qui quitte cet ordinateur",
       "storedMac": "Chiffré sur ce Mac, pour votre compte uniquement",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Hors de votre région",
       "retainsData": "Conserve votre audio",
       "retainsDataTitle": "{provider} conserve ce que vous dictez",
-      "retainsDataWarning": "Ce modèle fonctionne avec un compte sans conservation nulle des données. {provider} stocke l’audio et la transcription de tout ce que vous dictez selon ses propres conditions, hors du contrôle de stella. N’y dictez aucune information confidentielle ni aucune donnée client.",
-      "retentionSummary": "{provider} garde l’audio. N’envoyez pas de données client.",
+      "retainsDataWarning": "Ce modèle fonctionne avec un compte sans conservation nulle des données. {provider} stocke l’audio et la transcription de tout ce que vous dictez selon ses propres conditions, hors du contrôle de stella. Vérifiez les conditions d’utilisation de {provider}.",
+      "retentionSummary": "{provider} garde l’audio. Vérifiez ses conditions d’utilisation.",
       "title": "Transcrire avec",
       "unavailable": "La transcription par stella AI n’est pas disponible pour le moment. Réessayez plus tard.",
       "unavailableProvider": "Le fournisseur d’IA de votre organisation ne propose pas de transcription.",
@@ -1095,6 +1098,12 @@
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
     "holdToSpeak": "Maintenez <key>{shortcut}</key> et parlez.",
+    "insertText": {
+      "description": "Le contenu précédent du presse-papiers est rétabli après le collage.",
+      "paste": "Le coller",
+      "title": "Insertion du texte",
+      "type": "Le saisir"
+    },
     "instructionPhrases": {
       "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
       "phrases": "Phrases qui introduisent une consigne",
@@ -1180,6 +1189,9 @@
       "openSettingsPc": "Ouvrir les Paramètres",
       "openSoundMac": "Ouvrir les réglages Son",
       "openSoundPc": "Ouvrir les paramètres de son",
+      "pasteReplacedBody": "Le contenu du presse-papiers a changé pendant le collage. Vérifiez le texte inséré avant de reprendre la dictée.",
+      "pasteTitle": "Vérifiez votre dictée",
+      "pasteUnreadBody": "Le texte est dans le presse-papiers. S’il n’apparaît pas, appuyez sur {shortcut} pour le coller.",
       "silentBody": "Choisissez un autre micro, puis réessayez.",
       "title": "stella n'entend pas votre micro"
     },
@@ -1542,9 +1554,13 @@
     "tryAgain": "Réessayer",
     "tryBody": "Copiez un texte, puis appuyez sur {shortcut}. Vos copies précédentes y sont aussi, prêtes à être collées.",
     "tryChange": "Modifier le raccourci",
+    "tryClipSelected": "Élément {index} sur {total} sélectionné : {clip}",
     "tryExtraModifier": "C'est {pressed}. Utilisez {shortcut}.",
     "tryKeepGoing": "Continuez…",
     "tryMissingModifiers": "Maintenez d'abord {modifiers}, puis appuyez sur {key}.",
+    "tryPasted": "Collé dans le document. Cliquez sur Continuer ou essayez de nouveau le raccourci.",
+    "tryPickClip": "Choisissez avec ← →, puis appuyez sur Entrée.",
+    "trySampleClipboard": "Presse-papiers d’exemple",
     "tryTitle": "Tout ce que vous avez copié, à portée de main",
     "tryUnfocused": "Cliquez d'abord ici. stella desktop ne voit les touches que lorsque cette fenêtre est au premier plan.",
     "tryWaiting": "En attente du raccourci",
@@ -1779,7 +1795,7 @@
       "localMissing": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, pour transcrire sur cet ordinateur.",
       "localMissingCloud": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, ou transcrivez avec stella AI.",
       "modelFailed": "Le modèle de stella AI n’a pas pu être lu : stella AI ne peut pas transcrire pour le moment. Réessayez ou transcrivez sur cet ordinateur.",
-      "retainsData": "{provider} conserve l’enregistrement et la transcription selon ses propres conditions, hors du contrôle de stella. N’envoyez aucune information confidentielle ni donnée client.",
+      "retainsData": "{provider} conserve l’enregistrement et la transcription selon ses propres conditions, hors du contrôle de stella. Vérifiez les conditions d’utilisation de {provider}.",
       "thisComputer": "Cet ordinateur",
       "title": "Transcrire avec",
       "useLocal": "Choisissez cet ordinateur pour transcrire l’enregistrement."

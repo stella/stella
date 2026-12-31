@@ -1,5 +1,6 @@
 // parser-output-unchanged: [eu-ecj] Injected notice and Formex reads classify the same publisher evidence as live reads.
 // parser-output-unchanged: [eu-ecj] The checked manifestation reader preserves accepted document text.
+// parser-output-unchanged: [eu-ecj] Recorded HTML fallback text is unchanged. Formex and notices still use their XML readers.
 // parser-output-unchanged: [eu-ecj] callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: [eu-ecj] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -1568,7 +1569,7 @@ const parseManifestation = (
     };
   }
 
-  const text = stripHtml(source.html).trim();
+  const text = stripHtml({ html: source.html }).trim();
   return {
     documentAst: EMPTY_AST,
     sections: undefined,

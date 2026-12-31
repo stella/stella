@@ -20,25 +20,27 @@ describe("hashContent", () => {
 
 describe("stripHtml", () => {
   test("removes simple tags", () => {
-    expect(stripHtml("<p>hello</p>")).toBe("hello");
+    expect(stripHtml({ html: "<p>hello</p>" })).toBe("hello");
   });
 
   test("converts <br> to newline", () => {
-    expect(stripHtml("a<br>b")).toBe("a\nb");
-    expect(stripHtml("a<br/>b")).toBe("a\nb");
-    expect(stripHtml("a<br />b")).toBe("a\nb");
+    expect(stripHtml({ html: "a<br>b" })).toBe("a\nb");
+    expect(stripHtml({ html: "a<br/>b" })).toBe("a\nb");
+    expect(stripHtml({ html: "a<br />b" })).toBe("a\nb");
   });
 
   test("decodes HTML entities", () => {
-    expect(stripHtml("&amp; &lt; &gt; &nbsp;")).toBe("& < >");
+    expect(stripHtml({ html: "&amp; &lt; &gt; &nbsp;" })).toBe("& < >");
   });
 
   test("collapses excessive newlines", () => {
-    expect(stripHtml("a\n\n\n\nb")).toBe("a\n\nb");
+    expect(stripHtml({ html: "a\n\n\n\nb" })).toBe("a\n\nb");
   });
 
   test("handles nested tags", () => {
-    expect(stripHtml("<div><span>inner</span> text</div>")).toBe("inner text");
+    expect(stripHtml({ html: "<div><span>inner</span> text</div>" })).toBe(
+      "inner text",
+    );
   });
 });
 

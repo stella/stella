@@ -10,7 +10,7 @@ import {
   ensureMemberPermission,
   ensurePermissionGrant,
 } from "@/lib/auth-queries";
-import { prefetchRouteQuery, settlePageParts } from "@/lib/react-query";
+import { prefetchRouteQuery } from "@/lib/react-query";
 import { expensesOptions } from "@/lib/workspaces/queries/expenses";
 import { routePresentation } from "@/routes/-route-presentation";
 
@@ -74,17 +74,16 @@ export const Route = createFileRoute(
       filters: { dateFrom: start, dateTo: end },
     });
     // A matter without expenses opens on another page than one with some, which
-    // only an empty month asks about: both answers arrive before it is drawn.
-    await settlePageParts(async () => {
-      await prefetchRouteQuery(context.queryClient, month, reportReadError);
-      if (context.queryClient.getQueryData(month.queryKey)?.length === 0) {
-        await prefetchRouteQuery(
-          context.queryClient,
-          expensesOptions(grant, { workspaceId: params.workspaceId }),
-          reportReadError,
-        );
-      }
-    }, reportReadError);
+    // only an empty month asks about. The loading view stands until both have
+    // answered: a page drawn before that would turn into the other one.
+    await prefetchRouteQuery(context.queryClient, month, reportReadError);
+    if (context.queryClient.getQueryData(month.queryKey)?.length === 0) {
+      await prefetchRouteQuery(
+        context.queryClient,
+        expensesOptions(grant, { workspaceId: params.workspaceId }),
+        reportReadError,
+      );
+    }
   },
   component: ExpensesPage,
   pendingComponent: ExpensesPending,

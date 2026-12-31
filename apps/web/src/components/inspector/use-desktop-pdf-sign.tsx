@@ -29,6 +29,7 @@ import {
 import { desktopHandoffFailureToastOptions } from "@/features/desktop/desktop-handoff-failure-toast";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import {
@@ -147,6 +148,28 @@ function waitingCancelAction(options: WaitingCancelOptions) {
   };
 }
 
+/**
+ * Closes a session whose signing ended before stella desktop opened, so that
+ * none stays open unseen. Callers do not wait for it: the person can sign again
+ * at once, which replaces the session, so a failure is reported and not shown.
+ */
+async function closeDroppedSession(
+  session: Parameters<typeof cancelPdfSigningSession>[0],
+) {
+  const closed = await Result.tryPromise(
+    async () => await cancelPdfSigningSession(session),
+  );
+  if (Result.isError(closed)) {
+    getAnalytics().captureError(closed.error.cause, {
+      fingerprintKey: "useDesktopPdfSign.closeDroppedSession:cause",
+      scope: {
+        type: "handler",
+        handlerId: "useDesktopPdfSign.closeDroppedSession:cause",
+      },
+    });
+  }
+}
+
 type TextWithActionProps = {
   actionLabel: string;
   onAction: () => void;
@@ -205,15 +228,11 @@ export const useDesktopPdfSign = ({
 
   const retryAction = (request: PdfSignRequest) => ({
     label: t("common.retry"),
-    onClick: () => {
-      if (request.authority?.() === false) {
-        return;
-      }
+    onClick: () =>
       detachedUserAction(sign(request), {
         context: "use-desktop-pdf-sign.retry",
         failureMessage: t("errors.actionFailed"),
-      });
-    },
+      }),
   });
 
   type NotifyExpiredOptions = {
@@ -261,12 +280,19 @@ export const useDesktopPdfSign = ({
     { authority, cancelAuthority, stamp, target }: PdfSignRequest,
     toastId: string,
   ) => {
-    // A revoked signing action stops quietly and takes its loading toast along.
+    const showCancelled = () =>
+      stellaToast.update(toastId, {
+        ...NO_ACTION,
+        description: undefined,
+        title: t("workspaces.files.pdfSigning.cancelledTitle"),
+        type: "info",
+      });
+    // A revoked signing action stops and says so in its own toast.
     const isRevoked = () => {
       if (authority?.() !== false) {
         return false;
       }
-      stellaToast.close(toastId);
+      showCancelled();
       return true;
     };
     if (isRevoked()) {
@@ -307,10 +333,6 @@ export const useDesktopPdfSign = ({
       return;
     }
 
-    if (isRevoked()) {
-      return;
-    }
-
     const session = {
       sessionId: started.value.sessionId,
       workspaceId: target.workspaceId,
@@ -330,19 +352,16 @@ export const useDesktopPdfSign = ({
         return;
       }
       browserCancel.settled = true;
-      stellaToast.update(toastId, {
-        ...NO_ACTION,
-        description: undefined,
-        title: t("workspaces.files.pdfSigning.cancelledTitle"),
-        type: "info",
-      });
+      showCancelled();
     };
 
-    if (isRevoked()) {
-      return;
-    }
     // Set once the watcher has the session's outcome; it then owns the toast.
     const watch = { settled: false };
+    // Asked last: nothing may be awaited between this answer and the launch.
+    if (isRevoked()) {
+      detached(closeDroppedSession(session), "use-desktop-pdf-sign.dropped");
+      return;
+    }
     launchPdfSigningDeepLink(started.value.deepLinkUrl);
     stellaToast.update(toastId, {
       action: waitingCancelAction({

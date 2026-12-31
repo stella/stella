@@ -2255,6 +2255,7 @@
       "textMarkClass",
       "textMarkHighlightRule"
     ],
+    "./text-scale-theme.css": [],
     "./textarea": ["Textarea"],
     "./theme.css": [],
     "./time-field": ["TimeField", "TimeFieldGroup"],

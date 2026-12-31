@@ -1,8 +1,24 @@
-import { isSessionPageOver } from "@/lib/account/session-document";
+import {
+  endSessionPage,
+  isSessionPageOver,
+} from "@/lib/account/session-document";
 import { normalizeRedirectTo } from "@/lib/redirect";
 
+/** Who the next document is for. Another person's never waits for this page:
+ *  nothing on it shows or asks any more. */
+export type NextDocumentFor = "same-person" | "another-person";
+
+const endPageFor = (nextFor: NextDocumentFor) => {
+  if (nextFor === "another-person") {
+    endSessionPage();
+  }
+};
+
 /** Loads the page on screen again as a new document. */
-export const reloadDocument = (): void => {
+export const reloadDocument = (
+  nextFor: NextDocumentFor = "same-person",
+): void => {
+  endPageFor(nextFor);
   window.location.reload();
 };
 
@@ -43,6 +59,7 @@ type StartDocumentOptions = {
   shown?: string | undefined;
   /** Called when the browser asks about unsaved work and the person stays. */
   onStay: () => void;
+  nextFor?: NextDocumentFor;
 };
 
 /**
@@ -82,6 +99,7 @@ export const startDocument = (
   href: string,
   options: StartDocumentOptions,
 ): void => {
+  endPageFor(options.nextFor ?? "same-person");
   watchLeaving(options);
   const current = new URL(window.location.href);
   const target = new URL(normalizeRedirectTo(href), current);

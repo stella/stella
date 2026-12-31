@@ -213,10 +213,23 @@ export const DictationDestination = ({
   const modelIds = settingsRowIds("dictation-cloud-model");
 
   const retains = chosen?.retainsData === true;
+  const outsideRegion = chosen?.outsideRegion === true;
+  const hasDescription =
+    chosen !== null
+      ? !retains && Boolean(chosen.provider)
+      : cloudModel !== null;
   const showDetail = destination === "local" || (chosen !== null && !retains);
-  const region = retains && chosen.outsideRegion ? t("outsideRegion") : null;
   const reasonId = "dictation-destination-unavailable";
+  const regionId = "dictation-cloud-model-region";
   const warningId = "dictation-cloud-model-warning";
+  const modelDescribedBy =
+    [
+      hasDescription && modelIds.description,
+      outsideRegion && regionId,
+      retains && warningId,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <>
       <SettingsRow
@@ -285,28 +298,26 @@ export const DictationDestination = ({
       {destination === "cloud" && offered !== null && (
         <SettingsRow
           description={
-            retains ? (
-              region
-            ) : (
+            hasDescription ? (
               <ChosenModelNote chosen={chosen} cloudModel={cloudModel} />
-            )
+            ) : undefined
           }
           footer={
-            retains ? (
-              <AudioRetentionWarning model={chosen} id={warningId} />
+            outsideRegion || retains ? (
+              <ChosenModelNotes
+                chosen={chosen}
+                regionId={regionId}
+                warningId={warningId}
+              />
             ) : null
           }
           id="dictation-cloud-model"
           title={t("model")}
         >
           <CloudModelSelect
-            describedBy={
-              retains
-                ? [region && modelIds.description, warningId]
-                    .filter(Boolean)
-                    .join(" ")
-                : modelIds.description
-            }
+            {...(modelDescribedBy === undefined
+              ? {}
+              : { describedBy: modelDescribedBy })}
             chosen={chosen}
             cloudModel={cloudModel}
             labelledBy={modelIds.label}
@@ -319,8 +330,9 @@ export const DictationDestination = ({
   );
 };
 
-/** Beside the model choice: the chosen model's labels, or, while the
- *  stored model is no longer offered, that another has to be picked. */
+/** Beside the model choice: the provider badge when no retention warning
+ *  already names it, or, while the stored model is no longer offered, that
+ *  another has to be picked. */
 export const ChosenModelNote = ({
   chosen,
   cloudModel,
@@ -330,12 +342,53 @@ export const ChosenModelNote = ({
 }) => {
   const t = useTranslations("dictation.destination");
   if (chosen !== null) {
-    return <DictationModelTags model={chosen} />;
+    if (chosen.retainsData || !chosen.provider) {
+      return null;
+    }
+    return (
+      <span className="mt-1 flex flex-wrap gap-1.5">
+        <Badge>{chosen.provider}</Badge>
+      </span>
+    );
   }
   return cloudModel === null ? null : (
-    <span className="block" role="note">
+    <span className="text-muted-foreground block text-xs" role="note">
       {t("modelWithdrawn")}
     </span>
+  );
+};
+
+/** Below the model choice: whether the chosen model leaves the region, and
+ *  whether its provider keeps the audio, together as one quiet group. */
+export const ChosenModelNotes = ({
+  chosen,
+  regionId,
+  warningId,
+}: {
+  chosen: CloudModel | null;
+  regionId: string;
+  warningId: string;
+}) => {
+  const t = useTranslations("dictation.destination");
+  if (chosen === null) {
+    return null;
+  }
+  const outsideRegion = chosen.outsideRegion === true;
+  const retainsData = chosen.retainsData === true;
+  if (!outsideRegion && !retainsData) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      {outsideRegion ? (
+        <p className="text-muted-foreground text-xs" id={regionId}>
+          {t("outsideRegion")}
+        </p>
+      ) : null}
+      {retainsData ? (
+        <AudioRetentionWarning id={warningId} model={chosen} />
+      ) : null}
+    </div>
   );
 };
 
@@ -402,21 +455,5 @@ export const CloudModelSelect = ({
         ))}
       </SelectPopup>
     </Select>
-  );
-};
-
-/** A retention warning already names the provider. */
-const DictationModelTags = ({ model }: { model: CloudModel }) => {
-  const t = useTranslations("dictation.destination");
-  if (model.retainsData) {
-    return model.outsideRegion ? <span>{t("outsideRegion")}</span> : null;
-  }
-  return (
-    <span className="mt-1 flex flex-wrap gap-1.5">
-      {model.provider ? <Badge>{model.provider}</Badge> : null}
-      {model.outsideRegion === true ? (
-        <Badge>{t("outsideRegion")}</Badge>
-      ) : null}
-    </span>
   );
 };

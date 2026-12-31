@@ -164,26 +164,29 @@
         "titles": "rejestrowane tytuły okien i nazwy dokumentów"
       },
       "aiDraftProvider": "dostawcy AI, z którego korzysta kancelaria, albo dostawcy stella AI",
-      "control": "Nic nie jest zapisywane, dopóki nie klikniesz Rozpocznij zapis. W każdej chwili możesz wstrzymać zapis, wykluczyć aplikacje lub usunąć dowolny dzień.",
+      "control": "Nic nie jest zapisywane, dopóki nie klikniesz Rozpocznij zapis. Możesz wstrzymać zapis, wykluczyć aplikacje lub usunąć dowolny dzień.",
       "never": {
         "audio": "Dźwięk z mikrofonu",
-        "keystrokes": "Naciśnięcia klawiszy ani wpisywany tekst",
-        "screen": "Zrzuty ani zawartość ekranu",
-        "webAddresses": "Pełne adresy stron internetowych"
+        "keystrokes": "Naciśnięcia klawiszy",
+        "screen": "Zawartość ekranu",
+        "webAddresses": "Pełne adresy stron"
       },
       "neverTitle": "Nigdy niezapisywane",
       "recorded": {
-        "activeTime": "Tylko czas aktywny; bezczynność jest pomijana",
-        "app": "Która aplikacja jest na pierwszym planie, co kilka sekund",
-        "browserTitles": "Tytuły kart i domeny witryn, tylko w dozwolonych przeglądarkach",
-        "calls": "Czas rozmów, chyba że to wyłączysz",
-        "detailsMac": "Tytuły okien i pełna ścieżka każdego otwartego dokumentu, łącznie z folderami, tylko jeśli je wybierzesz",
-        "detailsPc": "Tytuły okien, tylko jeśli je wybierzesz"
+        "activeTime": "Czas aktywny, bez bezczynności",
+        "app": "Aplikacja na pierwszym planie",
+        "browserTitles": "Tytuły kart i domeny w dozwolonych przeglądarkach",
+        "calls": "Czas rozmów, jeśli nie wyłączono",
+        "detailsMac": "Tytuły okien i ścieżki dokumentów, jeśli wybierzesz",
+        "detailsPc": "Tytuły okien, jeśli wybierzesz"
       },
       "recordedTitle": "Co jest zapisywane",
       "sent": {
-        "aiDrafts": "Propozycje stella AI, o które prosisz po wyrażeniu zgody. Do każdej stella AI używa: {inputs}. Wszystko trafia do {provider} wyłącznie w celu napisania propozycji; stella nie zapisuje propozycji ani tego, co wysłano w jej celu.",
-        "timeEntries": "Wpisy czasu, które tworzysz: sprawa, data, czas trwania, opis (może zawierać nazwy okien i dokumentów), rozliczalność i ewentualne kody rozliczeniowe"
+        "aiDrafts": "Propozycje AI, o które prosisz",
+        "aiDraftsDetail": "Po wyrażeniu zgody każda propozycja wysyła: {inputs}. Wszystko trafia do {provider} wyłącznie w celu napisania propozycji; stella nie zapisuje propozycji ani tego, co wysłano w jej celu.",
+        "aiDraftsTitle": "Propozycje AI",
+        "timeEntries": "Wpisy czasu, które tworzysz",
+        "timeEntriesDetail": "Sprawa, data, czas trwania, opis (może zawierać nazwy okien i dokumentów), rozliczalność i ewentualne kody rozliczeniowe."
       },
       "sentTitle": "Co opuszcza ten komputer",
       "storedMac": "Zaszyfrowane na tym Macu, tylko dla Twojego konta",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Poza Twoim regionem",
       "retainsData": "Przechowuje Twój dźwięk",
       "retainsDataTitle": "{provider} przechowuje to, co dyktujesz",
-      "retainsDataWarning": "Ten model działa na koncie bez zerowej retencji danych. {provider} przechowuje dźwięk i transkrypcję wszystkiego, co dyktujesz, na własnych warunkach, poza kontrolą stella. Nie dyktuj za jego pomocą informacji poufnych ani danych klientów.",
-      "retentionSummary": "{provider} zapisuje dźwięk. Nie wysyłaj danych klientów.",
+      "retainsDataWarning": "Ten model działa na koncie bez zerowej retencji danych. {provider} przechowuje dźwięk i transkrypcję wszystkiego, co dyktujesz, na własnych warunkach, poza kontrolą stella. Sprawdź warunki korzystania {provider}.",
+      "retentionSummary": "{provider} zapisuje dźwięk. Sprawdź jego warunki korzystania.",
       "title": "Przetwarzaj za pomocą",
       "unavailable": "Przetwarzanie przez stella AI jest teraz niedostępne. Spróbuj ponownie później.",
       "unavailableProvider": "Dostawca AI Twojej organizacji nie oferuje przetwarzania mowy.",
@@ -1095,6 +1098,12 @@
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."
     },
     "holdToSpeak": "Przytrzymaj <key>{shortcut}</key> i mów.",
+    "insertText": {
+      "description": "Po wklejeniu poprzednia zawartość schowka wraca na miejsce.",
+      "paste": "Wklej",
+      "title": "Wstawianie tekstu",
+      "type": "Wpisz"
+    },
     "instructionPhrases": {
       "description": "Pod koniec dyktowania powiedz jedną z tych fraz, a potem, jak napisać tekst, na przykład „bardziej formalnie”. Poprawki uwzględnią ją tylko w tym dyktowaniu. Instrukcja nigdy nie zostanie wpisana, a przy wyłączonych poprawkach zostanie pominięta.",
       "phrases": "Frazy rozpoczynające instrukcję",
@@ -1180,6 +1189,9 @@
       "openSettingsPc": "Otwórz Ustawienia",
       "openSoundMac": "Otwórz ustawienia Dźwięku",
       "openSoundPc": "Otwórz ustawienia dźwięku",
+      "pasteReplacedBody": "Zawartość schowka zmieniła się podczas wklejania. Zanim ponownie zaczniesz dyktować, sprawdź, co zostało wklejone.",
+      "pasteTitle": "Sprawdź podyktowany tekst",
+      "pasteUnreadBody": "Tekst jest w schowku. Jeśli się nie pojawił, naciśnij {shortcut}, aby go wkleić.",
       "silentBody": "Wybierz inny mikrofon i spróbuj ponownie.",
       "title": "stella nie słyszy mikrofonu"
     },
@@ -1542,9 +1554,13 @@
     "tryAgain": "Spróbuj ponownie",
     "tryBody": "Skopiuj dowolny tekst i naciśnij {shortcut}. Znajdziesz tam też wcześniejsze kopie, gotowe do wklejenia.",
     "tryChange": "Zmień skrót",
+    "tryClipSelected": "Wybrano element {index} z {total}: {clip}",
     "tryExtraModifier": "To jest {pressed}. Użyj {shortcut}.",
     "tryKeepGoing": "Dalej…",
     "tryMissingModifiers": "Najpierw przytrzymaj {modifiers}, potem naciśnij {key}.",
+    "tryPasted": "Wklejono do dokumentu. Kliknij Dalej lub ponownie wypróbuj skrót.",
+    "tryPickClip": "Wybierz strzałkami ← → i naciśnij Enter.",
+    "trySampleClipboard": "Przykładowy schowek",
     "tryTitle": "Skopiowane rzeczy pod ręką",
     "tryUnfocused": "Najpierw kliknij tutaj. stella desktop widzi klawisze tylko wtedy, gdy to okno jest na wierzchu.",
     "tryWaiting": "Czekam na skrót",
@@ -1779,7 +1795,7 @@
       "localMissing": "Aby transkrybować na tym komputerze, pobierz model mowy w Ustawieniach, w sekcji Dyktowanie.",
       "localMissingCloud": "Pobierz model mowy w Ustawieniach, w sekcji Dyktowanie, albo transkrybuj za pomocą stella AI.",
       "modelFailed": "Nie udało się odczytać modelu stella AI, więc stella AI nie może teraz transkrybować. Spróbuj ponownie lub transkrybuj na tym komputerze.",
-      "retainsData": "{provider} przechowuje nagranie i transkrypcję na własnych warunkach, poza kontrolą stella. Nie wysyłaj informacji poufnych ani danych klientów.",
+      "retainsData": "{provider} przechowuje nagranie i transkrypcję na własnych warunkach, poza kontrolą stella. Sprawdź warunki korzystania {provider}.",
       "thisComputer": "Ten komputer",
       "title": "Transkrybuj za pomocą",
       "useLocal": "Wybierz ten komputer, aby przepisać nagranie."

@@ -35,6 +35,7 @@ import {
   DESKTOP_ACCOUNT_LINK_STORAGE_KEY,
   removeDesktopAccountLinkHash,
 } from "@/lib/account/desktop-account-link-stash";
+import { pageStays } from "@/lib/account/page-stays";
 import { api } from "@/lib/api";
 import { getFreshLinkedAccount } from "@/lib/auth-session";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -371,6 +372,7 @@ const readDesktopEditHandoffStatus = async ({
 
 /** Hands a `stella://` link to the operating system. */
 export const openDesktopUrl = (desktopUrl: string) => {
+  pageStays("other-app");
   window.location.href = desktopUrl;
 };
 

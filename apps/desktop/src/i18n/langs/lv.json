@@ -164,26 +164,29 @@
         "titles": "ierakstītie logu virsraksti un dokumentu nosaukumi"
       },
       "aiDraftProvider": "jūsu biroja izmantotajam AI pakalpojumu sniedzējam vai stella AI pakalpojumu sniedzējam",
-      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Jebkurā laikā varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
+      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
       "never": {
-        "audio": "Skaņa no mikrofona",
-        "keystrokes": "Taustiņu nospiešana vai ievadītais teksts",
-        "screen": "Ekrānuzņēmumi vai ekrāna saturs",
-        "webAddresses": "Pilnas vietņu adreses"
+        "audio": "Mikrofona skaņa",
+        "keystrokes": "Taustiņsitieni",
+        "screen": "Ekrāna saturs",
+        "webAddresses": "Pilnas tīmekļa adreses"
       },
       "neverTitle": "Nekad netiek ierakstīts",
       "recorded": {
-        "activeTime": "Tikai aktīvais laiks; dīkstāve netiek iekļauta",
-        "app": "Kura lietotne ir priekšplānā, ik pēc dažām sekundēm",
-        "browserTitles": "Ciļņu nosaukumi un domēni tikai atļautajās pārlūkprogrammās",
-        "calls": "Zvanos pavadītais laiks, ja vien to neizslēdzat",
-        "detailsMac": "Logu virsraksti un katra atvērtā dokumenta pilns ceļš ar mapēm, tikai ja tos izvēlaties",
-        "detailsPc": "Logu virsraksti, tikai ja tos izvēlaties"
+        "activeTime": "Aktīvais laiks, ne dīkstāve",
+        "app": "Lietotne priekšplānā",
+        "browserTitles": "Ciļņu nosaukumi un domēni atļautajās pārlūkprogrammās",
+        "calls": "Zvanu laiks, ja nav izslēgts",
+        "detailsMac": "Logu nosaukumi un dokumentu ceļi, ja izvēlaties",
+        "detailsPc": "Logu nosaukumi, ja izvēlaties"
       },
       "recordedTitle": "Kas tiek ierakstīts",
       "sent": {
-        "aiDrafts": "stella AI melnraksti, ko pieprasāt pēc atļaujas. Katram stella AI izmanto: {inputs}. Tas viss tiek nosūtīts {provider} tikai melnraksta uzrakstīšanai; stella nesaglabā ne melnrakstu, ne tam nosūtīto.",
-        "timeEntries": "Jūsu izveidotie laika ieraksti: lieta, datums, ilgums, apraksts (tajā var būt logu un dokumentu nosaukumi), vai tas ir apmaksājams, un iespējamie norēķinu kodi"
+        "aiDrafts": "AI melnraksti, ko pieprasāt",
+        "aiDraftsDetail": "Pēc atļaujas katrs melnraksts nosūta: {inputs}. Tas viss tiek nosūtīts {provider} tikai melnraksta uzrakstīšanai; stella nesaglabā ne melnrakstu, ne tam nosūtīto.",
+        "aiDraftsTitle": "AI melnraksti",
+        "timeEntries": "Jūsu izveidotie laika ieraksti",
+        "timeEntriesDetail": "Lieta, datums, ilgums, apraksts (tajā var būt logu un dokumentu nosaukumi), vai tas ir apmaksājams, un iespējamie norēķinu kodi."
       },
       "sentTitle": "Kas atstāj šo datoru",
       "storedMac": "Šifrēts šajā Mac datorā, tikai jūsu kontam",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Ārpus jūsu reģiona",
       "retainsData": "Saglabā jūsu audio",
       "retainsDataTitle": "{provider} saglabā to, ko diktējat",
-      "retainsDataWarning": "Šis modelis darbojas kontā bez nulles datu glabāšanas. {provider} saskaņā ar saviem noteikumiem, ārpus stella kontroles, glabā visa diktētā audio un transkripciju. Nediktējiet ar to konfidenciālu informāciju vai klientu datus.",
-      "retentionSummary": "{provider} glabā audio. Nesūtiet klientu datus.",
+      "retainsDataWarning": "Šis modelis darbojas kontā bez nulles datu glabāšanas. {provider} saskaņā ar saviem noteikumiem, ārpus stella kontroles, glabā visa diktētā audio un transkripciju. Pārbaudiet {provider} pakalpojumu noteikumus.",
+      "retentionSummary": "{provider} glabā audio. Pārbaudiet tā pakalpojumu noteikumus.",
       "title": "Pārvērst ar",
       "unavailable": "Pārvēršana ar stella AI pašlaik nav pieejama. Mēģiniet vēlāk.",
       "unavailableProvider": "Jūsu organizācijas AI pakalpojumu sniedzējs nepiedāvā runas pārvēršanu tekstā.",
@@ -1095,6 +1098,12 @@
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
     "holdToSpeak": "Turiet <key>{shortcut}</key> un runājiet.",
+    "insertText": {
+      "description": "Pēc ielīmēšanas starpliktuves iepriekšējais saturs atgriežas.",
+      "paste": "Ielīmēt",
+      "title": "Teksta ievietošana",
+      "type": "Ierakstīt"
+    },
     "instructionPhrases": {
       "description": "Diktēšanas beigās sakiet vienu no šīm frāzēm un pēc tam, kā rakstīt tekstu, piemēram, “formālāk”. Labošana to ievēro tikai šajā diktēšanā. Norādījums nekad netiek ierakstīts, un, ja labošana ir izslēgta, tas tiek izlaists.",
       "phrases": "Frāzes, ar kurām sākas norādījums",
@@ -1180,6 +1189,9 @@
       "openSettingsPc": "Atvērt iestatījumus",
       "openSoundMac": "Atvērt skaņas iestatījumus",
       "openSoundPc": "Atvērt skaņas iestatījumus",
+      "pasteReplacedBody": "Ielīmēšanas laikā mainījās starpliktuves saturs. Pirms turpināt diktēt, pārbaudiet, kas tika ielīmēts.",
+      "pasteTitle": "Pārbaudiet diktēto tekstu",
+      "pasteUnreadBody": "Teksts ir starpliktuvē. Ja tas nav parādījies, nospiediet {shortcut}, lai to ielīmētu.",
       "silentBody": "Izvēlieties citu mikrofonu un mēģiniet vēlreiz.",
       "title": "stella nedzird jūsu mikrofonu"
     },
@@ -1542,9 +1554,13 @@
     "tryAgain": "Mēģināt vēlreiz",
     "tryBody": "Nokopējiet kādu tekstu un nospiediet {shortcut}. Tur varēsiet atkal ielīmēt arī iepriekš nokopēto.",
     "tryChange": "Mainīt īsinājumtaustiņu",
+    "tryClipSelected": "Atlasīts {index}. no {total} ierakstiem: {clip}",
     "tryExtraModifier": "Tas ir {pressed}. Izmantojiet {shortcut}.",
     "tryKeepGoing": "Turpiniet…",
     "tryMissingModifiers": "Vispirms turiet {modifiers}, tad nospiediet {key}.",
+    "tryPasted": "Ielīmēts dokumentā. Nospiediet Turpināt vai mēģiniet īsinājumtaustiņu vēlreiz.",
+    "tryPickClip": "Izvēlieties ar ← → un nospiediet Enter.",
+    "trySampleClipboard": "Parauga starpliktuve",
     "tryTitle": "Viss nokopētais pa rokai",
     "tryUnfocused": "Vispirms noklikšķiniet šeit. stella desktop redz taustiņus tikai tad, kad šis logs ir priekšplānā.",
     "tryWaiting": "Gaida īsinājumtaustiņu",
@@ -1779,7 +1795,7 @@
       "localMissing": "Lai transkribētu šajā datorā, lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana.",
       "localMissingCloud": "Lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana, vai transkribējiet ar stella AI.",
       "modelFailed": "stella AI modeli neizdevās nolasīt, tāpēc stella AI pašlaik nevar transkribēt. Mēģiniet vēlreiz vai transkribējiet šajā datorā.",
-      "retainsData": "{provider} glabā ierakstu un atšifrējumu saskaņā ar saviem noteikumiem ārpus stella kontroles. Nesūtiet konfidenciālu informāciju vai klientu datus.",
+      "retainsData": "{provider} glabā ierakstu un atšifrējumu saskaņā ar saviem noteikumiem ārpus stella kontroles. Pārbaudiet {provider} pakalpojumu noteikumus.",
       "thisComputer": "Šo datoru",
       "title": "Transkribēt ar",
       "useLocal": "Izvēlieties šo datoru, lai transkribētu ierakstu."

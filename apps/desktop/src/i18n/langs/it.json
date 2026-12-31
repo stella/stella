@@ -164,26 +164,29 @@
         "titles": "i titoli delle finestre e i nomi dei documenti registrati"
       },
       "aiDraftProvider": "il provider AI usato dal tuo studio, oppure quello di stella AI",
-      "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno quando vuoi.",
+      "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno.",
       "never": {
         "audio": "Audio del microfono",
-        "keystrokes": "Tasti premuti o testo digitato",
-        "screen": "Schermate o contenuto dello schermo",
-        "webAddresses": "Indirizzi completi dei siti web"
+        "keystrokes": "Pressioni dei tasti",
+        "screen": "Contenuto dello schermo",
+        "webAddresses": "Indirizzi web completi"
       },
       "neverTitle": "Mai registrato",
       "recorded": {
-        "activeTime": "Solo il tempo attivo; il tempo di inattività è escluso",
-        "app": "Quale app è in primo piano, ogni pochi secondi",
-        "browserTitles": "Titoli delle schede e domini dei siti, solo nei browser che consenti",
-        "calls": "Tempo in chiamata, a meno che tu non lo disattivi",
-        "detailsMac": "Titoli delle finestre e percorso completo di ogni documento aperto, cartelle incluse, solo se li scegli",
-        "detailsPc": "Titoli delle finestre, solo se li scegli"
+        "activeTime": "Tempo attivo, non inattivo",
+        "app": "L’app in primo piano",
+        "browserTitles": "Titoli di schede e domini nei browser consentiti",
+        "calls": "Tempo in chiamata, salvo disattivazione",
+        "detailsMac": "Titoli finestre e percorsi documenti, se scelti",
+        "detailsPc": "Titoli finestre, se scelti"
       },
       "recordedTitle": "Cosa viene registrato",
       "sent": {
-        "aiDrafts": "Bozze di stella AI che richiedi, una volta consentite. Per ciascuna, stella AI usa: {inputs}. Tutto viene inviato a {provider} solo per scrivere la bozza; stella non salva la bozza né ciò che è stato inviato per crearla.",
-        "timeEntries": "Registrazioni del tempo che crei: pratica, data, durata, descrizione (che può citare finestre e documenti), stato di fatturabilità ed eventuali codici di fatturazione"
+        "aiDrafts": "Bozze AI che richiedi",
+        "aiDraftsDetail": "Una volta consentite, ogni bozza invia: {inputs}. Tutto viene inviato a {provider} solo per scrivere la bozza; stella non salva la bozza né ciò che è stato inviato per crearla.",
+        "aiDraftsTitle": "Bozze AI",
+        "timeEntries": "Registrazioni del tempo che crei",
+        "timeEntriesDetail": "Pratica, data, durata, descrizione (che può citare finestre e documenti), stato di fatturabilità ed eventuali codici di fatturazione."
       },
       "sentTitle": "Cosa lascia questo computer",
       "storedMac": "Cifrato su questo Mac, solo per il tuo account",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Fuori dalla tua regione",
       "retainsData": "Conserva il tuo audio",
       "retainsDataTitle": "{provider} conserva ciò che detti",
-      "retainsDataWarning": "Questo modello è eseguito su un account senza zero data retention. {provider} conserva l’audio e la trascrizione di tutto ciò che detti secondo i propri termini, fuori dal controllo di stella. Non dettare con questo modello informazioni riservate o dei clienti.",
-      "retentionSummary": "{provider} salva l’audio. Non inviare dati dei clienti.",
+      "retainsDataWarning": "Questo modello è eseguito su un account senza zero data retention. {provider} conserva l’audio e la trascrizione di tutto ciò che detti secondo i propri termini, fuori dal controllo di stella. Verifica i termini di servizio di {provider}.",
+      "retentionSummary": "{provider} salva l’audio. Verifica i suoi termini di servizio.",
       "title": "Trascrivi con",
       "unavailable": "La trascrizione di stella AI non è disponibile al momento. Riprova più tardi.",
       "unavailableProvider": "Il provider AI della tua organizzazione non offre la trascrizione.",
@@ -1095,6 +1098,12 @@
       "waiting": "stella rileverà {shortcut} non appena avrà l’accesso Accessibilità."
     },
     "holdToSpeak": "Tieni premuto <key>{shortcut}</key> e parla.",
+    "insertText": {
+      "description": "Dopo aver incollato, gli appunti precedenti tornano al loro posto.",
+      "paste": "Incollalo",
+      "title": "Inserimento del testo",
+      "type": "Digitalo"
+    },
     "instructionPhrases": {
       "description": "Verso la fine di una dettatura, pronuncia una di queste frasi e poi come scrivere il testo, per esempio «rendilo più formale». La pulizia segue l’istruzione solo per quella dettatura. L’istruzione non viene mai digitata e, con la pulizia disattivata, viene tralasciata.",
       "phrases": "Frasi che avviano un’istruzione",
@@ -1180,6 +1189,9 @@
       "openSettingsPc": "Apri Impostazioni",
       "openSoundMac": "Apri le impostazioni Suono",
       "openSoundPc": "Apri le impostazioni Audio",
+      "pasteReplacedBody": "Il contenuto degli appunti è cambiato durante l’inserimento. Verifica cosa è stato incollato prima di riprendere la dettatura.",
+      "pasteTitle": "Controlla il testo dettato",
+      "pasteUnreadBody": "Il testo è negli appunti. Se non è apparso, premi {shortcut} per incollarlo.",
       "silentBody": "Scegli un altro microfono e riprova.",
       "title": "stella non è riuscita a sentire il tuo microfono"
     },
@@ -1542,9 +1554,13 @@
     "tryAgain": "Riprova",
     "tryBody": "Copia un testo, poi premi {shortcut}. Trovi anche ciò che hai copiato prima, pronto da incollare.",
     "tryChange": "Cambia scorciatoia",
+    "tryClipSelected": "Elemento {index} di {total} selezionato: {clip}",
     "tryExtraModifier": "Hai premuto {pressed}. Usa {shortcut}.",
     "tryKeepGoing": "Continua…",
     "tryMissingModifiers": "Tieni premuto {modifiers}, poi premi {key}.",
+    "tryPasted": "Incollato nel documento. Premi Continua quando sei pronto o riprova la scorciatoia.",
+    "tryPickClip": "Scegli con ← →, poi premi Invio.",
+    "trySampleClipboard": "Appunti di esempio",
     "tryTitle": "Tutto ciò che hai copiato, a portata di mano",
     "tryUnfocused": "Clicca prima qui. stella desktop rileva i tasti solo mentre questa finestra è in primo piano.",
     "tryWaiting": "In attesa della scorciatoia",
@@ -1779,7 +1795,7 @@
       "localMissing": "Scarica il modello vocale in Impostazioni, sotto Dettatura, per trascrivere su questo computer.",
       "localMissingCloud": "Scarica il modello vocale in Impostazioni, sotto Dettatura, oppure trascrivi con stella AI.",
       "modelFailed": "Non è stato possibile leggere il modello di stella AI, quindi al momento non è possibile trascrivere con stella AI. Riprova oppure trascrivi su questo computer.",
-      "retainsData": "{provider} conserva la registrazione e la trascrizione alle proprie condizioni, al di fuori del controllo di stella. Non inviare informazioni riservate o dati dei clienti.",
+      "retainsData": "{provider} conserva la registrazione e la trascrizione alle proprie condizioni, al di fuori del controllo di stella. Verifica i termini di servizio di {provider}.",
       "thisComputer": "Questo computer",
       "title": "Trascrivi con",
       "useLocal": "Scegli questo computer per trascrivere la registrazione."

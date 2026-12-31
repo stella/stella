@@ -1,4 +1,5 @@
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
+// parser-output-unchanged: [pl-ncourt] The adapter imports only ruling type constants from this module. The XML renderer escapes text and wraps blocks in HTML before shared parsing.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: An item whose parse is rejected names the day that lists it again; parsed decisions are unchanged.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
@@ -84,7 +85,10 @@ import { opaqueMetadataValue } from "@stll/case-law-ingestion-core/metadata-urls
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import type { SourceRecordPaths } from "@stll/case-law-ingestion-core/source-record-fields";
-import { parsePlCommonCourtDecision } from "@stll/case-law-parsers/pl-courts";
+import {
+  parsePlCommonCourtDecision,
+  plDecisionText,
+} from "@stll/case-law-parsers/pl-courts";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { classifyFailure } from "@stll/errors";
 import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
@@ -124,7 +128,6 @@ import {
   isNullishNumber,
   isNullishString,
   isNullishValue,
-  stripHtml,
   toOptionalValue,
 } from "./utils";
 
@@ -862,7 +865,7 @@ const normalizeDecisionType = (
     return undefined;
   }
 
-  const text = stripHtml(content);
+  const text = plDecisionText(content);
   const lines = text.split("\n").flatMap((line) => {
     const trimmed = line.trim();
     return trimmed ? [trimmed] : [];
@@ -1560,7 +1563,7 @@ export const buildPlDecision = ({
   });
 
   let documentAst: EmptyAst | IngestionResult["documentAst"] = EMPTY_AST;
-  let fulltext = toOptionalValue(content ? stripHtml(content) : undefined);
+  let fulltext = toOptionalValue(content ? plDecisionText(content) : undefined);
 
   if (content) {
     try {

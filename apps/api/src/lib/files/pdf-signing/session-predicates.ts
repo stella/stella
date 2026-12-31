@@ -1,8 +1,9 @@
-import { eq, lte, not } from "drizzle-orm";
+import { eq, isNull, lte, not } from "drizzle-orm";
 
+import { anyOf } from "@/api/db/predicates";
 import { pdfSigningSessions } from "@/api/db/schema";
 
-const pdfSigningSessionHasExpired = (now: Date) =>
+export const pdfSigningSessionHasExpired = (now: Date) =>
   // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
   lte(pdfSigningSessions.tokenExpiresAt, now);
 
@@ -12,7 +13,12 @@ export const livePdfSigningSessionPredicates = (now: Date) => [
   not(pdfSigningSessionHasExpired(now)),
 ];
 
-export const expiredOpenPdfSigningSessionPredicates = (now: Date) => [
+/** Open exchanges that ended unnoticed: expired, or never redeemed by stella
+ * desktop. */
+export const replaceablePdfSigningSessionPredicates = (now: Date) => [
   eq(pdfSigningSessions.status, "open"),
-  pdfSigningSessionHasExpired(now),
+  anyOf([
+    pdfSigningSessionHasExpired(now),
+    isNull(pdfSigningSessions.handoffConsumedAt),
+  ]),
 ];

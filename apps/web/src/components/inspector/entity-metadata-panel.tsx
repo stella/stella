@@ -24,6 +24,7 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { CheckIcon, SparklesIcon as Sparkles } from "@stll/ui/icons";
+import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
@@ -33,13 +34,17 @@ import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
 import {
   MetadataBlank,
+  MetadataFold,
   MetadataRow,
   revealFold,
 } from "@/components/inspector/metadata-section";
 import { UnusualFileProperties } from "@/components/inspector/unusual-file-properties";
 import { useUnusualFileProperties } from "@/components/inspector/use-unusual-file-properties";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LoadingAnnouncement,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
 import { CreateProperty } from "@/components/workspaces/create-property";
@@ -563,8 +568,12 @@ const EntityMetadataContent = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <WorkflowQueryFeedback view={workflowView} />
-      <QueryViewFeedback view={versionsDataView} />
+      {/* The rows below are drawn already: only a failure stands over them. */}
+      {workflowView.type !== "pending" && (
+        <WorkflowQueryFeedback view={workflowView} />
+      )}
+      {versionsDataView.type === "pending" && <LoadingAnnouncement />}
+      <SettledQueryViewFeedback view={versionsDataView} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <UnusualFileProperties
           onOpen={({ type }) => {
@@ -587,9 +596,11 @@ const EntityMetadataContent = ({
               row instead of being read as two unrelated facts. */}
           <PersonRow
             label={t("inspector.metadata.lastUpdatedBy")}
+            isPending={versionsDataView.type === "pending"}
             person={currentVersion?.author ?? null}
           />
           <ReadOnlyRow
+            isPending={versionsDataView.type === "pending"}
             label={t("common.version")}
             title={
               updatedAtIso === null
@@ -632,7 +643,15 @@ const EntityMetadataContent = ({
         />
         {fileFieldId !== null && (
           <>
-            <Suspense fallback={null}>
+            <Suspense
+              fallback={
+                <MetadataFold
+                  title={t("inspector.metadata.similarDocuments.heading")}
+                >
+                  {null}
+                </MetadataFold>
+              }
+            >
               <SimilarDocumentsSection
                 entityId={entity.entityId}
                 workspaceId={workspaceId}
@@ -711,28 +730,36 @@ const DocumentCitationsPanelSection = ({
   );
 };
 
+/** A value on its way, on the value's own line. */
+const ValuePending = () => <Skeleton className="h-5 w-28" />;
+
 type PersonRowProps = {
+  isPending: boolean;
   label: string;
   person: { id: string; name: string; image: string | null } | null;
 };
 
-const PersonRow = ({ label, person }: PersonRowProps) => (
-  <MetadataRow label={label}>
-    {person === null ? (
-      <MetadataBlank />
-    ) : (
-      <UserIdentity
-        avatarClassName="size-5 shrink-0 text-[0.5625rem]"
-        className="min-w-0"
-        image={person.image}
-        name={person.name}
-        nameClassName="text-sm"
-      />
-    )}
-  </MetadataRow>
-);
+const PersonRow = ({ isPending, label, person }: PersonRowProps) => {
+  const blank = isPending ? <ValuePending /> : <MetadataBlank />;
+  return (
+    <MetadataRow label={label}>
+      {person === null ? (
+        blank
+      ) : (
+        <UserIdentity
+          avatarClassName="size-5 shrink-0 text-[0.5625rem]"
+          className="min-w-0"
+          image={person.image}
+          name={person.name}
+          nameClassName="text-sm"
+        />
+      )}
+    </MetadataRow>
+  );
+};
 
 type ReadOnlyRowProps = {
+  isPending?: boolean;
   label: string;
   value: ReactNode;
   title?: string | undefined;
@@ -740,8 +767,14 @@ type ReadOnlyRowProps = {
   trailing?: ReactNode;
 };
 
-const ReadOnlyRow = ({ label, value, title, trailing }: ReadOnlyRowProps) => {
-  const content = value ?? <MetadataBlank />;
+const ReadOnlyRow = ({
+  isPending = false,
+  label,
+  value,
+  title,
+  trailing,
+}: ReadOnlyRowProps) => {
+  const content = value ?? (isPending ? <ValuePending /> : <MetadataBlank />);
   return (
     <MetadataRow label={label}>
       <span className="flex flex-wrap items-center gap-1.5">

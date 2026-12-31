@@ -531,7 +531,14 @@ fn build_updater(handle: &AppHandle) -> Result<tauri_plugin_updater::Updater, St
   let exit_handle = handle.clone();
   crate::http_client::updater_builder(handle)
     .on_before_exit(move || {
-      // This exit skips the app's own exit event.
+      // This hook runs before ShellExecuteW, which can still fail and let
+      // stella resume; call restore_pending() rather than quit() so the
+      // Windows clipboard owner window stays alive if the install fails.
+      #[cfg(dictation)]
+      {
+        crate::dictation::drop_temporary_last(&exit_handle);
+        crate::dictation_paste::delivery::restore_pending();
+      }
       crate::dictation_worker::quit();
       crate::desktop_crash::clean_exit(&exit_handle);
       exit_handle.cleanup_before_exit();

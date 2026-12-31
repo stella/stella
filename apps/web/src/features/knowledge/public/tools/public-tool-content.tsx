@@ -16,6 +16,7 @@ import {
   buildMcpConfigSnippet,
   githubSkillTreeUrl,
 } from "@/features/knowledge/public/tools/tool-detail.logic";
+import { pageStays } from "@/lib/account/page-stays";
 import { publicToolDownloadPath } from "@/lib/knowledge/public-tools-path";
 
 const ToolMarkdown = lazy(async () => ({
@@ -54,6 +55,7 @@ export const DownloadAffordance = ({
           <a
             aria-label={t("common.download")}
             href={sanitizeHref(publicToolDownloadPath(entry.slug))}
+            onClick={() => pageStays("download")}
           />
         }
         variant="outline"

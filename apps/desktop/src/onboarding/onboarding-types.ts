@@ -85,6 +85,8 @@ export type ConnectedAccount = { name: string; organization: string };
 
 /** Mirrors `CHANGED_EVENT`; payload-free. */
 export const ONBOARDING_CHANGED_EVENT = "onboarding-changed";
+export const ONBOARDING_CLIPBOARD_SHORTCUT_EVENT =
+  "onboarding-clipboard-shortcut";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

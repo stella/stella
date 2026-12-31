@@ -513,6 +513,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "shadows-theme.css": notComponent(
     "Tailwind theme registrations for the shared shadow tokens",
   ),
+  "text-scale-theme.css": notComponent(
+    "Tailwind theme registrations for the shared text-size tokens",
+  ),
   "soft-surface.css": notComponent("the classes of see-through surfaces"),
   sparkline: noNative(
     "a small trend line; hand-drawn SVG has no single tag to point at",

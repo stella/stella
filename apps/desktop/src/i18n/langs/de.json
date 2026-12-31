@@ -164,26 +164,29 @@
         "titles": "aufgezeichnete Fenstertitel und Dokumentnamen"
       },
       "aiDraftProvider": "den KI-Anbieter Ihrer Kanzlei oder den von stella KI",
-      "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken. Pausieren, Apps ausschließen oder Tage löschen können Sie jederzeit.",
+      "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken. Pausieren, Apps ausschließen oder Tage löschen ist jederzeit möglich.",
       "never": {
-        "audio": "Ton vom Mikrofon",
-        "keystrokes": "Tastenanschläge oder getippter Text",
-        "screen": "Bildschirmfotos oder Bildschirminhalte",
+        "audio": "Mikrofonton",
+        "keystrokes": "Tastenanschläge",
+        "screen": "Bildschirminhalt",
         "webAddresses": "Vollständige Webadressen"
       },
       "neverTitle": "Nie aufgezeichnet",
       "recorded": {
-        "activeTime": "Nur aktive Zeit; Leerlauf wird ausgelassen",
-        "app": "Welche App im Vordergrund ist, alle paar Sekunden",
-        "browserTitles": "Tabtitel und Website-Domains, nur in freigegebenen Browsern",
-        "calls": "Zeit in Anrufen, solange Sie es nicht abschalten",
-        "detailsMac": "Fenstertitel und der vollständige Pfad jedes geöffneten Dokuments samt Ordnern, nur wenn Sie das wählen",
-        "detailsPc": "Fenstertitel, nur wenn Sie das wählen"
+        "activeTime": "Aktive Zeit, keine Leerlaufzeit",
+        "app": "Die App im Vordergrund",
+        "browserTitles": "Tab-Titel und Domains in erlaubten Browsern",
+        "calls": "Gesprächszeit, sofern nicht deaktiviert",
+        "detailsMac": "Fenstertitel und Dokumentpfade, falls gewählt",
+        "detailsPc": "Fenstertitel, falls gewählt"
       },
       "recordedTitle": "Was aufgezeichnet wird",
       "sent": {
-        "aiDrafts": "Entwürfe von stella KI, die Sie nach erteilter Einwilligung anfordern. Für jeden nutzt stella KI: {inputs}. All das geht an {provider}, nur um den Entwurf zu schreiben; stella speichert weder den Entwurf noch das dafür Gesendete.",
-        "timeEntries": "Zeiteinträge, die Sie anlegen: Akte, Datum, Dauer, Beschreibung (die Fenster und Dokumente nennen kann), Abrechenbarkeit und etwaige Abrechnungscodes"
+        "aiDrafts": "KI-Entwürfe auf Anfrage",
+        "aiDraftsDetail": "Nach erteilter Einwilligung sendet jeder Entwurf: {inputs}. All das geht an {provider}, nur um den Entwurf zu schreiben; stella speichert weder den Entwurf noch das dafür Gesendete.",
+        "aiDraftsTitle": "KI-Entwürfe",
+        "timeEntries": "Zeiteinträge, die Sie anlegen",
+        "timeEntriesDetail": "Akte, Datum, Dauer, Beschreibung (die Fenster und Dokumente nennen kann), Abrechenbarkeit und etwaige Abrechnungscodes."
       },
       "sentTitle": "Was diesen Computer verlässt",
       "storedMac": "Verschlüsselt auf diesem Mac, nur für Ihr Konto",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Außerhalb Ihrer Region",
       "retainsData": "Speichert Ihre Aufnahmen",
       "retainsDataTitle": "{provider} speichert, was Sie diktieren",
-      "retainsDataWarning": "Dieses Modell läuft über ein Konto ohne Zero Data Retention. {provider} speichert Audio und Transkript von allem, was Sie diktieren, nach eigenen Bedingungen und außerhalb der Kontrolle von stella. Diktieren Sie damit keine vertraulichen Informationen oder Mandantendaten.",
-      "retentionSummary": "{provider} speichert Ton. Keine Mandantendaten senden.",
+      "retainsDataWarning": "Dieses Modell läuft über ein Konto ohne Zero Data Retention. {provider} speichert Audio und Transkript von allem, was Sie diktieren, nach eigenen Bedingungen und außerhalb der Kontrolle von stella. Prüfen Sie die Nutzungsbedingungen von {provider}.",
+      "retentionSummary": "{provider} speichert Ton. Prüfen Sie die Nutzungsbedingungen.",
       "title": "Umwandeln mit",
       "unavailable": "Die Umwandlung mit stella KI ist gerade nicht verfügbar. Versuchen Sie es später erneut.",
       "unavailableProvider": "Der KI-Anbieter Ihrer Organisation bietet keine Umwandlung an.",
@@ -1095,6 +1098,12 @@
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
     },
     "holdToSpeak": "Halten Sie <key>{shortcut}</key> gedrückt und sprechen Sie.",
+    "insertText": {
+      "description": "Nach dem Einfügen wird der vorherige Inhalt der Zwischenablage wiederhergestellt.",
+      "paste": "Einfügen",
+      "title": "Text einfügen",
+      "type": "Tippen"
+    },
     "instructionPhrases": {
       "description": "Sagen Sie gegen Ende eines Diktats einen dieser Sprachbefehle und dann, wie der Text geschrieben werden soll, etwa „förmlicher“. Die Überarbeitung folgt dem nur bei diesem Diktat. Die Anweisung wird nie eingegeben und bei ausgeschalteter Überarbeitung weggelassen.",
       "phrases": "Sprachbefehle, mit denen eine Anweisung beginnt",
@@ -1180,6 +1189,9 @@
       "openSettingsPc": "Einstellungen öffnen",
       "openSoundMac": "Ton-Einstellungen öffnen",
       "openSoundPc": "Soundeinstellungen öffnen",
+      "pasteReplacedBody": "Der Inhalt der Zwischenablage hat sich beim Einfügen geändert. Prüfen Sie vor dem nächsten Diktat, was eingefügt wurde.",
+      "pasteTitle": "Prüfen Sie Ihren diktierten Text",
+      "pasteUnreadBody": "Der Text liegt in der Zwischenablage. Falls er noch fehlt, fügen Sie ihn mit {shortcut} ein.",
       "silentBody": "Wählen Sie ein anderes Mikrofon und versuchen Sie es erneut.",
       "title": "stella kann Ihr Mikrofon nicht hören"
     },
@@ -1542,9 +1554,13 @@
     "tryAgain": "Erneut versuchen",
     "tryBody": "Kopieren Sie Text und drücken Sie dann {shortcut}. Auch früher Kopiertes können Sie dort wieder einfügen.",
     "tryChange": "Tastenkürzel ändern",
+    "tryClipSelected": "Eintrag {index} von {total} ausgewählt: {clip}",
     "tryExtraModifier": "Das ist {pressed}. Verwenden Sie {shortcut}.",
     "tryKeepGoing": "Weiter so…",
     "tryMissingModifiers": "Halten Sie zuerst {modifiers} gedrückt und drücken Sie dann {key}.",
+    "tryPasted": "In das Dokument eingefügt. Klicken Sie auf Weiter oder testen Sie das Kürzel erneut.",
+    "tryPickClip": "Mit ← → wählen, dann Enter drücken.",
+    "trySampleClipboard": "Beispiel-Zwischenablage",
     "tryTitle": "Alles Kopierte griffbereit",
     "tryUnfocused": "Klicken Sie zuerst hierher. stella desktop sieht Tasten nur, solange dieses Fenster vorne ist.",
     "tryWaiting": "Warte auf das Tastenkürzel",
@@ -1779,7 +1795,7 @@
       "localMissing": "Laden Sie das Sprachmodell in den Einstellungen unter Diktieren herunter, um auf diesem Computer zu transkribieren.",
       "localMissingCloud": "Laden Sie das Sprachmodell in den Einstellungen unter Diktieren herunter, oder transkribieren Sie mit stella KI.",
       "modelFailed": "Das Modell von stella KI konnte nicht gelesen werden, daher kann stella KI gerade nicht transkribieren. Versuchen Sie es erneut oder transkribieren Sie auf diesem Computer.",
-      "retainsData": "{provider} speichert Aufnahme und Transkript zu eigenen Bedingungen außerhalb der Kontrolle von stella. Senden Sie keine vertraulichen Informationen oder Mandantendaten.",
+      "retainsData": "{provider} speichert Aufnahme und Transkript zu eigenen Bedingungen außerhalb der Kontrolle von stella. Prüfen Sie die Nutzungsbedingungen von {provider}.",
       "thisComputer": "Dieser Computer",
       "title": "Transkribieren mit",
       "useLocal": "Wählen Sie diesen Computer aus, um die Aufnahme zu transkribieren."

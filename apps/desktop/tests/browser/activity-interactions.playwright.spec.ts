@@ -2942,10 +2942,20 @@ for (const language of ["en", "ar"] as const) {
     await disclosure.press("Enter");
     await expect(disclosure).toBeFocused();
     await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    // The drafts fact: it names the provider a draft goes to.
-    const details = page.getByText(
+    // The drafts fact opens a detail that names the provider a draft goes to.
+    const details = page.getByRole("button", {
+      name: messages.activity.disclosure.sent.aiDrafts,
+      exact: true,
+    });
+    const provider = page.getByText(
       messages.activity.disclosure.aiDraftProvider,
     );
+    await expect(details).toBeVisible();
+    await expect(provider).toBeHidden();
+    await details.click();
+    await expect(provider).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(provider).toBeHidden();
     await expect(details).toBeVisible();
     const card = page
       .getByRole("heading", { name: messages.activity.welcomeTitle })

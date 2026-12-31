@@ -138,6 +138,27 @@ describe("dictation notice", () => {
     }
   });
 
+  test("only an unread paste offers the shortcut for that app", () => {
+    for (const [platform, kind, shortcut] of [
+      ["mac", "pasteUnread", "Command+V"],
+      ["windows", "pasteUnread", "Ctrl+V"],
+      ["windows", "pasteUnreadInsert", "Shift+Insert"],
+      ["windows", "pasteReplaced", null],
+    ] as const) {
+      const snapshot = { fix: null, inputDevice: null, kind, missing: null };
+      expect(isDictationNoticeSnapshot(snapshot)).toBe(true);
+      const copy = dictationNoticeCopy(snapshot, platform);
+      expect(copy.title).toBe("pasteTitle");
+      expect(copy.action).toBeNull();
+      expect(copy.body === "pasteUnreadBody" ? copy.shortcut : null).toBe(
+        shortcut,
+      );
+      expect(copy.body).toBe(
+        shortcut === null ? "pasteReplacedBody" : "pasteUnreadBody",
+      );
+    }
+  });
+
   test("only the native side's states are accepted", () => {
     const valid = {
       fix: "request",
@@ -169,5 +190,32 @@ describe("dictation notice", () => {
     expect(isDictationNoticeSnapshot({ ...valid, missing: 1 })).toBe(false);
     expect(isDictationNoticeSnapshot({ fix: null })).toBe(false);
     expect(isDictationNoticeSnapshot(null)).toBe(false);
+  });
+
+  test("pasteReplaced offers retype only when fix is retype", () => {
+    expect(
+      isDictationNoticeSnapshot({
+        fix: "retype",
+        inputDevice: null,
+        kind: "pasteReplaced",
+        missing: null,
+      }),
+    ).toBe(true);
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy({ fix: null, kind: "pasteReplaced" }, platform),
+      ).toEqual({
+        action: null,
+        body: "pasteReplacedBody",
+        title: "pasteTitle",
+      });
+      expect(
+        dictationNoticeCopy({ fix: "retype", kind: "pasteReplaced" }, platform),
+      ).toEqual({
+        action: "retype",
+        body: "pasteReplacedBody",
+        title: "pasteTitle",
+      });
+    }
   });
 });

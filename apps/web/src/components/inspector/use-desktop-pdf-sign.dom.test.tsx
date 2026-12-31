@@ -482,7 +482,7 @@ test("a start failure the hook cannot explain takes the error path", async () =>
   client.clear();
 });
 
-test("retry retained after expiry does nothing once authority is revoked", async () => {
+test("retry retained after expiry says signing is cancelled once authority is revoked", async () => {
   const { calls, expiresAt } = stubApi({
     readSession: () => ({
       closeReason: null,
@@ -500,6 +500,10 @@ test("retry retained after expiry does nothing once authority is revoked", async
   current = false;
   fireEvent.click(screen.getByRole("button", { name: en.common.retry }));
 
+  expect(
+    await screen.findAllByText(en.workspaces.files.pdfSigning.cancelledTitle),
+  ).not.toBeEmpty();
+  await waitFor(() => expect(ui.result.current.isSigning).toBe(false));
   expect(calls.handoff).toBe(1);
   client.clear();
 });

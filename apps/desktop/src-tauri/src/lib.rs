@@ -98,6 +98,8 @@ mod dictation_model_download;
 mod dictation_models;
 mod dictation_notice;
 mod dictation_pacing;
+#[cfg(any(dictation, test))]
+mod dictation_paste;
 mod dictation_pauses;
 mod dictation_preview;
 mod dictation_retype;
@@ -182,11 +184,12 @@ mod tray_menu;
 mod types;
 mod unanswered_upload;
 mod updater;
-#[cfg(test)]
-mod window_permissions;
 mod window_placement;
 
 include!("command_manifest.rs");
+
+#[cfg(test)]
+mod window_permissions;
 
 macro_rules! generate_stella_handler {
   ($($path:path => $name:literal),* $(,)?) => {
@@ -734,6 +737,11 @@ pub fn run() {
         }
       }
       tauri::RunEvent::Exit => {
+        #[cfg(dictation)]
+        {
+          dictation::drop_temporary_last(app);
+          dictation_paste::delivery::quit();
+        }
         app_exit::exiting(app);
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.

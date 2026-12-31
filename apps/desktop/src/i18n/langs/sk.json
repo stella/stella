@@ -164,26 +164,29 @@
         "titles": "zaznamenané názvy okien a dokumentov"
       },
       "aiDraftProvider": "poskytovateľovi AI, ktorého používa vaša kancelária, alebo poskytovateľovi stella AI",
-      "control": "Nič sa nezaznamenáva, kým nestlačíte Začať zaznamenávať. Kedykoľvek môžete pozastaviť, vylúčiť aplikácie alebo vymazať ktorýkoľvek deň.",
+      "control": "Nič sa nezaznamenáva, kým nestlačíte Začať zaznamenávať. Môžete pozastaviť, vylúčiť aplikácie alebo vymazať ktorýkoľvek deň.",
       "never": {
         "audio": "Zvuk z mikrofónu",
-        "keystrokes": "Stlačenia klávesov ani písaný text",
-        "screen": "Snímky ani obsah obrazovky",
-        "webAddresses": "Úplné adresy webových stránok"
+        "keystrokes": "Údery klávesov",
+        "screen": "Obsah obrazovky",
+        "webAddresses": "Úplné webové adresy"
       },
       "neverTitle": "Nikdy sa nezaznamenáva",
       "recorded": {
-        "activeTime": "Len aktívny čas; nečinnosť sa vynecháva",
-        "app": "Ktorá aplikácia je v popredí, každých pár sekúnd",
-        "browserTitles": "Názvy kariet a domény webov, len v povolených prehliadačoch",
-        "calls": "Čas v hovoroch, kým to nevypnete",
-        "detailsMac": "Názvy okien a celá cesta ku každému otvorenému dokumentu vrátane priečinkov, len ak ich zvolíte",
-        "detailsPc": "Názvy okien, len ak ich zvolíte"
+        "activeTime": "Aktívny čas, nie nečinnosť",
+        "app": "Aplikácia v popredí",
+        "browserTitles": "Názvy kariet a domény v povolených prehliadačoch",
+        "calls": "Čas na hovoroch, pokiaľ ich nevypnete",
+        "detailsMac": "Názvy okien a cesty dokumentov, ak ich zvolíte",
+        "detailsPc": "Názvy okien, ak ich zvolíte"
       },
       "recordedTitle": "Čo sa zaznamenáva",
       "sent": {
-        "aiDrafts": "Návrhy od služby stella AI, o ktoré po udelení súhlasu požiadate. Ku každému stella AI použije: {inputs}. Všetko ide k {provider}, len na napísanie návrhu; stella návrh ani to, čo sa kvôli nemu odoslalo, neukladá.",
-        "timeEntries": "Časové záznamy, ktoré vytvoríte: spis, dátum, trvanie, popis (môže obsahovať názvy okien a dokumentov), fakturovateľnosť a prípadné fakturačné kódy"
+        "aiDrafts": "AI návrhy, o ktoré požiadate",
+        "aiDraftsDetail": "Po udelení súhlasu každý návrh odošle: {inputs}. Všetko ide k {provider} len na napísanie návrhu; stella návrh ani to, čo sa kvôli nemu odoslalo, neukladá.",
+        "aiDraftsTitle": "AI návrhy",
+        "timeEntries": "Časové záznamy, ktoré vytvoríte",
+        "timeEntriesDetail": "Spis, dátum, trvanie, popis (môže obsahovať názvy okien a dokumentov), fakturovateľnosť a prípadné fakturačné kódy."
       },
       "sentTitle": "Čo opúšťa tento počítač",
       "storedMac": "Šifrované v tomto Macu, len pre váš účet",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Mimo vášho regiónu",
       "retainsData": "Uchováva váš zvuk",
       "retainsDataTitle": "{provider} si ponecháva, čo diktujete",
-      "retainsDataWarning": "Tento model beží na účte bez nulového uchovávania údajov. {provider} ukladá zvuk aj prepis všetkého, čo nadiktujete, podľa vlastných podmienok a mimo kontroly stella. Nediktujte s ním dôverné ani klientske informácie.",
-      "retentionSummary": "{provider} ukladá zvuk. Neposielajte údaje klientov.",
+      "retainsDataWarning": "Tento model beží na účte bez nulového uchovávania údajov. {provider} ukladá zvuk aj prepis všetkého, čo nadiktujete, podľa vlastných podmienok a mimo kontroly stella. Skontrolujte obchodné podmienky {provider}.",
+      "retentionSummary": "{provider} ukladá zvuk. Skontrolujte jeho obchodné podmienky.",
       "title": "Prevádzať pomocou",
       "unavailable": "Prevod pomocou stella AI teraz nie je k dispozícii. Skúste to neskôr.",
       "unavailableProvider": "Poskytovateľ AI vašej organizácie prevod reči neponúka.",
@@ -1095,6 +1098,12 @@
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."
     },
     "holdToSpeak": "Podržte <key>{shortcut}</key> a hovorte.",
+    "insertText": {
+      "description": "Po prilepení sa do schránky vráti jej predchádzajúci obsah.",
+      "paste": "Prilepiť",
+      "title": "Vkladanie textu",
+      "type": "Napísať"
+    },
     "instructionPhrases": {
       "description": "Na konci diktovania povedzte jednu z týchto fráz a potom, ako text napísať, napríklad „formálnejšie“. Úprava sa ním riadi len pri tomto diktovaní. Pokyn sa nikdy nenapíše, a keď je úprava vypnutá, vynechá sa.",
       "phrases": "Frázy, ktorými sa začína pokyn",
@@ -1180,6 +1189,9 @@
       "openSettingsPc": "Otvoriť Nastavenia",
       "openSoundMac": "Otvoriť nastavenia Zvuku",
       "openSoundPc": "Otvoriť nastavenia zvuku",
+      "pasteReplacedBody": "Počas vkladania sa zmenil obsah schránky. Skôr než začnete znova diktovať, skontrolujte, čo sa vložilo.",
+      "pasteTitle": "Skontrolujte nadiktovaný text",
+      "pasteUnreadBody": "Text je v schránke. Ak sa nezobrazil, vložte ho stlačením {shortcut}.",
       "silentBody": "Vyberte iný mikrofón a skúste to znova.",
       "title": "stella nepočuje váš mikrofón"
     },
@@ -1542,9 +1554,13 @@
     "tryAgain": "Skúsiť znova",
     "tryBody": "Skopírujte nejaký text a stlačte {shortcut}. Aj to, čo ste skopírovali predtým, môžete znova vložiť.",
     "tryChange": "Zmeniť skratku",
+    "tryClipSelected": "Vybraný výstrižok {index} z {total}: {clip}",
     "tryExtraModifier": "To je {pressed}. Použite {shortcut}.",
     "tryKeepGoing": "Pokračujte…",
     "tryMissingModifiers": "Najprv podržte {modifiers}, potom stlačte {key}.",
+    "tryPasted": "Vložené do dokumentu. Pokračujte, keď budete pripravení, alebo skratku vyskúšajte znova.",
+    "tryPickClip": "Vyberte šípkami ← → a stlačte Enter.",
+    "trySampleClipboard": "Ukážková schránka",
     "tryTitle": "Čo ste skopírovali, máte poruke",
     "tryUnfocused": "Najprv sem kliknite. stella desktop vidí klávesy, iba keď je toto okno vpredu.",
     "tryWaiting": "Čakám na skratku",
@@ -1779,7 +1795,7 @@
       "localMissing": "Ak chcete prepisovať v tomto počítači, stiahnite si v Nastaveniach v časti Diktovanie rečový model.",
       "localMissingCloud": "Stiahnite si v Nastaveniach v časti Diktovanie rečový model alebo prepisujte pomocou stella AI.",
       "modelFailed": "Model stella AI sa nepodarilo načítať, takže stella AI teraz nemôže prepisovať. Skúste to znova alebo prepisujte na tomto počítači.",
-      "retainsData": "{provider} ukladá nahrávku a prepis podľa vlastných podmienok mimo kontroly aplikácie stella. Neposielajte dôverné informácie ani údaje klientov.",
+      "retainsData": "{provider} ukladá nahrávku a prepis podľa vlastných podmienok mimo kontroly aplikácie stella. Skontrolujte obchodné podmienky {provider}.",
       "thisComputer": "Tento počítač",
       "title": "Prepísať pomocou",
       "useLocal": "Na prepis nahrávky vyberte tento počítač."

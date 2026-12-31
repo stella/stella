@@ -41,6 +41,7 @@
     "allow-dictation-set-translate-to",
     "allow-dictation-set-sounds",
     "allow-dictation-set-bar-placement",
+    "allow-dictation-set-insert-text",
     "allow-dictation-set-retype-shortcut",
     "allow-dictation-set-fix-shortcut",
     "allow-dictation-learned-get",

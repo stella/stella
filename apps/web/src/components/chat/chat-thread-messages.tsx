@@ -4076,7 +4076,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
               // UI's, with the line height a paragraph of prose needs.
               textDensity === "default" && "text-base/6.5",
               textDensity === "compact" &&
-                "text-[0.8125rem] leading-5 [&_h1]:my-2 [&_h1]:text-base [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-sm [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-sm [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:text-[0.8125rem] [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:text-[0.8125rem] [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:text-[0.8125rem] [&_h6]:leading-5",
+                "text-desc [&_h4]:text-desc [&_h5]:text-desc [&_h6]:text-desc leading-5 [&_h1]:my-2 [&_h1]:text-base [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-sm [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-sm [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:leading-5",
             )}
             components={streamdownComponents}
             isStreaming={index === streamingEntryIndex}

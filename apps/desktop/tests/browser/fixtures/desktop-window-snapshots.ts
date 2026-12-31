@@ -142,6 +142,7 @@ export const SETTINGS_DICTATION = {
   shareWindowTitle: false,
   shortcutTaken: false,
   barPlacement: "floating",
+  insertText: "paste",
   sounds: true,
   speakersOnly: true,
   stopPhrases: {

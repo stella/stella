@@ -1,6 +1,6 @@
 /**
- * What the dictation notice panel says when a dictation heard nothing, and
- * the one action it offers. Mirrors `dictation_notice.rs`.
+ * What the dictation notice panel says and the action it offers.
+ * Mirrors `dictation_notice.rs`.
  */
 
 import type { DesktopPlatform } from "../shared/shortcut-keys";
@@ -14,35 +14,7 @@ import type { DesktopPlatform } from "../shared/shortcut-keys";
  * limit and was transcribed up to there; `instructionNotApplied`: a spoken
  * instruction for AI cleanup was left out of the typed text.
  */
-type DictationNoticeKind =
-  | "instructionNotApplied"
-  | "lengthLimit"
-  | "lidClosed"
-  | "microphone"
-  | "microphoneMissing"
-  | "microphoneSilent"
-  | "modelWithdrawn"
-  | "nothingHeard";
-
-/**
- * `request` asks the OS for the microphone, `openSettings` opens its privacy
- * page, `openSound` opens the sound input settings.
- */
-type DictationNoticeFix =
-  "chooseMicrophone" | "chooseModel" | "openSettings" | "openSound" | "request";
-
-export type DictationNoticeSnapshot = {
-  fix: DictationNoticeFix | null;
-  /** The input device the dictation listened to, as the OS names it. */
-  inputDevice: string | null;
-  kind: DictationNoticeKind;
-  /** The chosen microphone that was not connected. */
-  missing: string | null;
-};
-
-export type DictationNoticeAction = "chooseMicrophone" | "dismiss" | "fix";
-
-const KINDS: readonly unknown[] = [
+const KINDS = [
   "instructionNotApplied",
   "lengthLimit",
   "lidClosed",
@@ -51,7 +23,37 @@ const KINDS: readonly unknown[] = [
   "microphoneSilent",
   "modelWithdrawn",
   "nothingHeard",
-];
+  "pasteReplaced",
+  "pasteUnread",
+  "pasteUnreadInsert",
+] as const;
+export type DictationNoticeKind = (typeof KINDS)[number];
+
+/**
+ * `request` asks the OS for the microphone, `openSettings` opens its privacy
+ * page, `openSound` opens the sound input settings.
+ */
+type DictationNoticeFix =
+  | "chooseMicrophone"
+  | "chooseModel"
+  | "openSettings"
+  | "openSound"
+  | "request"
+  | "retype";
+
+export type DictationNoticeSnapshot = {
+  fix: DictationNoticeFix | null;
+  /** The input device the dictation listened to, as the OS names it. */
+  inputDevice: string | null;
+  kind: DictationNoticeKind;
+  /** The chosen microphone that was not connected. */
+  missing: string | null;
+  /** Generation of the temporary dictation offered by `fix === "retype"`. */
+  retypeGeneration?: number | null;
+};
+
+export type DictationNoticeAction = "chooseMicrophone" | "dismiss" | "fix";
+
 const FIXES: readonly unknown[] = [
   null,
   "chooseMicrophone",
@@ -59,6 +61,7 @@ const FIXES: readonly unknown[] = [
   "openSettings",
   "openSound",
   "request",
+  "retype",
 ];
 
 export const isDictationNoticeSnapshot = (
@@ -74,53 +77,84 @@ export const isDictationNoticeSnapshot = (
   ) {
     return false;
   }
+  const generation =
+    "retypeGeneration" in value ? value.retypeGeneration : undefined;
   return (
     FIXES.includes(value.fix) &&
-    KINDS.includes(value.kind) &&
+    KINDS.some((kind) => kind === value.kind) &&
     (value.inputDevice === null || typeof value.inputDevice === "string") &&
-    (value.missing === null || typeof value.missing === "string")
+    (value.missing === null || typeof value.missing === "string") &&
+    (generation === undefined ||
+      generation === null ||
+      typeof generation === "number")
   );
 };
 
 /** Message keys under `dictation.notice`. */
-type DictationNoticeCopy = {
-  title:
-    | "instructionTitle"
-    | "lidClosedTitle"
-    | "limitTitle"
-    | "missingTitle"
-    | "modelTitle"
-    | "noSound"
-    | "nothingTitle"
-    | "title";
-  body:
-    | "allowBody"
-    | "checkBodyMac"
-    | "checkBodyPc"
-    | "instructionBody"
-    | "lidClosedBody"
-    | "limitBody"
-    | "missingBody"
-    | "modelBody"
-    | "nothingBody"
-    | "silentBody";
-  /** The action button's key, or null where there is nothing to open. */
-  action:
-    | "allow"
-    | "chooseMicrophone"
-    | "chooseModel"
-    | "openSettingsMac"
-    | "openSettingsPc"
-    | "openSoundMac"
-    | "openSoundPc"
-    | null;
-};
+type DictationNoticeCopy =
+  | {
+      action: null;
+      body: "pasteUnreadBody";
+      shortcut: string;
+      title: "pasteTitle";
+    }
+  | {
+      title:
+        | "instructionTitle"
+        | "lidClosedTitle"
+        | "limitTitle"
+        | "missingTitle"
+        | "modelTitle"
+        | "noSound"
+        | "nothingTitle"
+        | "pasteTitle"
+        | "title";
+      body:
+        | "allowBody"
+        | "checkBodyMac"
+        | "checkBodyPc"
+        | "instructionBody"
+        | "lidClosedBody"
+        | "limitBody"
+        | "missingBody"
+        | "modelBody"
+        | "nothingBody"
+        | "pasteReplacedBody"
+        | "silentBody";
+      /** The action button's key, or null where there is nothing to open. */
+      action:
+        | "allow"
+        | "chooseMicrophone"
+        | "chooseModel"
+        | "openSettingsMac"
+        | "openSettingsPc"
+        | "openSoundMac"
+        | "openSoundPc"
+        | "retype"
+        | null;
+    };
 
 export const dictationNoticeCopy = (
   { fix, kind }: Pick<DictationNoticeSnapshot, "fix" | "kind">,
   platform: DesktopPlatform,
 ): DictationNoticeCopy => {
   const mac = platform === "mac";
+  if (kind === "pasteUnread" || kind === "pasteUnreadInsert") {
+    const paste = mac ? "Command+V" : "Ctrl+V";
+    return {
+      action: null,
+      body: "pasteUnreadBody",
+      shortcut: kind === "pasteUnreadInsert" ? "Shift+Insert" : paste,
+      title: "pasteTitle",
+    };
+  }
+  if (kind === "pasteReplaced") {
+    return {
+      action: fix === "retype" ? "retype" : null,
+      body: "pasteReplacedBody",
+      title: "pasteTitle",
+    };
+  }
   if (kind === "lengthLimit") {
     return { action: null, body: "limitBody", title: "limitTitle" };
   }

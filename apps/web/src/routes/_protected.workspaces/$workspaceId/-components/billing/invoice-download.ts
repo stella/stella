@@ -1,10 +1,6 @@
 import { toBrowserApiUrl } from "@/lib/api-origins";
+import { openDownload } from "@/lib/files/open-download";
 
 export const downloadInvoiceFile = (downloadUrl: string) => {
-  const link = document.createElement("a");
-  link.href = toBrowserApiUrl(downloadUrl);
-  link.rel = "noopener";
-  document.body.append(link);
-  link.click();
-  link.remove();
+  openDownload(toBrowserApiUrl(downloadUrl));
 };

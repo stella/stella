@@ -8,6 +8,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { act, cleanup, render } = await import("@testing-library/react");
 const { RouterProvider, useRouter } = await import("@tanstack/react-router");
 const {
+  getAddressedWorkspaceDocument,
   getCurrentWorkspaceDocument,
   getCurrentWorkspaceView,
   useCurrentWorkspaceView,
@@ -30,7 +31,8 @@ const Probe = () => {
   const intoA = useWorkspaceViewParams(matterA);
   const intoB = useWorkspaceViewParams(matterB);
   const subscribed = useCurrentWorkspaceView();
-  const { matches } = useRouter().state;
+  const router = useRouter();
+  const { matches } = router.state;
   return (
     <>
       <output data-testid="params">{JSON.stringify({ intoA, intoB })}</output>
@@ -39,6 +41,7 @@ const Probe = () => {
           subscribed: subscribed ?? null,
           snapshot: getCurrentWorkspaceView(matches) ?? null,
           document: getCurrentWorkspaceDocument(matches) ?? null,
+          addressed: getAddressedWorkspaceDocument(router) ?? null,
         })}
       </output>
     </>
@@ -99,15 +102,21 @@ describe("the view a matter navigation opens under", () => {
 
 describe("the page on screen", () => {
   const filesView = { workspaceId: matterA, viewId: filesViewId };
-  const offView = { subscribed: null, snapshot: null, document: null };
+  const offView = {
+    subscribed: null,
+    snapshot: null,
+    document: null,
+    addressed: null,
+  };
 
   test("a view root names its view and no document", async () => {
     expect(
       await currentViewAt(`/workspaces/${matterA}/${filesViewId}`),
-    ).toEqual({ subscribed: filesView, snapshot: filesView, document: null });
+    ).toEqual({ ...offView, subscribed: filesView, snapshot: filesView });
   });
 
   test("a document page names its view, matter, entity and field", async () => {
+    const document = { workspaceId: matterA, entityId: "e", fieldId: "f" };
     expect(
       await currentViewAt(
         `/workspaces/${matterA}/${filesViewId}/document?entity=e&field=f`,
@@ -115,7 +124,8 @@ describe("the page on screen", () => {
     ).toEqual({
       subscribed: filesView,
       snapshot: filesView,
-      document: { workspaceId: matterA, entityId: "e", fieldId: "f" },
+      document,
+      addressed: document,
     });
   });
 

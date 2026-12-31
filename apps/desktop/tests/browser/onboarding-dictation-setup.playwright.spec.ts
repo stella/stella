@@ -399,7 +399,7 @@ test("a model whose provider keeps the audio is used only once it is picked", as
   await line.click();
   await expect(
     page.getByText(
-      en.dictation.destination.retainsDataWarning.replace(
+      en.dictation.destination.retainsDataWarning.replaceAll(
         "{provider}",
         () => LABELLED_MODEL.provider,
       ),
