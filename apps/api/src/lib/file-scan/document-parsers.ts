@@ -54,7 +54,7 @@ export const derivedScannedFile = (
     source: { type: "derived", from: file.source },
   });
 
-declare const READ_ONLY_PARSED_DOCX: unique symbol;
+const READ_ONLY_PARSED_DOCX: unique symbol = Symbol("read-only parsed docx");
 
 /**
  * A parsed DOCX returned across the subprocess structured-clone boundary.

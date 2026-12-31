@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { DocxArchiveError } from "@stll/docx-utils";
 import {
   docxToMarkdown,
@@ -14,6 +15,7 @@ import {
   readBilingualDocx,
 } from "@stll/folio-core/server";
 import { waitFor } from "@stll/test-kit";
+import { createTestState } from "@stll/test-state";
 
 import { ChatError } from "@/api/handlers/chat/errors";
 import { createHttpApp } from "@/api/http/app";
@@ -27,6 +29,7 @@ import {
 } from "@/api/lib/errors/handler-error-resolution";
 import { httpFailureAnswer } from "@/api/lib/errors/http-failure-answer";
 import { HandlerError, SubprocessError } from "@/api/lib/errors/tagged-errors";
+import { parseScannedDocxReadOnly } from "@/api/lib/file-scan/document-parsers";
 import {
   DOCUMENT_PARSER_LIMIT_CODE,
   DOCUMENT_PARSER_LIMIT_MESSAGE,
@@ -37,6 +40,7 @@ import {
   createDocxLightWorkerHost,
   DOCX_PARSER_VERSION,
 } from "@/api/lib/file-scan/docx-parser-host";
+import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import { LIMITS } from "@/api/lib/limits";
 import {
   acquireChildWorkerRss,
@@ -49,6 +53,8 @@ import { internalFailureResult } from "@/api/mcp/tool-utils";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
 import rootManifest from "../../../../../package.json" with { type: "json" };
+
+const testState = createTestState({ file: import.meta.path, config: {} });
 
 const tempDirs: string[] = [];
 
@@ -1225,5 +1231,42 @@ describe("docx-parser-host (binary light lane)", () => {
     } finally {
       host.shutdown();
     }
+  });
+
+  test("parseScannedDocxReadOnly works on both worker path and in-process fallback path", async () => {
+    const fixturePath = path.resolve(
+      import.meta.dir,
+      "../../../../../apps/web/e2e/fixtures/simple.docx",
+    );
+    const bytes = readFileSync(fixturePath);
+    const ab = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    );
+    const scanned = (
+      await scanUpload({
+        bytes: ab,
+        declaredMimeType: DOCX_MIME_TYPE,
+        fileName: "simple.docx",
+      })
+    ).unwrap();
+
+    testState.deleteEnv("STELLA_DOCX_PARSER_IN_PROCESS");
+    const viaWorker = await parseScannedDocxReadOnly(
+      scanned,
+      undefined,
+      "interactive",
+    );
+    expect(viaWorker.package.document.content.length).toBeGreaterThan(0);
+
+    testState.setEnv("STELLA_DOCX_PARSER_IN_PROCESS", "1");
+    const viaInProcess = await parseScannedDocxReadOnly(
+      scanned,
+      undefined,
+      "interactive",
+    );
+    expect(viaInProcess.package.document.content).toEqual(
+      viaWorker.package.document.content,
+    );
   });
 });
