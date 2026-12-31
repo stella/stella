@@ -524,6 +524,7 @@ describe("opening runs for a files table", () => {
                 propertyId,
                 label,
                 columnLabels: new Map(),
+                types: [],
               },
               projection: PLAYBOOK_RUN_PROJECTION.COLUMNS,
             }),

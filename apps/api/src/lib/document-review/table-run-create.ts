@@ -9,7 +9,7 @@
  */
 
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
@@ -24,7 +24,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import { NEUTRAL_PERSPECTIVE } from "@/api/lib/document-review/contract";
 import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
@@ -36,6 +36,8 @@ import type {
   PinnedPlaybook,
 } from "@/api/lib/document-review/run-contract";
 import { planReviewRun } from "@/api/lib/document-review/run-plan";
+import { LIMITS } from "@/api/lib/limits";
+import { isTakenByDocTypeGate } from "@/api/lib/workflow/materialize-playbook-run";
 import type { DocTypeGate } from "@/api/lib/workflow/materialize-playbook-run";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 
@@ -98,19 +100,57 @@ type LoadTargetDocumentsOptions = {
 };
 
 const gate = alias(fields, "gate");
+const gateValue = sql<string | null>`nullif(${gate.content}->>'value', '')`;
+
+type ReadTakenTypeNamesOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  docTypeGate: DocTypeGate;
+};
+
+/** The type names the matter's documents have that the gate takes, as they are
+ *  spelled there: which names mean one type is decided in one place, not in
+ *  the query. */
+const readTakenTypeNames = async ({
+  tx,
+  workspaceId,
+  docTypeGate,
+}: ReadTakenTypeNamesOptions): Promise<string[]> => {
+  const read = await readBounded(
+    tx
+      .selectDistinct({ name: gateValue })
+      .from(gate)
+      .innerJoin(entities, eq(entities.currentVersionId, gate.entityVersionId))
+      .where(
+        and(
+          eq(gate.workspaceId, workspaceId),
+          eq(gate.propertyId, docTypeGate.propertyId),
+        ),
+      ),
+    LIMITS.entitiesCount,
+  );
+  if (read.type === "overflow") {
+    return panic("A matter has more type names than documents", {
+      cap: read.cap,
+    });
+  }
+  return read.rows.flatMap(({ name }) =>
+    name !== null && isTakenByDocTypeGate(docTypeGate, name) ? [name] : [],
+  );
+};
+
 const loadTargetDocuments = async ({
   tx,
   workspaceId,
   docTypeGate,
   projection,
 }: LoadTargetDocumentsOptions) => {
-  const gateValue = sql`nullif(${gate.content}->>'value', '')`;
   const classification =
     docTypeGate === null
       ? sql`null`
       : sql`case
     when ${gateValue} is null then 'unclassified'
-    when ${gateValue} <> ${docTypeGate.label} then 'mismatch'
+    when ${notInArray(gateValue, await readTakenTypeNames({ tx, workspaceId, docTypeGate }))} then 'mismatch'
     end`;
 
   // Materialized columns read only the system file column, so a run on any other

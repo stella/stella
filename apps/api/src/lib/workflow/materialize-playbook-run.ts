@@ -116,12 +116,22 @@ const buildVerdictTool = ({
 
 export type DocTypeGate = {
   propertyId: SafeId<"property">;
-  // The type name a new column waits for; ephemeral review compares the active
-  // document's classification against it directly.
+  /** The type name a new column waits for. */
   label: string;
   /** The type name each column the playbook already has here waits for. */
   columnLabels: ReadonlyMap<SafeId<"property">, string>;
+  /** What the names mean. */
+  types: readonly NamedDocumentType[];
 };
+
+/** Whether a document of this type name is one the playbook's columns take. */
+export const isTakenByDocTypeGate = (
+  { label, columnLabels, types }: DocTypeGate,
+  documentTypeName: string,
+): boolean =>
+  [label, ...columnLabels.values()].some((name) =>
+    isSameDocumentType(types, name, documentTypeName),
+  );
 
 /** What a column of the playbook waits for. One that is there already keeps
  *  its name: under another one, documents could lose the answers they have. */
@@ -313,6 +323,7 @@ const resolveDocTypeGate = async ({
       columnLabels: new Map(
         gated.map(({ propertyId, typeName }) => [propertyId, typeName]),
       ),
+      types,
     },
   };
 };

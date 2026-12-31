@@ -160,6 +160,28 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test("a run reviews the documents of the type under every name they have", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await matter.addDocument("Office", "Lease");
+        await matter.addDocument("Secrecy", "NDA");
+        await matter.rename("lease", "Tenancy");
+        await matter.addDocument("Garage", "Tenancy");
+        await matter.addDocument("Warehouse", "LEASE");
+        await matter.addDocument("Letter", "Leasehold");
+
+        expect(await matter.run("lease")).toEqual({
+          runPropertyCount: 2,
+          documentRunCount: 3,
+          documentsWithoutRun: 0,
+        });
+        expect(await matter.answered()).toEqual([
+          "Garage",
+          "Office",
+          "Warehouse",
+        ]);
+      });
+    });
+
     test("a playbook starts under the former name while the matter offers no other", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await matter.addDocument("Office", "Lease");
