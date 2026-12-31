@@ -34,11 +34,11 @@ import {
 import { useGuideRunner } from "@/features/guides/use-guide-runner";
 import { useOnboardingProgress } from "@/features/guides/use-onboarding-progress";
 import { usePermissions } from "@/hooks/use-permissions";
+import { pageStays } from "@/lib/account/page-stays";
 import { roleOptions } from "@/lib/auth-queries";
 import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { useKeyboardShortcutsDialogStore } from "@/lib/keyboard-shortcuts-dialog-store";
-import { pageStays } from "@/lib/page-stays";
 import { CONTACT_EMAIL } from "@/lib/platform/contact";
 import { entitySummariesCountOptions } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";

@@ -1,4 +1,4 @@
-import { pageStays } from "@/lib/page-stays";
+import { pageStays } from "@/lib/account/page-stays";
 
 /** Hands the browser a link whose answer it saves as a file. */
 export const openDownload = (href: string): void => {

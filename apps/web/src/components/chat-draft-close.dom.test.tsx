@@ -29,7 +29,7 @@ const { assignUserStorage, releaseUserStorage } =
 const { createChatDraftState, createEmptyChatDraftDoc, useChatDraftStore } =
   await import("@/lib/chat-draft-store");
 
-const { pageStays } = await import("@/lib/page-stays");
+const { pageStays } = await import("@/lib/account/page-stays");
 
 const MEMBER = "member-one";
 const THREAD = "global:draft-thread";

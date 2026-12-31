@@ -16,8 +16,8 @@ import {
   buildMcpConfigSnippet,
   githubSkillTreeUrl,
 } from "@/features/knowledge/public/tools/tool-detail.logic";
+import { pageStays } from "@/lib/account/page-stays";
 import { publicToolDownloadPath } from "@/lib/knowledge/public-tools-path";
-import { pageStays } from "@/lib/page-stays";
 
 const ToolMarkdown = lazy(async () => ({
   default: (await import("@/features/knowledge/public/tools/tool-markdown"))

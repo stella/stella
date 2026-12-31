@@ -5,11 +5,11 @@ import { buttonVariants } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import { pageStays } from "@/lib/account/page-stays";
 import {
   DESKTOP_INSTALLERS,
   type DesktopPlatform,
 } from "@/lib/desktop-downloads";
-import { pageStays } from "@/lib/page-stays";
 
 export const DesktopDownloadButtons = ({
   platform,

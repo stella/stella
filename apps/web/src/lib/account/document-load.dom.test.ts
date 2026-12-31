@@ -23,7 +23,7 @@ const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { openDocument, reloadDocument, startDocument } =
   await import("@/lib/account/document-load");
 const { endSessionPage } = await import("@/lib/account/session-document");
-const { pageStays } = await import("@/lib/page-stays");
+const { pageStays } = await import("@/lib/account/page-stays");
 
 let loads: string[] = [];
 /** Whether the person was asked, for each load. */

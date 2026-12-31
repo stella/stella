@@ -35,11 +35,11 @@ import {
   DESKTOP_ACCOUNT_LINK_STORAGE_KEY,
   removeDesktopAccountLinkHash,
 } from "@/lib/account/desktop-account-link-stash";
+import { pageStays } from "@/lib/account/page-stays";
 import { api } from "@/lib/api";
 import { getFreshLinkedAccount } from "@/lib/auth-session";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { pageStays } from "@/lib/page-stays";
 import { toSafeId } from "@/lib/safe-id";
 import { readStoredJson } from "@/lib/stored-json";
 

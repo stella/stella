@@ -1,6 +1,6 @@
 import { BidiText } from "@stll/ui/bidi-text";
 
-import { pageStays } from "@/lib/page-stays";
+import { pageStays } from "@/lib/account/page-stays";
 
 export const EmailLink = ({ address }: { address: string }) => (
   <a

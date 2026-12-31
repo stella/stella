@@ -27,6 +27,7 @@ import { DESKTOP_LINK_REFUSAL_MESSAGE } from "@/features/desktop/desktop-link-re
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
+import { pageStays } from "@/lib/account/page-stays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   captureDesktopAccountLink,
@@ -36,7 +37,6 @@ import {
 import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
-import { pageStays } from "@/lib/page-stays";
 import { queryView } from "@/lib/query-view.logic";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 

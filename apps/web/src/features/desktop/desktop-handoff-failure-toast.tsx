@@ -6,12 +6,12 @@ import {
 } from "@stll/api-contract/desktop-handoff";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 
+import { pageStays } from "@/lib/account/page-stays";
 import {
   detectDesktopPlatform,
   MACOS_DMG_URL,
   WINDOWS_EXE_URL,
 } from "@/lib/desktop-downloads";
-import { pageStays } from "@/lib/page-stays";
 
 type DesktopHandoffFailureMessages = {
   accountRequiredTitle: string;

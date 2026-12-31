@@ -9,9 +9,9 @@ import {
   type PdfSigningSessionSnapshot,
   resolveSavedPdfSignTarget,
 } from "@/components/inspector/pdf-signing.logic";
+import { pageStays } from "@/lib/account/page-stays";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { pageStays } from "@/lib/page-stays";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 
