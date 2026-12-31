@@ -24,7 +24,8 @@ const config = {
     "Rename one document type. The key is immutable, and the display order is " +
     "set through document-types.reorder. The type keeps its former names, so " +
     "documents classified under them still belong to it. Refused when another " +
-    "document type has or had the name.",
+    "document type has or had the name, and when the type has no room for " +
+    "one more former name.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   mcp: {

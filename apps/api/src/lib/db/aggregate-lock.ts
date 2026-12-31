@@ -6198,8 +6198,8 @@ export const lockSellerProfileForIssue = async ({
 };
 
 /**
- * Held by whoever adds or renames a document type of the organization, so its
- * names and their number stand until the transaction ends.
+ * Held by whoever adds, renames or deletes a document type of the organization,
+ * so its names and their number stand until the transaction ends.
  */
 export const lockOrganizationDocumentTypes = async (
   tx: ExecuteTransaction,

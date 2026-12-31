@@ -9,8 +9,8 @@ import { LIMITS } from "@/api/lib/limits";
 
 /**
  * The organization's document types, held until the transaction ends: no other
- * type is created or renamed meanwhile, so what the caller decides from the
- * names and the number of types still holds when it writes.
+ * type is created, renamed or deleted meanwhile, so what the caller decides from
+ * the names and the number of types still holds when it writes.
  */
 export const lockDocumentTypeNames = async (
   tx: Transaction,

@@ -11,6 +11,7 @@ import { documentTypeParamsSchema } from "@/api/handlers/document-types/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { lockOrganizationDocumentTypes } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
@@ -87,6 +88,8 @@ const deleteDocumentType = createSafeRootHandler(
       );
 
     const deleted = await safeDb(async (tx) => {
+      // A rename or a new type decides from the names there are.
+      await lockOrganizationDocumentTypes(tx, organizationId);
       const referencing = await readReferences(tx);
       if (referencing.type === "overflow" || referencing.rows.length > 0) {
         return { inUse: referencing } as const;

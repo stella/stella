@@ -1,12 +1,11 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 
 import { documentTypeHoldingName } from "@stll/api-contract/document-type-names";
 
 import { documentTypes, playbookDefinitionVersions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
-  sharedDocumentTypeKeyPrefix,
   slugifyDocumentTypeKey,
   uniqueDocumentTypeKey,
 } from "@/api/handlers/document-types/keys";
@@ -71,7 +70,12 @@ const readApprovedTypeKeys = async ({
       .where(
         and(
           eq(playbookDefinitionVersions.organizationId, organizationId),
-          sql`starts_with(${key}, ${sharedDocumentTypeKeyPrefix(baseKey)})`,
+          // The base itself, or a beginning of it with a number after it: a
+          // long base is cut to make room for the number.
+          or(
+            sql`${key} = ${baseKey}`,
+            sql`${key} ~ '-[0-9]+$' AND starts_with(${baseKey}, regexp_replace(${key}, '-[0-9]+$', ''))`,
+          ),
         ),
       ),
     SIMILAR_APPROVED_KEYS_MAX,
