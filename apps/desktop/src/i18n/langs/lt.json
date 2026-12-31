@@ -1173,6 +1173,8 @@
       "checkBodyPc": "Patikrinkite prieigą prie mikrofono „Windows“ nustatymuose ir bandykite dar kartą.",
       "chooseMicrophone": "Pasirinkti mikrofoną…",
       "chooseModel": "Pasirinkti modelį…",
+      "cloudPartialBody": "stella DI neatsakė. Jau transkribuota dalis buvo įterpta.",
+      "cloudPartialTitle": "Trūksta diktavimo pabaigos",
       "dismiss": "Uždaryti",
       "inputDevice": "Įvestis: {device}",
       "instructionBody": "Tekstas įvestas be jo: taisymas su DI buvo išjungtas, nepasiekiamas arba jo nepriėmė.",

@@ -164,5 +164,37 @@ for (const language of ["en", "cs"] as const) {
         .poll(async () => responses(page))
         .toEqual([{ action: "fix", generation: 7, kind: "pasteReplaced" }]);
     });
+
+    test(`cloudPartial fits the panel (${language}, ${scheme})`, async ({
+      page,
+    }) => {
+      await openDictationNoticeWindow(
+        page,
+        {
+          fix: null,
+          inputDevice: null,
+          kind: "cloudPartial",
+          missing: null,
+        },
+        {
+          language,
+          platform: "mac",
+          scheme,
+        },
+      );
+      expect(await windowGeometryViolations(page, PANEL_INSET)).toEqual([]);
+      const alert = page.getByRole("alert");
+      await expect(alert).toContainText(
+        language === "en"
+          ? "The end of your dictation is missing"
+          : "Konec diktátu chybí",
+      );
+      await expect(alert).toContainText(
+        language === "en"
+          ? "stella AI did not answer. What it had already transcribed was inserted."
+          : "stella AI neodpověděla. Co už bylo přepsané, je vložené.",
+      );
+      await expect(page.getByRole("button")).toHaveCount(1);
+    });
   }
 }
