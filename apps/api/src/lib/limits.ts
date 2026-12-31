@@ -1289,11 +1289,11 @@ export const LIMITS = {
    *  longest single reading operation). Mutations are intentionally not
    *  auto-retried (react-query.ts): a POST waits 15 s once and returns 503
    *  `service_busy` while preserving what the user typed. */
+  docxLightInteractiveMaxWaitMs: 15_000,
   /** Shared interactive deadline (queue + worker start + reading), derived
    *  from `REQUEST_WORK_LIMIT_MS` (55 s) minus 5 s room for loading the file:
    *  reading gets `min(45 s, remaining)`. Background keeps 60 s + 45 s. */
   docxLightInteractiveTotalDeadlineMs: REQUEST_WORK_LIMIT_MS - 5000,
-  docxLightInteractiveMaxWaitMs: 15_000,
   docxLightBackgroundMaxWaitMs: 60_000,
   docxLightInteractiveMaxWaiters: 32,
   docxLightBackgroundMaxWaiters: 128,

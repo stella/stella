@@ -1140,4 +1140,90 @@ describe("docx-parser-host (binary light lane)", () => {
     expect(docxParserRefusalHandlerError(abortedDocx)).toBeNull();
     expect(httpFailureAnswer(abortedDocx).status).toBe(500);
   });
+
+  test("busy shared child-worker RSS budget tags pool docx-light and answers 503 service_busy", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const held = await acquireChildWorkerRss({
+      bytes: LIMITS.childWorkerRssBudgetBytes,
+      maxWaitMs: 0,
+    });
+    expect(held.isOk()).toBe(true);
+    if (held.isErr()) {
+      return;
+    }
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 2000,
+      interactiveMaxWaitMs: 50,
+      interactiveTotalDeadlineMs: 2000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      let caught: unknown;
+      try {
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("RSS_BLOCKED"),
+          priority: "interactive",
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(WorkRefusal.is(caught)).toBe(true);
+      if (WorkRefusal.is(caught)) {
+        expect(caught.reason).toBe("busy");
+        expect(caught.pool).toBe("docx-light");
+        expect(httpFailureAnswer(caught)).toMatchObject({
+          status: 503,
+          code: "service_busy",
+          retryable: true,
+        });
+      }
+    } finally {
+      host.shutdown();
+      held.value();
+    }
+  });
+
+  test("sequential two-version reads under a shared deadline succeed even when interactiveMaxWaitMs is shorter than the first read", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 2000,
+      interactiveMaxWaitMs: 40,
+      interactiveTotalDeadlineMs: 2000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      await host.execute({
+        op: "parseDocx",
+        bytes: toAb("WARM"),
+        priority: "background",
+      });
+
+      const sharedDeadlineAtMs = host.nowMonotonicMs() + 500;
+      const first = v.parse(
+        echoResponseSchema,
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("SLOW_80MS"),
+          priority: "interactive",
+          deadlineAtMs: sharedDeadlineAtMs,
+        }),
+      );
+      const second = v.parse(
+        echoResponseSchema,
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("SLOW_80MS"),
+          priority: "interactive",
+          deadlineAtMs: sharedDeadlineAtMs,
+        }),
+      );
+      expect(first.echoed).toBe("SLOW_80MS");
+      expect(second.echoed).toBe("SLOW_80MS");
+    } finally {
+      host.shutdown();
+    }
+  });
 });

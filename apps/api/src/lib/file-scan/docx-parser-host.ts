@@ -443,6 +443,7 @@ const createWorkerLifecycle = ({
   maxRssBytes,
   maxFrameBytes,
   idleMs,
+  rssAcquireMaxWaitMs,
 }: {
   state: WorkerSlotState;
   isTurnHeld: () => boolean;
@@ -450,6 +451,7 @@ const createWorkerLifecycle = ({
   maxRssBytes: number;
   maxFrameBytes: number;
   idleMs: number;
+  rssAcquireMaxWaitMs: number;
 }) => {
   const clearIdleTimer = (managed: ManagedWorker): void => {
     if (managed.idleTimer !== null) {
@@ -513,11 +515,19 @@ const createWorkerLifecycle = ({
     }
     const rssReservation = await acquireChildWorkerRss({
       bytes: maxRssBytes,
-      maxWaitMs: LIMITS.docxLightInteractiveMaxWaitMs,
+      maxWaitMs: rssAcquireMaxWaitMs,
       signal,
     });
     if (Result.isError(rssReservation)) {
-      return rssReservation;
+      const err = rssReservation.error;
+      return Result.err(
+        new WorkRefusal({
+          message: err.message,
+          reason: err.reason,
+          retryAfterMs: err.retryAfterMs,
+          pool: "docx-light",
+        }),
+      );
     }
     let managedRef: ManagedWorker | null = null;
     const opened = openBinaryMessageWorker({
@@ -958,6 +968,7 @@ export const createDocxLightWorkerHost = ({
     maxRssBytes,
     maxFrameBytes,
     idleMs,
+    rssAcquireMaxWaitMs: interactiveMaxWaitMs,
   });
   const unregisterEvictor = registerIdleChildEvictor(lifecycle.evictIfIdle);
 

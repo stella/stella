@@ -29,11 +29,13 @@ const WORK_REFUSAL_REASON = {
   aborted: "work_cancelled",
 } as const satisfies Record<WorkRefusal["reason"], FailureReason>;
 
+export type WorkRefusalPool = WorkPool | "docx-light";
+
 export class WorkRefusal extends TaggedError("WorkRefusal")<{
   message: string;
   reason: "busy" | "memory" | "aborted";
   retryAfterMs: number;
-  pool?: string | undefined;
+  pool?: WorkRefusalPool | undefined;
 }> {
   static {
     declareFailureClass(this, ({ reason }) => WORK_REFUSAL_REASON[reason]);

@@ -390,12 +390,14 @@ export const loadTemplateVersionDiffSources = async ({
 
   const sharedDeadlineAtMs =
     performance.now() + LIMITS.docxLightInteractiveTotalDeadlineMs;
-  const [currentText, prevText] = await Promise.all([
-    extractDocxText(currentFile.value, sharedDeadlineAtMs),
+  const currentText = await extractDocxText(
+    currentFile.value,
+    sharedDeadlineAtMs,
+  );
+  const prevText =
     prevFile === null
-      ? Promise.resolve("")
-      : extractDocxText(prevFile.value, sharedDeadlineAtMs),
-  ]);
+      ? ""
+      : await extractDocxText(prevFile.value, sharedDeadlineAtMs);
 
   return { type: "ok", prevText, currentText };
 };

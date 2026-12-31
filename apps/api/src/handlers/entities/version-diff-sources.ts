@@ -148,8 +148,8 @@ export const loadEntityVersionDiffSources = async function* ({
   const texts = yield* Result.await(
     Result.tryPromise({
       try: async () => {
-        const toText = async (fileId: string) => {
-          const file = await readStoredFile({
+        const loadStored = async (fileId: string) =>
+          await readStoredFile({
             key: createFileKey({
               organizationId,
               workspaceId,
@@ -158,24 +158,27 @@ export const loadEntityVersionDiffSources = async function* ({
             }),
             mimeType: DOCX_MIME_TYPE,
           });
-          const extracted = await extractDocxDocument(file, {
+        const [currentStored, prevStored] = await Promise.all([
+          loadStored(currentFile.id),
+          !previousFile || previousFile.id === currentFile.id
+            ? Promise.resolve(null)
+            : loadStored(previousFile.id),
+        ]);
+        const currentExtracted = await extractDocxDocument(currentStored, {
+          deadlineAtMs: sharedDeadlineAtMs,
+        });
+        const currentText = currentExtracted.paragraphs
+          .map((p) => p.text)
+          .join("\n");
+        let prevText = "";
+        if (previousFile && previousFile.id === currentFile.id) {
+          prevText = currentText;
+        } else if (prevStored !== null) {
+          const prevExtracted = await extractDocxDocument(prevStored, {
             deadlineAtMs: sharedDeadlineAtMs,
           });
-          return extracted.paragraphs.map((p) => p.text).join("\n");
-        };
-        const currentPromise = toText(currentFile.id);
-        let prevPromise: Promise<string>;
-        if (!previousFile) {
-          prevPromise = Promise.resolve("");
-        } else if (previousFile.id === currentFile.id) {
-          prevPromise = currentPromise;
-        } else {
-          prevPromise = toText(previousFile.id);
+          prevText = prevExtracted.paragraphs.map((p) => p.text).join("\n");
         }
-        const [currentText, prevText] = await Promise.all([
-          currentPromise,
-          prevPromise,
-        ]);
         return { currentText, prevText };
       },
       catch: (cause) =>

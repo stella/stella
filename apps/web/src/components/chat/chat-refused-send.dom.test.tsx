@@ -16,6 +16,11 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import {
+  DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE,
+  SERVICE_BUSY_CODE,
+} from "@stll/api-contract/error";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
@@ -172,6 +177,7 @@ type Server = {
   /** Settles before a read of the thread is answered. */
   delayRead?: Promise<undefined>;
   refusal?: (header: string) => Response;
+  sendResponse?: () => Response;
   refuseNextSend?: boolean;
   /** Settles before a send is answered. */
   answers: Promise<undefined>;
@@ -324,6 +330,9 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
           );
           return await refuseSend("offline");
         }
+      }
+      if (state.sendResponse !== undefined) {
+        return state.sendResponse();
       }
       if (!state.allowed) {
         return await refuseSend(refusal ?? "computer");
@@ -1500,3 +1509,94 @@ test("a send the page's client was still too busy to start is queued, not failed
   expect(live.session().error).toBeUndefined();
   expect(server.unexpected).toEqual([]);
 });
+
+test.each([
+  {
+    name: "503 service_busy",
+    status: 503,
+    code: SERVICE_BUSY_CODE,
+    serverMessage: en.errors.apiCodes.serviceBusy,
+    expectedText: en.errors.apiCodes.serviceBusy,
+  },
+  {
+    name: "422 document_processing_limit_exceeded",
+    status: 422,
+    code: DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE,
+    serverMessage: en.errors.apiCodes.documentProcessingLimitExceeded,
+    expectedText: en.errors.apiCodes.documentProcessingLimitExceeded,
+  },
+])(
+  "a send with a Word attachment refused with $name keeps text and file in the composer and shows the localized sentence",
+  async ({ status, code, serverMessage, expectedText }) => {
+    const server = serve([
+      stored(FIRST_ID, "user", "First question"),
+      stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+    ]);
+    server.sendResponse = () =>
+      Response.json({ code, message: serverMessage }, { status });
+    const toast = spyOn(stellaToast, "add");
+    const composer = createRecordedState<ChatEditorController>("The composer");
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      renderComposer: () => <Composer onController={composer.record} />,
+      threadId: THREAD_ID,
+    });
+
+    const docxBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const docxFile = new File([docxBytes], "contract.docx", {
+      type: DOCX_MIME_TYPE,
+    });
+    const controller = await composer.read((value) =>
+      getLiveEditor(value.editor) !== null ? value : undefined,
+    );
+    await act(async () => {
+      controller.editor?.commands.setContent(`<p>${REFUSED_TEXT}</p>`);
+      controller.handleDrop({
+        preventDefault: () => undefined,
+        stopPropagation: () => undefined,
+        dataTransfer: { files: [docxFile], getData: () => "" },
+      } as unknown as React.DragEvent);
+    });
+
+    let sendOutcome: unknown;
+    const restored = await composer.after(
+      async () => {
+        await act(async () => {
+          await controller.submit(async (draft) => {
+            const message = (await buildChatRequestMessage(draft)).unwrap();
+            sendOutcome = await live
+              .session()
+              .sendMessage(
+                { ...message, id: toSafeId<"chatMessage">(REFUSED_ID) },
+                live.session().sendDestinationOf("send"),
+              );
+            return sendOutcome === CHAT_SEND_SENT
+              ? CHAT_SEND_SENT
+              : CHAT_SEND_KEPT;
+          });
+        });
+      },
+      (current) =>
+        current.attachments.length === 1 &&
+        getLiveEditor(current.editor)?.getText() === REFUSED_TEXT
+          ? current
+          : undefined,
+    );
+
+    expect(server.posted).toHaveLength(1);
+    expect(sendOutcome).toEqual(CHAT_SEND_KEPT);
+    const held = await heldBy(restored);
+    expect(held.text).toBe(REFUSED_TEXT);
+    expect(held.files).toEqual([
+      {
+        bytes: docxBytes,
+        filename: "contract.docx",
+        mimeType: DOCX_MIME_TYPE,
+      },
+    ]);
+    expect(toast).toHaveBeenCalled();
+    const toastCalls = JSON.stringify(toast.mock.calls);
+    expect(toastCalls).toContain(expectedText);
+    expect(server.unexpected).toEqual([]);
+  },
+);
