@@ -377,6 +377,7 @@ When a screen needs a look the components lack, add it once here and in
 | Borderless field in a line of text                                 | `Input inline`, `Textarea inline` (one class: `INLINE_FIELD_CLASS_NAME`)                                                                                                                                                           |
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                                     |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                                                    |
+| Duration typed as people write it                                  | `DurationField`; `readingSpace="released"` only where the buttons stand apart from the scrolling fields                                                                                                                            |
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                                         |
 | Setup screen: title with its reason, picture, closing row          | `SetupHeading`, `SetupStage` with one `SetupScene`, `SetupFooter`; `SetupCover` on a phone's or a pane's first screen; held by `@stll/ui/setup-screen-checks`                                                                      |
 | Question whose few answers each say what they mean                 | `ChoiceGroup` with `ChoiceCard` (`details` only for the chosen answer)                                                                                                                                                             |
@@ -470,6 +471,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
 - `DropdownMenuTrigger`, `MenuTrigger` `appearance`: `caption`, `default`
+- `DurationField` `readingSpace`: `kept`, `released`
 - `Field`, `FieldFace` `density`: `default`, `snug`
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`

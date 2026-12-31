@@ -2598,6 +2598,7 @@
     "DropdownMenuRadioItem.appearance": ["row", "segment"],
     "DropdownMenuRadioItem.indicator": ["check", "none"],
     "DropdownMenuTrigger.appearance": ["caption", "default"],
+    "DurationField.readingSpace": ["kept", "released"],
     "EntityActionsButton.align": ["center", "end", "start"],
     "EntityActionsButton.side": ["bottom", "left", "right", "top"],
     "EntityActionsButton.size": ["sm", "xs"],
