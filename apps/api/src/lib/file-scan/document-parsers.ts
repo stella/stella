@@ -58,6 +58,7 @@ export const parseScannedDocx = async (
   file: ScannedFile,
   options: Parameters<typeof parseDocx>[1] | undefined,
   priority: DocxLightPriority,
+  signal?: AbortSignal,
 ): Promise<Awaited<ReturnType<typeof parseDocx>>> => {
   recordReadWork("astParses");
   if (isDocxParserInProcessFallback()) {
@@ -68,6 +69,7 @@ export const parseScannedDocx = async (
     bytes: file.bytes,
     options,
     priority,
+    signal,
   });
 };
 
@@ -75,6 +77,7 @@ export const scannedDocxToMarkdown = async (
   file: ScannedFile,
   options: Parameters<typeof docxToMarkdown>[1] | undefined,
   priority: DocxLightPriority,
+  signal?: AbortSignal,
 ): Promise<Awaited<ReturnType<typeof docxToMarkdown>>> => {
   recordReadWork("documentConversions");
   if (isDocxParserInProcessFallback()) {
@@ -85,12 +88,14 @@ export const scannedDocxToMarkdown = async (
     bytes: file.bytes,
     options,
     priority,
+    signal,
   });
 };
 
 export const extractScannedDocxText = async (
   file: ScannedFile,
   priority: DocxLightPriority,
+  signal?: AbortSignal,
 ): Promise<Awaited<ReturnType<typeof extractDocxText>>> => {
   recordReadWork("documentConversions");
   if (isDocxParserInProcessFallback()) {
@@ -100,6 +105,7 @@ export const extractScannedDocxText = async (
     op: "extractDocxText",
     bytes: file.bytes,
     priority,
+    signal,
   });
 };
 
@@ -146,6 +152,7 @@ export const createBilingualDocxFromScanned = async (
 export const readScannedBilingualDocx = async (
   file: ScannedFile,
   priority: DocxLightPriority,
+  signal?: AbortSignal,
 ): Promise<Awaited<ReturnType<typeof readBilingualDocx>>> => {
   if (isDocxParserInProcessFallback()) {
     return await readBilingualDocx(file.bytes);
@@ -154,6 +161,7 @@ export const readScannedBilingualDocx = async (
     op: "readBilingualDocx",
     bytes: file.bytes,
     priority,
+    signal,
   });
 };
 
@@ -161,6 +169,7 @@ export const extractScannedDocumentStyleSet = async (
   file: ScannedFile,
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
   priority: DocxLightPriority,
+  signal?: AbortSignal,
 ): Promise<Awaited<ReturnType<typeof extractDocumentStyleSetFromDocx>>> => {
   if (isDocxParserInProcessFallback()) {
     return await extractDocumentStyleSetFromDocx(file.bytes, options);
@@ -170,6 +179,7 @@ export const extractScannedDocumentStyleSet = async (
     bytes: file.bytes,
     options,
     priority,
+    signal,
   });
 };
 
@@ -179,11 +189,12 @@ export const extractScannedDocumentStyleSet = async (
  */
 export const verifyScannedDocxSafeToOpen = async (
   file: ScannedFile,
+  signal?: AbortSignal,
 ): Promise<void> => {
   if (isDocxParserInProcessFallback()) {
     return;
   }
-  await getDocxLightWorkerHost().verifySafeToOpen(file.bytes);
+  await getDocxLightWorkerHost().verifySafeToOpen(file.bytes, signal);
 };
 
 export const openScannedDocxReviewer = async (
