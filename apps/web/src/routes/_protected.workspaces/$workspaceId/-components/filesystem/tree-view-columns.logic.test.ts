@@ -10,6 +10,7 @@ import {
   FILESYSTEM_CREATED_BY_ID,
   FILESYSTEM_UPDATED_AT_ID,
   FILESYSTEM_VERSION_ID,
+  filesystemRowContentStyle,
   MIN_COLUMN_WIDTH_PX,
   NAME_COL_ID,
 } from "./tree-view-columns.logic";
@@ -126,8 +127,20 @@ describe("buildGridTemplate", () => {
   test("a phone keeps only the name and actions even with stored widths", () => {
     expect(
       buildGridTemplate(METADATA_COLUMNS, { [NAME_COL_ID]: 735 }, 390),
-    ).toBe("minmax(0px, 1fr) 2rem");
+    ).toBe("minmax(0px, 1fr) 3.5rem");
   });
+  test.each([390, 624, 960, 1280])(
+    "the actions track fits both icon buttons outside the content at %ipx",
+    (width) => {
+      const template = buildGridTemplate(METADATA_COLUMNS, {}, width);
+      const tracks = splitOutsideParentheses(template, " ");
+      const actions = tracks.pop() ?? "";
+      expect(lengthPx(actions, width)).toBeGreaterThanOrEqual(2 * 28);
+      expect(filesystemRowContentStyle(template).gridTemplateColumns).toBe(
+        tracks.join(" "),
+      );
+    },
+  );
   test("a narrow saved name stays readable, and a wide one leaves other columns reachable", () => {
     const widths = { [NAME_COL_ID]: 80 };
     expect(

@@ -4,6 +4,45 @@
     "light": "Hele",
     "toggle": "Vaheta teemat"
   },
+  "apps": {
+    "agreement": "Tarneleping",
+    "chatgptBody": "Otsi oma lepingu teavitamisklausli kohta kohtupraktikat ja loe kohtulahendeid.",
+    "claudeBody": "Kontrolli lähenevaid tähtaegu ja leia iga tähtaja jaoks vajalikud dokumendid.",
+    "close": "Sulge",
+    "codeBody": "Otsi järelevalveasutuste juhendeid ja rühmita need väljaandja järgi.",
+    "codePrompt": "Otsi juhendeid töötajate dokumentide säilitamise kohta.",
+    "codexBody": "Kasuta sama päringut korduvalt, et leida dokumentidest ebatavalisi tingimusi.",
+    "codexPrompt": "Loetle projekti Atlas lepingud, mille etteteatamistähtaeg on üle 30 päeva.",
+    "connect": "Ühenda {app}",
+    "consent": "Saada nõusolekutaotlus · T",
+    "copilotBody": "Proovi koostada tarnijale teade toimiku malli ja äriregistri kande põhjal.",
+    "copilotPrompt": "Koosta tarnijale teade meie malli järgi ja kasuta registrisse kantud aadressi.",
+    "copilotSetup": "Copilot Studio seadistamine",
+    "days": "45 päeva",
+    "deadlines": "Millised on projekti Atlas selle nädala tähtajad?",
+    "desktopBody": "Kasuta rakenduses stella oma ChatGPT või Claude’i tellimust. Kasutus läheb sinu praeguse paketi arvestusse.",
+    "desktopSetup": "Ava arvutis rakendus stella ja vali Seaded → AI → AI-tellimused. Vali ChatGPT või Claude Code ja järgi sisselogimisjuhiseid.",
+    "distribution": "Turustusleping",
+    "explore": "Tutvu CLI ja MCP-ga",
+    "grouped": "Rühmitatud asutuse järgi",
+    "how": "Kuidas ühendada",
+    "inside": "AI rakenduses stella",
+    "intro": "Kasuta oma tellimust stella töölauarakenduses või ühenda rakendus stella oma AI-rakendusega. Vaata toimiku faile, tähtaegu ja malle koos kohtupraktika, seaduste ja äriregistri andmetega.",
+    "next": "Järgmine rakendus",
+    "outside": "stella sinu AI-rakendustes",
+    "permissions": "Sina valid, mida iga rakendusega jagad. Kehtivad sinu õigused rakenduses stella. Näited on illustratiivsed.",
+    "previous": "Eelmine rakendus",
+    "register": "Äriregister",
+    "related": "Seotud kohtulahendid",
+    "reply": "Vaata tarnija vastus üle · R",
+    "rulings": "Leia kohtulahendeid meie tarnelepingu teavitamisklausli kohta.",
+    "signIn": "Logi sisse",
+    "signedIn": "Sisse logitud",
+    "sources": "Lingid allikatele lisatud",
+    "subscriptions": "AI-tellimused",
+    "template": "Teate mall",
+    "title": "Kasuta oma AI-d rakenduses stella."
+  },
   "askAi": {
     "copy": "Kopeeri viip",
     "label": "Küsi tehisintellektilt stella kohta"
@@ -44,7 +83,7 @@
     "title": "Pane tehisintellekt igas toimikus tööle."
   },
   "home": {
-    "ctaTitle": "Too tehisintellekt oma juriidilisse töösse."
+    "ctaTitle": "Alusta ühest toimikust."
   },
   "mcpProof": {
     "contextBody": "Too heakskiidetud toimikud ja õigusandmed Claude'i või mis tahes MCP-ga ühilduvasse kliendisse.",

@@ -1,0 +1,37 @@
+swagger: "2.0"
+info:
+  title: stella
+  description: Find matters and read documents the signed-in user can access in stella.
+  version: "1.0.0"
+host: api.stll.app
+basePath: /
+schemes:
+  - https
+securityDefinitions:
+  stellaOAuth:
+    type: oauth2
+    flow: accessCode
+    authorizationUrl: https://my.stll.app/api/auth/oauth2/authorize
+    tokenUrl: https://my.stll.app/api/auth/oauth2/token
+    scopes:
+      offline_access: Refresh the signed-in user’s connection.
+      "stella:search": Search accessible records.
+      "stella:read": Read accessible matters and documents.
+security:
+  - stellaOAuth:
+      - offline_access
+      - "stella:search"
+      - "stella:read"
+paths:
+  /mcp:
+    post:
+      summary: Find matters and read documents in stella
+      x-ms-agentic-protocol: mcp-streamable-1.0
+      operationId: InvokeMCP
+      responses:
+        "200":
+          description: MCP response
+        "202":
+          description: MCP notification accepted
+        "401":
+          description: Sign in to stella with your own connection.
