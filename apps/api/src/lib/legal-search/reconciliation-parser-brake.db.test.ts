@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -35,12 +35,15 @@ import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import {
   DOCX_BRAKE_MAX_ATTEMPTS_PER_TICK,
   PARSER_BRAKE_REASON,
+  PARSER_BRAKE_REASONS,
 } from "@/api/lib/legal-search/parser-brake-constants";
 import {
   beginReconciliationParserBrakeAttempt,
   countParserBrakeHeldByReason,
   deferParkedSliceRetries,
   finishReconciliationParserBrakeAttempt,
+  isHeldByParserBrake,
+  notHeldByParserBrake,
   parkReconciliationItem,
   refreshTrackedReconciliationItems,
   selectDueReconciliationItems,
@@ -122,7 +125,8 @@ beforeAll(async () => {
               AND "parser_brake_version" IS NULL
               AND "parser_brake_sha256" IS NULL
             ) OR (
-              "parser_brake_reason" IN ('started', 'docx-brake:memory', 'docx-brake:size', 'docx-brake:timeout', 'docx-brake:crash')
+              "parser_brake_reason" IS NOT NULL
+              AND "parser_brake_reason" IN ('started', 'docx-brake:memory', 'docx-brake:size', 'docx-brake:timeout', 'docx-brake:crash')
               AND "parser_brake_attempts" IS NOT NULL
               AND "parser_brake_attempts" >= 0
               AND "parser_brake_version" IS NOT NULL
@@ -281,7 +285,8 @@ test("timeout and crash stay due below 3 tries, then hold after 3rd try; busy ro
       ),
     );
   const census = await countParserBrakeHeldByReason(scopedDb, sourceId);
-  expect(census).toEqual({ [PARSER_BRAKE_REASON.TIMEOUT]: 1 });
+  expect(census[PARSER_BRAKE_REASON.TIMEOUT]?.count).toBe(1);
+  expect(census[PARSER_BRAKE_REASON.TIMEOUT]?.oldestAt).toBeInstanceOf(Date);
 });
 
 test("process crash leaving 'started' holds after 3 crashes; changed listing clears brake columns; deferParkedSliceRetries skips held rows", async () => {
@@ -374,22 +379,60 @@ test("all-or-none CHECK constraint rejects partial brake columns and negative at
     nextAttemptAt: new Date("2026-06-01T00:00:00.000Z"),
   });
 
-  const partialErr = await rejectionOf(
-    db.insert(caseLawReconciliationItems).values({
-      id: createSafeId<"caseLawReconciliationItem">(),
-      sourceId,
-      slice: "2026",
-      identityKey: "document:partial-brake",
-      payload: { id: "partial" },
-      status: RECONCILIATION_ITEM_STATUS.PARKED,
-      attempts: 1,
-      nextAttemptAt: new Date("2026-06-01T00:00:00.000Z"),
+  // Each of the 4 columns alone as NULL (with the other 3 set) must be rejected.
+  const partialRows = [
+    {
+      identityKey: "document:null-reason",
+      parserBrakeReason: null,
+      parserBrakeAttempts: 1,
+      parserBrakeVersion: DOCX_PARSER_BRAKE_VERSION,
+      parserBrakeSha256: "d".repeat(64),
+    },
+    {
+      identityKey: "document:null-attempts",
       parserBrakeReason: PARSER_BRAKE_REASON.MEMORY,
-    }),
-  );
-  expect(
-    partialErr instanceof Error ? String(partialErr.cause) : String(partialErr),
-  ).toContain("case_law_reconciliation_items_parser_brake_complete");
+      parserBrakeAttempts: null,
+      parserBrakeVersion: DOCX_PARSER_BRAKE_VERSION,
+      parserBrakeSha256: "d".repeat(64),
+    },
+    {
+      identityKey: "document:null-version",
+      parserBrakeReason: PARSER_BRAKE_REASON.MEMORY,
+      parserBrakeAttempts: 1,
+      parserBrakeVersion: null,
+      parserBrakeSha256: "d".repeat(64),
+    },
+    {
+      identityKey: "document:null-sha",
+      parserBrakeReason: PARSER_BRAKE_REASON.MEMORY,
+      parserBrakeAttempts: 1,
+      parserBrakeVersion: DOCX_PARSER_BRAKE_VERSION,
+      parserBrakeSha256: null,
+    },
+  ];
+  for (const row of partialRows) {
+    const partialErr = await rejectionOf(
+      db.insert(caseLawReconciliationItems).values({
+        id: createSafeId<"caseLawReconciliationItem">(),
+        sourceId,
+        slice: "2026",
+        identityKey: row.identityKey,
+        payload: { id: row.identityKey },
+        status: RECONCILIATION_ITEM_STATUS.PARKED,
+        attempts: 1,
+        nextAttemptAt: new Date("2026-06-01T00:00:00.000Z"),
+        parserBrakeReason: row.parserBrakeReason,
+        parserBrakeAttempts: row.parserBrakeAttempts,
+        parserBrakeVersion: row.parserBrakeVersion,
+        parserBrakeSha256: row.parserBrakeSha256,
+      }),
+    );
+    expect(
+      partialErr instanceof Error
+        ? String(partialErr.cause)
+        : String(partialErr),
+    ).toContain("case_law_reconciliation_items_parser_brake_complete");
+  }
 
   const negativeErr = await rejectionOf(
     db.insert(caseLawReconciliationItems).values({
@@ -489,9 +532,34 @@ test("25-per-tick cap stops after 25 attempts and dry-run replay writes nothing"
   ).toEqual({ kind: "failed", reason: PARSER_BRAKE_REASON.TIMEOUT });
   expect(
     classifyCourtDocxBrakeError(
-      new SubprocessError({ message: "c", exitCode: 137, termination: null }),
+      new SubprocessError({
+        message: "c",
+        exitCode: 137,
+        termination: null,
+        workerStarted: true,
+      }),
     ),
   ).toEqual({ kind: "failed", reason: PARSER_BRAKE_REASON.CRASH });
+  // Spawn refusal / missing worker file / unstarted worker rolls back instead of holding every court DOCX.
+  expect(
+    classifyCourtDocxBrakeError(
+      new SubprocessError({
+        message: "Worker did not start: ENOENT",
+        exitCode: null,
+        termination: null,
+      }),
+    ),
+  ).toEqual({ kind: "rollback" });
+  expect(
+    classifyCourtDocxBrakeError(
+      new SubprocessError({
+        message: "DOCX parser worker cancelled",
+        exitCode: null,
+        termination: { reason: "cancelled", signalCode: "SIGKILL" },
+        workerStarted: true,
+      }),
+    ),
+  ).toEqual({ kind: "rollback" });
   expect(
     classifyCourtDocxBrakeError(
       new WorkRefusal({
@@ -523,4 +591,283 @@ test("EXPLAIN of due-read query uses the open-due index cleanly with the brake p
     [sourceId, "2026-06-01T00:00:00.000Z", DOCX_PARSER_BRAKE_VERSION],
   );
   expect(plan.rows.length).toBeGreaterThan(0);
+});
+
+test("isHeldByParserBrake and notHeldByParserBrake partition every possible row state", async () => {
+  const sourceId = await createSource("partition-property");
+  const running = DOCX_PARSER_BRAKE_VERSION;
+  const versions = [null, running, `${running}+older`];
+  let idx = 0;
+
+  // Insert one row for every valid combination of (version, reason, attempts 0..4) + all-null.
+  await db.insert(caseLawReconciliationItems).values({
+    id: createSafeId<"caseLawReconciliationItem">(),
+    sourceId,
+    slice: "2026",
+    identityKey: `document:part-${String(idx++)}`,
+    payload: { id: "null" },
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: new Date("2026-06-01T00:00:00.000Z"),
+  });
+
+  for (const version of versions) {
+    if (version === null) {
+      continue;
+    }
+    for (const reason of PARSER_BRAKE_REASONS) {
+      for (const attempts of [0, 1, 2, 3, 4]) {
+        await db.insert(caseLawReconciliationItems).values({
+          id: createSafeId<"caseLawReconciliationItem">(),
+          sourceId,
+          slice: "2026",
+          identityKey: `document:part-${String(idx++)}`,
+          payload: { id: `${reason}-${String(attempts)}` },
+          status: RECONCILIATION_ITEM_STATUS.PARKED,
+          attempts: 1,
+          nextAttemptAt: new Date("2026-06-01T00:00:00.000Z"),
+          parserBrakeReason: reason,
+          parserBrakeAttempts: attempts,
+          parserBrakeVersion: version,
+          parserBrakeSha256: "e".repeat(64),
+        });
+      }
+    }
+  }
+
+  const rows = await db
+    .select({
+      identityKey: caseLawReconciliationItems.identityKey,
+      held: sql<boolean>`COALESCE(${isHeldByParserBrake(running)}, FALSE)`,
+      notHeld: sql<boolean>`${notHeldByParserBrake(running)}`,
+    })
+    .from(caseLawReconciliationItems)
+    .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+
+  expect(rows.length).toBe(idx);
+  for (const row of rows) {
+    expect(row.held !== row.notHeld).toBe(true);
+  }
+});
+
+test("30-item batch sharing one tick budget stops at 25 and leaves items 26-30 untouched for next tick", async () => {
+  const sourceId = await createSource("slice-walk-30-items");
+  const baseNow = new Date("2026-06-01T00:00:00.000Z");
+  const scanned = await scanUpload({
+    bytes: new Uint8Array(await documentToDocx(createEmptyDocument())),
+    declaredMimeType: DOCX_MIME_TYPE,
+    fileName: "decision.docx",
+  });
+  if (scanned.isErr()) {
+    panic("Expected test DOCX scan to succeed");
+  }
+
+  const keys: string[] = [];
+  for (let i = 1; i <= 30; i++) {
+    const key = docKey(`walk-doc-${String(i)}`);
+    keys.push(key);
+    await parkReconciliationItem(scopedDb, {
+      sourceId,
+      leaseToken: LEASE_TOKEN,
+      slice: "2026",
+      identityKey: key,
+      payload: { id: i },
+      revisionOf: (p) => p,
+      errorTag: "queued",
+      now: baseNow,
+    });
+  }
+
+  const tickBudget = createDocxBrakeTickBudget(
+    DOCX_BRAKE_MAX_ATTEMPTS_PER_TICK,
+  );
+  let processed = 0;
+  let deferred = 0;
+  for (const key of keys) {
+    if (tickBudget.used >= tickBudget.max) {
+      deferred += 1;
+      continue;
+    }
+    const aborted = new AbortController();
+    aborted.abort();
+    await rejectionOf(
+      withReconciliationDocxBrakeScope(
+        {
+          db: scopedDb,
+          sourceId,
+          leaseToken: LEASE_TOKEN,
+          identityKey: key,
+          now: () => baseNow,
+          tickBudget,
+        },
+        async () =>
+          await parseCourtDocxWithBrake(
+            scanned.value,
+            undefined,
+            aborted.signal,
+          ),
+      ),
+    );
+    processed += 1;
+  }
+
+  expect(processed).toBe(25);
+  expect(deferred).toBe(5);
+  expect(tickBudget.used).toBe(25);
+
+  // All 5 deferred items remain due with zero brake attempts spent.
+  const remainingDue = await selectDueReconciliationItems(scopedDb, {
+    sourceId,
+    now: new Date("2026-07-01T00:00:00.000Z"),
+    limit: 50,
+  });
+  for (const key of keys.slice(25)) {
+    const row = await readRow(sourceId, key);
+    expect(row?.parserBrakeAttempts).toBeNull();
+    expect(remainingDue.some((r) => r.identityKey === key)).toBe(true);
+  }
+});
+
+test("multi-file decision: file A succeeding preserves file B timeout count and holds after 3 tries", async () => {
+  const sourceId = await createSource("multi-file-decision");
+  const identityKey = docKey("cz-uohs-multi-1");
+  const shaA = "1".repeat(64);
+  const shaB = "2".repeat(64);
+  const t0 = new Date("2026-06-01T00:00:00.000Z");
+
+  await parkReconciliationItem(scopedDb, {
+    sourceId,
+    leaseToken: LEASE_TOKEN,
+    slice: "2026",
+    identityKey,
+    payload: { id: "cz-uohs-multi-1" },
+    revisionOf: (p) => p,
+    errorTag: "initial",
+    now: t0,
+  });
+
+  for (let tick = 1; tick <= 3; tick++) {
+    const tickNow = new Date(t0.getTime() + tick * 60_000);
+    // File A succeeds first on every try.
+    const beginA = await beginReconciliationParserBrakeAttempt(scopedDb, {
+      sourceId,
+      leaseToken: LEASE_TOKEN,
+      identityKey,
+      parserVersion: DOCX_PARSER_BRAKE_VERSION,
+      sha256: shaA,
+      now: tickNow,
+    });
+    expect(beginA.outcome).toBe("recorded");
+    if (beginA.outcome === "recorded") {
+      await finishReconciliationParserBrakeAttempt(scopedDb, {
+        sourceId,
+        leaseToken: LEASE_TOKEN,
+        identityKey,
+        parserVersion: DOCX_PARSER_BRAKE_VERSION,
+        sha256: shaA,
+        outcome: { type: "succeeded" },
+        previous: beginA.previous,
+      });
+    }
+
+    // File B times out next on the same row.
+    const beginB = await beginReconciliationParserBrakeAttempt(scopedDb, {
+      sourceId,
+      leaseToken: LEASE_TOKEN,
+      identityKey,
+      parserVersion: DOCX_PARSER_BRAKE_VERSION,
+      sha256: shaB,
+      now: tickNow,
+    });
+    expect(beginB.outcome).toBe("recorded");
+    if (beginB.outcome === "recorded") {
+      expect(beginB.attempts).toBe(tick);
+      await finishReconciliationParserBrakeAttempt(scopedDb, {
+        sourceId,
+        leaseToken: LEASE_TOKEN,
+        identityKey,
+        parserVersion: DOCX_PARSER_BRAKE_VERSION,
+        sha256: shaB,
+        outcome: { type: "failed", reason: PARSER_BRAKE_REASON.TIMEOUT },
+        previous: beginB.previous,
+      });
+    }
+  }
+
+  // After 3 tries, file B is held and the row is no longer due.
+  const heldRow = await readRow(sourceId, identityKey);
+  expect(heldRow?.parserBrakeReason).toBe(PARSER_BRAKE_REASON.TIMEOUT);
+  expect(heldRow?.parserBrakeAttempts).toBe(3);
+  expect(heldRow?.parserBrakeSha256).toBe(shaB);
+  expect(
+    await selectDueReconciliationItems(scopedDb, {
+      sourceId,
+      now: new Date("2026-07-01T00:00:00.000Z"),
+      limit: 50,
+    }),
+  ).toEqual([]);
+});
+
+test("three network errors hold nothing and orderly abort rolls back started attempt", async () => {
+  const sourceId = await createSource("network-and-abort");
+  const identityKey = docKey("doc-net-1");
+  const t0 = new Date("2026-06-01T00:00:00.000Z");
+
+  for (let i = 1; i <= 3; i++) {
+    await parkReconciliationItem(scopedDb, {
+      sourceId,
+      leaseToken: LEASE_TOKEN,
+      slice: "2026",
+      identityKey,
+      payload: { id: "doc-net-1" },
+      revisionOf: (p) => p,
+      errorTag: "http-503",
+      now: new Date(t0.getTime() + i * 60_000),
+    });
+  }
+  const afterNet = await readRow(sourceId, identityKey);
+  expect(afterNet?.attempts).toBe(3);
+  expect(afterNet?.parserBrakeReason).toBeNull();
+  expect(
+    (
+      await selectDueReconciliationItems(scopedDb, {
+        sourceId,
+        now: new Date("2026-07-01T00:00:00.000Z"),
+        limit: 50,
+      })
+    ).map((r) => r.identityKey),
+  ).toEqual([identityKey]);
+
+  // Orderly abort through parseCourtDocxWithBrake rolls back 'started'.
+  const scanned = await scanUpload({
+    bytes: new Uint8Array(await documentToDocx(createEmptyDocument())),
+    declaredMimeType: DOCX_MIME_TYPE,
+    fileName: "decision.docx",
+  });
+  if (scanned.isErr()) {
+    panic("Expected test DOCX scan to succeed");
+  }
+  const abortController = new AbortController();
+  abortController.abort();
+  await rejectionOf(
+    withReconciliationDocxBrakeScope(
+      {
+        db: scopedDb,
+        sourceId,
+        leaseToken: LEASE_TOKEN,
+        identityKey,
+        now: () => new Date("2026-06-02T00:00:00.000Z"),
+        tickBudget: createDocxBrakeTickBudget(),
+      },
+      async () =>
+        await parseCourtDocxWithBrake(
+          scanned.value,
+          undefined,
+          abortController.signal,
+        ),
+    ),
+  );
+  const afterAbort = await readRow(sourceId, identityKey);
+  expect(afterAbort?.parserBrakeReason).toBeNull();
+  expect(afterAbort?.parserBrakeAttempts).toBeNull();
 });

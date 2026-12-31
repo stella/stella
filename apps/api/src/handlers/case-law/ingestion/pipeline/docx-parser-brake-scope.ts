@@ -43,6 +43,8 @@ export type ReconciliationDocxBrakeScope = {
   readonly now: () => Date;
   readonly parserVersion?: string | undefined;
   readonly tickBudget: DocxBrakeTickBudget;
+  /** Set once this decision has started at least one DOCX parse, so a multi-file decision (>25 files) can finish once started. */
+  itemStarted?: boolean | undefined;
   lastBrakeFailure?: ParserBrakeState | undefined;
 };
 
@@ -90,7 +92,17 @@ export const classifyCourtDocxBrakeError = (
     }
   }
   if (SubprocessError.is(error)) {
-    return { kind: "failed", reason: PARSER_BRAKE_REASON.CRASH };
+    // Only a worker that started and died while reading this file counts as a
+    // crash of the file. Spawn refusals, missing worker files, machine OOM
+    // before start, and orderly cancellations roll back instead of holding
+    // every court DOCX.
+    if (
+      error.workerStarted === true &&
+      error.termination?.reason !== "cancelled"
+    ) {
+      return { kind: "failed", reason: PARSER_BRAKE_REASON.CRASH };
+    }
+    return { kind: "rollback" };
   }
   return { kind: "rollback" };
 };
@@ -115,7 +127,7 @@ export const parseCourtDocxWithBrake = async (
     });
   }
 
-  if (scope.tickBudget.used >= scope.tickBudget.max) {
+  if (!scope.itemStarted && scope.tickBudget.used >= scope.tickBudget.max) {
     throw new WorkRefusal({
       message: "DOCX parser per-tick reconciliation budget reached",
       reason: "busy",
@@ -123,6 +135,7 @@ export const parseCourtDocxWithBrake = async (
       pool: "docx-light",
     });
   }
+  scope.itemStarted = true;
   scope.tickBudget.used += 1;
 
   const parserVersion = scope.parserVersion ?? DOCX_PARSER_BRAKE_VERSION;
@@ -152,6 +165,8 @@ export const parseCourtDocxWithBrake = async (
         sourceId: scope.sourceId,
         leaseToken: scope.leaseToken,
         identityKey: scope.identityKey,
+        parserVersion,
+        sha256,
         outcome: { type: "succeeded" },
         previous: began.previous,
       });
@@ -165,6 +180,8 @@ export const parseCourtDocxWithBrake = async (
       sourceId: scope.sourceId,
       leaseToken: scope.leaseToken,
       identityKey: scope.identityKey,
+      parserVersion,
+      sha256,
       outcome:
         classified.kind === "failed"
           ? { type: "failed", reason: classified.reason }

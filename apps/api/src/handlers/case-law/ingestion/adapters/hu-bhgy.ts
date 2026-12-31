@@ -809,6 +809,7 @@ const decisionIdentifiers = (
  */
 const readHuBhgyDocument = async (
   document: DecisionDocument,
+  signal?: AbortSignal,
 ): Promise<FolioDocument> => {
   if (document.contentType === RTF_MIME_TYPE) {
     return readRtf(document.bytes);
@@ -824,6 +825,7 @@ const readHuBhgyDocument = async (
       detectVariables: false,
       preloadFonts: false,
     },
+    signal,
   );
 };
 
@@ -846,6 +848,7 @@ export type AssembleHuBhgyOptions = {
   row: HuBhgyRow;
   document: DecisionDocument | undefined;
   rawParts: SourceRawParts;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -859,6 +862,7 @@ export const assembleHuBhgyDecision = async ({
   document,
   rawParts,
   row,
+  signal,
 }: AssembleHuBhgyOptions): Promise<HuBhgyBuildResult> => {
   const { IndexId } = row;
   const caseNumber = row.Azonosito;
@@ -886,7 +890,7 @@ export const assembleHuBhgyDecision = async ({
       : await Result.tryPromise({
           try: async () =>
             parseHuBhgyDecision({
-              document: await readHuBhgyDocument(document),
+              document: await readHuBhgyDocument(document, signal),
               listedCaseNumber: caseNumber,
               listedDecisionYear: row.HatarozatEve,
               court,
@@ -1077,6 +1081,7 @@ const buildHuBhgyDecision = async ({
         row: normalized,
         document: fetched.document,
         rawParts: huBhgyRawPartsOf(row, fetched.document),
+        signal,
       });
     case "unread": {
       const listed = await assembleHuBhgyDecision({

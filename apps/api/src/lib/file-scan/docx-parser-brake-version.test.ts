@@ -34,7 +34,7 @@ const hashFiles = (files: readonly string[]): string => {
 // are never stranded on an unchanged version string.
 const EXPECTED_WORKER_CODE_FINGERPRINT = {
   revision: 1,
-  sha256: "d36216a3f5cb710bdf2a721ba4d09cf2e1f2f7b9b142410e3b490cf84ee4236e",
+  sha256: "a8d02598f623ec7ea49521b544885eb013c096ff26c9d276505e5eb5d84d480e",
 } as const;
 
 describe("DOCX parser brake version, replay classification, and court metric isolation", () => {
@@ -67,8 +67,8 @@ describe("DOCX parser brake version, replay classification, and court metric iso
     );
   });
 
-  test("classifyReplayFailure maps DOCX brake errors to row-scoped adapter-exception", () => {
-    const cases: readonly unknown[] = [
+  test("classifyReplayFailure maps DOCX brake limits/crashes to row-scoped adapter-exception and keeps busy separate", () => {
+    const rowCases: readonly unknown[] = [
       new DocumentParserLimitError({
         op: "parseDocx",
         reason: "memory",
@@ -84,23 +84,29 @@ describe("DOCX parser brake version, replay classification, and court metric iso
         reason: "size",
         message: "size limit",
       }),
+      new SubprocessError({
+        message: "worker crashed",
+        exitCode: 137,
+        termination: null,
+        workerStarted: true,
+      }),
+    ];
+    for (const error of rowCases) {
+      const classified = classifyReplayFailure(error);
+      expect(classified.code).toBe("adapter-exception");
+      expect(classified.scope).toBe("row");
+    }
+
+    const busyClassified = classifyReplayFailure(
       new WorkRefusal({
         message: "busy",
         reason: "busy",
         retryAfterMs: 1000,
         pool: "docx-light",
       }),
-      new SubprocessError({
-        message: "worker crashed",
-        exitCode: 137,
-        termination: null,
-      }),
-    ];
-    for (const error of cases) {
-      const classified = classifyReplayFailure(error);
-      expect(classified.code).toBe("adapter-exception");
-      expect(classified.scope).toBe("row");
-    }
+    );
+    expect(busyClassified.code).toBe("writer-retryable");
+    expect(busyClassified.scope).toBe("systemic");
   });
 
   test("caller: court does not increment product outcome counters", async () => {

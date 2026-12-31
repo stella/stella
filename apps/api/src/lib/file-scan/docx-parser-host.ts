@@ -651,6 +651,7 @@ const createWorkerLifecycle = ({
               exitCode: null,
               message: "DOCX parser worker returned unreadable binary frame",
               termination: null,
+              workerStarted: true,
             }),
         });
         if (Result.isError(decodedResult)) {
@@ -665,6 +666,7 @@ const createWorkerLifecycle = ({
               exitCode: null,
               message: "DOCX parser worker returned invalid response envelope",
               termination: null,
+              workerStarted: true,
             }),
           );
           return;
@@ -697,11 +699,18 @@ const createWorkerLifecycle = ({
         managed.activeCall = null;
         pending.reject(
           Result.isError(exitResult)
-            ? exitResult.error
+            ? new SubprocessError({
+                message: exitResult.error.message,
+                exitCode: exitResult.error.exitCode,
+                termination: exitResult.error.termination,
+                workerStarted: true,
+                cause: exitResult.error.cause,
+              })
             : new SubprocessError({
                 exitCode: 0,
                 message: "DOCX parser worker exited before answering",
                 termination: null,
+                workerStarted: true,
               }),
         );
       }
@@ -976,6 +985,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
         exitCode: 0,
         message: "DOCX parser worker failed unexpectedly",
         termination: null,
+        workerStarted: true,
       });
       return Result.err(mapWorkerFailure(crash));
     }
@@ -986,6 +996,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
             exitCode: 0,
             message: "DOCX parser worker returned unexpected result shape",
             termination: null,
+            workerStarted: true,
           }),
         ),
       );

@@ -276,6 +276,7 @@ import {
 } from "@/api/lib/legal-search/reconciliation-payload";
 import {
   closeLegacyAnnualItems,
+  countParserBrakeHeldByReason,
   countTrackedReconciliationItems,
   deferParkedSliceRetries,
   hasLegacyAnnualItems,
@@ -298,6 +299,7 @@ import {
   retiresReportedRecord,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -1883,7 +1885,7 @@ type IngestItemOptions = {
   isolatedPart?: CanaryPublisherPart | undefined;
   turn: ReconciliationTurn;
   observeFailureInSample?: ((error: unknown) => void) | undefined;
-  docxBrakeTickBudget?: DocxBrakeTickBudget | undefined;
+  docxBrakeTickBudget: DocxBrakeTickBudget;
 };
 
 const beforeReconciliationMark = async (
@@ -2179,6 +2181,12 @@ const failListedItem = async (
   if (signal.aborted || holdsOnRefusal(options, error)) {
     throw error;
   }
+  // DOCX worker busy / tick budget reached is transient capacity, not a fault
+  // of the decision: defer without spending an attempt or widening backoff.
+  if (WorkRefusal.is(error) && error.pool === "docx-light") {
+    summary.deferred += 1;
+    return;
+  }
   summary.failed += 1;
   reportItemFailure({
     adapterKey,
@@ -2404,7 +2412,7 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     leaseToken: lease.leaseToken,
     identityKey: item.identityKey,
     now: () => now,
-    tickBudget: options.docxBrakeTickBudget ?? createDocxBrakeTickBudget(),
+    tickBudget: options.docxBrakeTickBudget,
   };
   const park = async (tag: string) => await parkListedItem(options, tag);
 
@@ -3915,9 +3923,15 @@ const recheckTextlessHeldRows = async ({
   const rows = candidates.filter(({ id }) => claims.has(id));
   /** The claimed rows a governor hold left untried. */
   let untried: typeof rows = [];
+  const docxBrakeTickBudget = createDocxBrakeTickBudget();
   for (const [index, row] of rows.entries()) {
     turn.progress(index === 0 ? undefined : "item");
     signal.throwIfAborted();
+    if (docxBrakeTickBudget.used >= docxBrakeTickBudget.max) {
+      untried = rows.slice(index);
+      summary.deferred += untried.length;
+      break;
+    }
     if (index > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
@@ -4032,6 +4046,7 @@ const recheckTextlessHeldRows = async ({
         await recheck.buildDecisionFromStored(stored, buildSignal),
       failureDisposition: "hold",
       signal,
+      docxBrakeTickBudget,
     });
     const held = await ingestion.catch(
       async (error: unknown) => await holdOnRefusal(error, identityKey),
@@ -4579,6 +4594,19 @@ const retryParkedItems = async (
     onlySlice: resumed?.slice,
     publicationOnly: adapterKey === ADAPTER_KEYS.CZ_US,
   });
+  const heldByBrake = await countParserBrakeHeldByReason(scopedDb, sourceId);
+  const heldByBrakeTotal = Object.values(heldByBrake).reduce(
+    (sum, entry) => sum + entry.count,
+    0,
+  );
+  if (heldByBrakeTotal > 0) {
+    logger.warn("case_law.reconciliation.parser_brake_held", {
+      sourceId,
+      adapterKey,
+      total: heldByBrakeTotal,
+      byReason: heldByBrake,
+    });
+  }
   turn.progress();
   summary.keyable = due.length;
   // The runner deadline reserves one whole listing. Pick the oldest due

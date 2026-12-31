@@ -656,6 +656,7 @@ type CzUohsDocumentText =
 const readCzUohsDocumentText = async (
   bytes: Uint8Array,
   format: CzUohsDocumentFormat,
+  signal?: AbortSignal,
 ): Promise<CzUohsDocumentText> => {
   switch (format) {
     case CZ_UOHS_DOCUMENT_FORMAT.PDF:
@@ -685,6 +686,7 @@ const readCzUohsDocumentText = async (
               adapterKey: ADAPTER_KEYS.CZ_UOHS,
             }),
             { detectVariables: false, preloadFonts: false },
+            signal,
           ),
         ),
       };
@@ -1286,14 +1288,16 @@ const readCzUohsFile = async ({
   format,
   index,
   url,
+  signal,
 }: {
   bytes: Uint8Array;
   format: CzUohsDocumentFormat;
   index: number;
   url: string;
+  signal?: AbortSignal | undefined;
 }): Promise<CzUohsFileRead> => {
   const extracted = await courtFileOutcome(
-    async () => await readCzUohsDocumentText(bytes, format),
+    async () => await readCzUohsDocumentText(bytes, format, signal),
   );
   if (Result.isError(extracted)) {
     if (isCourtDocxBrakeError(extracted.error)) {
@@ -1381,6 +1385,9 @@ const failsBefore = (
   textIndex = Number.POSITIVE_INFINITY,
 ): boolean => failures.some(({ index }) => index < textIndex);
 
+const readSignalOf = (read: CzUohsDocumentRead): AbortSignal | undefined =>
+  read.type === "publisher" ? read.signal : undefined;
+
 const assembleCzUohsDecision = async ({
   record,
   read,
@@ -1462,6 +1469,7 @@ const assembleCzUohsDecision = async ({
       format,
       index,
       url: documentUrl,
+      signal: readSignalOf(read),
     });
     if (file.type === "failed") {
       documentFailures.push(file.failure);

@@ -18,12 +18,12 @@ import {
   count,
   eq,
   gt,
-  gte,
   inArray,
   isNull,
   like,
   lt,
   lte,
+  min,
   ne,
   notInArray,
   or,
@@ -82,6 +82,7 @@ import { escapeLike } from "@/api/lib/escape-like";
 import { DOCX_PARSER_BRAKE_VERSION } from "@/api/lib/file-scan/docx-parser-host";
 import {
   PARSER_BRAKE_REASON,
+  PARSER_BRAKE_REASONS,
   PARSER_BRAKE_THRESHOLDS,
   type ParserBrakeReason,
   type TerminalParserBrakeReason,
@@ -718,8 +719,25 @@ const resolveBrakeColumnsUpdate = (
 const resolveFinishBrakePatch = (
   outcome: FinishParserBrakeOutcome,
   previous: ParserBrakeState | null,
+  sha256: string,
+  parserVersion: string,
 ) => {
   if (outcome.type === "succeeded") {
+    // In a multi-file decision (e.g. cz-uohs), file A succeeding must NOT wipe
+    // a prior brake state recorded for a different file B of the same parser
+    // version, otherwise file B would reset to attempt 1 on every tick.
+    if (
+      previous !== null &&
+      previous.version === parserVersion &&
+      previous.sha256 !== sha256
+    ) {
+      return {
+        parserBrakeReason: previous.reason,
+        parserBrakeAttempts: previous.attempts,
+        parserBrakeVersion: previous.version,
+        parserBrakeSha256: previous.sha256,
+      };
+    }
     return {
       parserBrakeReason: null,
       parserBrakeAttempts: null,
@@ -1561,72 +1579,33 @@ type DeferParkedSliceRetriesInput = ReconciliationLease & {
   runningParserVersion?: string | undefined;
 };
 
+const parserBrakeReasonThresholdMetSql = (): SQLWrapper => {
+  const branches = PARSER_BRAKE_REASONS.map(
+    (reason) =>
+      sql`(${caseLawReconciliationItems.parserBrakeReason} = ${reason} AND ${caseLawReconciliationItems.parserBrakeAttempts} >= ${PARSER_BRAKE_THRESHOLDS[reason]})`,
+  );
+  return sql`(${sql.join(branches, sql` OR `)})`;
+};
+
 /**
  * Shared predicate for rows currently held back by the DOCX parser brake.
  * A row is held only while its stored version matches the running parser
- * version AND its brake attempt count reached the threshold for its reason
- * (1 for memory/size, 3 for timeout/crash/started). A version bump or limit
- * raise wakes held rows automatically without a bulk write or revival count.
+ * version AND its brake attempt count reached `PARSER_BRAKE_THRESHOLDS[reason]`.
+ * A version bump or limit raise wakes held rows automatically without a bulk
+ * write or revival count.
  */
 export const isHeldByParserBrake = (
   runningParserVersion: string = DOCX_PARSER_BRAKE_VERSION,
 ) =>
   and(
     eq(caseLawReconciliationItems.parserBrakeVersion, runningParserVersion),
-    or(
-      and(
-        inArray(caseLawReconciliationItems.parserBrakeReason, [
-          PARSER_BRAKE_REASON.MEMORY,
-          PARSER_BRAKE_REASON.SIZE,
-        ]),
-        gte(
-          caseLawReconciliationItems.parserBrakeAttempts,
-          PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.MEMORY],
-        ),
-      ),
-      and(
-        inArray(caseLawReconciliationItems.parserBrakeReason, [
-          PARSER_BRAKE_REASON.TIMEOUT,
-          PARSER_BRAKE_REASON.CRASH,
-          PARSER_BRAKE_REASON.STARTED,
-        ]),
-        gte(
-          caseLawReconciliationItems.parserBrakeAttempts,
-          PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.TIMEOUT],
-        ),
-      ),
-    ),
-  );
+    parserBrakeReasonThresholdMetSql(),
+  ) ?? panic("Expected parser brake held predicate");
 
 /** Shared predicate for every reader of due or owed reconciliation items. */
 export const notHeldByParserBrake = (
   runningParserVersion: string = DOCX_PARSER_BRAKE_VERSION,
-) =>
-  or(
-    isNull(caseLawReconciliationItems.parserBrakeVersion),
-    ne(caseLawReconciliationItems.parserBrakeVersion, runningParserVersion),
-    and(
-      inArray(caseLawReconciliationItems.parserBrakeReason, [
-        PARSER_BRAKE_REASON.MEMORY,
-        PARSER_BRAKE_REASON.SIZE,
-      ]),
-      lt(
-        caseLawReconciliationItems.parserBrakeAttempts,
-        PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.MEMORY],
-      ),
-    ),
-    and(
-      inArray(caseLawReconciliationItems.parserBrakeReason, [
-        PARSER_BRAKE_REASON.TIMEOUT,
-        PARSER_BRAKE_REASON.CRASH,
-        PARSER_BRAKE_REASON.STARTED,
-      ]),
-      lt(
-        caseLawReconciliationItems.parserBrakeAttempts,
-        PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.TIMEOUT],
-      ),
-    ),
-  );
+) => sql`NOT COALESCE(${isHeldByParserBrake(runningParserVersion)}, FALSE)`;
 
 /** One failed listing affects every queued retry for that slice, across batches. */
 export const deferParkedSliceRetries = async (
@@ -1827,18 +1806,24 @@ export const countReconciliationItems = async (
   return counts;
 };
 
-/** Census of rows currently held by the parser brake, grouped by brake reason (never `last_error`). */
+export type ParserBrakeReasonCensus = {
+  readonly count: number;
+  readonly oldestAt: Date | null;
+};
+
+/** Census of rows currently held by the parser brake, grouped by brake reason (never `last_error`), with oldest date per reason. */
 export const countParserBrakeHeldByReason = async (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
   runningParserVersion: string = DOCX_PARSER_BRAKE_VERSION,
-): Promise<Partial<Record<ParserBrakeReason, number>>> => {
+): Promise<Partial<Record<ParserBrakeReason, ParserBrakeReasonCensus>>> => {
   const rows = await scopedDb(
     async (tx) =>
       await tx
         .select({
           reason: caseLawReconciliationItems.parserBrakeReason,
           total: count(),
+          oldestAt: min(caseLawReconciliationItems.firstSeenAt),
         })
         .from(caseLawReconciliationItems)
         .where(
@@ -1855,10 +1840,18 @@ export const countParserBrakeHeldByReason = async (
   return Object.fromEntries(
     rows
       .filter(
-        (row): row is { reason: ParserBrakeReason; total: number } =>
-          row.reason !== null,
+        (
+          row,
+        ): row is {
+          reason: ParserBrakeReason;
+          total: number;
+          oldestAt: Date | null;
+        } => row.reason !== null,
       )
-      .map(({ reason, total }) => [reason, total]),
+      .map(({ reason, total, oldestAt }) => [
+        reason,
+        { count: total, oldestAt },
+      ]),
   );
 };
 
@@ -1965,12 +1958,16 @@ export const finishReconciliationParserBrakeAttempt = async (
     sourceId,
     leaseToken,
     identityKey,
+    parserVersion = DOCX_PARSER_BRAKE_VERSION,
+    sha256 = "",
     outcome,
     previous,
   }: {
     sourceId: SafeId<"caseLawSource">;
     leaseToken: SafeId<"caseLawSourceIngestionLease">;
     identityKey: string;
+    parserVersion?: string | undefined;
+    sha256?: string | undefined;
     outcome: FinishParserBrakeOutcome;
     previous: ParserBrakeState | null;
   },
@@ -1979,7 +1976,12 @@ export const finishReconciliationParserBrakeAttempt = async (
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
       return { outcome: "superseded" as const };
     }
-    const patch = resolveFinishBrakePatch(outcome, previous);
+    const patch = resolveFinishBrakePatch(
+      outcome,
+      previous,
+      sha256,
+      parserVersion,
+    );
     const plan = replayWrite(caseLawReconciliationItems, patch);
     // audit: skip — ingestion bookkeeping for public source data
     await tx

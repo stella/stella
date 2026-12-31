@@ -3265,7 +3265,7 @@ export const caseLawReconciliationItems = p.pgTable(
     ),
     p.check(
       "case_law_reconciliation_items_parser_brake_complete",
-      sql`(${t.parserBrakeReason} IS NULL AND ${t.parserBrakeAttempts} IS NULL AND ${t.parserBrakeVersion} IS NULL AND ${t.parserBrakeSha256} IS NULL) OR (${t.parserBrakeReason} IN (${sql.join(
+      sql`(${t.parserBrakeReason} IS NULL AND ${t.parserBrakeAttempts} IS NULL AND ${t.parserBrakeVersion} IS NULL AND ${t.parserBrakeSha256} IS NULL) OR (${t.parserBrakeReason} IS NOT NULL AND ${t.parserBrakeReason} IN (${sql.join(
         PARSER_BRAKE_REASONS.map((value: ParserBrakeReason) => sql`${value}`),
         sql`, `,
       )}) AND ${t.parserBrakeAttempts} IS NOT NULL AND ${t.parserBrakeAttempts} >= 0 AND ${t.parserBrakeVersion} IS NOT NULL AND ${t.parserBrakeSha256} IS NOT NULL)`,

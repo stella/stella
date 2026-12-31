@@ -418,10 +418,16 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
     }
     if (
       DocumentParserLimitError.is(current) ||
-      (WorkRefusal.is(current) && current.pool === "docx-light") ||
-      SubprocessError.is(current)
+      (SubprocessError.is(current) &&
+        current.workerStarted === true &&
+        current.termination?.reason !== "cancelled")
     ) {
       return replayFailure("adapter-exception");
+    }
+    if (WorkRefusal.is(current) && current.pool === "docx-light") {
+      // Worker busy / capacity unavailable is transient infrastructure load,
+      // not a fault of the decision row.
+      return replayFailure("writer-retryable");
     }
     if (
       current["name"] === "TimeoutError" ||
