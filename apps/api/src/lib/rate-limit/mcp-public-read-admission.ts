@@ -1,7 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
-import { declareFingerprintFields } from "@stll/errors";
+import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -59,6 +59,9 @@ class PublicReadAdmissionCoordinationError extends TaggedError(
 }> {
   static {
     declareFingerprintFields(this, ["phase", "reason"]);
+    declareFailureClass(this, ({ reason }) =>
+      reason === "unavailable" ? "limiter_store_unavailable" : "tagged_failure",
+    );
   }
 }
 

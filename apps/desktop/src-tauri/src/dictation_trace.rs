@@ -476,6 +476,7 @@ mod tests {
         requests: 2,
         fell_back: false,
         speech: ms(9_400),
+        cut_short: None,
       },
     };
     assert_eq!(

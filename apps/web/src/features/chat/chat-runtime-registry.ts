@@ -38,6 +38,7 @@ import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey, matchesChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { emitDevCanaryError } from "@/lib/dev-canary";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
@@ -1227,10 +1228,13 @@ export const acquireChatRuntime = ({
   storedThreadReaders.set(
     runtime,
     async () =>
-      await queryClient.query({
-        ...chatThreadOptions({ activeOrganizationId, context, key }),
-        staleTime: 0,
-      }),
+      await readUnlessOffline(
+        async () =>
+          await queryClient.query({
+            ...chatThreadOptions({ activeOrganizationId, context, key }),
+            staleTime: 0,
+          }),
+      ),
   );
   builtRuntimes.set(runtime, {
     key: registryKey,

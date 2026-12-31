@@ -419,7 +419,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/package.json",
     command:
-      "bun build --target bun --define 'process.env.NODE_ENV=\"production\"' --outdir .cache/server-build --entry-naming=server.js --metafile-md=.cache/server-metafile.md src/server.ts",
+      "bun build --target bun --define 'process.env.NODE_ENV=\"production\"' --outdir .cache/server-build --entry-naming=server.js --external @tanstack/ai-persistence --metafile-md=.cache/server-metafile.md src/server.ts",
     bootCheck: {
       type: "none",
       reason:
@@ -823,7 +823,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "docker/audit/Dockerfile",
     command:
-      "bun build --target=bun --outdir .audit-build/api apps/api/src/server.ts",
+      "bun build --target=bun --external @tanstack/ai-persistence --outdir .audit-build/api apps/api/src/server.ts",
     bootCheck: {
       type: "none",
       reason:

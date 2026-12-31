@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 import { createStore } from "zustand";
 
@@ -112,8 +112,9 @@ const { cleanup, fireEvent, render, act, waitFor, within } =
   await import("@testing-library/react");
 const { createRootRoute, createRouter, createBrowserHistory, RouterProvider } =
   await import("@tanstack/react-router");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useStore } = await import("zustand");
@@ -475,6 +476,50 @@ test("a failed real editor autosave and failed close-save keep the tab and its d
     leaveState: "save-failed",
   });
   expect(putBodies.every((body) => body.includes(draftName))).toBe(true);
+});
+
+test("a save on leaving that fails without a connection says so once", async () => {
+  const { view, store, tabId } = await mountEditor("draft");
+  const draftName = "Unsaved offline playbook";
+  fireEvent.change(view.getByLabelText(messages.common.name), {
+    target: { value: draftName },
+  });
+  // real-time: the draft autosave fires only after its debounce
+  await waitFor(() => expect(putBodies).toHaveLength(1), { timeout: 5000 });
+  await waitFor(() =>
+    expect(
+      view.getByText(messages.knowledge.playbooks.autosave.failed),
+    ).toBeDefined(),
+  );
+  await drainReactScheduler();
+  await act(async () => {
+    store.getState().closeTab(tabId);
+  });
+  const toast = spyOn(stellaToast, "add");
+  onlineManager.setOnline(false);
+  try {
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+    });
+    await waitFor(() => expect(putBodies).toHaveLength(2));
+    await waitFor(() =>
+      expect(usePlaybookPaneLeave.getState()).toMatchObject({
+        type: "confirm",
+        phase: "ready",
+      }),
+    );
+    expect(onlineManager.isOnline()).toBe(false);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: messages.knowledge.playbooks.saveFailed,
+      }),
+    );
+    expect(view.getByDisplayValue(draftName)).toBeDefined();
+  } finally {
+    onlineManager.setOnline(true);
+    toast.mockRestore();
+  }
 });
 
 test("a real approved editor parks unsaved edits on hide and the global owner keeps the beforeunload prompt", async () => {

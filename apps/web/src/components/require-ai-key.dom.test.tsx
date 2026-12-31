@@ -253,7 +253,7 @@ const {
   within,
   isInaccessible,
 } = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -1275,6 +1275,48 @@ test("a key typed before the configuration was read is saved over it without a w
     }),
   ]);
   queryClient.clear();
+});
+
+test("a refused save says so when the connection goes before the settings are read again", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  queryClient.setDefaultOptions({
+    // Without a connection a write is still sent, as in the app.
+    ...createAppQueryClient().getDefaultOptions(),
+    queries: { retry: false },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(
+    await dialog.findByLabelText(messages.organization.aiConfig.apiKey),
+    { target: { value: "example-credential" } },
+  );
+  const save = dialog.getByRole("button", {
+    name: messages.organization.aiConfig.configure,
+  });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+
+  orgConfigured = true;
+  storedProviders = ["openai"];
+  const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "pending") {
+      onlineManager.setOnline(false);
+    }
+  });
+  try {
+    fireEvent.click(save);
+    expect((await dialog.findByRole("alert")).textContent).toBe(
+      messages.common.networkError,
+    );
+    expect(submissions).toHaveLength(1);
+    expect(dialog.getByDisplayValue("example-credential")).toBeDefined();
+  } finally {
+    unsubscribe();
+    onlineManager.setOnline(true);
+    queryClient.clear();
+  }
 });
 
 test("a refused save whose stored settings cannot be read again claims no merge", async () => {

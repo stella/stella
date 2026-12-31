@@ -8,6 +8,7 @@ import {
 } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { LoadIndicatorsDeniedError } from "@/api/db/indicator-query";
 import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import {
   CASE_LAW_TURN_MAX_HELD_MS,
@@ -69,6 +70,29 @@ const harness = (
     });
   return { brake, read, state, waits, holds, ended };
 };
+
+test("a refused load reading ends the session at once; a missing one holds it", async () => {
+  const denied = new LoadIndicatorsDeniedError({
+    message: "permission denied for function load",
+    failureCause: "execute_denied",
+    cause: null,
+  });
+  const refused = harness("paged", () => "normal", {
+    readVerdict: async () => await Promise.reject(denied),
+  });
+  expect(await rejectionOf(refused.read())).toBe(denied);
+  expect(await rejectionOf(refused.read())).toBe(denied);
+  expect(refused.waits).toEqual([]);
+  expect(refused.holds).toEqual([]);
+  expect(refused.ended).toEqual([denied]);
+
+  const missing = harness("paged", (now) =>
+    now < 20_000 ? "unknown" : "normal",
+  );
+  await missing.read();
+  expect(missing.holds.length).toBeGreaterThan(0);
+  expect(missing.ended).toEqual([]);
+});
 
 test("each way of reading runs on its own verdicts and waits out the others", async () => {
   const runs = {

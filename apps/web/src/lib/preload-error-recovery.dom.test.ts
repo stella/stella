@@ -25,8 +25,10 @@ beforeAll(() => {
 
 const {
   classifyFailedChunkLoad,
+  holdReloadWhileSaving,
   installPreloadErrorRecovery,
   recoverFromStaleDeploymentLoad,
+  shouldHoldReload,
 } = await import("./preload-error-recovery");
 
 const { registerTypedText } = await import("@/hooks/typed-text");
@@ -43,7 +45,15 @@ const setOnline = (online: boolean) => {
   });
 };
 
+/** What the browser sends for a person; a script's own events are not trusted. */
+const personEvent = (type: string) =>
+  Object.defineProperty(new Event(type, { bubbles: true }), "isTrusted", {
+    value: true,
+  });
+
 afterEach(() => {
+  holdReloadWhileSaving(() => false);
+  window.history.replaceState(null, "", "/");
   browserStorage("session")?.clear();
   setOnline(true);
   mock.restore();
@@ -128,6 +138,123 @@ describe("failed chunk recovery", () => {
     expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR)).toEqual({
       type: "build-skew",
     });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("a page nobody changed reloads, whatever the app fills in by itself", () => {
+    installPreloadErrorRecovery();
+    window.history.replaceState(null, "", "/filled-in");
+    document.body.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(shouldHoldReload()).toBe(false);
+  });
+
+  test("a panel that stays beside the next page holds the reload while the cursor is in it", () => {
+    installPreloadErrorRecovery();
+    window.history.replaceState(null, "", "/beside-a-panel");
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    field.dispatchEvent(personEvent("input"));
+    window.history.replaceState(null, "", "/next-page");
+    expect(shouldHoldReload()).toBe(true);
+    field.blur();
+    expect(shouldHoldReload()).toBe(false);
+    field.remove();
+  });
+
+  test("something pasted inside an editor of a panel holds the reload while the cursor is in that editor", () => {
+    installPreloadErrorRecovery();
+    window.history.replaceState(null, "", "/beside-an-editor");
+    const editor = document.createElement("div");
+    editor.tabIndex = 0;
+    const paragraph = document.createElement("p");
+    editor.append(paragraph);
+    document.body.append(editor);
+    editor.focus();
+    paragraph.dispatchEvent(personEvent("paste"));
+    window.history.replaceState(null, "", "/next-page");
+    expect(shouldHoldReload()).toBe(true);
+    editor.remove();
+    expect(shouldHoldReload()).toBe(false);
+  });
+
+  test("something pasted into no field holds the reload on that page only", () => {
+    installPreloadErrorRecovery();
+    window.history.replaceState(null, "", "/no-field");
+    document.body.dispatchEvent(personEvent("paste"));
+    expect(shouldHoldReload()).toBe(true);
+    window.history.replaceState(null, "", "/next-page");
+    expect(shouldHoldReload()).toBe(false);
+  });
+
+  test.each(["input", "paste", "drop"])(
+    "a page somebody changed by %s reloads only once they went on and the save is answered",
+    async (type) => {
+      spyOn(globalThis, "fetch").mockImplementation(
+        Object.assign(
+          async () => await Promise.resolve(Response.json({ commit: "new" })),
+          { preconnect: () => undefined },
+        ),
+      );
+      const reload = spyOn(window.location, "reload").mockImplementation(
+        () => undefined,
+      );
+      let saving = false;
+      const release = holdReloadWhileSaving(() => saving);
+      installPreloadErrorRecovery();
+      window.history.replaceState(null, "", `/typed-by-${type}`);
+      const field = document.createElement("input");
+      document.body.append(field);
+
+      expect(shouldHoldReload()).toBe(false);
+      field.dispatchEvent(personEvent(type));
+      // A form can hold the text of a field that is no longer on the page.
+      field.remove();
+      expect(shouldHoldReload()).toBe(true);
+      expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR)).toEqual({
+        type: "not-skew",
+      });
+
+      saving = true;
+      window.history.replaceState(null, "", "/next-page");
+      expect(shouldHoldReload()).toBe(true);
+      expect(reload).not.toHaveBeenCalled();
+
+      saving = false;
+      expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR)).toEqual({
+        type: "build-skew",
+      });
+      expect(reload).toHaveBeenCalledTimes(1);
+      release();
+    },
+  );
+
+  test("somebody who asks again gets on after a change, but not over open work", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => await Promise.resolve(Response.json({ commit: "new" })),
+        { preconnect: () => undefined },
+      ),
+    );
+    const reload = spyOn(window.location, "reload").mockImplementation(
+      () => undefined,
+    );
+    installPreloadErrorRecovery();
+    window.history.replaceState(null, "", "/asked-again");
+    document.body.dispatchEvent(personEvent("input"));
+    const release = registerUnsavedWork();
+    expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR, "person")).toEqual(
+      { type: "not-skew" },
+    );
+
+    release();
+    expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR)).toEqual({
+      type: "not-skew",
+    });
+    expect(reload).not.toHaveBeenCalled();
+    expect(await recoverFromStaleDeploymentLoad(CHUNK_ERROR, "person")).toEqual(
+      { type: "build-skew" },
+    );
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
