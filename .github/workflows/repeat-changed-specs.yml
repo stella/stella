@@ -1,0 +1,169 @@
+name: Repeat changed browser specs
+
+defaults:
+  run:
+    shell: bash
+
+# A browser test that passes most of the time gets through its own pull request
+# and then stops others in the merge queue. This runs the specs a pull request
+# adds or changes several times, on the stack of e2e-production-shard. Report
+# only: a failed attempt is a warning and a summary, no required check waits for
+# it, and the merge queue never runs it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - apps/web/e2e/specs/*.spec.ts
+      - .github/workflows/repeat-changed-specs.yml
+      - scripts/repeat-changed-specs.ts
+
+env:
+  GIT_CONFIG_COUNT: "3"
+  GIT_CONFIG_KEY_0: maintenance.auto
+  GIT_CONFIG_VALUE_0: "false"
+  GIT_CONFIG_KEY_1: gc.auto
+  GIT_CONFIG_VALUE_1: "0"
+  GIT_CONFIG_KEY_2: gc.autoDetach
+  GIT_CONFIG_VALUE_2: "false"
+  # Disposable non-RDS databases: online index builds in migrate must not wait
+  # on EBS metrics or a wall-clock busy window.
+  DB_LOAD_GATE_EBS_SIGNAL: disabled
+  DB_LOAD_GATE_BUSY_WINDOWS: "[]"
+
+permissions: {}
+
+# A newer push ends the older run of the same pull request.
+concurrency:
+  group: repeat-changed-specs-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  repeat:
+    name: Repeat the changed browser specs (report only)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+      actions: read # download the web build this job uploads
+    env:
+      CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
+      RESULTS: ${{ github.workspace }}/.cache/playwright-timings/repeat-changed-specs.json
+    steps:
+      # The merge commit and its first parent, the main it was made with.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          install-cache: none
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+
+      - name: Select the changed specs
+        id: select
+        run: bun scripts/repeat-changed-specs.ts select --base 'HEAD^1'
+
+      # The stack below takes its web build from this run's artifacts.
+      - name: Build production web
+        if: steps.select.outputs.specs != ''
+        timeout-minutes: 10
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          cp apps/web/.env.example apps/web/.env
+          bun --filter @stll/web build
+
+      - name: Upload the web build
+        if: steps.select.outputs.specs != ''
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-web-build
+          path: apps/web/dist/
+          retention-days: 1
+          overwrite: true
+
+      - name: Setup production browser stack
+        id: e2e-stack
+        if: steps.select.outputs.specs != ''
+        timeout-minutes: 21
+        continue-on-error: true
+        uses: ./.github/actions/setup-production-e2e
+        with:
+          expected-sha: ${{ github.sha }}
+
+      - name: Say that the specs did not run
+        if: steps.e2e-stack.outcome == 'failure'
+        timeout-minutes: 1
+        run: |
+          echo "The browser stack did not start, so the changed specs were not repeated." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Login to GitHub Container Registry for browser images
+        if: steps.e2e-stack.outcome == 'success' && github.event.pull_request.head.repo.fork != true && github.token != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Its registry admits Bun tests only, so it cannot excuse a browser test.
+      - name: Configure flaky-test quarantine
+        if: steps.e2e-stack.outcome == 'success'
+        timeout-minutes: 1
+        uses: ./.github/actions/flaky-test-quarantine
+
+      # Whatever finished before the global time limit is reported.
+      - name: Repeat the changed specs
+        if: steps.e2e-stack.outcome == 'success'
+        timeout-minutes: 12
+        continue-on-error: true
+        env:
+          E2E_EXECUTION_PROFILE: ci-production-parallel
+          E2E_EXPECT_DEV_ROUTES: "false"
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.RESULTS }}
+          SPECS: ${{ steps.select.outputs.specs }}
+        run: |
+          read -r -a specs <<< "$SPECS"
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
+            bun --filter @stll/web test:e2e -- \
+            --project=chromium \
+            --reporter=list,json \
+            --repeat-each=5 \
+            --global-timeout=480000 \
+            "${specs[@]}"
+
+      - name: Report the attempts
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        timeout-minutes: 1
+        run: bun scripts/repeat-changed-specs.ts report --results "$RESULTS"
+
+      - name: Check that jobs start after their writes commit
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        run: bash scripts/ci/guard-committed-side-effects.sh
+
+      - name: Upload the traces
+        if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repeat-changed-specs-attempt-${{ github.run_attempt }}
+          path: |
+            apps/web/e2e/test-results/
+            .cache/playwright-timings/repeat-changed-specs.json
+            /tmp/api.log
+            /tmp/web-production.log
+          if-no-files-found: ignore
+          retention-days: 14
