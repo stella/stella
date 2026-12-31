@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { afterEach, expect, expectTypeOf, mock, spyOn, test } from "bun:test";
 
+import { LIMITS } from "@/api/lib/limits";
 import {
   type LogRecord,
   resetLogSinkForTesting,
@@ -238,7 +239,7 @@ test("existing pools stay outside the DOCX child-worker budget and notifyIdleChi
   expect(pdf.isOk()).toBe(true);
 
   const first = await admission.acquireChildRss({
-    bytes: 512 * 1024 * 1024,
+    bytes: LIMITS.childWorkerRssBudgetBytes,
     maxWaitMs: 5000,
   });
   expect(first.isOk()).toBe(true);
@@ -256,9 +257,9 @@ test("existing pools stay outside the DOCX child-worker budget and notifyIdleChi
     return true;
   });
 
-  // Second 512 MiB child queues while first is busy.
+  // Second full-budget child queues while first is busy.
   const secondPromise = admission.acquireChildRss({
-    bytes: 512 * 1024 * 1024,
+    bytes: LIMITS.childWorkerRssBudgetBytes,
     maxWaitMs: 5000,
   });
   await Promise.resolve();

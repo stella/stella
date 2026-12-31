@@ -1271,15 +1271,19 @@ export const LIMITS = {
    *  plus the runtime around it. */
   chatScriptWorkerRssMaxBytes: 256 * 1024 * 1024,
   /** Shared resident-memory ceiling for bounded DOCX parser child workers in
-   *  one API process. In 1a only the single persistent light worker (512 MiB)
-   *  draws from this budget so existing pools (pdf-render, document-mask,
-   *  chat-script, heavy-sidecar) keep their current concurrency unchanged. */
-  childWorkerRssBudgetBytes: 512 * 1024 * 1024,
-  /** Single-document DOCX parser worker (persistent light lane). */
+   *  one API process (1 persistent light worker at a time in Part 1). */
+  childWorkerRssBudgetBytes: 1280 * 1024 * 1024,
+  /** Single-document DOCX parser worker (persistent light lane): 1 child at a
+   *  time, soft-recycled above 256 MiB after a call completes, idle-recycled
+   *  after 60 s. All Part 1 tuning constants live here in one place. */
   docxLightInteractiveMaxWaitMs: 15_000,
-  docxLightTimeoutMs: 30_000,
+  docxLightBackgroundMaxWaitMs: 60_000,
+  docxLightInteractiveMaxWaiters: 32,
+  docxLightBackgroundMaxWaiters: 128,
+  docxLightTimeoutMs: 60_000,
+  docxLightOpenCheckTimeoutMs: 30_000,
   docxLightOpenCheckTimeoutTtlMs: 3 * 60_000,
-  docxLightWorkerRssMaxBytes: 512 * 1024 * 1024,
+  docxLightWorkerRssMaxBytes: 1280 * 1024 * 1024,
   docxLightWorkerSoftRecycleRssBytes: 256 * 1024 * 1024,
   docxLightWorkerIdleMs: 60_000,
   docxLightMaxOutputBytes: 64 * 1024 * 1024,

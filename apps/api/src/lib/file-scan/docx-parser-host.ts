@@ -786,10 +786,10 @@ export const createDocxLightWorkerHost = ({
   openCheckCacheMaxEntries = DEFAULT_OPEN_CHECK_CACHE_MAX,
   openCheckTimeoutTtlMs = LIMITS.docxLightOpenCheckTimeoutTtlMs,
   nowMs = () => Temporal.Now.instant().epochMilliseconds,
-  interactiveMaxWaiters = 32,
-  backgroundMaxWaiters = 128,
+  interactiveMaxWaiters = LIMITS.docxLightInteractiveMaxWaiters,
+  backgroundMaxWaiters = LIMITS.docxLightBackgroundMaxWaiters,
   interactiveMaxWaitMs = LIMITS.docxLightInteractiveMaxWaitMs,
-  backgroundMaxWaitMs = 60_000,
+  backgroundMaxWaitMs = LIMITS.docxLightBackgroundMaxWaitMs,
 }: DocxLightWorkerHostOptions = {}) => {
   const state: WorkerSlotState = {
     current: null,
@@ -918,7 +918,10 @@ export const createDocxLightWorkerHost = ({
       openCheckCache.delete(key);
     }
 
-    const openCheckTimeoutMs = Math.min(timeoutMs, 15_000);
+    const openCheckTimeoutMs = Math.min(
+      timeoutMs,
+      LIMITS.docxLightOpenCheckTimeoutMs,
+    );
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         await execute({

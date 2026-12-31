@@ -31,6 +31,7 @@ import {
   createDocxLightWorkerHost,
   DOCX_PARSER_VERSION,
 } from "@/api/lib/file-scan/docx-parser-host";
+import { LIMITS } from "@/api/lib/limits";
 import {
   acquireChildWorkerRss,
   readChildWorkerBudgetMetrics,
@@ -331,10 +332,11 @@ describe("docx-parser-host (binary light lane)", () => {
 
   test("busy light worker cannot be evicted mid-turn, and notifies waiting child RSS callers the instant it becomes idle", async () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const budget = LIMITS.childWorkerRssBudgetBytes;
     const host = createDocxLightWorkerHost({
       workerPath,
       timeoutMs: 5000,
-      maxRssBytes: 512 * 1024 * 1024,
+      maxRssBytes: budget,
     });
     try {
       const busyCall = host.execute({
@@ -343,14 +345,14 @@ describe("docx-parser-host (binary light lane)", () => {
       });
       await waitFor(
         () =>
-          readChildWorkerBudgetMetrics().bytesInFlight === 512 * 1024 * 1024
+          readChildWorkerBudgetMetrics().bytesInFlight === budget
             ? true
             : undefined,
         { description: "light worker holds child RSS reservation" },
       );
 
       const contender = await acquireChildWorkerRss({
-        bytes: 512 * 1024 * 1024,
+        bytes: budget,
         maxWaitMs: 2000,
       });
       expect(contender.isOk()).toBe(true);
@@ -718,14 +720,15 @@ describe("docx-parser-host (binary light lane)", () => {
 
   test("call timeout shorter than worker-acquisition wait aborts acquisition and never leaks a timerless worker", async () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const budget = LIMITS.childWorkerRssBudgetBytes;
     const host = createDocxLightWorkerHost({
       workerPath,
       timeoutMs: 80,
-      maxRssBytes: 512 * 1024 * 1024,
+      maxRssBytes: budget,
     });
-    // Hold the entire 512 MiB child RSS budget so ensureWorker must wait.
+    // Hold the entire child RSS budget so ensureWorker must wait.
     const holder = await acquireChildWorkerRss({
-      bytes: 512 * 1024 * 1024,
+      bytes: budget,
       maxWaitMs: 5000,
     });
     expect(holder.isOk()).toBe(true);
