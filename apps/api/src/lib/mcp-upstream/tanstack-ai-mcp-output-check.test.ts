@@ -7,18 +7,36 @@ import { describe, expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred } from "@stll/test-kit";
 
+import { openConnectorClient } from "@/api/lib/mcp-upstream/connector-client";
+
 const TOOL_NAME = "count_pages";
 
-type ToolResult = Pick<SpecTypes["CallToolResult"], "structuredContent">;
+type ToolResult = Pick<
+  SpecTypes["CallToolResult"],
+  "isError" | "structuredContent"
+>;
 
 type ListingServerOptions = {
   era: "legacy" | "modern";
+  /** What the listed tools declare of their answers. */
+  outputSchema?: Record<string, unknown>;
   pages: number;
   result: ToolResult;
 };
 
+const PAGES_SCHEMA = {
+  type: "object",
+  properties: { pages: { type: "number" } },
+  required: ["pages"],
+};
+
 /** Tools with an output schema, the called one on the last page. */
-const createListingServer = ({ era, pages, result }: ListingServerOptions) => {
+const createListingServer = ({
+  era,
+  outputSchema = PAGES_SCHEMA,
+  pages,
+  result,
+}: ListingServerOptions) => {
   const methods: string[] = [];
   const transport: Transport = {
     close: async () => transport.onclose?.(),
@@ -59,11 +77,7 @@ const createListingServer = ({ era, pages, result }: ListingServerOptions) => {
               {
                 name: page + 1 === pages ? TOOL_NAME : `other_${page}`,
                 inputSchema: { properties: {}, type: "object" },
-                outputSchema: {
-                  type: "object",
-                  properties: { pages: { type: "number" } },
-                  required: ["pages"],
-                },
+                outputSchema,
               },
             ],
             ...(page + 1 < pages ? { nextCursor: String(page + 1) } : {}),
@@ -126,11 +140,16 @@ for (const [path, list] of Object.entries(CALL_PATHS)) {
     const connect = async (options: ListingServerOptions) => {
       const server = createListingServer(options);
       const changeNoticed = deferred<undefined>();
-      const client = await createMCPClient({
-        onToolListChanged: () => {
-          changeNoticed.resolve(undefined);
-        },
-        transport: server.transport,
+      const client = await openConnectorClient({
+        createClient: async (clientOptions) =>
+          await createMCPClient({
+            ...clientOptions,
+            onToolListChanged: () => {
+              changeNoticed.resolve(undefined);
+            },
+            transport: server.transport,
+          }),
+        endpoint: { fetch, headers: {}, url: "https://service.example/mcp" },
       });
       return {
         call: await list(client),
@@ -154,49 +173,87 @@ for (const [path, list] of Object.entries(CALL_PATHS)) {
           result: MATCHING,
         });
         expect(await call()).toBeDefined();
+        expect(await call()).toBeDefined();
         expect(server.listRequests()).toBe(pages);
         await client.close();
       },
     );
 
-    const wrongType = {
-      result: WRONG_TYPE,
-      refusal: "does not match the tool's output schema",
-    };
-    const missing = {
-      result: {},
-      refusal: "did not return structured content",
-    };
     test.each([
-      { pages: 1, ...wrongType },
-      { pages: 3, ...wrongType },
-      { pages: 1, ...missing },
-      { pages: 3, ...missing },
-    ])(
-      "refuses a result that $refusal, tool on page $pages",
-      async ({ pages, refusal, result }) => {
+      { answer: "of another shape", outputSchema: PAGES_SCHEMA },
+      {
+        answer: "that no value can match",
+        outputSchema: { type: "object", not: {} },
+      },
+      {
+        answer: "described by a schema that cannot be read",
+        outputSchema: { type: "object", $ref: "#/$defs/Missing" },
+      },
+    ])("takes an answer $answer as it is", async ({ outputSchema }) => {
+      for (const era of ["legacy", "modern"] as const) {
+        const { call, client } = await connect({
+          era,
+          outputSchema,
+          pages: 1,
+          result: WRONG_TYPE,
+        });
+        expect(JSON.stringify(await call())).toContain(
+          path === "a bound definition" ? "counted" : "three",
+        );
+        await client.close();
+      }
+    });
+
+    test.each([1, 3])(
+      "refuses an answer without structured content, tool on page %d",
+      async (pages) => {
         const { call, client } = await connect({
           era: "legacy",
           pages,
-          result,
+          result: {},
         });
         const error = await rejectionOf(call());
         expect(error).toBeInstanceOf(Error);
-        expect(String(error)).toContain(refusal);
+        expect(String(error)).toContain("did not return structured content");
         await client.close();
       },
     );
 
-    test("stops checking against a list the server reports as changed", async () => {
-      const { call, changeNoticed, client, server } = await connect({
-        era: "legacy",
-        pages: 1,
-        result: WRONG_TYPE,
-      });
-      server.reportChangedTools();
-      await changeNoticed;
-      expect(await call()).toBeDefined();
-      await client.close();
-    });
+    test.each(["legacy", "modern"] as const)(
+      "passes on that a %s service reports an error",
+      async (era) => {
+        const { call, client } = await connect({
+          era,
+          pages: 1,
+          result: { isError: true },
+        });
+        if (path === "a direct call") {
+          expect(await call()).toMatchObject({ isError: true });
+        } else {
+          expect(String(await rejectionOf(call()))).toContain(
+            "returned an error: counted",
+          );
+        }
+        await client.close();
+      },
+    );
+
+    test.each(["legacy", "modern"] as const)(
+      "does not list a %s server again after its tools changed",
+      async (era) => {
+        const { call, changeNoticed, client, server } = await connect({
+          era,
+          pages: 1,
+          result: MATCHING,
+        });
+        server.reportChangedTools();
+        await changeNoticed;
+        expect(await call()).toBeDefined();
+        expect(await call()).toBeDefined();
+        // A direct call asks once for the list it no longer holds.
+        expect(server.listRequests()).toBe(path === "a direct call" ? 2 : 1);
+        await client.close();
+      },
+    );
   });
 }
