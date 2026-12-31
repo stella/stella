@@ -583,6 +583,125 @@ describe("the collection's text", () => {
     expect(separateObsah.value.reportEdition).toBeUndefined();
   });
 
+  test("reportEdition matches pre-split structure on <br> lists, unbold chapter breaks, and shared-<p> blocks", () => {
+    const withBrList = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr</p>` +
+        `<p>I. ÚVOD</p>` +
+        `<p>Úvod.</p>` +
+        `<p>II. ROZHODNUTÍ</p>` +
+        `<p>1. Podkapitola</p>` +
+        `<p>Soud vyšel z těchto podkladů:<br>1. zprávy soudů<br>2. rozhodnutí krajů</p>` +
+        `<p>III. ZÁVĚR</p>` +
+        `<p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(withBrList)) {
+      throw withBrList.error;
+    }
+    expect(withBrList.value.reportEdition).toMatchObject({
+      extent: "section",
+      number: "5",
+      sectionPart: {
+        sectionNumber: 1,
+        collectionLabel: "Č. 5",
+      },
+    });
+    if (withBrList.value.reportEdition?.extent !== "section") {
+      throw new Error("Expected section edition with <br> list in body");
+    }
+    expect(
+      withBrList.value.documentAst.blocks
+        .slice(
+          withBrList.value.reportEdition.sectionPart.firstBlock,
+          withBrList.value.reportEdition.sectionPart.afterLastBlock,
+        )
+        .map((block) => block.plainText),
+    ).toEqual([
+      "1. Podkapitola",
+      "Soud vyšel z těchto podkladů:",
+      "1. zprávy soudů",
+      "2. rozhodnutí krajů",
+    ]);
+
+    const completeWithBrList = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr</p>` +
+        `<p>I. ÚVOD</p>` +
+        `<p>1. První téma</p>` +
+        `<p>2. Druhé téma</p>` +
+        `<p>II. ROZHODNUTÍ</p>` +
+        `<p>1. První téma</p>` +
+        `<p>Soud vyšel z těchto podkladů:<br>1. zprávy soudů<br>2. rozhodnutí krajů</p>` +
+        `<p>2. Druhé téma</p>` +
+        `<p>Další poznatky.</p>` +
+        `<p>III. ZÁVĚR</p>` +
+        `<p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(completeWithBrList)) {
+      throw completeWithBrList.error;
+    }
+    expect(completeWithBrList.value.reportEdition).toEqual({
+      extent: "complete",
+    });
+
+    const unboldChapterBreak = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr</p>` +
+        `<p>I. ÚVOD</p>` +
+        `<p>Úvod.</p>` +
+        `<p>II.<br>ROZHODNUTÍ</p>` +
+        `<p>1. Podkapitola</p>` +
+        `<p>Obsah.</p>` +
+        `<p>III. ZÁVĚR</p>` +
+        `<p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(unboldChapterBreak)) {
+      throw unboldChapterBreak.error;
+    }
+    expect(unboldChapterBreak.value.reportEdition).toMatchObject({
+      extent: "section",
+      number: "5",
+      sectionPart: {
+        sectionNumber: 1,
+        collectionLabel: "Č. 5",
+      },
+    });
+    if (unboldChapterBreak.value.reportEdition?.extent !== "section") {
+      throw new Error("Expected section edition with unbold chapter <br>");
+    }
+    expect(
+      unboldChapterBreak.value.documentAst.blocks
+        .slice(
+          unboldChapterBreak.value.reportEdition.sectionPart.firstBlock,
+          unboldChapterBreak.value.reportEdition.sectionPart.afterLastBlock,
+        )
+        .map((block) => block.plainText),
+    ).toEqual(["1. Podkapitola", "Obsah."]);
+
+    // Label, section heading, or listed sections sharing a <p> through <br> do not form an edition.
+    const sharedParagraphCases = [
+      `<p>Č. 5<br>Zpráva</p><p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr</p><p>I. ÚVOD</p><p>Úvod.</p><p>II. ROZHODNUTÍ</p><p>1. Podkapitola</p><p>Obsah.</p><p>III. ZÁVĚR</p><p>Závěr.</p>`,
+      `<p>Č. 5</p><p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr</p><p>I. ÚVOD</p><p>Úvod.</p><p>II. ROZHODNUTÍ</p><p>1. Podkapitola<br>Obsah.</p><p>III. ZÁVĚR</p><p>Závěr.</p>`,
+      `<p>Č. 5</p><p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr</p><p>I. ÚVOD</p><p>1. První téma<br>2. Druhé téma</p><p>II. ROZHODNUTÍ</p><p>1. První téma</p><p>Obsah první.</p><p>2. Druhé téma</p><p>Obsah druhý.</p><p>III. ZÁVĚR</p><p>Závěr.</p>`,
+    ];
+    for (const html of sharedParagraphCases) {
+      const parsed = parseCzNsSbirkaText(
+        `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>${html}`,
+        IDENTITY,
+      );
+      if (Result.isError(parsed)) {
+        throw parsed.error;
+      }
+      expect(parsed.value.reportEdition).toBeUndefined();
+    }
+  });
+
   test("reportEdition agrees with v6 on every recorded page", () => {
     for (const postId of CZ_NS_SBIRKA_RECORDINGS) {
       const page = readCzNsSbirkaPage(czNsSbirkaRecordedPage(postId));

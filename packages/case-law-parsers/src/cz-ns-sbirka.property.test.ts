@@ -261,3 +261,151 @@ test(
   },
   propertyTestTimeout(30_000),
 );
+
+const reportWords = (texts: readonly string[]): string[] => {
+  const joined = texts.join(" ").replace(/\s+/gu, " ").trim();
+  return joined === "" ? [] : joined.split(" ");
+};
+
+const generatedReportHtml = fc
+  .record({
+    editionKind: fc.constantFrom("section", "complete", "broken"),
+    reportNumber: fc.integer({ min: 1, max: 99 }),
+    labelSharedWithTitle: fc.boolean(),
+    obsahHasSubitems: fc.boolean(),
+    chapterOneHasProse: fc.boolean(),
+    chapterTwoShape: fc.constantFrom("plain", "unbold-br", "centred-bold-br"),
+    sectionHeadingSharesBody: fc.boolean(),
+    bodyHasBrNumberedList: fc.boolean(),
+    bodyHasExtraParagraph: fc.boolean(),
+    listedSharesParagraph: fc.boolean(),
+    sectionCount: fc.integer({ min: 2, max: 4 }),
+    chosenSection: fc.integer({ min: 1, max: 9 }),
+  })
+  .map((cfg) => {
+    const parts: string[] = [
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>`,
+    ];
+    if (cfg.labelSharedWithTitle) {
+      parts.push(`<p>Č. ${cfg.reportNumber}<br>Zpráva</p>`);
+    } else {
+      parts.push(`<p>Č. ${cfg.reportNumber}</p>`, `<p>Zpráva</p>`);
+    }
+    const obsahLines = [
+      "OBSAH",
+      "I. Úvod",
+      ...(cfg.obsahHasSubitems ? ["1. Podkapitola"] : []),
+      "II. Rozhodnutí",
+      "III. Závěr",
+    ];
+    parts.push(`<p>${obsahLines.join("<br>")}</p>`);
+    parts.push(`<p>I. ÚVOD</p>`);
+    if (cfg.chapterOneHasProse) {
+      parts.push(`<p>Úvodní odstavec.</p>`);
+    }
+    const listedTitles = Array.from(
+      { length: cfg.sectionCount },
+      (_, i) => `${i + 1}. Téma ${i + 1}`,
+    );
+    if (cfg.editionKind === "complete") {
+      if (cfg.listedSharesParagraph) {
+        parts.push(`<p>${listedTitles.join("<br>")}</p>`);
+      } else {
+        for (const title of listedTitles) {
+          parts.push(`<p>${title}</p>`);
+        }
+      }
+    }
+    if (cfg.chapterTwoShape === "plain") {
+      parts.push(`<p>II. ROZHODNUTÍ</p>`);
+    } else if (cfg.chapterTwoShape === "unbold-br") {
+      parts.push(`<p>II.<br>ROZHODNUTÍ</p>`);
+    } else {
+      parts.push(
+        `<p style="text-align: center"><strong>II.<br>ROZHODNUTÍ</strong></p>`,
+      );
+    }
+    const bodyParagraph = cfg.bodyHasBrNumberedList
+      ? `<p>Soud vyšel z těchto podkladů:<br>1. zprávy soudů<br>2. rozhodnutí krajů</p>`
+      : `<p>Poznatky z průzkumu.</p>`;
+    if (cfg.editionKind === "complete") {
+      for (const title of listedTitles) {
+        if (cfg.sectionHeadingSharesBody) {
+          parts.push(`<p>${title}<br>Text oddílu.</p>`);
+        } else {
+          parts.push(`<p>${title}</p>`, bodyParagraph);
+          if (cfg.bodyHasExtraParagraph) {
+            parts.push(`<p>Navazující závěr.</p>`);
+          }
+        }
+      }
+    } else if (cfg.editionKind === "section") {
+      const heading = `${cfg.chosenSection}. Podkapitola`;
+      if (cfg.sectionHeadingSharesBody) {
+        parts.push(`<p>${heading}<br>Text oddílu.</p>`);
+      } else {
+        parts.push(`<p>${heading}</p>`, bodyParagraph);
+        if (cfg.bodyHasExtraParagraph) {
+          parts.push(`<p>Navazující závěr.</p>`);
+        }
+      }
+    } else {
+      parts.push(bodyParagraph);
+    }
+    parts.push(`<p>III. ZÁVĚR</p>`, `<p>Závěr zprávy.</p>`);
+    return parts.join("");
+  });
+
+test(
+  "generated report pages agree with legacy pre-split reportEdition and section words",
+  async () => {
+    await assertProperty(
+      "cz-ns-sbirka generated report editions match legacy pre-split detection",
+      fc.property(generatedReportHtml, (html) => {
+        const legacy = parseCzNsSbirkaText(html, IDENTITY, {
+          legacyRead: true,
+        });
+        const current = parseCzNsSbirkaText(html, IDENTITY);
+        expect(Result.isOk(legacy)).toBe(true);
+        expect(Result.isOk(current)).toBe(true);
+        if (Result.isError(legacy) || Result.isError(current)) {
+          return;
+        }
+        const legacyEdition = legacy.value.reportEdition;
+        const currentEdition = current.value.reportEdition;
+        if (legacyEdition === undefined) {
+          expect(currentEdition).toBeUndefined();
+          return;
+        }
+        expect(currentEdition?.extent).toBe(legacyEdition.extent);
+        if (
+          legacyEdition.extent === "section" &&
+          currentEdition?.extent === "section"
+        ) {
+          expect(currentEdition.number).toBe(legacyEdition.number);
+          expect(currentEdition.sectionPart.sectionNumber).toBe(
+            legacyEdition.sectionPart.sectionNumber,
+          );
+          expect(currentEdition.sectionPart.collectionLabel).toBe(
+            legacyEdition.sectionPart.collectionLabel,
+          );
+          const legacySlice = legacy.value.documentAst.blocks
+            .slice(
+              legacyEdition.sectionPart.firstBlock,
+              legacyEdition.sectionPart.afterLastBlock,
+            )
+            .map((block) => block.plainText);
+          const currentSlice = current.value.documentAst.blocks
+            .slice(
+              currentEdition.sectionPart.firstBlock,
+              currentEdition.sectionPart.afterLastBlock,
+            )
+            .map((block) => block.plainText);
+          expect(reportWords(currentSlice)).toEqual(reportWords(legacySlice));
+        }
+      }),
+      { numRuns: 200 },
+    );
+  },
+  propertyTestTimeout(30_000),
+);

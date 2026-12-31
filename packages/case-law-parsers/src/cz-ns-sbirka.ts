@@ -753,33 +753,44 @@ const chapterTitle = (value: string) =>
 
 const NUMBERED_SUBSECTION = /^(?<number>[1-9]\d{0,5})\.\s+\p{L}/u;
 
+type SourceBlockGroup = {
+  readonly type: Block["type"];
+  readonly start: number;
+  readonly after: number;
+  readonly plainText: string;
+};
+
 /**
- * The contents block's span, bounded strictly by the source HTML block that
- * produced it: `<br>` splits inside `<p>OBSAH<br>…</p>` stay one group, and
- * the next source block begins a new group.
+ * Reconstruct source HTML blocks before `<br>` splitting so report-edition
+ * structure (contents block, chapters, numbered sections, and label) is read
+ * from the same block boundaries regardless of `<br>` line splits.
  */
-const findContentsGroup = (
+const groupBlocksBySource = (
   blocks: readonly Block[],
   sourceGroups: readonly number[],
-): { end: number; text: string } | undefined => {
+): SourceBlockGroup[] => {
+  const groups: SourceBlockGroup[] = [];
   for (let start = 0; start < blocks.length;) {
     const group = sourceGroups[start];
-    let end = start;
-    while (end + 1 < blocks.length && sourceGroups[end + 1] === group) {
-      end += 1;
+    let after = start + 1;
+    while (after < blocks.length && sourceGroups[after] === group) {
+      after += 1;
     }
-    if (blocks[start]?.type !== "table") {
-      const text = blocks
-        .slice(start, end + 1)
-        .map(({ plainText }) => plainText)
-        .join(" ");
-      if (/^OBSAH\s+I\./u.test(text)) {
-        return { end, text };
-      }
+    const first = blocks[start];
+    if (first !== undefined) {
+      groups.push({
+        type: after - start === 1 ? first.type : "paragraph",
+        start,
+        after,
+        plainText: blocks
+          .slice(start, after)
+          .map(({ plainText }) => plainText)
+          .join("\n"),
+      });
     }
-    start = end + 1;
+    start = after;
   }
-  return undefined;
+  return groups;
 };
 
 /** Both editions print a contents block naming the chapters around the numbered sections. */
@@ -787,28 +798,39 @@ const reportEdition = (
   blocks: readonly Block[],
   sourceGroups: readonly number[],
 ): CzNsReportEdition | undefined => {
-  const contents = findContentsGroup(blocks, sourceGroups);
+  const groups = groupBlocksBySource(blocks, sourceGroups);
+  const contentsIndex = groups.findIndex(
+    ({ type, plainText }) =>
+      type !== "table" && /^OBSAH\s+I\./u.test(plainText),
+  );
+  const contents = groups[contentsIndex];
   if (contents === undefined) {
     return undefined;
   }
-  const contentsEnd = contents.end;
-  const contentsText = contents.text;
+  const contentsText = contents.plainText;
   const titles = chapterTitle(contentsText);
   const chapter = (marker: string, after: number) =>
-    blocks.findIndex(({ plainText }, index) => {
-      if (index <= after || plainText.length > contentsText.length) {
+    groups.findIndex(({ type, plainText }, index) => {
+      if (
+        index <= after ||
+        type === "table" ||
+        plainText.length > contentsText.length
+      ) {
         return false;
       }
       const title = chapterTitle(plainText);
       return title.startsWith(marker) && titles.includes(title);
     });
-  const secondChapter = chapter("ii ", contentsEnd);
+  const secondChapter = chapter("ii ", contentsIndex);
   const thirdChapter = chapter("iii ", secondChapter);
   if (secondChapter < 0 || thirdChapter <= secondChapter + 1) {
     return undefined;
   }
   const sectionHeadings = (from: number, to: number) =>
-    blocks.slice(from, to).flatMap(({ plainText }, offset) => {
+    groups.slice(from, to).flatMap(({ type, plainText }, offset) => {
+      if (type === "table") {
+        return [];
+      }
       const number = NUMBERED_SUBSECTION.exec(plainText)?.groups?.["number"];
       return number === undefined ? [] : [{ number, index: from + offset }];
     });
@@ -825,10 +847,17 @@ const reportEdition = (
   }
   if (sections.length === 1) {
     const label =
-      blocks.at(0)?.type === "heading" ? blocks.at(1) : blocks.at(0);
+      groups.at(0)?.type === "heading" ? groups.at(1) : groups.at(0);
     const number = /^Č\.\s*(?<number>[1-9]\d*)$/u.exec(label?.plainText ?? "")
       ?.groups?.["number"];
-    if (number === undefined || label === undefined) {
+    const firstSectionGroup = groups.at(secondChapter + 1);
+    const thirdChapterGroup = groups.at(thirdChapter);
+    if (
+      number === undefined ||
+      label === undefined ||
+      firstSectionGroup === undefined ||
+      thirdChapterGroup === undefined
+    ) {
       return undefined;
     }
     return {
@@ -840,13 +869,13 @@ const reportEdition = (
         }).unwrap(
           "A matched subsection number contains at most six decimal digits",
         ),
-        firstBlock: secondChapter + 1,
-        afterLastBlock: thirdChapter,
+        firstBlock: firstSectionGroup.start,
+        afterLastBlock: thirdChapterGroup.start,
         collectionLabel: label.plainText,
       },
     };
   }
-  const listed = sectionHeadings(contentsEnd + 1, secondChapter);
+  const listed = sectionHeadings(contentsIndex + 1, secondChapter);
   return listed.length > 1 &&
     listed.length === sections.length &&
     listed.every(
