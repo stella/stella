@@ -5,7 +5,7 @@ import Foundation
 struct DotScopeSimulationTests {
   static func main() {
     var speech = DotScopeSimulation()
-    for frame in 0..<60 {
+    for frame in 0 ..< 60 {
       speech.receive(frame < 30 ? 0.9 : 0, elapsed: 0.04)
     }
     precondition(speech.sample(0, still: false) > 0.8)
@@ -16,7 +16,7 @@ struct DotScopeSimulationTests {
       var cells = 0
       speech.cells(in: size, rtl: rtl, still: false) { rect, alpha in
         precondition(rect.width == rect.height && CGRect(origin: .zero, size: size).contains(rect))
-        precondition((0...1).contains(alpha))
+        precondition((0 ... 1).contains(alpha))
         if cells == 0 { precondition((rect.midX > size.width / 2) == rtl) }
         cells += 1
       }

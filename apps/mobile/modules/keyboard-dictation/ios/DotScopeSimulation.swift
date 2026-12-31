@@ -42,11 +42,11 @@ nonisolated struct DotScopeSimulation {
     let radius = min(4, Int((size.height - 3.8) / (2 * pitch)))
     let quiet = now - lastVoice >= 5
     let dim = (history.last?.level ?? 0) < 0.035
-    for column in 0..<count {
+    for column in 0 ..< count {
       let columnCenter = CGFloat(rtl ? count - 1 - column : column) + 0.5
       let level = sample(Double(column) / Double(count - 1), still: still)
-      for row in -radius...radius {
-        if quiet && row != 0 { continue }
+      for row in -radius ... radius {
+        if quiet, row != 0 { continue }
         let amplitude = level * (Double(radius) + 0.6) - Double(abs(row)) + 0.55
         let power = level == 0 ? 0 : min(1, max(0, amplitude))
         let side: CGFloat = still ? 3.6 : 2.1 + CGFloat(power) * 1.7

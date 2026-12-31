@@ -28,12 +28,16 @@ final class KeyboardWaveformView: UIView {
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: KeyboardWaveformView, _) in
       view.setNeedsDisplay()
     }
-    NotificationCenter.default.addObserver(self, selector: #selector(refreshClock),
-      name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(refreshClock),
+      name: UIAccessibility.reduceMotionStatusDidChangeNotification,
+      object: nil
+    )
   }
 
   @available(*, unavailable)
-  required init?(coder: NSCoder) { nil }
+  required init?(coder _: NSCoder) { nil }
 
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -82,18 +86,21 @@ final class KeyboardWaveformView: UIView {
     setNeedsDisplay()
   }
 
-  override func draw(_ rect: CGRect) {
+  override func draw(_: CGRect) {
     guard level != nil, let context = UIGraphicsGetCurrentContext() else { return }
     let dark = traitCollection.userInterfaceStyle == .dark
     let color = dark
-      ? UIColor(red: 250/255, green: 245/255, blue: 235/255, alpha: 1)
-      : UIColor(red: 28/255, green: 25/255, blue: 23/255, alpha: 1)
+      ? UIColor(red: 250 / 255, green: 245 / 255, blue: 235 / 255, alpha: 1)
+      : UIColor(red: 28 / 255, green: 25 / 255, blue: 23 / 255, alpha: 1)
     context.setFillColor(color.cgColor)
     let inset: CGFloat = backgroundColor == .clear ? 0 : 11
     let area = bounds.insetBy(dx: inset, dy: inset > 0 ? 5 : 0)
     context.translateBy(x: area.minX, y: area.minY)
-    wave.cells(in: area.size, rtl: effectiveUserInterfaceLayoutDirection == .rightToLeft,
-               still: UIAccessibility.isReduceMotionEnabled) { cell, opacity in
+    wave.cells(
+      in: area.size,
+      rtl: effectiveUserInterfaceLayoutDirection == .rightToLeft,
+      still: UIAccessibility.isReduceMotionEnabled
+    ) { cell, opacity in
       context.setAlpha(opacity)
       context.fill(cell)
     }
