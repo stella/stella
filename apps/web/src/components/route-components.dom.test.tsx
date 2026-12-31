@@ -74,8 +74,8 @@ test("not found renders a message and a route back without redirecting", () => {
   ).toBe("/workspaces");
 });
 
-test("the report button opens the loaded feedback dialog with the error reference", async () => {
-  const { default: messages } = await import("@/i18n/langs/en.json");
+const checkReportDialog = async (shell: boolean) => {
+  const { default: full } = await import("@/i18n/langs/en.json");
   const client = new QueryClient();
   const router = createRouter({
     history: createMemoryHistory(),
@@ -83,7 +83,7 @@ test("the report button opens the loaded feedback dialog with the error referenc
   });
   const reference = "ERR-1234-5678-90AB";
   try {
-    const page = render(
+    const view = (messages: typeof en | typeof full) => (
       <QueryClientProvider client={client}>
         <RouterContextProvider router={router}>
           <IntlProvider
@@ -95,20 +95,39 @@ test("the report button opens the loaded feedback dialog with the error referenc
             <ReportProblem errorReference={reference} />
           </IntlProvider>
         </RouterContextProvider>
-      </QueryClientProvider>,
+      </QueryClientProvider>
     );
+    const page = render(view(shell ? en : full));
     await pressWhenEnabled(() =>
       page.getByRole("button", { name: en.routeError.reportProblem }),
     );
     const dialog = await page.findByRole("dialog", { name: en.feedback.title });
-    expect(within(dialog).getByLabelText(en.feedback.subject)).toHaveProperty(
+    expect(within(dialog).queryByText(en.feedback.area) !== null).toBe(!shell);
+    const subject = within(dialog).getByLabelText(en.feedback.subject);
+    expect(subject).toHaveProperty(
       "value",
       en.feedback.errorTitle.replace("{reference}", () => reference),
     );
+    if (shell) {
+      subject.focus();
+      fireEvent.change(subject, { target: { value: "Meeting notes" } });
+      page.rerender(view(full));
+      await within(dialog).findByText(en.feedback.area);
+      expect(document.activeElement).toBe(subject);
+      expect(subject).toHaveProperty("value", "Meeting notes");
+    }
   } finally {
     cleanup();
     client.clear();
   }
+};
+
+test("the report button opens the loaded feedback dialog with the error reference", async () => {
+  await checkReportDialog(false);
+});
+
+test("a report with only the core catalogue opens without the area picker", async () => {
+  await checkReportDialog(true);
 });
 
 for (const dirty of [true, false]) {
