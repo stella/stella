@@ -36,7 +36,7 @@ describe("AiLabel", () => {
     const trigger = /<button[^>]*class="([^"]*)"/u.exec(markup)?.[1] ?? "";
 
     for (const hitArea of [...TOUCH_TARGET_CLASS.split(" "), "relative"]) {
-      expect(trigger).toContain(hitArea);
+      expect(trigger).toContain(Bun.escapeHTML(hitArea));
     }
   });
 
