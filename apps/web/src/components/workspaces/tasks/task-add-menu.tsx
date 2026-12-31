@@ -217,7 +217,8 @@ export const TaskLinkPicker = ({
     }),
     enabled: entityIds.length > 0,
   });
-  useQueryViewError(queryView(recent), "TaskLinkPicker:recent");
+  const recentView = queryView(recent);
+  useQueryViewError(recentView, "TaskLinkPicker:recent");
   const view = queryView(items);
   useQueryViewError(view, "TaskLinkPicker:items");
   const link = useLinkTask(workspaceId, taskId);
@@ -225,7 +226,11 @@ export const TaskLinkPicker = ({
     view.type === "items"
       ? byActivity(
           [
-            ...(recent.data?.pages.flatMap((page) => page.entities) ?? []),
+            ...(recentView.type === "items"
+              ? recentView.items.pages
+                  .flatMap((page) => page.entities)
+                  .filter((item) => opened.has(item.entityId))
+              : []),
             ...view.items.pages.flatMap((page) => page.entities),
           ],
           opened,

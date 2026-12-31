@@ -33,7 +33,11 @@ export const rememberDocument = (
 
 export const openedDocuments = (client: QueryClient, workspaceId: string) => {
   const times = new Map<string, number>();
-  for (const [id, entry] of recent.get(client) ?? []) {
+  const entries = recent.get(client);
+  if (!entries) {
+    return times;
+  }
+  for (const [id, entry] of entries) {
     if (entry.workspaceId === workspaceId) {
       times.set(id, entry.time);
     }
