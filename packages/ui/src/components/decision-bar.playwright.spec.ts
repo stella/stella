@@ -134,6 +134,56 @@ test("conditional choices, a growing label and text zoom remeasure the live cont
   await expect(bar).toHaveAttribute("data-layout", "stack");
 });
 
+test("@webkit measuring again leaves a scrolled page where it was", async ({
+  page,
+}) => {
+  await page.goto(path);
+  await resize(page, 130);
+  const panel = page.getByTestId("panel");
+  const bar = panel.locator("form [data-slot=decision-bar]");
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+  const stackedHeight = await bar.evaluate((el) => el.clientHeight);
+  await panel.evaluate((el) => {
+    el.style.height = `${el.scrollHeight - 40}px`;
+    el.style.overflowY = "auto";
+  });
+  const offset = async () => await panel.evaluate((el) => el.scrollTop);
+  const end = await panel.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop;
+  });
+  expect(end).toBeGreaterThan(20);
+  for (const [from, width] of [
+    [end, 128],
+    [end - 10, 130],
+  ] as const) {
+    await panel.evaluate((el, top) => {
+      el.scrollTop = top;
+    }, from);
+    await resize(page, width);
+    // The bar measures in the frame after the resize.
+    await page.evaluate(
+      async () =>
+        await new Promise((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(resolve);
+          });
+        }),
+    );
+    expect(await offset()).toBe(from);
+  }
+  // The held height is gone: the bar gets lower and higher again.
+  await resize(page, 600);
+  await expect(bar).toHaveAttribute("data-layout", "row");
+  expect(await bar.evaluate((el) => el.clientHeight)).toBeLessThan(
+    stackedHeight,
+  );
+  await resize(page, 130);
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+  expect(await bar.evaluate((el) => el.clientHeight)).toBe(stackedHeight);
+  await expect(bar).toHaveJSProperty("style.minHeight", "");
+});
+
 test("phone footers stack and short inline reviews fit, including Delete as main", async ({
   page,
 }) => {
