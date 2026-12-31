@@ -8,7 +8,11 @@ import { Heading } from "../heading";
 import { InlineSkeleton } from "../skeleton";
 import type { RowLabel, RowsSectionProps } from "./contract";
 
-type FrameProps<T> = Omit<T, "action"> & { action?: ReactNode };
+type FrameProps<T> = Omit<T, "action"> & {
+  action?: ReactNode;
+  /** For the controls the footnote describes. */
+  footnoteId?: string | undefined;
+};
 export const LabelText = ({
   label,
   long,
@@ -35,6 +39,7 @@ export const SectionFrame = ({
   count,
   description,
   footnote,
+  footnoteId,
   title,
 }: FrameProps<RowsSectionProps>) => {
   const titleId = useId();
@@ -82,7 +87,10 @@ export const SectionFrame = ({
         {children}
       </ul>
       {footnote !== undefined && (
-        <p className="text-muted-foreground px-(--rows-inset-x) text-xs text-pretty">
+        <p
+          className="text-muted-foreground px-(--rows-inset-x) text-xs text-pretty"
+          id={footnoteId}
+        >
           {footnote}
         </p>
       )}
@@ -97,6 +105,27 @@ export const ROW_BOX_CLASS =
 
 export const ROW_TEXT_CLASS =
   "flex min-w-40 flex-1 basis-40 flex-col justify-center gap-0.5";
+
+// A grid's lines: the text takes what the boxes leave, so a phone keeps the
+// boxes beside it.
+const GRID_LINE_CLASS =
+  "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--rows-inset-x)";
+export const GRID_HEADER_CLASS = `${GRID_LINE_CLASS} py-2`;
+export const GRID_ROW_CLASS = `${GRID_LINE_CLASS} min-h-(--rows-min-height) gap-y-2 py-(--rows-inset-y)`;
+export const GRID_COLUMN_LABEL_CLASS =
+  "text-muted-foreground text-center text-xs leading-tight font-medium text-balance wrap-break-word";
+
+export const GridCells = ({ children }: { children: ReactNode }) => (
+  <span className="grid auto-cols-(--rows-grid-cell) grid-flow-col justify-items-center">
+    {children}
+  </span>
+);
+
+/** A row's title and line, wrapped the same before and after its data. */
+export const ROW_TITLE_TEXT_CLASS =
+  "text-sm font-medium text-pretty wrap-anywhere whitespace-pre-wrap";
+export const ROW_DESCRIPTION_TEXT_CLASS =
+  "text-muted-foreground text-desc text-pretty wrap-anywhere whitespace-pre-line";
 
 type LinkRowFrameProps = {
   /** The row's title and line. */

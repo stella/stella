@@ -15,6 +15,7 @@ const {
   ShortcutRow,
   TextFieldRow,
 } = await import("./index");
+const { RowsGridSkeleton } = await import("./shell");
 
 afterEach(() => {
   cleanup();
@@ -403,6 +404,41 @@ test("a disabled column disables its box in every row and says why once", async 
     view.getByRole("checkbox", { name }).getAttribute("aria-describedby") ?? "";
   expect(describedBy("Mention Push").split(" ")).toContain(reason.id);
   expect(describedBy("Mention Email").split(" ")).not.toContain(reason.id);
+});
+
+test("a grid's rows stand on the same lines before their data", () => {
+  const lines = (view: ReturnType<typeof render>) =>
+    [...view.container.querySelectorAll("li")].map((line) => {
+      // The header is its own line; a row's line is the box inside it.
+      const box =
+        line.dataset["slot"] === "rows-grid-header"
+          ? line
+          : line.firstElementChild;
+      return [line.dataset["slot"], box?.className];
+    });
+  const row = { description: "When someone mentions you", title: "Mention" };
+  const loading = render(
+    <RowsGridSkeleton
+      columns={GRID_COLUMNS.map(({ label }) => label)}
+      rows={[row]}
+    />,
+  );
+  const placeholder = lines(loading);
+  loading.unmount();
+  // A disabled column's reason stands under the rows, so it moves none.
+  const ready = render(
+    <RowsGrid columns={GRID_COLUMNS}>
+      <GridRow {...row} checked={[true, true, true]} onChange={() => {}} />
+    </RowsGrid>,
+  );
+  expect(placeholder.map(([slot]) => slot)).toEqual([
+    "rows-grid-header",
+    "grid-row",
+  ]);
+  expect(
+    ready.container.querySelector("[data-slot=rows-surface]")?.textContent,
+  ).not.toContain("Sign in on your phone");
+  expect(lines(ready)).toEqual(placeholder);
 });
 
 test("a pending grid row takes no change on any column", async () => {

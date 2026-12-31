@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
 
 import { listedNotificationKinds } from "@stll/api-contract/notifications";
-import { CheckboxFace } from "@stll/ui/control-face";
-import { RowsSection } from "@stll/ui/rows-shell";
-import { cn } from "@stll/ui/utils";
+import { RowsGridSkeleton } from "@stll/ui/rows-shell";
 
-import { PendingText } from "@/components/pending-text";
+import { useRowsLabel } from "@/components/pending-text";
 import { env } from "@/env";
 import {
   NOTIFICATION_CHANNEL_LABELS,
@@ -32,73 +30,30 @@ export const NotificationsPageShell = ({
   </>
 );
 
-// The lines of `RowsGrid`, on the surface both phases share.
-const LINE_CLASS =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--rows-inset-x)";
-const CELLS_CLASS =
-  "grid auto-cols-(--rows-grid-cell) grid-flow-col justify-items-center";
-
 const ChannelGridPending = () => {
+  const label = useRowsLabel();
   // A browser's own preview of the Inbox is known once the page loads.
   const inbox = env.VITE_FEATURE_INBOX;
   return (
-    <RowsSection>
-      <li aria-hidden="true" className={cn(LINE_CLASS, "py-2")}>
-        <span />
-        <span className={CELLS_CLASS}>
-          {Object.values(NOTIFICATION_CHANNEL_LABELS).map((label) => (
-            <span
-              className="text-muted-foreground text-xs leading-tight font-medium"
-              key={label}
-            >
-              <PendingText barClassName="w-10" id={label} />
-            </span>
-          ))}
-        </span>
-      </li>
-      {listedNotificationKinds({ inbox }).map((kind) => {
+    <RowsGridSkeleton
+      columns={Object.values(NOTIFICATION_CHANNEL_LABELS).map((id) =>
+        label(id),
+      )}
+      rows={listedNotificationKinds({ inbox }).map((kind) => {
         const description = notificationKindDescription(kind);
-        return (
-          <li
-            aria-hidden="true"
-            className={cn(
-              LINE_CLASS,
-              "min-h-(--rows-min-height) gap-y-2 py-(--rows-inset-y)",
-            )}
-            data-slot="grid-row"
-            key={kind}
-          >
-            <span className="flex min-w-0 flex-col justify-center gap-0.5">
-              <span className="text-sm font-medium">
-                <PendingText
-                  barClassName="w-36"
-                  id={NOTIFICATION_KIND_LABELS[kind].title}
-                />
-              </span>
-              {description !== undefined && (
-                <span className="text-muted-foreground text-desc text-pretty">
-                  <PendingText
-                    barClassName="w-56 max-w-full"
-                    id={description}
-                  />
-                </span>
-              )}
-            </span>
-            <span className={CELLS_CLASS}>
-              <CheckboxFace />
-              <CheckboxFace />
-              <CheckboxFace />
-            </span>
-          </li>
-        );
+        return {
+          description:
+            description === undefined ? undefined : label(description),
+          title: label(NOTIFICATION_KIND_LABELS[kind].title),
+        };
       })}
-    </RowsSection>
+    />
   );
 };
 
-/** Whether the account has a phone for push, and so whether the grid says why
- *  it has none, is not known yet: this browser's section, under the grid,
- *  arrives with the page. */
+/** Whether the account has a phone for push, and so whether a line under the
+ *  grid says why it has none, is not known yet: this browser's section, under
+ *  that line, arrives with the page. */
 const NotificationsPendingView = () => (
   <SettingsPagePending area="account">
     <NotificationsPageShell browser={null} channels={<ChannelGridPending />} />

@@ -2063,6 +2063,7 @@
     ],
     "./rows-shell": [
       "RowValueSkeleton",
+      "RowsGridSkeleton",
       "RowsPanel",
       "RowsSection",
       "RowsSkeleton"
