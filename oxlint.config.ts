@@ -2792,6 +2792,7 @@ const config = {
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
     "./.oxlint-plugins/no-duplicate-jsx-sibling-key.ts",
     "./.oxlint-plugins/no-lazy-wrapped-content.ts",
+    "./.oxlint-plugins/require-lazy-part.ts",
     "./.oxlint-plugins/bun-test-hygiene.ts",
     "./.oxlint-plugins/test-timing.ts",
     "./.oxlint-plugins/no-same-fixture-member-oracle.ts",
@@ -5921,6 +5922,14 @@ const config = {
       rules: {
         "no-duplicate-jsx-sibling-key/no-duplicate-jsx-sibling-key": "error",
       },
+    },
+    {
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/require-lazy-part.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
+      rules: { "require-lazy-part/require-lazy-part": "error" },
     },
     {
       // React mounts a Suspense boundary's content in place of its fallback,

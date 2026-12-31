@@ -728,14 +728,17 @@
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Servera URL",
       "permissions": {
-        "description": "Ko AI drīkst darīt jūsu datorā, neprasot atļauju.",
-        "empty": "Nav saglabātu atļauju.",
-        "limited": "Šīs atļaujas pašlaik nav spēkā.",
+        "description": "Ja atsauksiet atļauju, AI atkal prasīs atļauju, sākot ar jūsu nākamo ziņojumu.",
+        "limited": "Atļaujas ar atzīmi “{label}” pašlaik nav spēkā.",
         "loadFailed": "Neizdevās ielādēt atļaujas.",
+        "more": "{count, plural, zero {+ vēl #} one {+ vēl #} other {+ vēl #}}",
         "open": "Meklēt tīmeklī un atvērt atrastās lapas",
-        "remove": "Atsaukt programmas {program} atļauju",
+        "remove": "Atsaukt atļauju: {name}",
         "removeFailed": "Neizdevās atsaukt atļauju. Mēģiniet vēlreiz.",
-        "search": "Meklēt tīmeklī"
+        "search": "Meklēt tīmeklī",
+        "serviceEverything": "Jebko, arī sūtīt un dzēst",
+        "serviceReading": "Tikai to, ko pakalpojums atzīmē kā lasīšanu",
+        "unknown": "Nezināma atļauja"
       },
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "restricted": "Jūsu birojs ļauj savienot lietotnes tikai izvēlētiem dalībniekiem. Sazinieties ar administratoru.",
@@ -1190,6 +1193,7 @@
         "updated": "Dokumentu teksta atpazīšanas iestatījums atjaunināts"
       },
       "documentTypes": {
+        "addFailed": "Neizdevās pievienot dokumenta tipu",
         "addPlaceholder": "Pievienojiet dokumenta tipu (piem., darba līgums)",
         "deleteFailed": "Neizdevās izdzēst dokumenta tipu",
         "description": "stella sašķiro dokumentus šajos tipos, un pārbaudes ceļveži attiecas uz tiem.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Dokumenta tipa nosaukums",
         "orderChanged": "Saraksts ir mainījies. Pārvietošana netika saglabāta.",
         "orderFailed": "Pārvietošana netika saglabāta.",
+        "renameFailed": "Neizdevās pārdēvēt dokumenta tipu",
         "reorder": "Pārkārtot dokumenta tipu",
         "title": "Dokumentu tipi"
       },

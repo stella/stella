@@ -277,7 +277,7 @@ export const MemberCombobox = ({
             <SearchIcon />
           ) : (
             <UserIdentityAvatar
-              className="text-3xs size-5"
+              className="text-3xs -ms-0.5 size-4"
               image={selectedMember.image}
               name={getDisplayName(selectedMember.name, selectedMember.email)}
             />

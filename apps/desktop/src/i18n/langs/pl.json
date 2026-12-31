@@ -1173,6 +1173,8 @@
       "checkBodyPc": "Sprawdź dostęp do mikrofonu w Ustawieniach systemu Windows i spróbuj ponownie.",
       "chooseMicrophone": "Wybierz mikrofon…",
       "chooseModel": "Wybierz model…",
+      "cloudPartialBody": "stella AI nie odpowiedziała. To, co zdążyła przepisać, zostało wstawione.",
+      "cloudPartialTitle": "Brakuje końca dyktowania",
       "dismiss": "Zamknij",
       "inputDevice": "Wejście: {device}",
       "instructionBody": "Tekst wpisano bez niej: poprawki AI były wyłączone, niedostępne albo jej nie przyjęły.",

@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
 
+import { isWorkOpen } from "@/lib/preload-error-recovery";
+
+export const reloadAdvice = (
+  t: (key: "common.partSaveReload" | "common.partReload") => string,
+) => (isWorkOpen() ? t("common.partSaveReload") : t("common.partReload"));
+
 type RecoverableErrorStatusProps = {
   message: ReactNode;
   actions: ReactNode;

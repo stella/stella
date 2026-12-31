@@ -728,14 +728,17 @@
       "mcpTitle": "Serveur MCP",
       "mcpUrlLabel": "URL du serveur",
       "permissions": {
-        "description": "Ce que l’IA peut faire sur votre ordinateur sans vous le demander.",
-        "empty": "Aucune autorisation enregistrée.",
-        "limited": "Ces autorisations sont actuellement inactives.",
+        "description": "Si vous retirez une autorisation, l’IA vous la redemandera à partir de votre prochain message.",
+        "limited": "Les autorisations marquées « {label} » sont actuellement inactives.",
         "loadFailed": "Impossible de charger les autorisations.",
+        "more": "{count, plural, one {+ # autre} many {+ # autres} other {+ # autres}}",
         "open": "Rechercher sur le Web et ouvrir les pages trouvées",
-        "remove": "Retirer l’autorisation de {program}",
+        "remove": "Retirer l’autorisation : {name}",
         "removeFailed": "Impossible de retirer l’autorisation. Réessayez.",
-        "search": "Rechercher sur le Web"
+        "search": "Rechercher sur le Web",
+        "serviceEverything": "Tout, y compris envoyer et supprimer",
+        "serviceReading": "Uniquement ce que le service indique comme lecture",
+        "unknown": "Autorisation inconnue"
       },
       "privateCredentialOnly": "Identifiant privé uniquement",
       "restricted": "Votre cabinet ne permet qu’à certains membres de connecter des applications. Contactez un administrateur.",
@@ -1190,6 +1193,7 @@
         "updated": "Paramètre de reconnaissance de texte mis à jour"
       },
       "documentTypes": {
+        "addFailed": "Impossible d’ajouter le type de document",
         "addPlaceholder": "Ajouter un type de document (p. ex. contrat de travail)",
         "deleteFailed": "Impossible de supprimer le type de document",
         "description": "stella classe les documents dans ces types, et les playbooks s’y appliquent.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Nom du type de document",
         "orderChanged": "La liste a changé. Votre déplacement n’a pas été enregistré.",
         "orderFailed": "Votre déplacement n’a pas été enregistré.",
+        "renameFailed": "Impossible de renommer le type de document",
         "reorder": "Réorganiser le type de document",
         "title": "Types de documents"
       },

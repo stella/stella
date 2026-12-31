@@ -37,7 +37,7 @@ import {
 import { entitiesWindowOptions } from "@/lib/workspaces/queries/entities";
 
 export const TaskFacts = ({ children }: { children: ReactNode }) => (
-  <div className="border-t px-4 py-2">{children}</div>
+  <div className="grid grid-cols-subgrid border-t px-4 py-2">{children}</div>
 );
 
 type TaskSection = "subtasks" | "links" | "details";

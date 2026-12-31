@@ -728,14 +728,17 @@
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL servera",
       "permissions": {
-        "description": "Čo môže AI robiť na vašom počítači bez opýtania.",
-        "empty": "Nemáte žiadne uložené povolenia.",
-        "limited": "Tieto povolenia teraz neplatia.",
+        "description": "Keď povolenie odoberiete, AI sa od vašej ďalšej správy začne znova pýtať.",
+        "limited": "Povolenia označené „{label}“ teraz neplatia.",
         "loadFailed": "Povolenia sa nepodarilo načítať.",
+        "more": "{count, plural, one {+ # ďalšie} few {+ # ďalšie} many {+ # ďalšieho} other {+ # ďalších}}",
         "open": "Hľadať na webe a otvárať nájdené stránky",
-        "remove": "Odobrať povolenie pre {program}",
+        "remove": "Odobrať povolenie: {name}",
         "removeFailed": "Povolenie sa nepodarilo odobrať. Skúste to znova.",
-        "search": "Hľadať na webe"
+        "search": "Hľadať na webe",
+        "serviceEverything": "Čokoľvek, aj odosielať a mazať",
+        "serviceReading": "Len to, čo služba označuje ako čítanie",
+        "unknown": "Neznáme povolenie"
       },
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",
       "restricted": "Vaša kancelária umožňuje pripojiť aplikácie len vybraným členom. Požiadajte správcu.",
@@ -1190,6 +1193,7 @@
         "updated": "Nastavenie rozpoznávania textu dokumentov aktualizované"
       },
       "documentTypes": {
+        "addFailed": "Typ dokumentu sa nepodarilo pridať",
         "addPlaceholder": "Pridať typ dokumentu (napr. pracovná zmluva)",
         "deleteFailed": "Typ dokumentu sa nepodarilo odstrániť",
         "description": "stella zaraďuje dokumenty do týchto typov a playbooky sa vzťahujú na ne.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Názov typu dokumentu",
         "orderChanged": "Zoznam sa zmenil. Presunutie sa neuložilo.",
         "orderFailed": "Presunutie sa neuložilo.",
+        "renameFailed": "Typ dokumentu sa nepodarilo premenovať",
         "reorder": "Zmeniť poradie typu dokumentu",
         "title": "Typy dokumentov"
       },

@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -34,6 +34,7 @@ import type { ChatUIMessage } from "@/components/chat/chat-ui-tools-types";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
 import { citingSentenceOfLink } from "@/components/chat/rehype-citing-sentence";
 import { collectAnswerExternalSources } from "@/components/chat/source-chips.logic";
+import { framePart } from "@/components/frame-part";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
 import { env } from "@/env";
@@ -91,10 +92,10 @@ type ChatRouteDecisionCitationProps = CommonCitationProps & {
   params: CaseLawDecisionRouteParams;
 };
 
-const LinkedCitationCheck = lazy(async () => {
+const LinkedCitationCheck = framePart(async () => {
   const module = await import("@/components/chat/linked-citation-check");
   return { default: module.LinkedCitationCheck };
-});
+}, "inline");
 
 const AnswerDecisionContext = createContext<AnswerDecisionContextValue | null>(
   null,
@@ -137,14 +138,12 @@ const InlineCitation = ({ citingLink, ...inline }: InlineCitationProps) => {
       {...inline}
       check={
         offer?.type === "on" && sentence !== null ? (
-          <Suspense fallback={null}>
-            <LinkedCitationCheck
-              checks={checks}
-              decision={inline.decision}
-              sentence={sentence}
-              threadId={offer.threadId}
-            />
-          </Suspense>
+          <LinkedCitationCheck
+            checks={checks}
+            decision={inline.decision}
+            sentence={sentence}
+            threadId={offer.threadId}
+          />
         ) : undefined
       }
     />

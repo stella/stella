@@ -127,6 +127,8 @@ pub struct PreviewSnapshot {
   pub finish_key: Option<String>,
   /// The input device that is currently producing no sound.
   pub no_sound_device: Option<String>,
+  /// Whether stella AI is currently not answering and audio waits.
+  pub cloud_waiting: bool,
   pub cancel: CancelPrompt,
   /// Whether Escape skips the cleanup that runs.
   pub skip_key: SkipKey,
@@ -262,8 +264,27 @@ impl Preview {
     self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
     self.snapshot.cancel = CancelPrompt::Hidden;
+    let waiting = std::mem::replace(&mut self.snapshot.cloud_waiting, false);
     let warning = self.no_sound(None);
-    self.set(Stage::Listening, String::new()) || warning
+    self.set(Stage::Listening, String::new()) || warning || waiting
+  }
+
+  /// Whether stella AI is not answering and audio waits (`true` from the first
+  /// failed BUSY/AWAY attempt to the next OK or end).
+  pub fn cloud_waiting(&mut self, waiting: bool) -> bool {
+    if waiting
+      && matches!(
+        self.snapshot.stage,
+        Stage::Hidden | Stage::TapHint | Stage::CleaningUp
+      )
+    {
+      return false;
+    }
+    if self.snapshot.cloud_waiting == waiting {
+      return false;
+    }
+    self.snapshot.cloud_waiting = waiting;
+    true
   }
 
   fn no_sound(&mut self, device: Option<String>) -> bool {
@@ -408,9 +429,10 @@ impl Preview {
   /// AI cleanup `id` started.
   pub fn clean_up(&mut self, id: CleanupId) -> bool {
     let text = self.snapshot.text.clone();
+    let waiting = std::mem::replace(&mut self.snapshot.cloud_waiting, false);
     let changed = self.set(Stage::CleaningUp, text);
     self.cleanup = Some(id);
-    changed
+    changed || waiting
   }
 
   /// Whether Escape is taken to skip cleanup `id`; nothing once another runs
@@ -469,8 +491,9 @@ impl Preview {
     self.hint = None;
     self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
+    let waiting = std::mem::replace(&mut self.snapshot.cloud_waiting, false);
     let prompt = self.set_cancel(CancelPrompt::Hidden);
-    self.set(Stage::Hidden, String::new()) || prompt
+    self.set(Stage::Hidden, String::new()) || prompt || waiting
   }
 
   /// The floating meter starts immediately, including before the first words.
@@ -766,6 +789,12 @@ pub(crate) fn no_sound(
 pub fn text(app: &AppHandle, text: &str, cancelled: &AtomicBool) {
   apply(app, |preview| {
     !cancelled.load(Ordering::SeqCst) && preview.text(text)
+  });
+}
+
+pub(crate) fn cloud_waiting(app: &AppHandle, waiting: bool, cancelled: &AtomicBool) {
+  apply(app, |preview| {
+    !cancelled.load(Ordering::SeqCst) && preview.cloud_waiting(waiting)
   });
 }
 
@@ -2358,5 +2387,40 @@ mod tests {
       },
     );
     assert_eq!(built, Some(7));
+  }
+
+  #[test]
+  fn cloud_waiting_snapshot_tracks_wait_and_clears_on_ok_cleanup_and_end() {
+    let mut preview = Preview::default();
+    assert!(!preview.snapshot().cloud_waiting);
+    // Ignored while hidden.
+    assert!(!preview.cloud_waiting(true));
+    assert!(!preview.snapshot().cloud_waiting);
+
+    preview.start();
+    assert!(preview.cloud_waiting(true));
+    assert!(preview.snapshot().cloud_waiting);
+    let json = serde_json::to_value(preview.snapshot()).unwrap();
+    assert_eq!(json["cloudWaiting"], true);
+    // Redundant true does not emit a change.
+    assert!(!preview.cloud_waiting(true));
+
+    // OK clears it.
+    assert!(preview.cloud_waiting(false));
+    assert!(!preview.snapshot().cloud_waiting);
+
+    // Waiting stays set into Finishing, then clears on clean_up or end.
+    assert!(preview.cloud_waiting(true));
+    preview.release();
+    assert!(preview.snapshot().cloud_waiting);
+    assert!(preview.clean_up(CleanupId::next()));
+    assert!(!preview.snapshot().cloud_waiting);
+    assert!(!preview.cloud_waiting(true));
+
+    // Restarting or ending clears it.
+    preview.start();
+    assert!(preview.cloud_waiting(true));
+    assert!(preview.end());
+    assert!(!preview.snapshot().cloud_waiting);
   }
 }

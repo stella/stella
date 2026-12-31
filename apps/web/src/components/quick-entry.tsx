@@ -1,13 +1,14 @@
-import { lazy, Suspense } from "react";
-
+import { frameDialog } from "@/components/frame-dialog";
+import { pendingTimeEntry } from "@/components/pending-dialogs";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useAvailableHotkey } from "@/lib/use-effective-shortcuts";
 import { useQuickEntryStore } from "@/lib/workspaces/quick-entry-store";
 import { useQuickEntryHotkey } from "@/lib/workspaces/use-quick-entry-hotkey";
 
-const QuickEntryDialog = lazy(
+const QuickEntryDialog = frameDialog(
   async () => import("@/components/quick-entry-dialog"),
+  pendingTimeEntry,
 );
 
 export const QuickEntry = () => {
@@ -30,9 +31,5 @@ export const QuickEntry = () => {
   ) {
     return null;
   }
-  return (
-    <Suspense>
-      <QuickEntryDialog key={`${user.id}:${user.activeOrganizationId}`} />
-    </Suspense>
-  );
+  return <QuickEntryDialog key={`${user.id}:${user.activeOrganizationId}`} />;
 };

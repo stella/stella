@@ -1455,7 +1455,10 @@ fn account_changed(app: &tauri::AppHandle) {
     // Transcripts shown or held for the previous account leave with it.
     crate::transcribe_window::close(app);
     #[cfg(dictation)]
-    crate::dictation::drop_temporary_last(app);
+    {
+      crate::dictation::cancel_active(app);
+      crate::dictation::drop_temporary_last(app);
+    }
   });
   // Linking, switching and ending the link all read the picture again.
   crate::account_avatar::refresh(app);

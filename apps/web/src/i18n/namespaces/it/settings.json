@@ -728,14 +728,17 @@
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "URL del server",
       "permissions": {
-        "description": "Cosa può fare l’AI sul tuo computer senza chiedertelo.",
-        "empty": "Nessuna autorizzazione salvata.",
-        "limited": "Queste autorizzazioni non sono attive.",
+        "description": "Se revochi un’autorizzazione, l’AI tornerà a chiedertela dal tuo prossimo messaggio.",
+        "limited": "Le autorizzazioni contrassegnate con «{label}» ora non sono attive.",
         "loadFailed": "Impossibile caricare le autorizzazioni.",
+        "more": "{count, plural, one {+ # altra} many {+ # altre} other {+ # altre}}",
         "open": "Cercare sul web e aprire le pagine trovate",
-        "remove": "Revoca l’autorizzazione per {program}",
+        "remove": "Revoca l’autorizzazione: {name}",
         "removeFailed": "Impossibile revocare l’autorizzazione. Riprova.",
-        "search": "Cercare sul web"
+        "search": "Cercare sul web",
+        "serviceEverything": "Qualsiasi cosa, anche inviare ed eliminare",
+        "serviceReading": "Solo ciò che il servizio indica come lettura",
+        "unknown": "Autorizzazione sconosciuta"
       },
       "privateCredentialOnly": "Solo credenziale privata",
       "restricted": "Il tuo studio consente solo ad alcuni membri di collegare app. Chiedi a un amministratore.",
@@ -1190,6 +1193,7 @@
         "updated": "Impostazione del riconoscimento del testo aggiornata"
       },
       "documentTypes": {
+        "addFailed": "Non è stato possibile aggiungere il tipo di documento",
         "addPlaceholder": "Aggiungi un tipo di documento (es. Contratto di lavoro)",
         "deleteFailed": "Non è stato possibile eliminare il tipo di documento",
         "description": "stella ordina i documenti in questi tipi e i playbook si applicano a essi.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Nome del tipo di documento",
         "orderChanged": "L’elenco è cambiato. Lo spostamento non è stato salvato.",
         "orderFailed": "Lo spostamento non è stato salvato.",
+        "renameFailed": "Non è stato possibile rinominare il tipo di documento",
         "reorder": "Riordina il tipo di documento",
         "title": "Tipi di documento"
       },

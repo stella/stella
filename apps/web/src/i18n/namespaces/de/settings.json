@@ -728,14 +728,17 @@
       "mcpTitle": "MCP-Server",
       "mcpUrlLabel": "Server-URL",
       "permissions": {
-        "description": "Was die KI auf Ihrem Computer ohne Rückfrage tun darf.",
-        "empty": "Keine Berechtigungen gespeichert.",
-        "limited": "Diese Berechtigungen gelten derzeit nicht.",
+        "description": "Wenn Sie eine Berechtigung entfernen, fragt die KI ab Ihrer nächsten Nachricht wieder nach.",
+        "limited": "Berechtigungen mit dem Hinweis „{label}“ gelten derzeit nicht.",
         "loadFailed": "Berechtigungen konnten nicht geladen werden.",
+        "more": "{count, plural, one {+ # weitere} other {+ # weitere}}",
         "open": "Im Web suchen und gefundene Seiten öffnen",
-        "remove": "Berechtigung für {program} entfernen",
+        "remove": "Berechtigung entfernen: {name}",
         "removeFailed": "Entfernen fehlgeschlagen. Versuchen Sie es erneut.",
-        "search": "Im Web suchen"
+        "search": "Im Web suchen",
+        "serviceEverything": "Alles, auch senden und löschen",
+        "serviceReading": "Nur das, was der Dienst als Lesen kennzeichnet",
+        "unknown": "Unbekannte Berechtigung"
       },
       "privateCredentialOnly": "Nur private Zugangsdaten",
       "restricted": "In Ihrer Kanzlei können nur ausgewählte Mitglieder Apps verbinden. Fragen Sie einen Administrator.",
@@ -1190,6 +1193,7 @@
         "updated": "Einstellung für Dokumenttexterkennung aktualisiert"
       },
       "documentTypes": {
+        "addFailed": "Dokumentart konnte nicht hinzugefügt werden",
         "addPlaceholder": "Dokumentart hinzufügen (z. B. Arbeitsvertrag)",
         "deleteFailed": "Dokumentart konnte nicht gelöscht werden",
         "description": "stella ordnet Dokumente diesen Arten zu; Playbooks gelten für sie.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Name der Dokumentart",
         "orderChanged": "Die Liste wurde geändert. Die Verschiebung wurde nicht gespeichert.",
         "orderFailed": "Die Verschiebung wurde nicht gespeichert.",
+        "renameFailed": "Dokumentart konnte nicht umbenannt werden",
         "reorder": "Dokumentart neu anordnen",
         "title": "Dokumentarten"
       },

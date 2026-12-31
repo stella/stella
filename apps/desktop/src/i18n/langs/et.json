@@ -1173,6 +1173,8 @@
       "checkBodyPc": "Kontrollige mikrofoni juurdepääsu Windowsi sätetes ja proovige uuesti.",
       "chooseMicrophone": "Vali mikrofon…",
       "chooseModel": "Vali mudel…",
+      "cloudPartialBody": "stella AI ei vastanud. Juba transkribeeritud osa sisestati.",
+      "cloudPartialTitle": "Dikteerimise lõpp puudub",
       "dismiss": "Sulge",
       "inputDevice": "Sisend: {device}",
       "instructionBody": "Tekst sisestati ilma selleta: tehisintellekti parandus oli välja lülitatud, polnud saadaval või ei võtnud juhist vastu.",

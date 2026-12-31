@@ -40,14 +40,14 @@ export const InspectorTabHeaderFrame = ({
   trailing,
 }: InspectorTabHeaderFrameProps) => (
   <div
-    className="flex h-12 shrink-0 items-center justify-between border-b bg-(--matter-sidebar-tint) px-3"
+    className="flex h-12 shrink-0 items-center justify-between border-b bg-(--matter-sidebar-tint) px-3 md:ps-4"
     data-slot="inspector-panel-header"
   >
     {/* On a phone the lead starts a little early, so the back button sits
         optically flush with the edge and is not clipped. */}
     <div
       className={cn(
-        "flex min-w-0 items-center gap-2 max-md:-ms-1",
+        "flex min-w-0 items-center gap-2 max-md:-ms-2.5",
         clipLead && "overflow-hidden",
       )}
     >
@@ -82,13 +82,13 @@ export const InspectorPhoneNavigation = ({
   return (
     // The gap keeps the two buttons' 44px touch areas apart.
     <div
-      className={cn("flex shrink-0 items-center gap-3 md:hidden", className)}
+      className={cn("flex shrink-0 items-center gap-1.5 md:hidden", className)}
       data-slot="inspector-phone-navigation"
     >
       <Button
         aria-label={tCommon("back")}
         onClick={() => setMinimized(true)}
-        size="icon-sm"
+        size="icon-xl"
         title={tCommon("back")}
         variant="ghost"
       >

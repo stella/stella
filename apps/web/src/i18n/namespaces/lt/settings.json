@@ -728,14 +728,17 @@
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Serverio URL",
       "permissions": {
-        "description": "Ką DI gali daryti jūsų kompiuteryje neatsiklausęs.",
-        "empty": "Išsaugotų leidimų nėra.",
-        "limited": "Šie leidimai šiuo metu negalioja.",
+        "description": "Panaikinus leidimą, DI vėl atsiklaus nuo kitos jūsų žinutės.",
+        "limited": "Leidimai, pažymėti „{label}“, šiuo metu negalioja.",
         "loadFailed": "Nepavyko įkelti leidimų.",
+        "more": "{count, plural, one {+ dar #} few {+ dar #} many {+ dar #} other {+ dar #}}",
         "open": "Ieškoti internete ir atverti rastus puslapius",
-        "remove": "Panaikinti „{program}“ leidimą",
+        "remove": "Panaikinti leidimą: {name}",
         "removeFailed": "Nepavyko panaikinti leidimo. Bandykite dar kartą.",
-        "search": "Ieškoti internete"
+        "search": "Ieškoti internete",
+        "serviceEverything": "Viską, taip pat siųsti ir trinti",
+        "serviceReading": "Tik tai, ką paslauga pažymi kaip skaitymą",
+        "unknown": "Nežinomas leidimas"
       },
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
       "restricted": "Jūsų kontoroje programas gali prijungti tik pasirinkti nariai. Kreipkitės į administratorių.",
@@ -1190,6 +1193,7 @@
         "updated": "Dokumentų teksto atpažinimo nustatymas atnaujintas"
       },
       "documentTypes": {
+        "addFailed": "Nepavyko pridėti dokumento tipo",
         "addPlaceholder": "Pridėti dokumento tipą (pvz., darbo sutartį)",
         "deleteFailed": "Nepavyko ištrinti dokumento tipo",
         "description": "stella skirsto dokumentus į šiuos tipus, o peržiūros vadovai taikomi jiems.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Dokumento tipo pavadinimas",
         "orderChanged": "Sąrašas pasikeitė. Perkėlimas neišsaugotas.",
         "orderFailed": "Perkėlimas neišsaugotas.",
+        "renameFailed": "Nepavyko pervadinti dokumento tipo",
         "reorder": "Keisti dokumento tipo eilės tvarką",
         "title": "Dokumentų tipai"
       },

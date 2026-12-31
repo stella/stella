@@ -536,6 +536,7 @@ fn build_updater(handle: &AppHandle) -> Result<tauri_plugin_updater::Updater, St
       // Windows clipboard owner window stays alive if the install fails.
       #[cfg(dictation)]
       {
+        crate::dictation::cancel_active(&exit_handle);
         crate::dictation::drop_temporary_last(&exit_handle);
         crate::dictation_paste::delivery::restore_pending();
       }

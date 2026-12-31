@@ -637,7 +637,7 @@
       "high": "Magas",
       "low": "Alacsony",
       "medium": "Közepes",
-      "none": "Nincs",
+      "none": "Nincs prioritás",
       "urgent": "Sürgős"
     },
     "queue": {
@@ -1233,6 +1233,7 @@
         "title": "Mit szeretne nyomon követni?"
       }
     },
+    "manualRedactionTitle": "Megjelölt területek",
     "matterActions": "Ügy műveletei",
     "matterInfo": "Ügy adatai",
     "mattersCount": "{count, plural, one {# ügy} other {# ügy}}",
@@ -1388,6 +1389,8 @@
       "totalThisWeek": "Összesen ezen a héten",
       "upcomingTasks": "Közelgő agenda"
     },
+    "partLoadNamed": "Nem sikerült betölteni: {name}",
+    "partSearch": "Keresés",
     "parties": {
       "addParty": "Fél hozzáadása",
       "changeClient": "Ügyfél módosítása",
@@ -1571,6 +1574,9 @@
     "playbooks": {
       "autoRun": "Automatikus futtatás",
       "autoRunHint": "Automatikusan felismeri és futtatja az összes playbookot, amely megfelel a dokumentumok típusainak",
+      "autoRunNoMatch": "Egyetlen playbook sem felel meg az ügy dokumentumainak",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook nem indult el} other {# playbook nem indult el}}",
       "autoRunStarted": "{count, plural, one {# playbook futtatása} other {# playbook futtatása}}",
       "projection": "Eredmények megjelenítése",
       "projectionColumns": "Táblázatoszlopok",

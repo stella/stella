@@ -4,23 +4,31 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { createTranslator } from "use-intl/core";
 
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
-import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
-import { invoiceXmlMethodRestriction } from "@stll/api-contract/invoice-report";
+import type {
+  InvoiceIssueBlocker,
+  InvoicePaymentInstruction,
+} from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
-import { FORMAT_GROUPS } from "@/features/billing/invoice-export-formats";
+import { PAYMENT_XML_RESTRICTIONS } from "@/features/billing/invoice-export-formats";
 import messages from "@/i18n/langs/en.json";
 import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/invoices/new" });
 
 const { act, useSyncExternalStore } = await import("react");
-const { cleanup, fireEvent, render, screen, waitFor } =
-  await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const {
+  act: notifyWithinAct,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} = await import("@testing-library/react");
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
@@ -145,6 +153,7 @@ let lostAs: "connection" | "crash" = "connection";
 let voidedOnceIssued = false;
 let invoiceStatus: "draft" | "finalized" | "void" = "draft";
 let invoiceReadable = true;
+let storedInstruction: InvoicePaymentInstruction | undefined;
 let holdDraft: Promise<void> | undefined;
 const requests: string[] = [];
 /** What each draft was created from. */
@@ -238,7 +247,8 @@ globalThis.fetch = Object.assign(
         status: invoiceStatus,
         invoiceNumber: invoiceStatus === "draft" ? null : INVOICE_NUMBER,
         totalAmount: storedAmount,
-        currency: "EUR",
+        currency: storedInstruction ? "CZK" : "EUR",
+        ...(storedInstruction && { paymentInstruction: storedInstruction }),
         dueDate: "2026-11-13",
       });
     }
@@ -255,6 +265,7 @@ const { InvoiceComposer } = await import("./invoice-composer");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
   activity = [];
+  notifyManager.setNotifyFunction((notify) => notify());
   await act(async () => {
     stellaToast.dismiss();
     cleanup();
@@ -273,6 +284,7 @@ afterEach(async () => {
   voidedOnceIssued = false;
   invoiceStatus = "draft";
   invoiceReadable = true;
+  storedInstruction = undefined;
   requests.length = 0;
   drafts.length = 0;
   resetUserErrorReportDedupeForTests();
@@ -808,6 +820,12 @@ const ADDED_EXPENSE_ID = toSafeId<"expense">(
 
 /** Mounts the composer on a prefill a later refresh can replace. */
 const mountRefreshable = async (initial: InvoicePrefill) => {
+  // The activity query mounts the note switch after the form has rendered.
+  if (activity.length > 0) {
+    notifyManager.setNotifyFunction((notify) => {
+      notifyWithinAct(() => notify());
+    });
+  }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -923,34 +941,66 @@ test("a cash request is saved for review without issuing or recording a payment"
   await click(copy.continueToDetails);
   await click(copy.continueToIssue);
   const method = messages.billing.invoices.payments;
-  const select = await screen.findByRole("combobox", { name: method.method });
+  const choices = await screen.findByRole("group", { name: method.method });
   const warningId =
-    select.getAttribute("aria-describedby") ?? panic("Missing XML warning ID");
+    choices.getAttribute("aria-describedby") ?? panic("Missing XML warning ID");
   const warning =
-    document.querySelector(`#${CSS.escape(warningId)}`) ??
+    document.querySelector(`[id="${warningId}"]`) ??
     panic("Missing XML warning");
+  expect(warning.textContent).toBe(
+    `${copy.instructionDefault} ${copy.instructionLock} ${copy.xmlFormats}`,
+  );
+  expect(screen.queryByText("POHODA (XML)")).toBeNull();
+  expect(button(copy.defaultInstruction).getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+  await click(copy.xmlFormats);
+  const formatsDialog = await screen.findByRole("dialog", {
+    name: copy.xmlFormats,
+  });
   const translate = createTranslator({ locale: "en", messages });
-  for (const { formats } of FORMAT_GROUPS) {
-    for (const [format, label] of formats) {
-      const name = typeof label === "string" ? translate(label) : label.name;
-      expect(warning.textContent.includes(name)).toBe(
-        invoiceXmlMethodRestriction(format) !== null,
-      );
-    }
-  }
-  await act(async () => {
-    fireEvent.mouseDown(select, { button: 0 });
-  });
-  const cash = await screen.findByRole("option", { name: method.methods.cash });
-  await act(async () => {
-    fireEvent.pointerDown(cash, { button: 0, pointerType: "mouse" });
-    fireEvent.pointerUp(cash, { button: 0, pointerType: "mouse" });
-    fireEvent.click(cash, { button: 0, detail: 1 });
-  });
+  expect(
+    Array.from(
+      formatsDialog.querySelectorAll("li"),
+      (item) => item.textContent,
+    ),
+  ).toEqual(PAYMENT_XML_RESTRICTIONS.map(({ message }) => translate(message)));
+  expect(formatsDialog.textContent).toContain(copy.xmlChoices);
+  expect(formatsDialog.textContent).toContain(copy.xmlAlternatives);
+  await click(copy.xmlFormats);
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: copy.xmlFormats }) === null,
+    ).toBe(true),
+  );
+  await click(method.methods.card);
+  expect(button(method.methods.card).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByText(copy.readyTitle)).toBeNull();
+  expect(screen.queryByRole("button", { name: copy.issueInvoice })).toBeNull();
+  await click(method.methods.card);
+  expect(button(method.methods.card).getAttribute("aria-pressed")).toBe("true");
+  await click(copy.defaultInstruction);
+  expect(button(copy.defaultInstruction).getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+  expect(button(copy.issueInvoice)).toBeDefined();
+  expect(screen.getByText(copy.readyTitle)).toBeDefined();
+  expect(screen.queryByText(copy.instructionNotice)).toBeNull();
+  await click(method.methods.cash);
+  expect(button(method.methods.cash).getAttribute("aria-pressed")).toBe("true");
+  expect(button(method.methods.card).getAttribute("aria-pressed")).toBe(
+    "false",
+  );
+  expect(warning.textContent).toBe(
+    `${copy.instructionPrint} ${copy.instructionLock} ${copy.xmlFormats}`,
+  );
+  expect(screen.queryByText(copy.readyDescription)).toBeNull();
   expect(await screen.findByText(copy.instructionNotice)).toBeDefined();
   expect(screen.queryByRole("button", { name: copy.issueInvoice })).toBeNull();
+  storedInstruction = "cash";
   await click(copy.saveDraft);
   await screen.findByRole("heading", { name: copy.draftSavedTitle });
+  expect(screen.getByText(method.methods.cash)).toBeDefined();
   expect(
     requests.some((req) =>
       req.endsWith(`/invoices/${WORKSPACE_ID}/payment-instructions`),

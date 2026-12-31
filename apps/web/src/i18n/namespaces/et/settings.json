@@ -728,14 +728,17 @@
       "mcpTitle": "MCP-server",
       "mcpUrlLabel": "Serveri URL",
       "permissions": {
-        "description": "Mida AI võib Teie arvutis luba küsimata teha.",
-        "empty": "Salvestatud lubasid pole.",
-        "limited": "Need load praegu ei kehti.",
+        "description": "Kui eemaldate loa, hakkab AI alates Teie järgmisest sõnumist uuesti luba küsima.",
+        "limited": "Märkega „{label}“ load praegu ei kehti.",
         "loadFailed": "Lubasid ei saanud laadida.",
+        "more": "{count, plural, one {+ # veel} other {+ # veel}}",
         "open": "Otsida veebist ja avada leitud lehti",
-        "remove": "Eemalda programmi {program} luba",
+        "remove": "Eemalda luba: {name}",
         "removeFailed": "Luba ei saanud eemaldada. Proovi uuesti.",
-        "search": "Otsida veebist"
+        "search": "Otsida veebist",
+        "serviceEverything": "Kõike, ka saata ja kustutada",
+        "serviceReading": "Ainult seda, mille teenus märgib lugemiseks",
+        "unknown": "Tundmatu luba"
       },
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "restricted": "Teie büroos saavad rakendusi ühendada ainult valitud liikmed. Pöörduge administraatori poole.",
@@ -1190,6 +1193,7 @@
         "updated": "Dokumenditeksti tuvastamise seadistus uuendatud"
       },
       "documentTypes": {
+        "addFailed": "Dokumendiliigi lisamine nurjus",
         "addPlaceholder": "Lisa dokumendiliik (nt tööleping)",
         "deleteFailed": "Dokumendiliigi kustutamine nurjus",
         "description": "stella liigitab dokumendid nende liikide järgi ja playbookid rakenduvad neile.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Dokumendiliigi nimi",
         "orderChanged": "Loend muutus. Teisaldamist ei salvestatud.",
         "orderFailed": "Teisaldamist ei salvestatud.",
+        "renameFailed": "Dokumendiliigi ümbernimetamine nurjus",
         "reorder": "Muuda dokumendiliigi järjestust",
         "title": "Dokumendiliigid"
       },

@@ -637,7 +637,7 @@
       "high": "Vysoká",
       "low": "Nízka",
       "medium": "Stredná",
-      "none": "Žiadna",
+      "none": "Bez priority",
       "urgent": "Urgentná"
     },
     "queue": {
@@ -1233,6 +1233,7 @@
         "title": "Čo chcete sledovať?"
       }
     },
+    "manualRedactionTitle": "Označené oblasti",
     "matterActions": "Akcie so spisom",
     "matterInfo": "Informácie o spise",
     "mattersCount": "{count, plural, one {# spis} few {# spisy} other {# spisov} many {# spisu}}",
@@ -1388,6 +1389,8 @@
       "totalThisWeek": "Celkom tento týždeň",
       "upcomingTasks": "Nadchádzajúca agenda"
     },
+    "partLoadNamed": "Nepodarilo sa načítať: {name}",
+    "partSearch": "Hľadanie",
     "parties": {
       "addParty": "Pridať stranu",
       "changeClient": "Zmeniť klienta",
@@ -1571,6 +1574,9 @@
     "playbooks": {
       "autoRun": "Automatické spustenie",
       "autoRunHint": "Automaticky rozpozná a spustí každý playbook zodpovedajúci typom dokumentov",
+      "autoRunNoMatch": "Dokumentom v tomto spise nezodpovedá žiadny playbook",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook sa nespustil} few {# playbooky sa nespustili} many {# playbooku sa nespustilo} other {# playbookov sa nespustilo}}",
       "autoRunStarted": "Spúšťa sa {count, plural, one {# playbook} few {# playbooky} other {# playbookov} many {# playbooku}}",
       "projection": "Zobraziť výsledky ako",
       "projectionColumns": "Stĺpce tabuľky",

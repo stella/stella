@@ -1173,6 +1173,8 @@
       "checkBodyPc": "Skontrolujte prístup k mikrofónu v Nastaveniach Windows a skúste to znova.",
       "chooseMicrophone": "Vybrať mikrofón…",
       "chooseModel": "Vybrať model…",
+      "cloudPartialBody": "stella AI neodpovedala. Čo už bolo prepísané, je vložené.",
+      "cloudPartialTitle": "Koniec diktátu chýba",
       "dismiss": "Zavrieť",
       "inputDevice": "Vstup: {device}",
       "instructionBody": "Text sa napísal bez neho: úprava pomocou AI bola vypnutá, nedostupná alebo pokyn neprijala.",

@@ -48,6 +48,7 @@ import {
   KEYBOARD_LANGUAGES,
   KEYBOARD_LAYOUTS,
 } from "./state/keyboard-dictation";
+import { keyboardRows } from "./state/keyboard-guide";
 
 const RUNTIME_VERSION = "2965817a6ba1e5b803427be6ba77a293ad958df4";
 
@@ -451,6 +452,7 @@ describe("the app's builds", () => {
     const characters = (text: string) =>
       Array.from(segmenter.segment(text), ({ segment }) => segment);
     const rows = new Map<string, string[]>();
+    const picture = new Map<string, string[]>();
     for (const [, layouts, top, middle, bottom] of keys.matchAll(
       /case ([.\w,\s]+):\s*\.init\("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
     )) {
@@ -461,6 +463,7 @@ describe("the app's builds", () => {
       expect(new Set(letters).size).toBe(letters.length);
       for (const layout of layouts.split(/,\s*/u)) {
         rows.set(layout.slice(1), letters);
+        picture.set(layout.slice(1), [top, middle, bottom]);
       }
     }
     const latin = "abcdefghijklmnopqrstuvwxyz";
@@ -493,6 +496,9 @@ describe("the app's builds", () => {
       readFileSync(path.join(SOURCE_ROOT, "..", KEYBOARD_BRIDGE), "utf-8"),
     );
     for (const layout of KEYBOARD_LAYOUTS) {
+      expect(picture.get(names.get(layout) ?? "")).toEqual([
+        ...keyboardRows[layout],
+      ]);
       const typed = new Set<string>();
       for (const letter of rows.get(names.get(layout) ?? "") ?? []) {
         typed.add(letter);

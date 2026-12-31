@@ -159,8 +159,8 @@ mod tests {
   }
 
   impl Transcribe for Engines {
-    fn cloud(&mut self, _samples: &[f32]) -> Option<String> {
-      Some("cloud".to_string())
+    fn cloud(&mut self, _samples: &[f32]) -> crate::dictation_live::CloudOutcome {
+      crate::dictation_live::CloudOutcome::Text("cloud".to_string())
     }
 
     fn local(&mut self, _samples: &[f32]) -> Option<String> {

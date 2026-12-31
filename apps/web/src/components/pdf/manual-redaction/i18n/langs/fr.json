@@ -5,7 +5,6 @@
     "pageArea": "Zone sur la page {page}",
     "removeArea": "Supprimer la zone marquée de la page {page}",
     "startMarking": "Marquer des zones",
-    "stopMarking": "Terminer le marquage",
-    "title": "Zones marquées"
+    "stopMarking": "Terminer le marquage"
   }
 }

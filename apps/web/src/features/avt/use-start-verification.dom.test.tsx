@@ -10,7 +10,7 @@ import czech from "@/i18n/langs/cs.json";
 import english from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
@@ -80,6 +80,7 @@ afterEach(() => {
     spy.mockRestore();
   }
   installReadyTranslators("en", english);
+  onlineManager.setOnline(true);
 });
 afterAll(async () => await unregisterDomEnvironment());
 for (const { locale, messages } of [
@@ -144,6 +145,20 @@ test("an unclassified server error uses the localized start failure", async () =
   answer(() =>
     Response.json({ message: "Server diagnostic" }, { status: 500 }),
   );
+  const toast = watchToast();
+  const { result, opened } = mountStart();
+  await act(async () => await result.current.start(target));
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({ title: english.avt.runs.startFailed }),
+  );
+  expect(opened).toEqual([]);
+  expect(result.current.startingFor).toBeNull();
+});
+test("a run that is already active is said at once when the connection is lost before it can be opened", async () => {
+  answer(() => {
+    onlineManager.setOnline(false);
+    return Response.json({ message: "Already running" }, { status: 409 });
+  });
   const toast = watchToast();
   const { result, opened } = mountStart();
   await act(async () => await result.current.start(target));

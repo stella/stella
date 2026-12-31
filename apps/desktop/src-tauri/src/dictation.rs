@@ -479,6 +479,9 @@ struct Inner {
   fix_listening: ShortcutListening,
   /// Only in memory, and only while clipboard history holds it.
   last: Option<LastDictation>,
+  /// Cancellation flag of the currently recording, transcribing, or cleaning-up
+  /// dictation, so off, sign-out, or quit interrupts immediately.
+  active_cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
   /// Bumped whenever temporary in-memory retention is invalidated (sign-out,
   /// lock, quit, or next dictation start), so an in-flight delivery cannot
   /// store text from an earlier account or session.
@@ -676,11 +679,64 @@ impl DictationState {
       fix_shortcut,
       fix_listening: ShortcutListening::None,
       last: None,
+      active_cancelled: None,
       temporary_epoch: 0,
       history_listener: None,
       listener_generation: 0,
       commands: None,
     }))
+  }
+
+  pub(crate) fn register_active_cancelled(
+    &self,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+  ) {
+    self.update(|inner| inner.active_cancelled = Some(cancelled));
+  }
+
+  pub(crate) fn remember_last_state(&self, last: LastDictation) -> bool {
+    self.update(|inner| inner.last.replace(last).is_none())
+  }
+
+  #[cfg(test)]
+  pub(crate) fn last_for_test(&self) -> Option<LastDictation> {
+    self.update(|inner| inner.last.clone())
+  }
+
+  pub(crate) fn clear_active_cancelled(
+    &self,
+    cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+  ) {
+    self.update(|inner| {
+      if inner
+        .active_cancelled
+        .as_ref()
+        .is_some_and(|active| std::sync::Arc::ptr_eq(active, cancelled))
+      {
+        inner.active_cancelled = None;
+      }
+    });
+  }
+
+  #[cfg(test)]
+  pub(crate) fn set_commands_for_test(&self, tx: std::sync::mpsc::Sender<Command>) {
+    self.update(|inner| inner.commands = Some(tx));
+  }
+
+  /// Sets the active dictation's cancellation flag and queues `Command::Discard`
+  /// so a dictation still recording closes its microphone and bar at once, while
+  /// one in `Phase::Transcribing` or AI cleanup stops without delivering text.
+  pub(crate) fn cancel_active(&self) {
+    self.update(|inner| {
+      if let Some(active) = &inner.active_cancelled {
+        active.store(true, std::sync::atomic::Ordering::SeqCst);
+      }
+      if let Some(sender) = &inner.commands
+        && sender.send(Command::Discard).is_err()
+      {
+        tracing::warn!("dictation engine stopped");
+      }
+    });
   }
 
   pub(crate) fn temporary_epoch(&self) -> u64 {
@@ -722,6 +778,10 @@ impl DictationState {
 
   pub(crate) fn stop_state(&self) -> Option<EventId> {
     self.update(|inner| {
+      // Cancel the running dictation first, then clear held text and raise its epoch.
+      if let Some(active) = &inner.active_cancelled {
+        active.store(true, std::sync::atomic::Ordering::SeqCst);
+      }
       inner.commands = None;
       inner.failure = None;
       inner.last = None;
@@ -1454,9 +1514,7 @@ pub fn learn_from_edits(app: &AppHandle) -> LearnFromEditsState {
 /// Remembers a dictation clipboard history just kept, for typing it again;
 /// the tray offers that once there is one.
 pub fn remember_last(app: &AppHandle, last: LastDictation) {
-  let first = app
-    .state::<DictationState>()
-    .update(|inner| inner.last.replace(last).is_none());
+  let first = app.state::<DictationState>().remember_last_state(last);
   if first {
     crate::activity::refresh_tray(app);
   }
@@ -2251,13 +2309,41 @@ fn start(app: &AppHandle) {
   change(app, |inner| inner.history_listener = Some(history_listener));
 }
 
+/// Registers the active dictation's cancellation flag so off/sign-out/quit
+/// can interrupt recording, a blocked final upload wait, or AI cleanup.
+pub fn register_active_cancelled(
+  app: &AppHandle,
+  cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+  app
+    .state::<DictationState>()
+    .register_active_cancelled(cancelled);
+}
+
+/// Clears the active dictation's cancellation flag if it still matches.
+pub fn clear_active_cancelled(
+  app: &AppHandle,
+  cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+  app
+    .state::<DictationState>()
+    .clear_active_cancelled(cancelled);
+}
+
+/// Cancels any active dictation immediately (closing microphone + bar if
+/// recording, interrupting final upload wait, or stopping before insertion
+/// during AI cleanup).
+pub fn cancel_active(app: &AppHandle) {
+  app.state::<DictationState>().cancel_active();
+}
+
 fn stop(app: &AppHandle) {
   unlisten(app);
   unlisten_retype(app);
   unlisten_fix(app);
   // Dropping the sender ends the engine thread and with it the worker;
-  // raising temporary_epoch in the same update prevents an in-flight delivery
-  // from storing after stop.
+  // cancelling active dictation first and raising temporary_epoch in the same
+  // update prevents an in-flight delivery from storing or finishing after stop.
   let history_listener = app.state::<DictationState>().stop_state();
   change(app, |_inner| ());
   if let Some(history_listener) = history_listener {
@@ -3198,7 +3284,7 @@ async fn download_model(app: &AppHandle) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
   use super::*;
 
   /// Key events on the Windows hook, through the real matcher and the
@@ -3398,7 +3484,7 @@ mod tests {
     assert_eq!(snapshot["access"], "managed");
   }
 
-  fn state(cleanup: bool) -> DictationState {
+  pub(crate) fn state(cleanup: bool) -> DictationState {
     DictationState(Mutex::new(Inner {
       enabled: true,
       cleanup,
@@ -3441,11 +3527,28 @@ mod tests {
       fix_shortcut: true,
       fix_listening: ShortcutListening::None,
       last: None,
+      active_cancelled: None,
       temporary_epoch: 0,
       history_listener: None,
       listener_generation: 0,
       commands: None,
     }))
+  }
+
+  #[test]
+  fn cancel_active_sets_flag_and_queues_discard_for_recording() {
+    let state = state(true);
+    let (tx, rx) = std::sync::mpsc::channel();
+    state.update(|inner| inner.commands = Some(tx));
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    state.register_active_cancelled(std::sync::Arc::clone(&flag));
+
+    state.cancel_active();
+    assert!(flag.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(matches!(rx.try_recv(), Ok(Command::Discard)));
+
+    state.clear_active_cancelled(&flag);
+    assert!(state.update(|inner| inner.active_cancelled.is_none()));
   }
 
   #[test]
@@ -3488,7 +3591,7 @@ mod tests {
     assert!(stored_after_lock.is_none());
     assert!(state.update(|inner| inner.last.is_none()));
 
-    // stop_state raises temporary_epoch and clears last.
+    // stop_state cancels active, clears last, and raises temporary_epoch.
     let current_epoch = state.temporary_epoch();
     let stored_ok = state.store_temporary_last(
       current_epoch,
@@ -3498,7 +3601,10 @@ mod tests {
       None,
     );
     assert!(matches!(stored_ok, Some((true, _))));
+    let active_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    state.register_active_cancelled(std::sync::Arc::clone(&active_flag));
     let _ = state.stop_state();
+    assert!(active_flag.load(std::sync::atomic::Ordering::SeqCst));
     assert!(state.update(|inner| inner.last.is_none()));
     assert_ne!(state.temporary_epoch(), current_epoch);
     assert!(

@@ -637,7 +637,7 @@
       "high": "High",
       "low": "Low",
       "medium": "Medium",
-      "none": "None",
+      "none": "No priority",
       "urgent": "Urgent"
     },
     "queue": {
@@ -1233,6 +1233,7 @@
         "title": "What do you want to keep track of?"
       }
     },
+    "manualRedactionTitle": "Marked areas",
     "matterActions": "Matter actions",
     "matterInfo": "Matter info",
     "mattersCount": "{count, plural, one {# matter} other {# matters}}",
@@ -1388,6 +1389,8 @@
       "totalThisWeek": "Total this week",
       "upcomingTasks": "Upcoming agenda"
     },
+    "partLoadNamed": "Couldn't load: {name}",
+    "partSearch": "Search window",
     "parties": {
       "addParty": "Add party",
       "changeClient": "Change client",
@@ -1571,6 +1574,9 @@
     "playbooks": {
       "autoRun": "Auto run",
       "autoRunHint": "Auto-detect and run every playbook matching the documents' types",
+      "autoRunNoMatch": "No playbook matches the documents in this matter",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook did not run} other {# playbooks did not run}}",
       "autoRunStarted": "Running {count, plural, one {# playbook} other {# playbooks}}",
       "projection": "Show results as",
       "projectionColumns": "Table columns",

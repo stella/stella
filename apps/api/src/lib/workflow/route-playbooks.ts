@@ -8,6 +8,7 @@ import {
   documentTypes,
   fields,
   playbookDefinitionVersions,
+  properties,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -16,6 +17,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { loadLatestApprovedVersions } from "@/api/lib/document-review/approved-playbook-versions";
 import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
+import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import {
   PLAYBOOK_RUN_START_OUTCOME,
   playbookRunStartOutcome,
@@ -28,7 +30,10 @@ import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
 import { extractionStartIdentity } from "@/api/lib/workflow/extraction-start-authority";
 import type { ExtractionStartAuthority } from "@/api/lib/workflow/extraction-start-authority";
 import type { DocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
-import { resolveDocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
+import {
+  readGatedTypeNames,
+  resolveDocTypeClassifier,
+} from "@/api/lib/workflow/materialize-playbook-run";
 import type {
   PlaybookPositions,
   PlaybookScope,
@@ -220,11 +225,37 @@ export const resolveApplicablePlaybooks = async <T extends RoutablePlaybook>({
     }
   }
 
-  return filterPlaybooksByPresentLabels({
-    playbooks,
-    labelByKey,
-    presentLabels,
+  // A playbook whose columns here wait for another name of its type applies as
+  // well: its run is refused with the reason, where leaving it out would not
+  // tell the person that a playbook they ran before is missing.
+  const labelByPlaybookId = new Map(
+    scoped.map(({ id, scope }) => [
+      id,
+      labelByKey.get(scope?.documentTypeKey ?? ""),
+    ]),
+  );
+  const gated = await readGatedTypeNames({
+    tx,
+    workspaceId,
+    classifierId: classifier.id,
+    columns: inArray(
+      properties.playbookDefinitionId,
+      scoped.map(({ id }) => id),
+    ),
   });
+  const renamedIds = new Set(
+    gated.flatMap(({ playbookId, typeName }) => {
+      const label =
+        playbookId === null ? undefined : labelByPlaybookId.get(playbookId);
+      return label === undefined || label === typeName ? [] : [playbookId];
+    }),
+  );
+  const present = new Set(
+    filterPlaybooksByPresentLabels({ playbooks, labelByKey, presentLabels }),
+  );
+  return playbooks.filter(
+    (playbook) => present.has(playbook) || renamedIds.has(playbook.id),
+  );
 };
 
 // Audit marker distinguishing an auto-routed run from a user-initiated one. The
@@ -390,6 +421,14 @@ export const routeClassifiedDocuments = async ({
         recordAuditEvent,
         auditMetadata: ROUTED_AUDIT_METADATA,
       });
+      if (
+        !result.ok &&
+        result.code === PLAYBOOK_RUN_FAILURE_CODE.DOCUMENT_TYPE_RENAMED
+      ) {
+        // An expected state of the matter, not a failure: the person reads the
+        // reason when they run the playbook.
+        continue;
+      }
       if (!result.ok) {
         // Fire-and-forget background path with no other feedback channel:
         // capture the reason so a per-playbook materialization failure (e.g.

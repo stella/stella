@@ -728,14 +728,17 @@
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL del servidor",
       "permissions": {
-        "description": "Lo que la IA puede hacer en tu ordenador sin preguntarte.",
-        "empty": "No hay permisos guardados.",
-        "limited": "Estos permisos no están activos.",
+        "description": "Si quitas un permiso, la IA volverá a preguntarte a partir de tu próximo mensaje.",
+        "limited": "Los permisos marcados con «{label}» no están activos ahora.",
         "loadFailed": "No se pudieron cargar los permisos.",
+        "more": "{count, plural, one {+ # más} many {+ # más} other {+ # más}}",
         "open": "Buscar en Internet y abrir las páginas encontradas",
-        "remove": "Quitar el permiso de {program}",
+        "remove": "Quitar el permiso: {name}",
         "removeFailed": "No se pudo quitar el permiso. Inténtalo de nuevo.",
-        "search": "Buscar en Internet"
+        "search": "Buscar en Internet",
+        "serviceEverything": "Cualquier cosa, incluso enviar y eliminar",
+        "serviceReading": "Solo lo que el servicio marca como lectura",
+        "unknown": "Permiso desconocido"
       },
       "privateCredentialOnly": "Solo credencial privada",
       "restricted": "Tu despacho solo permite conectar aplicaciones a determinados miembros. Consulta con un administrador.",
@@ -1190,6 +1193,7 @@
         "updated": "Configuración de reconocimiento de texto actualizada"
       },
       "documentTypes": {
+        "addFailed": "No se pudo añadir el tipo de documento",
         "addPlaceholder": "Añadir un tipo de documento (p. ej., contrato de trabajo)",
         "deleteFailed": "No se pudo eliminar el tipo de documento",
         "description": "stella clasifica los documentos en estos tipos y los playbooks se aplican a ellos.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Nombre del tipo de documento",
         "orderChanged": "La lista cambió. No se guardó el cambio de posición.",
         "orderFailed": "No se guardó el cambio de posición.",
+        "renameFailed": "No se pudo cambiar el nombre del tipo de documento",
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },

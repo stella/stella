@@ -1173,6 +1173,8 @@
       "checkBodyPc": "Vérifiez l'accès au micro dans les Paramètres Windows, puis réessayez.",
       "chooseMicrophone": "Choisir le micro…",
       "chooseModel": "Choisir un modèle…",
+      "cloudPartialBody": "stella AI n’a pas répondu. Ce qui était déjà transcrit a été inséré.",
+      "cloudPartialTitle": "La fin de votre dictée manque",
       "dismiss": "Fermer",
       "inputDevice": "Entrée : {device}",
       "instructionBody": "Le texte a été saisi sans elle : la correction par l’IA était désactivée, indisponible ou ne l’a pas prise en compte.",

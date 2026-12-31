@@ -1,3 +1,5 @@
+import { useTranslations } from "use-intl";
+
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 import { SquareIcon, XIcon } from "@stll/ui/icons";
@@ -20,6 +22,7 @@ export const ManualRedactionSection = (props: ManualRedactionSectionProps) => (
 );
 
 const Section = ({ fieldId }: ManualRedactionSectionProps) => {
+  const app = useTranslations();
   const t = manualRedactionCatalog.useTranslations();
   const field = useManualRedactionStore((s) => s.byFieldId[fieldId]);
   const setMode = useManualRedactionStore((s) => s.setMode);
@@ -32,7 +35,7 @@ const Section = ({ fieldId }: ManualRedactionSectionProps) => {
   return (
     <section className="flex flex-col gap-1.5">
       <Heading level={4} variant="note">
-        {t("manualRedaction.title")}
+        {app("workspaces.manualRedactionTitle")}
       </Heading>
       <Button
         aria-pressed={marking}

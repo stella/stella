@@ -728,14 +728,17 @@
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL serveru",
       "permissions": {
-        "description": "Co smí AI na vašem počítači dělat bez ptaní.",
-        "empty": "Nemáte žádná uložená povolení.",
-        "limited": "Tato povolení teď neplatí.",
+        "description": "Když povolení odeberete, AI se začne znovu ptát od vaší další zprávy.",
+        "limited": "Povolení označená „{label}“ teď neplatí.",
         "loadFailed": "Povolení se nepodařilo načíst.",
+        "more": "{count, plural, one {+ # další} few {+ # další} many {+ # dalšího} other {+ # dalších}}",
         "open": "Hledat na webu a otevírat nalezené stránky",
-        "remove": "Odebrat povolení pro {program}",
+        "remove": "Odebrat povolení: {name}",
         "removeFailed": "Povolení se nepodařilo odebrat. Zkuste to znovu.",
-        "search": "Hledat na webu"
+        "search": "Hledat na webu",
+        "serviceEverything": "Cokoli, i odesílat a mazat",
+        "serviceReading": "Jen to, co služba označuje jako čtení",
+        "unknown": "Neznámé povolení"
       },
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "restricted": "Vaše kancelář umožňuje připojit aplikace jen vybraným členům. Požádejte správce.",
@@ -1190,6 +1193,7 @@
         "updated": "Nastavení rozpoznávání textu aktualizováno"
       },
       "documentTypes": {
+        "addFailed": "Typ dokumentu se nepodařilo přidat",
         "addPlaceholder": "Přidat typ dokumentu (např. pracovní smlouva)",
         "deleteFailed": "Typ dokumentu se nepodařilo smazat",
         "description": "stella řadí dokumenty do těchto typů a podle nich se používají playbooky.",
@@ -1197,6 +1201,7 @@
         "labelAria": "Název typu dokumentu",
         "orderChanged": "Seznam se změnil. Přesunutí se neuložilo.",
         "orderFailed": "Přesunutí se neuložilo.",
+        "renameFailed": "Typ dokumentu se nepodařilo přejmenovat",
         "reorder": "Změnit pořadí typu dokumentu",
         "title": "Typy dokumentů"
       },

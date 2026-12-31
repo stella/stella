@@ -6,14 +6,23 @@
 
 import { Result } from "better-result";
 
+import { classifyFailure } from "@stll/errors";
 import type { ValkeyChannel } from "@stll/redis-config/channels";
 
 import { envBase } from "@/api/env-base";
 import { detached } from "@/api/lib/analytics/capture";
+import {
+  RedisClientClosedError,
+  TimeoutError,
+} from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
-import { createRedisClient } from "@/api/lib/redis-client";
+import {
+  createLazyRedisClient,
+  createRedisClient,
+  REDIS_CLIENT_CONNECT_TIMEOUT_LABEL,
+} from "@/api/lib/redis-client";
 
 type KeyedBellListener = {
   /**
@@ -107,8 +116,24 @@ const SUBSCRIBE_SINK = failureSink({
   expected: [],
 });
 
+const KEYED_BELL_PUBLISH_TIMEOUT_LABEL = "keyed bell publish";
+const OWNED_PUBLISH_TIMEOUT_LABELS: ReadonlySet<string> = new Set([
+  REDIS_CLIENT_CONNECT_TIMEOUT_LABEL,
+  KEYED_BELL_PUBLISH_TIMEOUT_LABEL,
+]);
+
+const classifyPublishFailure = (error: unknown): unknown => {
+  if (
+    RedisClientClosedError.is(error) ||
+    (TimeoutError.is(error) && OWNED_PUBLISH_TIMEOUT_LABELS.has(error.label))
+  ) {
+    return classifyFailure(error, "redis_connection");
+  }
+  return error;
+};
+
 const observePublishFailure = (error: unknown) => {
-  observeFailure(error, { sink: PUBLISH_SINK });
+  observeFailure(classifyPublishFailure(error), { sink: PUBLISH_SINK });
 };
 const observeSubscribeFailure = (error: unknown) => {
   observeFailure(error, { sink: SUBSCRIBE_SINK });
@@ -123,7 +148,10 @@ const bestEffort = (
   onFailure: (error: unknown) => void,
 ) => {
   detached(async () => {
-    const done = await Result.tryPromise(operation);
+    const done = await Result.tryPromise({
+      try: operation,
+      catch: (error: unknown) => error,
+    });
     if (done.isErr()) {
       onFailure(done.error);
     }
@@ -135,7 +163,7 @@ const CONNECT_TIMEOUT_MS = 2000;
 
 type RedisBellClient = Pick<
   ReturnType<typeof createRedisClient>,
-  "publish" | "subscribe" | "onReconnect"
+  "publish" | "subscribe" | "onReconnect" | "connect" | "onClose" | "close"
 >;
 
 /**
@@ -144,7 +172,7 @@ type RedisBellClient = Pick<
  * subscription opens with the first reader and stays for the process; while
  * it is down readers fall back to their bounded wait.
  */
-const createRedisKeyedBell = ({
+export const createRedisKeyedBell = ({
   channel,
   createClient,
 }: {
@@ -154,7 +182,20 @@ const createRedisKeyedBell = ({
   ) => RedisBellClient;
 }): KeyedBell => {
   const waiters = createWaiters();
-  let publisher: RedisBellClient | null = null;
+  const publisher = createLazyRedisClient(
+    () =>
+      createClient({
+        storeClass: "cache",
+        overrides: {
+          connectionTimeout: CONNECT_TIMEOUT_MS,
+          enableOfflineQueue: false,
+        },
+      }),
+    {
+      connectPolicy: "once",
+      connectTimeout: { timeoutMs: CONNECT_TIMEOUT_MS },
+    },
+  );
   let subscribed: Promise<void> | null = null;
   const subscribe = () => {
     const attempt = (async () => {
@@ -184,17 +225,11 @@ const createRedisKeyedBell = ({
     ring: (key) => {
       queueMicrotask(() => waiters.deliver(key));
       bestEffort(async () => {
-        publisher ??= createClient({
-          storeClass: "cache",
-          overrides: {
-            connectionTimeout: CONNECT_TIMEOUT_MS,
-            enableOfflineQueue: false,
-          },
-        });
+        const client = await publisher.ready();
         await withCommandTimeout({
-          command: publisher.publish(channel, key),
+          command: client.publish(channel, key),
           commandTimeoutMs: PUBLISH_TIMEOUT_MS,
-          label: "keyed bell publish",
+          label: KEYED_BELL_PUBLISH_TIMEOUT_LABEL,
         });
       }, observePublishFailure);
     },

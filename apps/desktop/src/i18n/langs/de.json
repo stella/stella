@@ -1173,6 +1173,8 @@
       "checkBodyPc": "Prüfen Sie den Mikrofonzugriff in den Windows-Einstellungen und versuchen Sie es dann erneut.",
       "chooseMicrophone": "Mikrofon auswählen …",
       "chooseModel": "Modell wählen…",
+      "cloudPartialBody": "stella KI hat nicht geantwortet. Was bereits transkribiert war, wurde eingefügt.",
+      "cloudPartialTitle": "Das Ende Ihres Diktats fehlt",
       "dismiss": "Schließen",
       "inputDevice": "Eingang: {device}",
       "instructionBody": "Der Text wurde ohne sie eingegeben: Die KI-Überarbeitung war aus, nicht verfügbar oder hat sie nicht übernommen.",

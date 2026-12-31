@@ -1,10 +1,4 @@
-import {
-  type ComponentType,
-  lazy,
-  memo,
-  type ReactNode,
-  Suspense,
-} from "react";
+import { type ComponentType, memo, type ReactNode, Suspense } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -20,6 +14,7 @@ import { useUnreadableDocx } from "@/components/docx/docx-document-status-store"
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
+import { framePart } from "@/components/frame-part";
 import { AudioFileViewer } from "@/components/inspector/audio-file-viewer";
 import { DocumentAiSourceBar } from "@/components/inspector/document-ai-source-bar";
 import { EmailFilingNotice } from "@/components/inspector/email-filing-notice";
@@ -65,56 +60,88 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
 import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 
-const AsicFileViewer = lazy(async () => {
-  const m = await import("@/components/inspector/asic-file-viewer");
-  return { default: m.AsicFileViewer };
-});
+import { ManualRedactionPreview } from "./manual-redaction-preview";
 
-const CadesFileViewer = lazy(async () => {
-  const m = await import("@/components/inspector/cades-file-viewer");
-  return { default: m.CadesFileViewer };
-});
+const AsicFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/asic-file-viewer");
+    return { default: m.AsicFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const SignatureFileViewer = lazy(async () => {
-  const m = await import("@/components/inspector/signature-file-viewer");
-  return { default: m.SignatureFileViewer };
-});
+const CadesFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/cades-file-viewer");
+    return { default: m.CadesFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const DataBoxFileViewer = lazy(async () => {
-  const m = await import("@/features/correspondence/data-box-file-viewer");
-  return { default: m.DataBoxFileViewer };
-});
+const SignatureFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/signature-file-viewer");
+    return { default: m.SignatureFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const EInvoiceViewer = lazy(async () => {
-  const m = await import("@/components/inspector/e-invoice-viewer");
-  return { default: m.EInvoiceViewer };
-});
+const DataBoxFileViewer = framePart(
+  async () => {
+    const m = await import("@/features/correspondence/data-box-file-viewer");
+    return { default: m.DataBoxFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const ManualRedactionPageLayer = lazy(async () => {
-  const m =
-    await import("@/components/pdf/manual-redaction/manual-redaction-page-layer");
-  return { default: m.ManualRedactionPageLayer };
-});
+const EInvoiceViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/e-invoice-viewer");
+    return { default: m.EInvoiceViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const SignedDossierViewer = lazy(async () => {
-  const m = await import("@/components/inspector/signed-dossier-viewer");
-  return { default: m.SignedDossierViewer };
-});
+const SignedDossierViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/signed-dossier-viewer");
+    return { default: m.SignedDossierViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const ZipArchiveViewer = lazy(async () => {
-  const m = await import("@/components/inspector/zip-archive-viewer");
-  return { default: m.ZipArchiveViewer };
-});
+const ZipArchiveViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/zip-archive-viewer");
+    return { default: m.ZipArchiveViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const MailboxViewer = lazy(async () => {
-  const m = await import("@/components/inspector/mailbox-viewer");
-  return { default: m.MailboxViewer };
-});
+const MailboxViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/mailbox-viewer");
+    return { default: m.MailboxViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const StructuredDocumentViewer = lazy(async () => {
-  const m = await import("@/components/inspector/structured-document-viewer");
-  return { default: m.StructuredDocumentViewer };
-});
+const StructuredDocumentViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/structured-document-viewer");
+    return { default: m.StructuredDocumentViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
 type LegalFileViewer = {
   Viewer: ComponentType<{
@@ -239,17 +266,28 @@ const LegalFileTabViewer = ({
       onDownload={onDownload}
       surface={surface}
     >
-      <Suspense fallback={<PeekSuspenseFallback />}>
-        <Viewer onDownload={onDownload} pdfView={pdfView} tab={tab} />
-      </Suspense>
+      <Viewer onDownload={onDownload} pdfView={pdfView} tab={tab} />
     </RecoverableViewerBoundary>
   );
 };
 
-const OfficeFileViewer = lazy(async () => {
-  const m = await import("@/components/office/office-file-viewer");
-  return { default: m.OfficeFileViewer };
-});
+const OfficePending = () => {
+  const t = useTranslations();
+  return (
+    <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center text-sm">
+      {t("common.loading")}
+    </div>
+  );
+};
+
+const OfficeFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/office/office-file-viewer");
+    return { default: m.OfficeFileViewer };
+  },
+  "inline",
+  () => <OfficePending />,
+);
 
 type GetPeekPDFColorControlOptions = {
   colorMode: PDFColorMode;
@@ -322,13 +360,11 @@ const SignatureProbe = ({
       onDownload={onDownload}
       surface="inspector-signature"
     >
-      <Suspense fallback={<PeekSuspenseFallback />}>
-        <SignatureFileViewer
-          notSignature={fallback}
-          onDownload={onDownload}
-          tab={tab}
-        />
-      </Suspense>
+      <SignatureFileViewer
+        notSignature={fallback}
+        onDownload={onDownload}
+        tab={tab}
+      />
     </RecoverableViewerBoundary>
   );
 
@@ -436,11 +472,6 @@ const FileTabViewerComponent = ({
     onColorModeChange: onPdfColorModeChange,
   });
   const officeResetKeys = [tab.id];
-  const officeSuspenseFallback = (
-    <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center text-sm">
-      {t("common.loading")}
-    </div>
-  );
   const refusal = entity.query.data?.emailFilingRefusal;
   const handlePdfWheelZoom = (deltaY: number) =>
     handleWheelZoom(tab.id, deltaY);
@@ -497,6 +528,18 @@ const FileTabViewerComponent = ({
   const probeSignature = (fallback: ReactNode): ReactNode => (
     <SignatureProbe fallback={fallback} onDownload={handleDownload} tab={tab} />
   );
+
+  // Keep the floating controls inside the page area, below any marking notice.
+  const markingPreview =
+    env.VITE_FEATURE_PDF_AREA_REDACTION &&
+    (nativePreviewKind === "pdf" || nativePreviewKind === null) &&
+    entity.conversionRefusal === undefined;
+  const previewControls =
+    isZoomOverlayVisible &&
+    nativePreviewKind !== "docx" &&
+    (tab.mimeType !== PDF_MIME_TYPE || hasPages)
+      ? zoomOverlay(pdfColorControl)
+      : null;
 
   // Explicit ReactNode: a probed fallback is typed ReactNode, whose React 19
   // Promise<AwaitedReactNode> member promise-function-async would flag.
@@ -583,7 +626,7 @@ const FileTabViewerComponent = ({
             area="office-file-viewer"
             errorFallback={viewerErrorFallback}
             resetKeys={officeResetKeys}
-            suspenseFallback={officeSuspenseFallback}
+            suspenseFallback={<OfficePending />}
           >
             <OfficeFileViewer
               desktopEditTarget={desktopEditTarget}
@@ -612,46 +655,52 @@ const FileTabViewerComponent = ({
         );
       case "pdf":
       case null: {
-        const pdfViewer =
-          entity.conversionRefusal === undefined ? (
-            <PeekPdfViewer
-              pdfPageSource="portfolio"
-              activePropertyId={entity.filePropertyId ?? ""}
-              entityId={tab.entityId}
-              errorFallback={viewerErrorFallback}
+        const renderPdf = (overlay?: (pageId: string) => ReactNode) => (
+          <PeekPdfViewer
+            pdfPageSource="portfolio"
+            activePropertyId={entity.filePropertyId ?? ""}
+            entityId={tab.entityId}
+            errorFallback={viewerErrorFallback}
+            fieldId={tab.id}
+            filePurpose="display"
+            colorMode={pdfColorMode}
+            mimeType={tab.mimeType ?? undefined}
+            onDocxScrollTopChange={docxEditor.handleScrollTopChange}
+            onDownload={handleDownload}
+            onError={onViewerError}
+            onPeekNavigate={closeAll}
+            onWheelZoom={handlePdfWheelZoom}
+            pdfPageOverlay={overlay}
+            scaleOffset={scaleOffset}
+            timingSurface="inspector"
+            underOverlayBar={isZoomOverlayVisible}
+            viewId={peekPdfViewId}
+            workspaceId={tab.workspaceId}
+          />
+        );
+        const renderPreview = () => {
+          if (entity.conversionRefusal !== undefined) {
+            return (
+              <ConversionRefusalFallback
+                onDownload={handleDownload}
+                refusal={entity.conversionRefusal}
+              />
+            );
+          }
+          if (!markingPreview) {
+            return renderPdf();
+          }
+          return (
+            <ManualRedactionPreview
+              key={tab.id}
+              controls={previewControls}
               fieldId={tab.id}
-              filePurpose="display"
-              colorMode={pdfColorMode}
-              mimeType={tab.mimeType ?? undefined}
-              onDocxScrollTopChange={docxEditor.handleScrollTopChange}
-              onDownload={handleDownload}
-              onError={onViewerError}
-              onPeekNavigate={closeAll}
-              onWheelZoom={handlePdfWheelZoom}
-              pdfPageOverlay={
-                env.VITE_FEATURE_PDF_AREA_REDACTION
-                  ? (pageId) => (
-                      <Suspense fallback={null}>
-                        <ManualRedactionPageLayer
-                          fieldId={tab.id}
-                          pageId={pageId}
-                        />
-                      </Suspense>
-                    )
-                  : undefined
-              }
-              scaleOffset={scaleOffset}
-              timingSurface="inspector"
-              underOverlayBar={isZoomOverlayVisible}
-              viewId={peekPdfViewId}
-              workspaceId={tab.workspaceId}
-            />
-          ) : (
-            <ConversionRefusalFallback
-              onDownload={handleDownload}
-              refusal={entity.conversionRefusal}
-            />
+            >
+              {renderPdf}
+            </ManualRedactionPreview>
           );
+        };
+        const pdfViewer = renderPreview();
         return nativePreviewKind === null
           ? probeSignature(pdfViewer)
           : pdfViewer;
@@ -689,14 +738,7 @@ const FileTabViewerComponent = ({
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           {fileViewer}
-          {/* Floating preview-only toolbar mounted on top of the
-              viewer body — zoom controls only. The edit-mode exit
-              (Save / Create version) lives in the tab header. */}
-          {isZoomOverlayVisible &&
-          nativePreviewKind !== "docx" &&
-          (tab.mimeType !== PDF_MIME_TYPE || hasPages)
-            ? zoomOverlay(pdfColorControl)
-            : null}
+          {!markingPreview && previewControls}
         </div>
       </div>
     </div>

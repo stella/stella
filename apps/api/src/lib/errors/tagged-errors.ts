@@ -96,6 +96,7 @@ type HandlerErrorBaseProps<
   /** Corrective action for agent and CLI clients; never requires parsing `message`. */
   hint?: string | undefined;
   clause?: SafeErrorBody["clause"];
+  playbookType?: SafeErrorBody["playbookType"];
   contactUrl?: ActionAdmissionRefusal["contactUrl"];
   /**
    * OAuth-style machine-readable error identifier (e.g. `login_required`,
@@ -163,6 +164,7 @@ export class HandlerError<
   declare status: TStatus;
   declare hint?: string | undefined;
   declare clause?: HandlerErrorProps["clause"];
+  declare playbookType?: HandlerErrorProps["playbookType"];
   declare contactUrl?: string | undefined;
   declare retryable?: boolean | undefined;
   declare retryAfterMs?: number | undefined;
@@ -192,6 +194,7 @@ export class HandlerError<
     this.status = props.status;
     this.hint = props.hint;
     this.clause = props.clause;
+    this.playbookType = props.playbookType;
     this.contactUrl = props.contactUrl;
     this.retryable = props.retryable;
     this.retryAfterMs = props.retryAfterMs;

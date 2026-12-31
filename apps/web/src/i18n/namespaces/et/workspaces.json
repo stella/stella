@@ -637,7 +637,7 @@
       "high": "Kõrge",
       "low": "Madal",
       "medium": "Keskmine",
-      "none": "Puudub",
+      "none": "Prioriteedita",
       "urgent": "Kiire"
     },
     "queue": {
@@ -1233,6 +1233,7 @@
         "title": "Mida soovite jälgida?"
       }
     },
+    "manualRedactionTitle": "Märgitud alad",
     "matterActions": "Toimiku toimingud",
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",
@@ -1388,6 +1389,8 @@
       "totalThisWeek": "Kokku sel nädalal",
       "upcomingTasks": "Tulevane agenda"
     },
+    "partLoadNamed": "Laadimine ebaõnnestus: {name}",
+    "partSearch": "Otsing",
     "parties": {
       "addParty": "Lisa osapool",
       "changeClient": "Muuda klienti",
@@ -1571,6 +1574,9 @@
     "playbooks": {
       "autoRun": "Automaatne käivitamine",
       "autoRunHint": "Tuvastab ja käivitab automaatselt iga playbooki, mis vastab dokumentide tüüpidele",
+      "autoRunNoMatch": "Ükski playbook ei vasta selle toimiku dokumentidele",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbooki ei käivitatud} other {# playbooki ei käivitatud}}",
       "autoRunStarted": "Käivitatakse {count, plural, one {# playbook} other {# playbooki}}",
       "projection": "Näita tulemusi kujul",
       "projectionColumns": "Tabeli veerud",

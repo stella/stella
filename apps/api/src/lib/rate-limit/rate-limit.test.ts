@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -14,6 +14,8 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { parseTrustedProxies } from "@/api/lib/client-ip";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { httpFailureAnswer } from "@/api/lib/errors/http-failure-answer";
+import { TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { errorTag } from "@/api/lib/errors/utils";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import {
   resetMetricLineSinkForTesting,
@@ -900,11 +902,15 @@ describe("RedisRateLimitContext", () => {
     context.kill();
   });
 
-  test("bounds a stalled command and cancels its timer", async () => {
+  test("bounds a stalled command, cancels its timer, and retires only after the stall window", async () => {
     let clientClosed = false;
     let lateMutationApplied = false;
     let settleCommand: (() => void) | undefined;
-    let timerCancelled = false;
+    const timers: {
+      callback: () => void;
+      cancelled: boolean;
+      delayMs: number;
+    }[] = [];
     const context = new RedisRateLimitContext({
       commandTimeoutMs: 500,
       createRedis: () => ({
@@ -923,10 +929,15 @@ describe("RedisRateLimitContext", () => {
       }),
       failurePolicy: "fail_open_local",
       onRedisError: () => undefined,
-      scheduleTimeout: (callback) => {
-        queueMicrotask(callback);
+      retireStalledAfterMs: 2000,
+      scheduleTimeout: (callback, delayMs) => {
+        const entry = { callback, cancelled: false, delayMs };
+        timers.push(entry);
+        if (delayMs === 500) {
+          queueMicrotask(callback);
+        }
         return () => {
-          timerCancelled = true;
+          entry.cancelled = true;
         };
       },
     });
@@ -935,12 +946,367 @@ describe("RedisRateLimitContext", () => {
     const counter = await context.increment("api:client", WINDOW_MS, 1000);
 
     expect(counter.count).toBe(1);
+    expect(timers).toHaveLength(2);
+    expect(timers.at(0)?.cancelled).toBe(true);
+    expect(timers.at(1)?.delayMs).toBe(2000);
+    expect(clientClosed).toBe(false);
+
+    timers.at(1)?.callback();
     expect(clientClosed).toBe(true);
-    expect(timerCancelled).toBe(true);
     settleCommand?.();
     await Promise.resolve();
     expect(lateMutationApplied).toBe(false);
     context.kill();
+  });
+
+  test("keeps the shared socket usable when a healthy concurrent command replies after a timeout", async () => {
+    let clientCreations = 0;
+    let closeCalls = 0;
+    let sendCalls = 0;
+    const timers: {
+      callback: () => void;
+      cancelled: boolean;
+      delayMs: number;
+    }[] = [];
+    const healthyReply = Promise.withResolvers<[number, number]>();
+    const context = new RedisRateLimitContext({
+      commandTimeoutMs: 500,
+      createRedis: () => {
+        clientCreations += 1;
+        return {
+          close: () => {
+            closeCalls += 1;
+          },
+          send: async () => {
+            sendCalls += 1;
+            if (sendCalls === 1) {
+              return await new Promise<[number, number]>(() => {
+                // Intentionally left pending.
+              });
+            }
+            if (sendCalls === 2) {
+              return await healthyReply.promise;
+            }
+            return [9, WINDOW_MS];
+          },
+        };
+      },
+      failurePolicy: "fail_open_local",
+      onRedisError: () => undefined,
+      retireStalledAfterMs: 2000,
+      scheduleTimeout: (callback, delayMs) => {
+        const entry = { callback, cancelled: false, delayMs };
+        timers.push(entry);
+        return () => {
+          entry.cancelled = true;
+        };
+      },
+    });
+    context.init(RATE_LIMIT_OPTIONS);
+
+    const stalled = context.increment("api:stalled", WINDOW_MS, 1000);
+    const healthy = context.increment("api:healthy", WINDOW_MS, 1000);
+
+    // Fire only the first command's 500ms timeout.
+    timers.at(0)?.callback();
+    expect((await stalled).count).toBe(1);
+    expect(closeCalls).toBe(0);
+    const retirementTimer = timers.find((timer) => timer.delayMs === 2000);
+    expect(retirementTimer).toBeDefined();
+    expect(retirementTimer?.cancelled).toBe(false);
+
+    // The concurrent healthy command answers on the same socket, cancelling retirement.
+    healthyReply.resolve([7, WINDOW_MS]);
+    expect((await healthy).count).toBe(7);
+    expect(retirementTimer?.cancelled).toBe(true);
+
+    // Even if a stale retirement callback fired anyway, the socket stays open.
+    retirementTimer?.callback();
+    expect(closeCalls).toBe(0);
+    expect(clientCreations).toBe(1);
+    expect((await context.increment("api:after", WINDOW_MS, 1000)).count).toBe(
+      9,
+    );
+    expect(clientCreations).toBe(1);
+    context.kill();
+  });
+
+  test("retires a genuinely wedged socket once across concurrent timeouts and ignores late timers", async () => {
+    const closeCounts: number[] = [];
+    const timers: {
+      callback: () => void;
+      cancelled: boolean;
+      delayMs: number;
+    }[] = [];
+    const context = new RedisRateLimitContext({
+      commandTimeoutMs: 500,
+      createRedis: () => {
+        const generation = closeCounts.length;
+        closeCounts.push(0);
+        return {
+          close: () => {
+            closeCounts[generation] = (closeCounts[generation] ?? 0) + 1;
+          },
+          send: async () => {
+            if (generation === 0) {
+              return await new Promise<[number, number]>(() => {
+                // First socket is genuinely wedged.
+              });
+            }
+            return [7, WINDOW_MS];
+          },
+        };
+      },
+      failurePolicy: "fail_open_local",
+      onRedisError: () => undefined,
+      retireStalledAfterMs: 2000,
+      scheduleTimeout: (callback, delayMs) => {
+        const entry = { callback, cancelled: false, delayMs };
+        timers.push(entry);
+        return () => {
+          entry.cancelled = true;
+        };
+      },
+    });
+    context.init(RATE_LIMIT_OPTIONS);
+
+    const first = context.increment("api:burst-1", WINDOW_MS, 1000);
+    const second = context.increment("api:burst-2", WINDOW_MS, 1000);
+    const third = context.increment("api:burst-3", WINDOW_MS, 1000);
+
+    // All three commands time out in one burst.
+    for (const timer of timers.filter((entry) => entry.delayMs === 500)) {
+      timer.callback();
+    }
+    await Promise.all([first, second, third]);
+
+    const retirementTimers = timers.filter((entry) => entry.delayMs === 2000);
+    expect(retirementTimers).toHaveLength(1);
+    expect(closeCounts).toEqual([0]);
+
+    // The stall window elapses with no replies: client 0 is closed once.
+    const retirementTimer = retirementTimers.at(0);
+    retirementTimer?.callback();
+    expect(closeCounts).toEqual([1]);
+
+    // A replacement client is created on the next command and answers.
+    expect(
+      (await context.increment("api:recovered", WINDOW_MS, 1000)).count,
+    ).toBe(7);
+    expect(closeCounts).toEqual([1, 0]);
+
+    // A duplicate/late retirement callback from generation 0 never double-closes
+    // client 0 or touches the replacement client 1.
+    retirementTimer?.callback();
+    expect(closeCounts).toEqual([1, 0]);
+    context.kill();
+  });
+
+  test.each([true, false] as const)(
+    "keeps a terminally closed client unavailable during replaceClosedAfterMs when connected is %s",
+    async (reportedConnected) => {
+      let clientCreations = 0;
+      let connectCalls = 0;
+      let sendCalls = 0;
+      let triggerClose: (() => void) | undefined;
+      const reportedErrors: unknown[] = [];
+      const context = new RedisRateLimitContext({
+        createRedis: () => {
+          clientCreations += 1;
+          return {
+            connect: async () => {
+              connectCalls += 1;
+            },
+            connected: reportedConnected,
+            onClose: (handler) => {
+              triggerClose = handler;
+            },
+            send: async () => {
+              sendCalls += 1;
+              return [7, WINDOW_MS];
+            },
+          };
+        },
+        failurePolicy: "fail_open_local",
+        onRedisError: (error) => {
+          reportedErrors.push(error);
+        },
+        replaceClosedAfterMs: 60_000,
+      });
+      context.init(RATE_LIMIT_OPTIONS);
+      context.connect();
+      await waitFor(
+        () => (context.storeStatus() === "ready" ? true : undefined),
+        { description: "initial client connects" },
+      );
+
+      triggerClose?.();
+      expect(context.storeStatus()).toBe("closed");
+
+      expect(
+        (await context.increment("api:closed", WINDOW_MS, 1000)).count,
+      ).toBe(1);
+      expect(
+        (await context.increment("api:closed", WINDOW_MS, 1000)).count,
+      ).toBe(2);
+      expect(clientCreations).toBe(1);
+      expect(connectCalls).toBe(1);
+      expect(sendCalls).toBe(0);
+      expect(reportedErrors.map(errorTag)).toEqual([
+        "RateLimitStoreConnectingError",
+        "RateLimitStoreConnectingError",
+      ]);
+      context.kill();
+    },
+  );
+
+  test("replaces a terminally closed client after a nonzero replaceClosedAfterMs delay", async () => {
+    let clientCreations = 0;
+    let triggerClose: (() => void) | undefined;
+    const context = new RedisRateLimitContext({
+      createRedis: () => {
+        const generation = clientCreations;
+        clientCreations += 1;
+        return {
+          connect: async () => undefined,
+          ...(generation === 0 ? { connected: true } : {}),
+          onClose: (handler) => {
+            if (generation === 0) {
+              triggerClose = handler;
+            }
+          },
+          send: async () => [7, WINDOW_MS],
+        };
+      },
+      failurePolicy: "fail_open_local",
+      onRedisError: () => undefined,
+      replaceClosedAfterMs: 25,
+    });
+    context.init(RATE_LIMIT_OPTIONS);
+    context.connect();
+    await waitFor(
+      () => (context.storeStatus() === "ready" ? true : undefined),
+      { description: "initial client connects" },
+    );
+
+    triggerClose?.();
+    expect(context.storeStatus()).toBe("closed");
+    expect((await context.increment("api:closed", WINDOW_MS, 1000)).count).toBe(
+      1,
+    );
+    expect(clientCreations).toBe(1);
+
+    await waitFor(
+      () => {
+        context.connect();
+        return context.storeStatus() === "ready" ? true : undefined;
+      },
+      { description: "replacement client connects after replaceClosedAfterMs" },
+    );
+    expect(clientCreations).toBe(2);
+    expect(
+      (await context.increment("api:recovered", WINDOW_MS, 1000)).count,
+    ).toBe(7);
+    context.kill();
+  });
+
+  test("preserves RateLimitStoreConnectingError and TimeoutError in complete, decrement, and reset", async () => {
+    // 1. Connecting / unavailable error preservation
+    const connectingErrors: { error: unknown; operation: string }[] = [];
+    const redisState = createFakeRedisState();
+    const fakeClient = new FakeRedisClient(redisState);
+    let triggerClose: (() => void) | undefined;
+    const connectingContext = new RedisRateLimitContext({
+      createRedis: () => ({
+        connect: async () => undefined,
+        onClose: (handler) => {
+          triggerClose = handler;
+        },
+        send: async (command, args) => await fakeClient.send(command, args),
+      }),
+      failurePolicy: "fail_open_local",
+      onRedisError: (error, operation) => {
+        connectingErrors.push({ error, operation });
+      },
+      replaceClosedAfterMs: 60_000,
+    });
+    connectingContext.init(RATE_LIMIT_OPTIONS);
+    connectingContext.connect();
+    await waitFor(
+      () => (connectingContext.storeStatus() === "ready" ? true : undefined),
+      { description: "client ready before closing" },
+    );
+
+    const completeKey = requestKey("api:connecting-complete");
+    const decrementKey = requestKey("api:connecting-decrement");
+    await connectingContext.increment(completeKey, WINDOW_MS, 1000);
+    await connectingContext.increment(decrementKey, WINDOW_MS, 1000);
+
+    triggerClose?.();
+    await connectingContext.complete(completeKey);
+    await connectingContext.decrement(decrementKey);
+    await connectingContext.reset("api:connecting-reset");
+
+    expect(connectingErrors.map((entry) => entry.operation)).toEqual([
+      "complete",
+      "decrement",
+      "reset",
+    ]);
+    for (const entry of connectingErrors) {
+      expect(entry.error).not.toBeInstanceOf(UnhandledException);
+      expect(errorTag(entry.error)).toBe("RateLimitStoreConnectingError");
+    }
+    connectingContext.kill();
+
+    // 2. TimeoutError preservation
+    const timeoutErrors: { error: unknown; operation: string }[] = [];
+    let stallCommands = false;
+    const timeoutContext = new RedisRateLimitContext({
+      commandTimeoutMs: 500,
+      createRedis: () => ({
+        send: async (command, args) => {
+          if (stallCommands) {
+            return await new Promise<unknown>(() => {
+              // Intentionally left pending.
+            });
+          }
+          return await fakeClient.send(command, args);
+        },
+      }),
+      failurePolicy: "fail_open_local",
+      onRedisError: (error, operation) => {
+        timeoutErrors.push({ error, operation });
+      },
+      retireStalledAfterMs: 60_000,
+      scheduleTimeout: (callback, delayMs) => {
+        if (delayMs === 500) {
+          queueMicrotask(callback);
+        }
+        return () => undefined;
+      },
+    });
+    timeoutContext.init(RATE_LIMIT_OPTIONS);
+
+    const timeoutCompleteKey = requestKey("api:timeout-complete");
+    const timeoutDecrementKey = requestKey("api:timeout-decrement");
+    await timeoutContext.increment(timeoutCompleteKey, WINDOW_MS, 1000);
+    await timeoutContext.increment(timeoutDecrementKey, WINDOW_MS, 1000);
+
+    stallCommands = true;
+    await timeoutContext.complete(timeoutCompleteKey);
+    await timeoutContext.decrement(timeoutDecrementKey);
+    await timeoutContext.reset("api:timeout-reset");
+
+    expect(timeoutErrors.map((entry) => entry.operation)).toEqual([
+      "complete",
+      "decrement",
+      "reset",
+    ]);
+    for (const entry of timeoutErrors) {
+      expect(entry.error).not.toBeInstanceOf(UnhandledException);
+      expect(TimeoutError.is(entry.error)).toBe(true);
+    }
+    timeoutContext.kill();
   });
 
   test("refunds an increment that reached Redis after the client already timed out", async () => {

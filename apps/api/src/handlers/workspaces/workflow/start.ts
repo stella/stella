@@ -4,11 +4,13 @@ import * as v from "valibot";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { LIMITS } from "@/api/lib/limits";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
+import { columnRunRefusal } from "@/api/lib/workflow/materialize-playbook-run";
 import {
   isReportedWorkflowStartStatus,
   waitingListFullError,
@@ -19,7 +21,10 @@ const config = {
   contract: "patch",
   description:
     "Start an extraction workflow in a matter, filling the AI columns of the " +
-    "documents that need it. Narrow it with entityIds and propertyIds, set " +
+    "documents that need it. Narrow it with entityIds and propertyIds: a " +
+    "named playbook column whose document type name the matter would no " +
+    "longer give its documents is refused, and without propertyIds such " +
+    "columns are left as they are while the rest run. Set " +
     "the processing order with entityIdsOrder, and choose serviceTier " +
     "standard or flex, where flex is the cheaper deferred tier and is " +
     "refused when the configured provider does not offer it. Returns the " +
@@ -56,11 +61,13 @@ const config = {
 
 export type WorkflowStartDependencies = {
   authorizeExtractionStart: typeof authorizeExtractionStart;
+  columnRunRefusal: typeof columnRunRefusal;
   startWorkflow: typeof startWorkflow;
 };
 
 const defaultWorkflowStartDependencies = {
   authorizeExtractionStart,
+  columnRunRefusal,
   startWorkflow,
 } satisfies WorkflowStartDependencies;
 
@@ -73,6 +80,7 @@ export const createWorkflowStart = (
       workspaceId,
       session,
       user,
+      safeDb,
       scopedDb,
       body,
       getOrgAISettings,
@@ -88,6 +96,28 @@ export const createWorkflowStart = (
       });
       if (Result.isError(authorized)) {
         return Result.err(authorized.error.answer);
+      }
+
+      // A start that names no column is no request for a held one: the planner
+      // leaves those out and runs the rest.
+      const { propertyIds } = body;
+      if (propertyIds !== undefined && propertyIds.length > 0) {
+        const refusal = yield* Result.await(
+          safeDb(
+            async (tx) =>
+              await dependencies.columnRunRefusal({
+                tx,
+                workspaceId,
+                organizationId: session.activeOrganizationId,
+                propertyIds,
+              }),
+          ),
+        );
+        if (refusal !== null) {
+          return Result.err(
+            new HandlerError(playbookRunFailureDetails(refusal)),
+          );
+        }
       }
 
       const { status } = yield* Result.await(
