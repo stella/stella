@@ -399,7 +399,7 @@ const DictationPreviewApp = () => {
         kind: "cleaningUp" as const,
         content: (
           <p className="leading-6">
-            {t.rich("cleaningUpHint", {
+            {t.rich("skipHint", {
               key: (chunks) => <InlineKeycap label={chunkText(chunks)} />,
             })}
           </p>

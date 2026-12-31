@@ -1,7 +1,10 @@
 import * as v from "valibot";
 
 import { legalAnswerBasisSchema } from "@stll/api-contract/legal-resolve";
-import { LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES } from "@stll/api-contract/legislation-expression";
+import {
+  EXCLUSIVE_END_DESCRIPTION,
+  LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
+} from "@stll/api-contract/legislation-expression";
 import {
   PUBLIC_LAW_DOMAIN,
   PUBLIC_LAW_DOMAINS,
@@ -42,10 +45,14 @@ export const publicInconsistentVersionsSchema = v.pipe(
         PUBLIC_ERROR_TEXT_BYTES.versionDate,
       ),
       claimCutoff: v.optional(
-        boundedString(PUBLIC_ERROR_TEXT_BYTES.versionDate),
+        v.pipe(
+          boundedString(PUBLIC_ERROR_TEXT_BYTES.versionDate),
+          v.description(EXCLUSIVE_END_DESCRIPTION),
+        ),
       ),
-      versionValidTo: nullableBoundedString(
-        PUBLIC_ERROR_TEXT_BYTES.versionDate,
+      versionValidTo: v.pipe(
+        nullableBoundedString(PUBLIC_ERROR_TEXT_BYTES.versionDate),
+        v.description(EXCLUSIVE_END_DESCRIPTION),
       ),
       basis: v.union([
         v.picklist(LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES),

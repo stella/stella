@@ -100,142 +100,142 @@ legal_list_item_sources.created_at                       timestamptz      defaul
 legal_list_item_sources.updated_at                       timestamptz      default,not null  lists.ts:498
 ```
 
-## legal_list_item_source_decisions · `legalListItemSourceDecisions` · lists.ts:591 · rls
+## legal_list_item_source_decisions · `legalListItemSourceDecisions` · lists.ts:590 · rls
 
 Immutable history of human verification decisions for a list source.
 
 ```text
-legal_list_item_source_decisions.{...entityFeatureGateColumns()}           spread                             lists.ts:594
-legal_list_item_source_decisions.{...entityFeatureWorkspaceGateColumns()}  spread                             lists.ts:595
-legal_list_item_source_decisions.id                                        pUuid            pk,not null       lists.ts:596
-legal_list_item_source_decisions.workspace_id                              safeWorkspaceId  not null          lists.ts:597
-legal_list_item_source_decisions.source_id                                 safeUuid         fk,not null       lists.ts:598
-legal_list_item_source_decisions.decision                                  text             null              lists.ts:599
-legal_list_item_source_decisions.reason                                    text             null              lists.ts:600
-legal_list_item_source_decisions.actor_id                                  text             fk,null           lists.ts:601
-legal_list_item_source_decisions.created_at                                timestamptz      default,not null  lists.ts:604
+legal_list_item_source_decisions.{...entityFeatureGateColumns()}           spread                             lists.ts:593
+legal_list_item_source_decisions.{...entityFeatureWorkspaceGateColumns()}  spread                             lists.ts:594
+legal_list_item_source_decisions.id                                        pUuid            pk,not null       lists.ts:595
+legal_list_item_source_decisions.workspace_id                              safeWorkspaceId  not null          lists.ts:596
+legal_list_item_source_decisions.source_id                                 safeUuid         fk,not null       lists.ts:597
+legal_list_item_source_decisions.decision                                  text             null              lists.ts:598
+legal_list_item_source_decisions.reason                                    text             null              lists.ts:599
+legal_list_item_source_decisions.actor_id                                  text             fk,null           lists.ts:600
+legal_list_item_source_decisions.created_at                                timestamptz      default,not null  lists.ts:603
 ```
 
-## legal_list_source_documents · `legalListSourceDocuments` · lists.ts:684 · rls
+## legal_list_source_documents · `legalListSourceDocuments` · lists.ts:683 · rls
 
 What a document is to one list's facts, as a reviewer classified it: a record of what happened or a person's account of it.
 
 ```text
-legal_list_source_documents.{...entityFeatureGateColumns()}  spread                             lists.ts:687
-legal_list_source_documents.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:688
-legal_list_source_documents.list_id                          safeUuid         fk,not null       lists.ts:689
-legal_list_source_documents.document_entity_id               safeUuid         fk,not null       lists.ts:690
-legal_list_source_documents.source_kind                      text             not null          lists.ts:691
-legal_list_source_documents.updated_by                       text             fk,null           lists.ts:692
-legal_list_source_documents.created_at                       timestamptz      default,not null  lists.ts:695
-legal_list_source_documents.updated_at                       timestamptz      default,not null  lists.ts:696
+legal_list_source_documents.{...entityFeatureGateColumns()}  spread                             lists.ts:686
+legal_list_source_documents.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:687
+legal_list_source_documents.list_id                          safeUuid         fk,not null       lists.ts:688
+legal_list_source_documents.document_entity_id               safeUuid         fk,not null       lists.ts:689
+legal_list_source_documents.source_kind                      text             not null          lists.ts:690
+legal_list_source_documents.updated_by                       text             fk,null           lists.ts:691
+legal_list_source_documents.created_at                       timestamptz      default,not null  lists.ts:694
+legal_list_source_documents.updated_at                       timestamptz      default,not null  lists.ts:695
 ```
 
-## legal_list_generation_runs · `legalListGenerationRuns` · lists.ts:740 · rls
+## legal_list_generation_runs · `legalListGenerationRuns` · lists.ts:739 · rls
 
 ```text
-legal_list_generation_runs.id               pUuid               pk,not null       lists.ts:743
-legal_list_generation_runs.workspace_id     safeWorkspaceId     fk,not null       lists.ts:744
-legal_list_generation_runs.list_id          safeUuid            fk,not null       lists.ts:745
-legal_list_generation_runs.status           text                default,not null  lists.ts:746
-legal_list_generation_runs.instruction      varchar             not null          lists.ts:750
-legal_list_generation_runs.producer         text                default,not null  lists.ts:753  Who writes the candidates.
-legal_list_generation_runs.organization_id  safeOrganizationId  fk,null           lists.ts:760  The worker rebuilds its tenant scope from the row, so the organization is recorded rather than looked up.
-legal_list_generation_runs.item_type        text                null              lists.ts:762  The one item type a `stella` run proposes; external runs may mix types.
-legal_list_generation_runs.error_code       text                null              lists.ts:763
-legal_list_generation_runs.requested_by     text                fk,null           lists.ts:766
-legal_list_generation_runs.error            text                null              lists.ts:769
-legal_list_generation_runs.created_at       timestamptz         default,not null  lists.ts:770
-legal_list_generation_runs.updated_at       timestamptz         default,not null  lists.ts:771
-legal_list_generation_runs.started_at       timestamptz         null              lists.ts:772
-legal_list_generation_runs.completed_at     timestamptz         null              lists.ts:773
+legal_list_generation_runs.id               pUuid               pk,not null       lists.ts:742
+legal_list_generation_runs.workspace_id     safeWorkspaceId     fk,not null       lists.ts:743
+legal_list_generation_runs.list_id          safeUuid            fk,not null       lists.ts:744
+legal_list_generation_runs.status           text                default,not null  lists.ts:745
+legal_list_generation_runs.instruction      varchar             not null          lists.ts:749
+legal_list_generation_runs.producer         text                default,not null  lists.ts:752  Who writes the candidates.
+legal_list_generation_runs.organization_id  safeOrganizationId  fk,null           lists.ts:759  The worker rebuilds its tenant scope from the row, so the organization is recorded rather than looked up.
+legal_list_generation_runs.item_type        text                null              lists.ts:761  The one item type a `stella` run proposes; external runs may mix types.
+legal_list_generation_runs.error_code       text                null              lists.ts:762
+legal_list_generation_runs.requested_by     text                fk,null           lists.ts:765
+legal_list_generation_runs.error            text                null              lists.ts:768
+legal_list_generation_runs.created_at       timestamptz         default,not null  lists.ts:769
+legal_list_generation_runs.updated_at       timestamptz         default,not null  lists.ts:770
+legal_list_generation_runs.started_at       timestamptz         null              lists.ts:771
+legal_list_generation_runs.completed_at     timestamptz         null              lists.ts:772
 ```
 
-## legal_list_generation_sources · `legalListGenerationSources` · lists.ts:835 · rls
+## legal_list_generation_sources · `legalListGenerationSources` · lists.ts:834 · rls
 
 ```text
-legal_list_generation_sources.{...entityFeatureGateColumns()}  spread                             lists.ts:838
-legal_list_generation_sources.id                               pUuid            pk,not null       lists.ts:839
-legal_list_generation_sources.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:840
-legal_list_generation_sources.list_id                          safeUuid         fk,not null       lists.ts:841
-legal_list_generation_sources.run_id                           safeUuid         fk,not null       lists.ts:842
-legal_list_generation_sources.source_entity_id                 safeUuid         fk,not null       lists.ts:843
-legal_list_generation_sources.source_entity_version_id         safeUuid         fk,not null       lists.ts:844
-legal_list_generation_sources.created_at                       timestamptz      default,not null  lists.ts:847
+legal_list_generation_sources.{...entityFeatureGateColumns()}  spread                             lists.ts:837
+legal_list_generation_sources.id                               pUuid            pk,not null       lists.ts:838
+legal_list_generation_sources.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:839
+legal_list_generation_sources.list_id                          safeUuid         fk,not null       lists.ts:840
+legal_list_generation_sources.run_id                           safeUuid         fk,not null       lists.ts:841
+legal_list_generation_sources.source_entity_id                 safeUuid         fk,not null       lists.ts:842
+legal_list_generation_sources.source_entity_version_id         safeUuid         fk,not null       lists.ts:843
+legal_list_generation_sources.created_at                       timestamptz      default,not null  lists.ts:846
 ```
 
-## legal_list_generation_candidates · `legalListGenerationCandidates` · lists.ts:931
+## legal_list_generation_candidates · `legalListGenerationCandidates` · lists.ts:930
 
 ```text
-legal_list_generation_candidates.{...entityFeatureGateColumns()}           spread                             lists.ts:934
-legal_list_generation_candidates.{...entityFeatureWorkspaceGateColumns()}  spread                             lists.ts:935
-legal_list_generation_candidates.id                                        pUuid            pk,not null       lists.ts:936
-legal_list_generation_candidates.workspace_id                              safeWorkspaceId  fk,not null       lists.ts:937
-legal_list_generation_candidates.list_id                                   safeUuid         fk,not null       lists.ts:938
-legal_list_generation_candidates.run_id                                    safeUuid         fk,not null       lists.ts:939
-legal_list_generation_candidates.position                                  integer          not null          lists.ts:940
-legal_list_generation_candidates.name                                      varchar          not null          lists.ts:941
-legal_list_generation_candidates.description                               text             null              lists.ts:942
-legal_list_generation_candidates.item_type                                 text             not null          lists.ts:943
-legal_list_generation_candidates.item_status                               text             null              lists.ts:944
-legal_list_generation_candidates.priority                                  text             null              lists.ts:947
-legal_list_generation_candidates.due_date                                  date             null              lists.ts:950
-legal_list_generation_candidates.suggested_assignee_user_ids               jsonb            default,not null  lists.ts:951
-legal_list_generation_candidates.occurred_on                               date             null              lists.ts:958  The proposed `legal_list_fact_details` of a fact candidate, written onto the item when it is accepted.
-legal_list_generation_candidates.occurred_on_precision                     text             null              lists.ts:959
-legal_list_generation_candidates.evidence_kind                             varchar          null              lists.ts:962
-legal_list_generation_candidates.medium                                    varchar          null              lists.ts:965
-legal_list_generation_candidates.confidence                                text             null              lists.ts:966
-legal_list_generation_candidates.interpretation_note                       varchar          null              lists.ts:967
-legal_list_generation_candidates.scoring                                   text             null              lists.ts:971  Null means not stated; acceptance then writes `included`.
-legal_list_generation_candidates.status                                    text             default,not null  lists.ts:972
-legal_list_generation_candidates.accepted_entity_id                        safeUuid         fk,null           lists.ts:976
-legal_list_generation_candidates.accepted_entity_workspace_id              safeWorkspaceId  fk,null           lists.ts:977
-legal_list_generation_candidates.reserved_entity_id                        safeUuid         null              lists.ts:978
-legal_list_generation_candidates.created_at                                timestamptz      default,not null  lists.ts:979
-legal_list_generation_candidates.updated_at                                timestamptz      default,not null  lists.ts:980
+legal_list_generation_candidates.{...entityFeatureGateColumns()}           spread                             lists.ts:933
+legal_list_generation_candidates.{...entityFeatureWorkspaceGateColumns()}  spread                             lists.ts:934
+legal_list_generation_candidates.id                                        pUuid            pk,not null       lists.ts:935
+legal_list_generation_candidates.workspace_id                              safeWorkspaceId  fk,not null       lists.ts:936
+legal_list_generation_candidates.list_id                                   safeUuid         fk,not null       lists.ts:937
+legal_list_generation_candidates.run_id                                    safeUuid         fk,not null       lists.ts:938
+legal_list_generation_candidates.position                                  integer          not null          lists.ts:939
+legal_list_generation_candidates.name                                      varchar          not null          lists.ts:940
+legal_list_generation_candidates.description                               text             null              lists.ts:941
+legal_list_generation_candidates.item_type                                 text             not null          lists.ts:942
+legal_list_generation_candidates.item_status                               text             null              lists.ts:943
+legal_list_generation_candidates.priority                                  text             null              lists.ts:946
+legal_list_generation_candidates.due_date                                  date             null              lists.ts:949
+legal_list_generation_candidates.suggested_assignee_user_ids               jsonb            default,not null  lists.ts:950
+legal_list_generation_candidates.occurred_on                               date             null              lists.ts:957  The proposed `legal_list_fact_details` of a fact candidate, written onto the item when it is accepted.
+legal_list_generation_candidates.occurred_on_precision                     text             null              lists.ts:958
+legal_list_generation_candidates.evidence_kind                             varchar          null              lists.ts:961
+legal_list_generation_candidates.medium                                    varchar          null              lists.ts:964
+legal_list_generation_candidates.confidence                                text             null              lists.ts:965
+legal_list_generation_candidates.interpretation_note                       varchar          null              lists.ts:966
+legal_list_generation_candidates.scoring                                   text             null              lists.ts:970  Null means not stated; acceptance then writes `included`.
+legal_list_generation_candidates.status                                    text             default,not null  lists.ts:971
+legal_list_generation_candidates.accepted_entity_id                        safeUuid         fk,null           lists.ts:975
+legal_list_generation_candidates.accepted_entity_workspace_id              safeWorkspaceId  fk,null           lists.ts:976
+legal_list_generation_candidates.reserved_entity_id                        safeUuid         null              lists.ts:977
+legal_list_generation_candidates.created_at                                timestamptz      default,not null  lists.ts:978
+legal_list_generation_candidates.updated_at                                timestamptz      default,not null  lists.ts:979
 ```
 
-## legal_list_generation_candidate_sources · `legalListGenerationCandidateSources` · lists.ts:1070 · rls
+## legal_list_generation_candidate_sources · `legalListGenerationCandidateSources` · lists.ts:1069 · rls
 
 ```text
-legal_list_generation_candidate_sources.{...entityFeatureGateColumns()}           spread                             lists.ts:1073
-legal_list_generation_candidate_sources.{...entityFeatureWorkspaceGateColumns()}  spread                             lists.ts:1074
-legal_list_generation_candidate_sources.id                                        pUuid            pk,not null       lists.ts:1075
-legal_list_generation_candidate_sources.workspace_id                              safeWorkspaceId  fk,not null       lists.ts:1076
-legal_list_generation_candidate_sources.list_id                                   safeUuid         fk,not null       lists.ts:1077
-legal_list_generation_candidate_sources.run_id                                    safeUuid         fk,not null       lists.ts:1078
-legal_list_generation_candidate_sources.candidate_id                              safeUuid         fk,not null       lists.ts:1079
-legal_list_generation_candidate_sources.source_entity_id                          safeUuid         fk,not null       lists.ts:1081
-legal_list_generation_candidate_sources.source_entity_version_id                  safeUuid         fk,not null       lists.ts:1082
-legal_list_generation_candidate_sources.locator                                   jsonb            not null          lists.ts:1085
-legal_list_generation_candidate_sources.quote                                     text             null              lists.ts:1086
-legal_list_generation_candidate_sources.created_at                                timestamptz      default,not null  lists.ts:1087
+legal_list_generation_candidate_sources.{...entityFeatureGateColumns()}           spread                             lists.ts:1072
+legal_list_generation_candidate_sources.{...entityFeatureWorkspaceGateColumns()}  spread                             lists.ts:1073
+legal_list_generation_candidate_sources.id                                        pUuid            pk,not null       lists.ts:1074
+legal_list_generation_candidate_sources.workspace_id                              safeWorkspaceId  fk,not null       lists.ts:1075
+legal_list_generation_candidate_sources.list_id                                   safeUuid         fk,not null       lists.ts:1076
+legal_list_generation_candidate_sources.run_id                                    safeUuid         fk,not null       lists.ts:1077
+legal_list_generation_candidate_sources.candidate_id                              safeUuid         fk,not null       lists.ts:1078
+legal_list_generation_candidate_sources.source_entity_id                          safeUuid         fk,not null       lists.ts:1080
+legal_list_generation_candidate_sources.source_entity_version_id                  safeUuid         fk,not null       lists.ts:1081
+legal_list_generation_candidate_sources.locator                                   jsonb            not null          lists.ts:1084
+legal_list_generation_candidate_sources.quote                                     text             null              lists.ts:1085
+legal_list_generation_candidate_sources.created_at                                timestamptz      default,not null  lists.ts:1086
 ```
 
-## legal_list_item_comments · `legalListItemComments` · lists.ts:1189
+## legal_list_item_comments · `legalListItemComments` · lists.ts:1188
 
 ```text
-legal_list_item_comments.{...entityFeatureGateColumns()}  spread                             lists.ts:1192
-legal_list_item_comments.id                               pUuid            pk,not null       lists.ts:1193
-legal_list_item_comments.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:1194
-legal_list_item_comments.list_id                          safeUuid         fk,not null       lists.ts:1195
-legal_list_item_comments.item_entity_id                   safeUuid         fk,not null       lists.ts:1196
-legal_list_item_comments.body                             varchar          not null          lists.ts:1197
-legal_list_item_comments.author_id                        text             fk,null           lists.ts:1198
-legal_list_item_comments.created_at                       timestamptz      default,not null  lists.ts:1201
+legal_list_item_comments.{...entityFeatureGateColumns()}  spread                             lists.ts:1191
+legal_list_item_comments.id                               pUuid            pk,not null       lists.ts:1192
+legal_list_item_comments.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:1193
+legal_list_item_comments.list_id                          safeUuid         fk,not null       lists.ts:1194
+legal_list_item_comments.item_entity_id                   safeUuid         fk,not null       lists.ts:1195
+legal_list_item_comments.body                             varchar          not null          lists.ts:1196
+legal_list_item_comments.author_id                        text             fk,null           lists.ts:1197
+legal_list_item_comments.created_at                       timestamptz      default,not null  lists.ts:1200
 ```
 
-## legal_list_item_reviews · `legalListItemReviews` · lists.ts:1229 · rls
+## legal_list_item_reviews · `legalListItemReviews` · lists.ts:1228 · rls
 
 ```text
-legal_list_item_reviews.{...entityFeatureGateColumns()}  spread                             lists.ts:1232
-legal_list_item_reviews.id                               pUuid            pk,not null       lists.ts:1233
-legal_list_item_reviews.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:1234
-legal_list_item_reviews.list_id                          safeUuid         fk,not null       lists.ts:1235
-legal_list_item_reviews.item_entity_id                   safeUuid         fk,not null       lists.ts:1236
-legal_list_item_reviews.decision                         text             not null          lists.ts:1237
-legal_list_item_reviews.note                             varchar          null              lists.ts:1240
-legal_list_item_reviews.reviewer_id                      text             fk,null           lists.ts:1241
-legal_list_item_reviews.created_at                       timestamptz      default,not null  lists.ts:1244
+legal_list_item_reviews.{...entityFeatureGateColumns()}  spread                             lists.ts:1231
+legal_list_item_reviews.id                               pUuid            pk,not null       lists.ts:1232
+legal_list_item_reviews.workspace_id                     safeWorkspaceId  fk,not null       lists.ts:1233
+legal_list_item_reviews.list_id                          safeUuid         fk,not null       lists.ts:1234
+legal_list_item_reviews.item_entity_id                   safeUuid         fk,not null       lists.ts:1235
+legal_list_item_reviews.decision                         text             not null          lists.ts:1236
+legal_list_item_reviews.note                             varchar          null              lists.ts:1239
+legal_list_item_reviews.reviewer_id                      text             fk,null           lists.ts:1240
+legal_list_item_reviews.created_at                       timestamptz      default,not null  lists.ts:1243
 ```

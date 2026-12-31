@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { LEGISLATION_WINDOW_DISPOSITION_BASES } from "@stll/api-contract/legislation-expression";
+import { closingDayOf } from "@stll/api-contract/statute-version";
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
@@ -48,6 +49,38 @@ describe("the publisher's window in the corpus's terms", () => {
       }),
     ).toEqual({ versionValidFrom: "2025-06-01", versionValidTo: "2026-01-01" });
   });
+
+  test.each([
+    ["CZ", "2017-01-01", "2017-12-31"],
+    ["SK", "2019-07-01", "2020-02-29"],
+    ["HU", "2024-01-01", "2025-03-31"],
+    ["AT", "2026-12-31", "2026-12-31"],
+  ])(
+    "%s: a window from %s is labelled with the last day it was stated to, %s",
+    (_country, validFrom, on) => {
+      const end = { type: "last-day-in-force", on } as const;
+      for (const version of [
+        { type: "consolidation", validFrom, end },
+        {
+          type: "never-in-force",
+          basis: "publisher-flag",
+          validFrom,
+          end,
+        },
+      ] as const) {
+        const { versionValidFrom, versionValidTo } = storedWindow(version);
+        expect(versionValidTo).not.toBeNull();
+        expect(
+          closingDayOf({
+            ...windowDisposition(version),
+            expressionKind: "consolidation",
+            versionValidFrom,
+            on: versionValidTo ?? "",
+          }),
+        ).toBe(on);
+      }
+    },
+  );
 
   test("a last day in force is stored as the day after, across a month and a year", () => {
     expect(

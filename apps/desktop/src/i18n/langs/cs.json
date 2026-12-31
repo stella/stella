@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Dalším stisknutím <key>Esc</key> tento diktát zahodíte.",
       "cancelHint": "<key>Esc</key> Zrušit",
-      "cleaningUpHint": "Stisknutím <key>Esc</key> vložíte text tak, jak byl rozpoznán.",
       "discard": "Zahodit",
       "discardAgain": "Dalším stisknutím diktát zahodíte",
       "finish": "Dokončit diktování",
@@ -1241,10 +1240,11 @@
       "listFailed": "Mikrofony se nepodařilo načíst",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "noSound": "Ze zařízení <device></device> nejde žádný zvuk",
+      "noSound": "Z <device></device> nejde žádný zvuk",
       "pause": "Pozastavit diktování",
       "paused": "Diktování pozastaveno",
       "resume": "Pokračovat v diktování",
+      "skipHint": "<key>Esc</key> Přeskočit",
       "switchFailed": "Nelze přepnout · <device></device>",
       "tapHint": "Pro diktování bez držení stiskněte dvakrát <key></key>",
       "waiting": "Čeká se na službu stella AI…"

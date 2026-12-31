@@ -70,7 +70,7 @@ import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useSharedFlight, useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { pageStays } from "@/lib/account/page-stays";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -885,6 +885,9 @@ const toBillingAddress = (
   };
 };
 
+/** One new contact at a time, also after its page is left and opened again. */
+const CREATE_CONTACT_KEY = [...contactsKeys.all, "create"];
+
 type CreateContactDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -909,7 +912,8 @@ const CreateContactDialog = ({
     address: BillingAddress | null;
   } | null>(null);
   const aresBillingAddress = aresMatch?.address ?? null;
-  const createContact = useCreateContact();
+  const flight = useSharedFlight(CREATE_CONTACT_KEY);
+  const createContact = useCreateContact(CREATE_CONTACT_KEY);
   const extraction = useProcuracaoExtraction();
   const schema = createContactSchema({
     organizationNameRequired: t("common.required"),
@@ -984,13 +988,14 @@ const CreateContactDialog = ({
         await queryClient.invalidateQueries({
           queryKey: contactsKeys.all,
         });
-        if (!dialog.isCurrent()) {
-          return;
-        }
+        // Whoever has left the page meanwhile hears of it where they are.
         stellaToast.add({
           title: t("success.contactCreated"),
           type: "success",
         });
+        if (!dialog.isCurrent()) {
+          return;
+        }
         onOpenChange(false);
         formApi.reset();
         setBirthDate(birthDateDraft(null));
@@ -1011,6 +1016,7 @@ const CreateContactDialog = ({
   const contactType = organizationDraft === null ? "person" : "organization";
   const submission = useBlockingSubmission({
     busy: extraction.isConfirming,
+    sharedFlight: flight,
     validate: () => extraction.stage === "idle" && !extraction.isExtracting,
     onSubmit: async () => await form.handleSubmit(),
   });

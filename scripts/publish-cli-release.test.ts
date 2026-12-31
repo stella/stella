@@ -66,7 +66,9 @@ const releases = JSON.parse(readFileSync(list, "utf-8"));
 const save = (next) => writeFileSync(list, JSON.stringify(next));
 const option = (name) => args[args.indexOf(name) + 1];
 const [group, action, tag] = args;
-const { failOn, tagTarget } = JSON.parse(readFileSync(path.join(root, "world.json"), "utf-8"));
+const world = JSON.parse(readFileSync(path.join(root, "world.json"), "utf-8"));
+const { failOn, tagTarget } = world;
+const tagNames = (commit) => writeFileSync(path.join(root, "world.json"), JSON.stringify({ ...world, tagTarget: commit }));
 if (failOn !== undefined && args.join(" ").includes(failOn)) process.exit(1);
 if (group === "api" && args.includes("DELETE")) {
   save(releases.filter((entry) => !args.at(-1).endsWith("/releases/" + entry.id)));
@@ -75,6 +77,9 @@ if (group === "api" && args.includes("DELETE")) {
 } else if (group === "api") {
   console.log(JSON.stringify([releases]));
 } else if (action === "create") {
+  // gh refuses --verify-tag without the tag; the tag of a draft appears with its publication.
+  if (args.includes("--verify-tag") && tagTarget === undefined) process.exit(1);
+  if (args.includes("--target")) writeFileSync(path.join(root, "target"), option("--target"));
   save([...releases, { id: 8, tag_name: tag, draft: args.includes("--draft"), assets: [] }]);
 } else if (action === "view") {
   console.log(releases.find((entry) => entry.tag_name === tag).assets.map(({ name }) => name).join("\n"));
@@ -88,6 +93,8 @@ if (group === "api" && args.includes("DELETE")) {
   mkdirSync(option("--dir"), { recursive: true });
   copyFileSync(path.join(root, "files", option("--pattern")), path.join(option("--dir"), option("--pattern")));
 } else if (action === "edit") {
+  if (world.tagAfter !== undefined) tagNames(world.tagAfter);
+  else if (tagTarget === undefined) tagNames(readFileSync(path.join(root, "target"), "utf-8"));
   save(releases.map((entry) => entry.tag_name === tag ? { ...entry, draft: !args.includes("--draft=false") } : entry));
 } else process.exit(98);
 `;
@@ -99,6 +106,8 @@ type World = {
   missing?: string;
   failOn?: string;
   tagTarget?: string;
+  /** The commit the tag names once the release is public. */
+  tagAfter?: string;
   /** HTTP status of the version on npm. */
   npm?: string;
 };
@@ -125,7 +134,11 @@ const run = (command: "check" | "state" | "publish", world: World = {}) => {
   );
   writeFileSync(
     path.join(root, "world.json"),
-    JSON.stringify({ failOn: world.failOn, tagTarget: world.tagTarget }),
+    JSON.stringify({
+      failOn: world.failOn,
+      tagTarget: world.tagTarget,
+      tagAfter: world.tagAfter,
+    }),
   );
   writeFileSync(path.join(root, "github.mjs"), GITHUB);
   const gh = path.join(root, "gh-retry.sh");
@@ -198,6 +211,28 @@ test("a new version becomes public with every file and never moves Latest", () =
     }
   }
   expect(writes.at(-1)?.[1]).toBe("edit");
+});
+
+test("the release takes its commit from the tag, and names one only without a tag", () => {
+  const created = (world: World) => {
+    const result = run("publish", world);
+    expect(result.exitCode).toBe(0);
+    expect(result.releases[0]?.draft).toBe(false);
+    return result.writes.find((args) => args[1] === "create") ?? [];
+  };
+  const tagged = created({ tagTarget: SHA });
+  expect(tagged).toContain("--verify-tag");
+  expect(tagged).not.toContain("--target");
+  const untagged = created({});
+  expect(untagged).not.toContain("--verify-tag");
+  expect(untagged[untagged.indexOf("--target") + 1]).toBe(SHA);
+});
+
+test("a tag that names another commit after publication fails the run", () => {
+  const other = "b".repeat(40);
+  const result = run("publish", { tagTarget: SHA, tagAfter: other });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toContain(`names ${other}`);
 });
 
 test("a public release keeps its files when a run brings other ones", () => {

@@ -16,11 +16,8 @@ import { isComingVersion } from "@/features/statutes/statute-expression";
 import { FormattingProvider, useFormatter } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
-import {
-  formatStatedWindow,
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
+import { formatValidityRange } from "@/lib/statutes/statute-validity-range";
 
 const VERSION: PublicStatuteVersion = {
   id: toSafeId<"legislationDocument">("00000000-0000-4000-8000-000000000001"),
@@ -69,6 +66,28 @@ describe("how the menu names a version", () => {
   });
 
   test.each([
+    ["invalid-window", "2016-12-31", "Jan 1, 2017 – Dec 31, 2016"],
+    ["invalid-window", "2017-01-01", "Jan 1, 2017 – Jan 1, 2017"],
+    ["invalid-window", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["never-in-force", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["withdrawn", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["effective", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["effective", "2017-01-01", "Jan 1, 2017 – end date not stated"],
+    ["effective", "2016-12-31", "Jan 1, 2017 – end date not stated"],
+  ] as const)(
+    "a window that is %s and ends on %s is named %s",
+    (windowDisposition, versionValidTo, label) => {
+      expect(
+        labelOf({
+          versionValidFrom: "2017-01-01",
+          versionValidTo,
+          windowDisposition,
+        }),
+      ).toBe(label);
+    },
+  );
+
+  test.each([
     ["2004-01-22", "Jan 22, 2004"],
     ["2999-01-01", "Jan 1, 2999"],
   ])(
@@ -88,7 +107,7 @@ describe("how the menu names a version", () => {
 // use-statute-window-format.ts at 1f2518dd8b7.
 type StatuteWindow = { validFrom: string | null; end: LegislationWindowEnd };
 
-/** The two ways a version's window is written, in the reader's language. */
+/** How a version's window is written, in the reader's language. */
 const useStatuteWindowFormat = () => {
   const t = useTranslations();
   const format = useFormatter();
@@ -99,9 +118,12 @@ const useStatuteWindowFormat = () => {
   };
   return {
     validityRange: (window: StatuteWindow): string =>
-      formatValidityRange({ ...window, endLabels, format }),
-    statedWindow: (window: StatuteWindow): string =>
-      formatStatedWindow({ ...window, endLabels, format }),
+      formatValidityRange({
+        ...window,
+        expression: VERSION,
+        endLabels,
+        format,
+      }),
   };
 };
 

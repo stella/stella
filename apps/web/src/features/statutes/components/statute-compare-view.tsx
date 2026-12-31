@@ -642,7 +642,7 @@ const CompareVersionPicker = ({
   shown,
 }: CompareVersionPickerProps) => {
   const t = useTranslations();
-  const { validityRange } = useStatuteWindowFormat();
+  const { versionRange } = useStatuteWindowFormat();
   const comparable = frame.versions.filter(
     (version) => version.id === shown.id || version.versionValidFrom !== null,
   );
@@ -671,7 +671,7 @@ const CompareVersionPicker = ({
       </SelectTrigger>
       <SelectPopup>
         {comparable.map((version) => {
-          const range = validityRange({
+          const range = versionRange(version, {
             validFrom: version.versionValidFrom,
             end: legislationWindowEnd(version),
           });

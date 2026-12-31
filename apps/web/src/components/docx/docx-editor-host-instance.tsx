@@ -179,6 +179,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
           onScrollTopChange={remember}
           onUnlockedChange={bindings.onUnlockedChange}
           propertyId={file.propertyId}
+          onWheelZoom={bindings.onWheelZoom}
           scaleOffset={claim.scaleOffset}
           showActionBar={claim.slot === DOCX_EDITOR_SLOT.main}
           surface={claim.surface}

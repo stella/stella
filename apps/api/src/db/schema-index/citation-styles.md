@@ -4,7 +4,7 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## citation_style_user_choices · `citationStyleUserChoices` · citation-styles.ts:19 · rls
+## citation_style_user_choices · `citationStyleUserChoices` · citation-styles.ts:19
 
 The citation style a member picked for themselves in one organization.
 

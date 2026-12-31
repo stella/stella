@@ -273,18 +273,21 @@ const fetchSeedDocumentBuffer = async (
 };
 
 /**
- * Whether the room's reader gave the journal up. It goes on after an entry or
- * an answer it refuses, and stops on anything else.
+ * Whether the room's reader gave the journal up. It goes on after an entry, an
+ * answer or a request that is refused, and stops on anything else.
  */
 const isJournalUnreadable = ({ reason }: CanonicalYjsRoomError): boolean => {
   switch (reason) {
     case "foreignJournalEntry":
     case "invalidAnswer":
+    case "submissionFailed":
       return false;
+    case "authorityStopped":
     case "invalidInboxEntry":
     case "invalidJournalEntry":
     case "journalConflict":
     case "journalRewritten":
+    case "legacyProseMirrorRoom":
     case "restoreFailed":
     case "snapshotMismatch":
       return true;

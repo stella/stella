@@ -6349,6 +6349,8 @@ const config = {
           {
             allowedFiles: [
               "apps/web/src/hooks/use-unsaved-work.ts",
+              // The owner's part on the boot path.
+              "apps/web/src/hooks/asked-on-close.ts",
               // Guards nothing: it hears whether the browser asked, on the
               // boot path, which leaves the guard itself out.
               "apps/web/src/lib/account/document-load.ts",

@@ -8,6 +8,27 @@ import { pushEach } from "@stll/collections";
 export const normalizeMarkdownSelectionText = (text: string) =>
   text.replace(/\s+/gu, " ").trim();
 
+const MATTER_ICON = 'svg[data-slot="matter-tile"]';
+
+/** What the range shows of the source. A matter's icon draws the first letter
+ * of its name, which the source does not hold. Any other drawing keeps its
+ * words, so a selection across a diagram stays refused. */
+const sourceTextOf = (range: Range) => {
+  const scope = range.commonAncestorContainer;
+  // Read on every frame of a drag: copy the range only when an icon is in reach.
+  if (
+    !(scope instanceof Element) ||
+    scope.querySelector(MATTER_ICON) === null
+  ) {
+    return range.toString();
+  }
+  const shown = range.cloneContents();
+  for (const icon of shown.querySelectorAll(MATTER_ICON)) {
+    icon.remove();
+  }
+  return shown.textContent;
+};
+
 type MarkdownTextLeaf = {
   text: string;
   offsets: number[];
@@ -181,7 +202,7 @@ const endpointSourceOffset = (
   const prefix = root.ownerDocument.createRange();
   prefix.selectNodeContents(leaf);
   prefix.setEnd(node, localOffset);
-  const renderedOffset = prefix.toString().length;
+  const renderedOffset = sourceTextOf(prefix).length;
   return readSourceOffsets(leaf)?.offsets.at(renderedOffset);
 };
 
@@ -206,7 +227,7 @@ export const mapMarkdownSelection = ({
     root,
   );
   const end = endpointSourceOffset(range.endContainer, range.endOffset, root);
-  const selectedText = normalizeMarkdownSelectionText(range.toString());
+  const selectedText = normalizeMarkdownSelectionText(sourceTextOf(range));
   if (
     start === undefined ||
     end === undefined ||

@@ -3226,7 +3226,8 @@
               "maxLength": 10
             }
           },
-          "required": ["type", "on"]
+          "required": ["type", "on"],
+          "description": "exclusive: first day not covered"
         },
         "headings": {
           "type": "array",
@@ -3409,7 +3410,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_legislation",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "inputSchema": {
       "type": "object",
       "required": ["query", "country"],
@@ -3618,6 +3619,7 @@
                 "type": ["string", "null"]
               },
               "versionValidTo": {
+                "description": "exclusive: first day not covered",
                 "type": ["string", "null"]
               },
               "eli": {
@@ -3703,7 +3705,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_statute",
-    "description": "Read one statute by ELI for `as_of` (default today). wordingCheck flags original wording or an unchecked date. Dates, `pendingChanges`, `versions`, `outline` (anchors for read_statute_provisions; divisions first, `outlineOmitted` counts the rest) and text; nextCursor pages omit both. `query` pages `matches`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: `textWithheldReason` replaces text and snippets. `url`: stella reader when served, else publisher; `source_url`: publisher.",
+    "description": "Read one statute by ELI for `as_of` (default today). wordingCheck flags original wording or an unchecked date. Dates, `pendingChanges`, `versions`, `outline` (anchors for read_statute_provisions; divisions first, `outlineOmitted` counts the rest) and text; nextCursor pages omit both. `query` pages `matches`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: `textWithheldReason` replaces text and snippets. `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. `url`: stella reader when served, else publisher; `source_url`: publisher.",
     "inputSchema": {
       "type": "object",
       "required": ["eli"],
@@ -3870,6 +3872,7 @@
               "type": ["string", "null"]
             },
             "versionValidTo": {
+              "description": "exclusive: first day not covered",
               "type": ["string", "null"]
             },
             "windowEnd": {
@@ -3884,7 +3887,8 @@
                   "maxLength": 10
                 }
               },
-              "required": ["type", "on"]
+              "required": ["type", "on"],
+              "description": "exclusive: first day not covered"
             },
             "expressionKind": {
               "examples": [
@@ -3978,7 +3982,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_statute_provisions",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Continue long text with nextTextCursor as text_cursor on that entry until null. `url`: stella reader when served, else publisher; `source_url`: publisher.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id (from read_provision_history, never with as_of) for an exact consolidation. Anchors: read_statute's outline (par_1729, par_1729-odst_1). In input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Long text: pass nextTextCursor as that entry's text_cursor until null. `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. `url`: stella reader when served, else publisher; `source_url`: publisher.",
     "inputSchema": {
       "type": "object",
       "required": ["items"],
@@ -4158,6 +4162,7 @@
                 "type": ["string", "null"]
               },
               "versionValidTo": {
+                "description": "exclusive: first day not covered",
                 "type": ["string", "null"]
               },
               "windowEnd": {
@@ -4253,7 +4258,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_provision_history",
-    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's `eli` and an `anchor` from read_statute's outline. A consolidation that does not carry the anchor is left out of `items`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. `url`: stella reader when served, else publisher; `source_url`: publisher.",
+    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's `eli` and an `anchor` from read_statute's outline. A consolidation that does not carry the anchor is left out of `items`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. `url`: stella reader when served, else publisher; `source_url`: publisher.",
     "inputSchema": {
       "type": "object",
       "required": ["eli", "anchor"],
@@ -4338,6 +4343,7 @@
                 "type": ["string", "null"]
               },
               "versionValidTo": {
+                "description": "exclusive: first day not covered",
                 "type": ["string", "null"]
               },
               "documentStatus": {
@@ -5022,6 +5028,7 @@
               "type": ["string", "null"]
             },
             "versionValidTo": {
+              "description": "exclusive: first day not covered",
               "type": ["string", "null"]
             },
             "inForce": {
@@ -5031,6 +5038,7 @@
                   "type": ["string", "null"]
                 },
                 "to": {
+                  "description": "exclusive: first day not covered",
                   "type": ["string", "null"]
                 }
               },
@@ -5311,7 +5319,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_law_citation",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks. `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. `inForce.to` repeats versionValidTo. not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "source"],
@@ -5541,6 +5549,7 @@
               "type": ["string", "null"]
             },
             "versionValidTo": {
+              "description": "exclusive: first day not covered",
               "type": ["string", "null"]
             },
             "windowEnd": {
@@ -5555,7 +5564,8 @@
                   "maxLength": 10
                 }
               },
-              "required": ["type", "on"]
+              "required": ["type", "on"],
+              "description": "exclusive: first day not covered"
             },
             "inForce": {
               "type": "object",
@@ -5564,6 +5574,7 @@
                   "type": ["string", "null"]
                 },
                 "to": {
+                  "description": "exclusive: first day not covered",
                   "type": ["string", "null"]
                 }
               },

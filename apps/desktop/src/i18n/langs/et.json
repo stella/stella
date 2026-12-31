@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti <key>Esc</key>.",
       "cancelHint": "<key>Esc</key> Tühista",
-      "cleaningUpHint": "Teksti sisestamiseks tuvastatud kujul vajutage <key>Esc</key>.",
       "discard": "Loobu",
       "discardAgain": "Loobumiseks vajutage uuesti",
       "finish": "Lõpeta dikteerimine",
@@ -1245,6 +1244,7 @@
       "pause": "Peata dikteerimine",
       "paused": "Dikteerimine on peatatud",
       "resume": "Jätka dikteerimist",
+      "skipHint": "<key>Esc</key> Jäta vahele",
       "switchFailed": "Vahetamine nurjus · <device></device>",
       "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda <key></key>",
       "waiting": "stella AI ootamine…"
