@@ -44,6 +44,13 @@ export const documentTypesNamed = <TType extends NamedDocumentType>(
   return [...today, ...before];
 };
 
+/** Whether the name may mean this type: it is called so, or it was before. */
+export const isNameOfDocumentType = <TType extends NamedDocumentType>(
+  types: readonly TType[],
+  { id }: TType,
+  name: string,
+): boolean => documentTypesNamed(types, name).some((type) => type.id === id);
+
 /**
  * Whether two stored names mean the same type. A name of no type is a name of
  * its own: it is the same as itself, letter by letter, and as nothing else.
