@@ -98,9 +98,41 @@ const routePath = (host: DockedChatHost, world: DockedChatWorld): string => {
   });
 };
 
+// Compare paints in the browser, including the frame's own translucent layer.
+// Thread height and controls vary by surface, but the glass is shared.
+const composerPaint = (child: Element) => {
+  const column = child.closest('[data-slot="docked-chat-column"]');
+  const veil = column?.querySelector('[data-slot="composer-veil"]');
+  const bar = column?.querySelector(
+    '[data-slot="docked-chat-composer"] [data-slot="composer-frame"]',
+  );
+  if (!column || !veil || !bar) {
+    throw new TypeError("Incomplete docked composer");
+  }
+  const paint = (node: Element, pseudo?: string) => {
+    const style = getComputedStyle(node, pseudo);
+    return {
+      background: style.backgroundColor,
+      filter: style.backdropFilter,
+      mask: style.maskImage,
+      display: style.display,
+      opacity: style.opacity,
+      visibility: style.visibility,
+    };
+  };
+  return {
+    column: paint(column),
+    veil: paint(veil),
+    bar: paint(bar),
+    surface: paint(bar, "::before"),
+  };
+};
+
+type Paint = ReturnType<typeof composerPaint>;
+
 /** Compare the painted card with its own registered composer column, never
  * a second reader's bar or an unrelated main chat composer. */
-const expectDockGeometry = async (page: Page) => {
+const expectDockGeometry = async (page: Page, reference: Paint) => {
   const thread = page
     .locator('[data-slot="docked-chat-thread"]:visible')
     .filter({
@@ -111,6 +143,9 @@ const expectDockGeometry = async (page: Page) => {
   });
   const card = thread.getByRole("dialog", { name: messages.chat.aiThread });
   await expect(card).toContainText("Saved geometry test answer.");
+  await expect
+    .poll(async () => await card.evaluate(composerPaint))
+    .toEqual(reference);
   await expect
     .poll(
       async () =>
@@ -163,14 +198,18 @@ const expectDockGeometry = async (page: Page) => {
 
 const expectSkillReaderGeometry = async (
   page: Page,
-  host: DockedChatHost,
   world: DockedChatWorld,
 ) => {
   await restoreGeometryInspector(page, {
     world,
     presentation: "reader",
   });
-  await page.goto(routePath(host, world), { waitUntil: "commit" });
+  await page.goto(
+    skillRoute.replace("$skillId", () => world.skillId),
+    {
+      waitUntil: "commit",
+    },
+  );
   await openSkillText(page);
   const viewer = page.locator(
     '[data-slot="skill-editor-instructions"] [data-file-viewer-ai]',
@@ -208,7 +247,26 @@ const expectSkillReaderGeometry = async (
       }),
     )
     .toBe(true);
+  const reference = await input.evaluate(composerPaint);
+  expect(reference.veil.display).not.toBe("none");
+  expect(reference.veil.filter).toContain("blur(");
+  expect(reference.veil.mask).toContain("linear-gradient");
+  await page
+    .locator('[data-slot="skill-editor-instructions"]')
+    .getByRole("button", {
+      name: messages.chat.answerTable.fullscreen,
+      exact: true,
+    })
+    .click();
+  await expect(page.locator('[data-full-screen-root="filled"]')).toBeVisible();
+  await expect
+    .poll(async () => await input.evaluate(composerPaint))
+    .toEqual(reference);
+  return reference;
 };
+
+// Reuse the same reader sample across every discovered host on this worker.
+const samples = new Map<number, Paint>();
 
 /** This page opens its own chat in front of the restored document, so the
  * document's reader is brought back the way a reader would do it. */
@@ -256,12 +314,13 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
         world,
       }, testInfo) => {
         test.slow();
-        if (host.template === skillRoute) {
-          // Keep the reader seed separate from the inspector's init script.
+        let reference = samples.get(viewport.width);
+        if (!reference) {
           const reader = await page.context().newPage();
           const stopTracking = browserErrors.trackPage(reader);
           try {
-            await expectSkillReaderGeometry(reader, host, world);
+            reference = await expectSkillReaderGeometry(reader, world);
+            samples.set(viewport.width, reference);
           } finally {
             stopTracking();
             await reader.close();
@@ -292,7 +351,7 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
           // document through the router's native browser-history adapter.
           // Legal HTTP fixtures also belong to client loader reads, not SSR.
           await page.goto("/chat", { waitUntil: "commit" });
-          await expectDockGeometry(page);
+          await expectDockGeometry(page, reference);
           if (isMainReader) {
             await page
               .getByRole("button", { name: messages.common.close, exact: true })
@@ -312,7 +371,7 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
           // The server reads the catalogue itself on a cold load, past the
           // browser's fixtures, so the page is opened from inside the app.
           await page.goto("/chat", { waitUntil: "commit" });
-          await expectDockGeometry(page);
+          await expectDockGeometry(page, reference);
           await pushRouterPath(page, destination);
           // On a phone the panel covers the page it stands on.
           await expect(
@@ -340,7 +399,7 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
           // A document opens with its panel waiting behind it; its own page
           // is there before the panel's absence means anything.
           if (host.template === documentRoute) {
-            await expectDockGeometry(page);
+            await expectDockGeometry(page, reference);
           } else {
             await expect(inspector).toBeVisible();
             await inspector
@@ -353,7 +412,7 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
           await showRestoredDocument(page, world);
         }
         // A hydrated saved answer opens the actual card without an AI request.
-        await expectDockGeometry(page);
+        await expectDockGeometry(page, reference);
         testInfo.annotations.push({
           type: "provider census",
           description: providerSources.join(", "),

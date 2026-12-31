@@ -6,9 +6,9 @@ import { useTranslations } from "use-intl";
 import type { SkillState } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
-import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
+import { SkillFileScroll } from "@/components/inspector/skill-history/skill-file-scroll";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -178,14 +178,11 @@ export const SkillBodyWorkspace = ({
             state,
           }}
         >
-          <div
-            className="flex min-h-0 flex-1 flex-col"
-            {...DOCKED_COMPOSER_CLEARANCE}
-          >
+          <SkillFileScroll>
             <SettledSkillBody settled={settled} text={liveMarkdown}>
               {liveBody}
             </SettledSkillBody>
-          </div>
+          </SkillFileScroll>
         </FileViewerWithAI>
       ) : (
         <ProposalReview

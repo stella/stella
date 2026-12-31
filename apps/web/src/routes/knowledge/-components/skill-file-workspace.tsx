@@ -8,9 +8,9 @@ import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
 
-import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
+import { SkillFileScroll } from "@/components/inspector/skill-history/skill-file-scroll";
 import {
   type SkillText,
   useSkillFileText,
@@ -101,10 +101,7 @@ export const SkillFileWorkspace = ({
           : FILE_CHAT_OVERLAY_ACTIVATION.deferred
       }
     >
-      <div
-        className="flex min-h-64 flex-1 flex-col"
-        {...DOCKED_COMPOSER_CLEARANCE}
-      >
+      <SkillFileScroll>
         {!isText && (
           <div className="px-4 pt-3">
             <Button
@@ -131,7 +128,7 @@ export const SkillFileWorkspace = ({
           </div>
         )}
         {text}
-      </div>
+      </SkillFileScroll>
     </FileViewerWithAI>
   );
 };

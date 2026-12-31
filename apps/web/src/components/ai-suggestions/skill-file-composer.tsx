@@ -23,7 +23,6 @@ import {
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
-import { publishPageComposerHeight } from "@/components/ai-suggestions/composer-geometry";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
 import { DockedComposer } from "@/components/chat/docked-composer";
 import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
@@ -247,7 +246,6 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         bar={
           <ComposerFrame
             empty={!prompt}
-            ref={publishPageComposerHeight}
             ring="focus"
             stature="compact"
             surface="document"
