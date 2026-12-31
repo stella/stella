@@ -15,16 +15,66 @@ import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
 import { subscribeDesktopEvent } from "./desktop-events";
 import { isDictationAccess } from "./dictation-access";
 import type { DictationAccess } from "./dictation-access";
+import { isHoldKey } from "./hold-key";
+import type { HoldKey } from "./hold-key";
+import { isShortcutKeys, sameShortcut } from "./shortcut-keys";
+import type { ShortcutKeys } from "./shortcut-keys";
 
 type DictationAvailability = "loading" | DictationAccess;
 
-const dictationAccess = (snapshot: unknown): DictationAccess =>
-  typeof snapshot === "object" &&
-  snapshot !== null &&
-  "access" in snapshot &&
-  isDictationAccess(snapshot.access)
-    ? snapshot.access
-    : "unavailable";
+/** The key that starts a dictation. */
+export type DictationKey = { holdKey: HoldKey; keys: ShortcutKeys };
+
+type DictationOffer = {
+  availability: DictationAvailability;
+  /** Null while no dictation can start: until dictation is on, its key is
+   *  heard and the speech model or stella AI can write the text, and while one
+   *  records. */
+  key: DictationKey | null;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const dictationKey = (
+  snapshot: Record<string, unknown>,
+): DictationKey | null => {
+  const { destination, holdKey, keys, model } = snapshot;
+  const canTranscribe =
+    destination === "cloud" || (isRecord(model) && model["status"] === "ready");
+  return snapshot["enabled"] === true &&
+    snapshot["holdKeyWaiting"] === false &&
+    snapshot["shortcutTaken"] === false &&
+    snapshot["phase"] !== "recording" &&
+    canTranscribe &&
+    isHoldKey(holdKey) &&
+    isShortcutKeys(keys)
+    ? { holdKey, keys }
+    : null;
+};
+
+const sameKey = (left: DictationKey | null, right: DictationKey | null) =>
+  left === null || right === null
+    ? left === right
+    : left.holdKey === right.holdKey && sameShortcut(left.keys, right.keys);
+
+/** Keeps the previous offer when nothing in it changed: the event comes with
+ *  every step of a download and of a dictation. */
+const nextOffer = (previous: DictationOffer, next: DictationOffer) =>
+  previous.availability === next.availability && sameKey(previous.key, next.key)
+    ? previous
+    : next;
+
+const dictationOffer = (snapshot: unknown): DictationOffer => {
+  if (!isRecord(snapshot) || !isDictationAccess(snapshot["access"])) {
+    return { availability: "unavailable", key: null };
+  }
+  const availability = snapshot["access"];
+  return {
+    availability,
+    key: availability === "available" ? dictationKey(snapshot) : null,
+  };
+};
 
 /**
  * Whether this build and account offer dictation, which decides the
@@ -35,9 +85,14 @@ const dictationAccess = (snapshot: unknown): DictationAccess =>
  */
 export const useDictationAvailability = (
   telemetryWindow: DesktopTelemetryWindow,
-) => {
-  const [availability, setAvailability] =
-    useState<DictationAvailability>("loading");
+) => useDictationOffer(telemetryWindow).availability;
+
+/** The same, with the key that starts a dictation once it is set up. */
+export const useDictationOffer = (telemetryWindow: DesktopTelemetryWindow) => {
+  const [offer, setOffer] = useState<DictationOffer>({
+    availability: "loading",
+    key: null,
+  });
 
   useMountEffect(() => {
     let disposed = false;
@@ -51,9 +106,8 @@ export const useDictationAvailability = (
       if (disposed || current !== request) {
         return;
       }
-      setAvailability(
-        Result.isOk(result) ? dictationAccess(result.value) : "unavailable",
-      );
+      const next = dictationOffer(Result.isOk(result) ? result.value : null);
+      setOffer((previous) => nextOffer(previous, next));
     };
     const stopListening = subscribeDesktopEvent({
       event: "dictation-changed",
@@ -67,7 +121,7 @@ export const useDictationAvailability = (
           ...rejectionReason(rejection),
           window: telemetryWindow,
         });
-        setAvailability("unavailable");
+        setOffer(dictationOffer(null));
       },
     });
     void read();
@@ -77,5 +131,5 @@ export const useDictationAvailability = (
     };
   });
 
-  return availability;
+  return offer;
 };
