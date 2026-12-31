@@ -332,7 +332,21 @@ export const italianProvisionCitations = (text: string) =>
     provisionCitations: Array.from(italianProvisionSpans(text)),
   }) as const;
 
-const parseYear = (xml: string, rootName: string) =>
+const bestEffortDecisionId = (head: Element | undefined) => {
+  if (!head) {
+    return "unknown";
+  }
+  const year = one(head, "anno_pronuncia")?.textContent?.trim();
+  const number = one(head, "numero_pronuncia")?.textContent?.trim();
+  const kind = one(head, "tipologia_pronuncia")?.textContent?.trim();
+  return year && number && kind ? `${year}:${number}:${kind}` : "unknown";
+};
+
+const parseYear = (
+  xml: string,
+  rootName: string,
+  archive: "Pronunce" | "Massime",
+) =>
   Result.gen(function* () {
     if (/<!DOCTYPE/iu.test(xml)) {
       return invalid("Unexpected document type");
@@ -351,17 +365,24 @@ const parseYear = (xml: string, rootName: string) =>
     }
     const entries = [];
     for (const entry of root.children) {
-      const head = one(entry, "pronuncia_testata");
-      if (
-        entry.tagName !== "pronuncia" ||
-        !head ||
-        many(entry, "pronuncia_testata").length !== 1
-      ) {
+      const heads = many(entry, "pronuncia_testata");
+      const head = heads.at(0);
+      if (entry.tagName !== "pronuncia" || !head) {
         return invalid("Invalid archive member");
       }
-      const names = head.children.map((child) => child.tagName);
-      if (new Set(names).size !== names.length) {
-        return invalid("Repeated header field");
+      if (heads.length > 1) {
+        return invalid(
+          `Stopping Italian source: repeated single field "pronuncia/pronuncia_testata" in ${archive} archive for decision ${bestEffortDecisionId(head)}`,
+        );
+      }
+      const seen = new Set<string>();
+      for (const child of head.children) {
+        if (seen.has(child.tagName)) {
+          return invalid(
+            `Stopping Italian source: repeated single field "pronuncia/pronuncia_testata/${child.tagName}" in ${archive} archive for decision ${bestEffortDecisionId(head)}`,
+          );
+        }
+        seen.add(child.tagName);
       }
       entries.push({ entry, head, identity: yield* header(head) });
     }
@@ -409,15 +430,25 @@ const ALLOWED_MASSIME_TEXT_PATHS = new Set([
   ),
 ]);
 
+// Paths observed more than once under the same parent across all 6 archives
+// (22,468 decisions, 46,759 headnotes). Every other path has maxPerParent = 1.
+const REPEATABLE_DECISION_PATHS = new Set<string>();
+const REPEATABLE_MASSIME_PATHS = new Set([
+  "pronuncia/massime/massima",
+  "pronuncia/massime/massima/parametri/parametro",
+  "pronuncia/massime/massima/norme/norma",
+]);
+
 const isElement = (node: Node): node is Element =>
   node.nodeType === Node.ELEMENT_NODE;
 
-const rejectUnknownTextPaths = ({
+const validateArchivePaths = ({
   node,
   path,
   decisionId,
   archive,
   allowed,
+  repeatable,
   allowSubtreePrefixes = [],
 }: {
   node: Element;
@@ -425,6 +456,7 @@ const rejectUnknownTextPaths = ({
   decisionId: string;
   archive: "Pronunce" | "Massime";
   allowed: ReadonlySet<string>;
+  repeatable: ReadonlySet<string>;
   allowSubtreePrefixes?: readonly string[];
 }): Result<void, ParseXmlError> => {
   if (
@@ -434,6 +466,7 @@ const rejectUnknownTextPaths = ({
   ) {
     return Result.ok(undefined);
   }
+  const seenChildren = new Set<string>();
   for (const child of node.childNodes) {
     if (isText(child) && (child.nodeValue ?? "").trim().length > 0) {
       if (!allowed.has(path)) {
@@ -446,12 +479,20 @@ const rejectUnknownTextPaths = ({
     if (!isElement(child)) {
       continue;
     }
-    const nested = rejectUnknownTextPaths({
+    const childPath = `${path}/${child.nodeName}`;
+    if (seenChildren.has(childPath) && !repeatable.has(childPath)) {
+      return invalid(
+        `Stopping Italian source: repeated single field "${childPath}" in ${archive} archive for decision ${decisionId}`,
+      );
+    }
+    seenChildren.add(childPath);
+    const nested = validateArchivePaths({
       node: child,
-      path: `${path}/${child.nodeName}`,
+      path: childPath,
       decisionId,
       archive,
       allowed,
+      repeatable,
       allowSubtreePrefixes,
     });
     if (nested.isErr()) {
@@ -463,17 +504,18 @@ const rejectUnknownTextPaths = ({
 
 export const parseItalianDecisions = (xml: string) =>
   Result.gen(function* () {
-    const entries = yield* parseYear(xml, "elenco_pronunce");
+    const entries = yield* parseYear(xml, "elenco_pronunce", "Pronunce");
     const records = [];
     const mappings = new Set<string>();
     const ids = new Set<string>();
     for (const { entry, head, identity } of entries) {
-      yield* rejectUnknownTextPaths({
+      yield* validateArchivePaths({
         node: entry,
         path: "pronuncia",
         decisionId: identity.decisionId,
         archive: "Pronunce",
         allowed: ALLOWED_DECISION_TEXT_PATHS,
+        repeatable: REPEATABLE_DECISION_PATHS,
         allowSubtreePrefixes: ["pronuncia/pronuncia_testo"],
       });
       const body = one(entry, "pronuncia_testo");
@@ -580,18 +622,20 @@ export const parseItalianMassime = (xml: string) =>
     const entries = yield* parseYear(
       xml,
       "corte_costituzionale_archiviomassime",
+      "Massime",
     );
     const records = [];
     const headers = [];
     let emptyGroupCount = 0;
     const byDecision = new Map<string, Set<string>>();
     for (const { entry, head, identity } of entries) {
-      yield* rejectUnknownTextPaths({
+      yield* validateArchivePaths({
         node: entry,
         path: "pronuncia",
         decisionId: identity.decisionId,
         archive: "Massime",
         allowed: ALLOWED_MASSIME_TEXT_PATHS,
+        repeatable: REPEATABLE_MASSIME_PATHS,
         allowSubtreePrefixes: [
           "pronuncia/massime/massima/titolo",
           "pronuncia/massime/massima/testo",

@@ -1046,27 +1046,17 @@ const archiveReader = () => {
     });
 };
 
-const pageFor = async ({
+const readAnnualSnapshot = async ({
   year,
-  page,
   signal,
   cursor,
-  revision,
 }: {
   year: number;
-  page: number;
   signal?: AbortSignal | undefined;
   cursor: string | null;
-  revision?: string | undefined;
 }) => {
   const failure = adapterCatch(KEY, cursor);
-  if (
-    !Number.isSafeInteger(year) ||
-    year < FIRST_YEAR ||
-    year > 9999 ||
-    !Number.isSafeInteger(page) ||
-    page < 0
-  ) {
+  if (!Number.isSafeInteger(year) || year < FIRST_YEAR || year > 9999) {
     return Result.err(failure(invalid("Invalid annual position")));
   }
   readAnnual ??= archiveReader();
@@ -1081,12 +1071,31 @@ const pageFor = async ({
   if (read.value.isErr()) {
     return Result.err(failure(read.value.error));
   }
-  const current = read.value.value;
+  return Result.ok(read.value.value);
+};
+
+const pageFor = async ({
+  year,
+  page,
+  signal,
+  cursor,
+}: {
+  year: number;
+  page: number;
+  signal?: AbortSignal | undefined;
+  cursor: string | null;
+}) => {
+  const failure = adapterCatch(KEY, cursor);
+  if (!Number.isSafeInteger(page) || page < 0) {
+    return Result.err(failure(invalid("Invalid annual position")));
+  }
+  const read = await readAnnualSnapshot({ year, cursor, signal });
+  if (read.isErr()) {
+    return Result.err(read.error);
+  }
+  const current = read.value;
   const totalPages = Math.ceil(current.rows.length / PAGE_SIZE);
-  if (
-    page >= totalPages ||
-    (revision !== undefined && revision !== current.revision)
-  ) {
+  if (page >= totalPages) {
     return Result.err(
       failure(invalid("Annual snapshot changed or page outside inventory")),
     );
@@ -1214,66 +1223,53 @@ const fetchPage = async (
   let targetPage = legacyMidPeriod ? 0 : parsed.page;
   const targetRevision = legacyMidPeriod ? undefined : parsed.revision;
 
-  let result = await pageFor({
+  const initialRead = await readAnnualSnapshot({
     year: targetYear,
-    page: targetPage,
     cursor,
-    revision: targetRevision,
     signal,
   });
-  if (result.isErr()) {
-    // If an annual revision changed mid-year, restart from the period start.
-    if (targetRevision !== undefined) {
-      getIngestionDiagnosticsSink().warn(ARCHIVE_PERIOD_RESTARTED_EVENT, {
-        source: KEY,
-        period,
-        reason: "annual_revision_changed",
-        cursorYear: parsed.year,
-        restartYear: periodFirst,
-      });
-      targetYear = periodFirst;
-      targetPage = 0;
-      result = await pageFor({
-        year: targetYear,
-        page: 0,
-        cursor,
-        signal,
-      });
-    }
-    if (result.isErr()) {
-      return Result.err(result.error);
-    }
+  // A failed read (e.g. HTTP 503 or timeout) is never a changed archive:
+  // surface the error so the stored cursor stays and the next run resumes here.
+  if (initialRead.isErr()) {
+    return Result.err(initialRead.error);
   }
 
+  let current = initialRead.value;
   const digestsDiffer =
     parsed.pronunceSha256 !== undefined &&
     parsed.massimeSha256 !== undefined &&
-    (parsed.pronunceSha256 !== result.value.pronunceSha256 ||
-      parsed.massimeSha256 !== result.value.massimeSha256);
+    (parsed.pronunceSha256 !== current.pronunceSha256 ||
+      parsed.massimeSha256 !== current.massimeSha256);
+  const revisionDiffers =
+    targetRevision !== undefined && targetRevision !== current.revision;
 
-  if (digestsDiffer) {
+  if (digestsDiffer || revisionDiffers) {
     getIngestionDiagnosticsSink().warn(ARCHIVE_PERIOD_RESTARTED_EVENT, {
       source: KEY,
       period,
-      reason: "period_digests_changed",
+      reason: digestsDiffer
+        ? "period_digests_changed"
+        : "annual_revision_changed",
       cursorYear: parsed.year,
       restartYear: periodFirst,
       previousPronunceSha256: parsed.pronunceSha256,
       previousMassimeSha256: parsed.massimeSha256,
-      pronunceSha256: result.value.pronunceSha256,
-      massimeSha256: result.value.massimeSha256,
+      pronunceSha256: current.pronunceSha256,
+      massimeSha256: current.massimeSha256,
     });
+    if (targetYear !== periodFirst) {
+      const restartedRead = await readAnnualSnapshot({
+        year: periodFirst,
+        cursor,
+        signal,
+      });
+      if (restartedRead.isErr()) {
+        return Result.err(restartedRead.error);
+      }
+      current = restartedRead.value;
+    }
     targetYear = periodFirst;
     targetPage = 0;
-    result = await pageFor({
-      year: targetYear,
-      page: 0,
-      cursor,
-      signal,
-    });
-    if (result.isErr()) {
-      return Result.err(result.error);
-    }
   } else if (legacyMidPeriod) {
     getIngestionDiagnosticsSink().warn(ARCHIVE_PERIOD_RESTARTED_EVENT, {
       source: KEY,
@@ -1281,13 +1277,26 @@ const fetchPage = async (
       reason: "cursor_missing_digests",
       cursorYear: parsed.year,
       restartYear: periodFirst,
-      pronunceSha256: result.value.pronunceSha256,
-      massimeSha256: result.value.massimeSha256,
+      pronunceSha256: current.pronunceSha256,
+      massimeSha256: current.massimeSha256,
     });
   }
 
-  const { rows, totalPages, revision, pronunceSha256, massimeSha256 } =
-    result.value;
+  const totalPages = Math.ceil(current.rows.length / PAGE_SIZE);
+  if (targetPage >= totalPages) {
+    return Result.err(
+      adapterCatch(
+        KEY,
+        cursor,
+      )(invalid("Annual snapshot changed or page outside inventory")),
+    );
+  }
+
+  const rows = current.rows.slice(
+    targetPage * PAGE_SIZE,
+    (targetPage + 1) * PAGE_SIZE,
+  );
+  const { revision, pronunceSha256, massimeSha256 } = current;
   const decisions = [];
   for (const row of rows) {
     const built = buildItalianDecision(row);
@@ -1298,13 +1307,13 @@ const fetchPage = async (
   }
   return Result.ok({
     decisions,
-    publisherRequest: result.value.publisherRequest,
+    publisherRequest: current.publisherRequest,
     sourceUrl: italianArchiveUrl(periodFor(targetYear), "Pronunce"),
     nextCursor: formatNextCursor({
       year: targetYear,
       page: targetPage,
       totalPages,
-      nextYear: result.value.nextYear,
+      nextYear: current.nextYear,
       revision,
       pronunceSha256,
       massimeSha256,

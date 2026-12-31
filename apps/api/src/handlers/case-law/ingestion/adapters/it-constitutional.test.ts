@@ -2304,3 +2304,257 @@ test("getTotalCount returns no-count-endpoint with zero requests, cursor carries
     },
   );
 });
+
+test("repeated single XML fields in Pronunce or Massime are refused by path, archive, and decision", () => {
+  const cases = [
+    {
+      label: "two testo inside massima",
+      run: () =>
+        parseItalianMassime(
+          massime.replace("</testo>", "</testo><testo>LOST</testo>"),
+        ),
+      expectedPath: "pronuncia/massime/massima/testo",
+      archive: "Massime",
+    },
+    {
+      label: "two numero inside massima",
+      run: () =>
+        parseItalianMassime(
+          massime.replace("</numero>", "</numero><numero>99999</numero>"),
+        ),
+      expectedPath: "pronuncia/massime/massima/numero",
+      archive: "Massime",
+    },
+    {
+      label: "two titolo inside massima",
+      run: () =>
+        parseItalianMassime(
+          massime.replace(
+            "</titolo>",
+            "</titolo><titolo>Secondo titolo</titolo>",
+          ),
+        ),
+      expectedPath: "pronuncia/massime/massima/titolo",
+      archive: "Massime",
+    },
+    {
+      label: "two articolo inside parametro",
+      run: () =>
+        parseItalianMassime(
+          massime.replace(
+            "<articolo>21</articolo>",
+            "<articolo>21</articolo><articolo>24</articolo>",
+          ),
+        ),
+      expectedPath: "pronuncia/massime/massima/parametri/parametro/articolo",
+      archive: "Massime",
+    },
+    {
+      label: "two comma inside norma",
+      run: () =>
+        parseItalianMassime(
+          massime.replace(
+            "<comma>2</comma>",
+            "<comma>2</comma><comma>3</comma>",
+          ),
+        ),
+      expectedPath: "pronuncia/massime/massima/norme/norma/comma",
+      archive: "Massime",
+    },
+    {
+      label: "two norme containers inside massima",
+      run: () =>
+        parseItalianMassime(
+          massime.replace(
+            "</norme>",
+            "</norme><norme><norma><articolo>2</articolo></norma></norme>",
+          ),
+        ),
+      expectedPath: "pronuncia/massime/massima/norme",
+      archive: "Massime",
+    },
+    {
+      label: "two presidente inside pronuncia_testata",
+      run: () =>
+        parseItalianDecisions(
+          wrap(
+            entry("<testo>Testo.</testo>").replace(
+              "</presidente>",
+              "</presidente><presidente>Altro</presidente>",
+            ),
+          ),
+        ),
+      expectedPath: "pronuncia/pronuncia_testata/presidente",
+      archive: "Pronunce",
+    },
+    {
+      label: "two pronuncia_testo inside pronuncia",
+      run: () =>
+        parseItalianDecisions(
+          wrap(
+            entry("<testo>Testo.</testo>").replace(
+              "</pronuncia_testo>",
+              "</pronuncia_testo><pronuncia_testo><testo>Altro.</testo></pronuncia_testo>",
+            ),
+          ),
+        ),
+      expectedPath: "pronuncia/pronuncia_testo",
+      archive: "Pronunce",
+    },
+  ];
+
+  for (const item of cases) {
+    const result = item.run();
+    expect(result.isErr(), item.label).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message, item.label).toContain(item.expectedPath);
+      expect(result.error.message, item.label).toContain(item.archive);
+      expect(result.error.message, item.label).toContain("2001:1:O");
+      expect(result.error.message.toLowerCase(), item.label).toContain(
+        "stopping",
+      );
+    }
+  }
+});
+
+test("transient 503 mid-year keeps cursor without restarting from page 0, real archive change restarts once, and persistent 503 returns error without looping", async () => {
+  const decisionXmlForNumber = (year: number, num: number, suffix = "") =>
+    entry(`<testo>Testo ${year}-${num}${suffix}.</testo>`)
+      .replaceAll("2001", () => String(year))
+      .replace(
+        "<numero_pronuncia>1</numero_pronuncia>",
+        () => `<numero_pronuncia>${num}</numero_pronuncia>`,
+      )
+      .replace(`ECLI:IT:COST:${year}:1`, () => `ECLI:IT:COST:${year}:${num}`);
+
+  const massimaXmlForNumber = (year: number, num: number) =>
+    massime
+      .replace(
+        /^<corte_costituzionale_archiviomassime>|<\/corte_costituzionale_archiviomassime>$/gu,
+        "",
+      )
+      .replaceAll("2001", () => String(year))
+      .replace(
+        "<numero_pronuncia>1</numero_pronuncia>",
+        () => `<numero_pronuncia>${num}</numero_pronuncia>`,
+      )
+      .replace(
+        "<numero>26498</numero>",
+        () => `<numero>${26_000 + num}</numero>`,
+      );
+
+  const buildArchive = async (
+    collection: "Pronunce" | "Massime",
+    suffix: string,
+  ) => {
+    const outer = new ZipArchive();
+    for (let year = 2001; year <= 2026; year++) {
+      const inner = new ZipArchive();
+      const count = year === 2001 ? 25 : 1;
+      const body = Array.from({ length: count }, (_, idx) =>
+        collection === "Pronunce"
+          ? decisionXmlForNumber(year, idx + 1, suffix)
+          : massimaXmlForNumber(year, idx + 1),
+      ).join("");
+      const xml =
+        collection === "Pronunce"
+          ? `<elenco_pronunce>${body}</elenco_pronunce>`
+          : `<corte_costituzionale_archiviomassime>${body}</corte_costituzionale_archiviomassime>`;
+      inner.set(`Cc_Opendata_${collection}_${year}.xml`, xml);
+      outer.set(
+        `Cc_Opendata_${collection}_${year}.zip`,
+        await inner.generate({ compression: "store" }),
+      );
+    }
+    return outer.generate({ compression: "store" });
+  };
+
+  let fetches = 0;
+  let failNext = 0;
+  let alwaysFail = false;
+  let suffix = "";
+
+  await withTestFetch(
+    asFetchMock(async (input: string | URL | Request) => {
+      fetches++;
+      if (alwaysFail || failNext > 0) {
+        if (failNext > 0) {
+          failNext--;
+        }
+        return new Response("Service Unavailable", { status: 503 });
+      }
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith("CC_OpenPronunce_2001_oggi.zip")) {
+        return new Response(await buildArchive("Pronunce", suffix), {
+          status: 200,
+        });
+      }
+      return new Response(await buildArchive("Massime", suffix), {
+        status: 200,
+      });
+    }),
+    async () => {
+      // Page 0 of 2001 (20 of 25 decisions) succeeds.
+      resetItalianArchiveReaderForTesting();
+      const page0 = (
+        await itConstitutionalAdapter.fetchPage("2001:0", {})
+      ).unwrap();
+      expect(page0.decisions).toHaveLength(20);
+      expect(page0.decisions[0]?.sourceDocumentId).toBe("2001:1:O");
+      const cursorPage1 = page0.nextCursor;
+      expect(cursorPage1).toMatch(
+        /^2001:1:[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/u,
+      );
+
+      // 1) Transient 503 once in the middle of the year:
+      //    must fail with error (NOT restart from 2001:0), then next run resumes at page 1.
+      resetItalianArchiveReaderForTesting();
+      failNext = 1;
+      const fetchesBefore503 = fetches;
+      const transientErr = await itConstitutionalAdapter.fetchPage(
+        cursorPage1,
+        {},
+      );
+      expect(transientErr.isErr()).toBe(true);
+      expect(fetches - fetchesBefore503).toBe(1);
+
+      // Next run uses the exact same stored cursorPage1 against the unchanged archive:
+      // resumes at page 1 (decisions 21..25), never re-reading page 0.
+      resetItalianArchiveReaderForTesting();
+      const page1 = (
+        await itConstitutionalAdapter.fetchPage(cursorPage1, {})
+      ).unwrap();
+      expect(page1.decisions).toHaveLength(5);
+      expect(page1.decisions[0]?.sourceDocumentId).toBe("2001:21:O");
+      expect(page1.nextCursor).toMatch(/^2002:0::[a-f0-9]{64}:[a-f0-9]{64}$/u);
+
+      // 2) Really changed archive mid-year: restarts at 2001:0 exactly once, then page 1 succeeds.
+      suffix = "-v2";
+      resetItalianArchiveReaderForTesting();
+      const restartedPage0 = (
+        await itConstitutionalAdapter.fetchPage(cursorPage1, {})
+      ).unwrap();
+      expect(restartedPage0.decisions).toHaveLength(20);
+      expect(restartedPage0.decisions[0]?.sourceDocumentId).toBe("2001:1:O");
+      expect(restartedPage0.nextCursor).not.toBe(cursorPage1);
+
+      resetItalianArchiveReaderForTesting();
+      const restartedPage1 = (
+        await itConstitutionalAdapter.fetchPage(restartedPage0.nextCursor, {})
+      ).unwrap();
+      expect(restartedPage1.decisions).toHaveLength(5);
+      expect(restartedPage1.decisions[0]?.sourceDocumentId).toBe("2001:21:O");
+
+      // 3) Persistent 503 forever: returns error immediately with no loop.
+      resetItalianArchiveReaderForTesting();
+      alwaysFail = true;
+      const fetchesBeforeAlways503 = fetches;
+      const persistentErr = await itConstitutionalAdapter.fetchPage(
+        restartedPage0.nextCursor,
+        {},
+      );
+      expect(persistentErr.isErr()).toBe(true);
+      expect(fetches - fetchesBeforeAlways503).toBe(1);
+    },
+  );
+});
