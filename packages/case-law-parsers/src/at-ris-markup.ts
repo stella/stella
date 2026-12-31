@@ -22,6 +22,7 @@ import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { pushEach } from "@stll/collections";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 import type {
+  Block,
   Inline,
   ParagraphListDepth,
   TableCell,
@@ -371,8 +372,33 @@ const simpleInlineText = (node: AnyNode): string | undefined => {
   return text;
 };
 
+const hasVisibleContent = (node: AnyNode): boolean => {
+  if (isText(node)) {
+    return node.data.trim() !== "";
+  }
+  if (!isTag(node)) {
+    return false;
+  }
+  const spec = specOf(node.name);
+  if (
+    spec?.type === "furniture" ||
+    spec?.type === "empty" ||
+    spec?.type === "line-break" ||
+    spec?.type === "break"
+  ) {
+    return false;
+  }
+  if (spec?.type === "character") {
+    return spec.text.trim() !== "";
+  }
+  if (spec?.type === "embedded-file") {
+    return true;
+  }
+  return node.children.some((child) => hasVisibleContent(child));
+};
+
 /**
- * Leading positive integer immediately followed by `<tab/>` and non-empty
+ * Leading positive integer immediately followed by `<tab/>` and visible
  * body content inside an `<absatz>` (e.g. VwGH/OLG `1<tab/>Mit dem...`).
  */
 const extractTabMarginNumber = (
@@ -400,10 +426,7 @@ const extractTabMarginNumber = (
   }
   const hasRest = children
     .slice(index + 1)
-    .some(
-      (node) =>
-        !(isTag(node) && node.name === "tab") && !isWhitespaceText(node),
-    );
+    .some((node) => hasVisibleContent(node));
   return hasRest ? Number(raw) : undefined;
 };
 
@@ -455,10 +478,15 @@ const collectTableRows = (element: Element): Element[] => {
 };
 
 const parsePositiveSpan = (raw: string | undefined): number | undefined => {
-  if (raw === undefined || !/^[2-9]\d*$/u.test(raw.trim())) {
+  if (raw === undefined) {
     return undefined;
   }
-  return Number(raw.trim());
+  const trimmed = raw.trim();
+  if (!/^\d+$/u.test(trimmed)) {
+    return undefined;
+  }
+  const value = Number(trimmed);
+  return value >= 2 ? value : undefined;
 };
 
 const flattenTableIntoInlines = (
@@ -484,7 +512,10 @@ const flattenTableIntoInlines = (
 
 const readCellInlines = (cell: Element, reader: Reader): Inline[] => {
   const cellItems: RisItem[] = [];
-  readRisBlocks(cell.children, reader, cellItems, 0);
+  readRisBlocks(cell.children, reader, cellItems, {
+    listDepth: 0,
+    inTable: true,
+  });
   const combined: Inline[] = [];
   for (const item of cellItems) {
     if (item.type === "break") {
@@ -685,14 +716,25 @@ const childListDepth = (node: Element, currentDepth: number): number => {
   return currentDepth + 1;
 };
 
+type ReadBlockContext = {
+  readonly listDepth: number;
+  readonly inTable: boolean;
+};
+
+const ROOT_BLOCK_CONTEXT: ReadBlockContext = {
+  listDepth: 0,
+  inTable: false,
+};
+
 // Inline content outside any paragraph element is one paragraph until a
 // block element or a break ends it, so `vor <b>mitten</b> nach` stays one run.
 const readRisBlocks = (
   nodes: readonly AnyNode[],
   reader: Reader,
   items: RisItem[],
-  listDepth = 0,
+  context: ReadBlockContext = ROOT_BLOCK_CONTEXT,
 ): void => {
+  const { listDepth, inTable } = context;
   let run: AnyNode[] = [];
   const flushRun = (): void => {
     if (run.length === 0) {
@@ -719,7 +761,7 @@ const readRisBlocks = (
       reader.unknown.add(node.name);
       if (holdsBlock(node)) {
         flushRun();
-        readRisBlocks(node.children, reader, items, listDepth);
+        readRisBlocks(node.children, reader, items, context);
         continue;
       }
     }
@@ -730,20 +772,23 @@ const readRisBlocks = (
       }
       case "container": {
         flushRun();
-        readRisBlocks(
-          node.children,
-          reader,
-          items,
-          childListDepth(node, listDepth),
-        );
+        readRisBlocks(node.children, reader, items, {
+          listDepth: childListDepth(node, listDepth),
+          inTable,
+        });
         break;
       }
       case "table": {
         flushRun();
+        const savedEmbeddedCount = reader.embeddedFiles.length;
         const tableResult = readDataTable(node, reader);
         if (tableResult === undefined) {
+          reader.embeddedFiles.length = savedEmbeddedCount;
           reader.layoutTables += 1;
-          readRisBlocks(node.children, reader, items, listDepth);
+          readRisBlocks(node.children, reader, items, {
+            listDepth,
+            inTable: true,
+          });
         } else {
           for (const caption of tableResult.captions) {
             pushBlock(items, {
@@ -775,7 +820,7 @@ const readRisBlocks = (
         flushRun();
         const element = node.name;
         const marginNumber =
-          element === "absatz"
+          element === "absatz" && !inTable
             ? extractTabMarginNumber(node.children)
             : undefined;
         const itemListDepth =
@@ -887,9 +932,9 @@ const surplusChars = (left: string, right: string): number => {
 
 /**
  * Compare the non-space characters the publisher printed (text, and what its
- * empty character elements print) with those `items` carry. A difference is
- * a typed marker for the caller to store beside the decision, never a
- * reason to withhold it.
+ * empty character elements print) with those `items` carry. A difference is a
+ * typed marker so the ingestion adapter refuses the decision rather than
+ * storing lost or duplicated text.
  */
 export const risTextFidelity = (
   content: Element,
@@ -909,6 +954,39 @@ export const risTextFidelity = (
       }
     } else if (item.type !== "break") {
       read += inlineNonSpace(item.inlines);
+    }
+  }
+  return orderedFidelity(printed, read);
+};
+
+/**
+ * Compare the publisher's printed non-space characters against the final
+ * document blocks (restoring stripped margin-number prefixes), so any word
+ * loss or doubling after line-wrapping or margin-number extraction is caught.
+ */
+export const risBlocksTextFidelity = (
+  content: Element,
+  blocks: readonly Block[],
+  strippedPrefixes: ReadonlyMap<number, string>,
+): DecisionTextFidelity | undefined => {
+  let printed = "";
+  for (const child of content.children) {
+    printed += sourceNonSpace(child);
+  }
+  let read = "";
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "table") {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          read += inlineNonSpace(cell.inlines);
+        }
+      }
+    } else if (block.type === "paragraph") {
+      read +=
+        nonSpaceChars(strippedPrefixes.get(index) ?? "") +
+        inlineNonSpace(block.inlines);
+    } else if (block.type === "heading") {
+      read += inlineNonSpace(block.inlines);
     }
   }
   return orderedFidelity(printed, read);

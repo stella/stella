@@ -765,9 +765,194 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     const withoutEbene = parseBody(
       '<aufzaehlung><aufzaehlung><listelem ct="text">Verschachtelt</listelem></aufzaehlung></aufzaehlung>',
     );
+    const deepNested = parseBody(
+      "<aufzaehlung><aufzaehlung><aufzaehlung><aufzaehlung><aufzaehlung>" +
+        '<listelem ct="text">Tiefe 5 gekappt auf 4</listelem>' +
+        "</aufzaehlung></aufzaehlung></aufzaehlung></aufzaehlung></aufzaehlung>",
+    );
     const first = withEbene.documentAst.blocks[0];
     const second = withoutEbene.documentAst.blocks[0];
+    const fifth = deepNested.documentAst.blocks[0];
     expect(first?.type === "paragraph" ? first.listDepth : undefined).toBe(2);
     expect(second?.type === "paragraph" ? second.listDepth : undefined).toBe(2);
+    expect(fifth?.type === "paragraph" ? fifth.listDepth : undefined).toBe(4);
+  });
+
+  it("never adopts closed-quote XML numbers that continue the host sequence, and keeps later host numbers", () => {
+    const quotedContinuation = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eigener erster Absatz.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Eigener zweiter Absatz:</absatz>' +
+        '<absatz ct="begruendung">„1<tab/>Zitiert eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zitiert zwei.</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Zitiert drei.</absatz>' +
+        '<absatz ct="begruendung">4<tab/>Zitiert vier.“</absatz>' +
+        '<absatz ct="begruendung">Unnummerierter Schluss.</absatz>',
+    );
+    expect(quotedContinuation.marginNumberDoubt).toBe(false);
+    expect(
+      quotedContinuation.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    const quotedThenHost = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eigener erster Absatz.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Eigener zweiter Absatz:</absatz>' +
+        '<absatz ct="begruendung">„1<tab/>Zitiert eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zitiert zwei.</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Zitiert drei.“</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
+    );
+    expect(quotedThenHost.marginNumberDoubt).toBe(false);
+    expect(
+      quotedThenHost.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2, 3]);
+
+    // Closed with ” (U+201D) and straight "
+    for (const closer of ["”", '"']) {
+      const closedBySign = parseBody(
+        '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
+          '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
+          '<absatz ct="begruendung">„3<tab/>Zitiert drei.</absatz>' +
+          `<absatz ct="begruendung">4<tab/>Zitiert vier.${closer}</absatz>` +
+          '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
+      );
+      expect(closedBySign.marginNumberDoubt).toBe(false);
+      expect(
+        closedBySign.documentAst.blocks.flatMap((b) =>
+          b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+        ),
+      ).toEqual([1, 2, 3]);
+    }
+  });
+
+  it("ignores quoted [N] runs, flags endnotes after 1+ unnumbered paragraphs as doubt, and enforces [N] role/empty/wrap/fallback guards", () => {
+    const quotedBrackets = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Das Gericht führte aus: „Zitat:</absatz>' +
+        '<absatz ct="begruendung">[1] Erster zitierter Absatz.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweiter zitierter Absatz.“</absatz>',
+    );
+    expect(
+      quotedBrackets.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const endnotesAfterOne = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Ein einzelner unnummerierter Begründungsabsatz.</absatz>' +
+        '<absatz ct="begruendung">[1] Erste Fußnote.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweite Fußnote.</absatz>',
+    );
+    expect(endnotesAfterOne.marginNumberDoubt).toBe(true);
+    expect(
+      endnotesAfterOne.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const inClosing = parseBody(
+      '<absatz ct="text">Rechtsmittelbelehrung:</absatz>' +
+        '<absatz ct="text">[1] Gegen dieses Erkenntnis steht Beschwerde offen.</absatz>' +
+        '<absatz ct="text">[2] Die Frist beträgt sechs Wochen.</absatz>',
+    );
+    expect(
+      inClosing.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const emptyBracket = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">[1] </absatz>' +
+        '<absatz ct="begruendung">[2] Text nach leerer Klammer.</absatz>',
+    );
+    expect(
+      emptyBracket.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    // Realistic long line (> 50 chars) before [2] lowercase must NOT merge
+    const longWrapBracket = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Der Oberste Gerichtshof hat in ständiger Rechtsprechung festgehalten dass</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] dieser Grundsatz auch hier gilt.</absatz>',
+    );
+    expect(
+      longWrapBracket.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    // XML doubt prevents fallback to separate [1]/[2] paragraphs
+    const xmlDoubtBlocksBracket = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">2<tab/>XML ohne Eins.</absatz>' +
+        '<absatz ct="begruendung">[1] Erster Klammerabsatz.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweiter Klammerabsatz.</absatz>',
+    );
+    expect(xmlDoubtBlocksBracket.marginNumberDoubt).toBe(true);
+    expect(
+      xmlDoubtBlocksBracket.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("ignores layout-table tab numbers, requires visible body words after tab, reads 10-19 spans, tfoot, and falls back on loose tr/tbody/late caption", () => {
+    const layoutTab = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zwei.</absatz>' +
+        '<table><tr><td><absatz ct="begruendung">3<tab/>EUR 100</absatz></td></tr></table>',
+    );
+    expect(layoutTab.marginNumberDoubt).toBe(false);
+    expect(
+      layoutTab.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    const emptyAfterTab = parseBody(
+      '<absatz ct="begruendung">1<tab/><b></b><br/></absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zweiter Absatz.</absatz>',
+    );
+    expect(emptyAfterTab.textFidelity).toBeUndefined();
+    expect(
+      emptyAfterTab.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const span12AndTfoot = parseBody(
+      "<table>" +
+        '<tbody><tr><th colspan="12"><absatz ct="text">Breite Zelle</absatz></th><th><absatz ct="text">B</absatz></th></tr></tbody>' +
+        '<tfoot><tr><td><absatz ct="text">Fuß 1</absatz></td><td><absatz ct="text">Fuß 2</absatz></td></tr></tfoot>' +
+        "</table>",
+    );
+    const tbl = span12AndTfoot.documentAst.blocks.find(
+      (b) => b.type === "table",
+    );
+    expect(tbl?.type).toBe("table");
+    if (tbl?.type === "table") {
+      expect(tbl.rows).toHaveLength(2);
+      expect(tbl.rows[0]?.[0]?.colSpan).toBe(12);
+    }
+
+    for (const looseXml of [
+      '<table style="border: solid 1px black"><tbody><tr><td>A</td><td>B</td></tr>Loser Text<tr><td>C</td><td>D</td></tr></tbody></table>',
+      '<table style="border: solid 1px black"><tr><td>A</td>Loser Text<td>B</td></tr><tr><td>C</td><td>D</td></tr></table>',
+      '<table style="border: solid 1px black"><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr><caption>Späte Überschrift</caption></table>',
+      '<table style="border: solid 1px black"><tr></tr><tr><td>A</td><td>B</td></tr></table>',
+    ]) {
+      const parsed = parseBody(looseXml);
+      expect(parsed.textFidelity).toBeUndefined();
+      expect(parsed.documentAst.blocks.some((b) => b.type === "table")).toBe(
+        false,
+      );
+    }
   });
 });

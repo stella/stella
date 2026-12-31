@@ -104,7 +104,11 @@ const sectionType = (
   previous: DecisionSectionType | undefined,
 ): DecisionSectionType => {
   const hasRole = (role: string): boolean =>
-    blocks.some((block) => block.type === "paragraph" && block.role === role);
+    blocks.some(
+      (block) =>
+        (block.type === "paragraph" || block.type === "table") &&
+        block.role === role,
+    );
 
   if (hasRole("holding")) {
     return "ruling";

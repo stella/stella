@@ -9,9 +9,9 @@ import {
 } from "@stll/case-law-parsers/at-decision-regions";
 import {
   readRisContent,
+  risBlocksTextFidelity,
   type RisEmbeddedFile,
   type RisItem,
-  risTextFidelity,
 } from "@stll/case-law-parsers/at-ris-markup";
 import { ParseXmlError } from "@stll/case-law-parsers/parse-xml-error";
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -374,6 +374,7 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
 };
 
 const OPENING_QUOTE_RE = /^[„"»«]/u;
+const CLOSING_QUOTE_END_RE = /[“”«"]$/u;
 const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
 
 const updateQuoteDepth = (depth: number, text: string): number => {
@@ -390,6 +391,43 @@ const updateQuoteDepth = (depth: number, text: string): number => {
   return current;
 };
 
+/**
+ * Mark paragraph indices that belong to a properly closed quotation block.
+ * An unclosed quotation (depth stays > 0 at document end) is NOT marked, so
+ * a broken quote never silences later rising-by-one XML margin numbers.
+ */
+const closedQuotedIndices = (
+  texts: readonly (string | undefined)[],
+): Set<number> => {
+  const closed = new Set<number>();
+  let depth = 0;
+  let openSpan: number[] = [];
+
+  for (const [index, text] of texts.entries()) {
+    if (text === undefined) {
+      continue;
+    }
+    const opensAtStart = OPENING_QUOTE_RE.test(text);
+    const nextDepth = updateQuoteDepth(depth, text);
+
+    if (depth > 0) {
+      openSpan.push(index);
+      if (nextDepth === 0) {
+        for (const member of openSpan) {
+          closed.add(member);
+        }
+        openSpan = [];
+      }
+    } else if (nextDepth > 0) {
+      openSpan = [index];
+    } else if (opensAtStart && CLOSING_QUOTE_END_RE.test(text.trimEnd())) {
+      closed.add(index);
+    }
+    depth = nextDepth;
+  }
+  return closed;
+};
+
 type ResolvedMarginNumbers = {
   readonly numbers: ReadonlyMap<number, number>;
   readonly doubt: boolean;
@@ -399,10 +437,10 @@ const isStrictSequenceFromOne = (values: readonly number[]): boolean =>
   values.length >= 2 && values.every((value, index) => value === index + 1);
 
 /**
- * Resolve XML `N<tab/>` margin numbers in court body sections. A rising-by-one
- * XML tab sequence is proof by itself so an unclosed or differently closed
- * quotation cannot silence later paragraphs. Non-sequential numbers inside a
- * closed quotation are skipped; any other break or unclosed-quote jump sets
+ * Resolve XML `N<tab/>` margin numbers in court body sections. Numbers inside
+ * a properly closed quotation are treated as foreign (never adopted as the
+ * court's own even if they match the next expected number). After an unclosed
+ * quotation, a rising-by-one XML tab sequence is accepted; any break sets
  * `doubt: true` and leaves all blocks unnumbered.
  */
 const resolveXmlMarginNumbers = (
@@ -411,45 +449,39 @@ const resolveXmlMarginNumbers = (
     { inlines: readonly Inline[]; text: string } | undefined
   )[],
 ): ResolvedMarginNumbers => {
-  const candidates: { unitIndex: number; number: number }[] = [];
-  let quoteDepth = 0;
-  let expected = 1;
-  let skippedInUnclosedQuote = false;
-
-  for (const [index, unit] of units.entries()) {
+  const postTexts = units.map((unit, index) => {
     const line = rendered[index];
     if (unit.type !== "paragraph" || line === undefined) {
+      return undefined;
+    }
+    return unit.marginNumber === undefined
+      ? line.text
+      : line.text.replace(LEADING_MARGIN_NUMBER_RE, "");
+  });
+  const closedQuoted = closedQuotedIndices(postTexts);
+  const candidates: { unitIndex: number; number: number }[] = [];
+  let expected = 1;
+
+  for (const [index, unit] of units.entries()) {
+    if (
+      unit.type !== "paragraph" ||
+      rendered[index] === undefined ||
+      courtTextSection(unit.contentType) === undefined ||
+      unit.marginNumber === undefined
+    ) {
       continue;
     }
-    const inBody = courtTextSection(unit.contentType) !== undefined;
-    const text = line.text;
-    const postNumber =
-      unit.marginNumber === undefined
-        ? text
-        : text.replace(LEADING_MARGIN_NUMBER_RE, "");
-    const opensQuote = OPENING_QUOTE_RE.test(postNumber);
-    const isQuoted = quoteDepth > 0 || opensQuote;
-    const nextDepth = updateQuoteDepth(quoteDepth, postNumber);
-
-    if (inBody && unit.marginNumber !== undefined) {
-      if (unit.marginNumber === expected && (!isQuoted || expected > 1)) {
-        candidates.push({ unitIndex: index, number: unit.marginNumber });
-        expected += 1;
-      } else if (isQuoted) {
-        skippedInUnclosedQuote = true;
-      } else {
-        return { numbers: new Map(), doubt: true };
-      }
+    if (closedQuoted.has(index)) {
+      continue;
     }
-    quoteDepth = nextDepth;
-    if (quoteDepth === 0) {
-      skippedInUnclosedQuote = false;
+    if (unit.marginNumber === expected) {
+      candidates.push({ unitIndex: index, number: unit.marginNumber });
+      expected += 1;
+    } else {
+      return { numbers: new Map(), doubt: true };
     }
   }
 
-  if (skippedInUnclosedQuote) {
-    return { numbers: new Map(), doubt: true };
-  }
   if (candidates.length === 0) {
     return { numbers: new Map(), doubt: false };
   }
@@ -466,6 +498,7 @@ const resolveXmlMarginNumbers = (
 };
 
 const LEADING_BRACKET_MARGIN_RE = /^\[(?<num>[1-9]\d{0,3})\]\s+/u;
+const SHORT_REASON_LABEL_RE = /^[^\n]{1,40}:$/u;
 
 const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
   block.type === "paragraph" &&
@@ -478,18 +511,26 @@ const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
 
 /**
  * Extract strict OGH `[N]` margin numbers directly from printed brackets.
- * Never synthesizes numbers for unnumbered or dot-numbered paragraphs, ignores
- * trailing endnotes (`[1]`, `[2]` after unnumbered reasoning paragraphs), and
- * flags doubt on any gap, late start, jump, or restarted series.
+ * Skips closed quotations, never synthesizes missing numbers, and flags doubt
+ * (leaving labels in text) on jumps, restarts, lone `[1]`, or bracket runs
+ * preceded by substantive unnumbered reasoning (such as endnotes `[1]`, `[2]`).
  */
 const applyBracketMarginNumbers = (
   blocks: readonly Block[],
-): { blocks: Block[]; doubt: boolean } => {
+): { blocks: Block[]; doubt: boolean; prefixes: Map<number, string> } => {
+  const closedQuoted = closedQuotedIndices(
+    blocks.map((block) =>
+      block.type === "paragraph" ? block.plainText : undefined,
+    ),
+  );
   const candidates: { blockIndex: number; number: number }[] = [];
-  let unnumberedBodyBeforeFirst = 0;
+  let substantiveUnnumberedBeforeFirst = 0;
 
   for (const [blockIndex, block] of blocks.entries()) {
     if (!isBracketBodyParagraph(block)) {
+      continue;
+    }
+    if (closedQuoted.has(blockIndex)) {
       continue;
     }
     const match = LEADING_BRACKET_MARGIN_RE.exec(block.plainText);
@@ -500,26 +541,30 @@ const applyBracketMarginNumbers = (
       block.plainText.slice(match[0].length).trim() !== ""
     ) {
       candidates.push({ blockIndex, number: Number(num) });
-    } else if (candidates.length === 0 && block.role === "argumentation") {
-      unnumberedBodyBeforeFirst += 1;
+    } else if (
+      candidates.length === 0 &&
+      block.role === "argumentation" &&
+      !SHORT_REASON_LABEL_RE.test(block.plainText.trim())
+    ) {
+      substantiveUnnumberedBeforeFirst += 1;
     }
   }
 
-  if (candidates.length < 2) {
-    return { blocks: [...blocks], doubt: false };
+  if (candidates.length === 0) {
+    return { blocks: [...blocks], doubt: false, prefixes: new Map() };
   }
   const values = candidates.map(({ number }) => number);
-  if (!isStrictSequenceFromOne(values)) {
-    return { blocks: [...blocks], doubt: true };
-  }
-  // Trailing endnotes `[1]`, `[2]` appear only after unnumbered reasoning.
-  if (unnumberedBodyBeforeFirst >= 2) {
-    return { blocks: [...blocks], doubt: false };
+  if (
+    !isStrictSequenceFromOne(values) ||
+    substantiveUnnumberedBeforeFirst > 0
+  ) {
+    return { blocks: [...blocks], doubt: true, prefixes: new Map() };
   }
 
   const byIndex = new Map(
     candidates.map(({ blockIndex, number }) => [blockIndex, number]),
   );
+  const prefixes = new Map<number, string>();
   const numbered = blocks.map((block, index): Block => {
     const num = byIndex.get(index);
     if (num === undefined || block.type !== "paragraph") {
@@ -529,6 +574,7 @@ const applyBracketMarginNumbers = (
       normalizeInlineLine(block.inlines),
       LEADING_BRACKET_MARGIN_RE,
     ).line.inlines;
+    prefixes.set(index, `[${String(num)}]`);
     return {
       ...block,
       number: num,
@@ -536,16 +582,74 @@ const applyBracketMarginNumbers = (
       plainText: plainTextOf(inlines),
     };
   });
-  return { blocks: numbered, doubt: false };
+  return { blocks: numbered, doubt: false, prefixes };
 };
 
-const holdingTableRole = (
-  contentType: string | undefined,
-  courtRole: ParagraphRole | undefined,
-): "holding" | undefined =>
-  courtTextSection(contentType) !== undefined && courtRole === "holding"
-    ? "holding"
-    : undefined;
+const finalizeMarginNumbering = (
+  blocks: Block[],
+  xmlMargin: ResolvedMarginNumbers,
+  xmlStrippedPrefixes: ReadonlyMap<number, string>,
+): {
+  blocks: Block[];
+  doubt: boolean;
+  strippedPrefixes: ReadonlyMap<number, string>;
+} => {
+  if (xmlMargin.numbers.size > 0 || xmlMargin.doubt) {
+    return {
+      blocks,
+      doubt: xmlMargin.doubt,
+      strippedPrefixes: xmlStrippedPrefixes,
+    };
+  }
+  const bracket = applyBracketMarginNumbers(blocks);
+  return {
+    blocks: bracket.blocks,
+    doubt: bracket.doubt,
+    strippedPrefixes: bracket.prefixes,
+  };
+};
+
+const SPRUCH_HEADING_RE = /^spruch\b/iu;
+
+const tableRoleInRuling = ({
+  item,
+  index,
+  bodyStarted,
+  blocks,
+  units,
+  courtRoles,
+}: {
+  item: Extract<RisItem, { type: "table" }>;
+  index: number;
+  bodyStarted: boolean;
+  blocks: readonly Block[];
+  units: readonly RisItem[];
+  courtRoles: readonly (ParagraphRole | undefined)[];
+}): "holding" | undefined => {
+  const prevBlock = blocks.at(-1);
+  if (
+    prevBlock?.type === "heading" &&
+    SPRUCH_HEADING_RE.test(prevBlock.plainText.trim())
+  ) {
+    return "holding";
+  }
+  if (!bodyStarted) {
+    return undefined;
+  }
+  if (courtTextSection(item.contentType) === "spruch") {
+    return "holding";
+  }
+  if (prevBlock?.type === "paragraph" && prevBlock.role === "holding") {
+    for (let next = index + 1; next < units.length; next += 1) {
+      const candidate = units[next];
+      if (candidate?.type === "break") {
+        continue;
+      }
+      return courtRoles[next] === "holding" ? "holding" : undefined;
+    }
+  }
+  return undefined;
+};
 
 const buildTableBlock = (
   blockIndex: number,
@@ -612,9 +716,9 @@ export const parseRisDecisionXml = (
   if (items.length === 0) {
     return parseFailure("no-text");
   }
-  const textFidelity = risTextFidelity(content, items);
 
   const blocks: Block[] = [];
+  const xmlStrippedPrefixes = new Map<number, string>();
   const sections = new Map<string, string[]>();
   let blockIndex = 0;
   let bodyStarted = false;
@@ -638,10 +742,7 @@ export const parseRisDecisionXml = (
         return { type: "heading", text };
       }
       if (unit.type === "table") {
-        const section = courtTextSection(unit.contentType);
-        return section === undefined
-          ? { type: "field" }
-          : { type: "paragraph", text: "", section };
+        return { type: "field" };
       }
       const section = courtTextSection(unit.contentType);
       return section === undefined
@@ -664,13 +765,19 @@ export const parseRisDecisionXml = (
     }
     if (item.type === "table") {
       blockIndex += 1;
-      const tableBlock = buildTableBlock(
-        blockIndex,
-        item.rows,
-        holdingTableRole(item.contentType, courtRoles[index]),
-      );
+      const role = tableRoleInRuling({
+        item,
+        index,
+        bodyStarted,
+        blocks,
+        units,
+        courtRoles,
+      });
+      const tableBlock = buildTableBlock(blockIndex, item.rows, role);
       blocks.push(tableBlock);
-      bodyStarted ||= startsDecisionBody(tableBlock);
+      if (role === "holding") {
+        bodyStarted = true;
+      }
       appendSectionText(sections, item.contentType, tableBlock.plainText);
       continue;
     }
@@ -709,6 +816,9 @@ export const parseRisDecisionXml = (
             LEADING_MARGIN_NUMBER_RE,
           ).line.inlines;
     const text = marginNumber === undefined ? rawText : plainTextOf(inlines);
+    if (marginNumber !== undefined) {
+      xmlStrippedPrefixes.set(blocks.length, String(marginNumber));
+    }
     appendSectionText(sections, item.contentType, text);
     const role =
       courtTextSection(item.contentType) === undefined
@@ -736,12 +846,16 @@ export const parseRisDecisionXml = (
     return parseFailure("no-blocks");
   }
 
-  const bracket =
-    xmlMargin.numbers.size === 0 && !xmlMargin.doubt
-      ? applyBracketMarginNumbers(blocks)
-      : { blocks, doubt: false };
-  const finalBlocks = bracket.blocks;
-  const marginNumberDoubt = xmlMargin.doubt || bracket.doubt;
+  const {
+    blocks: finalBlocks,
+    doubt: marginNumberDoubt,
+    strippedPrefixes,
+  } = finalizeMarginNumbering(blocks, xmlMargin, xmlStrippedPrefixes);
+  const textFidelity = risBlocksTextFidelity(
+    content,
+    finalBlocks,
+    strippedPrefixes,
+  );
 
   return Result.ok({
     documentAst: {
