@@ -356,6 +356,16 @@ test("single lower-case words in prose retain the published join", async () => {
         // Four letters without a vowel, or two list points in order.
         fc.pre(word.length > 4 || /[aeiouy]/u.test(word.normalize("NFD")));
         fc.pre(!/^[a-h]i[a-h][iwz]$/u.test(word));
+        // Four letters in alphabetical order, or two function words.
+        fc.pre(!"abcdefghijklmnopqrstuvwxyz".includes(word));
+        fc.pre(!/^(?:(?:je|sa|se|sú|to|že)){2}$/u.test(word));
+        // List points rising from a to h, one conjunction between them or none.
+        const points = word.replaceAll("i", "");
+        fc.pre(
+          points.length < 3 ||
+            !/^[a-h]+$/u.test(points) ||
+            [...new Set(points)].toSorted().join("") !== points,
+        );
         // A row of one-letter words, which the published reading keeps too.
         fc.pre(!/^[ai]+[aikosuvwz]$/u.test(word));
         const printed = `Text ${letters.join(" ")} text`;

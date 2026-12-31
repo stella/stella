@@ -437,27 +437,25 @@ const interruptsTracking = (
   }
   // A pair between tracked fragments can interrupt one word (spá ch al). The
   // letters behind it are its fragment unless they are words of their own
-  // (`smlouvy čl a text`, `smlouvy čl a v Praze`).
-  const isFragment = (index: number) => {
-    const letter = tokens[index]?.text ?? "";
-    return (
-      LETTER_RE.test(letter) &&
-      letter === letter.toLowerCase() &&
-      !ONE_LETTER_WORDS.has(letter)
-    );
+  // (`smlouvy čl a text`, `smlouvy čl a v Praze`). A wide gap ends the word.
+  const goesOn = (pair: number, step: -1 | 1): boolean => {
+    for (const index of [pair + step, pair + 2 * step]) {
+      const letter = tokens[index]?.text ?? "";
+      const gap = tokens[step === 1 ? index : index + 1]?.gap;
+      if (gap !== LETTER_GAP || !LOWERCASE_LETTER_RE.test(letter)) {
+        return false;
+      }
+      if (!ONE_LETTER_WORDS.has(letter)) {
+        return true;
+      }
+    }
+    return false;
   };
+  const isPair = (index: number) =>
+    CONSONANT_PAIR.test(tokens[index]?.text ?? "");
   return (
-    [
-      [closeAfter, run.end, run.end + 1, run.end + 2, run.end + 1],
-      [closeBefore, run.start - 1, run.start - 2, run.start - 3, run.start - 1],
-    ] as const
-  ).some(
-    ([close, pair, next, beyond, farGap]) =>
-      close &&
-      tokens[farGap]?.gap === LETTER_GAP &&
-      CONSONANT_PAIR.test(tokens[pair]?.text ?? "") &&
-      (isFragment(next) ||
-        (LETTER_RE.test(tokens[next]?.text ?? "") && isFragment(beyond))),
+    (closeAfter && isPair(run.end) && goesOn(run.end, 1)) ||
+    (closeBefore && isPair(run.start - 1) && goesOn(run.start - 1, -1))
   );
 };
 
@@ -533,6 +531,37 @@ const spellsWord = (word: string): boolean => {
   );
 };
 
+/**
+ * Titles, companies, courts and codes with a capital inside, in the one
+ * spelling they are printed in. Any other inner capital begins a word.
+ */
+const MIXED_CASE_WORDS: ReadonlySet<string> = new Set([
+  "ArbGG",
+  "BGBl",
+  "BVerfG",
+  "BVerwG",
+  "BayObLG",
+  "DrSc",
+  "EStG",
+  "GmbH",
+  "ICDr",
+  "JUDr",
+  "KGaA",
+  "KSčM",
+  "MUDr",
+  "MVDr",
+  "PaedDr",
+  "PhDr",
+  "PhMr",
+  "PharmDr",
+  "RNDr",
+  "RSDr",
+  "StGB",
+  "ThDr",
+  "ThLic",
+  "VwGO",
+]);
+
 type CapitalRun = {
   tokens: readonly Token[];
   run: Run;
@@ -599,6 +628,9 @@ const wordEvidence = (
         isSingleHeading(word))
       ? "strong"
       : "none";
+  }
+  if (MIXED_CASE_WORDS.has(word)) {
+    return "retained";
   }
   if (word === word.toUpperCase()) {
     return capitalEvidence({ tokens, run, word, apart: left || right });
