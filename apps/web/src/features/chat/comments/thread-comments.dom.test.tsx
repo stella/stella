@@ -103,6 +103,7 @@ const TRANSCRIPT = {
   contentRef: () => {},
   isAtBottom: true,
   isScrollable: true,
+  reveal: () => undefined,
   scrollElementRef: { current: null },
   scrollRef: () => {},
   scrollToBottom: () => {},

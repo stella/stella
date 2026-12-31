@@ -111,6 +111,20 @@ export const followAfterHold = ({
   state: { lastScrollTop: scrollTop, userScrolledUp: true },
 });
 
+/**
+ * The app is about to scroll something that waits on the reader into view.
+ * Apply it right before that scroll: the scroll starts from the offset read
+ * here and is not the reader's, so a paused reader stays paused unless it
+ * ends at the real end of the transcript.
+ */
+export const followAfterReveal = (
+  state: FollowState,
+  { scrollTop }: Pick<ScrollMetrics, "scrollTop">,
+): FollowTransition => ({
+  isAtBottom: undefined,
+  state: { ...state, lastScrollTop: scrollTop },
+});
+
 export type ContentResizeDecision = {
   readonly isScrollable: boolean;
   /** Jump to the bottom and mark the view pinned. */

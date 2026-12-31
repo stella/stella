@@ -12,6 +12,7 @@ const STICK_TO_BOTTOM = {
   holdAt: () => {},
   isAtBottom: false,
   isScrollable: true,
+  reveal: () => undefined,
   scrollElementRef: { current: null },
   scrollRef: () => {},
   scrollToBottom: () => {},

@@ -161,7 +161,7 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
-import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
+import { useRevealTranscriptElement } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -789,19 +789,18 @@ const AlwaysAllowSiteButton = ({
 /**
  * Mounted (keyed by the approval) once a card starts waiting on the member:
  * the card comes fully into view, above the composer, the moment the turn
- * stops for it. A card answered on its own never mounts this.
+ * stops for it, and stays there as it grows. A card answered on its own never
+ * mounts this.
  */
 const RevealAwaitedApproval = ({
   cardRef,
 }: {
   cardRef: RefObject<HTMLDivElement | null>;
 }) => {
-  useMountEffect(() => {
-    const card = cardRef.current;
-    if (card !== null) {
-      revealTranscriptElement(card);
-    }
-  });
+  const reveal = useRevealTranscriptElement();
+  useMountEffect(() =>
+    cardRef.current === null ? undefined : reveal(cardRef.current),
+  );
 
   return null;
 };

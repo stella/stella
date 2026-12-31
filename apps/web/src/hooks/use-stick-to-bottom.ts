@@ -10,6 +10,7 @@ import {
   attachFollowState,
   decideContentResize,
   followAfterHold,
+  followAfterReveal,
   followAfterScroll,
   followAfterScrollToBottomRequest,
   followAfterWheel,
@@ -18,6 +19,7 @@ import type {
   FollowState,
   FollowTransition,
 } from "@/hooks/use-stick-to-bottom.logic";
+import { getScrollableAncestor } from "@/lib/scrollable-ancestor";
 
 type StickToBottomContextValue = {
   scrollRef: RefCallback<HTMLDivElement>;
@@ -31,6 +33,8 @@ type StickToBottomContextValue = {
   /** Moves the view to `element` at once and holds it there: a link opened
    *  the transcript at it, so its end no longer has a claim on the view. */
   holdAt: (element: HTMLElement, block?: ScrollLogicalPosition) => void;
+  /** Brings `element` into view and keeps it there until the cleanup runs. */
+  reveal: (element: HTMLElement) => (() => void) | undefined;
   scrollToBottom: () => void;
 };
 
@@ -77,17 +81,79 @@ const isSelectingInside = (scrollEl: HTMLElement | null): boolean => {
   return ancestor.contains(scrollEl) || scrollEl.contains(ancestor);
 };
 
-/**
- * Brings an element of a transcript fully into view, the one way content
- * asks for the reader's eyes. It is an ordinary scroll to the hook below: a
- * reveal that lands at the end pins the view again, one that lands above it
- * leaves the view where the reader can see what waits. The element's own
- * scroll margins keep it clear of what floats over the transcript's edges
- * (a pinned header, a floating composer).
- */
-export const revealTranscriptElement = (element: HTMLElement) => {
-  element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+type RevealOptions = {
+  element: HTMLElement;
+  viewport: HTMLElement | null;
+  /** Runs right before each scroll. */
+  beforeScroll?: (viewport: HTMLElement) => void;
 };
+
+/**
+ * Brings an element of a transcript into view and keeps its end there while
+ * its own height or the view's changes, until the returned cleanup runs. A
+ * reader who is further up, or scrolls up meanwhile, is left there until they
+ * return to the end. The element's own scroll margins keep it clear of what
+ * floats over the transcript's edges. The focus never moves.
+ */
+const keepRevealed = ({ beforeScroll, element, viewport }: RevealOptions) => {
+  if (viewport === null) {
+    element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return undefined;
+  }
+  const endsBelowView = () =>
+    element.getBoundingClientRect().bottom >
+    viewport.getBoundingClientRect().bottom;
+  let reader: FollowState = {
+    lastScrollTop: viewport.scrollTop,
+    userScrolledUp:
+      element.getBoundingClientRect().top >
+      viewport.getBoundingClientRect().bottom,
+  };
+  const reveal = () => {
+    if (reader.userScrolledUp) {
+      return;
+    }
+    reader = followAfterReveal(reader, viewport).state;
+    beforeScroll?.(viewport);
+    // By its end when that is what is hidden: "nearest" shows the start of an
+    // element higher than the view, and its answers stand at the end.
+    element.scrollIntoView({
+      behavior: "smooth",
+      block: endsBelowView() ? "end" : "nearest",
+    });
+  };
+  reveal();
+
+  const observer = new ResizeObserver(() => {
+    if (endsBelowView()) {
+      reveal();
+    }
+  });
+  observer.observe(element, { box: "border-box" });
+  observer.observe(viewport, { box: "border-box" });
+  const onScroll = () => {
+    reader = followAfterScroll(reader, viewport, () => false).state;
+  };
+  viewport.addEventListener("scroll", onScroll, { passive: true });
+  return () => {
+    observer.disconnect();
+    viewport.removeEventListener("scroll", onScroll);
+  };
+};
+
+/** For a transcript in a scroll container of its own (the docked chats). */
+const revealInOwnScroller = (element: HTMLElement) =>
+  keepRevealed({
+    element,
+    viewport: getScrollableAncestor(element),
+  });
+
+/**
+ * The one way content asks for the reader's eyes: call the result with an
+ * element that waits on them, and its cleanup once it no longer does.
+ */
+export const useRevealTranscriptElement = () =>
+  useMaybeStickToBottomContext()?.reveal ?? revealInOwnScroller;
 
 /**
  * Minimal stick-to-bottom hook for chat UIs.
@@ -164,6 +230,15 @@ export const useStickToBottom = () => {
       followed.current = el;
       applyTransition(followAfterHold(el));
     },
+  );
+
+  const reveal = useLatestCallback((element: HTMLElement) =>
+    keepRevealed({
+      beforeScroll: (el) =>
+        applyTransition(followAfterReveal(followState.current, el)),
+      element,
+      viewport: scrollElementRef.current,
+    }),
   );
 
   useLayoutSyncEffect(() => {
@@ -249,6 +324,7 @@ export const useStickToBottom = () => {
     isAtBottom,
     isScrollable,
     holdAt,
+    reveal,
     scrollToBottom,
   };
 };
