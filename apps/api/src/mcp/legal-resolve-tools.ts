@@ -6,6 +6,7 @@ import {
   decisionResolveResponseSchema,
   legalResolveResponseSchema,
 } from "@stll/api-contract/legal-resolve";
+import { EXCLUSIVE_END_NOTE } from "@stll/api-contract/legislation-expression";
 import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
@@ -108,7 +109,7 @@ const LEGAL_RESOLVE_TOOL_DEFINITIONS = [
       readOnlyHint: true,
       openWorldHint: false,
     },
-    description: `Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: ${admittedLawCountries.join(", ")}; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.`,
+    description: `Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: ${admittedLawCountries.join(", ")}; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks. ${EXCLUSIVE_END_NOTE} \`inForce.to\` repeats versionValidTo. not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.`,
     inputSchema: resolveLawArgsSchema,
     inputNormalization: {
       country: {
