@@ -217,6 +217,37 @@ it("types the reasons after an Austrian ruling as reasons, not as the tail", asy
   expect(types.slice(types.indexOf("ruling") + 1)).toContain("argumentation");
 });
 
+it("keeps a table inside the ruling inside the ruling section", () => {
+  const xml =
+    '<?xml version="1.0" encoding="utf-8"?><risdok><nutzdaten><abschnitt>' +
+    '<ueberschrift typ="titel">Spruch</ueberschrift>' +
+    '<absatz ct="spruch">I. Der Beschwerde wird stattgegeben:</absatz>' +
+    '<table style="border: solid 1px black">' +
+    '<tr><td><absatz ct="spruch">Posten</absatz></td><td><absatz ct="spruch">Betrag</absatz></td></tr>' +
+    '<tr><td><absatz ct="spruch">Strafe</absatz></td><td><absatz ct="spruch">EUR 100</absatz></td></tr>' +
+    "</table>" +
+    '<absatz ct="spruch">II. Die Kosten trägt die Behörde.</absatz>' +
+    '<ueberschrift typ="titel">Begründung</ueberschrift>' +
+    '<absatz ct="text">Die Behörde verkannte die Rechtslage.</absatz>' +
+    "</abschnitt></nutzdaten></risdok>";
+  const parsed = parseRisDecisionXml({
+    sourceDocumentId: "test-ruling-table",
+    caseNumber: "W100 123456-1/2E",
+    ecli: undefined,
+    court: "BVwG",
+    decisionDate: "2024-01-01",
+    decisionType: "Erkenntnis",
+    sourceUrl: undefined,
+    xml,
+  }).unwrap();
+  const sections = sectionsFromAst(parsed.documentAst.blocks);
+  expect(sections.map((s) => s.type)).not.toContain("footer");
+  const rulings = sections.filter((s) => s.type === "ruling");
+  expect(rulings).toHaveLength(1);
+  expect(rulings[0]?.text).toContain("EUR 100");
+  expect(rulings[0]?.text).toContain("II. Die Kosten trägt die Behörde.");
+});
+
 type Line = readonly [string, AtCourtTextSection | "heading"];
 
 const read = (lines: readonly Line[], dockets: readonly string[] = []) =>

@@ -539,9 +539,18 @@ const applyBracketMarginNumbers = (
   return { blocks: numbered, doubt: false };
 };
 
+const holdingTableRole = (
+  contentType: string | undefined,
+  courtRole: ParagraphRole | undefined,
+): "holding" | undefined =>
+  courtTextSection(contentType) !== undefined && courtRole === "holding"
+    ? "holding"
+    : undefined;
+
 const buildTableBlock = (
   blockIndex: number,
   rawRows: readonly (readonly TableCell[])[],
+  role?: "holding",
 ): TableBlock => {
   const rows = rawRows.map((row) =>
     row.map((cell) => {
@@ -562,6 +571,7 @@ const buildTableBlock = (
     id: `b${blockIndex}`,
     anchorId: `t-${blockIndex}`,
     type: "table",
+    ...(role === undefined ? {} : { role }),
     rows,
     plainText,
   };
@@ -628,7 +638,10 @@ export const parseRisDecisionXml = (
         return { type: "heading", text };
       }
       if (unit.type === "table") {
-        return { type: "field" };
+        const section = courtTextSection(unit.contentType);
+        return section === undefined
+          ? { type: "field" }
+          : { type: "paragraph", text: "", section };
       }
       const section = courtTextSection(unit.contentType);
       return section === undefined
@@ -651,8 +664,13 @@ export const parseRisDecisionXml = (
     }
     if (item.type === "table") {
       blockIndex += 1;
-      const tableBlock = buildTableBlock(blockIndex, item.rows);
+      const tableBlock = buildTableBlock(
+        blockIndex,
+        item.rows,
+        holdingTableRole(item.contentType, courtRoles[index]),
+      );
       blocks.push(tableBlock);
+      bodyStarted ||= startsDecisionBody(tableBlock);
       appendSectionText(sections, item.contentType, tableBlock.plainText);
       continue;
     }
