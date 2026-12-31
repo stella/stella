@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
 import type { TransferLeftOut } from "@stll/api-contract/handler-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -9,7 +9,8 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
-const copying = Promise.withResolvers<Response>();
+/** The answer to a test's first copy, for a test that lets it wait. */
+let heldCopy: PromiseWithResolvers<Response> | null = null;
 const transfers: unknown[] = [];
 const lostReplies = { remaining: 0 };
 const reads: string[] = [];
@@ -24,8 +25,8 @@ globalThis.fetch = Object.assign(
     const path = new URL(request.url).pathname;
     if (path.endsWith("/copy-to-workspace")) {
       transfers.push(await request.json());
-      if (transfers.length === 1) {
-        return await copying.promise;
+      if (heldCopy !== null && transfers.length === 1) {
+        return await heldCopy.promise;
       }
       if (lostReplies.remaining > 0) {
         lostReplies.remaining -= 1;
@@ -83,6 +84,15 @@ const { useInspectorGroupTransfer } =
 
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
+});
+beforeEach(() => {
+  heldCopy = null;
+  transfers.length = 0;
+  reads.length = 0;
+  lostReplies.remaining = 0;
+  leftOut = NOTHING_LEFT_OUT;
+  client.clear();
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
 });
 afterEach(cleanup);
 afterAll(async () => {
@@ -154,6 +164,8 @@ const surface = (activeOrganizationId: string) => (
 );
 
 test("returning to an organization starts a fresh transfer even while its previous copy settles", async () => {
+  const copying = Promise.withResolvers<Response>();
+  heldCopy = copying;
   openSource("field-1");
   const view = render(surface("first"));
   await click(screen.getByText(messages.common.next));
