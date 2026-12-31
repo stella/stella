@@ -1369,6 +1369,28 @@ const MAX_TRACKING_PASSES = 4;
 // recent call is always correct.
 let lastInput: string | undefined;
 let lastResult: string | undefined;
+let lastPublishedInput: string | undefined;
+let lastPublishedResult: string | undefined;
+
+/** The published fold, repeated until it changes nothing. */
+const collapsePublishedLetters = (text: string): string => {
+  if (text === lastPublishedInput && lastPublishedResult !== undefined) {
+    return lastPublishedResult;
+  }
+  let current = text;
+  for (;;) {
+    const next = collapseLetterSpacing(current, {
+      reading: "published",
+    }).replaceAll(SPACES_RE, " ");
+    if (next === current) {
+      break;
+    }
+    current = next;
+  }
+  lastPublishedInput = text;
+  lastPublishedResult = current;
+  return current;
+};
 
 /**
  * The search and comparison form of a text: {@link collapseLetterSpacing}
@@ -1381,17 +1403,7 @@ export const collapseSpacedLetters = (
   reading?: LetterSpacingOptions["reading"],
 ): string => {
   if (reading === "published") {
-    let current = text;
-    for (;;) {
-      const next = collapseLetterSpacing(current, { reading }).replaceAll(
-        SPACES_RE,
-        " ",
-      );
-      if (next === current) {
-        return next;
-      }
-      current = next;
-    }
+    return collapsePublishedLetters(text);
   }
   if (text === lastInput && lastResult !== undefined) {
     return lastResult;
@@ -1409,7 +1421,7 @@ export const collapseSpacedLetters = (
   if (
     text.includes("  ") &&
     result !== text &&
-    !respectsJoins(text, result, collapseSpacedLetters(text, "published"))
+    !respectsJoins(text, result, collapsePublishedLetters(text))
   ) {
     result = text;
   }

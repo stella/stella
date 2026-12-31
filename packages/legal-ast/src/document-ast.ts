@@ -683,22 +683,42 @@ export const projectPlainText = (
 const wirePlainText = (inlines: readonly Inline[]) =>
   projectPlainText(inlines, PUBLISHED_READING);
 
+type SavedText = { inlines: readonly Inline[]; plainText: string };
+
+type BlockSpacingReading = {
+  readonly reading: NonNullable<LetterSpacingOptions["reading"]>;
+  readonly plainText: string;
+};
+
+const readBlockSpacing = ({
+  inlines,
+  plainText,
+}: SavedText): BlockSpacingReading => {
+  const published = wirePlainText(inlines);
+  return published !== plainText && projectPlainText(inlines) === plainText
+    ? { reading: "word-evidence", plainText }
+    : { reading: PUBLISHED_READING, plainText: published };
+};
+
+/** A page draws a block many times; its saved text is read once. */
+const blockReadings = new WeakMap<
+  readonly Inline[],
+  { saved: string; read: BlockSpacingReading }
+>();
+
 /**
  * The spacing a saved block or cell was read with, and its inlines read so.
  * Ties keep the published reading. Even identical plain text can have
  * different display gaps or acquire different joins around a note call.
  */
-export const blockSpacingReading = ({
-  inlines,
-  plainText,
-}: {
-  inlines: readonly Inline[];
-  plainText: string;
-}) => {
-  const published = wirePlainText(inlines);
-  return published !== plainText && projectPlainText(inlines) === plainText
-    ? ({ reading: "word-evidence", plainText } as const)
-    : ({ reading: PUBLISHED_READING, plainText: published } as const);
+export const blockSpacingReading = (block: SavedText): BlockSpacingReading => {
+  const known = blockReadings.get(block.inlines);
+  if (known?.saved === block.plainText) {
+    return known.read;
+  }
+  const read = readBlockSpacing(block);
+  blockReadings.set(block.inlines, { saved: block.plainText, read });
+  return read;
 };
 
 /**
