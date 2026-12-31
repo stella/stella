@@ -286,7 +286,7 @@
   },
   "retainedApiTaskDefaults": ["@stll/api#generate:capability-runtime"],
   "e2eProductionShards": {
-    "measurementNotes": "Successful Run Playwright shard step wall times from the prior two-way split. The four-way split subdivides each measured lane; until direct samples accumulate, each new shard inherits its parent lane's conservative max(1.5 x p95, 2 x largest sample) watchdog plus the cleanup margin. Both sequential general and geometry batches, container startup and teardown are included. Elapsed wall time is checked against the budget before the cleanup margin. The fingerprint was refreshed when the Playwright shard total moved to the matrix planner's step output, with the same four-way split; its first four-way run kept every Run Playwright shard step between 206 and 235 seconds, inside the inherited budgets. The static configuration and immutable device descriptor refactor was measured by successful Run Playwright shard steps in run 40491740199: shard 1: 234s (job 122148293853), shard 2: 254s (job 122148294237), shard 3: 156s (job 122148294112), shard 4: 255s (job 122148293994). The four-way split, parent samples and watchdog ceilings are unchanged.",
+    "measurementNotes": "Successful Run Playwright shard step wall times. Each sample names the split it was measured in (`of`); a shard uses the samples of its own split and, until it has some, those of the lane it came from. The watchdog is max(1.5 x p95, 2 x largest sample) plus the cleanup margin. The sequential general, geometry and steady arrival batches, container startup and teardown are included. Elapsed wall time is checked against the budget before the cleanup margin. The five-way split came with the steady arrival batch: with it, a shard of the four-way split took up to 731 seconds. Its samples are two measurements of each shard on one commit, the first pass and one later pass.",
     "samples": [
       {
         "runId": 38338932363,
@@ -350,6 +350,76 @@
         "shard": 2,
         "of": 2,
         "seconds": 405
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164169771786,
+        "shard": 1,
+        "of": 5,
+        "seconds": 439
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164169771820,
+        "shard": 2,
+        "of": 5,
+        "seconds": 447
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164169771787,
+        "shard": 3,
+        "of": 5,
+        "seconds": 362
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164169771868,
+        "shard": 4,
+        "of": 5,
+        "seconds": 478
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164169771810,
+        "shard": 5,
+        "of": 5,
+        "seconds": 480
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164177275642,
+        "shard": 1,
+        "of": 5,
+        "seconds": 472
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164185055161,
+        "shard": 2,
+        "of": 5,
+        "seconds": 498
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164191369457,
+        "shard": 3,
+        "of": 5,
+        "seconds": 528
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164197677422,
+        "shard": 4,
+        "of": 5,
+        "seconds": 436
+      },
+      {
+        "runId": 53019007714,
+        "jobId": 164203390426,
+        "shard": 5,
+        "of": 5,
+        "seconds": 429
       }
     ],
     "planFiles": [
@@ -357,6 +427,6 @@
       "apps/web/e2e/execution-profile.ts",
       "apps/web/e2e/shard-count.ts"
     ],
-    "planSha256": "4c82f48f03ebd7010bb671026fe5f4bb1b48e0f6695d645fa00212083f2b386c"
+    "planSha256": "757f93af462b838d08c70366f4b5f939236a54eda089def1a7b6a5378b4644d1"
   }
 }
