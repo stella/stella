@@ -1,11 +1,12 @@
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { Awareness } from "y-protocols/awareness";
-import type { Doc } from "yjs";
+import { type Doc, XmlElement } from "yjs";
 
 import { FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE } from "@stll/api-contract/folio-collab";
 import { BatchRejection } from "@stll/docx-core/ops";
 import { CanonicalCollaborationError } from "@stll/folio-core/controller/canonicalCollaboration";
+import * as canonicalRoom from "@stll/folio-core/controller/canonicalYjsRoom";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -392,6 +393,78 @@ test("an edit the room refuses is reported undone only when its text is gone", a
   } finally {
     shown.mockRestore();
   }
+});
+
+/** Opens the room as its editor does, and hands out what it reports to. */
+const followRoom = (room: NonNullable<RoomState["room"]>) => {
+  const opened = spyOn(canonicalRoom, "openCanonicalYjsRoom");
+  try {
+    room.collaboration.connect();
+    const report =
+      opened.mock.calls.at(0)?.[0].onError ??
+      panic("The room was opened without an error report");
+    return {
+      fail: (reason: canonicalRoom.CanonicalYjsRoomError["reason"]) =>
+        report(
+          new canonicalRoom.CanonicalYjsRoomError({
+            message: "The room refused.",
+            reason,
+          }),
+        ),
+    };
+  } finally {
+    opened.mockRestore();
+  }
+};
+
+test("a room that holds only an older document is kept on screen and its connection ended", async () => {
+  const { provider, room } = await openRoom();
+  provider.options.document
+    .getXmlFragment("prosemirror")
+    .insert(0, [new XmlElement("paragraph")]);
+  act(() => {
+    room.collaboration.connect();
+  });
+  expect(provider.disconnect).toHaveBeenCalledTimes(1);
+  screen.getByText("kept");
+});
+
+test("a room whose authority stopped keeps an edit it never confirmed", async () => {
+  const { provider, report, room } = await openRoom();
+  act(() => report(1));
+  const { fail } = followRoom(room);
+  act(() => fail("authorityStopped"));
+  expect(provider.disconnect).toHaveBeenCalledTimes(1);
+  screen.getByText("kept");
+
+  const change = mock(async () => await Promise.resolve("changed"));
+  const outcome = settleBeforeSessionChange(change);
+  await screen.findByText(messages.session.unfinishedWork);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  expect(await outcome).toEqual({ type: "stayed" });
+  expect(change).not.toHaveBeenCalled();
+});
+
+test("an edit of a failed submission stays unconfirmed until it is taken back", async () => {
+  const { provider, report, room } = await openRoom();
+  act(() => report(1));
+  const { fail } = followRoom(room);
+  act(() => fail("submissionFailed"));
+  expect(provider.disconnect).not.toHaveBeenCalled();
+  screen.getByText("synced");
+
+  const change = mock(async () => await Promise.resolve("changed"));
+  const outcome = settleBeforeSessionChange(change);
+  await screen.findByText(messages.common.saving);
+  expect(change).not.toHaveBeenCalled();
+
+  act(() => report(0));
+  expect(await outcome).toEqual({ type: "ran", result: "changed" });
+  await waitFor(() =>
+    expect(screen.queryByText(messages.common.saving) === null).toBe(true),
+  );
 });
 
 const BACKOFF_ROUNDS = 1000;
