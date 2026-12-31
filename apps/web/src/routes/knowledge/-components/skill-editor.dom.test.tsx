@@ -3931,7 +3931,7 @@ test("opening and closing a proposal keeps an unsent instruction in the bar", as
   expect(screen.queryByPlaceholderText(label)).toBeNull();
   fireEvent.click(back);
   expect(await screen.findByPlaceholderText(label)).toBe(
-    screen.queryByDisplayValue("Keep the dates unchanged"),
+    screen.getByDisplayValue("Keep the dates unchanged"),
   );
 });
 
