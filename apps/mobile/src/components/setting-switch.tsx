@@ -19,8 +19,7 @@ type SettingSwitchProps = Pick<
   faded?: boolean;
   last?: boolean;
 } & (
-    | { variant: "settings"; hint?: string | undefined; detail?: never }
-    | { variant: "settings"; hint?: never }
+    | { variant: "settings"; hint?: string | undefined }
     | { variant?: "default"; hint?: never }
   );
 
@@ -41,12 +40,13 @@ export const SettingSwitch = ({
   );
   if (variant === "settings") {
     return (
-      <SettingsLine hasDetail={Boolean(detail)} last={last ?? false}>
+      <SettingsLine hasDetail={Boolean(detail && !hint)} last={last ?? false}>
         {detail ? (
           <DottedDetail
             size="settings"
             title={title}
             detail={detail}
+            hint={hint}
             trailing={control}
           >
             {title}

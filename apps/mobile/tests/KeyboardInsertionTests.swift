@@ -1,4 +1,4 @@
-// Run on macOS with the shared KeyboardDictationBridge.swift.
+// Run on macOS with KeyboardDictationBridge.swift and KeyboardFeedbackSettings.swift.
 import Foundation
 
 @main
@@ -9,6 +9,15 @@ struct KeyboardInsertionTests {
       preconditionFailure("Missing test store")
     }
     defer { UserDefaults.standard.removePersistentDomain(forName: group) }
+    precondition(store.haptics == .off)
+    precondition(store.setHaptics("on") == .light)
+    precondition(store.setHaptics("strong") == .strong)
+    precondition(store.setHaptics("off") == .off)
+    precondition(store.setHaptics("off") == .off)
+    let reopened = KeyboardDictationStore(group: group)
+    precondition(reopened?.setHaptics("on") == .strong)
+    precondition(reopened?.setHaptics("invalid") == nil)
+    precondition(reopened?.haptics == .strong)
     let job = UUID().uuidString
     let key = KeyboardDictationBridge.insertionKey
     store.write([job], KeyboardDictationBridge.insertedKey)
