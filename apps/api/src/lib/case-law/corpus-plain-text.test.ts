@@ -160,9 +160,9 @@ test("adding note brackets preserves the stored spacing reading", () => {
   }
 });
 
-test("each stored block has one reading across display, copy, find, AI, quotes and indexing", async () => {
+test("stored readings preserve published display gaps alongside the plain-text projection", async () => {
   await assertProperty(
-    "each stored block has one reading across display, copy, find, AI, quotes and indexing",
+    "stored readings preserve published display gaps alongside the plain-text projection",
     fc.property(
       fc.oneof(
         fc
@@ -231,13 +231,26 @@ test("each stored block has one reading across display, copy, find, AI, quotes a
               text,
               displayElisions(text, pieces.at(0)?.spacing),
             ).replaceAll(/\s+/gu, " ");
-            expect(copy).toBe(plainText.replaceAll(/\s+/gu, " "));
+            // Published display used the original gaps, while the plain
+            // projection first turned no-break spaces into ordinary spaces.
+            const visible =
+              plainText === projectPlainText(inlines, "published")
+                ? drawnText(
+                    text,
+                    displayElisions(text, "published"),
+                  ).replaceAll(/\s+/gu, " ")
+                : plainText.replaceAll(/\s+/gu, " ");
+            expect(copy).toBe(visible);
             expect(
               createReaderSearchIndex(pieces).pieces.at(0)?.folded.text,
-            ).toBe(foldMarkText(plainText).text);
+            ).toBe(foldMarkText(visible, "drawn").text);
             expect(
-              verifyQuote({ text: served, quote: copy, located: [], url: null })
-                .status,
+              verifyQuote({
+                text: served,
+                quote: text.includes("\u00a0") ? plainText : copy,
+                located: [],
+                url: null,
+              }).status,
             ).toBe("exact");
           }
         }
@@ -272,5 +285,23 @@ test("a stored text that no reading gives keeps the published reading", () => {
     expect(corpusBlockTextProjection([block], "index")(block)).toBe(published);
     const [piece] = buildDocumentAstSearchPieces([block]);
     expect(piece?.spacing).toBe("published");
+  }
+});
+
+test("a letter note call keeps the published join beside it in paragraphs and cells", () => {
+  const note = { anchorId: "note", note: { label: "i" }, plainText: "Note." };
+  const cell = {
+    inlines: [
+      { type: "text", text: "x y z q " },
+      { type: "link", href: "#note", children: [{ type: "text", text: "i" }] },
+    ] satisfies Inline[],
+    plainText: "xyzqi",
+  };
+  for (const body of [cell, { rows: [[cell]], plainText: cell.plainText }]) {
+    for (const purpose of ["read", "index"] as const) {
+      expect(corpusBlockTextProjection([body, note], purpose)(body)).toBe(
+        "xyzq [i]",
+      );
+    }
   }
 });

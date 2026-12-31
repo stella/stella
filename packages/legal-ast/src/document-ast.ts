@@ -685,9 +685,8 @@ const wirePlainText = (inlines: readonly Inline[]) =>
 
 /**
  * The spacing a saved block or cell was read with, and its inlines read so.
- * Only a stored text equal to the current reading was read with it; every
- * other one, also one no reading gives, keeps the published reading. A
- * document can hold both. Fresh parses use projectPlainText.
+ * Ties keep the published reading. Even identical plain text can have
+ * different display gaps or acquire different joins around a note call.
  */
 export const blockSpacingReading = ({
   inlines,
@@ -696,13 +695,10 @@ export const blockSpacingReading = ({
   inlines: readonly Inline[];
   plainText: string;
 }) => {
-  const current = projectPlainText(inlines);
-  return current === plainText
-    ? ({ reading: "word-evidence", plainText: current } as const)
-    : ({
-        reading: PUBLISHED_READING,
-        plainText: wirePlainText(inlines),
-      } as const);
+  const published = wirePlainText(inlines);
+  return published !== plainText && projectPlainText(inlines) === plainText
+    ? ({ reading: "word-evidence", plainText } as const)
+    : ({ reading: PUBLISHED_READING, plainText: published } as const);
 };
 
 /**
