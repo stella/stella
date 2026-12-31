@@ -1,8 +1,7 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { AISuggestionPreset } from "@stll/folio-react";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { activeLegalDocumentRef } from "@/components/ai-suggestions/active-legal-document";
@@ -16,12 +15,10 @@ import {
   legalDocumentChatTabThreadId,
   readerOverlayActivation,
 } from "@/components/legal-reader/legal-reader-ai-chat.logic";
-import { startChatThread } from "@/features/chat/chat-started-here";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
 import {
   adoptLegalDocumentChatThread,
   ensureLegalDocumentChatThread,
-  lookupLegalDocumentChatThread,
   useLegalDocumentChatThreads,
 } from "@/features/chat/legal-document-chat-threads";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -93,7 +90,8 @@ type ReaderChatBinding =
       onChatThreadIdChange: (threadId: ChatThreadId) => void;
       overlayActivation: FileChatOverlayActivation;
     }
-  | { overlayActivation: typeof FILE_CHAT_OVERLAY_ACTIVATION.gated };
+  | { overlayActivation: typeof FILE_CHAT_OVERLAY_ACTIVATION.gated }
+  | { overlayActivation: typeof FILE_CHAT_OVERLAY_ACTIVATION.pending };
 
 /**
  * The reader's half of "one conversation per document": the composer reads its
@@ -111,47 +109,20 @@ export const useReaderChatBinding = ({
   const tabThreadId = useInspectorTabsStore((state) =>
     legalDocumentChatTabThreadId({ documentKey, tabs: state.tabs }),
   );
-  // Named during the render that binds the composer rather than in an effect,
-  // so the composer is bound from its first paint. A conversation the owner
-  // already knows wins, and a tab restored from a previous session hands its
-  // thread back before a fresh one is minted. A different document is a
-  // different conversation, so it gets a seed of its own.
-  const boundKey = bound ? documentKey : null;
-  const [prevBoundKey, setPrevBoundKey] = useState<LegalDocumentChatKey | null>(
-    null,
+  // The act and a provision can open together with the composer already
+  // loaded. Register once before paint so neither mounts on a provisional
+  // conversation and then switches to the other reader's thread.
+  const chatThreadId = useLegalDocumentChatThreads(
+    (state) => state.threadIdByDocumentKey[documentKey],
   );
-  const [seed, setSeed] = useState<{
-    documentKey: LegalDocumentChatKey;
-    threadId: ChatThreadId;
-  } | null>(null);
-  let seededThreadId = seed?.documentKey === documentKey ? seed.threadId : null;
-  if (prevBoundKey !== boundKey) {
-    setPrevBoundKey(boundKey);
-    if (boundKey !== null && seededThreadId === null) {
-      const known = lookupLegalDocumentChatThread(boundKey);
-      seededThreadId =
-        known.status === "thread"
-          ? known.threadId
-          : (tabThreadId ?? startChatThread());
-      setSeed({ documentKey: boundKey, threadId: seededThreadId });
-    }
-  }
-  // Telling the owner writes to a store other components read, which a render
-  // may not do, so it waits for the commit. First writer wins: two readers on
-  // one document that named different threads both end up on the owner's.
-  useExternalSyncEffect(() => {
-    if (bound && seededThreadId !== null) {
+  useLayoutSyncEffect(() => {
+    if (bound && chatThreadId === undefined) {
       ensureLegalDocumentChatThread({
-        adoptThreadId: seededThreadId,
+        adoptThreadId: tabThreadId,
         documentKey,
       });
     }
-  }, [bound, documentKey, seededThreadId]);
-  // The owner stays the live source: a new chat started from either surface
-  // moves both.
-  const ownerThreadId = useLegalDocumentChatThreads(
-    (state) => state.threadIdByDocumentKey[documentKey],
-  );
+  }, [bound, chatThreadId, documentKey, tabThreadId]);
   const dockedChatThreadId = useInspectorTabsStore((state) =>
     activeChatTabThreadId({ activeId: state.activeId, tabs: state.tabs }),
   );
@@ -160,10 +131,12 @@ export const useReaderChatBinding = ({
   // read the conversation in, whatever the store calls active.
   const inspectorDocked = !useIsMobile();
 
-  if (!bound || seededThreadId === null) {
+  if (!bound) {
     return { overlayActivation: FILE_CHAT_OVERLAY_ACTIVATION.gated };
   }
-  const chatThreadId = ownerThreadId ?? seededThreadId;
+  if (chatThreadId === undefined) {
+    return { overlayActivation: FILE_CHAT_OVERLAY_ACTIVATION.pending };
+  }
   return {
     chatThreadId,
     onChatThreadIdChange: (threadId) => {
