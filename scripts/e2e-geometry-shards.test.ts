@@ -176,7 +176,7 @@ test("production shards split every geometry viewport evenly without losing host
   }
 }, 75_000);
 
-// timeout: It lists the production Playwright suite six times, one process each.
+// timeout: It lists the production Playwright suite seven times, one process each.
 test("production shards split every kind of screen's arrivals evenly", () => {
   const run = productionShardRun();
   expect(
@@ -194,8 +194,11 @@ test("production shards split every kind of screen's arrivals evenly", () => {
   expect(combined.toSorted()).toEqual(allCases.toSorted());
   expect(new Set(combined).size).toBe(combined.length);
   // Playwright rounds each shard up, which leaves the last one the rest.
-  const counts = shards.map((cases) => cases.length);
-  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(2);
+  const share = Math.ceil(allCases.length / E2E_SHARD_COUNT);
+  expect(shards.map((cases) => cases.length)).toEqual([
+    ...Array.from({ length: E2E_SHARD_COUNT - 1 }, () => share),
+    allCases.length - share * (E2E_SHARD_COUNT - 1),
+  ]);
   const kinds = ["on a desktop", "on a tablet", "on a phone"].map(
     (kind) => allCases.filter((name) => name.includes(` > ${kind} > `)).length,
   );

@@ -67,7 +67,7 @@ const fixture = () => {
 describe("e2e spec shard selection", () => {
   test("full depth delegates distribution to both Playwright shards", () => {
     expect(allE2eMatrix()).toEqual({
-      shard: [1, 2, 3, 4, "network-baseline"],
+      shard: [1, 2, 3, 4, 5, "network-baseline"],
     });
   });
 
