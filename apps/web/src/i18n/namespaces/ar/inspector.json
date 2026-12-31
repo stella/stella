@@ -868,7 +868,7 @@
         "otherPoints": "نقاط أخرى",
         "partiesFailed": "تعذّرت قراءة الأطراف من المستند.",
         "place": "{at, number} من {total, number}",
-        "playbookHint": "النقاط التي تريد دائمًا أن تراها في العقد",
+        "playbookHint": "النقاط التي تريد أن تراها دائمًا في المستند",
         "points": "{count, plural, zero {لا نقاط} one {نقطة واحدة} two {نقطتان} few {# نقاط} many {# نقطةً} other {# نقطة}}",
         "pointsFirst": "عرض النقاط أولًا",
         "pointsLabel": "ما يشترطه دليل المراجعة",

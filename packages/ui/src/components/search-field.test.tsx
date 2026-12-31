@@ -72,7 +72,7 @@ describe("SearchField sizes", () => {
     expect(group.has("**:[input]:leading-6.5")).toBe(true);
     // The touch target is the shared reach, drawn behind the field's input.
     for (const token of TOUCH_TARGET_BEHIND_CLASS.split(" ")) {
-      expect(group.has(token)).toBe(true);
+      expect(group.has(Bun.escapeHTML(token))).toBe(true);
     }
   });
 

@@ -101,7 +101,7 @@ export const StyleSetPreview = ({
   return (
     <section
       aria-label={t("common.preview")}
-      className="bg-muted/48 flex min-h-0 overflow-hidden"
+      className="bg-muted-subtle flex min-h-0 overflow-hidden"
     >
       {previewResult}
     </section>

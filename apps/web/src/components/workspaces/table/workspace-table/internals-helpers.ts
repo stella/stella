@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react";
 
-import type { Edge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/types";
 import { panic } from "better-result";
 
 import { getInternalColId } from "@/components/workspaces/internal-ids.logic";
@@ -11,7 +10,6 @@ import type {
   TableTreeNode,
 } from "@/components/workspaces/table/types";
 import { getGridTemplateColumns } from "@/components/workspaces/table/workspace-grid-order";
-import type { ColumnDropEdge } from "@/components/workspaces/table/workspace-grid-order";
 import { TOOLBAR_ROW_HEIGHT_PX } from "@/lib/consts";
 
 export const selectColId = getInternalColId("select");
@@ -171,14 +169,6 @@ export const getColumnDragData = (
     (pinning === "start" || pinning === "end" || pinning === "center")
   ) {
     return { type, columnId, pinning };
-  }
-
-  return null;
-};
-
-export const toColumnDropEdge = (edge: Edge | null): ColumnDropEdge | null => {
-  if (edge === "left" || edge === "right") {
-    return edge;
   }
 
   return null;

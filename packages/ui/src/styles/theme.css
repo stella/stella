@@ -15,6 +15,7 @@
  * is already in scope (the palettes derive from `--color-*-500`).
  */
 @import "./inline-rename.css";
+@import "./reorder-handle.css";
 @import "./collapsible.css";
 @import "./matter-tile.css";
 /* `soft-surface.css` imports `shadows.css`, so every shadow token loads once. */

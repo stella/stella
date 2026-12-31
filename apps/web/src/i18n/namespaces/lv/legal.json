@@ -1489,8 +1489,8 @@
           "loadFailed": "Neizdevās ielādēt klauzulas."
         },
         "playbooks": {
-          "description": "Nostājas, pēc kurām pārbauda līgumus",
-          "empty": "Aprakstiet savas nostājas par vienu līguma veidu, lai izveidotu pārbaudes ceļvedi",
+          "description": "Pozīcijas, pēc kurām pārbauda dokumentus",
+          "empty": "Aprakstiet savas pozīcijas par vienu dokumentu veidu, lai izveidotu pārbaudes ceļvedi",
           "emptyAction": "Jauns pārbaudes ceļvedis",
           "item": "Pārbaudes ceļvedis",
           "loadFailed": "Neizdevās ielādēt pārbaudes ceļvežus."
@@ -1577,7 +1577,6 @@
     },
     "playbooks": {
       "addCheck": "Pievienot precīzu kārtulu",
-      "addExtractPosition": "Tikai izvilkt",
       "addExtractPositionHint": "Nofiksē vērtību, bez vērtējuma",
       "addGradedPosition": "Novērtēta pozīcija",
       "addGradedPositionHint": "Pakāpju noteikumi ar vērtējumu",
@@ -1586,7 +1585,7 @@
       "addRule": "Noteikums",
       "adoptAsIdeal": "Pieņemt kā ideālu formulējumu",
       "all": "Visi pārbaudes ceļveži",
-      "allDescription": "Jūsu pašu noteikumi līgumu izvērtēšanai. stella pēc tiem pārbauda dokumentu un atzīmē, kas būtu jāmaina.",
+      "allDescription": "Jūsu pašu noteikumi dokumentu izvērtēšanai. stella pēc tiem pārbauda dokumentu un atzīmē, ar ko tas no tiem atšķiras.",
       "approval": {
         "approve": "Apstiprināt",
         "approveFailed": "Neizdevās apstiprināt pārbaudes ceļvedi",
@@ -1610,8 +1609,8 @@
         "title": "Izveidot savu ceļvedi tērzēšanā"
       },
       "check": "Izmantot precīzu noteikumu AI vietā",
-      "checkContract": "Pārbaudīt līgumu",
-      "checkFirstWords": "Pārbaudi pievienoto līgumu pēc pārbaudes ceļveža „{name}”.",
+      "checkDocument": "Pārbaudīt dokumentu",
+      "checkFirstWords": "Pārbaudi pievienoto dokumentu pēc pārbaudes ceļveža „{name}”.",
       "checkHint": "Izmērāmiem nosacījumiem, piemēram: maksājuma termiņš ≤ 30 dienas.",
       "checkKind": {
         "constraint": "Pārbaudīt atbildi pēc nosacījuma",
@@ -1626,16 +1625,16 @@
         "singleSelect": "Viena izvēle",
         "text": "Teksts"
       },
-      "convertToExtract": "Tikai izgūt atbildi",
       "convertToExtractDescription": "Tas noņems šīs pozīcijas pakāpju sistēmu un vērtējumu. To nevar atsaukt.",
-      "convertToExtractTitle": "Pārveidot par tikai izvilkšanu?",
+      "convertToExtractTitle": "Atrast datus bez vērtēšanas?",
       "convertToGraded": "Pievienot vērtēšanas noteikumus",
       "convertToRules": "Pārveidot par noteikumiem",
       "createPlaybook": "Jauns pārbaudes ceļvedis",
       "created": "Pārbaudes ceļvedis izveidots",
       "creatingFromStarter": "No izvēlētās veidnes veido pārbaudes ceļvedi…",
-      "customizeAnswer": "Mainīt izgūto atbildi",
+      "customizeAnswer": "Mainīt meklējamos datus",
       "customizeAnswerHint": "Rediģēt jautājumu vai atbildes formātu.",
+      "customizePosition": "Pielāgot pozīciju",
       "decisionLine": "{runs, plural, zero {pieņemts {accepted, number} · noraidīts {dismissed, number} · # pārbaudēs} one {pieņemts {accepted, number} · noraidīts {dismissed, number} · # pārbaudē} other {pieņemts {accepted, number} · noraidīts {dismissed, number} · # pārbaudēs}}",
       "deleteFailed": "Neizdevās izdzēst pārbaudes ceļvedi",
       "deletePlaybook": "Dzēst pārbaudes ceļvedi",
@@ -1643,7 +1642,7 @@
       "deleted": "Pārbaudes ceļvedis izdzēsts",
       "deletedElsewhere": "Šis pārbaudes ceļvedis ir izdzēsts.",
       "derivedAutomatically": "Izgūšanas jautājums un atbildes formāts tiek izveidoti no šīs pozīcijas. Nekas nav jāiestata.",
-      "derivedQuestion": "Izgūšanas jautājums",
+      "derivedQuestion": "Jautājums datu atrašanai",
       "derivedType": "Atbildes formāts",
       "descriptionPlaceholder": "Ko šis pārbaudes ceļvedis pārbauda?",
       "disabledBadge": "Izslēgts: tiek izlaista pārbaudēs",
@@ -1652,7 +1651,6 @@
       "empty": "Vēl nav pārbaudes ceļvežu",
       "emptyDescription": "Izveidojiet pārbaudes ceļvedi, lai pārbaudītu dokumentus atbilstoši saviem standartiem.",
       "enablePosition": "Iespējot pozīciju",
-      "entryLabelPlaceholder": "Apzīmējums (neobligāti)",
       "entryPlaceholder": "Pieņemams alternatīvs formulējums",
       "entryRank": "#{index}",
       "expandPosition": "Izvērst pozīciju",
@@ -1660,7 +1658,7 @@
         "required": "Atbildei jābūt norādītai",
         "restricted": "Atbilde nedrīkst būt norādīta"
       },
-      "extractOnlyBadge": "Tikai izvilkt",
+      "extractOnlyBadge": "Tikai atrast datus",
       "extractOnlyDescription": "Bez vērtējuma; vērtība tiek saglabāta tabulā.",
       "extraction": "Izvilkšana",
       "extractionAuto": "Automātiski",
@@ -1683,10 +1681,10 @@
       "nameRequired": "Pievienojiet nosaukumu.",
       "negotiation": {
         "addTalkingPoint": "Pievienot sarunu argumentu",
-        "escalationLabel": "Eskalācija",
-        "escalationPlaceholder": "Kad un kam nodot izskatīšanai (neobligāti)",
+        "escalationLabel": "Nodošana tālāk",
+        "escalationPlaceholder": "Kad un kam nodot jautājumu",
         "rationaleLabel": "Pamatojums",
-        "rationalePlaceholder": "Kāpēc mēs to vēlamies (neobligāti)",
+        "rationalePlaceholder": "Kāpēc mēs to vēlamies",
         "talkingPointPlaceholder": "Ko teikt",
         "talkingPointsLabel": "Sarunu argumenti",
         "title": "Sarunas"
@@ -1703,6 +1701,7 @@
       },
       "positionOfTotal": "Pozīcija {index} no {total}",
       "positionRemoved": "Pozīcija noņemta",
+      "positionSettings": "Pozīcijas iestatījumi",
       "positions": "Pozīcijas",
       "recent": "Nesen izmantotie",
       "recommended": "Sāciet ar gatavu ceļvedi",

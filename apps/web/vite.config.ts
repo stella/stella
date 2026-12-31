@@ -670,6 +670,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         "@atlaskit/pragmatic-drag-and-drop/utils/center-under-pointer",
         "@atlaskit/pragmatic-drag-and-drop/utils/combine",
         "@atlaskit/pragmatic-drag-and-drop/utils/contains-files",
+        "@atlaskit/pragmatic-drag-and-drop/utils/disable-native-drag-preview",
         "@atlaskit/pragmatic-drag-and-drop/utils/get-files",
         "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source",
         "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview",

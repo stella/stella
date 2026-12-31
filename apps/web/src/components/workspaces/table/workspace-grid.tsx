@@ -5,6 +5,10 @@ import { TOOLBAR_ROW_HEIGHT, TOOLBAR_ROW_MIN_HEIGHT } from "@/lib/consts";
 
 export const SELECT_COLUMN_SIZE = 48;
 
+// Only adjacent cells animate. The lifted track stays under the pointer.
+const COLUMN_MOTION =
+  "motion-safe:data-[column-motion=neighbor]:transition-transform motion-safe:data-[column-motion=neighbor]:duration-150 motion-safe:data-[column-motion=neighbor]:ease-out data-[column-motion=lifted]:z-30! data-[column-motion=lifted]:bg-muted! data-[column-motion=lifted]:shadow-lg data-[column-motion=lifted]:inset-ring data-[column-motion=lifted]:inset-ring-border";
+
 const WORKSPACE_TABLE_COLUMNS_VAR = "var(--workspace-table-columns)";
 
 /**
@@ -51,6 +55,7 @@ export const WorkspaceGridHead = ({
   <div
     className={cn(
       "group/table-head bg-background text-foreground hover:bg-background after:bg-border relative z-0 grid items-center overflow-visible border-e px-0 text-start font-semibold whitespace-nowrap after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:z-20 after:h-px",
+      COLUMN_MOTION,
       TOOLBAR_ROW_HEIGHT,
       className,
     )}
@@ -113,6 +118,7 @@ export const WorkspaceGridCell = ({
   <div
     className={cn(
       "group/cell-content bg-background relative z-0 h-auto overflow-hidden border-e border-b p-2 whitespace-nowrap group-hover/row:bg-[color-mix(in_srgb,var(--color-foreground)_4%,var(--color-background))] group-data-[active]/row:bg-[color-mix(in_srgb,var(--color-foreground)_4%,var(--color-background))] group-data-[drop-target]/row:bg-[color-mix(in_srgb,var(--color-primary)_10%,var(--color-background))] group-data-[state=selected]/row:bg-[color-mix(in_srgb,var(--color-info)_10%,var(--color-background))] group-data-[state=selected]/row:group-hover/row:bg-[color-mix(in_srgb,var(--color-info)_15%,var(--color-background))]",
+      COLUMN_MOTION,
       TOOLBAR_ROW_MIN_HEIGHT,
       className,
     )}

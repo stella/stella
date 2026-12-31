@@ -305,7 +305,9 @@ test("fallback wording follows its handle and removal waits for confirmation", a
   const fields = () =>
     list.getAllByLabelText<HTMLTextAreaElement>(labels.entryPlaceholder);
   for (const text of ["First wording", "Second wording"]) {
-    fireEvent.click(list.getByText(`+ ${labels.addRule}`));
+    fireEvent.click(
+      list.getByRole("button", { name: messages.templates.conditionAddRule }),
+    );
     const field = fields().at(-1);
     if (!field) {
       throw new Error("expected new fallback");
@@ -380,7 +382,24 @@ test("position status stays accessible and the outline marks an inactive positio
     view.getByRole("navigation", { name: labels.outline }),
   );
   const off = outline.getByText(messages.knowledge.mcp.off);
-  expect(off.classList.contains("sr-only")).toBe(false);
+  expect(off.classList.contains("sr-only")).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: labels.collapsePosition }));
+  const row = toggle.closest("li");
+  if (!row) {
+    throw new Error("expected a position row");
+  }
+  expect(
+    within(row)
+      .getByText(messages.knowledge.mcp.off)
+      .classList.contains("sr-only"),
+  ).toBe(false);
+  fireEvent.click(
+    within(row).getByRole("button", { name: labels.expandPosition }),
+  );
+  fireEvent.click(
+    within(row).getByRole("switch", { name: labels.enablePosition }),
+  );
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
 });
 
 test("moving an issue from the outline also reorders the editable positions", async () => {
@@ -428,7 +447,7 @@ test("moving an issue from the outline also reorders the editable positions", as
     const handles = view.getAllByRole("button", {
       name: `${labels.reorderPosition} Renewal`,
     });
-    expect(handles).toHaveLength(2);
+    expect(handles).toHaveLength(1);
     for (const handle of handles) {
       expect(handle.matches(":disabled, [aria-disabled=true]")).toBe(true);
     }
@@ -556,7 +575,12 @@ test("deleting an edited real draft before autosave closes the tab without parki
   });
   await act(async () => {
     fireEvent.click(
-      view.getByRole("button", {
+      view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );
@@ -821,7 +845,7 @@ const assertLifecycleOracle = async (
     const name = real.view.getByLabelText(messages.common.name);
     const description = real.view.getByLabelText(messages.common.description);
     if (
-      !(name instanceof HTMLInputElement) ||
+      !(name instanceof HTMLTextAreaElement) ||
       !(description instanceof HTMLTextAreaElement)
     ) {
       throw new TypeError(
@@ -1354,7 +1378,12 @@ const persistentFailureLifecycle = async (
 const deleteLifecycle = async (model: LifecycleModel, real: LifecycleReal) => {
   await act(async () => {
     fireEvent.click(
-      real.view.getByRole("button", {
+      real.view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      real.view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );

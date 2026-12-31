@@ -4,7 +4,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import * as v from "valibot";
 
-import { apiPut, E2E_API_ORIGIN } from "../helpers/api";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import { apiPut, apiUploadTemplate, E2E_API_ORIGIN } from "../helpers/api";
 import { LOADED_MAIN, ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { createTestCorrespondence } from "../helpers/correspondence";
 import {
@@ -12,6 +14,7 @@ import {
   registerDeferredE2eCleanup,
 } from "../helpers/deferred-cleanup";
 import { createUploadedDocumentRoute } from "../helpers/document";
+import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { openMatterInfo } from "../helpers/matter-page";
 import { watchApiActivity } from "../helpers/network";
 import { findPhoneLayoutProblems } from "../helpers/phone-layout";
@@ -71,6 +74,30 @@ test.describe("pages fit a phone", () => {
     await registerDeferredE2eCleanup(testInfo.project.outputDir, {
       type: E2E_CLEANUP_TARGET_TYPE.CONTACT,
       id: contactId,
+    });
+    // A list without a row is an empty state: only rows show whether it fits.
+    const { id: clauseId } = v.parse(
+      v.object({ id: v.string() }),
+      await apiPut(apiRequest, "/clauses", {
+        title: "Phone layout clause",
+        body: [{ text: "Each party keeps the other's information private." }],
+      }),
+    );
+    await registerDeferredE2eCleanup(testInfo.project.outputDir, {
+      type: E2E_CLEANUP_TARGET_TYPE.CLAUSE,
+      id: clauseId,
+    });
+    const { id: templateId } = await apiUploadTemplate(apiRequest, {
+      name: "Phone layout template",
+      file: {
+        name: "phone-layout-template.docx",
+        mimeType: DOCX_MIME_TYPE,
+        buffer: await docxWithParagraphs(["The parties agree as follows."]),
+      },
+    });
+    await registerDeferredE2eCleanup(testInfo.project.outputDir, {
+      type: E2E_CLEANUP_TARGET_TYPE.TEMPLATE,
+      id: templateId,
     });
     const documentRoute = await createUploadedDocumentRoute({
       fileName: "phone-layout.docx",

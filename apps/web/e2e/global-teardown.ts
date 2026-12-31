@@ -23,8 +23,14 @@ const cleanupTarget = async (
   target: E2eCleanupTarget,
 ): Promise<void> => {
   switch (target.type) {
+    case E2E_CLEANUP_TARGET_TYPE.CLAUSE:
+      await apiDelete(request, `/clauses/${target.id}`);
+      return;
     case E2E_CLEANUP_TARGET_TYPE.CONTACT:
       await apiDelete(request, `/contacts/${target.id}`);
+      return;
+    case E2E_CLEANUP_TARGET_TYPE.TEMPLATE:
+      await apiDelete(request, `/templates/${target.id}`);
       return;
     case E2E_CLEANUP_TARGET_TYPE.WORKSPACE:
       await deleteTestWorkspace(request, target.id);
@@ -100,7 +106,7 @@ const globalTeardown = async (config: FullConfig): Promise<void> => {
     await cleanupTargets(
       apiRequest,
       targets.filter(
-        (target) => target.type === E2E_CLEANUP_TARGET_TYPE.CONTACT,
+        (target) => target.type !== E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
       ),
     ),
   );
