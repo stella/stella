@@ -960,7 +960,7 @@
     "warmOff": "Izslēgts",
     "warmOffHint": "Tastatūrā izvēlieties “{action}”.",
     "warmQuiet": "Gaidīšanas laikā neieraksta.",
-    "warmReady": "Mikrofons paliek gatavs līdz {time}. Atgriezieties savā lietotnē un pieskarieties tastatūras mikrofonam.",
+    "warmReady": "Mikrofons paliek ieslēgts līdz {time}. Atgriezieties savā lietotnē un pieskarieties tastatūras mikrofonam.",
     "warmStart": "Ieslēgt tagad",
     "warmStop": "Izslēgt tagad",
     "warmTitle": "Atstāt mikrofonu ieslēgtu"

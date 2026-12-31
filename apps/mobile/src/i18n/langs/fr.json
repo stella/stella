@@ -960,7 +960,7 @@
     "warmOff": "Désactivé",
     "warmOffHint": "Sur le clavier, choisissez « {action} ».",
     "warmQuiet": "Aucun enregistrement en attente.",
-    "warmReady": "Le micro reste prêt jusqu’à {time}. Revenez à votre app et touchez le micro du clavier.",
+    "warmReady": "Le micro reste activé jusqu’à {time}. Revenez à votre app et touchez le micro du clavier.",
     "warmStart": "Activer maintenant",
     "warmStop": "Désactiver maintenant",
     "warmTitle": "Garder le micro activé"

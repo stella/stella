@@ -960,7 +960,7 @@
     "warmOff": "Išjungta",
     "warmOffHint": "Klaviatūroje pasirinkite „{action}“.",
     "warmQuiet": "Laukiant neįrašoma.",
-    "warmReady": "Mikrofonas liks parengtas iki {time}. Grįžkite į savo programą ir bakstelėkite klaviatūros mikrofoną.",
+    "warmReady": "Mikrofonas liks įjungtas iki {time}. Grįžkite į savo programą ir bakstelėkite klaviatūros mikrofoną.",
     "warmStart": "Įjungti dabar",
     "warmStop": "Išjungti dabar",
     "warmTitle": "Palikti mikrofoną įjungtą"

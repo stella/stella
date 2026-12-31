@@ -960,7 +960,7 @@
     "warmOff": "Disattivato",
     "warmOffHint": "Sulla tastiera scegli “{action}”.",
     "warmQuiet": "Non registra durante l’attesa.",
-    "warmReady": "Il microfono resta pronto fino alle {time}. Torna alla tua app e tocca il microfono della tastiera.",
+    "warmReady": "Il microfono resta acceso fino alle {time}. Torna alla tua app e tocca il microfono della tastiera.",
     "warmStart": "Attiva ora",
     "warmStop": "Disattiva ora",
     "warmTitle": "Mantieni acceso il microfono"

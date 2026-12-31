@@ -76,7 +76,6 @@ export const DictationSetting = ({
         store: deviceAccountStore,
       })
     ).unwrapOr(DEFAULT_DICTATION_PREFERENCES);
-  const t = useTranslations("settings");
   const [stored, setStored] = useState(read);
   const [models] = useState(
     async () => await readDictationModels({ fetch, source }),
@@ -147,11 +146,7 @@ export const DictationSetting = ({
           }}
           stored={stored}
           learned={
-            <SettingFold title={t("dictationLearnedTitle")} last>
-              {() => (
-                <DictationLearnedSetting session={session} source={source} />
-              )}
-            </SettingFold>
+            <DictationLearnedSetting session={session} source={source} />
           }
         />
       </Suspense>

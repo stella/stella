@@ -960,7 +960,7 @@
     "warmOff": "Ki",
     "warmOffHint": "A billentyűzeten válassza ezt: „{action}”.",
     "warmQuiet": "Várakozás közben nem rögzít.",
-    "warmReady": "A mikrofon eddig marad készenlétben: {time}. Térjen vissza az alkalmazásába, és koppintson a billentyűzet mikrofonjára.",
+    "warmReady": "A mikrofon eddig marad bekapcsolva: {time}. Térjen vissza az alkalmazásába, és koppintson a billentyűzet mikrofonjára.",
     "warmStart": "Bekapcsolás most",
     "warmStop": "Kikapcsolás most",
     "warmTitle": "Mikrofon bekapcsolva tartása"

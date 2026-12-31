@@ -960,7 +960,7 @@
     "warmOff": "Off",
     "warmOffHint": "On the keyboard, choose “{action}”.",
     "warmQuiet": "No recording while it waits.",
-    "warmReady": "The microphone is warm until {time}. Go back to your app and tap the keyboard’s microphone.",
+    "warmReady": "The microphone stays on until {time}. Go back to your app and tap the keyboard’s microphone.",
     "warmStart": "Turn on now",
     "warmStop": "Turn off now",
     "warmTitle": "Keep microphone on"

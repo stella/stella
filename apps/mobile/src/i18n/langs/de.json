@@ -960,7 +960,7 @@
     "warmOff": "Aus",
     "warmOffHint": "Wählen Sie auf der Tastatur „{action}“.",
     "warmQuiet": "In Bereitschaft wird nichts aufgenommen.",
-    "warmReady": "Das Mikrofon bleibt bis {time} bereit. Kehren Sie zu Ihrer App zurück und tippen Sie auf das Mikrofon der Tastatur.",
+    "warmReady": "Das Mikrofon bleibt bis {time} eingeschaltet. Kehren Sie zu Ihrer App zurück und tippen Sie auf das Mikrofon der Tastatur.",
     "warmStart": "Jetzt einschalten",
     "warmStop": "Jetzt ausschalten",
     "warmTitle": "Mikrofon eingeschaltet lassen"

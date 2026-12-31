@@ -16,6 +16,7 @@ import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
 
 import { syncLearned } from "@/components/learned-fixes-sync";
+import { SettingFold } from "@/components/setting-choices";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { deviceAccountStore } from "@/native/account-store";
 import {
@@ -41,6 +42,7 @@ export const DictationLearnedSetting = ({
   session: StoredSession;
   source: AccessTokenSource;
 }) => {
+  const t = useTranslations("settings");
   const read = async (): Promise<Stored> =>
     await readLearnedFixes(deviceAccountStore, session)
       .then((fixes): Stored => ({ status: "read", fixes }))
@@ -56,7 +58,7 @@ export const DictationLearnedSetting = ({
     setStored(again);
   };
 
-  // Once per opening, after the fixes kept here show; each change syncs on its own.
+  // Sync once on entering Dictation, even if the list stays closed.
   const syncOnOpen = useLatestCallback(() => {
     startSaving(syncAndShow);
   });
@@ -75,30 +77,34 @@ export const DictationLearnedSetting = ({
   };
 
   return (
-    <Suspense fallback={null}>
-      <LearnedFixes
-        onDelete={() => {
-          startSaving(async () => {
-            await deleteLearnedFixes(deviceAccountStore, session).catch(
-              () => undefined,
-            );
-            await syncAndShow();
-          });
-        }}
-        onRetry={() => {
-          startSaving(async () => {
-            const again = read();
-            await again;
-            setStored(again);
-          });
-        }}
-        onSwitch={(from, status) => {
-          save({ type: "switched", from, status });
-        }}
-        saving={saving}
-        stored={stored}
-      />
-    </Suspense>
+    <SettingFold title={t("dictationLearnedTitle")} last>
+      {() => (
+        <Suspense fallback={null}>
+          <LearnedFixes
+            onDelete={() => {
+              startSaving(async () => {
+                await deleteLearnedFixes(deviceAccountStore, session).catch(
+                  () => undefined,
+                );
+                await syncAndShow();
+              });
+            }}
+            onRetry={() => {
+              startSaving(async () => {
+                const again = read();
+                await again;
+                setStored(again);
+              });
+            }}
+            onSwitch={(from, status) => {
+              save({ type: "switched", from, status });
+            }}
+            saving={saving}
+            stored={stored}
+          />
+        </Suspense>
+      )}
+    </SettingFold>
   );
 };
 

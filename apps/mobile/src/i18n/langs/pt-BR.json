@@ -960,7 +960,7 @@
     "warmOff": "Desligado",
     "warmOffHint": "No teclado, escolha “{action}”.",
     "warmQuiet": "Não grava enquanto espera.",
-    "warmReady": "O microfone fica pronto até {time}. Volte ao seu app e toque no microfone do teclado.",
+    "warmReady": "O microfone fica ligado até {time}. Volte ao seu app e toque no microfone do teclado.",
     "warmStart": "Ligar agora",
     "warmStop": "Desligar agora",
     "warmTitle": "Manter o microfone ligado"

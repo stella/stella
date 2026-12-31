@@ -1,7 +1,9 @@
+import { Result } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { DICTATION_LEARNED_FIXES_PATH } from "@stll/api-contract/dictation-learned-fixes";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -10,6 +12,7 @@ import {
 import messages from "@/i18n/langs/en.json";
 import { reportTrialResult } from "@/state/keyboard-guide";
 import { device } from "@/test-support/device-modules";
+import { NO_ANNOUNCED_FIELDS } from "@/test-support/request-fields";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 const { act, useEffect } = await import("react");
@@ -21,7 +24,10 @@ plugin({
   name: "keyboard-native-fields",
   setup: (build) => {
     build.onResolve(
-      { filter: /^@stll\/ui\/(?:button|textarea|separator|dotted-detail)$/u },
+      {
+        filter:
+          /^@stll\/ui\/(?:button|textarea|separator|dotted-detail|switch)$/u,
+      },
       ({ path }) => ({
         path: fileURLToPath(
           new URL(
@@ -63,6 +69,7 @@ class Still {
 }
 void mock.module("react-native", () => ({
   ...rn,
+  Switch: () => <input type="checkbox" />,
   Animated: { Value: Still, View: rn.View },
   Keyboard: { isVisible: () => false, addListener: () => ({ remove: idle }) },
   AccessibilityInfo: {
@@ -420,4 +427,63 @@ test("switch help keeps the short hint in the same header when open", async () =
       container.textContent.includes("Citations use legal formatting."),
     ).toBe(expanded);
   }
+});
+
+test("opening Dictation syncs learned fixes once even with the list closed", async () => {
+  const { DictationSetting } = await import("./dictation-setting");
+  const session = {
+    signInId: "sign-in-1",
+    serverUrl: "https://stella.example.test",
+    issuer: "https://stella.example.test",
+    tokenEndpoint: "https://stella.example.test/oauth2/token",
+    clientId: "client-1",
+    resource: "https://stella.example.test/v1",
+    refreshToken: "refresh-1",
+    userId: "user-1",
+  };
+  const source = {
+    session: () => session,
+    accessToken: async () => Result.ok("access-1"),
+    invalidate: idle,
+    requestFields: NO_ANNOUNCED_FIELDS,
+  };
+  let reads = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      if (
+        new URL(new Request(input).url).pathname ===
+        DICTATION_LEARNED_FIXES_PATH
+      ) {
+        reads += 1;
+        return Response.json({ generation: 1, fixes: [] });
+      }
+      return new Response(null, { status: 503 });
+    },
+    { preconnect: idle },
+  );
+  const root = createRoot(container);
+  cleanup = () => {
+    root.unmount();
+    globalThis.fetch = previous;
+  };
+  await act(async () =>
+    root.render(
+      <IntlProvider timeZone="UTC" locale="en" messages={messages}>
+        <DictationSetting session={session} source={source} />
+      </IntlProvider>,
+    ),
+  );
+  expect(container.textContent).toContain(
+    messages.settings.dictationLearnedTitle,
+  );
+  expect(container.textContent).not.toContain(
+    messages.settings.dictationLearnedEmpty,
+  );
+  expect(reads).toBe(1);
+  await press(messages.settings.dictationLearnedTitle);
+  expect(container.textContent).toContain(
+    messages.settings.dictationLearnedEmpty,
+  );
+  expect(reads).toBe(1);
 });

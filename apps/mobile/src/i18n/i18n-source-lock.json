@@ -851,7 +851,7 @@
   "keyboardDictation.warmOff": "Off",
   "keyboardDictation.warmOffHint": "On the keyboard, choose “{action}”.",
   "keyboardDictation.warmQuiet": "No recording while it waits.",
-  "keyboardDictation.warmReady": "The microphone is warm until {time}. Go back to your app and tap the keyboard’s microphone.",
+  "keyboardDictation.warmReady": "The microphone stays on until {time}. Go back to your app and tap the keyboard’s microphone.",
   "keyboardDictation.warmStart": "Turn on now",
   "keyboardDictation.warmStop": "Turn off now",
   "keyboardDictation.warmTitle": "Keep microphone on",
