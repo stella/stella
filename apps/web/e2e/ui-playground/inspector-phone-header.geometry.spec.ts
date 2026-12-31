@@ -29,7 +29,7 @@ type HeaderGeometry = {
   header: Box;
   back: Box;
   switcher: Box | null;
-  nameLeft: number;
+  nameStart: number;
   close: Box;
 };
 
@@ -57,15 +57,20 @@ const readGeometry = async (
         height: rect.height,
       };
     };
+    // The title and placeholder may have different widths. Compare the leading edge.
+    const name = box(
+      '[data-slot="inspector-panel-header"] > div:first-child > :last-child',
+    );
     return {
       header: box('[data-slot="inspector-panel-header"]'),
       back: box('[data-slot="inspector-phone-navigation"] > button'),
       switcher: element.querySelector('[data-slot="inspector-tab-switcher"]')
         ? box('[data-slot="inspector-tab-switcher"]')
         : null,
-      nameLeft: box(
-        '[data-slot="inspector-panel-header"] > div:first-child > :last-child',
-      ).left,
+      nameStart:
+        getComputedStyle(element).direction === "rtl"
+          ? origin.width - name.left - name.width
+          : name.left,
       close: box(
         '[data-slot="inspector-panel-header"] > div:last-child > button:last-of-type',
       ),
