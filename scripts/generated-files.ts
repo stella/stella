@@ -2745,6 +2745,9 @@ const GENERATOR_DECLARATIONS = [
     check: [
       "bun",
       "test",
+      "--timeout",
+      // SCRIPT_TEST_TIMEOUT_MS, written out: reduced checkouts lack its module.
+      "35000",
       "./.oxlint-plugins/__tests__/ui-api-snapshot.test.ts",
     ],
     // Public UI exports and closed prop unions require explicit review and DESIGN.md intent.

@@ -2875,6 +2875,10 @@ test("every CI step and command that names a script or lint test states its limi
     ),
     ...shellFiles.map((file) => ({ file, text: source(file) })),
     ...rootPackageCommands(),
+    ...GENERATORS.map(({ id, check }) => ({
+      file: `scripts/generated-files.ts ${id}`,
+      text: (check ?? []).join(" "),
+    })),
   ];
   expect(
     texts.flatMap(({ file, text }) => scriptTestsWithoutLimit(file, text)),
