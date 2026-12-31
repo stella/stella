@@ -48,8 +48,12 @@ const FAILURE: &str = "dictation transcription request failed";
 const UNAVAILABLE: &str = "stella AI transcription is not enabled for this account";
 const STOPPED: &str = "dictation no longer goes to stella AI";
 const TIMED_OUT: &str = "stella AI transcription timed out";
-/// stella AI returned 429/503 (not a model refusal): retry when budget allows.
+/// stella AI returned 429/503 (not a model refusal) or a passing failure:
+/// retry when budget allows.
 const RETRY_LATER: &str = "stella AI is temporarily busy";
+/// stella AI returned 401/403: refresh sign-in/feature access once before
+/// treating the refusal as final.
+const AUTH_REFUSED: &str = "stella AI refused sign-in";
 /// Maximum transient 429/503 retries for one recording piece before failing.
 const RECORDING_RETRY_LATER_ATTEMPTS: usize = 4;
 /// stella AI does not take the model a chunk named: the model list changed.
@@ -365,8 +369,16 @@ fn refused(status: reqwest::StatusCode) -> String {
 }
 
 async fn read_bounded(response: reqwest::Response) -> Result<Vec<u8>, String> {
-  if !response.status().is_success() {
-    return Err(refused(response.status()));
+  let status = response.status();
+  if !status.is_success() {
+    if matches!(
+      status,
+      reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+    ) {
+      let delay = retry_after_delay(response.headers());
+      crate::dictation_live::CloudBudget::shared().note_retry_after(delay);
+    }
+    return Err(classify_status_error(status, &[]));
   }
   read_body(response, MAX_RESPONSE_BYTES).await
 }
@@ -379,7 +391,7 @@ async fn read_body(
   while let Some(chunk) = response
     .chunk()
     .await
-    .map_err(request_cause_logged(FAILURE))?
+    .map_err(request_cause_logged(RETRY_LATER))?
   {
     if body.len() + chunk.len() > limit {
       return Err("stella AI answer is too large".to_string());
@@ -415,8 +427,52 @@ fn retry_after_delay(headers: &reqwest::header::HeaderMap) -> Duration {
   crate::dictation_live::retry_after_from_header(raw, chrono::Utc::now())
 }
 
-/// A chunk's answer, [`MODEL_REFUSED`] when the API refused its model, or
-/// [`RETRY_LATER`] when the API returned a transient 429/503 refusal.
+/// Maps a non-success HTTP status and body to a model refusal, passing retry,
+/// one-shot sign-in refresh refusal, or permanent invalid-request error.
+fn classify_status_error(status: reqwest::StatusCode, body: &[u8]) -> String {
+  if refuses_model(status, body) {
+    return MODEL_REFUSED.to_string();
+  }
+  if matches!(
+    status,
+    reqwest::StatusCode::TOO_MANY_REQUESTS
+      | reqwest::StatusCode::SERVICE_UNAVAILABLE
+      | reqwest::StatusCode::REQUEST_TIMEOUT
+  ) || status.is_server_error()
+  {
+    return RETRY_LATER.to_string();
+  }
+  if matches!(
+    status,
+    reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+  ) {
+    return AUTH_REFUSED.to_string();
+  }
+  refused(status)
+}
+
+/// Classifies an internal transcription error into a passing [`CloudError::RetryLater`]
+/// or a final [`CloudError::Failed`]. A 401/403 triggers at most one sign-in/feature
+/// refresh before counting as final.
+fn classify_transcribe_error(
+  err: String,
+  auth_refreshed: &mut bool,
+  on_auth_refresh: impl FnOnce(),
+) -> CloudError {
+  if err == RETRY_LATER || err == TIMED_OUT {
+    return CloudError::RetryLater;
+  }
+  if err == AUTH_REFUSED && !*auth_refreshed {
+    *auth_refreshed = true;
+    on_auth_refresh();
+    return CloudError::RetryLater;
+  }
+  CloudError::Failed(err)
+}
+
+/// A chunk's answer, [`MODEL_REFUSED`] when the API refused its model,
+/// [`RETRY_LATER`] on passing 408/429/5xx failures, [`AUTH_REFUSED`] on
+/// 401/403, or a permanent refusal for invalid 4xx requests.
 async fn read_chunk_answer(response: reqwest::Response) -> Result<Vec<u8>, String> {
   let status = response.status();
   if status.is_success() {
@@ -430,14 +486,13 @@ async fn read_chunk_answer(response: reqwest::Response) -> Result<Vec<u8>, Strin
   let body = read_body(response, MAX_REFUSAL_BYTES)
     .await
     .unwrap_or_default();
-  if refuses_model(status, &body) {
-    return Err(MODEL_REFUSED.to_string());
-  }
-  if let Some(delay) = delay {
+  let classified = classify_status_error(status, &body);
+  if classified == RETRY_LATER
+    && let Some(delay) = delay
+  {
     crate::dictation_live::CloudBudget::shared().note_retry_after(delay);
-    return Err(RETRY_LATER.to_string());
   }
-  Err(refused(status))
+  Err(classified)
 }
 
 /// `future`'s result, or `elapsed` once `limit` passes.
@@ -543,7 +598,7 @@ async fn send_chunk(
       &client(chunk.timeout)?,
       &contract().transcribe_path,
       |request| request.multipart(form),
-      request_cause_logged(FAILURE),
+      request_cause_logged(RETRY_LATER),
     )
     .await?;
   chunk_text(response).await
@@ -569,7 +624,7 @@ async fn send_recording_chunk(
   )?
   .send()
   .await
-  .map_err(request_cause_logged(FAILURE))?;
+  .map_err(request_cause_logged(RETRY_LATER))?;
   chunk_text(response).await
 }
 
@@ -806,6 +861,8 @@ pub struct CloudSession {
   list_read: Option<ListRead>,
   /// The list was read again after the API refused the model.
   read_again: bool,
+  /// Sign-in / feature access was refreshed once after a 401/403 refusal.
+  auth_refreshed: bool,
 }
 
 /// The model a dictation uses, whether it reads vocabulary, and where its
@@ -849,6 +906,7 @@ impl CloudSession {
       pressed: None,
       list_read: None,
       read_again: false,
+      auth_refreshed: false,
     }
   }
 
@@ -901,13 +959,23 @@ impl CloudSession {
     );
     self.budget = budget;
     match text {
-      Some(Ok(text)) => Ok(text),
-      Some(Err(err)) if err == RETRY_LATER => Err(CloudError::RetryLater),
-      Some(Err(err)) => Err(CloudError::Failed(err)),
+      Some(Ok(text)) => {
+        self.auth_refreshed = false;
+        Ok(text)
+      }
+      Some(Err(err)) => Err(classify_transcribe_error(
+        err,
+        &mut self.auth_refreshed,
+        || {
+          crate::feature_access::refresh_now(
+            crate::feature_access::RefreshCause::DictationAiRefused,
+          );
+        },
+      )),
       None => {
         self.budget = Duration::ZERO;
         *slot_wait = Duration::ZERO;
-        Err(CloudError::Failed(TIMED_OUT.to_string()))
+        Err(CloudError::RetryLater)
       }
     }
   }
@@ -1636,7 +1704,7 @@ async fn models_for(account: AccountRequest) -> Result<CloudModels, String> {
   )?
   .send()
   .await
-  .map_err(request_cause_logged(FAILURE));
+  .map_err(request_cause_logged(RETRY_LATER));
   drop(account);
   let body = read_bounded(response?).await?;
   serde_json::from_slice(&body).map_err(json_cause_logged(FAILURE))
@@ -2750,5 +2818,90 @@ mod tests {
       Duration::from_secs(8),
       "only the two 1 s HTTP sends are deducted, never the 45 s retry slot wait"
     );
+  }
+
+  #[test]
+  fn cloud_error_table_classifies_every_error_kind_as_passing_or_final() {
+    use reqwest::StatusCode;
+
+    // 1. HTTP status classification (read_chunk_answer / read_bounded path).
+    let status_cases: &[(&str, StatusCode, &[u8], bool, bool)] = &[
+      // (name, status, body, passing_before_refresh, passing_after_refresh)
+      ("429_rate_limit", StatusCode::TOO_MANY_REQUESTS, b"", true, true),
+      ("503_busy", StatusCode::SERVICE_UNAVAILABLE, b"", true, true),
+      (
+        "503_model_unavailable",
+        StatusCode::SERVICE_UNAVAILABLE,
+        br#"{"code":"transcription_model_unavailable"}"#,
+        false,
+        false,
+      ),
+      ("500_internal", StatusCode::INTERNAL_SERVER_ERROR, b"", true, true),
+      ("502_bad_gateway", StatusCode::BAD_GATEWAY, b"", true, true),
+      ("504_gateway_timeout", StatusCode::GATEWAY_TIMEOUT, b"", true, true),
+      ("408_request_timeout", StatusCode::REQUEST_TIMEOUT, b"", true, true),
+      ("401_unauthorized", StatusCode::UNAUTHORIZED, b"", true, false),
+      ("403_forbidden", StatusCode::FORBIDDEN, b"", true, false),
+      ("400_bad_request", StatusCode::BAD_REQUEST, b"", false, false),
+      ("404_not_found", StatusCode::NOT_FOUND, b"", false, false),
+      ("405_method_not_allowed", StatusCode::METHOD_NOT_ALLOWED, b"", false, false),
+      ("413_payload_too_large", StatusCode::PAYLOAD_TOO_LARGE, b"", false, false),
+      ("415_unsupported_media", StatusCode::UNSUPPORTED_MEDIA_TYPE, b"", false, false),
+      ("422_unprocessable", StatusCode::UNPROCESSABLE_ENTITY, b"", false, false),
+    ];
+
+    for &(name, status, body, expected_first, expected_second) in status_cases {
+      let mut auth_refreshed = false;
+      let mut refresh_calls = 0usize;
+      let err1 = classify_status_error(status, body);
+      let first = classify_transcribe_error(err1, &mut auth_refreshed, || {
+        refresh_calls += 1;
+      });
+      assert_eq!(
+        matches!(first, CloudError::RetryLater),
+        expected_first,
+        "{name}: first attempt passing mismatch ({first:?})"
+      );
+      let err2 = classify_status_error(status, body);
+      let second = classify_transcribe_error(err2, &mut auth_refreshed, || {
+        refresh_calls += 1;
+      });
+      assert_eq!(
+        matches!(second, CloudError::RetryLater),
+        expected_second,
+        "{name}: second attempt passing mismatch ({second:?})"
+      );
+      if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+        assert_eq!(
+          refresh_calls, 1,
+          "{name}: sign-in/feature access must refresh exactly once"
+        );
+      } else {
+        assert_eq!(refresh_calls, 0, "{name}: unexpected sign-in refresh");
+      }
+    }
+
+    // 2. Non-HTTP error kinds (network, timeout/account lease, account/model/cancel refusals).
+    let direct_cases: &[(&str, &str, bool)] = &[
+      ("network_or_connection_reset", RETRY_LATER, true),
+      ("timeout_or_account_lease_busy", TIMED_OUT, true),
+      ("account_or_org_unavailable", UNAVAILABLE, false),
+      ("model_withdrawn", MODEL_WITHDRAWN, false),
+      ("model_unreadable", MODEL_UNREADABLE, false),
+      ("stopped_or_cancelled", STOPPED, false),
+      ("audio_too_large", "dictation audio is larger than stella AI accepts", false),
+      ("unreplaced_model_refused", MODEL_REFUSED, false),
+    ];
+    for &(name, err, expected_passing) in direct_cases {
+      let mut auth_refreshed = false;
+      let outcome = classify_transcribe_error(err.to_string(), &mut auth_refreshed, || {
+        panic!("{name}: unexpected sign-in refresh");
+      });
+      assert_eq!(
+        matches!(outcome, CloudError::RetryLater),
+        expected_passing,
+        "{name}: classification mismatch ({outcome:?})"
+      );
+    }
   }
 }

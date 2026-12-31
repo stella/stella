@@ -76,6 +76,8 @@ const FINAL_UPLOAD_RESERVE: usize = 1;
 /// room for a concurrent hands-free dictation, its pauses, and its final
 /// upload/repair while recordings use at most 15/min.
 pub(crate) const RECORDING_BUDGET_RESERVE: usize = 15;
+/// Longest passing-failure stall without a single success before it counts as final.
+const CLOUD_STALL_LIMIT: Duration = CLOUD_WINDOW;
 /// Maximum time the final upload waits for a slot to open in a full 60 s window
 /// when no local speech model is installed (cloud-only).
 pub(crate) const FINAL_UPLOAD_MAX_WAIT: Duration = CLOUD_WINDOW;
@@ -440,6 +442,13 @@ pub(crate) fn clamp_retry_after(delay: Duration) -> Duration {
   delay.clamp(MIN_RETRY_AFTER, MAX_RETRY_AFTER)
 }
 
+/// Growing pause after consecutive passing cloud failures (1 s, 2 s, 4 s, 8 s,
+/// 16 s, 32 s, 60 s), bounded by the shared retry rule.
+pub(crate) fn transient_backoff(consecutive_failures: u32) -> Duration {
+  let shift = consecutive_failures.saturating_sub(1).min(6);
+  clamp_retry_after(Duration::from_secs(1u64 << shift))
+}
+
 /// Shared retry-delay rule for dictation, repair, and recordings: parses a
 /// numeric `Retry-After` (seconds) or RFC 2822 / IMF-fixdate HTTP-date
 /// relative to `now`, clamping every valid value to `[MIN_RETRY_AFTER,
@@ -511,6 +520,12 @@ impl CloudBudget {
       .inner
       .lock()
       .unwrap_or_else(std::sync::PoisonError::into_inner)
+  }
+
+  /// Current reading of the budget's clock.
+  pub(crate) fn now(&self) -> Duration {
+    let mut inner = self.lock();
+    (inner.clock)()
   }
 
   /// Reserves and records one cloud request if `reserve` other slots remain
@@ -645,6 +660,10 @@ pub struct Transcription<T> {
   cancelled: Arc<AtomicBool>,
   /// Rolling 60 s window over all cloud requests (shared across dictations).
   cloud_budget: CloudBudget,
+  /// Consecutive passing cloud failures since the last successful upload.
+  consecutive_failures: u32,
+  /// Clock time of the first passing failure in the current unbroken stall.
+  stall_since: Option<Duration>,
   /// Wait hook used when the final upload must wait for a slot in a full window.
   sleep: Box<dyn FnMut(Duration) + Send>,
 }
@@ -703,6 +722,8 @@ impl<T: Transcribe> Transcription<T> {
       joined_over_resume: None,
       cancelled: Arc::new(AtomicBool::new(false)),
       cloud_budget,
+      consecutive_failures: 0,
+      stall_since: None,
       sleep: Box::new(sleep),
     }
   }
@@ -885,10 +906,23 @@ impl<T: Transcribe> Transcription<T> {
     }
   }
 
+  /// Whether passing cloud failures have stalled for [`CLOUD_STALL_LIMIT`]
+  /// in a row without a single success.
+  fn stall_exceeded(&self) -> bool {
+    self.stall_since.is_some_and(|since| {
+      self.cloud_budget.now().saturating_sub(since) >= CLOUD_STALL_LIMIT
+    })
+  }
+
   /// Sends stella AI the stretches that wait, once they are worth a request
   /// while recording goes on: sooner for the first request of the
   /// dictation. Defers when only the final-upload reserve remains.
   pub fn upload_due(&mut self) {
+    if self.stall_exceeded() && !self.waiting.is_empty() {
+      let mut slot_wait = self.slot_wait_limit();
+      let _sent = self.upload_front(FINAL_UPLOAD_RESERVE, &mut slot_wait);
+      return;
+    }
     let millis = if self.tally.requests == 0 {
       FIRST_UPLOAD_MILLIS
     } else {
@@ -909,6 +943,17 @@ impl<T: Transcribe> Transcription<T> {
     if self.waiting.is_empty() || !self.wants_audio() {
       return false;
     }
+    if self.stall_exceeded() {
+      if let Some(Waiting {
+        index,
+        samples,
+        gated_only,
+      }) = self.waiting.pop_front()
+      {
+        self.fall_back(index, samples, gated_only);
+      }
+      return false;
+    }
     if !self.cloud_budget.try_take(reserve) {
       return false;
     }
@@ -923,6 +968,8 @@ impl<T: Transcribe> Transcription<T> {
     self.tally.requests += 1;
     match self.transcriber.cloud_with_wait(&samples, slot_wait) {
       CloudOutcome::Text(text) => {
+        self.consecutive_failures = 0;
+        self.stall_since = None;
         self.record_chunk(index, &samples, &text, gated_only);
         if self.local_installed {
           self.kept.push(Kept {
@@ -934,6 +981,13 @@ impl<T: Transcribe> Transcription<T> {
         true
       }
       CloudOutcome::RetryLater => {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        let now = self.cloud_budget.now();
+        let since = *self.stall_since.get_or_insert(now);
+        if now.saturating_sub(since) >= CLOUD_STALL_LIMIT {
+          self.fall_back(index, samples, gated_only);
+          return false;
+        }
         // Put the batch back at the front in order, leaving texts untouched;
         // during recording this returns immediately without blocking.
         self.waiting.push_front(Waiting {
@@ -941,6 +995,9 @@ impl<T: Transcribe> Transcription<T> {
           samples,
           gated_only,
         });
+        self
+          .cloud_budget
+          .note_retry_after(transient_backoff(self.consecutive_failures));
         false
       }
       CloudOutcome::Failed => {
@@ -4692,10 +4749,12 @@ mod tests {
     transcription.add(0, speech(0, SECOND), Speech::Sustained);
     let (result, transcriber) = transcription.finish();
     assert_eq!(result, Ok("local fallback".to_string()));
-    assert_eq!(transcriber.attempts, 6);
+    // Growing pauses (1 s, 2 s, 4 s) within the 5 s local-fallback wait:
+    // attempts at t = 0 s, 1 s, 3 s, leaving 27 of 30 slots free.
+    assert_eq!(transcriber.attempts, 3);
     assert_eq!(*now.lock().unwrap(), LOCAL_FALLBACK_MAX_WAIT);
-    // Advance past the last attempt's 1 s Retry-After floor: 24 of 30 slots are free.
-    *now.lock().unwrap() += MIN_RETRY_AFTER;
+    // Advance past the last attempt's backoff: slots remain free.
+    *now.lock().unwrap() += Duration::from_secs(4);
     assert!(
       budget.try_take(0),
       "slots must remain free in the 30-slot window after Retry-After: 0 refusals"
@@ -4767,5 +4826,124 @@ mod tests {
       LOCAL_FALLBACK_MAX_WAIT,
       "total wait across upload_final and cloud_with_wait must never exceed 5 s"
     );
+  }
+
+  #[test]
+  fn passing_failures_grow_pauses_keep_audio_and_end_after_sixty_second_stall() {
+    struct AlwaysRetry {
+      at: Vec<Duration>,
+      clock: Arc<Mutex<Duration>>,
+    }
+    impl Transcribe for AlwaysRetry {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.at.push(*self.clock.lock().unwrap());
+        CloudOutcome::RetryLater
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let budget = CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    let mut transcription = Transcription::new(
+      AlwaysRetry {
+        at: Vec::new(),
+        clock: Arc::clone(&now),
+      },
+      Destination::Cloud,
+      false,
+    )
+    .with_budget(budget);
+
+    // First stretch fails transiently at t = 0 s; recording continues and keeps audio.
+    transcription.add(0, long(1), Speech::Sustained);
+    transcription.upload_due();
+    assert!(
+      !transcription.cloud_failed_permanently(),
+      "a single passing failure must not end the recording"
+    );
+    assert_eq!(transcription.transcriber.at, vec![Duration::ZERO]);
+
+    // Advance second by second up to 60 s: pauses must grow (1 s, 2 s, 4 s, 8 s, 16 s, 32 s)
+    // and at 60 s without a single success the stall must become final.
+    for sec in 1..=60u64 {
+      *now.lock().unwrap() = Duration::from_secs(sec);
+      transcription.upload_due();
+    }
+    assert!(
+      transcription.cloud_failed_permanently(),
+      "after 60 s in a row without one success, the failure must count as final"
+    );
+    // Attempts happen at 0 s, 1 s (+1), 3 s (+2), 7 s (+4), 15 s (+8), 31 s (+16);
+    // next pause is 32 s (63 s), so at 60 s the stall ends without spinning.
+    assert_eq!(
+      transcription.transcriber.at,
+      vec![
+        Duration::from_secs(0),
+        Duration::from_secs(1),
+        Duration::from_secs(3),
+        Duration::from_secs(7),
+        Duration::from_secs(15),
+        Duration::from_secs(31),
+      ]
+    );
+  }
+
+  #[test]
+  fn passing_failure_recovery_keeps_audio_and_resets_stall_timer() {
+    struct FlakyThenOk {
+      replies: VecDeque<CloudOutcome>,
+    }
+    impl Transcribe for FlakyThenOk {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.replies.pop_front().unwrap_or(CloudOutcome::Text("ok".into()))
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only dictation")
+      }
+    }
+
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let budget = CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    let mut transcription = Transcription::new(
+      FlakyThenOk {
+        replies: VecDeque::from([
+          CloudOutcome::RetryLater,
+          CloudOutcome::Text("first".into()),
+          CloudOutcome::RetryLater,
+          CloudOutcome::Text("second".into()),
+        ]),
+      },
+      Destination::Cloud,
+      false,
+    )
+    .with_budget(budget);
+
+    transcription.add(0, long(1), Speech::Sustained);
+    transcription.upload_due();
+    assert!(!transcription.cloud_failed_permanently());
+    // After 1 s backoff, retry succeeds and resets stall timer.
+    *now.lock().unwrap() = Duration::from_secs(1);
+    transcription.upload_due();
+    assert!(!transcription.cloud_failed_permanently());
+
+    // 70 s later, another passing failure starts a fresh 60 s stall window and recovers.
+    *now.lock().unwrap() = Duration::from_secs(71);
+    transcription.add(1, long(2), Speech::Sustained);
+    transcription.upload_due();
+    assert!(!transcription.cloud_failed_permanently());
+    *now.lock().unwrap() = Duration::from_secs(72);
+    transcription.upload_due();
+    assert!(!transcription.cloud_failed_permanently());
+
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("first second".to_string()));
   }
 }
