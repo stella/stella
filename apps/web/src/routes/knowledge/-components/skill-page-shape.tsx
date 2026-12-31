@@ -18,12 +18,6 @@ export const SKILL_TOOLS_CLASS =
 /** What the page says of the skill before its text. */
 export const SKILL_OVERVIEW_CLASS = `mx-auto flex w-full flex-col gap-4 pt-6 sm:pt-8 ${SKILL_EDITOR_WIDTH_CLASS}`;
 
-/** The skill’s icon beside its name. */
-export const SKILL_OVERVIEW_TITLE_CLASS = "flex min-w-0 items-center gap-3";
-
-/** Reserve the picker's height for readers and while loading. */
-export const SKILL_OVERVIEW_ICON_CLASS = "flex h-9 items-center sm:h-8";
-
 /** One card of the page. */
 export const SKILL_EDITOR_CARD_CLASS = "overflow-hidden rounded-xl border";
 

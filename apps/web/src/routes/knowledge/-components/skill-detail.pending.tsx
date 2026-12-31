@@ -8,8 +8,6 @@ import { skillViewSchema } from "@/lib/knowledge/skill-view.logic";
 import {
   SKILL_HEADER_CONTROLS_CLASS,
   SKILL_OVERVIEW_CLASS,
-  SKILL_OVERVIEW_ICON_CLASS,
-  SKILL_OVERVIEW_TITLE_CLASS,
   SKILL_TOOLS_CLASS,
 } from "@/routes/knowledge/-components/skill-page-shape";
 
@@ -34,17 +32,12 @@ export const SkillDetailPending = () => (
     <div aria-hidden="true" className="min-h-0 flex-1 overflow-hidden">
       <div className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview-pending">
         <div className="flex flex-col gap-2">
-          <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-            <p className={SKILL_OVERVIEW_ICON_CLASS}>
-              <FaceLabelPending className="w-7" />
-            </p>
-            <p
-              className={HEADING_VARIANT_CLASS_NAMES.title}
-              data-slot="skill-title"
-            >
-              <FaceLabelPending className="w-full max-w-96" />
-            </p>
-          </div>
+          <p
+            className={HEADING_VARIANT_CLASS_NAMES.title}
+            data-slot="skill-title"
+          >
+            <FaceLabelPending className="w-full max-w-96" />
+          </p>
           <p className="text-sm leading-relaxed">
             <FaceLabelPending className="w-full max-w-96" />
           </p>

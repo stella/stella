@@ -17,8 +17,6 @@ import {
   ListItemStatus,
   ListItemTitle,
 } from "@stll/ui/list";
-import type { SkillIconName } from "@stll/ui/skill-icon";
-import { SkillMark } from "@stll/ui/skill-mark";
 import { TabsPanel } from "@stll/ui/tabs";
 import { cn } from "@stll/ui/utils";
 
@@ -36,12 +34,9 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { SkillCitationReview } from "./skill-citation-review";
-import { SkillIconPicker } from "./skill-icon-picker";
 import {
   SKILL_EDITOR_WIDTH_CLASS,
   SKILL_OVERVIEW_CLASS,
-  SKILL_OVERVIEW_ICON_CLASS,
-  SKILL_OVERVIEW_TITLE_CLASS,
   SKILL_TITLE_SLOT,
   SKILL_TOOLS_CLASS,
 } from "./skill-page-shape";
@@ -69,10 +64,7 @@ type SkillOverviewProps = OverviewPanelProps & {
   description: string;
   descriptionField: ReactElement | null;
   detailsOpen: boolean;
-  icon: SkillIconName;
   name: string;
-  /** Null where the reader may not change the skill. */
-  onChangeIcon: ((icon: SkillIconName) => void) | null;
   onUse: () => void;
   /** Publishing is the page's main action while something waits for it. */
   waitsForPublishing: boolean;
@@ -119,9 +111,7 @@ export const SkillOverview = ({
   description,
   descriptionField,
   detailsOpen,
-  icon,
   name,
-  onChangeIcon,
   onUse,
   waitsForPublishing,
   ...summary
@@ -131,30 +121,14 @@ export const SkillOverview = ({
     <>
       <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
         <div className="flex flex-col gap-2">
-          <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-            <div className={SKILL_OVERVIEW_ICON_CLASS}>
-              {onChangeIcon === null ? (
-                <SkillMark icon={icon} size={32} />
-              ) : (
-                // The button's own padding must not push the icon off the edge.
-                <div className="-ms-3">
-                  <SkillIconPicker
-                    icon={icon}
-                    onPick={onChangeIcon}
-                    skill={{ description, name }}
-                  />
-                </div>
-              )}
-            </div>
-            <Heading
-              data-slot={SKILL_TITLE_SLOT}
-              level={1}
-              tabIndex={-1}
-              variant="title"
-            >
-              <bdi className="wrap-anywhere">{name}</bdi>
-            </Heading>
-          </div>
+          <Heading
+            data-slot={SKILL_TITLE_SLOT}
+            level={1}
+            tabIndex={-1}
+            variant="title"
+          >
+            <bdi className="wrap-anywhere">{name}</bdi>
+          </Heading>
           <SkillDescription
             key={detailsOpen ? "text" : "summary"}
             description={description}

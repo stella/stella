@@ -3,7 +3,10 @@ import * as v from "valibot";
 
 import { apiDelete, apiGet, apiPost } from "../helpers/api";
 import type { ApiOk } from "../helpers/route-mock";
-import { waitForStableGeometry } from "../helpers/stable-geometry";
+import {
+  stableBoundingBox,
+  waitForStableGeometry,
+} from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -130,6 +133,19 @@ for (const width of WIDTHS) {
           await header.evaluate(misplacedControls),
           `top bar at ${width} px`,
         ).toEqual([]);
+        const heading = page.getByRole("heading", {
+          level: 1,
+          name,
+          exact: true,
+        });
+        await expect(heading).toBeVisible();
+        const titleBox = await stableBoundingBox(page, heading);
+        const column = await stableBoundingBox(
+          page,
+          page.locator('[data-slot="skill-overview"] > div:first-child'),
+        );
+        expect(titleBox.x).toBe(column.x);
+        expect(titleBox.width).toBe(column.width);
         if (width <= 390) {
           await expect(
             header.getByRole("button", { name: "Publish", exact: true }),
@@ -205,6 +221,19 @@ for (const width of WIDTHS) {
             page.getByRole("heading", { level: 1, name, exact: true }),
           ).toHaveCount(1);
         }
+        const settings = page.getByRole("tabpanel", { name: "Settings" });
+        const field = await stableBoundingBox(
+          page,
+          settings.getByRole("textbox", { name: "Name", exact: true }),
+        );
+        const picker = settings.getByRole("button", { name: /^Change icon:/u });
+        const arrow = await stableBoundingBox(
+          page,
+          picker.locator("svg").last().locator("path, polyline"),
+        );
+        expect(
+          Math.abs(field.x + field.width - arrow.x - arrow.width),
+        ).toBeLessThanOrEqual(2);
       } finally {
         await apiDelete(request, `/skills/${id}`);
       }

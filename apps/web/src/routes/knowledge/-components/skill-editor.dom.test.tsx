@@ -1192,9 +1192,14 @@ test("switching off a published skill replaces its availability claim", async ()
   expect(screen.queryByText(overview.audiencePrivate)).toBeNull();
 });
 
-test("the icon beside the name opens the set, finds one by its name and saves it at once", async () => {
+test("Settings finds an icon by name and saves it at once", async () => {
   const { patches } = mount();
   const names = messages.knowledge.agentSkills.icons.names;
+  await screen.findByRole("heading", { level: 1 });
+  expect(
+    screen.queryByRole("button", { name: new RegExp(names.cap, "u") }),
+  ).toBeNull();
+  await openSettings();
   const trigger = await screen.findByRole("button", {
     name: new RegExp(names.cap, "u"),
   });
@@ -1236,6 +1241,12 @@ test("the icon beside the name opens the set, finds one by its name and saves it
 test("someone who cannot edit the skill reads its settings as text", async () => {
   const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
+  screen.getByText(messages.knowledge.agentSkills.settingsPage.icon);
+  expect(
+    screen.queryByRole("button", {
+      name: new RegExp(messages.knowledge.agentSkills.icons.names.cap, "u"),
+    }),
+  ).toBeNull();
   expect(patches).toEqual([]);
   expect(
     screen.getByText(messages.knowledge.agentSkills.settingsPage.auto),

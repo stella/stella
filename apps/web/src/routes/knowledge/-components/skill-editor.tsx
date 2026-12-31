@@ -236,9 +236,7 @@ type EditedSkillOverviewProps = Omit<
   | "contentHash"
   | "editingText"
   | "enabled"
-  | "icon"
   | "name"
-  | "onChangeIcon"
   | "onUse"
   | "published"
   | "scope"
@@ -246,12 +244,10 @@ type EditedSkillOverviewProps = Omit<
 > & {
   editedBody: string;
   canEditContent: boolean;
-  canEditIcon: boolean;
   /** Whether the draft differs from what is published. */
   changed: boolean;
   proposalOpen: boolean;
   filled: boolean;
-  onChangeIcon: (icon: SkillIconName) => void;
   onUse: (skill: SkillDetail) => void;
   /** Undefined until the skill is read. */
   skill: SkillDetail | undefined;
@@ -260,11 +256,9 @@ type EditedSkillOverviewProps = Omit<
 const EditedSkillOverview = ({
   editedBody,
   canEditContent,
-  canEditIcon,
   changed,
   proposalOpen,
   filled,
-  onChangeIcon,
   onUse,
   skill,
   ...overview
@@ -272,7 +266,7 @@ const EditedSkillOverview = ({
   if (filled || skill === undefined) {
     return null;
   }
-  const { icon, name, publication, scope } = skill;
+  const { name, publication, scope } = skill;
   return (
     <SkillOverview
       {...overview}
@@ -288,9 +282,7 @@ const EditedSkillOverview = ({
         editedBody !== skill.body || overview.description !== skill.description
       }
       enabled={skill.enabled}
-      icon={icon}
       name={name}
-      onChangeIcon={canEditIcon ? onChangeIcon : null}
       onUse={() => onUse(skill)}
       published={publication === "published"}
       scope={scope}
@@ -1649,7 +1641,6 @@ export function SkillEditor({
       >
         <EditedSkillOverview
           canEditContent={canEditContent}
-          canEditIcon={access !== "none"}
           canViewRecord={canViewMonitor}
           changed={changes !== null}
           proposalOpen={review.openProposalId !== null}
@@ -1677,7 +1668,6 @@ export function SkillEditor({
           tools={<SkillPageTools listRef={listRef} views={views} />}
           detailsOpen={resolvedTab === "text"}
           filled={filled}
-          onChangeIcon={changeIcon}
           onOpen={openFromOverview}
           onEditCitation={(path) => {
             fileNavigation?.select(

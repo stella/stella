@@ -120,11 +120,13 @@ export const SkillSettingsPanel = ({
           </SettingsRow>
           <SettingsRow control="value" title={tSettings("icon")}>
             {canEditIcon ? (
-              <SkillIconPicker
-                icon={icon}
-                onPick={onChangeIcon}
-                skill={skill}
-              />
+              <div className="-me-3">
+                <SkillIconPicker
+                  icon={icon}
+                  onPick={onChangeIcon}
+                  skill={skill}
+                />
+              </div>
             ) : (
               <SkillMark icon={icon} size={32} />
             )}
