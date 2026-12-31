@@ -820,13 +820,14 @@ export const InvoiceComposer = ({
     });
   };
 
+  const showReview = reviewing && !submit.isPending;
   return (
     <>
       {notice}
       <ComposerFrame
         lead={<TotalSoFar currency={currency} totals={totals} />}
         navigation={
-          reviewing ? null : (
+          showReview ? null : (
             <StepNav
               hasItems={hasItems}
               onStep={goTo}
@@ -836,7 +837,7 @@ export const InvoiceComposer = ({
           )
         }
         footer={
-          reviewing ? null : (
+          showReview ? null : (
             <ComposerFooter
               canSave={hasItems && vat.reason !== "no_vat_rate"}
               reviewDraft={payment.reviewDraft}
@@ -851,7 +852,7 @@ export const InvoiceComposer = ({
           )
         }
       >
-        {note.review}
+        {showReview && note.review}
         {step === "items" && (
           <ItemsStep
             choices={choices}
@@ -914,26 +915,28 @@ export const InvoiceComposer = ({
           />
         )}
         {step === "issue" && (
-          <InvoiceIssueStep
-            reviewDraft={payment.reviewDraft}
-            blockers={prefill.issueBlockers}
-            clientId={prefill.clientId}
-            onDetails={
-              note.editing || submit.isPending
-                ? undefined
-                : () => goTo("details")
-            }
-            buyerName={prefill.buyer.buyerName}
-            dueDate={dueDate}
-            lineCount={includedEntryIds.length + includedExpenses.length}
-          >
-            {payment.control({
-              pending: submit.isPending,
-              editing: note.editing,
-            })}
-          </InvoiceIssueStep>
+          <>
+            <InvoiceIssueStep
+              reviewDraft={payment.reviewDraft}
+              blockers={prefill.issueBlockers}
+              clientId={prefill.clientId}
+              onDetails={
+                note.editing || submit.isPending
+                  ? undefined
+                  : () => goTo("details")
+              }
+              buyerName={prefill.buyer.buyerName}
+              dueDate={dueDate}
+              lineCount={includedEntryIds.length + includedExpenses.length}
+            >
+              {payment.control({
+                pending: submit.isPending,
+                editing: note.editing,
+              })}
+            </InvoiceIssueStep>
+            {!submit.isPending && note.editor}
+          </>
         )}
-        {step === "issue" && !submit.isPending && note.editor}
       </ComposerFrame>
     </>
   );

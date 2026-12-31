@@ -52,7 +52,7 @@ const { INVOICE_PREFILL_PERMISSION } =
   await import("@/lib/organization/permissions/permission-grant");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
-const { invoiceByIdOptions } =
+const { invoiceActivityOptions, invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 
 const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
@@ -1781,6 +1781,36 @@ test("the selected note cannot change while the draft is being saved", async () 
     expect(drafts.at(0)).toMatchObject({
       notes: "We used AI to help with document review on this matter.",
     });
+    const pendingSave = screen.getByRole("button", {
+      name: messages.billing.invoiceComposer.saveDraft,
+    });
+    const client = clients.at(0) ?? panic("The composer mounts with a client");
+    const options = invoiceActivityOptions(
+      ownerGrant(INVOICE_PREFILL_PERMISSION),
+      { workspaceId: WORKSPACE_ID, userId: MEMBER.id, months: "2026-10" },
+    );
+    activityReplies.push(
+      Promise.resolve(
+        Response.json({ message: "Unavailable" }, { status: 500 }),
+      ),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: options.queryKey, exact: true });
+      await new Promise<void>((resolve) => {
+        notifyManager.schedule(resolve);
+      });
+    });
+    expect(client.getQueryState(options.queryKey)?.status).toBe("error");
+    expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: messages.billing.invoiceComposer.saveDraft,
+      }),
+    ).toBe(pendingSave);
+    expect(drafts).toHaveLength(1);
   } finally {
     gate.resolve(undefined);
     await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));
