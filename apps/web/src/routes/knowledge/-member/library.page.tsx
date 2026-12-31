@@ -129,7 +129,10 @@ import {
   contributorsOfRows,
   rowsOf,
 } from "@/features/library/contributors.logic";
-import { importFailureMessage } from "@/features/library/import-failure";
+import {
+  importFailureMessage,
+  libraryParseFailureKey,
+} from "@/features/library/import-failure";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -1630,15 +1633,15 @@ const useLibraryCatalogMutations = ({
               .readings.post(undefined, request),
           ),
       ),
-    onSuccess: ({ parseStatus }) => {
-      if (parseStatus === "ready") {
+    onSuccess: (result) => {
+      if (result.parseStatus === "ready") {
         stellaToast.success(t("internalLibrary.readAgainDone"));
         return;
       }
-      notifyUserError(
-        new Error(t("internalLibrary.statusReadAgainFailed")),
-        t("internalLibrary.statusReadAgainFailed"),
+      const message = t(
+        libraryParseFailureKey(result, "internalLibrary.statusReadAgainFailed"),
       );
+      notifyUserError(new Error(message), message);
     },
     onError: (error) => {
       notifyUserError(error, t(importFailureMessage(error)));

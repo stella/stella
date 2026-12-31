@@ -45,6 +45,7 @@ export type GatewayErrorCode =
       | "storeUnavailable"]
   | "configuration_unavailable"
   | "mcp_oauth_refresh_refused"
+  | "service_busy"
   | "upstream_unavailable";
 
 export type HandlerErrorCode = ApiRefusalCode | GatewayErrorCode;

@@ -28,9 +28,14 @@ import {
   readBilingualDocx,
 } from "@stll/folio-core/server";
 
+import {
+  type DocxLightPriority,
+  getDocxLightWorkerHost,
+} from "@/api/lib/file-scan/docx-parser-host";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { mintScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { recordReadWork } from "@/api/lib/observability/request-work";
+import { isDocxParserInProcessFallback } from "@/api/lib/runtime-worker-path";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 /**
@@ -49,25 +54,117 @@ export const derivedScannedFile = (
     source: { type: "derived", from: file.source },
   });
 
+const READ_ONLY_PARSED_DOCX: unique symbol = Symbol("read-only parsed docx");
+
+/**
+ * A parsed DOCX returned across the subprocess structured-clone boundary.
+ * Cross-process cloning strips internal non-enumerable folio-core symbols
+ * (`package-source-baseline`, `paragraphPropertySourceBinding`) needed for
+ * lossless DOCX re-serialization, so this branded type is for read-only AST
+ * inspection only — any operation that edits and saves must run whole inside
+ * the worker and return bytes.
+ */
+export type ReadOnlyParsedDocx = Awaited<ReturnType<typeof parseDocx>> & {
+  readonly [READ_ONLY_PARSED_DOCX]: true;
+};
+
+/**
+ * In-process DOCX parse retained in Part 1 exclusively for court ingestion
+ * adapters (`cz-uohs`, `hu-bhgy`) so scheduled dry-run replay (`replay-tick.js`)
+ * is untouched until Part 2 lands court-specific parking. Product/user callers
+ * must use {@link parseScannedDocxReadOnly}.
+ */
 export const parseScannedDocx = async (
   file: ScannedFile,
   options?: Parameters<typeof parseDocx>[1],
-) => {
+): Promise<Awaited<ReturnType<typeof parseDocx>>> => {
   recordReadWork("astParses");
   return await parseDocx(file.bytes, options);
 };
 
-export const scannedDocxToMarkdown = async (
-  file: ScannedFile,
-  options?: Parameters<typeof docxToMarkdown>[1],
-) => {
-  recordReadWork("documentConversions");
-  return await docxToMarkdown(file.bytes, options);
+const unwrapHostResult = <T>(result: Result<T, unknown>): T => {
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  return result.value;
 };
 
-export const extractScannedDocxText = async (file: ScannedFile) => {
+export const parseScannedDocxReadOnly = async (
+  file: ScannedFile,
+  options: Parameters<typeof parseDocx>[1] | undefined,
+  priority: DocxLightPriority,
+  signal?: AbortSignal,
+): Promise<ReadOnlyParsedDocx> => {
+  recordReadWork("astParses");
+  if (isDocxParserInProcessFallback()) {
+    return {
+      ...(await parseDocx(file.bytes, options)),
+      [READ_ONLY_PARSED_DOCX]: true as const,
+    };
+  }
+  return {
+    ...unwrapHostResult(
+      await getDocxLightWorkerHost().execute({
+        op: "parseDocx",
+        bytes: file.bytes,
+        options,
+        priority,
+        signal,
+      }),
+    ),
+    [READ_ONLY_PARSED_DOCX]: true as const,
+  };
+};
+
+export const scannedDocxToMarkdown = async (
+  file: ScannedFile,
+  options: Parameters<typeof docxToMarkdown>[1] | undefined,
+  priority: DocxLightPriority,
+  control?:
+    | AbortSignal
+    | {
+        readonly signal?: AbortSignal | undefined;
+        readonly deadlineAtMs?: number | undefined;
+      },
+): Promise<Awaited<ReturnType<typeof docxToMarkdown>>> => {
   recordReadWork("documentConversions");
-  return await extractDocxText(file.bytes);
+  if (isDocxParserInProcessFallback()) {
+    return await docxToMarkdown(file.bytes, options);
+  }
+  const signal = control instanceof AbortSignal ? control : control?.signal;
+  const deadlineAtMs =
+    control instanceof AbortSignal ? undefined : control?.deadlineAtMs;
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "docxToMarkdown",
+      bytes: file.bytes,
+      options,
+      priority,
+      signal,
+      deadlineAtMs,
+    }),
+  );
+};
+
+export const extractScannedDocxText = async (
+  file: ScannedFile,
+  priority: DocxLightPriority,
+  signal?: AbortSignal,
+  deadlineAtMs?: number,
+): Promise<Awaited<ReturnType<typeof extractDocxText>>> => {
+  recordReadWork("documentConversions");
+  if (isDocxParserInProcessFallback()) {
+    return await extractDocxText(file.bytes);
+  }
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "extractDocxText",
+      bytes: file.bytes,
+      priority,
+      signal,
+      deadlineAtMs,
+    }),
+  );
 };
 
 const readOnlyMessage = "This Word document can only be opened for reading.";
@@ -110,13 +207,70 @@ export const createBilingualDocxFromScanned = async (
   return { ...result, file: derivedScannedFile(file, result.buffer) };
 };
 
-export const readScannedBilingualDocx = async (file: ScannedFile) =>
-  await readBilingualDocx(file.bytes);
+export const readScannedBilingualDocx = async (
+  file: ScannedFile,
+  priority: DocxLightPriority,
+  signal?: AbortSignal,
+  deadlineAtMs?: number,
+): Promise<Awaited<ReturnType<typeof readBilingualDocx>>> => {
+  if (isDocxParserInProcessFallback()) {
+    return await readBilingualDocx(file.bytes);
+  }
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "readBilingualDocx",
+      bytes: file.bytes,
+      priority,
+      signal,
+      deadlineAtMs,
+    }),
+  );
+};
 
 export const extractScannedDocumentStyleSet = async (
   file: ScannedFile,
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
-) => await extractDocumentStyleSetFromDocx(file.bytes, options);
+  priority: DocxLightPriority,
+  control?:
+    | AbortSignal
+    | {
+        readonly signal?: AbortSignal | undefined;
+        readonly deadlineAtMs?: number | undefined;
+      },
+): Promise<Awaited<ReturnType<typeof extractDocumentStyleSetFromDocx>>> => {
+  if (isDocxParserInProcessFallback()) {
+    return await extractDocumentStyleSetFromDocx(file.bytes, options);
+  }
+  const signal = control instanceof AbortSignal ? control : control?.signal;
+  const deadlineAtMs =
+    control instanceof AbortSignal ? undefined : control?.deadlineAtMs;
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "extractDocumentStyleSet",
+      bytes: file.bytes,
+      options,
+      priority,
+      signal,
+      deadlineAtMs,
+    }),
+  );
+};
+
+/**
+ * Bounded pre-check in the light worker before opening a DOCX in-process for
+ * a live collaboration room. Cached per `${parserVersion}:${sha256}`.
+ */
+export const verifyScannedDocxSafeToOpen = async (
+  file: ScannedFile,
+  signal?: AbortSignal,
+): Promise<void> => {
+  if (isDocxParserInProcessFallback()) {
+    return;
+  }
+  unwrapHostResult(
+    await getDocxLightWorkerHost().verifySafeToOpen(file.bytes, signal),
+  );
+};
 
 export const openScannedDocxReviewer = async (
   file: ScannedFile,
@@ -125,8 +279,10 @@ export const openScannedDocxReviewer = async (
 
 export const openScannedRoomBase = async (
   file: ScannedFile,
-): ReturnType<typeof FolioDocxReviewer.openRoomBase> =>
-  await FolioDocxReviewer.openRoomBase(file.bytes);
+): ReturnType<typeof FolioDocxReviewer.openRoomBase> => {
+  await verifyScannedDocxSafeToOpen(file);
+  return await FolioDocxReviewer.openRoomBase(file.bytes);
+};
 
 // A decision may succeed in memory while its mark remains in a saved part.
 // Count the changes in the bytes that actually enter the comparison.

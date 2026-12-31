@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract";
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import type { Money } from "@stll/api-contract/billing-money";
+import { SERVICE_BUSY_CODE } from "@stll/api-contract/error";
 import {
   type SafeErrorBody,
   safeHandlerErrorResponseSchema,
@@ -2668,7 +2669,9 @@ const safeErrorTelemetryDisposition = (
   statusCode: number,
   code?: string,
 ): SafeErrorTelemetry =>
-  statusCode >= 500 && code !== ACTION_ADMISSION_CODES.featureDisabled
+  statusCode >= 500 &&
+  code !== ACTION_ADMISSION_CODES.featureDisabled &&
+  code !== SERVICE_BUSY_CODE
     ? "capture"
     : "log-only";
 
