@@ -2,10 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { MOVED_SETTINGS } from "@/routes/-moved-settings.logic";
 import { redirectMovedSettings } from "@/routes/-organization-settings-route";
-import {
-  redirectRouteComponent,
-  redirectTarget,
-} from "@/routes/-route-pending-view";
+import { redirectRoute } from "@/routes/-route-pending-view";
 import {
   settingsPageTitle,
   settingsPresentation,
@@ -26,11 +23,7 @@ export const Route = createFileRoute("/_protected/settings/account/desktop")({
   head: () => ({
     meta: [{ title: settingsPageTitle("/settings/account/connections") }],
   }),
-  staticData: {
-    redirectTarget: redirectTarget(
-      MOVED_SETTINGS["/settings/account/desktop"].to,
-    ),
+  ...redirectRoute(MOVED_SETTINGS["/settings/account/desktop"].to, {
     presentation: settingsPresentation("/settings/account/connections"),
-  },
-  component: redirectRouteComponent(),
+  }),
 });
