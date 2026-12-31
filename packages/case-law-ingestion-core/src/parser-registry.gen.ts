@@ -138,7 +138,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: 1,
 
-  [ADAPTER_KEYS.PL_COURTS]: 43,
+  [ADAPTER_KEYS.PL_COURTS]: 44,
 
   [ADAPTER_KEYS.PL_KIO]: 38,
 
@@ -298,7 +298,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: { version: PARSER_VERSIONS[ADAPTER_KEYS.IT_CONSTITUTIONAL], scope: {"type":"all","reason":"Read Italian constitutional decisions and their separately identified headnotes from annual XML archives."} },
 
-  [ADAPTER_KEYS.PL_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_COURTS], scope: {"type":"all","reason":"Recover printed titles, operative points, reasons headings and page continuations from SAOS legacy plaintext exports. The scope is confined to the SAOS source. Decode complete named HTML references in stripped publisher text."} },
+  [ADAPTER_KEYS.PL_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_COURTS], scope: {"type":"all","reason":"Printed angle brackets and HTML comments are distinguished from element tags. Stored rows do not index these shapes."} },
 
   [ADAPTER_KEYS.PL_KIO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIO], scope: {"type":"all","reason":"A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."} },
 

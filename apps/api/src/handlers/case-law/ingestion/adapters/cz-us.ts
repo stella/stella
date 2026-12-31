@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-us] Recorded pages read identically. Brackets without an element name stay in the text.
 import { panic, Result, TaggedError } from "better-result";
 
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
@@ -341,7 +342,7 @@ const extractLabel = (html: string, labelId: string): string | undefined => {
   if (!match?.[1]) {
     return undefined;
   }
-  return stripHtml(match[1]).trim() || undefined;
+  return stripHtml({ html: match[1] }).trim() || undefined;
 };
 
 /**
@@ -523,7 +524,7 @@ const extractDocContentText = (html: string): string | undefined => {
     return undefined;
   }
 
-  return stripHtml(body);
+  return stripHtml({ html: body });
 };
 
 /** Extract fulltext body from DocContent table. */

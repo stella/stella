@@ -7,15 +7,14 @@
  * their document the same way.
  */
 import { load } from "@stll/html";
+// parser-output-unchanged: Recorded documents retain their HTML or plain text classification.
+import { hasHtmlTags } from "@stll/html/stray-marks";
 
 import {
   RETENTION_TEXT_ABSENCE,
   type RetentionProjection,
 } from "@/api/handlers/case-law/ingestion/retention/retention-policy";
 import { htmlParagraphs } from "@/api/handlers/case-law/ingestion/retention/sources/html-paragraphs";
-
-/** Any start tag: a document without one is plain text, not markup. */
-const START_TAG = /<[a-z][^>]*>/iu;
 
 /** Plain text separates paragraphs with a blank line. */
 const plainParagraphs = (text: string): string[] =>
@@ -30,7 +29,7 @@ export const plDecisionContentProjection = (
   if (content.trim().length === 0) {
     return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };
   }
-  if (!START_TAG.test(content)) {
+  if (!hasHtmlTags(content)) {
     return {
       type: "source",
       source: { type: "paragraphs", paragraphs: plainParagraphs(content) },
