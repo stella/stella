@@ -1053,10 +1053,19 @@ const collectSlovakCourtDocuments = async ({
   const seed =
     seeds.get("sk-courts") ?? panic("Missing sk-courts fixture seed");
   const pdf = new PdfFixture();
-  pdf.addPage({ size: "a4" }).drawText("j e   v i n n ý", {
+  const page = pdf.addPage({ size: "a4" });
+  // The wide gap ends the bold span, where trimming it loses the boundary.
+  page.drawText("č í m   ", {
     x: 72,
     y: 700,
     size: 10,
+    font: "Helvetica-Bold",
+  });
+  page.drawText("s p á c h a l", {
+    x: 112,
+    y: 700,
+    size: 10,
+    font: "Helvetica",
   });
   for (const filename of [...SK_COURTS_DECISION_PDFS, null]) {
     const fixture =
