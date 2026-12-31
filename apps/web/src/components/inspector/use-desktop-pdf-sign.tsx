@@ -147,6 +147,28 @@ function waitingCancelAction(options: WaitingCancelOptions) {
   };
 }
 
+/**
+ * Closes a session whose signing ended before stella desktop opened: left
+ * open, it refuses the next signing of the same file until it expires. The
+ * person has moved on, so a failure is reported and not shown.
+ */
+async function closeDroppedSession(
+  session: Parameters<typeof cancelPdfSigningSession>[0],
+) {
+  const closed = await Result.tryPromise(
+    async () => await cancelPdfSigningSession(session),
+  );
+  if (Result.isError(closed)) {
+    getAnalytics().captureError(closed.error.cause, {
+      fingerprintKey: "useDesktopPdfSign.closeDroppedSession:cause",
+      scope: {
+        type: "handler",
+        handlerId: "useDesktopPdfSign.closeDroppedSession:cause",
+      },
+    });
+  }
+}
+
 type TextWithActionProps = {
   actionLabel: string;
   onAction: () => void;
@@ -307,10 +329,6 @@ export const useDesktopPdfSign = ({
       return;
     }
 
-    if (isRevoked()) {
-      return;
-    }
-
     const session = {
       sessionId: started.value.sessionId,
       workspaceId: target.workspaceId,
@@ -338,11 +356,13 @@ export const useDesktopPdfSign = ({
       });
     };
 
-    if (isRevoked()) {
-      return;
-    }
     // Set once the watcher has the session's outcome; it then owns the toast.
     const watch = { settled: false };
+    // Asked last: nothing may be awaited between this answer and the launch.
+    if (isRevoked()) {
+      await closeDroppedSession(session);
+      return;
+    }
     launchPdfSigningDeepLink(started.value.deepLinkUrl);
     stellaToast.update(toastId, {
       action: waitingCancelAction({
