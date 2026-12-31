@@ -117,3 +117,46 @@ test("a held Enter pastes the selected clip without triggering the focused Conti
   );
   expect(advances).toEqual([]);
 });
+
+test("Enter pastes the selected clip from the moment the clipboard shows", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, TRY_IT, {
+    language: "en",
+    platform: "mac",
+    scheme: "dark",
+  });
+  await page
+    .getByRole("button", { exact: true, name: en.onboarding.continue })
+    .focus();
+
+  // Press as soon as the open clipboard is in the page, before any later task.
+  const firstEnterTaken = page.evaluate(
+    async () =>
+      new Promise<boolean>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (document.querySelector("[data-sample-clipboard=open]") === null) {
+            return;
+          }
+          observer.disconnect();
+          const enter = new KeyboardEvent("keydown", {
+            bubbles: true,
+            cancelable: true,
+            code: "Enter",
+            key: "Enter",
+          });
+          document.activeElement?.dispatchEvent(enter);
+          resolve(enter.defaultPrevented);
+        });
+        observer.observe(document.body, {
+          attributes: true,
+          childList: true,
+          subtree: true,
+        });
+      }),
+  );
+  await emitTauriEvent(page, ONBOARDING_CLIPBOARD_SHORTCUT_EVENT, undefined);
+
+  expect(await firstEnterTaken).toBe(true);
+  await expect(page.getByText(en.onboarding.tryPasted)).toBeVisible();
+});
