@@ -336,6 +336,12 @@ type AnswerTableHeaderProps = {
   tableRef: RefObject<HTMLTableElement | null>;
 };
 
+const buildWorkbook = async (data: ReturnType<typeof answerSpreadsheet>) =>
+  await Result.tryPromise(async () => {
+    const { tableToXlsx } = await import("@stll/spreadsheet/xlsx");
+    return tableToXlsx(data, { worksheetName: "Table" });
+  }).then(Result.flatten);
+
 const AnswerTableHeader = ({
   actions,
   disabled,
@@ -364,10 +370,7 @@ const AnswerTableHeader = ({
     }
     const data = answerSpreadsheet(extractTableDataFromElement(table));
     setExporting(format);
-    const workbook = await Result.tryPromise(async () => {
-      const { tableToXlsx } = await import("@stll/spreadsheet/xlsx");
-      return tableToXlsx(data, { worksheetName: "Table" });
-    }).then(Result.flatten);
+    const workbook = await buildWorkbook(data);
     setExporting(null);
     if (workbook.isErr()) {
       notifyUserError(workbook.error, t("workspaces.views.exportFailed"));

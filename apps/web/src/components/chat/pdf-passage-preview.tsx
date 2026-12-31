@@ -8,9 +8,11 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { MeasuredPdfProvider } from "@/components/inspector/measured-pdf-provider";
-import { PeekPdfViewport } from "@/components/pdf/peek/peek-pdf-viewer";
 import { fileOptions } from "@/lib/files/queries";
+import { PDFPage } from "@/lib/pdf/pdf-page";
+import { PDFViewport } from "@/lib/pdf/pdf-viewport";
 import type { SearchMatchSummary } from "@/lib/search-match-navigation";
 import { fieldFileOptions } from "@/lib/workspaces/queries/entity-versions";
 
@@ -51,12 +53,16 @@ export const PdfPassagePreview = ({
   }
   return (
     <>
-      <div className="min-w-0 border-b px-3 py-2 text-xs font-medium">
+      <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2 text-xs font-medium">
+        <DocumentIcon
+          className="size-4 shrink-0"
+          mimeType={file.data.mimeType}
+        />
         <TruncatedText>
           <BidiText>{file.data.fileName}</BidiText>
         </TruncatedText>
       </div>
-      <div className="relative h-[min(22rem,48dvh)]">
+      <div className="document-preview-surface relative h-[min(22rem,48dvh)]">
         <MeasuredPdfProvider
           active
           surface="search-preview-pdf"
@@ -65,13 +71,14 @@ export const PdfPassagePreview = ({
           fallback={{ suspense: quote, error: quote }}
           onError={() => setMatch({ count: 0, truncated: false })}
         >
-          <PeekPdfViewport
+          <PDFViewport
             buffer={file.data.buffer}
             fileId={fieldId}
             pageSource="document"
-            scaleOffset={0}
-            colorMode="light"
-            underOverlayBar={false}
+            className="h-full"
+            contentClassName="relative space-y-2 pt-2"
+            invertColors={false}
+            renderPage={(props) => <PDFPage {...props} />}
             searchText={{ type: "passage", text }}
             onSearchMatchSummaryChange={setMatch}
           />
