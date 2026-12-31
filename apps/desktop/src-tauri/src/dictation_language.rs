@@ -195,18 +195,35 @@ pub fn normalize_detected(raw: Option<&str>) -> Option<&'static str> {
   canonical_code(primary)
 }
 
-/// The speaker's languages for Automatic cloud dictation: the inferred
-/// languages plus stella's interface language, with English last. Empty when
-/// a language was explicitly chosen or no languages were inferred.
+/// The speaker's languages for Automatic cloud dictation: every language of
+/// this computer, also those the local model lacks, plus stella's interface
+/// language, with English last. Empty when a language was explicitly chosen,
+/// when the computer names none, or when it names one whose script is not
+/// known here: no answer can then be ruled out by its script.
 pub fn automatic_speaker_languages(
   choice: &Choice,
-  inferred: &[&'static str],
+  tags: &[String],
   interface_locale: &str,
 ) -> Vec<&'static str> {
-  if !matches!(choice, Choice::Automatic) || inferred.is_empty() {
+  if !matches!(choice, Choice::Automatic) {
     return Vec::new();
   }
-  let mut languages = inferred.to_vec();
+  let mut languages = Vec::new();
+  for tag in tags
+    .iter()
+    .map(String::as_str)
+    .filter(|tag| tag.chars().any(char::is_alphanumeric))
+  {
+    let Some(language) = normalize_detected(Some(tag)) else {
+      return Vec::new();
+    };
+    if !languages.contains(&language) {
+      languages.push(language);
+    }
+  }
+  if languages.is_empty() {
+    return languages;
+  }
   if let Some(ui) = normalize_detected(Some(interface_locale))
     && !languages.contains(&ui)
   {
@@ -551,28 +568,55 @@ mod tests {
   }
 
   #[test]
-  fn automatic_speaker_languages_adds_interface_and_requires_automatic_with_inferred() {
-    assert_eq!(
-      automatic_speaker_languages(&Choice::Automatic, &["cs", "en"], "en"),
-      vec!["cs", "en"]
-    );
-    assert_eq!(
-      automatic_speaker_languages(&Choice::Automatic, &["cs", "en"], "sk"),
-      vec!["cs", "sk", "en"]
-    );
-    assert_eq!(
-      automatic_speaker_languages(&Choice::Automatic, &["en"], "cs"),
-      vec!["cs", "en"]
-    );
-    assert_eq!(
-      automatic_speaker_languages(&Choice::Automatic, &["cs", "en"], "pt-BR"),
-      vec!["cs", "pt", "en"]
-    );
-    assert!(automatic_speaker_languages(&Choice::Automatic, &[], "cs").is_empty());
+  fn automatic_speaker_languages_are_those_of_the_computer_and_the_interface() {
+    for (device, interface, expected) in [
+      (&["cs-CZ", "en-US"][..], "en", &["cs", "en"][..]),
+      (&["cs", "en"], "sk", &["cs", "sk", "en"]),
+      (&["en"], "cs", &["cs", "en"]),
+      (&["cs", "en", "", "-"], "pt-BR", &["cs", "pt", "en"]),
+      (&["cs-CZ", "en-US", "zh-Hans-CZ"], "en", &["cs", "zh", "en"]),
+      (&["ar", "cs"], "cs", &["ar", "cs"]),
+      (&["ja-JP"], "en", &["ja", "en"]),
+      (&[], "cs", &[]),
+      // A script stella does not know may be the right one.
+      (&["cs", "am-ET"], "cs", &[]),
+    ] {
+      assert_eq!(
+        automatic_speaker_languages(&Choice::Automatic, &tags(device), interface),
+        expected,
+        "{device:?}"
+      );
+    }
     assert!(
-      automatic_speaker_languages(&Choice::Language("cs"), &["cs", "en"], "en")
+      automatic_speaker_languages(&Choice::Language("cs"), &tags(&["cs", "en"]), "en")
         .is_empty()
     );
+  }
+
+  #[test]
+  fn a_language_only_stella_ai_knows_is_never_questioned() {
+    for (device, text, detected) in [
+      ("zh-Hans", "你好世界", "zh"),
+      ("ja-JP", "こんにちは", "ja"),
+      ("ko-KR", "안녕하세요", "ko"),
+      ("ar", "مرحبا بك", "ar"),
+      ("he-IL", "שלום", "he"),
+      ("hi-IN", "नमस्ते", "hi"),
+    ] {
+      let own = automatic_speaker_languages(
+        &Choice::Automatic,
+        &tags(&["cs-CZ", "en-US", device]),
+        "en",
+      );
+      for detected in [Some(detected), None] {
+        assert_eq!(
+          language_to_ask_again(text, detected, &own),
+          None,
+          "{device}"
+        );
+      }
+      assert_eq!(language_to_ask_again("Агов", Some("uk"), &own), Some("cs"));
+    }
   }
 
   #[test]

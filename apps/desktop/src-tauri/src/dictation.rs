@@ -1146,8 +1146,9 @@ pub fn installed_model() -> Option<PathBuf> {
 pub struct SpeakerLanguage {
   pub hint: Option<&'static str>,
   pub speaker: Vec<&'static str>,
-  /// Speaker languages for Automatic cloud dictation (inferred + interface
-  /// language); empty when a language was explicitly chosen or none inferred.
+  /// Every language of this computer and stella's interface language, for
+  /// Automatic cloud dictation; empty when a language was chosen or when one
+  /// of them is written in a script stella does not know.
   pub automatic_languages: Vec<&'static str>,
 }
 
@@ -1160,15 +1161,16 @@ pub fn language(app: &AppHandle) -> SpeakerLanguage {
 }
 
 fn speaker_language(app: &AppHandle, choice: Choice) -> SpeakerLanguage {
-  let inferred = match choice {
-    Choice::Automatic => dictation_language::inferred(app),
+  let tags = match choice {
+    Choice::Automatic => dictation_language::device_tags(app),
     Choice::Language(_) => Vec::new(),
   };
   let automatic_languages = dictation_language::automatic_speaker_languages(
     &choice,
-    &inferred,
+    &tags,
     crate::i18n::active_locale(),
   );
+  let inferred = dictation_language::infer(tags);
   SpeakerLanguage {
     hint: dictation_language::hint(&choice, &inferred),
     speaker: dictation_language::speaker_languages(&choice, &inferred),
