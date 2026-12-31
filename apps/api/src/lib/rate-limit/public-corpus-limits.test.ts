@@ -29,7 +29,7 @@ describe("public corpus capacity configuration", () => {
       PUBLIC_CORPUS_SEARCH_P95_SECONDS: 1,
       PUBLIC_CORPUS_AGGREGATE_P95_SECONDS: 2,
       PUBLIC_CORPUS_SITEMAP_P95_SECONDS: 30,
-      PUBLIC_CORPUS_SEARCH_ADDRESS_MAX: 30,
+      PUBLIC_CORPUS_SEARCH_ADDRESS_MAX: 60,
     });
     expect(getPublicCorpusLimits(configuration)).toEqual({
       totalConcurrency: 6,
@@ -37,7 +37,7 @@ describe("public corpus capacity configuration", () => {
       classes: {
         search: {
           concurrency: 4,
-          address: { duration: 60_000, max: 30 },
+          address: { duration: 60_000, max: 60 },
           global: { duration: 60_000, max: 480, localMax: 240 },
         },
         aggregate: {
@@ -105,7 +105,7 @@ describe("public corpus capacity configuration", () => {
     expect(limits.totalConcurrency).toBe(15);
     expect(limits.classes.search).toEqual({
       concurrency: 10,
-      address: { duration: 60_000, max: 30 },
+      address: { duration: 60_000, max: 60 },
       global: { duration: 60_000, max: 450, localMax: 150 },
     });
     expect(limits.classes.aggregate.global).toEqual({

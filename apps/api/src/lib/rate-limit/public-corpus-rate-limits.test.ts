@@ -458,7 +458,11 @@ describe("public corpus fleet request budgets", () => {
       corpusState.setConfig("PUBLIC_CORPUS_AGGREGATE_GLOBAL_MAX", 120);
       await using server = createApp(bindings.binding);
       for (const { path, method, limit } of [
-        { path: "/law/statutes/search", method: "POST", limit: 30 },
+        {
+          path: "/law/statutes/search",
+          method: "POST",
+          limit: getPublicCorpusClassPolicy().classes.search.address.max,
+        },
         { path: "/law/statutes/facets", method: "GET", limit: 60 },
         { path: "/law/sitemap/shards", method: "GET", limit: 99 },
       ]) {
@@ -846,7 +850,17 @@ describe("public corpus fleet request budgets", () => {
           ).status,
         ).toBe(200);
       }
-      expect(lines).toEqual([]);
+      // One refusal each, by the address; the fleet's budgets refused nothing.
+      expect(lines.map((line): unknown => JSON.parse(line))).toEqual([
+        {
+          budgetName: "api.public_corpus.aggregate.address",
+          RateLimitRejected: 1,
+        },
+        {
+          budgetName: "api.public_corpus.sitemap.address",
+          RateLimitRejected: 1,
+        },
+      ]);
     } finally {
       bindings.kill();
       resetMetricLineSinkForTesting();

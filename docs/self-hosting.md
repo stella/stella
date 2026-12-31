@@ -387,8 +387,10 @@ a slot is returned or the window resets. Source-fetch work has its own 10/minute
 user budget.
 
 Every quota rejection emits a `rate_limit.rejected` structured log with `budget`,
-`budget.keyKind`, and `budget.windowMs`, plus a `RateLimitRejected` counter labelled
-by `budgetName`. These observations contain no caller identifiers or addresses.
+`budget.keyKind`, `budget.windowMs`, and `client.address_source` (`page_build` for a
+read made while the web server built a page), plus a `RateLimitRejected` counter
+labelled by `budgetName`. These observations contain no caller identifiers or
+addresses.
 
 | Environment variables                                                                                                            |       Default maximum |                                               Default window |
 | -------------------------------------------------------------------------------------------------------------------------------- | --------------------: | -----------------------------------------------------------: |

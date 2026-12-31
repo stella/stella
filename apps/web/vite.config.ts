@@ -33,6 +33,7 @@ import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { precompiledMessagesPlugin } from "./scripts/precompiled-messages-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
+import { serverOnlyBuildGuard } from "./server-only-build-guard.ts";
 import { WEB_BUILD_TARGET } from "./src/lib/browser-support/browser-floor.ts";
 
 export { REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE } from "@stll/scripts/src/react-compiler-options";
@@ -363,6 +364,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     stellaLogoPlugin(),
     devRouteBuildGuard(),
     chatRuntimeBuildGuard(),
+    serverOnlyBuildGuard(),
     chunkModulesPlugin(),
     bootChainPreloadsPlugin(),
     precompiledMessagesPlugin(),
