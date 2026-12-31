@@ -105,6 +105,7 @@ jobs:
       - name: Say that the specs did not run
         if: steps.e2e-stack.outcome == 'failure'
         timeout-minutes: 1
+        continue-on-error: true
         run: |
           echo "The browser stack did not start, so the changed specs were not repeated." >> "$GITHUB_STEP_SUMMARY"
 
@@ -122,6 +123,7 @@ jobs:
       - name: Configure flaky-test quarantine
         if: steps.e2e-stack.outcome == 'success'
         timeout-minutes: 1
+        continue-on-error: true
         uses: ./.github/actions/flaky-test-quarantine
 
       # A test that fails once in thirty runs needs many attempts to show it, so
@@ -150,8 +152,12 @@ jobs:
       - name: Report the attempts
         if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
         timeout-minutes: 1
+        continue-on-error: true
         run: bun scripts/repeat-changed-specs.ts report --results "$RESULTS"
 
+      # The one step that can fail this job: every job that starts the API must
+      # run it, and scripts/committed-side-effects-workflows.test.ts wants its
+      # result to count.
       - name: Check that jobs start after their writes commit
         timeout-minutes: 1
         if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
@@ -160,6 +166,7 @@ jobs:
       - name: Upload the traces
         if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
         timeout-minutes: 3
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: repeat-changed-specs-attempt-${{ github.run_attempt }}

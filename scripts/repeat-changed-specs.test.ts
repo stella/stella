@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
 import {
   annotations,
+  readResults,
   repeatedTests,
   report,
   specsToRepeat,
@@ -74,7 +77,9 @@ describe("the report", () => {
     expect(text).toContain(
       "failed in attempt 1, 2 of 2. It failed every time.",
     );
-    expect(text).not.toContain("steady\n\n`a.spec.ts:3` failed in attempt  ");
+    for (const name of ["group › steady", "cut off", "group › skipped"]) {
+      expect(text).not.toContain(`### ${name}`);
+    }
   });
 
   test("warns once for each failed test and never as an error", () => {
@@ -84,7 +89,19 @@ describe("the report", () => {
     ]);
   });
 
-  test("says so when the specs did not run", () => {
+  test("says so when the result is missing or cut in half", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "repeat-changed-specs-"));
+    try {
+      const file = path.join(directory, "results.json");
+      expect(readResults(file)).toBeUndefined();
+      const whole = JSON.stringify(results);
+      writeFileSync(file, whole);
+      expect(readResults(file)).toHaveLength(5);
+      writeFileSync(file, whole.slice(0, whole.length / 2));
+      expect(readResults(file)).toBeUndefined();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
     expect(report(undefined).join("\n")).toContain("The specs did not run");
   });
 });
@@ -107,11 +124,13 @@ const workflow = async (name: string) =>
 test("the workflow decides nothing: a pull request only, and no failed test fails it", async () => {
   const { on, jobs } = await workflow("repeat-changed-specs.yml");
   expect(Object.keys(on)).toEqual(["pull_request"]);
-  const steps = new Map(jobs["repeat"]?.steps.map((step) => [step.name, step]));
-  for (const name of [
-    "Setup production browser stack",
-    "Repeat the changed specs",
-  ]) {
-    expect(steps.get(name)?.["continue-on-error"], name).toBe(true);
-  }
+  const steps = jobs["repeat"]?.steps ?? [];
+  const stack = steps.findIndex(({ id }) => id === "e2e-stack");
+  expect(stack).toBeGreaterThan(-1);
+  expect(
+    steps
+      .slice(stack)
+      .filter((step) => step["continue-on-error"] !== true)
+      .map(({ name }) => name),
+  ).toEqual(["Check that jobs start after their writes commit"]);
 });

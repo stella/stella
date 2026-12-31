@@ -5,8 +5,8 @@
 //   What the repeated runs of those specs showed. Never fails for a failed
 //   test: the workflow reports and decides nothing.
 
-import { panic } from "better-result";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { panic, Result } from "better-result";
+import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
@@ -96,6 +96,14 @@ export const repeatedTests = (json: unknown): RepeatedTest[] => {
   return [...tests.values()];
 };
 
+/** Nothing for a missing report, or one the time limit cut in half. */
+export const readResults = (file: string): RepeatedTest[] | undefined => {
+  const read = Result.try(() =>
+    repeatedTests(JSON.parse(readFileSync(file, "utf-8"))),
+  );
+  return read.isOk() ? read.value : undefined;
+};
+
 const failedAttempts = ({ attempts }: RepeatedTest) =>
   attempts.flatMap(({ failed }, index) => (failed ? [index + 1] : []));
 
@@ -110,7 +118,12 @@ const ERROR_LINES = 12;
 export const report = (tests: readonly RepeatedTest[] | undefined) => {
   const heading = "## Changed browser specs, repeated (report only)";
   if (!tests) {
-    return [heading, "", "The specs did not run, so this says nothing.", ""];
+    return [
+      heading,
+      "",
+      "The specs did not run to a readable result, so this says nothing.",
+      "",
+    ];
   }
   const failed = tests.filter((test) => failedAttempts(test).length > 0);
   const ran = tests
@@ -139,6 +152,8 @@ export const report = (tests: readonly RepeatedTest[] | undefined) => {
         .slice(0, ERROR_LINES),
       "```",
     ]),
+    "",
+    "The attempts share one seeded stack and run two at a time, so they can also disturb each other in a way the merge queue does not. A changed helper repeats nothing.",
     "",
   ];
 };
@@ -198,10 +213,7 @@ if (import.meta.main) {
     const specs = specsToRepeat(changedSince(values.base ?? panic(usage)));
     appendTo("GITHUB_OUTPUT", `specs=${specs.join(" ")}\n`);
   } else if (command === "report") {
-    const file = values.results ?? panic(usage);
-    const tests = existsSync(file)
-      ? repeatedTests(JSON.parse(readFileSync(file, "utf-8")))
-      : undefined;
+    const tests = readResults(values.results ?? panic(usage));
     appendTo("GITHUB_STEP_SUMMARY", report(tests).join("\n"));
     for (const line of annotations(tests ?? [])) {
       process.stdout.write(`${line}\n`);
