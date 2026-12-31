@@ -83,7 +83,7 @@ const renderOpenThread = (persistedThread: ChatThreadRef | null = null) => {
 test("a local thread can be collapsed but has no full-chat destination", () => {
   const { view } = renderOpenThread();
   expect(
-    view.queryByRole("link", { name: messages.inspector.openChat }),
+    view.queryByRole("link", { name: messages.inspector.moveToMain }),
   ).toBeNull();
   expect(
     view.getByRole("button", { name: messages.chat.hideThread }),
@@ -100,7 +100,7 @@ test.each([
       ? { scope, threadId }
       : { scope: "workspace", workspaceId: "review", threadId },
   );
-  const link = view.getByRole("link", { name: messages.inspector.openChat });
+  const link = view.getByRole("link", { name: messages.inspector.moveToMain });
   expect(link.getAttribute("href")).toBe(url);
   fireEvent.click(view.getByRole("button", { name: messages.chat.hideThread }));
   expect(collapses).toEqual(["collapse"]);
@@ -110,55 +110,23 @@ const press = (target: Element) => {
   fireEvent.pointerDown(target, { button: 0 });
 };
 
-test("a press on the reader text flashes the collapse control and keeps the card open", () => {
-  const { collapses, cue, view } = renderOpenThread();
-  expect(cue()).toBeNull();
+test("reading, selecting and using other controls leave the open chat unchanged", () => {
+  const { collapses, cue, menu, view } = renderOpenThread();
+  const dialog = view.getByRole("dialog", { name: messages.chat.aiThread });
+  const reader = view.getByText(READER_TEXT);
 
-  press(view.getByText(READER_TEXT));
-
-  const flash = cue();
-  expect(flash).not.toBeNull();
-  expect(flash?.className).toContain("animate-attention-flash-twice");
-  expect(
-    view.getByRole("dialog", { name: messages.chat.aiThread }),
-  ).toBeTruthy();
+  for (const target of [
+    reader,
+    reader,
+    view.getByRole("textbox", { name: "Message" }),
+    view.getByText(ANSWER_TEXT),
+    menu,
+  ]) {
+    press(target);
+    expect(cue()).toBeNull();
+    expect(view.getByRole("dialog", { name: messages.chat.aiThread })).toBe(
+      dialog,
+    );
+  }
   expect(collapses).toEqual([]);
-  // The flash sits on the control that closes the card.
-  expect(
-    flash?.parentElement?.querySelector(
-      `button[aria-label="${messages.chat.hideThread}"]`,
-    ),
-  ).not.toBeNull();
-});
-
-test("each press on the reader restarts the flash", () => {
-  const { cue, view } = renderOpenThread();
-  const text = view.getByText(READER_TEXT);
-
-  press(text);
-  const first = cue();
-  press(text);
-
-  expect(cue()).not.toBeNull();
-  expect(cue()).not.toBe(first);
-});
-
-test("with reduced motion the flash holds still instead of fading", () => {
-  const { cue, view } = renderOpenThread();
-
-  press(view.getByText(READER_TEXT));
-
-  expect(cue()?.className).toContain("motion-reduce:animate-none");
-  expect(cue()?.className).toContain("motion-reduce:opacity-100");
-});
-
-test("presses on the chat itself or on a popup do not flash", () => {
-  const { cue, menu, view } = renderOpenThread();
-
-  press(view.getByRole("textbox", { name: "Message" }));
-  press(view.getByText(ANSWER_TEXT));
-  press(menu);
-  fireEvent.pointerDown(view.getByText(READER_TEXT), { button: 2 });
-
-  expect(cue()).toBeNull();
 });
