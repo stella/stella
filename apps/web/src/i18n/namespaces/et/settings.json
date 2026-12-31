@@ -1190,6 +1190,7 @@
         "updated": "Dokumenditeksti tuvastamise seadistus uuendatud"
       },
       "documentTypes": {
+        "addFailed": "Dokumendiliigi lisamine nurjus",
         "addPlaceholder": "Lisa dokumendiliik (nt tööleping)",
         "deleteFailed": "Dokumendiliigi kustutamine nurjus",
         "description": "stella liigitab dokumendid nende liikide järgi ja playbookid rakenduvad neile.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Dokumendiliigi nimi",
         "orderChanged": "Loend muutus. Teisaldamist ei salvestatud.",
         "orderFailed": "Teisaldamist ei salvestatud.",
+        "renameFailed": "Dokumendiliigi ümbernimetamine nurjus",
         "reorder": "Muuda dokumendiliigi järjestust",
         "title": "Dokumendiliigid"
       },

@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Kopā šonedēļ",
       "upcomingTasks": "Gaidāmā agenda"
     },
+    "partLoadNamed": "Neizdevās ielādēt: {name}",
+    "partSearch": "Meklēšana",
     "parties": {
       "addParty": "Pievienot pusi",
       "changeClient": "Mainīt klientu",
@@ -1571,6 +1573,9 @@
     "playbooks": {
       "autoRun": "Automātiska palaišana",
       "autoRunHint": "Automātiski nosaka un palaiž katru pārbaudes ceļvedi, kas atbilst dokumentu tipiem",
+      "autoRunNoMatch": "Šīs lietas dokumentiem neatbilst neviens pārbaudes ceļvedis",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, zero {# pārbaudes ceļvežu netika palaisti} one {# pārbaudes ceļvedis netika palaists} other {# pārbaudes ceļveži netika palaisti}}",
       "autoRunStarted": "Notiek palaišana: {count, plural, zero {# pārbaudes ceļvežu} one {# pārbaudes ceļvedis} other {# pārbaudes ceļveži}}",
       "projection": "Rādīt rezultātus kā",
       "projectionColumns": "Tabulas kolonnas",

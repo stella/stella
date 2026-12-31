@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Gesamt diese Woche",
       "upcomingTasks": "Anstehende Agenda"
     },
+    "partLoadNamed": "Laden fehlgeschlagen: {name}",
+    "partSearch": "Suche",
     "parties": {
       "addParty": "Partei hinzufügen",
       "changeClient": "Klient ändern",
@@ -1571,6 +1573,9 @@
     "playbooks": {
       "autoRun": "Automatisch ausführen",
       "autoRunHint": "Automatisch jedes zu den Dokumenttypen passende Playbook erkennen und ausführen",
+      "autoRunNoMatch": "Kein Playbook passt zu den Dokumenten in dieser Akte",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# Playbook wurde nicht ausgeführt} other {# Playbooks wurden nicht ausgeführt}}",
       "autoRunStarted": "{count, plural, one {# Playbook wird ausgeführt} other {# Playbooks werden ausgeführt}}",
       "projection": "Ergebnisse anzeigen als",
       "projectionColumns": "Tabellenspalten",

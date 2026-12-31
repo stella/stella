@@ -200,6 +200,9 @@ export type SafeErrorBody = {
   clause?:
     | { slotKey: string; id?: string | undefined; name?: string | undefined }
     | undefined;
+  /** The name of the document type a refused playbook is for, and the one its
+   *  columns in the matter wait for when that is another. */
+  playbookType?: { current: string; columns?: string | undefined } | undefined;
   contactUrl?: string;
   retryable?: boolean;
   /** Advised wait before retrying, in milliseconds. */

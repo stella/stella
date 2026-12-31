@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Totale questa settimana",
       "upcomingTasks": "Prossimi impegni"
     },
+    "partLoadNamed": "Caricamento non riuscito: {name}",
+    "partSearch": "Ricerca",
     "parties": {
       "addParty": "Aggiungi parte",
       "changeClient": "Cambia cliente",
@@ -1571,6 +1573,9 @@
     "playbooks": {
       "autoRun": "Esecuzione automatica",
       "autoRunHint": "Rileva ed esegui automaticamente ogni playbook corrispondente ai tipi dei documenti",
+      "autoRunNoMatch": "Nessun playbook corrisponde ai documenti di questa pratica",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook non è stato eseguito} many {# di playbook non sono stati eseguiti} other {# playbook non sono stati eseguiti}}",
       "autoRunStarted": "Esecuzione di {count, plural, one {# playbook} many {# playbook} other {# playbook}}",
       "projection": "Mostra i risultati come",
       "projectionColumns": "Colonne della tabella",

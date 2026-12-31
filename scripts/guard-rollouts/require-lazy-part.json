@@ -1,0 +1,19 @@
+{
+  "id": "require-lazy-part",
+  "rules": ["require-lazy-part/require-lazy-part"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-06T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "require-lazy-part/require-lazy-part",
+    "apps/web/src"
+  ]
+}

@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Total cette semaine",
       "upcomingTasks": "Agenda à venir"
     },
+    "partLoadNamed": "Chargement impossible : {name}",
+    "partSearch": "Recherche",
     "parties": {
       "addParty": "Ajouter une partie",
       "changeClient": "Changer de client",
@@ -1571,6 +1573,9 @@
     "playbooks": {
       "autoRun": "Exécution automatique",
       "autoRunHint": "Détecte et exécute automatiquement chaque playbook correspondant aux types des documents",
+      "autoRunNoMatch": "Aucun playbook ne correspond aux documents de ce dossier",
+      "autoRunRefusal": "{name} : {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook n’a pas été exécuté} many {# de playbooks n’ont pas été exécutés} other {# playbooks n’ont pas été exécutés}}",
       "autoRunStarted": "Exécution de {count, plural, one {# playbook} other {# playbooks} many {# playbooks}}",
       "projection": "Afficher les résultats sous forme de",
       "projectionColumns": "Colonnes du tableau",

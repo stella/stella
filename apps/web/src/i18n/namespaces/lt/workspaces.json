@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Viso šią savaitę",
       "upcomingTasks": "Būsima agenda"
     },
+    "partLoadNamed": "Nepavyko įkelti: {name}",
+    "partSearch": "Paieška",
     "parties": {
       "addParty": "Pridėti šalį",
       "changeClient": "Keisti klientą",
@@ -1571,6 +1573,9 @@
     "playbooks": {
       "autoRun": "Automatinis vykdymas",
       "autoRunHint": "Automatiškai aptinka ir vykdo kiekvieną peržiūros vadovą, atitinkantį dokumentų tipus",
+      "autoRunNoMatch": "Šios bylos dokumentų neatitinka joks peržiūros vadovas",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# peržiūros vadovas neįvykdytas} few {# peržiūros vadovai neįvykdyti} many {# peržiūros vadovo neįvykdyta} other {# peržiūros vadovų neįvykdyta}}",
       "autoRunStarted": "Vykdoma {count, plural, one {# peržiūros vadovas} few {# peržiūros vadovai} many {# peržiūros vadovo} other {# peržiūros vadovų}}",
       "projection": "Rodyti rezultatus kaip",
       "projectionColumns": "Lentelės stulpeliai",

@@ -1190,6 +1190,7 @@
         "updated": "Configuração de reconhecimento de texto atualizada"
       },
       "documentTypes": {
+        "addFailed": "Não foi possível adicionar o tipo de documento",
         "addPlaceholder": "Adicionar um tipo de documento (por exemplo, contrato de trabalho)",
         "deleteFailed": "Não foi possível excluir o tipo de documento",
         "description": "A stella organiza os documentos nesses tipos, e os playbooks se aplicam a eles.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Nome do tipo de documento",
         "orderChanged": "A lista mudou. A mudança de posição não foi salva.",
         "orderFailed": "A mudança de posição não foi salva.",
+        "renameFailed": "Não foi possível renomear o tipo de documento",
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },

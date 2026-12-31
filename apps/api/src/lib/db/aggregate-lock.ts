@@ -174,6 +174,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { columnsOfPlaybook } from "@/api/lib/workflow/playbook-columns";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateLockHolder } from "./aggregate-lock-definition";
@@ -6149,6 +6150,48 @@ export const lockSellerProfileForIssue = async ({
     )
     .for("no key update");
 };
+
+/**
+ * Held by whoever adds or renames a document type of the organization, so its
+ * names and their number stand until the transaction ends.
+ */
+export const lockOrganizationDocumentTypes = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
+  );
+};
+
+/** The columns of the matter a playbook run takes over, held for the run. */
+export const lockPlaybookColumns = async (
+  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
+  {
+    workspaceId,
+    playbookId,
+    sourceIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    playbookId: SafeId<"playbookDefinition">;
+    sourceIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      playbookSourceId: properties.playbookSourceId,
+      tool: properties.tool,
+      content: properties.content,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        columnsOfPlaybook(playbookId, sourceIds),
+      ),
+    )
+    .for("update");
 
 /**
  * Held by everyone who changes which series of a document type there are, and

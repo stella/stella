@@ -1190,6 +1190,7 @@
         "updated": "Document text recognition setting updated"
       },
       "documentTypes": {
+        "addFailed": "Couldn't add document type",
         "addPlaceholder": "Add a document type (e.g. Employment Agreement)",
         "deleteFailed": "Couldn't delete document type",
         "description": "stella sorts documents into these types, and playbooks apply to them.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Document type name",
         "orderChanged": "The list changed. Your move was not saved.",
         "orderFailed": "Your move was not saved.",
+        "renameFailed": "Couldn't rename document type",
         "reorder": "Reorder document type",
         "title": "Document types"
       },

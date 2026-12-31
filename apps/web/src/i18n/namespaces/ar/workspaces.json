@@ -1388,6 +1388,8 @@
       "totalThisWeek": "الإجمالي هذا الأسبوع",
       "upcomingTasks": "جدول الأعمال القادم"
     },
+    "partLoadNamed": "تعذّر تحميل: {name}",
+    "partSearch": "البحث",
     "parties": {
       "addParty": "إضافة طرف",
       "changeClient": "تغيير العميل",
@@ -1571,6 +1573,9 @@
     "playbooks": {
       "autoRun": "تشغيل تلقائي",
       "autoRunHint": "يكتشف ويشغّل تلقائيًا كل دليل مراجعة يطابق أنواع المستندات",
+      "autoRunNoMatch": "لا يطابق أي دليل مراجعة المستندات في هذا الملف القانوني",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, zero {تعذّر تشغيل # دليل مراجعة} one {تعذّر تشغيل دليل مراجعة واحد} two {تعذّر تشغيل دليلي مراجعة} few {تعذّر تشغيل # أدلة مراجعة} many {تعذّر تشغيل # دليل مراجعة} other {تعذّر تشغيل # دليل مراجعة}}",
       "autoRunStarted": "جارٍ تشغيل {count, plural, zero {لا أدلة مراجعة} one {دليل مراجعة واحد} two {دليلا مراجعة} few {# أدلة مراجعة} many {# دليل مراجعة} other {# دليل مراجعة}}",
       "projection": "عرض النتائج على شكل",
       "projectionColumns": "أعمدة الجدول",

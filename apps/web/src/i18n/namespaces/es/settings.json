@@ -1190,6 +1190,7 @@
         "updated": "Configuración de reconocimiento de texto actualizada"
       },
       "documentTypes": {
+        "addFailed": "No se pudo añadir el tipo de documento",
         "addPlaceholder": "Añadir un tipo de documento (p. ej., contrato de trabajo)",
         "deleteFailed": "No se pudo eliminar el tipo de documento",
         "description": "stella clasifica los documentos en estos tipos y los playbooks se aplican a ellos.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Nombre del tipo de documento",
         "orderChanged": "La lista cambió. No se guardó el cambio de posición.",
         "orderFailed": "No se guardó el cambio de posición.",
+        "renameFailed": "No se pudo cambiar el nombre del tipo de documento",
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },

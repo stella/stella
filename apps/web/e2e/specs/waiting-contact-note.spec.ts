@@ -80,17 +80,21 @@ test("a note that waited for the connection is stored for its author alone", asy
     );
     return id;
   };
+  // The page can hold the session of `outside`, and reading there would open
+  // the first organization for the page as well.
   const stored = async (id: string) =>
-    await apiGet<StoredContact>(await outside(first), `/contacts/${id}`);
-  const leaveAsAuthor = async (id: string) => {
+    await apiGet<StoredContact>(colleague.api, `/contacts/${id}`);
+  const leaveAsAuthor = async (lastName: string) => {
+    // Before `create` changes the organization of the session it may hold.
     await endSession(page);
+    const id = await create(lastName);
     await page.context().addCookies(author);
     await leaveNoteOffline(page, id);
+    return id;
   };
 
   await test.step("nobody else came", async () => {
-    const id = await create("Unchanged");
-    await leaveAsAuthor(id);
+    const id = await leaveAsAuthor("Unchanged");
     expect((await stored(id)).notes).toBeNull();
     expect(await answerOnceOnline(page, id)).toBe(200);
     expect((await stored(id)).notes).toBe(NOTE);
@@ -129,8 +133,7 @@ test("a note that waited for the connection is stored for its author alone", asy
   ];
   for (const { after, name, status, change } of others) {
     await test.step(name, async () => {
-      const id = await create("Refused");
-      await leaveAsAuthor(id);
+      const id = await leaveAsAuthor("Refused");
       await change();
       expect(await answerOnceOnline(page, id)).toBe(status);
       expect((await stored(id)).notes).toBeNull();
@@ -139,8 +142,7 @@ test("a note that waited for the connection is stored for its author alone", asy
   }
 
   await test.step("a colleague wrote another note meanwhile", async () => {
-    const id = await create("Changed");
-    await leaveAsAuthor(id);
+    const id = await leaveAsAuthor("Changed");
     const { updatedAt } = await stored(id);
     await apiPost(colleague.api, `/contacts/${id}`, {
       notes: "The colleague's note",

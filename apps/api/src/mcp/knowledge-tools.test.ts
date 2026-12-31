@@ -1412,6 +1412,15 @@ describe("MCP knowledge tools", () => {
       message: "The document-type scope cannot be resolved.",
       hint: "Configure a matching Document Type classifier before running it.",
     },
+    playbook_document_type_renamed: {
+      ok: false,
+      status: 409,
+      code: "playbook_document_type_renamed",
+      playbookType: { current: "Tenancy", columns: "Lease" },
+      retryable: false,
+      message: "The columns in this matter use another name of the type.",
+      hint: "Give the document type its former name back.",
+    },
     properties_limit_reached: {
       ok: false,
       status: 400,
@@ -1440,13 +1449,17 @@ describe("MCP knowledge tools", () => {
         }),
         toolName: "run_playbook",
       });
-      const { ok: _ok, status: _status, code, ...details } = refusal;
+      const { status, code } = refusal;
       expect(materializePlaybookRunMock).toHaveBeenCalledTimes(1);
       expect(result.isError).toBe(true);
       expect(parseToolPayload(result)).toEqual({
         error: {
-          code: "validation_error",
-          ...details,
+          code: status === 409 ? "conflict" : "validation_error",
+          message: refusal.message,
+          ...("hint" in refusal && {
+            hint: refusal.hint,
+            retryable: refusal.retryable,
+          }),
           issues: [
             {
               path: "",
@@ -1501,15 +1514,15 @@ describe("MCP knowledge tools", () => {
       error: {
         code: "validation_error",
         message:
-          "This playbook is scoped to a document type, but the workspace has no matching Document Type classifier to gate on.",
-        hint: "Configure a matching Document Type classifier, or change the playbook document-type scope before running it. An approved playbook runs on its approved scope until it is approved again.",
+          "This playbook is scoped to a document type whose current name the matter's Document Type column does not offer. Nothing was changed.",
+        hint: "Add the document type's current name to the options of the matter's Document Type column and classify the documents, or change the playbook document-type scope before running it. An approved playbook runs on its approved scope until it is approved again.",
         retryable: false,
         issues: [
           {
             path: "",
             code: "playbook_scope_unresolved",
             message:
-              "This playbook is scoped to a document type, but the workspace has no matching Document Type classifier to gate on.",
+              "This playbook is scoped to a document type whose current name the matter's Document Type column does not offer. Nothing was changed.",
             reason: "not_admitted",
           },
         ],
