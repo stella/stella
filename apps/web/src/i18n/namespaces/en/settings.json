@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "Name or word",
         "deleteAction": "Delete term",
-        "deleteConfirm": "Remove \"{value}\"? stella will no longer always look for it.",
+        "deleteConsequence": "stella will no longer always look for it when anonymizing.",
+        "deleteTitle": "Remove “{value}” from the list?",
         "emptyState": "Nothing on the list yet.",
         "importFiles": "Files you can import",
         "importHint": "TXT with one name or word per line. CSV with the columns canonical, label and variants, where a | separates several variants. JSON with the same fields.",

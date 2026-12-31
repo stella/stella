@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "Vārds vai nosaukums",
         "deleteAction": "Dzēst terminu",
-        "deleteConfirm": "Vai noņemt „{value}”? stella to vairs vienmēr nemeklēs.",
+        "deleteConsequence": "stella will no longer always look for it when anonymizing.",
+        "deleteTitle": "Remove “{value}” from the list?",
         "emptyState": "Saraksts vēl ir tukšs.",
         "importFiles": "Importējamie faili",
         "importHint": "TXT ar vienu vārdu vai nosaukumu katrā rindiņā. CSV ar kolonnām canonical, label un variants, kur vairākus variantus atdala |. JSON ar tiem pašiem laukiem.",

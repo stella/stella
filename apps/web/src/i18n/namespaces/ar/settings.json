@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "اسم أو كلمة",
         "deleteAction": "حذف المصطلح",
-        "deleteConfirm": "هل تريد إزالة «{value}»؟ لن تبحث stella عنه دائمًا بعد الآن.",
+        "deleteConsequence": "stella will no longer always look for it when anonymizing.",
+        "deleteTitle": "Remove “{value}” from the list?",
         "emptyState": "القائمة فارغة حتى الآن.",
         "importFiles": "الملفات التي يمكن استيرادها",
         "importHint": "‏TXT باسم أو كلمة واحدة في كل سطر. ‏CSV بالأعمدة canonical وlabel وvariants، وتفصل العلامة | بين الصيغ المتعددة. ‏JSON بالحقول نفسها.",

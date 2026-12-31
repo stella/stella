@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "Nimi või sõna",
         "deleteAction": "Kustuta termin",
-        "deleteConfirm": "Kas eemaldada „{value}“? stella ei otsi seda enam alati.",
+        "deleteConsequence": "stella will no longer always look for it when anonymizing.",
+        "deleteTitle": "Remove “{value}” from the list?",
         "emptyState": "Loend on veel tühi.",
         "importFiles": "Imporditavad failid",
         "importHint": "TXT, kus igal real on üks nimi või sõna. CSV veergudega canonical, label ja variants, kus mitut varianti eraldab |. JSON samade väljadega.",

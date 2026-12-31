@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "Név vagy szó",
         "deleteAction": "Kifejezés törlése",
-        "deleteConfirm": "Eltávolítja: „{value}”? A stella ezután nem keresi mindig.",
+        "deleteConsequence": "stella will no longer always look for it when anonymizing.",
+        "deleteTitle": "Remove “{value}” from the list?",
         "emptyState": "A lista még üres.",
         "importFiles": "Importálható fájlok",
         "importHint": "TXT, soronként egy névvel vagy szóval. CSV canonical, label és variants oszlopokkal, ahol több változatot | választ el. JSON ugyanezekkel a mezőkkel.",

@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "Jméno nebo slovo",
         "deleteAction": "Odebrat ze seznamu",
-        "deleteConfirm": "Odebrat „{value}“? stella to už nebude vždy hledat.",
+        "deleteConsequence": "Při anonymizaci to stella už nebude vždy hledat.",
+        "deleteTitle": "Odebrat „{value}“ ze seznamu?",
         "emptyState": "Seznam je zatím prázdný.",
         "importFiles": "Soubory k importu",
         "importHint": "TXT s jedním jménem nebo slovem na řádek. CSV se sloupci canonical, label a variants, kde více variant odděluje znak |. JSON se stejnými poli.",

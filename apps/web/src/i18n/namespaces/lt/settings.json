@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "Vardas arba žodis",
         "deleteAction": "Pašalinti terminą",
-        "deleteConfirm": "Pašalinti „{value}“? stella to nebeieškos visada.",
+        "deleteConsequence": "stella will no longer always look for it when anonymizing.",
+        "deleteTitle": "Remove “{value}” from the list?",
         "emptyState": "Sąrašas dar tuščias.",
         "importFiles": "Importuojami failai",
         "importHint": "TXT, kurio kiekvienoje eilutėje yra vienas vardas arba žodis. CSV su stulpeliais canonical, label ir variants, kur kelis variantus skiria |. JSON su tais pačiais laukais.",

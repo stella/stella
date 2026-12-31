@@ -849,7 +849,8 @@
       "anonymization": {
         "addPlaceholder": "Meno alebo slovo",
         "deleteAction": "Odstrániť zo zoznamu",
-        "deleteConfirm": "Odstrániť „{value}“? stella to už nebude vždy hľadať.",
+        "deleteConsequence": "stella will no longer always look for it when anonymizing.",
+        "deleteTitle": "Remove “{value}” from the list?",
         "emptyState": "Zoznam je zatiaľ prázdny.",
         "importFiles": "Súbory na import",
         "importHint": "TXT s jedným menom alebo slovom na riadok. CSV so stĺpcami canonical, label a variants, kde viac variantov oddeľuje znak |. JSON s rovnakými poľami.",
