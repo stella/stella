@@ -1106,6 +1106,7 @@ export const countLeftOutChatContent = async ({
       membership.organizationId,
     );
     const narrowScopedDb = createScopedDb(database, [], organizationId, userId);
+    // db-await-in-loop: a scoped transaction admits one organization; three counts for each the person belongs to
     const counted = await narrowScopedDb(async (tx) => {
       const copied = cameWithChatCopy(chatMessages.createdAt);
       const [messages] = await tx
