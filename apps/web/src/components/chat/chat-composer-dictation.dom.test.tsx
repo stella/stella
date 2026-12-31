@@ -7,6 +7,7 @@ import {
   expect,
   jest,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -14,6 +15,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { Temporal } from "@stll/time";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import en from "@/i18n/langs/en.json";
@@ -936,6 +938,39 @@ test("an offline availability check rejects but a press records without a warnin
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByText(en.chat.dictationUnavailable)).toBeNull();
   expect(told).toEqual([]);
+});
+
+test("clearing the draft waits a minute after a failed check, but pressing the microphone records at once", async () => {
+  const { client } = await signedIn();
+  const { warmDictation } = await import("./dictation-availability");
+  const read = models(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  const start = Temporal.Now.instant().epochMilliseconds;
+  setSystemTime(start);
+  try {
+    expect(await rejectionOf(warmDictation(client))).toMatchObject({
+      transportKind: "network",
+    });
+    const composer = fixture(client, null, () => undefined);
+    const view = render(composer("first", "firm", undefined, false));
+    setSystemTime(start + 59_999);
+    view.rerender(composer("first", "firm"));
+    await afterIdle();
+    expect(read).toHaveBeenCalledTimes(1);
+    view.unmount();
+    const { recorder } = await record({ client });
+    expect(recorder.state).toBe("recording");
+    expect(told).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+    setSystemTime(start + 60_000);
+    expect(await rejectionOf(warmDictation(client))).toMatchObject({
+      transportKind: "network",
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a later press refreshes a stale refusal without waiting for the server", async () => {

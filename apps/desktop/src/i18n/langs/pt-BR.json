@@ -1016,8 +1016,6 @@
         "unwritable": "Não foi possível salvar a lista nesse arquivo. Escolha outro local e tente novamente."
       }
     },
-    "description": "Segure {shortcut} e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita neste computador e não é armazenada.",
-    "descriptionCloud": "Mantenha {shortcut} pressionado e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita pela stella IA e não é armazenada pela stella.",
     "destination": {
       "audioLeaves": "O áudio sai deste computador.",
       "chooseModel": "Escolha um modelo",
@@ -1239,7 +1237,7 @@
       "listFailed": "Não foi possível carregar os microfones",
       "listening": "Ouvindo…",
       "locked": "Ouvindo com mãos livres…",
-      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar.",
+      "lockedHint": "Terminar: {key} · Cancelar: Esc",
       "noSound": "Nenhum som de <device></device>",
       "pause": "Pausar ditado",
       "paused": "Ditado pausado",

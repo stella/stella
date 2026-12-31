@@ -919,7 +919,7 @@
     "micOff": "A mikrofon ki van kapcsolva. A diktáláshoz koppintson a billentyűzet mikrofonjára.",
     "openKeyboardSettings": "Billentyűzet beállításainak megnyitása",
     "openSettings": "Beállítások megnyitása",
-    "recordingHere": "Rögzítés a stella billentyűzet számára. Térjen vissza az alkalmazásba, amelyben gépelt, a bal felső vissza hivatkozással vagy az alsó szélen való legyintéssel, és a diktálást a billentyűzeten állítsa le.",
+    "recordingHere": "Rögzítés a stella billentyűzet számára. Térjen vissza az alkalmazásba, amelyben gépelt, és állítsa le a diktálást a billentyűzeten.",
     "settingsHint": "Diktáljon bármelyik alkalmazásba a billentyűzet mikrofonjával.",
     "setupAdd": "Koppintson a Beállítások megnyitása gombra, majd a Billentyűzetek elemre, és kapcsolja be a stella billentyűzetet.",
     "setupFullAccess": "Ugyanezen a képernyőn kapcsolja be a Teljes hozzáférés engedélyezése lehetőséget.",

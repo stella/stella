@@ -1016,8 +1016,6 @@
         "unwritable": "Non è stato possibile salvare l’elenco in quel file. Scegli un’altra posizione e riprova."
       }
     },
-    "description": "Tieni premuto {shortcut} e parla. Il testo compare nell’app che stai usando. La voce viene trascritta su questo computer e non viene conservata.",
-    "descriptionCloud": "Tieni premuto {shortcut} e parla. Il testo compare nell’app che stai usando. La voce viene trascritta da stella AI e non viene conservata da stella.",
     "destination": {
       "audioLeaves": "L’audio esce da questo computer.",
       "chooseModel": "Scegli un modello",
@@ -1239,7 +1237,7 @@
       "listFailed": "Impossibile caricare i microfoni",
       "listening": "In ascolto…",
       "locked": "In ascolto a mani libere…",
-      "lockedHint": "Premi {key} per terminare, Esc per annullare.",
+      "lockedHint": "Termina: {key} · Annulla: Esc",
       "noSound": "Nessun suono da <device></device>",
       "pause": "Metti in pausa la dettatura",
       "paused": "Dettatura in pausa",

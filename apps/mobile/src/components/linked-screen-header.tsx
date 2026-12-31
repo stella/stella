@@ -21,17 +21,27 @@ import { useAppColors } from "@/theme";
 /** A system link can present a screen without a previous stack entry. */
 export const LinkedScreenHeader = ({
   title,
+  hideClose = false,
   beforeClose,
   fallback = "/more",
   presentation = "push",
 }: {
   title: string;
+  hideClose?: boolean;
   beforeClose?: () => void;
   fallback?: Href;
   presentation?: "modal" | "push";
 }) => {
   const { options } = useLinkedScreen({ beforeClose, fallback, presentation });
-  return <Stack.Screen options={{ ...options, title }} />;
+  return (
+    <Stack.Screen
+      options={{
+        ...options,
+        title,
+        headerLeft: hideClose ? () => null : options.headerLeft,
+      }}
+    />
+  );
 };
 
 type LinkedScreenOptions = {

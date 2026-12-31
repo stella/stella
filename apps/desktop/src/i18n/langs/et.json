@@ -1016,8 +1016,6 @@
         "unwritable": "Loendit ei õnnestunud sellesse faili salvestada. Valige mõni muu asukoht ja proovige uuesti."
       }
     },
-    "description": "Hoidke all klahve {shortcut} ja rääkige. Tekst ilmub rakendusse, mida kasutate. Kõne muudetakse tekstiks selles arvutis ja seda ei salvestata.",
-    "descriptionCloud": "Hoidke all klahvi {shortcut} ja rääkige. Tekst ilmub rakendusse, mida kasutate. Kõne teisendab stella AI ja stella seda ei salvesta.",
     "destination": {
       "audioLeaves": "Heli saadetakse sellest arvutist välja.",
       "chooseModel": "Valige mudel",
@@ -1239,7 +1237,7 @@
       "listFailed": "Mikrofone ei saanud laadida",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
-      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc.",
+      "lockedHint": "Lõpeta: {key} · Tühista: Esc",
       "noSound": "Seadmest <device></device> ei tule heli",
       "pause": "Peata dikteerimine",
       "paused": "Dikteerimine on peatatud",

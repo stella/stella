@@ -1016,8 +1016,6 @@
         "unwritable": "Die Liste konnte nicht in dieser Datei gespeichert werden. Wählen Sie einen anderen Speicherort und versuchen Sie es erneut."
       }
     },
-    "description": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird auf diesem Computer umgewandelt und nicht gespeichert.",
-    "descriptionCloud": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird von stella KI umgewandelt und von stella nicht gespeichert.",
     "destination": {
       "audioLeaves": "Audio verlässt diesen Computer.",
       "chooseModel": "Wählen Sie ein Modell",
@@ -1239,7 +1237,7 @@
       "listFailed": "Mikrofone konnten nicht geladen werden",
       "listening": "Hört zu…",
       "locked": "Hört freihändig zu…",
-      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen.",
+      "lockedHint": "Abschließen: {key} · Abbrechen: Esc",
       "noSound": "Kein Ton von <device></device>",
       "pause": "Diktat pausieren",
       "paused": "Diktat pausiert",

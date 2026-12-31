@@ -810,7 +810,7 @@
   "keyboardDictation.micOff": "The microphone is off. Tap the keyboard’s microphone to dictate.",
   "keyboardDictation.openKeyboardSettings": "Open keyboard settings",
   "keyboardDictation.openSettings": "Open Settings",
-  "keyboardDictation.recordingHere": "Recording for the stella keyboard. Go back to the app you were typing in, with the back link at the top left or a swipe along the bottom edge, and stop the dictation from the keyboard.",
+  "keyboardDictation.recordingHere": "Recording for the stella keyboard. Go back to the app you were typing in and stop dictation on the keyboard.",
   "keyboardDictation.settingsHint": "Dictate into any app with the keyboard’s microphone.",
   "keyboardDictation.setupAdd": "Open Settings, then Keyboards. Turn on stella.",
   "keyboardDictation.setupFullAccess": "Turn on Allow Full Access.",

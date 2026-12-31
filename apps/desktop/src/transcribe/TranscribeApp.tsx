@@ -2272,13 +2272,12 @@ const StatusRow = ({
             {liveLabel}
           </span>
           <DotScope
-            className="h-5 w-28 min-w-0 shrink"
+            className="h-6 min-w-0 flex-1"
             loudnessRef={loudnessRef}
             phase={
               stopping ? DOT_SCOPE_PHASES.finishing : DOT_SCOPE_PHASES.listening
             }
           />
-          <div className="flex-1" />
           <div className="flex items-center gap-2">
             <Button
               disabled={stopping || togglingPause}

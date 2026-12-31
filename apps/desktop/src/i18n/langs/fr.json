@@ -1016,8 +1016,6 @@
         "unwritable": "Impossible d’enregistrer la liste dans ce fichier. Choisissez un autre emplacement et réessayez."
       }
     },
-    "description": "Maintenez {shortcut} et parlez. Le texte apparaît dans l'application que vous utilisez. La parole est transcrite sur cet ordinateur et n'est pas conservée.",
-    "descriptionCloud": "Maintenez {shortcut} et parlez. Le texte apparaît dans l’application que vous utilisez. La parole est transcrite par stella AI et n’est pas conservée par stella.",
     "destination": {
       "audioLeaves": "L’audio quitte cet ordinateur.",
       "chooseModel": "Choisissez un modèle",
@@ -1239,7 +1237,7 @@
       "listFailed": "Impossible de charger les microphones",
       "listening": "Écoute…",
       "locked": "Écoute mains libres…",
-      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler.",
+      "lockedHint": "Terminer : {key} · Annuler : Échap",
       "noSound": "Aucun son de <device></device>",
       "pause": "Mettre la dictée en pause",
       "paused": "Dictée en pause",

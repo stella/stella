@@ -2188,9 +2188,12 @@
     "./sparkline": ["Sparkline"],
     "./speech-level": [
       "SILENT_DBFS",
+      "SPEECH_FRAME_MS",
       "SPEECH_LEVEL",
       "createAutoLevel",
       "mixRgb",
+      "paintSpeech",
+      "recentSpeech",
       "resolveDotScopePalette",
       "stepAutoLevel"
     ],
