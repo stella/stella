@@ -52,7 +52,7 @@ jobs:
           fi
 
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/partial-clone-checkout@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -65,7 +65,7 @@ jobs:
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           install-cache: none
 
@@ -194,7 +194,7 @@ jobs:
             scripts/retry.sh
           sparse-checkout-cone-mode: false
       - name: Setup Bun binary
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           bun-version-file: package.json
           executable-cache: warm
