@@ -7051,6 +7051,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: &native_inputs
           persist-credentials: false
+          # The commit before it: the script analysis reads the changed lines.
+          fetch-depth: 2
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
       - &native_checkout_retry
@@ -7073,6 +7075,7 @@ jobs:
           install-cache: none
 
       - name: Install scripts workspace dependencies
+        id: install-scripts
         if: ${{ needs.ci-plan.outputs.windows_cli_required != 'true' }}
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
@@ -7086,6 +7089,7 @@ jobs:
 
       # The whole workspace in the global store, as a release installs it.
       - name: Install CLI build dependencies
+        id: install-cli
         if: ${{ needs.ci-plan.outputs.windows_cli_required == 'true' }}
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
@@ -7105,6 +7109,17 @@ jobs:
         shell: bash
         timeout-minutes: 7
         run: bash scripts/ci/install-windows-codex.sh "$RUNNER_TEMP/harness-clis"
+
+      - name: Analyze all tracked PowerShell scripts
+        if: ${{ !cancelled() && (steps.install-scripts.outcome == 'success' || steps.install-cli.outcome == 'success') }}
+        timeout-minutes: 6
+        shell: bash
+        env:
+          RATCHET_BASE_REF: HEAD^1
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "90"
+          # Findings are an answer; only the module's download is worth another try.
+          RETRY_PASSTHROUGH_EXIT_CODES: "3"
+        run: bash scripts/retry.sh bun scripts/ci/check-powershell-scripts.ts
 
       - name: Test dev runner and process tree cleanup
         if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}

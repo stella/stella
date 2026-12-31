@@ -28,6 +28,7 @@ import {
   POSTGRES_SHARD_TEST_BUDGET_SECONDS,
   postgresShardMatrix,
 } from "../apps/api/scripts/postgres-test-shards";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import queuedJob from "./__fixtures__/ci-cancellation/queued-job.json" with { type: "json" };
 import supersessionAnnotations from "./__fixtures__/ci-cancellation/supersession.json" with { type: "json" };
 import timeoutAnnotations from "./__fixtures__/ci-cancellation/timeout.json" with { type: "json" };
@@ -2982,6 +2983,24 @@ test("every file the Windows script job runs selects it", () => {
     ...files.map((name) => name.replace(".test.ts", ".ts")),
     "scripts/desktop-starts/assets.py",
     "scripts/retry.sh",
+  ]) {
+    expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
+      "true",
+    ]);
+  }
+});
+
+test("PowerShell analysis inputs select the Windows script job", () => {
+  const files = trackedPaths(nodePath.resolve(import.meta.dir, ".."), {
+    pathspecs: ["*.ps1"],
+  });
+  expect(files).toContain("scripts/ci/check-powershell-scripts.ps1");
+  expect(files).toContain("scripts/ci/test-windows-scripts.ps1");
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of [
+    ...files,
+    "scripts/ci/check-powershell-scripts.ts",
+    "future/component/setup.ps1",
   ]) {
     expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
       "true",

@@ -1530,6 +1530,76 @@ describe("install-free invocation classification", () => {
   );
 
   test.each([
+    {
+      guard: "steps.one.outcome == 'success' || steps.two.outcome == 'success'",
+      covered: true,
+    },
+    {
+      guard:
+        "!cancelled() && (steps.two.outcome == 'success' || (matrix.a && steps.one.outcome == 'success'))",
+      covered: true,
+    },
+    {
+      guard:
+        "(matrix.a || matrix.b) && (steps.one.outcome == 'success' || steps.two.outcome == 'success')",
+      covered: true,
+    },
+    {
+      guard:
+        "steps.one.outcome == 'success' || (matrix.a && (steps.two.outcome == 'success' || steps.one.outcome == 'success'))",
+      covered: true,
+    },
+    // One case without a successful install in the folder is enough to fail.
+    {
+      guard:
+        "steps.one.outcome == 'success' || steps.two.outcome == 'success' || matrix.a",
+      covered: false,
+    },
+    {
+      guard:
+        "steps.one.outcome == 'success' || (matrix.a && (steps.two.outcome == 'success' || matrix.b))",
+      covered: false,
+    },
+    {
+      guard: "steps.one.outcome == 'success' || steps.two.outcome == 'failure'",
+      covered: false,
+    },
+    {
+      guard:
+        "steps.one.outcome == 'success' || steps.elsewhere.outcome == 'success'",
+      covered: false,
+    },
+    { guard: "!cancelled()", covered: false },
+  ])(
+    "alternative installs establish coverage only together: $guard",
+    ({ guard, covered }) => {
+      const root = repository(
+        [
+          "jobs:",
+          "  job:",
+          "    steps:",
+          "      - run: bun ci",
+          "        id: one",
+          "        if: inputs.full != 'true'",
+          "      - run: bun ci",
+          "        id: two",
+          "        if: inputs.full == 'true'",
+          "      - run: bun ci",
+          "        id: elsewhere",
+          "        working-directory: apps",
+          "      - run: bun scripts/check.ts",
+          `        if: \${{ ${guard} }}`,
+        ].join("\n"),
+      );
+      expect(
+        installFreeInvocations({ root, workflow: CI_WORKFLOW })
+          .map(({ classification }) => classification.type)
+          .filter((type) => type !== "install"),
+      ).toEqual(covered ? [] : ["files"]);
+    },
+  );
+
+  test.each([
     "if false; then bun ci; fi",
     "bun ci || true",
     "bun install -g turbo",

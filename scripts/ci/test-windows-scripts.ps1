@@ -11,7 +11,7 @@ foreach ($name in 'the permissions Codex runs a session at', 'profile before sen
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $suites = ([xml](Get-Content -Raw -LiteralPath $report)).testsuites
     $ran = [int]$suites.tests - [int]$suites.skipped
-    Write-Host "$ran tests ran: $name"
+    Write-Output "$ran tests ran: $name"
     if ($ran -lt 1) { exit 1 }
 }
 exit 0
