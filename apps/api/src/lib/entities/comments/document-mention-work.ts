@@ -17,7 +17,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { settleRoomIntents } from "@/api/lib/entities/comments/document-mentions";
 import { readMentionablePeople } from "@/api/lib/entities/comments/people";
 import { readVersionDocxTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
-import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
+import { parseScannedDocxReadOnly } from "@/api/lib/file-scan/document-parsers";
 import { isDocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
@@ -30,7 +30,7 @@ import type { SchedulerDb } from "@/api/lib/scheduler/types";
 
 type ParsedComments = NonNullable<
   Awaited<
-    ReturnType<typeof parseScannedDocx>
+    ReturnType<typeof parseScannedDocxReadOnly>
   >["package"]["document"]["comments"]
 >;
 
@@ -130,7 +130,7 @@ const readVersionComments = async ({
   }
   return await Result.tryPromise({
     try: async () => {
-      const parsed = await parseScannedDocx(
+      const parsed = await parseScannedDocxReadOnly(
         await readStoredFile({
           key: createFileKey({
             fileId: file.id,

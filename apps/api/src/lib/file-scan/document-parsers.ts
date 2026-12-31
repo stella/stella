@@ -54,23 +54,53 @@ export const derivedScannedFile = (
     source: { type: "derived", from: file.source },
   });
 
+declare const READ_ONLY_PARSED_DOCX: unique symbol;
+
+/**
+ * A parsed DOCX returned across the subprocess structured-clone boundary.
+ * Cross-process cloning strips internal non-enumerable folio-core symbols
+ * (`package-source-baseline`, `paragraphPropertySourceBinding`) needed for
+ * lossless DOCX re-serialization, so this branded type is for read-only AST
+ * inspection only — any operation that edits and saves must run whole inside
+ * the worker and return bytes.
+ */
+export type ReadOnlyParsedDocx = Awaited<ReturnType<typeof parseDocx>> & {
+  readonly [READ_ONLY_PARSED_DOCX]: true;
+};
+
+/**
+ * In-process DOCX parse retained in Part 1 exclusively for court ingestion
+ * adapters (`cz-uohs`, `hu-bhgy`) so scheduled dry-run replay (`replay-tick.js`)
+ * is untouched until Part 2 lands court-specific parking. Product/user callers
+ * must use {@link parseScannedDocxReadOnly}.
+ */
 export const parseScannedDocx = async (
+  file: ScannedFile,
+  options?: Parameters<typeof parseDocx>[1],
+): Promise<Awaited<ReturnType<typeof parseDocx>>> => {
+  recordReadWork("astParses");
+  return await parseDocx(file.bytes, options);
+};
+
+export const parseScannedDocxReadOnly = async (
   file: ScannedFile,
   options: Parameters<typeof parseDocx>[1] | undefined,
   priority: DocxLightPriority,
   signal?: AbortSignal,
-): Promise<Awaited<ReturnType<typeof parseDocx>>> => {
+): Promise<ReadOnlyParsedDocx> => {
   recordReadWork("astParses");
   if (isDocxParserInProcessFallback()) {
-    return await parseDocx(file.bytes, options);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- branding read-only parsed DOCX at the boundary
+    return (await parseDocx(file.bytes, options)) as ReadOnlyParsedDocx;
   }
-  return await getDocxLightWorkerHost().execute({
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- branding read-only parsed DOCX at the boundary
+  return (await getDocxLightWorkerHost().execute({
     op: "parseDocx",
     bytes: file.bytes,
     options,
     priority,
     signal,
-  });
+  })) as ReadOnlyParsedDocx;
 };
 
 export const scannedDocxToMarkdown = async (

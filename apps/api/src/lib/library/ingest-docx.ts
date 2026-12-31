@@ -34,7 +34,7 @@ import type {
   LibraryShardNote,
   LibraryTocNode,
 } from "@/api/db/schema";
-import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
+import { parseScannedDocxReadOnly } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
 import { claimSectionSlug } from "./section-slug";
@@ -676,7 +676,7 @@ export const ingestDocxBook = async (
 ): Promise<Result<IngestedLibraryBook, IngestDocxError>> => {
   const parsed = await Result.tryPromise({
     try: async () =>
-      await parseScannedDocx(
+      await parseScannedDocxReadOnly(
         file,
         {
           preloadFonts: false,
