@@ -4124,3 +4124,42 @@ test("Postgres reports the matching spacing reading for strict and relaxed hits"
     await db.update(caseLawSearchDocuments).set(prior).where(decision);
   }
 });
+
+test("a named decision stands beside a query typed in spaced letters", async () => {
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await withIndexedDecisions(2, async (ids) => {
+      const [named, printed] = ids;
+      if (named === undefined || printed === undefined) {
+        panic("Expected two decisions");
+      }
+      const db = drizzle({ client });
+      const docket = "25 Cdo 4321/2019";
+      const citing = `r o z s u d e k ${docket}`;
+      await db
+        .update(caseLawDecisions)
+        .set({ caseNumber: docket, citationKey: citationKeyOf(docket) })
+        .where(eq(caseLawDecisions.id, named));
+      await db
+        .update(caseLawSearchDocuments)
+        .set({
+          searchableText: citing,
+          tsv: sql`to_tsvector('simple', ${`${citing} rozsudek`})`,
+        })
+        .where(eq(caseLawSearchDocuments.decisionId, printed));
+      const page = await searchPostgresDecisions(
+        { country: "CZE", query: `${docket} r o z s u d e k`, limit: 5 },
+        caseLawDb,
+      );
+      if (!("hits" in page)) {
+        panic("Expected a successful search");
+      }
+      expect(page.hits.map(({ decisionId }) => decisionId)).toEqual([
+        named,
+        printed,
+      ]);
+    });
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+  }
+});
