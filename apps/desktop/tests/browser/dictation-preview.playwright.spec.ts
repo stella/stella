@@ -610,6 +610,43 @@ test("the floating bar says that stella AI is awaited", async ({ page }) => {
   await expect(speech).toHaveCount(0);
 });
 
+for (const language of ["cs", "de", "hu", "lt"] as const) {
+  test(`the clean-up status is one quiet line under the words (${language})`, async ({
+    page,
+  }) => {
+    await openPanel(
+      page,
+      "dark",
+      {
+        stage: "cleaningUp",
+        text: "Ahoj.",
+        anchor: "bottom",
+        floating: true,
+        skipKey: "taken",
+      },
+      language,
+    );
+    const status = page.locator('[data-slot="dictation-status"]');
+    const words = page.locator(".dictation-preview-text");
+    await expect(status.locator("kbd")).toHaveText("Esc");
+    const [line, spoken] = [
+      await status.boundingBox(),
+      await words.boundingBox(),
+    ];
+    expect(line?.y).toBeGreaterThanOrEqual(
+      (spoken?.y ?? 0) + (spoken?.height ?? 0),
+    );
+    const parts = await status.locator("p").all();
+    const [label, hint] = await Promise.all(
+      parts.map(async (part) => await part.boundingBox()),
+    );
+    expect(hint?.x).toBeGreaterThan((label?.x ?? 0) + (label?.width ?? 0));
+    expect(await words.evaluate((el) => getComputedStyle(el).color)).not.toBe(
+      await status.evaluate((el) => getComputedStyle(el).color),
+    );
+  });
+}
+
 for (const text of ["", "The hearing is on Thursday."]) {
   test(`cleanup says how to skip it ${text === "" ? "without" : "under"} a preview`, async ({
     page,
@@ -622,14 +659,12 @@ for (const text of ["", "The hearing is on Thursday."]) {
     });
     await expect(card(page)).toBeVisible();
     await expect(card(page)).toContainText("Cleaning up…");
-    await expect(card(page)).toContainText(
-      "Press Esc to type the text as heard.",
-    );
+    await expect(card(page)).toContainText("Esc Skip");
     await expect(card(page)).toContainText(text);
 
     // Nothing takes Escape any more; cleanup still runs.
     await answer(page, { stage: "cleaningUp", text, anchor: "top" });
-    await expect(card(page)).not.toContainText("Press Esc");
+    await expect(card(page)).not.toContainText("Skip");
     await expect(card(page)).toContainText("Cleaning up…");
 
     await answer(page, HIDDEN);
@@ -790,12 +825,14 @@ test("the floating bar keeps its place through speech, silence and private field
         }),
     )
     .toBe(true);
+  const handsFree = await bar.boundingBox();
   await answer(page, {
     ...floating,
     text: `${"The parties agree. ".repeat(30)}By Friday.`,
   });
   await expect(words).toContainText("By Friday.");
-  expect(await bar.boundingBox()).toEqual(rest);
+  expect(await bar.boundingBox()).toEqual(handsFree);
+  expect(handsFree?.y).toBe(rest?.y);
   expect(
     await words.evaluate((box) => {
       const range = document.createRange();
@@ -813,6 +850,12 @@ test("the floating bar keeps its place through speech, silence and private field
   await answer(page, { ...floating, noSoundDevice: "AirPods Max" });
   await expect(bar).toContainText("AirPods Max");
   expect((await bar.boundingBox())?.y).toBe(rest?.y);
+  await expect(bar.locator('[data-slot="dictation-wave"]')).toHaveCount(0);
+  await answer(page, {
+    ...floating,
+    stage: "listening",
+    noSoundDevice: "AirPods Max",
+  });
   await expect(bar.locator('[data-slot="dictation-wave"]')).toHaveAttribute(
     "data-muted",
     "true",
@@ -855,19 +898,15 @@ test("floating bar keeps its size and paints dark-surface speech dots on a light
   const wave = bar.locator('[data-slot="dictation-wave"]');
   await expect(wave).toBeVisible();
 
-  // Capsule dimensions stay unchanged from the previous waveform bar.
+  await expect(bar.locator('[data-slot="dictation-grip"]')).toBeVisible();
   const collapsed = await bar.boundingBox();
-  expect(collapsed).toEqual({ x: 136, y: 112, width: 108, height: 44 });
+  expect(collapsed).toEqual({ x: 107, y: 112, width: 166, height: 44 });
   expect(await wave.boundingBox()).toMatchObject({ width: 44, height: 24 });
 
   await bar.hover();
   await expect(bar.getByRole("button")).toHaveCount(3);
-  expect(await bar.boundingBox()).toEqual({
-    x: 91,
-    y: 112,
-    width: 198,
-    height: 44,
-  });
+  await expect(wave).toBeHidden();
+  expect(await bar.boundingBox()).toEqual(collapsed);
   await page.mouse.move(1, 1);
 
   await emitTauriEvent(page, "dictation-preview-level", { loudness: -16 });
@@ -996,19 +1035,23 @@ test("floating bar keeps its size and paints dark-surface speech dots on a light
     .toEqual({ rows: 1, centered: true });
 });
 
-test("only hands-free hover exposes controls, and a double click sends one discard", async ({
+test("Finish always shows hands-free and stays put, and a double click sends one discard", async ({
   page,
 }) => {
   await openPanel(page, "dark", floating);
   const bar = page.locator('[data-slot="dictation-capsule"]');
   await expect(bar).toBeVisible();
-  await expect(page.getByRole("button")).toHaveCount(0);
-  await bar.hover();
   const button = (action: string) =>
     page.getByRole("button", {
       name: messageIn("en", `dictation.preview.${action}`),
       exact: true,
     });
+  await expect(page.getByRole("button")).toHaveCount(1);
+  await expect(button("finish")).toBeVisible();
+  const finishAt = await button("finish").boundingBox();
+  await bar.hover();
+  await expect(page.getByRole("button")).toHaveCount(3);
+  expect(await button("finish").boundingBox()).toEqual(finishAt);
   await button("pause").hover();
   await expect(
     page.locator('[data-slot="tooltip-popup"][data-open]'),
@@ -1046,7 +1089,7 @@ const latestRegions = async (page: Page) =>
     ({ command }) => command === "dictation_preview_regions",
   )?.args;
 
-test("native hit regions follow hover and contract on a native exit without pointerleave", async ({
+test("the native hit region stays the bar through hover and a native exit without pointerleave", async ({
   page,
 }) => {
   await openPanel(page, "dark", {
@@ -1069,10 +1112,10 @@ test("native hit regions follow hover and contract on a native exit without poin
   await expectCapsule();
   await bar.hover();
   await expect(bar.getByRole("button")).toHaveCount(3);
-  expect(await bar.boundingBox()).not.toEqual(rest);
+  expect(await bar.boundingBox()).toEqual(rest);
   await expectCapsule();
   await emitTauriEvent(page, "dictation-preview-pointer-left");
-  await expect(bar.getByRole("button")).toHaveCount(0);
+  await expect(bar.getByRole("button")).toHaveCount(1);
   expect(await bar.boundingBox()).toEqual(rest);
   await expectCapsule();
   await page.mouse.move(1, 1);
@@ -1081,18 +1124,18 @@ test("native hit regions follow hover and contract on a native exit without poin
   await expectCapsule();
 });
 
-test("dragging from the waveform reports screen deltas and releases capture in RTL", async ({
+test("dragging the handle reports screen deltas and releases capture in RTL", async ({
   page,
 }) => {
   await openPanel(page, "dark", floating, "ar");
   const bar = page.locator('[data-slot="dictation-capsule"]');
   await bar.hover();
   await expect(bar).toHaveCSS("direction", "rtl");
-  const wave = await bar.locator('[data-slot="dictation-wave"]').boundingBox();
-  if (!wave) {
-    throw new TypeError("Expected the microphone waveform");
+  const grip = await bar.locator('[data-slot="dictation-grip"]').boundingBox();
+  if (!grip) {
+    throw new TypeError("Expected the drag handle");
   }
-  await page.mouse.move(wave.x + 3, wave.y + 3);
+  await page.mouse.move(grip.x + 3, grip.y + 3);
   // The listener is in place before the press, which must not outrun it.
   const pressed = await page.evaluateHandle(() => {
     const start = { id: 0, x: 0, y: 0 };
@@ -1341,7 +1384,7 @@ test("stays empty and quiet while mounted idle ahead of a dictation", async ({
   }
 });
 
-for (const language of ["cs", "de", "pl"] as const) {
+for (const language of ["cs", "de", "fr", "hu", "lt", "pl"] as const) {
   test(`the no-sound sentence stays clear of locked controls at 380 px (${language})`, async ({
     page,
   }) => {
@@ -1358,7 +1401,7 @@ for (const language of ["cs", "de", "pl"] as const) {
       await openPanel(page, "dark", lockedSilent, language);
       const bar = page.locator('[data-slot="dictation-capsule"]');
       const noSound = bar.locator('[data-slot="dictation-no-sound"]');
-      const trigger = bar.locator("[data-microphone-trigger]");
+      const trigger = bar.locator("[data-microphone-trigger]:visible");
       const buttons = bar.locator('[data-slot="dictation-buttons"]');
       await expect(noSound).toBeVisible();
       await expect(buttons).toBeHidden();
@@ -1368,9 +1411,11 @@ for (const language of ["cs", "de", "pl"] as const) {
           const sentence = capsule.querySelector<HTMLElement>(
             '[data-slot="dictation-no-sound"]',
           );
-          const chooser = capsule.querySelector<HTMLElement>(
-            "[data-microphone-trigger]",
-          );
+          const chooser = [
+            ...capsule.querySelectorAll<HTMLElement>(
+              "[data-microphone-trigger]",
+            ),
+          ].find((node) => getComputedStyle(node).visibility === "visible");
           const chevron = chooser?.querySelector("svg");
           const controls = capsule.querySelector<HTMLElement>(
             '[data-slot="dictation-buttons"]',
@@ -1409,6 +1454,12 @@ for (const language of ["cs", "de", "pl"] as const) {
             chooserWidth: chooserRect.width,
             chevronRight: chevron?.getBoundingClientRect().right ?? 0,
             controlsLeft: controls?.getBoundingClientRect().left ?? 0,
+            controlsRight: controls?.getBoundingClientRect().right ?? 0,
+            finishLeft:
+              capsule
+                .querySelector('[data-action="finish"]')
+                ?.getBoundingClientRect().left ?? 0,
+            capsuleLeft: capsule.getBoundingClientRect().left,
           };
         });
 
@@ -1417,6 +1468,7 @@ for (const language of ["cs", "de", "pl"] as const) {
       expect(rest!.capsuleRight).toBeLessThanOrEqual(PANEL.width + 0.5);
       expect(rest!.contentRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
       expect(rest!.surroundingTextWidth).toBeGreaterThan(20);
+      expect(rest!.chooserWidth).toBeGreaterThanOrEqual(48);
       expect(rest!.chevronRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
 
       await bar.hover();
@@ -1424,20 +1476,18 @@ for (const language of ["cs", "de", "pl"] as const) {
 
       const hovered = await measure();
       expect(hovered).not.toBeNull();
-      expect(hovered!.controlsLeft).toBeGreaterThan(0);
-      expect(hovered!.capsuleRight).toBeLessThanOrEqual(PANEL.width + 0.5);
-      expect(hovered!.surroundingTextWidth).toBe(0);
-      expect(hovered!.textContent).toContain(noSoundDevice);
-      expect(hovered!.contentRight).toBeLessThanOrEqual(
-        hovered!.controlsLeft + 0.5,
-      );
-      expect(hovered!.chooserRight).toBeLessThanOrEqual(
-        hovered!.controlsLeft + 0.5,
-      );
       expect(hovered!.chooserWidth).toBeGreaterThanOrEqual(48);
-      expect(hovered!.chevronRight).toBeLessThanOrEqual(
-        hovered!.controlsLeft + 0.5,
+      expect(hovered!.controlsRight).toBeLessThanOrEqual(
+        hovered!.finishLeft + 0.5,
       );
+      // Hovering moves neither the bar nor Finish.
+      for (const edge of [
+        "capsuleLeft",
+        "capsuleRight",
+        "finishLeft",
+      ] as const) {
+        expect(hovered![edge]).toBe(rest![edge]);
+      }
 
       await trigger.click();
       await expect

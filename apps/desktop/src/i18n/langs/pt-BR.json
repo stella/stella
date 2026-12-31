@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Pressione <key>Esc</key> novamente para descartar este ditado.",
       "cancelHint": "<key>Esc</key> Cancelar",
-      "cleaningUpHint": "Pressione <key>Esc</key> para digitar o texto como foi reconhecido.",
       "discard": "Descartar",
       "discardAgain": "Pressione novamente para descartar",
       "finish": "Concluir ditado",
@@ -1245,6 +1244,7 @@
       "pause": "Pausar ditado",
       "paused": "Ditado pausado",
       "resume": "Retomar ditado",
+      "skipHint": "<key>Esc</key> Pular",
       "switchFailed": "Falha ao trocar · <device></device>",
       "tapHint": "Pressione <key></key> duas vezes para ditar com as mãos livres",
       "waiting": "Aguardando a stella IA…"

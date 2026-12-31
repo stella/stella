@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Ďalším stlačením <key>Esc</key> tento diktát zahodíte.",
       "cancelHint": "<key>Esc</key> Zrušiť",
-      "cleaningUpHint": "Stlačením <key>Esc</key> vložíte text tak, ako bol rozpoznaný.",
       "discard": "Zahodiť",
       "discardAgain": "Ďalším stlačením diktát zahodíte",
       "finish": "Dokončiť diktovanie",
@@ -1245,6 +1244,7 @@
       "pause": "Pozastaviť diktovanie",
       "paused": "Diktovanie pozastavené",
       "resume": "Pokračovať v diktovaní",
+      "skipHint": "<key>Esc</key> Preskočiť",
       "switchFailed": "Nedá sa prepnúť · <device></device>",
       "tapHint": "Ak chcete diktovať bez držania klávesu, stlačte dvakrát <key></key>",
       "waiting": "Čaká sa na službu stella AI…"

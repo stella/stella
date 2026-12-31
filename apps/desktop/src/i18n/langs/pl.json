@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Naciśnij ponownie <key>Esc</key>, aby odrzucić to dyktowanie.",
       "cancelHint": "<key>Esc</key> Anuluj",
-      "cleaningUpHint": "Naciśnij <key>Esc</key>, aby wpisać tekst tak, jak został rozpoznany.",
       "discard": "Odrzuć",
       "discardAgain": "Naciśnij ponownie, aby odrzucić",
       "finish": "Zakończ dyktowanie",
@@ -1245,6 +1244,7 @@
       "pause": "Wstrzymaj dyktowanie",
       "paused": "Dyktowanie wstrzymane",
       "resume": "Wznów dyktowanie",
+      "skipHint": "<key>Esc</key> Pomiń",
       "switchFailed": "Nie udało się przełączyć · <device></device>",
       "tapHint": "Naciśnij dwa razy <key></key>, aby dyktować bez trzymania klawisza",
       "waiting": "Oczekiwanie na stella AI…"

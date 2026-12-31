@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "اضغط على <key>Esc</key> مرة أخرى لتجاهل هذا الإملاء.",
       "cancelHint": "<key>Esc</key> إلغاء",
-      "cleaningUpHint": "اضغط على <key>Esc</key> لإدراج النص كما تم التعرّف عليه.",
       "discard": "تجاهل",
       "discardAgain": "اضغط مرة أخرى لتجاهل الإملاء",
       "finish": "إنهاء الإملاء",
@@ -1245,6 +1244,7 @@
       "pause": "إيقاف الإملاء مؤقتًا",
       "paused": "الإملاء متوقف مؤقتًا",
       "resume": "استئناف الإملاء",
+      "skipHint": "<key>Esc</key> تخطي",
       "switchFailed": "تعذّر التبديل · <device></device>",
       "tapHint": "اضغط على <key></key> مرتين للإملاء بدون ضغط مستمر",
       "waiting": "في انتظار الذكاء الاصطناعي في stella…"

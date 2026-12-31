@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Pulse <key>Esc</key> de nuevo para descartar este dictado.",
       "cancelHint": "<key>Esc</key> Cancelar",
-      "cleaningUpHint": "Pulse <key>Esc</key> para escribir el texto tal como se ha reconocido.",
       "discard": "Descartar",
       "discardAgain": "Pulse de nuevo para descartar",
       "finish": "Finalizar el dictado",
@@ -1245,6 +1244,7 @@
       "pause": "Pausar el dictado",
       "paused": "Dictado en pausa",
       "resume": "Reanudar el dictado",
+      "skipHint": "<key>Esc</key> Omitir",
       "switchFailed": "No se pudo cambiar · <device></device>",
       "tapHint": "Pulse <key></key> dos veces para dictar con manos libres",
       "waiting": "Esperando a stella IA…"

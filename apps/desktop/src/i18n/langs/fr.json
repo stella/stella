@@ -1231,7 +1231,6 @@
     "preview": {
       "cancelAgain": "Appuyez à nouveau sur <key>Échap</key> pour abandonner cette dictée.",
       "cancelHint": "<key>Échap</key> Annuler",
-      "cleaningUpHint": "Appuyez sur <key>Échap</key> pour saisir le texte tel qu’il a été reconnu.",
       "discard": "Abandonner",
       "discardAgain": "Appuyez à nouveau pour abandonner",
       "finish": "Terminer la dictée",
@@ -1245,6 +1244,7 @@
       "pause": "Mettre la dictée en pause",
       "paused": "Dictée en pause",
       "resume": "Reprendre la dictée",
+      "skipHint": "<key>Échap</key> Ignorer",
       "switchFailed": "Changement impossible · <device></device>",
       "tapHint": "Appuyez deux fois sur <key></key> pour dicter en mode mains libres",
       "waiting": "En attente de stella AI…"
