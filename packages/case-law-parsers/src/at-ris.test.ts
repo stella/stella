@@ -1466,8 +1466,10 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         "tab: valid apostrophes between letters and after s/x/z keep all names",
         [
           p("1<tab/>Eins mit geht’s und it's."),
-          p("2<tab/>Hans’ Auto, Max' Haus, Fritz’ Hund und „Hans’ Werk“."),
-          p("3<tab/>Drei mit ‚wie geht’s‘."),
+          p(
+            "2<tab/>Hans’ Auto, Max' Haus, Fritz’ Hund, ‚Werk‘ und „Hans’ Werk“.",
+          ),
+          p("3<tab/>Drei mit „wie geht’s“."),
         ].join(""),
         [1, 2, 3],
         false,
@@ -1477,8 +1479,8 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         [
           p("Begründung:"),
           p("[1] Eins mit geht’s und it's."),
-          p("[2] Hans’ Auto, Max' Haus, Fritz’ Hund und „Hans’ Werk“."),
-          p("[3] Drei mit ‚wie geht’s‘."),
+          p("[2] Hans’ Auto, Max' Haus, Fritz’ Hund, ‚Werk‘ und „Hans’ Werk“."),
+          p("[3] Drei mit „wie geht’s“."),
         ].join(""),
         [1, 2, 3],
         false,
@@ -1737,7 +1739,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         "tab: closed same-block pairs of every listed style keep all names",
         [
           p('1<tab/>„A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
-          p("2<tab/>‚J‘ ‚K’ ‘L’ 'M' ,,N'' und „O ‚P‘ Q“."),
+          p("2<tab/>‚J‘ ,,N'' und „O ‚P‘ Q“ – \"R\"."),
           borderedTable("„Zelle“", "«Zelle»"),
           p("3<tab/>Drei."),
         ].join(""),
@@ -1749,7 +1751,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         [
           p("Begründung:"),
           p('[1] „A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
-          p("[2] ‚J‘ ‚K’ ‘L’ 'M' ,,N'' und „O ‚P‘ Q“."),
+          p("[2] ‚J‘ ,,N'' und „O ‚P‘ Q“ – \"R\"."),
           borderedTable("„Zelle“", "«Zelle»"),
           p("[3] Drei."),
         ].join(""),
@@ -1760,6 +1762,127 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       const actual = numbersOf(body);
       expect(actual.numbers).toEqual(expectedNumbers);
       expect(actual.doubt).toBe(expectedDoubt);
+    });
+
+    // The true closing mark stands after the numbers, so every number below is
+    // quoted; the sign inside the opening block only looks like that mark.
+    const LOOKALIKE_CLOSERS = [
+      ["‚Das ist Hans’ Wagen:", "‘"],
+      ["‚Auszug: Hans’ Auto wurde verkauft.", "‘"],
+      ["'Auszug: Hans' Auto wurde verkauft.", "'"],
+      ["‘Auszug: Hans’ Auto wurde verkauft.", "’"],
+      ["'The parties' rights include:", "'"],
+      ["‚Es war der Müllers’ Haus.", "‘"],
+      ["‘Ich hab’ gesagt:", "’"],
+      ["‚Ich hab’ es gesehen:", "‘"],
+      ["‚O’Neil erklärt:", "‘"],
+      ["‚Der Ort liegt auf 48° 12’ Nord:", "‘"],
+      ["'Die Frist von 5' gilt:", "'"],
+      ['"Der 15" Bildschirm zeigt:', '"'],
+      ['"Das Rohr misst 5" im Durchmesser:', '"'],
+      ['"Der Winkel von 48°" gilt:', '"'],
+      ["„Das Rohr misst 5” im Durchmesser:", "“"],
+      ["“Das Rohr misst 5” im Durchmesser:", "”"],
+      [",,Die Pause dauerte 30'' lang:", "''"],
+      ['"Kosten 5€" laut Liste:', '"'],
+      ['"Kosten 5%" laut Liste:', '"'],
+      ['"Auszug –"Begriff: der Kläger', '"'],
+      ['"Auszug."Begriff: der Kläger', '"'],
+      ["„Auszug –“[...] Begriff: der Kläger", "“"],
+      ["„Auszug (“[...] Begriff: der Kläger", "“"],
+      ["»Auszug: « Begriff: der Kläger", "«"],
+      ["„Auszug.“Begriff: der Kläger", "“"],
+    ] as const;
+
+    it.each(LOOKALIKE_CLOSERS)(
+      "names no quoted number after the look-alike closer in %s",
+      (opening, closer) => {
+        for (const number of [
+          (n: number) => `${String(n)}<tab/>`,
+          (n: number) => `[${String(n)}] `,
+        ]) {
+          for (const open of [
+            p(opening),
+            `<ueberschrift>${opening}</ueberschrift>`,
+            borderedTable(opening),
+          ]) {
+            const { numbers } = numbersOf(
+              [
+                "<ueberschrift>Begründung</ueberschrift>",
+                p(`${number(1)}Eins.`),
+                p(`${number(2)}Zwei.`),
+                open,
+                p(`${number(3)}Fremd.`),
+                p(`${number(4)}Ende.`),
+                p(`Schluss.${closer}`),
+              ].join(""),
+            );
+            expect(numbers).toEqual([1, 2]);
+          }
+        }
+      },
+    );
+
+    it.each([
+      ["paragraphs", '„Erster</absatz><absatz ct="text">Zweiter.“'],
+      ["lines", "„Erster<br/>Zweiter.“"],
+    ])("pairs no marks across two %s of a table cell", (_name, cell) => {
+      const { numbers } = numbersOf(
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable(cell),
+          p("3<tab/>Fremd."),
+        ].join(""),
+      );
+      expect(numbers).toEqual([1, 2]);
+    });
+
+    it.each([0, 1, 2, 3])("reads table cell %i for an open mark", (open) => {
+      const cells = ["A", "B", "C", "D"].map((text, index) =>
+        index === open ? `„${text}` : text,
+      );
+      const row = (from: number) =>
+        `<tr>${cells
+          .slice(from, from + 2)
+          .map((text) => `<td><absatz ct="text">${text}</absatz></td>`)
+          .join("")}</tr>`;
+      const { numbers } = numbersOf(
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          `<table style="border: solid 1px black">${row(0)}${row(2)}</table>`,
+          p("3<tab/>Drei."),
+        ].join(""),
+      );
+      expect(numbers).toEqual([1, 2]);
+    });
+
+    it.each([
+      ["a pair that crosses another", "„A ‚B“ C‘ D"],
+      ["an apostrophe inside single marks", "mit ‚wie geht’s‘ und mehr"],
+      ["an inner opener that never closes", "„A «B“ C“ D"],
+      ["two stray closers after words", 'Rohr" und Wort" weiter'],
+    ])("treats %s as open", (_name, text) => {
+      expect(
+        numbersOf(
+          p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p(text) + p("3<tab/>Drei."),
+        ).numbers,
+      ).toEqual([1, 2]);
+    });
+
+    it("reads the text of an image block for an open mark", () => {
+      expect(
+        findFirstOpenQuoteBlock([
+          {
+            id: "b1",
+            anchorId: "i-1",
+            type: "image",
+            src: "a.png",
+            plainText: "„Bild",
+          },
+        ]),
+      ).toBe(0);
     });
 
     it("keeps picture count at 1 on layout-table fallback after reading cell", () => {
@@ -1891,14 +2014,12 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         "mit ‹Wort›",
         "mit ›Wort‹",
         "mit ‚Wort‘",
-        "mit ‚Wort’",
-        "mit ‘Wort’",
-        "mit 'Wort'",
+        'mit – "Wort."',
         "mit ,,Wort''",
         "mit „A ‚B‘ C“",
         "mit geht’s und it's",
         "mit Hans’ Auto und Max' Haus und Fritz’ Hund",
-        "mit „Hans’ Auto“ und ‚geht’s‘",
+        "mit „Hans’ Auto“ und ‚Wort‘",
       ] as const;
 
       const CLOSING_PARTNER: Partial<
@@ -1917,10 +2038,36 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         ",,": "''",
       };
 
+      // Signs that are no closing mark, inside a quotation still open. The
+      // generator puts the true closing mark after the numbers.
+      const LOOKALIKE_SNIPPETS = [
+        "Hans’ Auto",
+        "Hans' Auto",
+        "der Müllers’ Haus",
+        "ich hab’ es",
+        "ich hab' es",
+        "O’Neil und it's",
+        '5" Rohr',
+        "5” Rohr",
+        "5'' Rohr",
+        "12’ Nord",
+        "12' Nord",
+        '5€" laut Liste',
+        "5€” laut Liste",
+        "5€'' laut Liste",
+        '48°" Nord',
+        '–"Begriff',
+        "–“[...] Begriff",
+        '."Begriff',
+        ".“Begriff",
+        "„Wort“ und «Wort»",
+      ] as const;
+
       const BLOCK_KINDS = [
         "paragraph",
         "heading",
         "bordered-table-cell",
+        "two-paragraph-cell",
         "layout-table-cell",
         "list-item",
         "note",
@@ -1931,7 +2078,13 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       const BLOCK_RENDERERS = {
         paragraph: (text: string) => p(text),
         heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
-        "bordered-table-cell": (text: string) => borderedTable(text),
+        "bordered-table-cell": (text: string) =>
+          '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="text">Wert</absatz></td><td><absatz ct="text">Wert</absatz></td></tr>' +
+          `<tr><td><absatz ct="text">Wert</absatz></td><td><absatz ct="text">${text}</absatz></td></tr>` +
+          "</table>",
+        "two-paragraph-cell": (text: string) =>
+          borderedTable(`Wert</absatz><absatz ct="text">${text}`),
         "layout-table-cell": (text: string) =>
           `<table><tr><td><absatz ct="text">${text}</absatz></td></tr></table>`,
         "list-item": (text: string) =>
@@ -1942,6 +2095,10 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       const renderBlock = (kind: BlockKind, text: string): string =>
         BLOCK_RENDERERS[kind](text);
 
+      const OPENING_MARKS = CLOSED_MARKS.filter(
+        (mark) => CLOSING_PARTNER[mark] !== undefined,
+      );
+
       const openPayloadArb = fc.oneof(
         {
           weight: 5,
@@ -1949,6 +2106,25 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
             kind: fc.constant("single-mark" as const),
             mark: fc.constantFrom(...CLOSED_MARKS),
             closeInLaterBlock: fc.boolean(),
+          }),
+        },
+        {
+          weight: 8,
+          arbitrary: fc.record({
+            kind: fc.constant("lookalike-closers" as const),
+            mark: fc.constantFrom(...OPENING_MARKS),
+            lookalikes: fc.array(fc.constantFrom(...LOOKALIKE_SNIPPETS), {
+              minLength: 1,
+              maxLength: 3,
+            }),
+            closeInLaterBlock: fc.boolean(),
+          }),
+        },
+        {
+          weight: 2,
+          arbitrary: fc.record({
+            kind: fc.constant("split-in-cell" as const),
+            mark: fc.constantFrom(...OPENING_MARKS),
           }),
         },
         {
@@ -1974,7 +2150,14 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           weight: 2,
           arbitrary: fc.record({
             kind: fc.constant("bad-nesting-or-mix" as const),
-            text: fc.constantFrom("„A ‚B“ C‘", '„A"', "‚A“", "«A ›B» C‹"),
+            text: fc.constantFrom(
+              "„A ‚B“ C‘",
+              "„A «B“ C“",
+              '„A"',
+              "‚A“",
+              "«A ›B» C‹",
+              'Rohr" und Wort" weiter',
+            ),
           }),
         },
         {
@@ -2100,6 +2283,16 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
               if (openPayload.closeInLaterBlock) {
                 laterCloser = CLOSING_PARTNER[openPayload.mark];
               }
+            } else if (openPayload.kind === "lookalike-closers") {
+              openText = `${openPayload.mark}Auszug ${openPayload.lookalikes.join(" und ")}:`;
+              if (openPayload.closeInLaterBlock) {
+                laterCloser = CLOSING_PARTNER[openPayload.mark];
+              }
+            } else if (openPayload.kind === "split-in-cell") {
+              openText = `${openPayload.mark}Erster`;
+              if (blockKind === "two-paragraph-cell") {
+                openText += `</absatz><absatz ct="text">Zweiter.${CLOSING_PARTNER[openPayload.mark] ?? ""}`;
+              }
             } else if (openPayload.kind === "two-straight-openers") {
               openText = `${openPayload.straight}Aus dem Urteil ${openPayload.straight}X:`;
               if (openPayload.closeInLaterBlock) {
@@ -2114,8 +2307,19 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
               const sameNum = leadHost + 1;
               const tag = "OPEN_SAME";
               forbiddenTags.add(tag);
-              parts.push(fmt(sameNum, `${tag} ${openText}`));
-              printedCount += 1;
+              if (blockKind === "paragraph") {
+                parts.push(fmt(sameNum, `${tag} ${openText}`));
+                printedCount += 1;
+              } else {
+                parts.push(
+                  renderBlock(
+                    blockKind,
+                    mode === "tab"
+                      ? `${String(sameNum)}<tab/>${tag} ${openText}`
+                      : `[${String(sameNum)}] ${tag} ${openText}`,
+                  ),
+                );
+              }
               for (let q = 1; q <= extraAfter; q += 1) {
                 const qTag = `OPEN_AFTER_${String(q)}`;
                 forbiddenTags.add(qTag);
@@ -2174,11 +2378,12 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
               ),
             ).toEqual(Array.from({ length: leadHost }, (_, k) => k + 1));
             // Invariant 3 (Rules 5 & 6): any printed number left in text gives doubt = true.
-            expect(numbered.length).toBeLessThan(printedCount);
-            expect(parsed.marginNumberDoubt).toBe(true);
+            expect(parsed.marginNumberDoubt).toBe(
+              numbered.length < printedCount,
+            );
           },
         ),
-        propertyConfig({ numRuns: 300, seed: propertySeed() }),
+        propertyConfig({ numRuns: 1000, seed: propertySeed() }),
       );
     });
   });

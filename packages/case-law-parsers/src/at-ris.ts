@@ -379,171 +379,95 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
 const QUOTATION_TOKEN_RE = /,,|''|[„“”"«»‹›‚‘’']/gu;
 const LETTER_RE = /^\p{L}$/u;
 const WORD_CHAR_RE = /^[\p{L}\p{N}]$/u;
-const SXZ_RE = /^[sxz]$/iu;
-const SPACE_RE = /^\s$/u;
-const OPENING_BRACKET_RE = /^[([{]$/u;
-const CLOSER_BEFORE_RE = /^[\p{L}\p{N}\p{P}\p{S}]$/u;
+/** A German genitive or plural of a word ending in these takes a bare apostrophe. */
+const GERMAN_APOSTROPHE_ENDING_RE = /^[sxz]$/iu;
+const OPENER_BEFORE_RE = /^[\s([{\p{Pd}]$/u;
+/** After a digit or a symbol, `"`, `”` and `''` may be an inch or a second. */
+const UNIT_LIKE_CLOSER_BEFORE_RE = /^[\p{L}.,;!?)…]$/u;
 
-const CLOSES_OPENER = {
+/**
+ * The openers each mark can close. `’` and `'` are missing: they are also the
+ * apostrophe and the minute or foot sign, so they never prove a closed pair.
+ */
+const CLOSES_OPENER: Readonly<Record<string, readonly string[]>> = {
+  "“": ["„"],
   "”": ["„", "“"],
-  "’": ["‚", "‘"],
+  "‘": ["‚"],
   "''": [",,"],
   '"': ['"'],
-  "'": ["'"],
-  "“": ["„"],
-  "‘": ["‚"],
   "«": ["»"],
   "»": ["«"],
   "‹": ["›"],
   "›": ["‹"],
-} as const satisfies Record<string, readonly QuoteOpener[]>;
-
-type QuoteOpener =
-  "„" | "“" | '"' | "«" | "»" | "‹" | "›" | "‚" | "‘" | "'" | ",,";
-
-const prevChar = (text: string, start: number): string | undefined =>
-  start === 0
-    ? undefined
-    : Array.from(text.slice(Math.max(0, start - 2), start)).at(-1);
-
-const nextChar = (text: string, end: number): string | undefined => {
-  const cp = text.codePointAt(end);
-  return cp === undefined ? undefined : String.fromCodePoint(cp);
 };
 
-const isStraightOpenerPos = (prev: string | undefined): boolean =>
-  prev === undefined || SPACE_RE.test(prev) || OPENING_BRACKET_RE.test(prev);
+const charBefore = (text: string, start: number): string =>
+  Array.from(text.slice(Math.max(0, start - 2), start)).at(-1) ?? "";
 
-const isCloserPos = (
-  prev: string | undefined,
-  prevWasOpener: boolean,
-): boolean =>
-  prev !== undefined &&
-  !prevWasOpener &&
-  !OPENING_BRACKET_RE.test(prev) &&
-  CLOSER_BEFORE_RE.test(prev);
+const charAfter = (text: string, end: number): string =>
+  Array.from(text.slice(end, end + 2)).at(0) ?? "";
 
-type ApostropheCheck = {
-  readonly token: string;
-  readonly prev: string | undefined;
-  readonly next: string | undefined;
-  readonly stack: readonly QuoteOpener[];
-};
-
-const isApostrophe = ({
-  token,
-  prev,
-  next,
-  stack,
-}: ApostropheCheck): boolean => {
-  if (token !== "’" && token !== "'") {
-    return false;
-  }
-  if (
-    prev !== undefined &&
-    next !== undefined &&
-    LETTER_RE.test(prev) &&
-    LETTER_RE.test(next)
-  ) {
-    return true;
-  }
-  return (
-    prev !== undefined &&
-    SXZ_RE.test(prev) &&
-    (next === undefined || !WORD_CHAR_RE.test(next)) &&
-    !stack.some((open) => open === "‚" || open === "‘" || open === "'")
-  );
-};
-
-const matchesStackTop = (
-  token: keyof typeof CLOSES_OPENER,
-  stack: readonly QuoteOpener[],
-): boolean => {
-  const top = stack.at(-1);
-  return top !== undefined && CLOSES_OPENER[token].some((open) => open === top);
-};
+const isApostrophe = (before: string, after: string): boolean =>
+  (LETTER_RE.test(before) && LETTER_RE.test(after)) ||
+  (GERMAN_APOSTROPHE_ENDING_RE.test(before) && !WORD_CHAR_RE.test(after));
 
 /**
- * Check whether one text block contains any quotation mark outside a properly
- * nested same-block pair. Apostrophes between letters or after `s`/`x`/`z` at a
- * word end (with no open `‚`, `‘`, or `'` in the block) are the sole exception.
+ * Whether a text holds a quotation mark outside a properly nested pair. Only a
+ * mark that cannot be read otherwise closes a quotation; every unclear mark
+ * counts as open.
  */
 const hasOpenQuotationMark = (text: string): boolean => {
-  const stack: QuoteOpener[] = [];
-  let lastOpenerEnd = -1;
+  const openers: string[] = [];
+  let openSingles = 0;
 
-  for (const match of text.matchAll(QUOTATION_TOKEN_RE)) {
-    const token = match[0];
-    const start = match.index;
-    const end = start + token.length;
-    const prev = prevChar(text, start);
-    const next = nextChar(text, end);
-    const prevWasOpener = start === lastOpenerEnd;
+  for (const { 0: mark, index } of text.matchAll(QUOTATION_TOKEN_RE)) {
+    const before = charBefore(text, index);
+    const after = charAfter(text, index + mark.length);
 
-    if (isApostrophe({ token, prev, next, stack })) {
-      continue;
-    }
-
-    switch (token) {
+    switch (mark) {
+      case "’":
+      case "'": {
+        if (openSingles > 0 || !isApostrophe(before, after)) {
+          return true;
+        }
+        continue;
+      }
       case "„":
       case "‚":
       case ",,": {
-        stack.push(token);
-        lastOpenerEnd = end;
-        break;
+        openers.push(mark);
+        openSingles += mark === "‚" ? 1 : 0;
+        continue;
       }
       case "”":
-      case "’":
       case "''": {
-        if (
-          !isCloserPos(prev, prevWasOpener) ||
-          !matchesStackTop(token, stack)
-        ) {
-          return true;
-        }
-        stack.pop();
-        break;
-      }
-      case '"':
-      case "'": {
-        if (isStraightOpenerPos(prev)) {
-          stack.push(token);
-          lastOpenerEnd = end;
-        } else if (
-          isCloserPos(prev, prevWasOpener) &&
-          matchesStackTop(token, stack)
-        ) {
-          stack.pop();
-        } else {
-          return true;
-        }
-        break;
-      }
-      case "“":
-      case "‘":
-      case "«":
-      case "»":
-      case "‹":
-      case "›": {
-        if (isStraightOpenerPos(prev) || prevWasOpener) {
-          stack.push(token);
-          lastOpenerEnd = end;
-        } else if (
-          isCloserPos(prev, prevWasOpener) &&
-          matchesStackTop(token, stack)
-        ) {
-          stack.pop();
-        } else {
+        if (!UNIT_LIKE_CLOSER_BEFORE_RE.test(before)) {
           return true;
         }
         break;
       }
       default: {
-        return true;
+        if (before === "" || OPENER_BEFORE_RE.test(before)) {
+          openers.push(mark);
+          continue;
+        }
+        if (mark === '"' && !UNIT_LIKE_CLOSER_BEFORE_RE.test(before)) {
+          return true;
+        }
       }
     }
+
+    const opener = openers.pop();
+    if (
+      opener === undefined ||
+      WORD_CHAR_RE.test(after) ||
+      CLOSES_OPENER[mark]?.includes(opener) !== true
+    ) {
+      return true;
+    }
+    openSingles -= opener === "‚" ? 1 : 0;
   }
-  return stack.length > 0;
+  return openers.length > 0;
 };
 
 /**
@@ -559,7 +483,10 @@ export const findFirstOpenQuoteBlock = (
       case "table": {
         if (
           block.rows.some((row) =>
-            row.some((cell) => hasOpenQuotationMark(cell.plainText)),
+            // Each paragraph or line of a cell is a text of its own.
+            row.some((cell) =>
+              cell.plainText.split("\n").some(hasOpenQuotationMark),
+            ),
           )
         ) {
           return blockIndex;
