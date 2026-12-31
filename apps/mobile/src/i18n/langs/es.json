@@ -1417,7 +1417,7 @@
     "cleanupRecipient": "La IA corrige errores. El proveedor de IA recibe el texto.",
     "cleanupTitle": "Corrección de texto",
     "deleteAccount": "Eliminar cuenta",
-    "deleteAccountHint": "Abre tu cuenta en la web, donde puedes eliminarla junto con todo lo que es tuyo.",
+    "deleteAccountHint": "Abre tu cuenta en la web, donde puedes eliminarla.",
     "dictationAudioStorage": "Los servidores de stella no guardan el audio. Una grabación que no se pudo transcribir permanece en este teléfono hasta que se transcriba, se descarte o se cierre la sesión.",
     "dictationBuiltInMicrophone": "Micrófono del iPhone",
     "dictationBuiltInMicrophoneHint": "Los AirPods y los altavoces del coche siguen sonando con toda su calidad sin pasar al modo de llamada.",

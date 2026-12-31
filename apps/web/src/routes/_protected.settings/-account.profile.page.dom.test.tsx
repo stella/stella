@@ -333,7 +333,8 @@ test("deleting an account requires the full confirmation phrase", async () => {
   const { account } = messages.settings;
   fireEvent.click(view.getByRole("button", { name: messages.common.delete }));
   const field = await view.findByRole("textbox", {
-    name: `Type “${account.deleteAccountConfirmationPhrase}” to confirm`,
+    // Hard spaces: the phrase never breaks over two lines.
+    name: `Type “${account.deleteAccountConfirmationPhrase.replaceAll(" ", "\u00A0")}” to confirm`,
   });
   const dialog = view.getByRole("dialog", { name: account.deleteAccountTitle });
   // Typing starts at once, though the field comes after the task check.
@@ -366,6 +367,9 @@ test("deleting an account requires the full confirmation phrase", async () => {
   await waitFor(() => expect(document.activeElement === code).toBe(true));
 });
 
+/** A catalogue text as it reads on screen, without the marks of its bold part. */
+const withoutMarks = (text: string) => text.replace(/<\/?b>/gu, "");
+
 test("open tasks are handed over in a step of their own, and going back keeps the choice", async () => {
   serveAccount([OPEN_TASK]);
   const view = await renderProfile("enabled");
@@ -384,7 +388,7 @@ test("open tasks are handed over in a step of their own, and going back keeps th
     account.deleteAccountTasksDescription,
   );
   expect(tasksStep.textContent).not.toContain(
-    account.deleteAccountConfirmDescription,
+    withoutMarks(account.deleteAccountConfirmDescription),
   );
   expect(tasksStep.textContent).not.toContain(
     account.deleteAccountConfirmationPhrase,
@@ -409,12 +413,14 @@ test("open tasks are handed over in a step of their own, and going back keeps th
   const confirmStep = await view.findByRole("dialog", {
     name: account.deleteAccountTitle,
   });
-  expect(confirmStep.textContent).toContain(
+  for (const text of [
     account.deleteAccountConfirmDescription,
-  );
-  expect(confirmStep.textContent).toContain(
+    account.deleteAccountKeptInMatters,
+    account.deleteAccountWarningExplanation,
     account.deleteAccountConfirmationPhrase,
-  );
+  ]) {
+    expect(confirmStep.textContent).toContain(withoutMarks(text));
+  }
   expect(confirmStep.textContent).not.toContain(OPEN_TASK.taskName);
   await waitFor(() => expect(holdsFocus(confirmStep)).toBe(true));
 

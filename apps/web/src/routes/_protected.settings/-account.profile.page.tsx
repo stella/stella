@@ -664,7 +664,7 @@ function ProfilePageBody() {
   );
 }
 
-/** What goes, what stays, what to do first; the exception in grey below. */
+/** What goes, what stays, what to do first. */
 const AccountDeletionConsequences = () => {
   const t = useTranslations();
   const b = (chunks: React.ReactNode) => (
@@ -680,9 +680,6 @@ const AccountDeletionConsequences = () => {
       </span>
       <span className="text-foreground mt-2 block">
         {t("settings.account.deleteAccountWarningExplanation")}
-      </span>
-      <span className="mt-2 block">
-        {t("settings.account.deleteAccountKeptByOrganization")}
       </span>
     </>
   );

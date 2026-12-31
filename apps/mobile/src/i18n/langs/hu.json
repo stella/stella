@@ -1417,7 +1417,7 @@
     "cleanupRecipient": "Az AI javítja a hibákat. Az AI szolgáltatója megkapja a szöveget.",
     "cleanupTitle": "Szövegjavítás",
     "deleteAccount": "Fiók törlése",
-    "deleteAccountHint": "Megnyitja a fiókját a weben, ahol mindazzal együtt törölheti, ami az öné.",
+    "deleteAccountHint": "Megnyitja a fiókját a weben, ahol törölheti.",
     "dictationAudioStorage": "A stella szerverei nem tárolják a hangot. A felvétel, amelyet nem sikerült leírni, ezen a telefonon marad, amíg le nem írjuk, Ön el nem veti vagy ki nem jelentkezik.",
     "dictationBuiltInMicrophone": "Az iPhone mikrofonja",
     "dictationBuiltInMicrophoneHint": "Az AirPods és az autó hangszórói továbbra is teljes hangminőségben szólnak, és nem váltanak hívásmódba.",

@@ -514,7 +514,6 @@
       "deleteAccount": "Smazat účet",
       "deleteAccountConfirmDescription": "<b>Smaže se:</b> vaše chaty i s jejich soubory, vaše soubory v chatech kolegů, soukromé poznámky, osobní paměť v aplikaci stella a změny dokumentů, které ostatní ještě nevidí. Kolegové přijdou o chaty, které s nimi sdílíte.",
       "deleteAccountConfirmationPhrase": "Smazání je nezvratný krok",
-      "deleteAccountKeptByOrganization": "Co musí organizace uchovat, například kvůli soudnímu sporu, se smaže, až tato povinnost skončí.",
       "deleteAccountKeptInMatters": "<b>Zůstane:</b> dokumenty, úkoly a časové záznamy ve spisech.",
       "deleteAccountOtpDescription": "Na váš e-mail jsme odeslali 6místný ověřovací kód. Pro potvrzení smazání jej zadejte níže.",
       "deleteAccountSuccess": "Váš účet byl úspěšně smazán.",
@@ -849,7 +848,7 @@
       "anonymization": {
         "addPlaceholder": "Jméno nebo slovo",
         "deleteAction": "Odebrat ze seznamu",
-        "deleteConsequence": "Při anonymizaci to stella už nebude vždy hledat.",
+        "deleteConsequence": "Anonymizace už tento výraz nemusí zachytit.",
         "deleteTitle": "Odebrat „{value}“ ze seznamu?",
         "emptyState": "Seznam je zatím prázdný.",
         "importFiles": "Soubory k importu",

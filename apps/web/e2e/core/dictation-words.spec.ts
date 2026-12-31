@@ -189,7 +189,7 @@ test(
       async () =>
         await page
           .getByRole("alertdialog", { name: "Remove 2 words?", exact: true })
-          .getByRole("button", { name: "Delete", exact: true })
+          .getByRole("button", { name: "Remove", exact: true })
           .click(ready),
     );
     await page.reload({ waitUntil: "commit" });

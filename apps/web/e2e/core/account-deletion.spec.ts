@@ -216,10 +216,13 @@ test(
         const { dialog, send } = await beginDeletion(theirs, chooseSuccessor);
         for (const text of [
           catalogue.settings.account.deleteAccountConfirmDescription,
-          catalogue.settings.account.deleteAccountKeptByOrganization,
+          catalogue.settings.account.deleteAccountKeptInMatters,
           catalogue.settings.account.deleteAccountWarningExplanation,
         ]) {
-          await expect(dialog.getByText(text)).toBeVisible(ready);
+          // As it reads on screen, without the marks of its bold part.
+          await expect(
+            dialog.getByText(text.replace(/<\/?b>/gu, "")),
+          ).toBeVisible(ready);
         }
         await send.click(ready);
         const code = dialog.getByRole("textbox", { name: "Verification code" });
