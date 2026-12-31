@@ -289,12 +289,12 @@
       "notConnected": "Il plugin Chrome è installato ma non ancora connesso.",
       "notInstalled": "Il plugin Chrome non è ancora installato.",
       "page": "Art. 2000 Ciascuna parte può recedere prima dell’esecuzione. <passage>Art. 2001 Il recesso richiede comunicazione scritta all’altra parte.</passage>",
-      "prompt": "Che cosa dice il mio portale sul recesso?",
+      "prompt": "Che cosa dice questo sito sul recesso?",
       "reload": "Il plugin Chrome è stato aggiornato: ricarica questa scheda per continuare a usarlo.",
       "steps": {
         "ask": "Tu chiedi",
         "cited": "stella risponde",
-        "read": "stella legge il tuo portale"
+        "read": "stella legge il sito"
       },
       "updating": "Aggiornamento del plugin Chrome in attesa."
     },
