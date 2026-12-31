@@ -31,7 +31,7 @@ public class KeyboardDictationModule: Module {
       KeyboardLayoutChoice(rawValue: layout).map(session.setLayout) ?? false
     }
     Function("setHaptics") { (haptics: String) in
-      KeyboardHapticsChoice(rawValue: haptics).map(session.setHaptics) ?? false
+      session.setHaptics(haptics)
     }
     Function("setCloudModels") { (models: [CloudModelRecord], selectedModelId: String?) in
       session.setCloudModels(models.map(\.model), selectedModelId: selectedModelId)

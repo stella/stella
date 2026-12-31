@@ -28,7 +28,8 @@ type Box = { left: number; top: number; width: number; height: number };
 type HeaderGeometry = {
   header: Box;
   back: Box;
-  switcher: Box;
+  switcher: Box | null;
+  nameStart: number;
   close: Box;
 };
 
@@ -56,10 +57,20 @@ const readGeometry = async (
         height: rect.height,
       };
     };
+    // The title and placeholder may have different widths. Compare the leading edge.
+    const name = box(
+      '[data-slot="inspector-panel-header"] > div:first-child > :last-child',
+    );
     return {
       header: box('[data-slot="inspector-panel-header"]'),
       back: box('[data-slot="inspector-phone-navigation"] > button'),
-      switcher: box('[data-slot="inspector-tab-switcher"]'),
+      switcher: element.querySelector('[data-slot="inspector-tab-switcher"]')
+        ? box('[data-slot="inspector-tab-switcher"]')
+        : null,
+      nameStart:
+        getComputedStyle(element).direction === "rtl"
+          ? origin.width - name.left - name.width
+          : name.left,
       close: box(
         '[data-slot="inspector-panel-header"] > div:last-child > button:last-of-type',
       ),
@@ -77,20 +88,30 @@ test("Back, the tab switcher and Close do not move when the header loads", async
   await expect(
     page.locator('[data-playground-section^="inspector-phone-header:"]'),
   ).toHaveCount(SHEET_WIDTHS.length * PHASES.length);
-  await expect(
-    page.locator('[data-slot="inspector-tab-switcher"]'),
-  ).toHaveCount(SHEET_WIDTHS.length * PHASES.length);
-  for (const width of SHEET_WIDTHS) {
-    const [pending, loaded] = await Promise.all(
-      PHASES.map(
-        async (phase) =>
-          await readGeometry(page, `inspector-phone-header:${phase}:${width}`),
-      ),
-    );
-    // A vacuous pass would measure controls the phone does not show.
-    expect(pending?.switcher.width, `switcher shown at ${width}px`).toBe(32);
-    expect(pending?.back.width).toBe(44);
-    expect(pending?.back.height).toBe(44);
-    expect(loaded, `header at ${width}px`).toEqual(pending);
+  for (const multiple of [false, true]) {
+    if (multiple) {
+      await page.getByRole("button", { name: "Open another file" }).click();
+    }
+    await expect(
+      page.locator('[data-slot="inspector-tab-switcher"]'),
+    ).toHaveCount(multiple ? SHEET_WIDTHS.length * PHASES.length : 0);
+    for (const width of SHEET_WIDTHS) {
+      const [pending, loaded] = await Promise.all(
+        PHASES.map(
+          async (phase) =>
+            await readGeometry(
+              page,
+              `inspector-phone-header:${phase}:${width}`,
+            ),
+        ),
+      );
+      // A vacuous pass would measure controls the phone does not show.
+      expect(pending?.switcher?.width, `switcher width at ${width}px`).toBe(
+        multiple ? 32 : undefined,
+      );
+      expect(pending?.back.width).toBe(44);
+      expect(pending?.back.height).toBe(44);
+      expect(loaded, `header at ${width}px`).toEqual(pending);
+    }
   }
 });

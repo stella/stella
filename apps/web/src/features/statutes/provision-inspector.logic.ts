@@ -9,7 +9,6 @@ import type { DecisionCitationPresentation } from "@/components/references/decis
 export {
   createProvisionViewTab,
   isProvisionViewPayload,
-  PROVISION_VIEW,
   provisionTabId,
 } from "@/features/statutes/provision-inspector-contract";
 export type { ProvisionViewPayload } from "@/features/statutes/provision-inspector-contract";

@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
@@ -21,7 +22,8 @@ const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { contactOptions } = await import("@/lib/contacts/queries");
-const { workspaceOptions } = await import("@/lib/workspaces/queries");
+const { workspaceOptions, workspacesKeys } =
+  await import("@/lib/workspaces/queries");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { skillDetailOptions } = await import("@/lib/knowledge/queries");
@@ -303,3 +305,105 @@ for (const scenario of cases) {
     expect(ui.queryByRole("textbox")).toBeNull();
   });
 }
+
+const { AppBreadcrumbs } = await import("./app-breadcrumbs");
+const { routePresentation } = await import("@/routes/-route-presentation");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+
+test.each([
+  ["/workspaces?filter=recent", "Matters"],
+  ["/workspaces/matter/view?view=tasks", "Delivery"],
+  ["/workspaces/matter/view/document?field=file&entity=document", "Agreement"],
+  [
+    "/workspaces/matter/view/document?field=file&entity=document&version=2",
+    "Agreement",
+  ],
+  [
+    "/workspaces/matter/view/document?field=file&entity=document&pdfMode=organize",
+    messages.common.editing,
+  ],
+] as const)("only the last breadcrumb is current on %s", async (url, name) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  clients.push(client);
+  seedOrganizationSettings(client);
+  client.setQueryData(workspacesKeys.byId("matter"), {
+    id: "matter",
+    name: "Delivery",
+    client: null,
+    color: null,
+    reference: "",
+    stampedVersionCount: 0,
+    status: "active",
+  });
+  client.setQueryData(
+    fileMetadataOptions({ workspaceId: "matter", fieldId: "file" }).queryKey,
+    {
+      fileId: "file",
+      fileName: "Agreement",
+      mimeType: PDF_MIME_TYPE,
+      originalMimeType: PDF_MIME_TYPE,
+    },
+  );
+  const root = router.createRootRoute({ component: AppBreadcrumbs });
+  const auth = router.createRoute({
+    getParentRoute: () => root,
+    id: "_protected",
+  });
+  const list = router.createRoute({
+    getParentRoute: () => auth,
+    path: "workspaces",
+    staticData: {
+      presentation: routePresentation({
+        type: "label",
+        labelKey: "common.matters",
+        to: "/workspaces",
+      }),
+    },
+  });
+  const matter = router.createRoute({
+    getParentRoute: () => list,
+    path: "$workspaceId",
+    staticData: {
+      presentation: routePresentation({ type: "entity", entity: "matter" }),
+    },
+  });
+  const view = router.createRoute({
+    getParentRoute: () => matter,
+    path: "$viewId",
+  });
+  const file = router.createRoute({
+    getParentRoute: () => matter,
+    path: "$viewId/document",
+    validateSearch: (search) => search,
+    staticData: {
+      presentation: routePresentation({ type: "entity", entity: "pdf" }),
+    },
+  });
+  const appRouter = router.createRouter({
+    routeTree: root.addChildren([
+      auth.addChildren([list.addChildren([matter.addChildren([view, file])])]),
+    ]),
+    history: router.createMemoryHistory({ initialEntries: [url] }),
+    isServer: false,
+  });
+  await appRouter.load();
+  const ui = render(
+    <TooltipProvider>
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages}>
+          <AuthenticatedUserProvider user={user}>
+            <router.RouterProvider router={appRouter} />
+          </AuthenticatedUserProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    </TooltipProvider>,
+  );
+  await waitFor(() => {
+    const current = ui.container.querySelectorAll('[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]?.textContent).toBe(name);
+    expect(current[0]?.closest("li")?.nextElementSibling).toBeNull();
+  });
+});

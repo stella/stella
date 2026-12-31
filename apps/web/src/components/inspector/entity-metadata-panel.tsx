@@ -1,7 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
 import {
-  lazy,
-  Suspense,
   useCallback,
   useOptimistic,
   useRef,
@@ -28,10 +26,12 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { FramePart } from "@/components/frame-part";
 import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   MetadataBlank,
   MetadataFold,
@@ -84,10 +84,10 @@ import {
 
 // Off the startup path: the panel opens with every document, while the
 // section is a collapsed list most readers never expand.
-const SimilarDocumentsSection = lazy(async () => {
+const loadSimilarDocuments = async () => {
   const m = await import("@/components/inspector/similar-documents-section");
   return { default: m.SimilarDocumentsSection };
-});
+};
 
 type AiFieldClickArgs = {
   fieldId: string;
@@ -220,7 +220,24 @@ const EntityMetadataContent = ({
       workflowView satisfies never;
       panic("Unhandled workflow query state");
   }
-  const filePropertiesOpenState = useState(false);
+  // A property save gives the file a fresh field and remounts this panel.
+  // Keep the disclosure with its tab, while editor drafts stay field-local.
+  const propertiesOpen = useInspectorTabsStore((state) =>
+    state.tabs.some(
+      (tab) =>
+        tab.type === "pdf" && tab.id === fileFieldId && tab.filePropertiesOpen,
+    ),
+  );
+  const filePropertiesOpenState = [
+    propertiesOpen,
+    (open: boolean) => {
+      if (fileFieldId !== null) {
+        useInspectorTabsStore
+          .getState()
+          .setFilePropertiesOpen(fileFieldId, open);
+      }
+    },
+  ] as const;
   const hiddenTextOpenState = useState(false);
   const filePropertiesFold = useRef<HTMLDivElement>(null);
   const hiddenTextFold = useRef<HTMLDivElement>(null);
@@ -660,20 +677,18 @@ const EntityMetadataContent = ({
         />
         {fileFieldId !== null && (
           <>
-            <Suspense
-              fallback={
+            <FramePart
+              load={loadSimilarDocuments}
+              place="quiet"
+              pending={
                 <MetadataFold
                   title={t("inspector.metadata.similarDocuments.heading")}
                 >
                   {null}
                 </MetadataFold>
               }
-            >
-              <SimilarDocumentsSection
-                entityId={entity.entityId}
-                workspaceId={workspaceId}
-              />
-            </Suspense>
+              props={{ entityId: entity.entityId, workspaceId }}
+            />
             <HiddenTextSection
               entityId={entity.entityId}
               fieldId={fileFieldId}

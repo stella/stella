@@ -20,7 +20,6 @@ import { Text } from "@stll/ui/text";
 
 import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
-import { DictationSetting } from "@/components/dictation-setting";
 import { OnwardIcon } from "@/components/direction-icons";
 import { LawSuggestionsOnComputerSetting } from "@/components/law-suggestions-on-computer-setting";
 import { NotificationPreferencesSetting } from "@/components/notification-preferences-setting";
@@ -39,7 +38,7 @@ import {
 } from "@/components/settings-card";
 import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
-import type { AccessTokenSource, StoredSession } from "@/connection/session";
+import type { StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
   BellIcon,
@@ -80,7 +79,6 @@ const SettingsScreen = () => {
   const [pending, startTransition] = useTransition();
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [dictationOpen, setDictationOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const session =
     state.status === "signed-in" ? (state.source.session() ?? null) : null;
@@ -128,7 +126,7 @@ const SettingsScreen = () => {
               label={t("settings.dictationTitle")}
               last={!showKeyboard}
               onPress={() => {
-                setDictationOpen(true);
+                router.push("/dictation-settings");
               }}
             />
             {showKeyboard ? (
@@ -195,15 +193,6 @@ const SettingsScreen = () => {
           session={session}
         />
       )}
-
-      {session !== null && state.status === "signed-in" ? (
-        <DictationSheet
-          onOpenChange={setDictationOpen}
-          open={dictationOpen}
-          session={session}
-          source={state.source}
-        />
-      ) : null}
 
       {session !== null && state.status === "signed-in" ? (
         <NotificationsSheet
@@ -304,46 +293,6 @@ const AccountSheet = ({
           </View>
         </SheetPanel>
       </SettingsPopup>
-    </Sheet>
-  );
-};
-
-const DictationSheet = ({
-  onOpenChange,
-  open,
-  session,
-  source,
-}: {
-  readonly onOpenChange: (open: boolean) => void;
-  readonly open: boolean;
-  readonly session: StoredSession;
-  readonly source: AccessTokenSource;
-}) => {
-  const t = useTranslations();
-  return (
-    <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup>
-        <SheetHeader>
-          <SheetTitle>{t("settings.dictationTitle")}</SheetTitle>
-          <SheetClose
-            variant="plain"
-            className="min-h-11 min-w-11 items-end justify-center"
-          >
-            {t("signIn.done")}
-          </SheetClose>
-        </SheetHeader>
-        <ScrollView
-          alwaysBounceVertical={false}
-          contentContainerStyle={{ gap: 20, paddingBottom: 24 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <DictationSetting
-            key={session.signInId}
-            session={session}
-            source={source}
-          />
-        </ScrollView>
-      </SheetPopup>
     </Sheet>
   );
 };

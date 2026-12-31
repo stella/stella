@@ -84,6 +84,7 @@ export const updateDocumentProperties = async ({
     tx
       .select({
         content: fields.content,
+        propertyId: fields.propertyId,
         entityId: entities.id,
         entityVersionId: entityVersions.id,
       })
@@ -177,7 +178,8 @@ export const updateDocumentProperties = async ({
     userId,
     workspaceId,
     writePolicy: {
-      type: "replace-current-file-from-version",
+      type: "edit-document-properties",
+      filePropertyId: row.propertyId,
       expectedCurrentVersionId: row.entityVersionId,
     },
   });

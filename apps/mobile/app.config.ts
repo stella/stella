@@ -406,6 +406,8 @@ const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
 const TIMER_STORE = "modules/timer-actions/ios/TimerActionsStore.swift";
 const SHARED_KEYBOARD_SOURCES = [
   KEYBOARD_BRIDGE,
+  "modules/keyboard-dictation/ios/KeyboardFeedbackSettings.swift",
+  "modules/keyboard-dictation/ios/KeyboardHaptics.swift",
   TIMER_STORE,
   "modules/keyboard-dictation/ios/DotScopeSimulation.swift",
   "modules/keyboard-dictation/ios/KeyboardWaveformView.swift",
@@ -430,7 +432,6 @@ export const KEYBOARD_SOURCES = [
   "KeyboardLetters.swift",
   "CzechTyping.swift",
   "KeyboardEmojiPanel.swift",
-  "KeyboardHaptics.swift",
   "KeyboardFieldKind.swift",
   "KeyboardTouch.swift",
   "KeyboardUndo.swift",

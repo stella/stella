@@ -61,8 +61,21 @@ export const replacementDiff = (removed: string, added: string) =>
     .join("\n");
 
 /**
+ * Whether where `given` leads is its reader's to say: a home folder (`~`,
+ * `~/a`, `~name`), a variable (`$A/a`, `${A}/a`, `$env:A\a`, `%A%\a`) or an
+ * address (`file:`, `xyz://`). Joined to a folder it would read as a file in
+ * there. `~$a.docx`, as Word names its own files, `$a.docx` and `50% a.docx`
+ * are plain names, and `C:\` is a drive.
+ */
+export const isPlacedByReader = (given: string) =>
+  /^\s*(?:~(?!\$)|(?:\$(?:env:)?[a-z_]\w*|\$\{[^}]*\}|%[a-z_][^%/\\]*%)(?:$|[/\\])|file:|[a-z][a-z\d+.-]+:\/\/)/iu.test(
+    given,
+  );
+
+/**
  * `file` relative to the run's folder, with `/` between its parts, when it is
- * inside the folder; else as given.
+ * inside the folder; else as given. A name in there that its reader would
+ * place elsewhere keeps a `./`, so it never reads as that.
  */
 export const runRelativePath = (
   file: string,
@@ -73,7 +86,10 @@ export const runRelativePath = (
     return file;
   }
   const relative = repoRelativePath(workspaceDir, file, pathApi);
-  return relative === "" ? "." : relative;
+  if (relative === "") {
+    return ".";
+  }
+  return isPlacedByReader(relative) ? `./${relative}` : relative;
 };
 
 const isContinuationByte = (byte: number | undefined) =>

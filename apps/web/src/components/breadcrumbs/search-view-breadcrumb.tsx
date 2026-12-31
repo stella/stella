@@ -22,7 +22,7 @@ const SsoSetupBreadcrumb = () => {
   return (
     <BreadcrumbItem>
       <BreadcrumbPage>
-        <TruncatedText className="max-w-64">
+        <TruncatedText className="max-w-64 font-medium">
           {name.type === "name" ? name.name : t(name.labelKey)}
         </TruncatedText>
       </BreadcrumbPage>

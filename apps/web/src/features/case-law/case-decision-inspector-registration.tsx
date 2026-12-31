@@ -1,10 +1,9 @@
-import { lazy } from "react";
-
 import {
   CASE_DECISION_VIEW,
   isCaseDecisionViewPayload,
 } from "@/components/inspector/case-decision-view";
 import type { CaseDecisionViewPayload } from "@/components/inspector/case-decision-view";
+import { inspectorViewPart } from "@/components/inspector/inspector-view-part";
 import {
   INSPECTOR_VIEW_AUDIENCE,
   registerInspectorView,
@@ -12,7 +11,7 @@ import {
 import type { InspectorViewRenderProps } from "@/components/inspector/view-registry";
 import { CaseDecisionRailIcon } from "@/features/case-law/components/case-decision-rail-icon-lazy";
 
-const LazyCaseDecisionInspectorView = lazy(async () => {
+const LazyCaseDecisionInspectorView = inspectorViewPart(async () => {
   const module =
     await import("@/features/case-law/components/case-decision-inspector-view");
   return { default: module.CaseDecisionInspectorView };

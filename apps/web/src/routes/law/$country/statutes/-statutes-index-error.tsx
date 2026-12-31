@@ -1,14 +1,17 @@
-import { lazy, Suspense } from "react";
-
 import type { ErrorComponentProps } from "@tanstack/react-router";
 
-const LazyPublicStatutesIndexError = lazy(async () => {
+import { LazyPart } from "@/components/lazy-part";
+import { DefaultErrorComponent } from "@/components/route-components";
+
+const load = async () => {
   const module = await import("./-statutes-index-error.impl");
   return { default: module.PublicStatutesIndexError };
-});
+};
 
 export const PublicStatutesIndexError = (props: ErrorComponentProps) => (
-  <Suspense fallback={null}>
-    <LazyPublicStatutesIndexError {...props} />
-  </Suspense>
+  <LazyPart
+    load={load}
+    props={props}
+    failure={() => <DefaultErrorComponent {...props} />}
+  />
 );

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ import { List, ListEmpty, ListGroupCount } from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
 
 import { CappedItems } from "@/components/capped-items";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { usePendingTextLabel } from "@/components/pending-text";
 import { RouteDocumentTitle } from "@/components/route-document-title";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
@@ -63,16 +64,16 @@ import {
 
 const CONTACT_ROUTE_ID = "/_protected/contacts/$contactId";
 
-const ClientInvoiceComposer = lazy(async () => {
+const ClientInvoiceComposer = frameDialog(async () => {
   const module =
     await import("@/routes/_protected.contacts/-components/client-invoice-composer");
   return { default: module.ClientInvoiceComposer };
-});
+}, controlledDialog("billing.numberSeries.invoice"));
 
-const RateManagementDialog = lazy(async () => {
+const RateManagementDialog = frameDialog(async () => {
   const module = await import("@/components/billing/rate-management-dialog");
   return { default: module.RateManagementDialog };
-});
+}, controlledDialog("billing.rates.rateCards"));
 
 const routeApi = getRouteApi(CONTACT_ROUTE_ID);
 const protectedRouteApi = getRouteApi("/_protected");
@@ -549,28 +550,24 @@ export function ContactDetailPage() {
       />
 
       {prefillAccess.type === "granted" && invoiceComposerOpen && (
-        <Suspense fallback={null}>
-          <ClientInvoiceComposer
-            clientId={contactId}
-            clientName={contact.displayName}
-            grant={prefillAccess.grant}
-            open
-            onOpenChange={setInvoiceComposerOpen}
-          />
-        </Suspense>
+        <ClientInvoiceComposer
+          clientId={contactId}
+          clientName={contact.displayName}
+          grant={prefillAccess.grant}
+          open
+          onOpenChange={setInvoiceComposerOpen}
+        />
       )}
       {canManageRateCard && rateCardOpen && (
-        <Suspense fallback={null}>
-          <RateManagementDialog
-            onOpenChange={setRateCardOpen}
-            open
-            owner={{
-              scope: RATE_OWNER_SCOPE.CLIENT,
-              organizationId: activeOrganizationId,
-              clientId: contactId,
-            }}
-          />
-        </Suspense>
+        <RateManagementDialog
+          onOpenChange={setRateCardOpen}
+          open
+          owner={{
+            scope: RATE_OWNER_SCOPE.CLIENT,
+            organizationId: activeOrganizationId,
+            clientId: contactId,
+          }}
+        />
       )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}

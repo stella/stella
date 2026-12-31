@@ -293,6 +293,7 @@ export const useEditSession = ({
   const unanswered = useRef<Upload | null>(null);
   const [conflict, setConflict] = useState<{
     file: File;
+    diverged: boolean;
     resolve: (discard: boolean) => void;
   } | null>(null);
   /** The copy the open session keeps: its editor shows that text already. */
@@ -468,13 +469,13 @@ export const useEditSession = ({
     return true;
   };
 
-  const confirmDraftDiscard = async (file: File) => {
+  const confirmDraftDiscard = async (file: File, diverged = false) => {
     if (!isMounted() || pendingDecision.current) {
       return false;
     }
     const { promise, resolve } = Promise.withResolvers<boolean>();
     pendingDecision.current = resolve;
-    setConflict({ file, resolve });
+    setConflict({ file, resolve, diverged });
     const discard = await promise;
     pendingDecision.current = null;
     setConflict(null);
@@ -931,6 +932,7 @@ export const useEditSession = ({
       new File([latestDraft.current], session.fileName, {
         type: DOCX_MIME_TYPE,
       }),
+      true,
     );
     return discard ? await send("discard") : null;
   };

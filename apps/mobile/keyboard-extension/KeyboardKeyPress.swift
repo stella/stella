@@ -82,9 +82,9 @@ extension KeyboardKeys {
 
   /// Held, the spacebar moves the cursor.
   private func holdSpace(_ state: TouchState) {
-    state.spaceHoldTimer = Timer.scheduledTimer(
-      withTimeInterval: Self.holdDelay, repeats: false
-    ) { [weak self, weak state] _ in
+    state.spaceHoldTimer = KeyboardTouchTimer.schedule(
+      after: Self.holdDelay
+    ) { [weak self, weak state] in
       guard let self, let state else { return }
       state.trackpadActive = true
       state.trackpadAnchorX = state.lastPoint.x

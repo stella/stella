@@ -6,7 +6,13 @@ import {
   requestRecordingPermissionsAsync,
 } from "expo-audio";
 import * as Linking from "expo-linking";
-import { AppState, Platform, ScrollView, View } from "react-native";
+import {
+  AppState,
+  Platform,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -21,8 +27,25 @@ import {
   useGuideMotion,
 } from "@/components/keyboard-picture";
 import { KeyboardPractice } from "@/components/keyboard-practice";
-import { PickerCard, PickerRow } from "@/components/picker-row";
-import { CheckIcon, DictateIcon, KeyboardIcon, LockIcon } from "@/icons.gen";
+import {
+  PickerCard,
+  PickerRow,
+  useSettingsBackground,
+} from "@/components/picker-row";
+import {
+  SettingsCard,
+  settingsContent,
+  SettingsLabel,
+} from "@/components/settings-card";
+import {
+  CaseLawIcon,
+  CheckIcon,
+  CogIcon,
+  DictateIcon,
+  ExternalLinkIcon,
+  KeyboardIcon,
+  LockIcon,
+} from "@/icons.gen";
 import {
   keyboardInstallation,
   keyboardPracticeAvailable,
@@ -51,13 +74,20 @@ const permissionState = ({
 
 export const KeyboardGuide = ({
   seen,
+  header,
+  dictationSettings,
+  onDictation,
   children,
 }: {
   seen: boolean;
+  header: (ready: ReactNode) => ReactNode;
+  dictationSettings?: ReactNode;
+  onDictation?: (() => void) | undefined;
   children: ReactNode;
 }) => {
   const t = useTranslations("keyboardDictation");
   const ui = useUiColors();
+  const background = useSettingsBackground();
   const chat = useTranslations("chat");
   const [installation, setInstallation] = useState(keyboardInstallation);
   const [page, go] = useState<Page>(() =>
@@ -149,174 +179,187 @@ export const KeyboardGuide = ({
     }
   };
   if (page === "practice") {
-    return <KeyboardPractice finish={finish} motion={motion} />;
+    return (
+      <>
+        {header(null)}
+        <KeyboardPractice finish={finish} motion={motion} />
+      </>
+    );
   }
+  const ready =
+    page === "settings" && done && missing === null ? <Ready /> : null;
   return (
-    <ScrollView
-      key={page}
-      className="bg-background flex-1"
-      alwaysBounceVertical={false}
-      contentContainerStyle={[screenStyles.content, { flexGrow: 1 }]}
-      contentInsetAdjustmentBehavior="automatic"
-    >
-      {page === "settings" ? (
-        <>
-          <PickerCard>
-            {done && missing === null ? (
-              <View className="flex-row items-center gap-2 p-3">
-                <CheckIcon size={20} color={ui.success} />
-                <Text>{t("guideReady")}</Text>
-              </View>
-            ) : null}
-            <PickerRow
-              last
-              onPress={() => {
-                if (showGuide) {
-                  go("demo");
-                } else if (missing === "practice") {
-                  go(afterSetup);
-                } else {
-                  go("setup");
-                  if (missing !== "keyboard") {
-                    act(missing);
-                  }
-                }
-              }}
-            >
-              <Text variant="rowTitle" className="flex-1">
-                {showGuide ? t("guideShow") : t("guideFinish")}
-              </Text>
-              <OnwardIcon size={18} color={ui.mutedForeground} />
-            </PickerRow>
-          </PickerCard>
-          {children}
-        </>
-      ) : null}
-      {page === "demo" ? (
-        <>
-          <Arrive motion={motion} order={0}>
-            <View className="gap-2">
-              <Text accessibilityRole="header" variant="title">
-                {t("guideTitle")}
-              </Text>
-              <Text>{t("guideSpeak")}</Text>
-            </View>
-          </Arrive>
-          {known ? (
-            <Arrive motion={motion} order={1}>
-              <KeyboardDemo motion={motion} />
-            </Arrive>
-          ) : null}
-          <View className="mt-auto">
-            <Arrive motion={motion} order={2}>
-              <Button onPress={() => go("setup")}>{t("guideSetup")}</Button>
-              <Button variant="ghost" onPress={finish}>
-                {t("guideLater")}
-              </Button>
-            </Arrive>
-          </View>
-        </>
-      ) : null}
-      {page === "setup" ? (
-        <>
-          <Arrive motion={motion} order={0}>
-            <Text accessibilityRole="header" variant="title">
-              {android ? t("guideThree") : t("guideTwo")}
-            </Text>
-          </Arrive>
-          <Arrive motion={motion} order={1}>
-            <PickerCard>
-              <Step
-                title={t("guideKeyboard")}
-                label={t("openSettings")}
-                done={installation.added === true}
-                first
-                icon={<KeyboardIcon color={ui.foreground} size={19} />}
-                onPress={() => act("keyboard")}
-              />
-              <Step
-                title={t("guideMic")}
-                label={
-                  permission === "denied"
-                    ? t("openSettings")
-                    : chat("questionContinue")
-                }
-                hint={t("guideMicHint")}
-                icon={<DictateIcon color={ui.foreground} size={19} />}
-                first={installation.added === true}
-                done={microphone === true}
-                onPress={request}
-                last={!android}
-              />
-              {android ? (
-                <Step
-                  title={t("guideDefault")}
-                  label={t("guideChoose")}
-                  icon={<KeyboardIcon color={ui.foreground} size={19} />}
-                  first={installation.added === true && microphone === true}
-                  done={installation.selected === true}
-                  onPress={() => act("choose")}
+    <>
+      {header(ready)}
+      <ScrollView
+        key={page}
+        className={
+          page === "settings" ? `flex-1 ${background}` : "bg-background flex-1"
+        }
+        alwaysBounceVertical={false}
+        contentContainerStyle={
+          page === "settings"
+            ? settingsContent
+            : [screenStyles.content, { flexGrow: 1 }]
+        }
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        {page === "settings" ? (
+          <>
+            {!showGuide ? (
+              <SettingsCard>
+                <PickerRow
                   last
-                />
-              ) : null}
-            </PickerCard>
-          </Arrive>
-          {!android && installation.added !== true ? (
-            <Arrive motion={motion} order={2}>
-              <View className="gap-2">
-                <Text>{t("guidePath")}</Text>
-                <View
-                  accessible={false}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                  pointerEvents="none"
-                  className="bg-muted rounded-xl p-3"
+                  onPress={() => {
+                    if (missing === "practice") {
+                      go(afterSetup);
+                    } else {
+                      go("setup");
+                      if (missing !== "keyboard") {
+                        act(missing);
+                      }
+                    }
+                  }}
                 >
-                  <PickerCard>
-                    {["stella", t("guideFullAccess")].map((label) => (
-                      <View
-                        key={label}
-                        className="flex-row items-center justify-between gap-2 px-3 py-2"
-                      >
-                        <Text className="flex-1">{label}</Text>
-                        <View className="bg-success h-6 w-10 items-end justify-center rounded-full px-0.5">
-                          <View className="bg-background size-5 rounded-full" />
-                        </View>
-                      </View>
-                    ))}
-                  </PickerCard>
-                </View>
-                <Fold title={t("guideFallback")}>
-                  <Text variant="caption">{t("guideLongPath")}</Text>
-                </Fold>
-              </View>
-            </Arrive>
-          ) : null}
-          <View className="mt-auto gap-3">
-            <Arrive motion={motion} order={3}>
-              <View className="flex-row gap-2">
-                <LockIcon size={16} color={ui.mutedForeground} />
-                <Text variant="caption" className="flex-1">
-                  {t("guidePrivacy")}
+                  <SettingsLabel title={t("guideFinish")} />
+                  <OnwardIcon size={18} color={ui.mutedForeground} />
+                </PickerRow>
+              </SettingsCard>
+            ) : null}
+            {children}
+            <DictationCard
+              settingsRows={dictationSettings}
+              onDictation={onDictation}
+            />
+            <KeyboardLinks onGuide={() => go("demo")} showGuide={showGuide} />
+          </>
+        ) : null}
+        {page === "demo" ? (
+          <>
+            <Arrive motion={motion} order={0}>
+              <View className="gap-2">
+                <Text accessibilityRole="header" variant="title">
+                  {t("guideTitle")}
                 </Text>
+                <Text>{t("guideSpeak")}</Text>
               </View>
-              <Fold title={t("guideWhat")}>
-                <Text variant="caption">{t("guideDetail")}</Text>
-                {android ? null : (
-                  <>
-                    <Text variant="caption">{t("guideStandby")}</Text>
-                    <Text variant="caption">{t("guideTyping")}</Text>
-                    <Text variant="caption">{t("fullAccessBody")}</Text>
-                    <Text variant="caption">{t("fullAccessMicOff")}</Text>
-                  </>
-                )}
-              </Fold>
             </Arrive>
-            <Button onPress={() => go(afterSetup)}>{t("guideNext")}</Button>
-          </View>
-        </>
-      ) : null}
-    </ScrollView>
+            {known ? (
+              <Arrive motion={motion} order={1}>
+                <KeyboardDemo motion={motion} />
+              </Arrive>
+            ) : null}
+            <View className="mt-auto">
+              <Arrive motion={motion} order={2}>
+                <Button onPress={() => go("setup")}>{t("guideSetup")}</Button>
+                <Button variant="ghost" onPress={finish}>
+                  {t("guideLater")}
+                </Button>
+              </Arrive>
+            </View>
+          </>
+        ) : null}
+        {page === "setup" ? (
+          <>
+            <Arrive motion={motion} order={0}>
+              <Text accessibilityRole="header" variant="title">
+                {android ? t("guideThree") : t("guideTwo")}
+              </Text>
+            </Arrive>
+            <Arrive motion={motion} order={1}>
+              <PickerCard>
+                <Step
+                  title={t("guideKeyboard")}
+                  label={t("openSettings")}
+                  done={installation.added === true}
+                  first
+                  icon={<KeyboardIcon color={ui.foreground} size={19} />}
+                  onPress={() => act("keyboard")}
+                />
+                <Step
+                  title={t("guideMic")}
+                  label={
+                    permission === "denied"
+                      ? t("openSettings")
+                      : chat("questionContinue")
+                  }
+                  hint={t("guideMicHint")}
+                  icon={<DictateIcon color={ui.foreground} size={19} />}
+                  first={installation.added === true}
+                  done={microphone === true}
+                  onPress={request}
+                  last={!android}
+                />
+                {android ? (
+                  <Step
+                    title={t("guideDefault")}
+                    label={t("guideChoose")}
+                    icon={<KeyboardIcon color={ui.foreground} size={19} />}
+                    first={installation.added === true && microphone === true}
+                    done={installation.selected === true}
+                    onPress={() => act("choose")}
+                    last
+                  />
+                ) : null}
+              </PickerCard>
+            </Arrive>
+            {!android && installation.added !== true ? (
+              <Arrive motion={motion} order={2}>
+                <View className="gap-2">
+                  <Text>{t("guidePath")}</Text>
+                  <View
+                    accessible={false}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                    pointerEvents="none"
+                    className="bg-muted rounded-xl p-3"
+                  >
+                    <PickerCard>
+                      {["stella", t("guideFullAccess")].map((label) => (
+                        <View
+                          key={label}
+                          className="flex-row items-center justify-between gap-2 px-3 py-2"
+                        >
+                          <Text className="flex-1">{label}</Text>
+                          <View className="bg-success h-6 w-10 items-end justify-center rounded-full px-0.5">
+                            <View className="bg-background size-5 rounded-full" />
+                          </View>
+                        </View>
+                      ))}
+                    </PickerCard>
+                  </View>
+                  <Fold title={t("guideFallback")}>
+                    <Text variant="caption">{t("guideLongPath")}</Text>
+                  </Fold>
+                </View>
+              </Arrive>
+            ) : null}
+            <View className="mt-auto gap-3">
+              <Arrive motion={motion} order={3}>
+                <View className="flex-row gap-2">
+                  <LockIcon size={16} color={ui.mutedForeground} />
+                  <Text variant="caption" className="flex-1">
+                    {t("guidePrivacy")}
+                  </Text>
+                </View>
+                <Fold title={t("guideWhat")}>
+                  <Text variant="caption">{t("guideDetail")}</Text>
+                  {android ? null : (
+                    <>
+                      <Text variant="caption">{t("guideStandby")}</Text>
+                      <Text variant="caption">{t("guideTyping")}</Text>
+                      <Text variant="caption">{t("fullAccessBody")}</Text>
+                      <Text variant="caption">{t("fullAccessMicOff")}</Text>
+                    </>
+                  )}
+                </Fold>
+              </Arrive>
+              <Button onPress={() => go(afterSetup)}>{t("guideNext")}</Button>
+            </View>
+          </>
+        ) : null}
+      </ScrollView>
+    </>
   );
 };
 
@@ -393,5 +436,85 @@ const Fold = ({
       </Button>
       {expanded ? children : null}
     </View>
+  );
+};
+
+const KeyboardLinks = ({
+  onGuide,
+  showGuide,
+}: {
+  onGuide: () => void;
+  showGuide: boolean;
+}) => {
+  const t = useTranslations("keyboardDictation");
+
+  const ui = useUiColors();
+  return (
+    <SettingsCard>
+      {showGuide ? (
+        <PickerRow last={false} leadingIcon onPress={onGuide}>
+          <CaseLawIcon size={20} color={ui.mutedForeground} />
+          <SettingsLabel title={t("guideShow")} />
+          <OnwardIcon size={18} color={ui.mutedForeground} />
+        </PickerRow>
+      ) : null}
+      <PickerRow
+        last
+        onPress={() => {
+          void Linking.openSettings();
+        }}
+      >
+        <CogIcon size={20} color={ui.mutedForeground} />
+        <SettingsLabel
+          title={android ? t("phoneSettings") : t("iphoneSettings")}
+        />
+        <ExternalLinkIcon size={17} color={ui.mutedForeground} />
+      </PickerRow>
+    </SettingsCard>
+  );
+};
+
+const Ready = () => {
+  const t = useTranslations("keyboardDictation");
+  const ui = useUiColors();
+  const { width, fontScale } = useWindowDimensions();
+  return (
+    <View
+      accessible
+      accessibilityLabel={t("guideReady")}
+      className="flex-row items-center gap-1"
+    >
+      <View className="bg-success size-4 items-center justify-center rounded-full">
+        <CheckIcon size={12} color={ui.background} />
+      </View>
+      {width / fontScale >= 360 ? (
+        <Text variant="caption">{t("guideReady")}</Text>
+      ) : null}
+    </View>
+  );
+};
+
+const DictationCard = ({
+  settingsRows,
+  onDictation,
+}: {
+  settingsRows: ReactNode;
+  onDictation: (() => void) | undefined;
+}) => {
+  const settings = useTranslations("settings");
+  const ui = useUiColors();
+  if ((settingsRows === undefined || settingsRows === null) && !onDictation) {
+    return null;
+  }
+  return (
+    <SettingsCard>
+      {settingsRows}
+      {onDictation ? (
+        <PickerRow last onPress={onDictation}>
+          <SettingsLabel title={settings("dictationTitle")} />
+          <OnwardIcon size={18} color={ui.mutedForeground} />
+        </PickerRow>
+      ) : null}
+    </SettingsCard>
   );
 };

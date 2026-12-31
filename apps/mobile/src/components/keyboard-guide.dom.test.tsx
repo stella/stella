@@ -1,7 +1,9 @@
+import { Result } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { DICTATION_LEARNED_FIXES_PATH } from "@stll/api-contract/dictation-learned-fixes";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -10,6 +12,7 @@ import {
 import messages from "@/i18n/langs/en.json";
 import { reportTrialResult } from "@/state/keyboard-guide";
 import { device } from "@/test-support/device-modules";
+import { NO_ANNOUNCED_FIELDS } from "@/test-support/request-fields";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 const { act, useEffect } = await import("react");
@@ -21,7 +24,10 @@ plugin({
   name: "keyboard-native-fields",
   setup: (build) => {
     build.onResolve(
-      { filter: /^@stll\/ui\/(?:button|textarea|separator)$/u },
+      {
+        filter:
+          /^@stll\/ui\/(?:button|textarea|separator|dotted-detail|switch)$/u,
+      },
       ({ path }) => ({
         path: fileURLToPath(
           new URL(
@@ -63,6 +69,7 @@ class Still {
 }
 void mock.module("react-native", () => ({
   ...rn,
+  Switch: () => <input type="checkbox" />,
   Animated: { Value: Still, View: rn.View },
   Keyboard: { isVisible: () => false, addListener: () => ({ remove: idle }) },
   AccessibilityInfo: {
@@ -143,12 +150,14 @@ void mock.module("expo", () => ({
         }
       : null,
 }));
+const { SettingChoices } = await import("./setting-choices");
+const { DottedDetail } = await import("@stll/ui/dotted-detail");
 const { KeyboardGuide } = await import("./keyboard-guide");
 const { endKeyboardSession, readKeyboardStatus } =
   await import("@/native/keyboard-dictation");
 const container = document.createElement("div");
 let cleanup = idle;
-const mount = async (seen = false) => {
+const mount = async (seen = false, onDictation?: () => void) => {
   const root = createRoot(container);
   cleanup = () => {
     root.unmount();
@@ -157,7 +166,13 @@ const mount = async (seen = false) => {
   await act(async () =>
     root.render(
       <IntlProvider timeZone="UTC" locale="en" messages={messages}>
-        <KeyboardGuide seen={seen}>QWERTZ</KeyboardGuide>
+        <KeyboardGuide
+          header={(badge) => <rn.View>{badge}</rn.View>}
+          seen={seen}
+          onDictation={onDictation}
+        >
+          QWERTZ
+        </KeyboardGuide>
       </IntlProvider>,
     ),
   );
@@ -300,4 +315,175 @@ test("lock releases the active microphone without waiting for unmount", async ()
   });
   expect(ready).toBe(false);
   expect(close).toHaveBeenCalledTimes(1);
+});
+test("ready settings open dictation, phone settings or the guide independently", async () => {
+  const openDictation = mock(() => undefined);
+  added = true;
+  await mount(true, openDictation);
+  expect(container.textContent).toContain("Ready");
+  expect(container.textContent).not.toContain("Finish setup");
+  await press("Dictation");
+  expect(openDictation).toHaveBeenCalledTimes(1);
+  expect(openSettings).not.toHaveBeenCalled();
+  await press("iPhone Settings");
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  await press("Show guide");
+  expect(container.textContent).toContain("Set up");
+});
+test("a choice reveals its detail before selection and closes on selection", async () => {
+  const root = createRoot(container);
+  cleanup = () => {
+    root.unmount();
+    return undefined;
+  };
+  const pick = mock((_id: string): void => undefined);
+  await act(async () =>
+    root.render(
+      <SettingChoices
+        title="Style"
+        hint="Keeps your wording."
+        hideHintWhenOpen
+        selected="polished"
+        detail="Text goes to the provider."
+        rows={[
+          { id: "polished", title: "Polished" },
+          { id: "notes", title: "Notes" },
+        ]}
+        onPick={pick}
+      />,
+    ),
+  );
+  expect(container.textContent).not.toContain("Notes");
+  expect(container.textContent).toContain("Keeps your wording.");
+  await press("Style");
+  expect(container.textContent).not.toContain("Keeps your wording.");
+  expect(container.textContent).toContain("Text goes to the provider.");
+  expect(pick).not.toHaveBeenCalled();
+  await press("Notes");
+  expect(pick).toHaveBeenCalledWith("notes");
+  expect(container.textContent).not.toContain("Notes");
+});
+
+test("opening the microphone detail replaces the caption on the same button", async () => {
+  const root = createRoot(container);
+  cleanup = () => {
+    root.unmount();
+    return undefined;
+  };
+  await act(async () =>
+    root.render(
+      <DottedDetail
+        size="settings"
+        title="Microphone"
+        hint="Waiting"
+        detail="No audio is sent."
+      >
+        Microphone
+      </DottedDetail>,
+    ),
+  );
+  const trigger = container.querySelector("button");
+  expect(container.textContent).toContain("Waiting");
+  await press("Microphone");
+  expect(container.querySelector("button")).toBe(trigger);
+  expect(container.textContent).not.toContain("Waiting");
+  expect(container.textContent).toContain("No audio is sent.");
+  await press("Microphone");
+  expect(container.querySelector("button")).toBe(trigger);
+  expect(container.textContent).toContain("Waiting");
+  expect(container.textContent).not.toContain("No audio is sent.");
+});
+
+test("switch help keeps the short hint in the same header when open", async () => {
+  const root = createRoot(container);
+  cleanup = () => {
+    root.unmount();
+    return undefined;
+  };
+  await act(async () =>
+    root.render(
+      <DottedDetail
+        size="settings"
+        title="Legal citations"
+        hint="Section 2(1)"
+        detail="Citations use legal formatting."
+        trailing={<input type="checkbox" />}
+      >
+        Legal citations
+      </DottedDetail>,
+    ),
+  );
+  const trigger = container.querySelector("button");
+  const control = container.querySelector("input");
+  for (const expanded of [true, false]) {
+    await press("Legal citations");
+    expect(container.querySelector("button")).toBe(trigger);
+    expect(trigger?.textContent).toContain("Section 2(1)");
+    expect(trigger?.parentElement?.contains(control)).toBe(true);
+    expect(trigger?.parentElement?.textContent).not.toContain(
+      "Citations use legal formatting.",
+    );
+    expect(
+      container.textContent.includes("Citations use legal formatting."),
+    ).toBe(expanded);
+  }
+});
+
+test("opening Dictation syncs learned fixes once even with the list closed", async () => {
+  const { DictationSetting } = await import("./dictation-setting");
+  const session = {
+    signInId: "sign-in-1",
+    serverUrl: "https://stella.example.test",
+    issuer: "https://stella.example.test",
+    tokenEndpoint: "https://stella.example.test/oauth2/token",
+    clientId: "client-1",
+    resource: "https://stella.example.test/v1",
+    refreshToken: "refresh-1",
+    userId: "user-1",
+  };
+  const source = {
+    session: () => session,
+    accessToken: async () => Result.ok("access-1"),
+    invalidate: idle,
+    requestFields: NO_ANNOUNCED_FIELDS,
+  };
+  let reads = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      if (
+        new URL(new Request(input).url).pathname ===
+        DICTATION_LEARNED_FIXES_PATH
+      ) {
+        reads += 1;
+        return Response.json({ generation: 1, fixes: [] });
+      }
+      return new Response(null, { status: 503 });
+    },
+    { preconnect: idle },
+  );
+  const root = createRoot(container);
+  cleanup = () => {
+    root.unmount();
+    globalThis.fetch = previous;
+  };
+  await act(async () =>
+    root.render(
+      <IntlProvider timeZone="UTC" locale="en" messages={messages}>
+        <DictationSetting session={session} source={source} />
+      </IntlProvider>,
+    ),
+  );
+  expect(container.textContent).toContain(
+    messages.settings.dictationLearnedTitle,
+  );
+  expect(container.textContent).not.toContain(
+    messages.settings.dictationLearnedEmpty,
+  );
+  expect(reads).toBe(1);
+  await press(messages.settings.dictationLearnedTitle);
+  expect(container.textContent).toContain(
+    messages.settings.dictationLearnedEmpty,
+  );
+  expect(reads).toBe(1);
 });

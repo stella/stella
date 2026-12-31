@@ -84,6 +84,7 @@ type InspectorTabHeaderProps = {
    * (e.g. extension stripped for files, chat title for chats).
    */
   label: string;
+  fileIcon?: ReactNode;
   /**
    * Click handler that puts the label into rename mode. When
    * omitted the label is read-only.
@@ -123,6 +124,7 @@ type InspectorTabHeaderProps = {
 
 export const InspectorTabHeader = ({
   label,
+  fileIcon,
   onStartRename,
   onLabelContextMenu,
   rename,
@@ -144,6 +146,7 @@ export const InspectorTabHeader = ({
           <InspectorPhoneNavigation
             switcher={<InspectorTabSwitcherTrigger />}
           />
+          {fileIcon}
           {rename?.active ? (
             <InlineEdit
               inputAriaLabel={tCommon("name")}

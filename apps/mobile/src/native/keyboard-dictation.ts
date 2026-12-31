@@ -283,7 +283,7 @@ export const setKeyboardLayout = (layout: KeyboardLayout): boolean =>
   keyboardDictation()?.setLayout(layout) ?? false;
 
 /** Sets the keyboard's haptic feedback strength (`off` disables all haptics). */
-export const setKeyboardHaptics = (haptics: KeyboardHaptics): boolean =>
+export const setKeyboardHaptics = (haptics: KeyboardHaptics | "on"): boolean =>
   keyboardDictation()?.setHaptics?.(haptics) ?? false;
 
 /** Syncs Stella's offered cloud dictation models and the active choice into the App Group. */

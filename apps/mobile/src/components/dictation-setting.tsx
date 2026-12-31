@@ -1,4 +1,5 @@
 import { Suspense, use, useState, useTransition } from "react";
+import type { ReactNode } from "react";
 
 import type { Result } from "better-result";
 import { View } from "react-native";
@@ -15,15 +16,16 @@ import type {
 import type { DesktopDictationModels } from "@stll/api-contract/desktop-dictation-transcription";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
-import { Button } from "@stll/ui/button";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Text } from "@stll/ui/text";
 
 import { DictationLearnedSetting } from "@/components/dictation-learned-setting";
-import { PickerCard, PickerRow } from "@/components/picker-row";
+import { PickerRow } from "@/components/picker-row";
+import { SettingChoices, SettingFold } from "@/components/setting-choices";
 import { SettingSwitch } from "@/components/setting-switch";
+import { SettingsCard, SettingsTitle } from "@/components/settings-card";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
-import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
+import { CheckIcon } from "@/icons.gen";
 import { deviceAccountStore } from "@/native/account-store";
 import { DICTATION_ROUTE_AVAILABLE } from "@/native/dictation-device";
 import {
@@ -32,8 +34,8 @@ import {
 } from "@/native/keyboard-dictation";
 import type { ApiError } from "@/state/api-request";
 import { readDictationModels } from "@/state/dictation";
-import { classOf } from "@/state/dictation-fallback";
-import type { ModelClass } from "@/state/dictation-fallback";
+import { modelChoice, modelDisclosure } from "@/state/dictation-disclosure";
+import type { ModelChoice } from "@/state/dictation-disclosure";
 import {
   DEFAULT_DICTATION_PREFERENCES,
   needsModelPicker,
@@ -103,7 +105,7 @@ export const DictationSetting = ({
   };
 
   return (
-    <View>
+    <View className="gap-5">
       <Suspense fallback={null}>
         <DictationChoices
           disabled={saving}
@@ -121,7 +123,7 @@ export const DictationSetting = ({
             setKeyboardMicrophone(microphone);
             save((current) => ({ ...current, microphone }));
           }}
-          onModel={(modelId, modelClass) => {
+          onModel={(choice) => {
             void (async () => {
               const offered = await models;
               if (offered.isOk()) {
@@ -130,11 +132,11 @@ export const DictationSetting = ({
                     id,
                     label: displayName,
                   })),
-                  modelId,
+                  choice.modelId,
                 );
               }
             })();
-            save((current) => ({ ...current, modelId, modelClass }));
+            save((current) => ({ ...current, ...choice }));
           }}
           onStyle={(style) => {
             save((current) => ({ ...current, style }));
@@ -143,9 +145,11 @@ export const DictationSetting = ({
             save((current) => ({ ...current, translateTo }));
           }}
           stored={stored}
+          learned={
+            <DictationLearnedSetting session={session} source={source} />
+          }
         />
       </Suspense>
-      <DictationLearnedSetting session={session} source={source} />
     </View>
   );
 };
@@ -166,56 +170,8 @@ const STYLE_KEYS = {
   { title: string; hint: string }
 >;
 
-type ChoiceRow<T> = {
-  readonly id: T;
-  readonly title: string;
-  readonly notes: readonly string[];
-};
-
-/** A card of rows of which one is picked, the way the model is picked. */
-const ChoiceRows = <T extends string | null>({
-  disabled,
-  onPick,
-  rows,
-  selected,
-}: {
-  disabled: boolean;
-  onPick: (id: T) => void;
-  rows: readonly ChoiceRow<T>[];
-  selected: T;
-}) => {
-  const ui = useUiColors();
-  return (
-    <PickerCard>
-      {rows.map((row, index) => (
-        <PickerRow
-          accessibilityRole="radio"
-          accessibilityState={{ selected: row.id === selected, disabled }}
-          disabled={disabled}
-          key={row.id ?? "none"}
-          onPress={() => {
-            onPick(row.id);
-          }}
-          last={index === rows.length - 1}
-        >
-          <View className="flex-1 gap-0.5">
-            <Text numberOfLines={1} variant="rowTitle">
-              {row.title}
-            </Text>
-            {row.notes.length === 0 ? null : (
-              <Text variant="caption">{row.notes.join(" · ")}</Text>
-            )}
-          </View>
-          {row.id === selected ? (
-            <CheckIcon color={ui.foreground} size={18} />
-          ) : null}
-        </PickerRow>
-      ))}
-    </PickerCard>
-  );
-};
-
 const DictationChoices = ({
+  learned,
   disabled,
   models,
   onCitations,
@@ -228,12 +184,13 @@ const DictationChoices = ({
   stored,
 }: {
   disabled: boolean;
+  learned: ReactNode;
   models: Promise<Result<DesktopDictationModels, ApiError>>;
   onCitations: (citations: DictationCitationForm) => void;
   onCleanup: (cleanup: boolean) => void;
   onEnabled: (enabled: boolean) => void;
   onMicrophone: (microphone: DictationMicrophone) => void;
-  onModel: (modelId: string | null, modelClass: ModelClass | null) => void;
+  onModel: (choice: ModelChoice) => void;
   onStyle: (style: DesktopDictationCleanupStyle) => void;
   onTranslateTo: (
     translateTo: DesktopDictationTranslationLanguage | null,
@@ -243,92 +200,102 @@ const DictationChoices = ({
   const t = useTranslations("settings");
   const preferences = use(stored);
   const offered = use(models);
+  const keyboard = useTranslations("keyboardDictation");
+  const showCleanup = preferences.cleanup;
   return (
     <>
-      <SettingSwitch
-        title={t("dictationEnabled")}
-        detail={t("dictationEnabledHint")}
-        checked={preferences.enabled}
-        disabled={disabled}
-        onCheckedChange={onEnabled}
-      />
-      {preferences.enabled ? (
-        <>
-          <TranscriptionSetting
-            preferences={preferences}
-            offered={offered}
-            disabled={disabled}
-            onModel={onModel}
-          />
+      <SettingsCard>
+        {showCleanup ? (
+          <>
+            <SettingChoices
+              title={t("dictationStyle")}
+              hideHintWhenOpen
+              detail={t("textRecipient")}
+              disabled={disabled}
+              onPick={onStyle}
+              hint={
+                preferences.style === "polished" ? t("styleWording") : undefined
+              }
+              rows={DESKTOP_DICTATION_CLEANUP_STYLES.map((id) => ({
+                id,
+                title: t(STYLE_KEYS[id].title),
+                notes: [t(STYLE_KEYS[id].hint)],
+              }))}
+              selected={preferences.style}
+            />
+            <SettingChoices
+              title={t("dictationTranslate")}
+              disabled={disabled}
+              onPick={onTranslateTo}
+              detail={[t("textRecipient"), t("dictationTranslateHint")].join(
+                " ",
+              )}
+              rows={[
+                { id: null, title: keyboard("warmOff") },
+                ...DESKTOP_DICTATION_TRANSLATION_LANGUAGES.map((id) => ({
+                  id,
+                  title: displayLanguageName(id),
+                })),
+              ]}
+              selected={preferences.translateTo}
+            />
+          </>
+        ) : null}
+
+        <SettingSwitch
+          variant="settings"
+          last
+          title={t("dictationEnabled")}
+          checked={preferences.enabled}
+          disabled={disabled}
+          onCheckedChange={onEnabled}
+        />
+      </SettingsCard>
+      <SettingsCard title={t("formatting")}>
+        <SettingSwitch
+          variant="settings"
+          title={t("cleanupTitle")}
+          detail={[t("cleanupDetail"), t("cleanupPrivacy")].join(" ")}
+          hint={t("cleanupRecipient")}
+          checked={preferences.cleanup}
+          disabled={disabled}
+          onCheckedChange={onCleanup}
+        />
+        <SettingSwitch
+          variant="settings"
+          title={t("dictationCitations")}
+          detail={t("dictationCitationsHint")}
+          hint={t("citationExample")}
+          checked={preferences.citations === "written"}
+          disabled={disabled}
+          onCheckedChange={(checked) =>
+            onCitations(checked ? "written" : "as-dictated")
+          }
+        />
+
+        {learned}
+      </SettingsCard>
+      <SettingsCard>
+        {DICTATION_ROUTE_AVAILABLE ? (
           <SettingSwitch
-            title={t("dictationCleanup")}
-            detail={t("dictationCleanupHint")}
-            checked={preferences.cleanup}
-            disabled={disabled}
-            onCheckedChange={onCleanup}
-          />
-          {preferences.cleanup ? (
-            <>
-              <View className="px-1 pt-2">
-                <Text variant="rowTitle">{t("dictationStyle")}</Text>
-              </View>
-              <ChoiceRows
-                disabled={disabled}
-                onPick={onStyle}
-                rows={DESKTOP_DICTATION_CLEANUP_STYLES.map((style) => ({
-                  id: style,
-                  title: t(STYLE_KEYS[style].title),
-                  notes: [t(STYLE_KEYS[style].hint)],
-                }))}
-                selected={preferences.style}
-              />
-              <View className="px-1 pt-2">
-                <Text variant="rowTitle">{t("dictationTranslate")}</Text>
-              </View>
-              <ChoiceRows
-                disabled={disabled}
-                onPick={onTranslateTo}
-                rows={[
-                  { id: null, title: t("dictationTranslateOff"), notes: [] },
-                  // Each language by its own name, as language pickers show
-                  // them, so the speaker finds theirs whatever the app's language.
-                  ...DESKTOP_DICTATION_TRANSLATION_LANGUAGES.map(
-                    (language) => ({
-                      id: language,
-                      title: displayLanguageName(language),
-                      notes: [],
-                    }),
-                  ),
-                ]}
-                selected={preferences.translateTo}
-              />
-              <View className="px-1">
-                <Text variant="caption">{t("dictationTranslateHint")}</Text>
-              </View>
-            </>
-          ) : null}
-          <SettingSwitch
-            title={t("dictationCitations")}
-            detail={t("dictationCitationsHint")}
-            checked={preferences.citations === "written"}
+            variant="settings"
+            title={t("dictationBuiltInMicrophone")}
+            hint={t("headphones")}
+            detail={t("dictationBuiltInMicrophoneHint")}
+            checked={preferences.microphone === "built-in"}
             disabled={disabled}
             onCheckedChange={(checked) =>
-              onCitations(checked ? "written" : "as-dictated")
+              onMicrophone(checked ? "built-in" : "system")
             }
           />
-          {DICTATION_ROUTE_AVAILABLE ? (
-            <SettingSwitch
-              title={t("dictationBuiltInMicrophone")}
-              detail={t("dictationBuiltInMicrophoneHint")}
-              checked={preferences.microphone === "built-in"}
-              disabled={disabled}
-              onCheckedChange={(checked) =>
-                onMicrophone(checked ? "built-in" : "system")
-              }
-            />
-          ) : null}
-        </>
-      ) : null}
+        ) : null}
+        <TranscriptionSetting
+          preferences={preferences}
+          offered={offered}
+          disabled={disabled}
+          onModel={onModel}
+        />
+      </SettingsCard>
     </>
   );
 };
@@ -342,12 +309,12 @@ const TranscriptionSetting = ({
   preferences: DictationPreferences;
   offered: Result<DesktopDictationModels, ApiError>;
   disabled: boolean;
-  onModel: (modelId: string | null, modelClass: ModelClass | null) => void;
+  onModel: (choice: ModelChoice) => void;
 }) => {
   const t = useTranslations("settings");
   const ui = useUiColors();
   const automatic = useTranslations("keyboard")("languageAuto");
-  const [choosing, setChoosing] = useState(false);
+
   const list = offered.isOk() ? offered.value.models : [];
   // A picked model with no row, the list unreadable or the model withdrawn,
   // is still what a dictation names, so it keeps a row of its own, named by
@@ -357,152 +324,155 @@ const TranscriptionSetting = ({
     offered.isOk() ? list : null,
   );
   const defaultId = offered.isOk() ? offered.value.defaultModelId : null;
-  const defaultName = list.find((model) => model.id === defaultId)?.displayName;
+  const fallback = list.find((model) => model.id === defaultId);
   const effective = selected ?? defaultId;
-  const active = list.find((model) => model.id === effective);
+  const unknownProvider = t("unknownModelProvider");
   let modelNote = offered.isOk() ? null : t("dictationModelsUnavailable");
   if (standing === "withdrawn") {
     modelNote = t("dictationModelWithdrawnHint");
   }
   const pickable = needsModelPicker(list, defaultId, selected);
-  const automaticDetail =
-    defaultName === undefined || !pickable
-      ? t("dictationModelHint")
-      : t("dictationAutomaticHint", { model: defaultName });
+  const option = (
+    model: DesktopDictationModels["models"][number] | undefined,
+    title: string,
+  ) => ({
+    notes: [
+      ...(model?.provider && !model.retainsData && model.provider !== title
+        ? [model.provider]
+        : []),
+      ...(model?.outsideRegion === true
+        ? [t("dictationModelOutsideRegion")]
+        : []),
+    ],
+    ...modelDisclosure(model, null, unknownProvider),
+  });
+  const saved = modelDisclosure(undefined, preferences, unknownProvider);
   const rows = [
     {
       id: null,
-      title: automatic,
-      notes: [],
-      modelClass: null,
+      title: fallback
+        ? [automatic, fallback.displayName].join(" · ")
+        : automatic,
+      ...option(fallback, fallback?.displayName ?? automatic),
+      choice: modelChoice(null),
     },
     ...list.map((model) => ({
       id: model.id,
       title: model.displayName,
-      modelClass: classOf(model),
-      notes: [
-        ...(model.provider === undefined ? [] : [model.provider]),
-        ...(model.outsideRegion === true
-          ? [t("dictationModelOutsideRegion")]
-          : []),
-        ...(model.retainsData === true ? [t("dictationModelRetainsData")] : []),
-      ],
+      choice: modelChoice(model),
+      ...option(model, model.displayName),
     })),
     ...(standing !== "listed" && selected !== null
       ? [
           {
             id: selected,
             title: selected,
-            notes:
-              standing === "withdrawn" ? [t("dictationModelWithdrawn")] : [],
-            modelClass: preferences.modelClass,
+            choice: null,
+            notes: [
+              ...(standing === "withdrawn"
+                ? [t("dictationModelWithdrawn")]
+                : []),
+              ...(saved.outsideRegion
+                ? [t("dictationModelOutsideRegion")]
+                : []),
+            ],
+            ...saved,
           },
         ]
       : []),
   ];
 
   const current = rows.find((row) => row.id === selected);
-  const title = current?.title ?? automatic;
+  const title = selected === null ? automatic : (current?.title ?? automatic);
   const single = rows.find((row) => row.id === effective);
   const shown = single?.title ?? title;
   return (
-    <View className="border-border border-b py-2">
-      <DottedDetail
+    <>
+      <SettingFold
+        last
         title={t("dictationTranscription")}
-        detail={automaticDetail}
-        trailing={
-          pickable ? (
-            <Button
-              variant="plain"
-              className="min-h-11 max-w-full min-w-11 flex-row items-center justify-end gap-1"
-              accessibilityLabel={t("dictationTranscription")}
-              accessibilityValue={{ text: title }}
-              accessibilityState={{ expanded: choosing }}
-              onPress={() => setChoosing(!choosing)}
-              disabled={disabled}
-            >
-              <Text variant="label" className="shrink">
-                {title}
-              </Text>
-              <ChevronDownIcon color={ui.mutedForeground} size={16} />
-            </Button>
-          ) : (
-            <Text variant="label" className="shrink">
-              {shown}
-            </Text>
-          )
-        }
+        value={pickable ? title : shown}
+        disabled={disabled}
+        hint={t("audioServer")}
       >
-        {t("dictationTranscription")}
-      </DottedDetail>
-      {!choosing && active?.outsideRegion === true ? (
-        <Text variant="caption">{t("dictationModelOutsideRegion")}</Text>
-      ) : null}
-      {pickable && choosing ? (
-        <View accessibilityRole="radiogroup" className="-mx-3">
-          {rows.map((row, index) => (
-            <PickerRow
-              accessibilityRole="radio"
-              accessibilityState={{
-                selected: row.id === selected,
-                disabled,
-              }}
-              disabled={disabled}
-              key={row.id ?? "default"}
-              onPress={() => {
-                setChoosing(false);
-                onModel(row.id, row.modelClass);
-              }}
-              last={index === rows.length - 1}
-            >
-              <View className="flex-1 gap-0.5">
-                <Text variant="rowTitle">{row.title}</Text>
-                {row.notes.length === 0 ? null : (
-                  <View className="flex-row items-center gap-2">
-                    {row.modelClass?.retainsData === true ? (
-                      <View className="bg-warning size-2 rounded-full" />
+        {(close) => (
+          <>
+            {pickable ? (
+              <View accessibilityRole="radiogroup" className="-mx-3">
+                {rows.map((row, index) => (
+                  <PickerRow
+                    accessibilityRole="radio"
+                    accessibilityState={{
+                      selected: row.id === selected,
+                      disabled,
+                    }}
+                    disabled={disabled}
+                    key={row.id ?? "default"}
+                    onPress={() => {
+                      close();
+                      if (row.choice) {
+                        onModel(row.choice);
+                      }
+                    }}
+                    last={index === rows.length - 1}
+                  >
+                    <View className="flex-1 gap-0.5">
+                      <SettingsTitle>{row.title}</SettingsTitle>
+                      {row.retention || row.notes.length === 0 ? null : (
+                        <Text variant="caption">{row.notes.join(" · ")}</Text>
+                      )}
+                      {row.retention ? (
+                        <View className="flex-row items-start gap-2">
+                          <View className="bg-warning mt-1.5 size-2 rounded-full" />
+                          <View className="flex-1 gap-0.5">
+                            <Text variant="caption">
+                              {t("retentionShort", { provider: row.retention })}
+                            </Text>
+                            {row.notes.length === 0 ? null : (
+                              <Text variant="caption">
+                                {row.notes.join(" · ")}
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                    {row.id === selected ? (
+                      <CheckIcon color={ui.foreground} size={18} />
                     ) : null}
-                    <Text className="flex-1" variant="caption">
-                      {row.notes.join(" · ")}
-                    </Text>
-                  </View>
-                )}
+                  </PickerRow>
+                ))}
               </View>
-              {row.id === selected ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
-            </PickerRow>
-          ))}
-        </View>
-      ) : null}
-      <AudioStorageNote active={active} choosing={choosing} />
-      {modelNote === null ? null : <Text variant="caption">{modelNote}</Text>}
-    </View>
+            ) : null}
+            {current?.retention ? null : (
+              <Text className="mx-1" variant="caption">
+                {t("dictationAudioStorage")}
+              </Text>
+            )}
+          </>
+        )}
+      </SettingFold>
+      <View className="px-4">
+        {current?.outsideRegion ? (
+          <Text variant="caption">{t("dictationModelOutsideRegion")}</Text>
+        ) : null}
+        {current?.retention ? (
+          <AudioStorageNote provider={current.retention} />
+        ) : null}
+        {modelNote === null ? null : <Text variant="caption">{modelNote}</Text>}
+      </View>
+    </>
   );
 };
 
-const AudioStorageNote = ({
-  active,
-  choosing,
-}: {
-  active: DesktopDictationModels["models"][number] | undefined;
-  choosing: boolean;
-}) => {
+const AudioStorageNote = ({ provider }: { provider: string }) => {
   const t = useTranslations("settings");
-  if (active === undefined) {
-    return null;
-  }
-  if (active.retainsData !== true) {
-    return choosing ? null : (
-      <Text variant="caption">{t("dictationAudioStorage")}</Text>
-    );
-  }
-  const provider = active.provider ?? active.displayName;
   return (
     <View accessibilityRole="alert" className="flex-row items-start gap-2">
       <View className="bg-warning mt-5 size-2 rounded-full" />
       <View className="flex-1">
         <DottedDetail
+          size="settings"
           title={t("dictationRetainsTitle", { provider })}
           detail={t("dictationModelRetainsWarning", { provider })}
         >

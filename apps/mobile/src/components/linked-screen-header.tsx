@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 
 import {
   Stack,
@@ -22,12 +22,14 @@ import { useAppColors } from "@/theme";
 export const LinkedScreenHeader = ({
   title,
   hideClose = false,
+  right,
   beforeClose,
   fallback = "/more",
   presentation = "push",
 }: {
   title: string;
   hideClose?: boolean;
+  right?: ReactNode;
   beforeClose?: () => void;
   fallback?: Href;
   presentation?: "modal" | "push";
@@ -39,6 +41,7 @@ export const LinkedScreenHeader = ({
         ...options,
         title,
         headerLeft: hideClose ? () => null : options.headerLeft,
+        ...(right === undefined ? {} : { headerRight: (): ReactNode => right }),
       }}
     />
   );
