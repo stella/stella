@@ -87,6 +87,10 @@ test.describe("on a coarse pointer at a phone's width", () => {
       Math.abs(middle(search.element) - middle(search.outer)),
     ).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
 
+    // Its loading face is as tall, so the page stays when the field arrives.
+    const face = await page.getByTestId("page-search-face").boundingBox();
+    expect(face?.height).toBe(height(search.outer));
+
     // A bare field whose caller sized its wrapper: the text box fills it.
     const bare = await page.getByTestId("unstyled-input").evaluate((input) => {
       const wrapper = input.parentElement;

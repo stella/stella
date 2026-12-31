@@ -33,6 +33,7 @@ export const SEARCH_FIELD_FACE_BOX_CLASS = {
 
 /** The face's placeholder line: the line the live group gives its input. */
 export const SEARCH_FIELD_FACE_LINE_CLASS = {
-  default: "max-sm:h-11 max-sm:leading-11",
+  // Inside the border of the 44px box, as the live input is.
+  default: "max-sm:h-10.5 max-sm:leading-10.5",
   sm: "min-h-6.5 leading-6.5",
 } as const satisfies Record<SearchFieldFaceSize, string>;

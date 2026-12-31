@@ -14,6 +14,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "../combobox";
+import { SearchFieldFace } from "../control-face";
 import { Input } from "../input";
 import { SearchField } from "../search-field";
 import "./phone-fields.fixture.css";
@@ -39,6 +40,10 @@ const Fixture = () => {
           placeholder="Search…"
           value={pageQuery}
         />
+        {/* What stands in the search field's place while the page loads. */}
+        <span className="flex" data-testid="page-search-face">
+          <SearchFieldFace>Search…</SearchFieldFace>
+        </span>
         <Combobox items={MATTERS}>
           <ComboboxInput
             aria-label="Matter"
