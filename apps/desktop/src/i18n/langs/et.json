@@ -791,6 +791,8 @@
     "organizationName": "Organisatsioon",
     "pdfSignAppearance": "Allkiri",
     "pdfSignCertificate": "Allkirjastamissertifikaat",
+    "pdfSignChoiceGone": "Valitud sertifikaat ei ole enam saadaval.",
+    "pdfSignChoose": "Valige sertifikaat",
     "pdfSignDetails": "Üksikasjad",
     "pdfSignDownloadDriver": "Laadi draiver alla",
     "pdfSignDriverMissing": "Kaardilugejas oleva kaardi jaoks on vaja draiverit {vendor}, mis pole paigaldatud. Selle kaardiga allkirjastamiseks paigaldage see.",

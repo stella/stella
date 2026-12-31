@@ -791,6 +791,8 @@
     "organizationName": "المؤسسة",
     "pdfSignAppearance": "التوقيع",
     "pdfSignCertificate": "شهادة التوقيع",
+    "pdfSignChoiceGone": "لم تعد الشهادة المحددة متاحة.",
+    "pdfSignChoose": "اختر شهادة",
     "pdfSignDetails": "التفاصيل",
     "pdfSignDownloadDriver": "تنزيل برنامج التشغيل",
     "pdfSignDriverMissing": "تحتاج بطاقة في أحد القارئات إلى برنامج تشغيل {vendor}، وهو غير مثبّت. ثبّته للتوقيع بتلك البطاقة.",

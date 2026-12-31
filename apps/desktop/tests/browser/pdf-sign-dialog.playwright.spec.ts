@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import ar from "../../src/i18n/langs/ar.json" with { type: "json" };
 import cs from "../../src/i18n/langs/cs.json" with { type: "json" };
@@ -9,17 +9,29 @@ import { installTauriIpc, tauriInvocations } from "./tauri-ipc";
 const CATALOGS = { ar, cs, en };
 const words = en.dialog;
 
-const certificate = (id: string, label: string) => ({
+type Token = { label: string; pinEntry: "keyboard"; pinRetries: "normal" };
+const certificate = (
+  id: string,
+  label: string,
+  token: Token | null = null,
+) => ({
   id,
   label,
   issuer: "Practice certificate authority",
   expiresOn: "2027-10-09",
+  token,
 });
 const FIRST = certificate("first", "Alex Morgan");
 const SECOND = certificate("second", "Linden Law seal");
 const CARD = certificate("card", "Alex Morgan, qualified");
+const PIN_CARD = certificate("pin-card", "Robin Vale", {
+  label: "Practice card",
+  pinEntry: "keyboard",
+  pinRetries: "normal",
+});
 
 type Listing = {
+  cardScan: "failed" | "read";
   driverNotices: [];
   identities: ReturnType<typeof certificate>[];
   state: "noIdentities" | "ready";
@@ -27,6 +39,7 @@ type Listing = {
 };
 
 const listingOf = (...identities: Listing["identities"]): Listing => ({
+  cardScan: "read",
   driverNotices: [],
   identities,
   state: identities.length === 0 ? "noIdentities" : "ready",
@@ -36,6 +49,7 @@ const listingOf = (...identities: Listing["identities"]): Listing => ({
 type OpenOptions = {
   listed: Listing;
   locale?: keyof typeof CATALOGS;
+  refresh?: () => Promise<Listing>;
   search?: () => Promise<Listing>;
   versionNumber?: string;
   workspaceName?: string;
@@ -46,13 +60,22 @@ const openDialog = async (
   {
     listed,
     locale = "en",
+    refresh,
     search = async () => await Promise.resolve(listed),
     versionNumber = "2",
     workspaceName = "Riverside lease",
   }: OpenOptions,
 ) => {
   await page.setViewportSize({ width: 420, height: 500 });
-  await page.exposeFunction("searchCards", search);
+  // The app lists what a search found from then on.
+  let latest = listed;
+  await page.exposeFunction("refreshStore", async () =>
+    refresh ? await refresh() : latest,
+  );
+  await page.exposeFunction("searchCards", async () => {
+    latest = await search();
+    return latest;
+  });
   await page.exposeFunction(
     "resizeDialog",
     async ({ width, height }: { width: number; height: number }) => {
@@ -63,8 +86,8 @@ const openDialog = async (
   await installTauriIpc(page, {
     windowLabel: "pdf-sign",
     unhandled: "resolveUndefined",
-    arg: listed,
-    handlers: (stored) => {
+    arg: null,
+    handlers: () => {
       const ask = (name: string, argument?: unknown) => {
         const answer: (argument?: unknown) => unknown = Reflect.get(
           window,
@@ -72,15 +95,10 @@ const openDialog = async (
         );
         return answer(argument);
       };
-      // The app lists what a search found from then on.
-      let latest: unknown = stored;
       return {
         fit_static_dialog: (size) => ask("resizeDialog", size),
-        pdf_sign_identities: () => latest,
-        pdf_sign_rescan_cards: async () => {
-          latest = await ask("searchCards");
-          return latest;
-        },
+        pdf_sign_identities: () => ask("refreshStore"),
+        pdf_sign_rescan_cards: () => ask("searchCards"),
         pdf_sign_respond: () => ({
           status: "failed",
           code: "signing_failed",
@@ -103,6 +121,13 @@ const openDialog = async (
   });
   await page.goto(`/pdf-sign-dialog.html#${params}`);
   await expect(page.locator(".dialog[data-fitted]")).toBeVisible();
+  return {
+    /** The refresh finds other certificates, as after a card was pulled. */
+    relist: async (listing: Listing) => {
+      latest = listing;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    },
+  };
 };
 
 const field = (page: Page) =>
@@ -237,14 +262,19 @@ test("the arrow keys pass over the search and never start it", async ({
 test("a search keeps the certificate offered first, and only it reads the cards", async ({
   page,
 }) => {
-  await openDialog(page, {
+  await page.clock.install();
+  const { relist } = await openDialog(page, {
     listed: listingOf(FIRST, SECOND),
     search: async () => await Promise.resolve(listingOf(CARD, FIRST, SECOND)),
   });
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect
-    .poll(async () => await callsTo(page, "pdf_sign_identities"))
-    .not.toEqual([]);
+  const refreshes = async () =>
+    (await callsTo(page, "pdf_sign_identities")).length;
+  // Both refreshes: every three seconds, and when the window gets the focus.
+  await page.clock.runFor(3100);
+  await expect.poll(refreshes).toBeGreaterThan(0);
+  const timed = await refreshes();
+  await relist(listingOf(FIRST, SECOND));
+  await expect.poll(refreshes).toBeGreaterThan(timed);
   expect(await callsTo(page, "pdf_sign_rescan_cards")).toEqual([]);
 
   await field(page).click();
@@ -259,6 +289,76 @@ test("a search keeps the certificate offered first, and only it reads the cards"
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(field(page)).toHaveText(FIRST.label);
+
+  // Nor does a later refresh move it to the one listed first.
+  await relist(listingOf(CARD, FIRST));
+  await field(page).click();
+  await expect(
+    page.getByRole("menuitemradio", { name: SECOND.label }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("menuitemradio", { name: FIRST.label, exact: true }),
+  ).toBeChecked();
+});
+
+test("a refresh that ends during a search does not end the search", async ({
+  page,
+}) => {
+  const refreshed = Promise.withResolvers<Listing>();
+  const found = Promise.withResolvers<Listing>();
+  await openDialog(page, {
+    listed: listingOf(FIRST),
+    refresh: async () => await refreshed.promise,
+    search: async () => await found.promise,
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect
+    .poll(async () => await callsTo(page, "pdf_sign_identities"))
+    .toHaveLength(1);
+  await field(page).click();
+  await page.getByRole("menuitem", { name: words.pdfSignRescanCards }).click();
+  await expect(field(page)).toContainText(words.pdfSignSearching);
+  expect(await callsTo(page, "pdf_sign_rescan_cards")).toEqual([]);
+
+  refreshed.resolve(listingOf(CARD, FIRST));
+  await expect
+    .poll(async () => await callsTo(page, "pdf_sign_rescan_cards"))
+    .toHaveLength(1);
+  await expect(page.getByRole("status")).toHaveText(words.pdfSignSearching);
+  await expect(field(page)).toContainText(words.pdfSignSearching);
+  await expect(sign(page)).toBeDisabled();
+
+  // What the refresh brought meanwhile is new to the user as well.
+  found.resolve(listingOf(CARD, FIRST));
+  await expect(
+    page.getByRole("menuitemradio", { name: CARD.label }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("menuitemradio", { name: FIRST.label, exact: true }),
+  ).toBeChecked();
+  await expect(page.locator("#searchNote")).toBeEmpty();
+});
+
+test("a Latin name starts where an Arabic window's lines start", async ({
+  page,
+}) => {
+  await openDialog(page, { listed: listingOf(FIRST), locale: "ar" });
+  const trigger = page.getByRole("button", {
+    name: ar.dialog.pdfSignCertificate,
+  });
+  // The letters, not their box, which fills the line either way.
+  const startGap = async (control: Locator) => {
+    const box = await control.boundingBox();
+    const lettersEnd = await control.getByText(FIRST.label).evaluate((node) => {
+      const letters = document.createRange();
+      letters.selectNodeContents(node);
+      return letters.getBoundingClientRect().right;
+    });
+    return box ? box.x + box.width - lettersEnd : Number.NaN;
+  };
+  expect(await startGap(trigger)).toBeLessThan(24);
+  await trigger.click();
+  expect(await startGap(page.getByRole("menuitemradio"))).toBeLessThan(48);
 });
 
 for (const { name, search, note } of [
@@ -270,6 +370,15 @@ for (const { name, search, note } of [
   {
     name: "fails",
     search: async () => await Promise.reject(new TypeError("No helper")),
+    note: words.pdfSignSearchFailed,
+  },
+  {
+    name: "cannot read the cards",
+    search: async () =>
+      await Promise.resolve({
+        ...listingOf(FIRST),
+        cardScan: "failed" as const,
+      }),
     note: words.pdfSignSearchFailed,
   },
 ]) {
@@ -284,6 +393,119 @@ for (const { name, search, note } of [
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(field(page)).toContainText(FIRST.label);
     await expect(sign(page)).toBeEnabled();
+  });
+}
+
+test("a failed search says so while the chosen certificate is gone", async ({
+  page,
+}) => {
+  const { relist } = await openDialog(page, {
+    listed: listingOf(CARD, FIRST),
+    search: async () =>
+      await Promise.resolve({ ...listingOf(FIRST), cardScan: "failed" }),
+  });
+  await relist(listingOf(FIRST));
+  await expect(page.getByRole("status")).toHaveText(words.pdfSignChoiceGone);
+
+  await field(page).click();
+  await page.getByRole("menuitem", { name: words.pdfSignRescanCards }).click();
+  await expect(page.getByRole("status")).toHaveText(words.pdfSignSearchFailed);
+  await expect(field(page)).toContainText(words.pdfSignChoose);
+  await expect(sign(page)).toBeDisabled();
+
+  // Until the listing changes.
+  await relist(listingOf(FIRST, SECOND));
+  await expect(page.getByRole("status")).toHaveText(words.pdfSignChoiceGone);
+});
+
+test("a search that no longer finds the chosen certificate says so", async ({
+  page,
+}) => {
+  await openDialog(page, {
+    listed: listingOf(CARD, FIRST),
+    search: async () => await Promise.resolve(listingOf(FIRST)),
+  });
+  // Again, with it gone already.
+  for (const shown of [CARD.label, words.pdfSignChoose]) {
+    await expect(field(page)).toContainText(shown);
+    await field(page).click();
+    await page
+      .getByRole("menuitem", { name: words.pdfSignRescanCards })
+      .click();
+    await expect(page.getByRole("status")).toHaveText(words.pdfSignChoiceGone);
+    await expect(field(page)).toContainText(words.pdfSignChoose);
+    await expect(sign(page)).toBeDisabled();
+  }
+});
+
+for (const { name, picks } of [
+  { name: "picked", picks: true },
+  { name: "only offered", picks: false },
+]) {
+  test(`a certificate ${name} that goes away is not replaced by another`, async ({
+    page,
+  }) => {
+    const { relist } = await openDialog(page, {
+      listed: picks ? listingOf(FIRST, PIN_CARD) : listingOf(PIN_CARD, FIRST),
+    });
+    const pin = page.getByLabel(words.pdfSignPin, { exact: true });
+    if (picks) {
+      await field(page).click();
+      await page.getByRole("menuitemradio", { name: PIN_CARD.label }).click();
+    } else {
+      await expect(field(page)).toContainText(PIN_CARD.label);
+    }
+    await pin.fill("1234");
+    await expect(sign(page)).toBeEnabled();
+
+    const showsNoChoice = async () => {
+      await expect(page.getByRole("status")).toHaveText(
+        words.pdfSignChoiceGone,
+      );
+      await expect(page.getByRole("status")).toBeInViewport({ ratio: 1 });
+      await expect(field(page)).toContainText(words.pdfSignChoose);
+      await expect(sign(page)).toBeDisabled();
+      await expect(pin).toBeHidden();
+    };
+    await relist(listingOf(FIRST, SECOND));
+    await showsNoChoice();
+    // Nor by one that comes later.
+    await relist(listingOf(CARD, FIRST, SECOND));
+    await expect
+      .poll(async () => await callsTo(page, "pdf_sign_identities"))
+      .not.toHaveLength(1);
+    await showsNoChoice();
+
+    // Back again, it is the one shown, without the PIN typed before.
+    await relist(listingOf(CARD, FIRST, PIN_CARD));
+    await expect(field(page)).toContainText(PIN_CARD.label);
+    await expect(page.getByRole("status")).toBeEmpty();
+    await expect(pin).toHaveValue("");
+    await expect(sign(page)).toBeDisabled();
+
+    // Gone with every other one, and back alone.
+    await pin.fill("1234");
+    await relist(listingOf());
+    await expect(page.getByText(words.pdfSignNoIdentities)).toBeVisible();
+    await relist(listingOf(PIN_CARD));
+    await expect(field(page)).toContainText(PIN_CARD.label);
+    await expect(pin).toHaveValue("");
+    await expect(sign(page)).toBeDisabled();
+
+    // Gone, and only another one is there.
+    await relist(listingOf());
+    await expect(page.getByText(words.pdfSignNoIdentities)).toBeVisible();
+    await relist(listingOf(FIRST));
+    await showsNoChoice();
+    await field(page).click();
+    await page.getByRole("menuitemradio", { name: FIRST.label }).click();
+    await expect(page.getByRole("status")).toBeEmpty();
+    await sign(page).click();
+    await expect
+      .poll(async () => await callsTo(page, "pdf_sign_respond"))
+      .toMatchObject([
+        { args: { response: { action: "sign", identityId: FIRST.id } } },
+      ]);
   });
 }
 

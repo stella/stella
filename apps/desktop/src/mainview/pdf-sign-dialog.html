@@ -273,8 +273,8 @@
       const needsTypedPin = (identity) =>
         Boolean(identity && identity.token) &&
         identity.token.pinEntry === "keyboard";
-      // Sign stays off until a typed PIN is there, for a locked one, and while
-      // the cards are searched.
+      // Sign stays off without a certificate, until a typed PIN is there, for
+      // a locked one, and while the cards are searched.
       let isSearching = false;
       const updateSignEnabled = () => {
         const identity = selectedIdentity();
@@ -283,7 +283,8 @@
         );
         const missingPin =
           needsTypedPin(identity) && element("pin").value.length === 0;
-        element("signBtn").disabled = isSearching || locked || missingPin;
+        element("signBtn").disabled =
+          !identity || isSearching || locked || missingPin;
       };
       const showTokenPanel = (identity) => {
         const token = identity && identity.token;
@@ -362,9 +363,6 @@
         element("notices").hidden = listing.driverNotices.length === 0;
       };
 
-      // Until the user picks one or types a PIN for it, the first certificate
-      // is offered: Rust lists the one used last first.
-      let pickedByUser = false;
       element("pin").addEventListener("input", updateSignEnabled);
 
       const drawCertificateRow = mountCertificateRow(element("certificate"));
@@ -377,9 +375,34 @@
           anchor.after(node);
         }
       };
+      // What the last search came to, until the listing or the choice changes.
+      let searchResult = "";
+      const currentNote = () => {
+        // The field shows it too; the note is what a screen reader is told.
+        if (isSearching) {
+          return { text: strings.pdfSignSearching || "", tone: "" };
+        }
+        // The answer to what the user just asked for comes first; that nothing
+        // is chosen, the field says itself.
+        if (searchResult === "" && offersChoice && !selectedIdentity()) {
+          return { text: strings.pdfSignChoiceGone || "", tone: "warning" };
+        }
+        return { text: searchResult, tone: "" };
+      };
+      const showNote = () => {
+        const note = element("searchNote");
+        const { text, tone } = currentNote();
+        note.dataset["field"] = String(isSearching && offersChoice);
+        note.dataset["tone"] = tone;
+        // Setting the same words again would have them read out again.
+        if (note.textContent !== text) {
+          note.textContent = text;
+        }
+      };
       // The details stay within reach without a certificate to choose: their
       // button then stands right above them.
       const showCertificateRow = () => {
+        showNote();
         const row = element("certificate");
         if (offersChoice) {
           placeAfter(row, document.querySelector(".document-matter"));
@@ -392,6 +415,7 @@
         drawCertificateRow({
           labels: {
             certificate: strings.pdfSignCertificate || "",
+            choose: strings.pdfSignChoose || "",
             details: strings.pdfSignDetails || "",
             search: strings.pdfSignRescanCards || "",
             searching: strings.pdfSignSearching || "",
@@ -407,8 +431,8 @@
           isMenuOpen,
           areDetailsOpen,
           onChoose: (id) => {
-            pickedByUser = true;
             chosenId = id;
+            searchResult = "";
             showIdentityDetails();
             showCertificateRow();
           },
@@ -424,15 +448,15 @@
         });
       };
 
-      // A re-listing keeps the user's own choice while that certificate is
-      // still there.
-      const renderListing = ({ keepsChoice }) => {
+      // The first certificate is offered: Rust lists the one used last first.
+      // From then on only the user changes it, as they could sign with
+      // another one unawares. One that goes away stays chosen: it is shown
+      // again if it comes back, and Sign waits until then or for another pick.
+      const renderListing = () => {
         const ready = listing.state === "ready";
-        if (
-          !keepsChoice ||
-          !listing.identities.some((identity) => identity.id === chosenId)
-        ) {
-          chosenId = listing.identities.at(0)?.id ?? null;
+        chosenId ??= listing.identities.at(0)?.id ?? null;
+        if (!selectedIdentity()) {
+          element("pin").value = "";
         }
         offersChoice = ready;
         // Without a certificate the search is the way on and stands openly.
@@ -460,7 +484,7 @@
         showDriverNotices();
         showCertificateRow();
       };
-      renderListing({ keepsChoice: false });
+      renderListing();
 
       // Until the user signs or cancels, the dialog re-reads the store on
       // focus and every few seconds, so a certificate added or removed there
@@ -487,19 +511,18 @@
       // turn; a search the user asked for waits for it and then runs.
       let relisting = null;
       // `read` asks Rust for the listing: the store's refresh, or a search.
-      // Answers "failed", or "read" with the ids that were not listed before.
+      // Answers whether the store, and for a search the cards, could be read.
       const relist = async (read, { isSearch = false } = {}) => {
         if (!choosing || !window.__TAURI_INTERNALS__) {
-          return { status: "read", added: [] };
+          return "read";
         }
         if (relisting) {
           if (!isSearch) {
-            return { status: "read", added: [] };
+            return "read";
           }
           await relisting;
           return relist(read, { isSearch });
         }
-        const listedBefore = new Set(listing.identities.map(({ id }) => id));
         let release = () => undefined;
         relisting = new Promise((resolve) => {
           release = resolve;
@@ -520,20 +543,16 @@
                 ? next.driverNotices
                 : [],
             };
-            setText("searchNote", "");
-            renderListing({
-              keepsChoice:
-                isSearch || pickedByUser || element("pin").value !== "",
-            });
+            searchResult = "";
+            renderListing();
           }
-          return {
-            status: "read",
-            added: listing.identities.filter(({ id }) => !listedBefore.has(id)),
-          };
+          return isSearch && next && next.cardScan === "failed"
+            ? "failed"
+            : "read";
         } catch {
           // The picker keeps what it last listed; signing re-reads the store
           // and reports a certificate that is gone.
-          return { status: "failed" };
+          return "failed";
         } finally {
           relisting = null;
           release();
@@ -555,9 +574,6 @@
       const showSearching = (searching) => {
         isSearching = searching;
         element("rescanBtn").disabled = searching;
-        element("searchNote").dataset["field"] = String(
-          searching && offersChoice,
-        );
         updateSignEnabled();
         showCertificateRow();
       };
@@ -566,23 +582,25 @@
           return;
         }
         const startedInMenu = offersChoice;
+        const listedBefore = new Set(listing.identities.map(({ id }) => id));
         isMenuOpen = false;
         showSearching(true);
-        // The field shows it too; the note is what a screen reader is told.
-        setText("searchNote", strings.pdfSignSearching);
         const outcome = await relist(rescanCards, { isSearch: true });
         if (!choosing) {
           return;
         }
-        showSearching(false);
-        if (outcome.status === "failed") {
-          setText("searchNote", strings.pdfSignSearchFailed);
+        const foundNew = listing.identities.some(
+          ({ id }) => !listedBefore.has(id),
+        );
+        if (outcome === "failed") {
+          searchResult = strings.pdfSignSearchFailed || "";
         } else {
-          setText(
-            "searchNote",
-            outcome.added.length === 0 ? strings.pdfSignNothingNew : "",
-          );
+          // That the chosen one is gone says more than that nothing is new.
+          const isChoiceGone = offersChoice && !selectedIdentity();
+          searchResult =
+            foundNew || isChoiceGone ? "" : strings.pdfSignNothingNew || "";
         }
+        showSearching(false);
         const field = document.getElementById(CERTIFICATE_FIELD_ID);
         // The control that was pressed may be gone, still closing, or have
         // lost the focus while it was off.
@@ -597,8 +615,8 @@
         // gone on, to the PIN for one.
         if (
           startedInMenu &&
-          outcome.status === "read" &&
-          outcome.added.length > 0 &&
+          outcome === "read" &&
+          foundNew &&
           field !== null &&
           document.activeElement === field
         ) {
@@ -718,7 +736,7 @@
         element("signBtn").disabled = true;
         element("cancelBtn").disabled = true;
         offersChoice = false;
-        setText("searchNote", "");
+        searchResult = "";
         showCertificateRow();
         element("tokenPanel").hidden = true;
         element("notices").hidden = true;

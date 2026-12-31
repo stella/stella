@@ -791,6 +791,8 @@
     "organizationName": "Szervezet",
     "pdfSignAppearance": "Aláírás",
     "pdfSignCertificate": "Aláírási tanúsítvány",
+    "pdfSignChoiceGone": "A kiválasztott tanúsítvány már nem érhető el.",
+    "pdfSignChoose": "Válasszon tanúsítványt",
     "pdfSignDetails": "Részletek",
     "pdfSignDownloadDriver": "Illesztőprogram letöltése",
     "pdfSignDriverMissing": "Az olvasóban lévő kártyához {vendor}-illesztőprogram kell, de nincs telepítve. Az ezzel a kártyával való aláíráshoz telepítse.",

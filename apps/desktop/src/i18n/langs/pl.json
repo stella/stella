@@ -791,6 +791,8 @@
     "organizationName": "Organizacja",
     "pdfSignAppearance": "Podpis",
     "pdfSignCertificate": "Certyfikat podpisu",
+    "pdfSignChoiceGone": "Wybrany certyfikat nie jest już dostępny.",
+    "pdfSignChoose": "Wybierz certyfikat",
     "pdfSignDetails": "Szczegóły",
     "pdfSignDownloadDriver": "Pobierz sterownik",
     "pdfSignDriverMissing": "Karta w czytniku wymaga sterownika {vendor}, który nie jest zainstalowany. Zainstaluj go, aby podpisywać tą kartą.",

@@ -740,6 +740,8 @@
   "dialog.organizationName": "Organization",
   "dialog.pdfSignAppearance": "Signature",
   "dialog.pdfSignCertificate": "Signing certificate",
+  "dialog.pdfSignChoiceGone": "The selected certificate is no longer available.",
+  "dialog.pdfSignChoose": "Choose a certificate",
   "dialog.pdfSignDetails": "Details",
   "dialog.pdfSignDownloadDriver": "Download driver",
   "dialog.pdfSignDriverMissing": "A card in a reader needs the {vendor} driver, which is not installed. Install it to sign with that card.",

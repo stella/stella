@@ -791,6 +791,8 @@
     "organizationName": "Organização",
     "pdfSignAppearance": "Assinatura",
     "pdfSignCertificate": "Certificado de assinatura",
+    "pdfSignChoiceGone": "O certificado selecionado não está mais disponível.",
+    "pdfSignChoose": "Escolha um certificado",
     "pdfSignDetails": "Detalhes",
     "pdfSignDownloadDriver": "Baixar driver",
     "pdfSignDriverMissing": "Um cartão em um leitor precisa do driver {vendor}, que não está instalado. Instale-o para assinar com esse cartão.",

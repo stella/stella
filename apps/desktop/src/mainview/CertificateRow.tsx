@@ -31,12 +31,14 @@ export const mountCertificateRow = (host: HTMLElement) => {
 type CertificateRowProps = {
   labels: {
     certificate: string;
+    choose: string;
     details: string;
     search: string;
     searching: string;
   };
   /** The certificates to choose from; `null` leaves only the details button. */
   choices: { id: string; name: string }[] | null;
+  /** Not among the choices once that certificate went away. */
   chosenId: string | null;
   isSearching: boolean;
   isMenuOpen: boolean;
@@ -114,10 +116,13 @@ const CertificateField = ({
       id={CERTIFICATE_FIELD_ID}
     >
       {/* The open list shows a long name whole. */}
-      <TruncatedText className="flex-1" dir="auto" hint={false}>
-        {isSearching
-          ? labels.searching
-          : choices.find(({ id }) => id === chosenId)?.name}
+      <TruncatedText className="flex-1" hint={false}>
+        <bdi>
+          {isSearching
+            ? labels.searching
+            : (choices.find(({ id }) => id === chosenId)?.name ??
+              labels.choose)}
+        </bdi>
       </TruncatedText>
       <ChevronsUpDownIcon />
     </MenuTrigger>
@@ -144,8 +149,8 @@ const CertificateField = ({
             key={id}
             value={id}
           >
-            <span className="wrap-anywhere" dir="auto">
-              {name}
+            <span className="wrap-anywhere">
+              <bdi>{name}</bdi>
             </span>
           </MenuRadioItem>
         ))}

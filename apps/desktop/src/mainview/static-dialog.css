@@ -149,9 +149,18 @@ html[dir="rtl"] .value {
   @apply mb-5;
 }
 
-/* Always on the page, so a screen reader hears its words change. */
+/* Always on the page, so a screen reader hears its words change. It lines up
+ * with the field above it or, without one, with the centred status. */
 .search-note {
-  @apply text-muted-foreground -mt-3 mb-5 text-center text-xs;
+  @apply text-muted-foreground -mt-3 mb-5 text-start text-xs;
+}
+
+.status + .search-note {
+  @apply text-center;
+}
+
+.search-note[data-tone="warning"] {
+  @apply text-warning-foreground;
 }
 
 /* While the field itself says it, the words are only spoken. */

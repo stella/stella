@@ -791,6 +791,8 @@
     "organizationName": "Organizace",
     "pdfSignAppearance": "Podpis",
     "pdfSignCertificate": "Podpisový certifikát",
+    "pdfSignChoiceGone": "Vybraný certifikát už není k dispozici.",
+    "pdfSignChoose": "Vyberte certifikát",
     "pdfSignDetails": "Podrobnosti",
     "pdfSignDownloadDriver": "Stáhnout ovladač",
     "pdfSignDriverMissing": "Karta ve čtečce potřebuje ovladač {vendor}, který není nainstalovaný. Pro podepisování touto kartou ho nainstalujte.",

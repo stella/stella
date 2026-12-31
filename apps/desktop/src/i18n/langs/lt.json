@@ -791,6 +791,8 @@
     "organizationName": "Organizacija",
     "pdfSignAppearance": "Parašas",
     "pdfSignCertificate": "Pasirašymo sertifikatas",
+    "pdfSignChoiceGone": "Pasirinktas sertifikatas nebepasiekiamas.",
+    "pdfSignChoose": "Pasirinkite sertifikatą",
     "pdfSignDetails": "Išsamiau",
     "pdfSignDownloadDriver": "Atsisiųsti tvarkyklę",
     "pdfSignDriverMissing": "Skaitytuve esančiai kortelei reikia „{vendor}“ tvarkyklės, kuri neįdiegta. Norėdami pasirašyti šia kortele, ją įdiekite.",

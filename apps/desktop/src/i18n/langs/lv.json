@@ -791,6 +791,8 @@
     "organizationName": "Organizācija",
     "pdfSignAppearance": "Paraksts",
     "pdfSignCertificate": "Parakstīšanas sertifikāts",
+    "pdfSignChoiceGone": "Izvēlētais sertifikāts vairs nav pieejams.",
+    "pdfSignChoose": "Izvēlieties sertifikātu",
     "pdfSignDetails": "Detaļas",
     "pdfSignDownloadDriver": "Lejupielādēt draiveri",
     "pdfSignDriverMissing": "Lasītājā esošajai kartei vajag {vendor} draiveri, kas nav instalēts. Lai parakstītu ar šo karti, instalējiet to.",
