@@ -89,7 +89,9 @@ export const buildReaderFindIndex = (root: HTMLElement): ReaderFindIndex => {
   if (piece !== undefined) {
     texts.push({ id: String(texts.length), text: pieceText });
   }
-  return { pieces, root, search: createReaderSearchIndex(texts) };
+  // Elisions were already skipped in the walk. Folding the spacing a second
+  // time can hide a visible word or change which source characters it spans.
+  return { pieces, root, search: createReaderSearchIndex(texts, "drawn") };
 };
 
 /** Every match of the query, in document order. */

@@ -65,7 +65,13 @@ const elisionRanges = (
 export const displaySpacingJoins = (
   text: string,
   reading?: LetterSpacingOptions["reading"],
-) => letterSpacingJoins(text.replaceAll("\u00a0", " "), reading);
+) =>
+  // Published pages took joins on the original inline text even when the
+  // separate plain-text projection converted no-break spaces.
+  letterSpacingJoins(
+    reading === "published" ? text : text.replaceAll("\u00a0", " "),
+    reading,
+  );
 
 const QUOTE = '"';
 const BACKSLASH = "\\";

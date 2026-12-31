@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import {
+  type DisplayElision,
+  displayElisions,
+  drawnText,
+} from "@stll/legal-ast/display-elision";
 import { assertProperty } from "@stll/property-testing";
-import { foldSearchMatchText } from "@stll/text-normalize";
+import { foldSearchMatchText, letterSpacingJoins } from "@stll/text-normalize";
 
 import {
   foldMarkText,
@@ -254,4 +259,78 @@ test("a copied phrase marks the spaced word and leaves initials separate", () =>
   expect(queryMarkRanges("práva", queryHighlightTokens(printed))).toEqual([
     { start: 0, end: 5 },
   ]);
+});
+
+// ab05fc966a passed the original string to the published spacing rule. On
+// letters and whitespace the only elisions are contiguous ranges of joins.
+const publishedPage = (text: string) => {
+  const joins = new Set(letterSpacingJoins(text, "published"));
+  const elisions: DisplayElision[] = [];
+  let drawn = "";
+  for (let i = 0; i < text.length; i++) {
+    if (!joins.has(i)) {
+      drawn += text.charAt(i);
+      continue;
+    }
+    const last = elisions.at(-1);
+    if (last?.end === i) {
+      last.end++;
+    } else {
+      elisions.push({ kind: "letter-spacing", start: i, end: i + 1 });
+    }
+  }
+  return {
+    drawn,
+    elisions,
+    find: foldSearchMatchText(drawn).trim().replaceAll(/\s+/gu, " "),
+  };
+};
+
+test("published display, copy and find read the original whitespace", async () => {
+  const gap = fc.constantFrom(
+    " ",
+    "\u00a0",
+    "\u202f",
+    "\u2009",
+    "\t",
+    "\n",
+    "\r\n",
+  );
+  const letter = fc.constantFrom(
+    "x",
+    "y",
+    "q",
+    "z",
+    "r",
+    "u",
+    "š",
+    "í",
+    "A",
+    "ž",
+    "ß",
+    "𐍈",
+  );
+  const text = fc
+    .array(fc.oneof(letter, gap), { maxLength: 60 })
+    .map((parts) => parts.join(""));
+  const tracked = fc
+    .tuple(fc.array(letter, { minLength: 4, maxLength: 12 }), gap)
+    .map(([letters, space]) => letters.join(space));
+  await assertProperty(
+    "published display, copy and find read the original whitespace",
+    fc.property(
+      fc.oneof(
+        text,
+        tracked,
+        fc.tuple(text, tracked, text).map((parts) => parts.join(" ")),
+      ),
+      (source) => {
+        const expected = publishedPage(source);
+        const elisions = displayElisions(source, "published");
+        expect(elisions).toEqual(expected.elisions);
+        expect(drawnText(source, elisions)).toBe(expected.drawn);
+        expect(foldMarkText(source, "published").text).toBe(expected.find);
+      },
+    ),
+  );
 });

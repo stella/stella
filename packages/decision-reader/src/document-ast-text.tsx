@@ -1233,7 +1233,7 @@ const bareUrlAnchors = (
 
 /** The text's display elisions, stated on its piece's offset axis. */
 const shiftedElisions = (text: string, pieceOffset: number): DisplayElision[] =>
-  displayElisions(text).map((elision) => ({
+  displayElisions(text, "published").map((elision) => ({
     kind: elision.kind,
     start: elision.start + pieceOffset,
     end: elision.end + pieceOffset,

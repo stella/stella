@@ -108,9 +108,11 @@ export type FoldedMarkText = {
  */
 export const foldMarkText = (
   text: string,
-  reading?: LetterSpacingOptions["reading"],
+  reading?: LetterSpacingOptions["reading"] | "drawn",
 ): FoldedMarkText => {
-  const joins = new Set(displaySpacingJoins(text, reading));
+  const joins = new Set(
+    reading === "drawn" ? [] : displaySpacingJoins(text, reading),
+  );
   const folded = foldSearchMatchTextWithOffsets(text);
   const parts: string[] = [];
   const startMap: number[] = [];
@@ -227,11 +229,14 @@ export const queryFindTokens = (query: string | undefined): QueryMarkTokens =>
  * The words a reader typed, folded, in the order typed and with repeats kept:
  * the phrase a find looks for before it falls back to the words one by one.
  */
-export const queryFindPhrase = (query: string | undefined): string[] => {
+export const queryFindPhrase = (
+  query: string | undefined,
+  reading?: LetterSpacingOptions["reading"],
+): string[] => {
   if (query === undefined) {
     return [];
   }
-  const { text } = foldMarkText(query);
+  const { text } = foldMarkText(query, reading);
   return wordSpans(text).map(({ end, start }) => text.slice(start, end));
 };
 

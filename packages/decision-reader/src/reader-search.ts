@@ -4,7 +4,6 @@ import {
   foldMarkText,
   originalWordRange,
   queryFindPhrase,
-  queryFindTokens,
   wordSpans,
 } from "./query-marks";
 import type { FoldedMarkText } from "./query-marks";
@@ -39,6 +38,7 @@ export type SearchResults = {
 type IndexedPiece = {
   id: string;
   folded: FoldedMarkText;
+  spacing: NonNullable<SearchPiece["spacing"]> | "drawn";
 };
 
 /**
@@ -64,6 +64,7 @@ export type ReaderSearchIndex = {
 
 export const createReaderSearchIndex = (
   pieces: readonly SearchPiece[],
+  source: "inlines" | "drawn" = "inlines",
 ): ReaderSearchIndex => {
   const indexed: IndexedPiece[] = [];
   const wordText: string[] = [];
@@ -71,8 +72,10 @@ export const createReaderSearchIndex = (
   const starts: number[] = [];
   const ends: number[] = [];
   for (const [pieceIndex, piece] of pieces.entries()) {
-    const folded = foldMarkText(piece.text, piece.spacing);
-    indexed.push({ id: piece.id, folded });
+    const spacing =
+      source === "drawn" ? source : (piece.spacing ?? "word-evidence");
+    const folded = foldMarkText(piece.text, spacing);
+    indexed.push({ id: piece.id, folded, spacing });
     for (const span of wordSpans(folded.text)) {
       wordText.push(folded.text.slice(span.start, span.end));
       piecesOfWords.push(pieceIndex);
@@ -177,7 +180,13 @@ const phraseRuns = (
       runs.push({ first, last: first + lastOffset });
     }
   }
-  runs.sort((left, right) => left.first - right.first);
+  return runs;
+};
+
+const separateRuns = (runs: WordRun[]) => {
+  runs.sort(
+    (left, right) => left.first - right.first || right.last - left.last,
+  );
   // A phrase that repeats its own words ("a a") can start inside the run
   // before it; the earlier run keeps those words.
   const separate: WordRun[] = [];
@@ -230,16 +239,33 @@ export const searchReaderIndex = (
   index: ReaderSearchIndex,
   query: string,
 ): SearchResults => {
-  // Folding before tokenising is what lets a reader type "nahrada skody" and
-  // reach "Náhrada škody": the tokeniser then splits the folded string by the
-  // rule the results table splits the same query by, keeping the short words
-  // the table leaves out: a reader finding "1" is looking for § 1.
-  const tokens = queryFindTokens(query);
-  if (tokens.length === 0) {
-    return { matchCount: 0, rangesByPieceId: {} };
-  }
-  const phrase = phraseRuns(index, queryFindPhrase(query));
-  const runs = phrase.length > 0 ? phrase : wordRuns(index, tokens);
+  // A pasted phrase must be read as its block was. The DOM supplies only
+  // drawn characters, so either spelling can locate the complete phrase.
+  const current = queryFindPhrase(query);
+  const published = queryFindPhrase(query, "published");
+  const lookup = (mode: "phrase" | "words") => {
+    const matches = (words: string[]) =>
+      mode === "phrase" && words.length !== 1
+        ? phraseRuns(index, words)
+        : wordRuns(index, [...new Set(words)]);
+    if (current.join(" ") === published.join(" ")) {
+      return matches(current);
+    }
+    const spacingOf = ({ first }: WordRun) =>
+      index.pieces[index.wordPiece[first] ?? 0]?.spacing;
+    return [
+      ...matches(current).filter((run) => {
+        const spacing = spacingOf(run);
+        return (
+          spacing === "word-evidence" ||
+          (spacing === "drawn" && mode === "phrase")
+        );
+      }),
+      ...matches(published).filter((run) => spacingOf(run) !== "word-evidence"),
+    ];
+  };
+  const phrase = lookup("phrase");
+  const runs = separateRuns(phrase.length > 0 ? phrase : lookup("words"));
 
   const rangesByPieceId = new Map<string, ReaderSearchMatchRange[]>();
   let matchCount = 0;

@@ -118,8 +118,12 @@ test("storage-resolved fulltext placement keeps the rendered paragraph ids and c
     "  Žalobce použil § 42.\nPokračování věty.\n\n\nOdkaz na 2 As 2/2025.  ";
   const blocks = visibleDecisionBlocks(null, fulltext);
   expect(buildDocumentAstSearchPieces(blocks)).toEqual([
-    { id: "fulltext:0", text: "  Žalobce použil § 42.\nPokračování věty." },
-    { id: "fulltext:1", text: "Odkaz na 2 As 2/2025.  " },
+    {
+      id: "fulltext:0",
+      spacing: "published",
+      text: "  Žalobce použil § 42.\nPokračování věty.",
+    },
+    { id: "fulltext:1", spacing: "published", text: "Odkaz na 2 As 2/2025.  " },
   ]);
   expect(visibleDecisionBlocks(null, null)).toEqual([]);
   expect(visibleDecisionBlocks(astOf([]), fulltext)).toEqual(blocks);

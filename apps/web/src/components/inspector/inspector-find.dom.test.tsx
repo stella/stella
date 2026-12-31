@@ -585,6 +585,12 @@ const readerAst = (blocks: DocumentAst["blocks"]) =>
 
 test.each([
   {
+    spaced: "x\u00a0y\u00a0z\u00a0q",
+    plainText: "xyzq",
+    query: "y",
+    joins: 0,
+  },
+  {
     spaced: "O d ů v o d n ě n í :",
     plainText: "Odůvodnění:",
     query: "Odůvodnění",
