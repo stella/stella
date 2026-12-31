@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-uohs] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 // parser-output-unchanged: Settle publisher reads after validation without changing parsed decisions.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
@@ -55,7 +56,7 @@ import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerpr
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
 import { createParagraphLineReader } from "@stll/case-law-parsers/document-footnotes";
@@ -1288,10 +1289,9 @@ const readCzUohsFile = async ({
   index: number;
   url: string;
 }): Promise<CzUohsFileRead> => {
-  const extracted = await Result.tryPromise({
-    try: async () => await readCzUohsDocumentText(bytes, format),
-    catch: courtPdfFailure,
-  });
+  const extracted = await courtFileOutcome(
+    async () => await readCzUohsDocumentText(bytes, format),
+  );
   if (Result.isError(extracted)) {
     const reason = String(extracted.error);
     return {

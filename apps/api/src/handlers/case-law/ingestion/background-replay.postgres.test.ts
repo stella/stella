@@ -824,7 +824,10 @@ if (!databaseUrl || !enabled) {
           };
           expect(
             await tick({ fixture: state, slot, maxRows: 1, canonical }),
-          ).toMatchObject({ applied: 1, blocked: 0 });
+          ).toMatchObject({
+            applied: 1,
+            blocked: 0,
+          });
           expect(
             (
               await db
@@ -867,7 +870,9 @@ if (!databaseUrl || !enabled) {
             };
             expect(
               await tick({ fixture: state, slot, maxRows: 1, canonical }),
-            ).toMatchObject({ attempted: 1 });
+            ).toMatchObject({
+              attempted: 1,
+            });
             expect(reads).toContain(rawKey);
           },
         });
@@ -981,7 +986,11 @@ if (!databaseUrl || !enabled) {
             expect(reservations).toHaveLength(2);
             expect(
               reservations.find((row) => row.sourceRawS3Key === legacyKey),
-            ).toMatchObject({ status: "superseded", applied: 0, blocked: 0 });
+            ).toMatchObject({
+              status: "superseded",
+              applied: 0,
+              blocked: 0,
+            });
             expect(
               reservations.find((row) => row.sourceRawS3Key === canonicalKey),
             ).toMatchObject({
@@ -1511,12 +1520,29 @@ if (!databaseUrl || !enabled) {
               return canonical.adapter.reparseStoredRaw(stored);
             },
           } satisfies SourceAdapter;
+          const logged: object[] = [];
           const stopped = await tick({
             fixture: state,
             slot,
-            canonical: { adapter },
+            canonical: {
+              adapter,
+              onPreview: (_decisionId, record) => {
+                logged.push(record);
+              },
+            },
           });
           expect(stopped.status).toBe("failed");
+          expect(logged).toContainEqual({
+            event: "case_law.replay.row_failure",
+            sourceId: state.source.id,
+            decisionId: state.ids.at(0),
+            haltReason: "unexpected",
+            failureScope: "systemic",
+            failureCode: "unexpected",
+            messageClass: "unexpected",
+            stage: "reparse",
+            errorName: "CourtPdfEngineError",
+          });
           expect(inspected).toEqual(["engine-0"]);
           const receipts = async () =>
             await db

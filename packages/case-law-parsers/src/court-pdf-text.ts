@@ -318,10 +318,19 @@ const readPage = ({
 
 export class UnreadableCourtPdfError extends TaggedError(
   "UnreadableCourtPdfError",
-)<{ message: string; cause: unknown }> {}
+)<{
+  message: string;
+  cause: unknown;
+}> {}
+
+/** The PDF engine did not load: no file was read, so none is at fault. */
+export class CourtPdfEngineError extends TaggedError("CourtPdfEngineError")<{
+  message: string;
+  cause: unknown;
+}> {}
 
 /** The refusal inside what a court PDF reader threw, or what it threw. */
-export const courtPdfFailure = (thrown: unknown): unknown =>
+const courtPdfFailure = (thrown: unknown): unknown =>
   thrown instanceof Error && thrown.cause instanceof UnreadableCourtPdfError
     ? thrown.cause
     : thrown;
@@ -357,11 +366,41 @@ export const courtPdfOutcome = async <T>(
   return panic("Reading a court PDF failed", attempted.error);
 };
 
-/** The PDF engine did not load: no file was read, so none is at fault. */
-export class CourtPdfEngineError extends TaggedError("CourtPdfEngineError")<{
-  message: string;
-  cause: unknown;
-}> {}
+/** A cause chain is read this deep at most: a malformed one may loop. */
+const CAUSE_DEPTH = 6;
+
+const engineFailureIn = (thrown: unknown): CourtPdfEngineError | undefined => {
+  let current = thrown;
+  for (let depth = 0; depth < CAUSE_DEPTH; depth++) {
+    if (current instanceof CourtPdfEngineError) {
+      return current;
+    }
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return undefined;
+};
+
+/**
+ * One court file's outcome, whatever its format: what `read` makes of it, or
+ * why it gave no text, which the source records as that file's own. An engine
+ * that did not load goes on: it says nothing about the file, and a decision
+ * recorded without a text would say that it does.
+ */
+export const courtFileOutcome = async <T>(
+  read: () => Promise<T>,
+): Promise<Result<T, unknown>> => {
+  const attempted = await Result.tryPromise({
+    try: read,
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(attempted)) {
+    return Result.ok(attempted.value);
+  }
+  const engineFailure = engineFailureIn(attempted.error);
+  return engineFailure === undefined
+    ? Result.err(courtPdfFailure(attempted.error))
+    : panic("The court PDF engine did not load", engineFailure);
+};
 
 /** Loads the engine once; a load that failed is tried again at the next file. */
 export const courtPdfEngineLoader = (
@@ -385,12 +424,15 @@ export const courtPdfEngineLoader = (
   };
 };
 
-const loadCourtPdfEngine = courtPdfEngineLoader(
-  async () => await Bun.file(enginePath).arrayBuffer(),
-);
+/** The one engine every court PDF is opened with; a test makes its load fail. */
+export const courtPdfEngine = {
+  load: courtPdfEngineLoader(
+    async () => await Bun.file(enginePath).arrayBuffer(),
+  ),
+};
 
 const openCourtPdf = async (pdfBytes: Uint8Array) => {
-  await loadCourtPdfEngine();
+  await courtPdfEngine.load();
   return Result.try({
     try: () => new PdfDocument(pdfBytes),
     catch: (cause) =>

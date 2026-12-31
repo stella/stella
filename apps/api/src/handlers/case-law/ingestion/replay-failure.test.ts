@@ -72,11 +72,17 @@ test("the innermost listed error of the chain is the one named", () => {
     originOf(
       Object.assign(plainText, { cause: new RangeError(PUBLISHER_TEXT) }),
     ),
-  ).toEqual({ stage: "reparse", errorName: "RangeError" });
+  ).toEqual({
+    stage: "reparse",
+    errorName: "RangeError",
+  });
   // An unlisted cause leaves the listed error around it named.
   expect(
     originOf(new SyntaxError("outer", { cause: new Error("inner") })),
-  ).toEqual({ stage: "reparse", errorName: "SyntaxError" });
+  ).toEqual({
+    stage: "reparse",
+    errorName: "SyntaxError",
+  });
   // A subclass keeps its parent's tag; its own name says more.
   expect(
     originOf(
@@ -346,7 +352,10 @@ test("a write failure keeps its cause's class through the write wrapper", () => 
 test("database log fields extract SQLSTATE and cancellation kind from Bun, plain, and wrapped errors without changing stored failure codes", () => {
   const bunLockTimeout = Object.assign(
     new Error("canceling statement due to lock timeout"),
-    { code: "ERR_POSTGRES_SERVER_ERROR", errno: "55P03" },
+    {
+      code: "ERR_POSTGRES_SERVER_ERROR",
+      errno: "55P03",
+    },
   );
   const plainDeadlock = { code: "40P01" };
   const wrappedSerialization = new Error("outer wrapper secret", {
@@ -361,7 +370,10 @@ test("database log fields extract SQLSTATE and cancellation kind from Bun, plain
   );
   const userCancel = Object.assign(
     new Error("canceling statement due to user request"),
-    { code: "ERR_POSTGRES_SERVER_ERROR", errno: "57014" },
+    {
+      code: "ERR_POSTGRES_SERVER_ERROR",
+      errno: "57014",
+    },
   );
 
   for (const [cause, expected] of [
@@ -403,6 +415,27 @@ test("a PDF engine that did not load is an outage, and the next read loads it", 
     replayFailure("unexpected"),
   );
   expect(replayFailure("unexpected").scope).toBe("systemic");
+  // The line names the engine, not what stopped its load.
+  const line = {
+    ...ROW,
+    origin: replayAdapterFailureOrigin(failed.isErr() ? failed.error : null),
+  };
+  expect(
+    replayRowFailureLogRecord({
+      ...line,
+      failure: replayFailure("unexpected"),
+    }),
+  ).toMatchObject({
+    failureCode: "unexpected",
+    stage: "reparse",
+    errorName: "CourtPdfEngineError",
+  });
+  expect(
+    replayRowFailureLogRecord({
+      ...line,
+      failure: replayFailure("tick-deadline"),
+    }),
+  ).not.toHaveProperty("errorName");
   const passed = await courtPdfOutcome(load);
   expect(passed.isOk()).toBe(true);
   await courtPdfOutcome(load);

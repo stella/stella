@@ -222,7 +222,7 @@ const listedPlainTextReasons = new Map<unknown, PlainTextError["reason"]>(
   Object.entries(PLAIN_TEXT_REASONS),
 );
 
-/** What the log says of an `adapter-exception`: closed values, never text. */
+/** What the log says of a stage's failure: closed values, never text. */
 export type ReplayAdapterFailureOrigin = {
   stage: ReplayAdapterStage;
   /** The innermost listed error of the cause chain. */
@@ -233,6 +233,12 @@ export type ReplayAdapterFailureOrigin = {
 
 /** A cause chain is read this deep at most: a malformed one may loop. */
 const ORIGIN_CAUSE_DEPTH = 6;
+
+const ENGINE_ERROR_NAME =
+  "CourtPdfEngineError" satisfies ReplayAdapterErrorName;
+
+const tagOf = (value: Record<string, unknown>) =>
+  value["_tag"] ?? value["name"];
 
 const innermostListedError = (cause: unknown) => {
   let innermost: {
@@ -257,7 +263,32 @@ const innermostListedError = (cause: unknown) => {
   return innermost;
 };
 
-/** The stage and error behind an `adapter-exception`; null for any other. */
+/**
+ * Whether the chain holds a PDF engine that did not load. Every PDF after it
+ * would fail alike, so the row it met first is not at fault. A fault while a
+ * file is read is left to the row: that file may be what causes it.
+ */
+const isEngineLoadFailure = (cause: unknown): boolean => {
+  let current = cause;
+  for (
+    let depth = 0;
+    depth < ORIGIN_CAUSE_DEPTH && isRecord(current);
+    depth++
+  ) {
+    if (tagOf(current) === ENGINE_ERROR_NAME) {
+      return true;
+    }
+    current = current["cause"];
+  }
+  return false;
+};
+
+/** Whether what stopped a row's adapter is the PDF engine that did not load. */
+export const isEngineLoadOrigin = (
+  origin: ReplayAdapterFailureOrigin | null,
+): boolean => origin?.errorName === ENGINE_ERROR_NAME;
+
+/** The stage and error a stage of the replay raised; null for any other. */
 export const replayAdapterFailureOrigin = (
   error: unknown,
 ): ReplayAdapterFailureOrigin | null => {
@@ -268,6 +299,10 @@ export const replayAdapterFailureOrigin = (
     return null;
   }
   const stage = error.adapterStage;
+  // Named itself, not by what stopped its load: that is the outage's name.
+  if (isEngineLoadFailure(error.cause)) {
+    return { stage, errorName: ENGINE_ERROR_NAME };
+  }
   const innermost = innermostListedError(error.cause);
   if (innermost === null) {
     return { stage, errorName: "unlisted" };
@@ -292,8 +327,9 @@ type ReplayRowFailureLogOptions = {
 };
 
 /**
- * The log line of a row's failure. Only an `adapter-exception` states its
- * origin: a tick stopped after the adapter failed records the stop.
+ * The log line of a row's failure. An `adapter-exception` states its origin,
+ * and so does an outage of the PDF engine, whose code names no cause. A tick
+ * stopped after the adapter failed records the stop.
  */
 export const replayRowFailureLogRecord = ({
   sourceId,
@@ -308,11 +344,11 @@ export const replayRowFailureLogRecord = ({
   failureScope: failure.scope,
   failureCode: failure.code,
   messageClass: failure.messageClass,
-  ...(failure.code === "adapter-exception" ? origin : null),
+  ...(failure.code === "adapter-exception" ||
+  (failure.code === "unexpected" && isEngineLoadOrigin(origin))
+    ? origin
+    : null),
 });
-
-const tagOf = (value: Record<string, unknown>) =>
-  value["_tag"] ?? value["name"];
 
 const isStoredPayloadBudgetTag = (tag: unknown): boolean =>
   tag === "StoredRawBudgetError" || tag === "S3ObjectBudgetError";
@@ -341,26 +377,6 @@ const unansweredStoreRead = (cause: unknown): ReplayFailure | null => {
     current = current["cause"];
   }
   return unanswered;
-};
-
-/**
- * Whether the chain holds a PDF engine that did not load. Every PDF after it
- * would fail alike, so the row it met first is not at fault. A fault while a
- * file is read is left to the row: that file may be what causes it.
- */
-const isEngineLoadFailure = (cause: unknown): boolean => {
-  let current = cause;
-  for (
-    let depth = 0;
-    depth < ORIGIN_CAUSE_DEPTH && isRecord(current);
-    depth++
-  ) {
-    if (tagOf(current) === "CourtPdfEngineError") {
-      return true;
-    }
-    current = current["cause"];
-  }
-  return false;
 };
 
 /** Persist classes, never object keys, decision text or exception messages. */

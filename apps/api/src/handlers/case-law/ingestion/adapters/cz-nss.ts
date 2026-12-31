@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-nss] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 // parser-output-unchanged: [cz-nss] The stored texts and URL diagnostics arrive already split off the metadata; a row that re-parsed before gives the same decision.
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [cz-nss] a failed source total keeps the refusal behind it; no decision it builds changes.
@@ -128,7 +129,7 @@ import {
   splitStoredRawInput,
 } from "@stll/case-law-ingestion-core/stored-raw-input";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   courtPdfOutcome,
 } from "@stll/case-law-parsers/court-pdf-text";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
@@ -1247,8 +1248,8 @@ const fetchRegistryDocument = async ({
     [CZ_NSS_RAW_PART.PDF]: pdf.value.toBase64(),
   };
   const rawDecisionDate = detail.decisionDate ?? row.decisionDate;
-  const parsed = await Result.tryPromise({
-    try: async () =>
+  const parsed = await courtFileOutcome(
+    async () =>
       await parseNssPdf({
         bytes: pdf.value,
         input: {
@@ -1266,8 +1267,7 @@ const fetchRegistryDocument = async ({
           detailMetadata: { ...detail },
         },
       }),
-    catch: courtPdfFailure,
-  });
+  );
   if (Result.isError(parsed)) {
     getIngestionDiagnosticsSink().observeFailure(parsed.error, {
       event: "case_law.ingestion.document_parse_failed",

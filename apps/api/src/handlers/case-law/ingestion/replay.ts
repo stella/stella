@@ -259,6 +259,7 @@ import {
  */
 import {
   classifyReplayFailure,
+  isEngineLoadOrigin,
   REPLAY_PREVIEW_FAILURE,
   replayAdapterError,
   type ReplayAdapterFailureOrigin,
@@ -4558,8 +4559,15 @@ const completeReplayRow = async (
     !(replayed.error instanceof ReplayWriteError)
       ? rowOwnFailure(options.row, replayed.error)
       : null;
+  const origin = replayed.isErr()
+    ? replayAdapterFailureOrigin(replayed.error)
+    : null;
   const report = failed === null ? replayed : Result.ok(failed);
   if (report.isErr()) {
+    // The one outage the walk's own error does not name.
+    if (origin !== null && isEngineLoadOrigin(origin)) {
+      options.onAdapterFailure?.(origin);
+    }
     return report;
   }
   // A refusal, or a row held for its references, writes nothing, so one
@@ -4572,10 +4580,6 @@ const completeReplayRow = async (
     options.signal?.throwIfAborted();
   }
   await options.sourceLease?.beforeDatabaseMark();
-  const origin =
-    failed !== null && replayed.isErr()
-      ? replayAdapterFailureOrigin(replayed.error)
-      : null;
   if (origin !== null) {
     options.onAdapterFailure?.(origin);
   }
@@ -4805,7 +4809,8 @@ export type ReplayCaseLawSourceOptions = ReplayRawReader & {
     report: ReplayRowReport;
   }) => void | Promise<void>;
   /**
-   * Told where a row's `adapter-exception` arose, before that row's report.
+   * Told where a row's `adapter-exception` arose, before that row's report,
+   * and of a PDF engine that did not load, before the walk stops.
    * Kept out of the report, which receipts, results files and halt reasons
    * are written from.
    */
