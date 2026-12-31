@@ -515,6 +515,7 @@
       "deleteAccountConfirmDescription": "ستفقد إمكانية الوصول نهائيًا. ستُحذف أيضًا التغييرات غير المحفوظة في المستندات ما لم يشملها احتفاظ قانوني. نزّل أولًا ما تريد الاحتفاظ به.",
       "deleteAccountConfirmationPhrase": "الحذف إجراء لا رجعة فيه",
       "deleteAccountKeptByOrganization": "If your organization must keep any of this, for example for a court case, it is deleted after that obligation ends.",
+      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters.",
       "deleteAccountOtpDescription": "أرسلنا رمز تحقق مكوّنًا من 6 أرقام إلى بريدك الإلكتروني. أدخله أدناه لتأكيد الحذف.",
       "deleteAccountSuccess": "تم حذف حسابك بنجاح.",
       "deleteAccountTaskBulkReassign": "نقل كل المهام النشطة في مساحة العمل هذه…",

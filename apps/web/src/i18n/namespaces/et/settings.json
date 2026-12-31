@@ -515,6 +515,7 @@
       "deleteAccountConfirmDescription": "Kaotate jäädavalt juurdepääsu. Ka dokumentide salvestamata muudatused kustutatakse, kui neile ei kehti õiguslik säilitamiskohustus. Laadige esmalt alla see, mida soovite alles hoida.",
       "deleteAccountConfirmationPhrase": "Kustutamine on pöördumatu",
       "deleteAccountKeptByOrganization": "If your organization must keep any of this, for example for a court case, it is deleted after that obligation ends.",
+      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters.",
       "deleteAccountOtpDescription": "Saatsime teie e-postile 6-kohalise kinnituskoodi. Sisestage see allpool kustutamise kinnitamiseks.",
       "deleteAccountSuccess": "Teie konto on edukalt kustutatud.",
       "deleteAccountTaskBulkReassign": "Anna kõik selle tööruumi aktiivsed ülesanded üle…",

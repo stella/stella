@@ -515,6 +515,7 @@
       "deleteAccountConfirmDescription": "Prístup stratíte natrvalo. Odstránia sa aj neuložené zmeny dokumentov, ak sa na ne nevzťahuje právne zadržanie. Najprv si stiahnite, čo si chcete ponechať.",
       "deleteAccountConfirmationPhrase": "Vymazanie je nezvratný krok",
       "deleteAccountKeptByOrganization": "If your organization must keep any of this, for example for a court case, it is deleted after that obligation ends.",
+      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters.",
       "deleteAccountOtpDescription": "Na váš e-mail sme odoslali 6-miestny overovací kód. Pre potvrdenie vymazania ho zadajte nižšie.",
       "deleteAccountSuccess": "Váš účet bol úspešne vymazaný.",
       "deleteAccountTaskBulkReassign": "Previesť všetky aktívne úlohy v tomto pracovnom priestore…",

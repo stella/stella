@@ -515,6 +515,7 @@
       "deleteAccountConfirmDescription": "Vous perdrez définitivement l’accès. Les modifications non enregistrées des documents seront aussi supprimées, sauf en cas de conservation légale. Téléchargez d’abord ce que vous souhaitez garder.",
       "deleteAccountConfirmationPhrase": "La suppression est irréversible",
       "deleteAccountKeptByOrganization": "If your organization must keep any of this, for example for a court case, it is deleted after that obligation ends.",
+      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters.",
       "deleteAccountOtpDescription": "Nous avons envoyé un code de vérification à 6 chiffres à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer la suppression.",
       "deleteAccountSuccess": "Votre compte a été supprimé avec succès.",
       "deleteAccountTaskBulkReassign": "Transférer toutes les tâches actives de cet espace de travail…",

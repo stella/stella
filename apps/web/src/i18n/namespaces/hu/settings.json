@@ -515,6 +515,7 @@
       "deleteAccountConfirmDescription": "Végleg elveszíti a hozzáférést. A dokumentumok nem mentett módosításai is törlődnek, kivéve, ha jogi megőrzés vonatkozik rájuk. Előbb töltse le, amit meg szeretne tartani.",
       "deleteAccountConfirmationPhrase": "A törlés visszafordíthatatlan",
       "deleteAccountKeptByOrganization": "If your organization must keep any of this, for example for a court case, it is deleted after that obligation ends.",
+      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters.",
       "deleteAccountOtpDescription": "Küldtünk egy 6 jegyű ellenőrző kódot az e-mail címére. A törlés megerősítéséhez adja meg alább.",
       "deleteAccountSuccess": "Fiókja sikeresen törölve lett.",
       "deleteAccountTaskBulkReassign": "Az összes aktív feladat átadása ebben a munkaterületben…",

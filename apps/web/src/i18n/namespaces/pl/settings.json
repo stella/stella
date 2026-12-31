@@ -515,6 +515,7 @@
       "deleteAccountConfirmDescription": "Utracisz dostęp na stałe. Niezapisane zmiany w dokumentach też zostaną usunięte, chyba że obejmuje je obowiązek zachowania danych. Najpierw pobierz to, co chcesz zachować.",
       "deleteAccountConfirmationPhrase": "Usunięcie jest nieodwracalne",
       "deleteAccountKeptByOrganization": "If your organization must keep any of this, for example for a court case, it is deleted after that obligation ends.",
+      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters.",
       "deleteAccountOtpDescription": "Wysłaliśmy 6-cyfrowy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić usunięcie.",
       "deleteAccountSuccess": "Twoje konto zostało pomyślnie usunięte.",
       "deleteAccountTaskBulkReassign": "Przenieś wszystkie aktywne zadania w tym obszarze roboczym…",

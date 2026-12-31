@@ -361,7 +361,7 @@ function ProfilePageBody() {
     if (dialogStep === "otp") {
       return t("settings.account.deleteAccountOtpDescription");
     }
-    return t("settings.account.deleteAccountConfirmDescription");
+    return <AccountDeletionConsequences />;
   };
 
   const resolveDeleteAccountDisabledReason = () => {
@@ -526,19 +526,7 @@ function ProfilePageBody() {
                 <span className="leading-snug">{dialogTitle}</span>
               </DialogTitle>
             </div>
-            <DialogDescription>
-              {resolveDialogDescription()}
-              {dialogStep === "confirm" && (
-                <>
-                  <span className="mt-2 block">
-                    {t("settings.account.deleteAccountKeptByOrganization")}
-                  </span>
-                  <span className="mt-2 block">
-                    {t("settings.account.deleteAccountWarningExplanation")}
-                  </span>
-                </>
-              )}
-            </DialogDescription>
+            <DialogDescription>{resolveDialogDescription()}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
             {/* The field stands as near the buttons as in the other typed
@@ -588,8 +576,9 @@ function ProfilePageBody() {
                 <DestructiveActionConfirmation
                   autoFocus
                   confirmation={deletionPhrase}
+                  // The phrase stays on one line, also on a phone.
                   label={t("common.typeWordsToConfirm", {
-                    words: deletionPhrase,
+                    words: deletionPhrase.replaceAll(" ", "\u00A0"),
                   })}
                   onValueChange={(typed) =>
                     // The phrase is a sentence, so a full stop after it is
@@ -674,6 +663,30 @@ function ProfilePageBody() {
     </ProfilePageShell>
   );
 }
+
+/** What goes, what stays, what to do first; the exception in grey below. */
+const AccountDeletionConsequences = () => {
+  const t = useTranslations();
+  const b = (chunks: React.ReactNode) => (
+    <strong className="font-medium">{chunks}</strong>
+  );
+  return (
+    <>
+      <span className="text-foreground block">
+        {t.rich("settings.account.deleteAccountConfirmDescription", { b })}
+      </span>
+      <span className="text-foreground mt-2 block">
+        {t.rich("settings.account.deleteAccountKeptInMatters", { b })}
+      </span>
+      <span className="text-foreground mt-2 block">
+        {t("settings.account.deleteAccountWarningExplanation")}
+      </span>
+      <span className="mt-2 block">
+        {t("settings.account.deleteAccountKeptByOrganization")}
+      </span>
+    </>
+  );
+};
 
 function DeleteAccountRow({ onOpen }: { onOpen: () => void }) {
   const t = useTranslations();

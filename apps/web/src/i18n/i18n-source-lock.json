@@ -6994,6 +6994,7 @@
   "settings.account.deleteAccountConfirmDescription": "You will lose access permanently. Unsaved changes to documents are deleted too, unless a legal hold applies. Download what you want to keep first.",
   "settings.account.deleteAccountConfirmationPhrase": "Deletion is irreversible",
   "settings.account.deleteAccountKeptByOrganization": "If your organization must keep any of this, for example for a court case, it is deleted after that obligation ends.",
+  "settings.account.deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters.",
   "settings.account.deleteAccountOtpDescription": "We sent a 6-digit verification code to your email. Enter it below to confirm deletion.",
   "settings.account.deleteAccountSuccess": "Your account has been successfully deleted.",
   "settings.account.deleteAccountTaskBulkReassign": "Transfer all active tasks in this workspace…",

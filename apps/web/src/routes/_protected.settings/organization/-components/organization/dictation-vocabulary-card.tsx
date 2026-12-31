@@ -377,7 +377,7 @@ export const DictationVocabularyCard = () => {
       )}
       <DestructiveConfirm
         cancelLabel={t("common.cancel")}
-        confirmLabel={t("common.delete")}
+        confirmLabel={t("common.remove")}
         description={t(
           "settings.organization.dictation.deleteSelectedDescription",
         )}
