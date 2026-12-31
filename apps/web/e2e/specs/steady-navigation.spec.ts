@@ -212,6 +212,15 @@ const SHARED_LISTS =
 const REPLY_ORDERS = ["newest", "oldest"] as const;
 type ReplyOrder = (typeof REPLY_ORDERS)[number];
 
+/**
+ * Controls are taller under a finger, so a placeholder can fit one kind of
+ * pointer and not the other: one order of replies is measured with each.
+ */
+const POINTER_OF = {
+  newest: "fine",
+  oldest: "coarse",
+} as const satisfies Record<ReplyOrder, "coarse" | "fine">;
+
 /** Frames each reply is on screen alone before the next one is let in. */
 const REPLY_FRAMES = 12;
 
@@ -390,25 +399,7 @@ const SCREENS: readonly Screen[] = [
   { template: "/law", path: () => "/law" },
 ];
 
-/**
- * Until every screen arrives steady in any order of replies, the runs a merge
- * waits for leave this out; the scheduled runs on main keep it and fail on it.
- * It is back in every run once the date has passed.
- */
-const BLOCKS_MERGES_FROM = Date.parse("2027-01-04T00:00:00Z");
-const RUNS_BEFORE_A_MERGE: readonly (string | undefined)[] = [
-  "merge_group",
-  "pull_request",
-];
-
 test.describe("arrives once on a slow connection", () => {
-  test.skip(
-    RUNS_BEFORE_A_MERGE.includes(process.env["GITHUB_EVENT_NAME"]) &&
-      // oxlint-disable-next-line no-ambient-time-in-tests/no-ambient-time-in-tests -- the end date is a real one: the skip ends by itself
-      Date.now() < BLOCKS_MERGES_FROM,
-    "Runs on main until every screen arrives steady in any order of replies.",
-  );
-
   let world: SmokeWorld | null = null;
   let api: APIRequestContext | null = null;
 
@@ -434,9 +425,12 @@ test.describe("arrives once on a slow connection", () => {
     });
   };
 
-  for (const screen of SCREENS) {
-    for (const order of REPLY_ORDERS) {
-      declareScreen(screen, order);
-    }
+  for (const order of REPLY_ORDERS) {
+    test.describe(`${POINTER_OF[order]} pointer`, () => {
+      test.use({ hasTouch: POINTER_OF[order] === "coarse" });
+      for (const screen of SCREENS) {
+        declareScreen(screen, order);
+      }
+    });
   }
 });
