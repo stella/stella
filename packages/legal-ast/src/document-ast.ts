@@ -4,6 +4,7 @@
 // parser-output-unchanged: signed indices leave recorded decision fixtures unchanged and the law projection is opt-in.
 // parser-output-unchanged: [case-law-citations] fixture citation text and offsets retain their rendered axis.
 // parser-output-unchanged: adding the optional "holding" table role changes no existing parser output.
+// parser-output-unchanged: [case-law-citations] adding the optional "holding" table role changes no citation extraction output.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 import { panic } from "better-result";
 /**
