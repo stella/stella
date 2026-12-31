@@ -6,7 +6,7 @@ import { PendingText } from "@/components/pending-text";
 
 /** As tall with its controls as without them, so nothing below moves. */
 export const ACTIVITY_HEADING_ROW_CLASS =
-  "mb-2.5 flex min-h-7 flex-wrap items-center justify-between gap-2 ps-1";
+  "mb-2.5 flex min-h-7 flex-wrap items-center justify-between gap-2 ps-1 pointer-coarse:min-h-11";
 
 export const ACTIVITY_SURFACE_CLASS =
   "bg-background ring-border overflow-hidden rounded-xl shadow-xs/5 ring-1";
