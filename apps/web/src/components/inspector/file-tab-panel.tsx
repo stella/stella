@@ -87,7 +87,7 @@ type FileTabPanelProps = {
   handleMinimizeFromFullView: (tab: FileTab) => void;
   handleOpenFullView: () => Promise<void>;
   handleResetZoom: (tabId: string) => void;
-  handleWheelZoom: (tabId: string, deltaY: number) => void;
+  handleWheelZoom: (tabId: string, deltaY: number, docxFit?: number) => void;
   handleZoom: (tabId: string, direction: "in" | "out") => void;
   matterOrigin: MatterOrigin | null;
   minimized: boolean;
