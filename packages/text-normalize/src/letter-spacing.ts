@@ -1089,7 +1089,11 @@ const squeezedGap = (gap: string, offset: number, text: string) => {
     return gap;
   }
   BETWEEN_LETTERS.lastIndex = offset;
-  return BETWEEN_LETTERS.test(text) ? "  " : " ";
+  // An inline rewrite can replace or delete a gap, never insert a glyph.
+  if (!BETWEEN_LETTERS.test(text)) {
+    return " ";
+  }
+  return gap.length === 1 ? gap : "  ";
 };
 
 const foldPass = (text: string): string => {
@@ -1164,15 +1168,29 @@ export const collapsePrintedSpacing = (
             : run,
       )
     : text;
+  // Hard tracking in one word says nothing about a preposition later
+  // on the line. Convert only a continuous run, or its short reflexive.
   const printed = hardTracking
-    ? known.replaceAll(/\u00a0/gu, (gap: string, offset: number) =>
-        printedWordGap(
-          known.slice(Math.max(0, offset - 12), offset),
-          known.slice(offset + 1, offset + 13),
-        ) === "  "
-          ? gap
-          : " ",
-      )
+    ? known
+        .replaceAll(/\u00a0(?=[.,:;!?])/gu, " ")
+        .replaceAll(
+          /(?<!\S)\p{L}(?:[ \u00a0]\p{L})+(?=[.,:;!?]|\s|$)/gu,
+          (run) => {
+            if (options?.emphasis === true || /^s\u00a0[ae]$/u.test(run)) {
+              return run.replaceAll("\u00a0", " ");
+            }
+            if (
+              !/\p{L}\u00a0\p{L}\u00a0\p{L}/u.test(run) ||
+              (/\p{Lu}/u.test(run.slice(1)) && /\p{Ll}/u.test(run))
+            ) {
+              return run;
+            }
+            return run.replaceAll(
+              /(?<!\p{L} \p{L})\u00a0|\u00a0(?!\p{L} \p{L})/gu,
+              " ",
+            );
+          },
+        )
     : known;
   const read =
     options === undefined ? printed : collapseLetterSpacing(printed, options);

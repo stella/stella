@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 import type { Block } from "./document-ast.js";
 import { plainTextOf } from "./document-ast.js";
+import { whitespaceEdits } from "./inline-line.js";
 import { withAttestedLetterSpacing } from "./letter-spacing.js";
 
 const czechWord = fc.stringMatching(
@@ -89,4 +91,45 @@ describe("withAttestedLetterSpacing", () => {
     expect(mixed.plainText).toBe(plainTextOf(mixed.inlines).trim());
     expect(mixed.plainText).toBe("může a m ů že");
   });
+});
+
+test("printed spacing edits fit the original whitespace runs", async () => {
+  const check = (text: string) => {
+    const folded = collapsePrintedSpacing(text);
+    expect(whitespaceEdits(text, folded)).toBeDefined();
+    expect(collapsePrintedSpacing(folded)).toBe(folded);
+  };
+  check("A B\u00a0C D");
+  expect(
+    collapsePrintedSpacing("A\u00a0B\u00a0C v\u00a0t a k t o :"),
+  ).not.toContain("ABCv");
+  await assertProperty(
+    "printed spacing edits fit the original whitespace runs",
+    fc.property(
+      fc.array(
+        fc.constantFrom(
+          "A",
+          "B",
+          "a",
+          "s",
+          "中",
+          ".",
+          " ",
+          "  ",
+          "\u00a0",
+          "\t",
+          "\r",
+          "\n",
+          "\u202f",
+          "\u2009",
+          "\u2007",
+          "\u3000",
+          "\u2028",
+          "\ufeff",
+        ),
+        { maxLength: 65 },
+      ),
+      (parts) => check(parts.join("")),
+    ),
+  );
 });
