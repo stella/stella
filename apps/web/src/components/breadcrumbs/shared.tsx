@@ -11,6 +11,7 @@ import { BreadcrumbItem } from "@stll/ui/breadcrumb";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { NameWithSwitcher } from "@/components/breadcrumbs/name-with-switcher";
 import type { RouterToPath } from "@/lib/types";
 
 // A view or version can change the URL without adding a breadcrumb.
@@ -41,7 +42,7 @@ type BreadcrumbLinkProps = {
   onClick?: () => void;
   /** A crumb for what is open inside the page follows this one. */
   isParent?: boolean;
-  /** Stands beside the name, in the same crumb. */
+  /** The arrow that belongs to the name. */
   action?: ReactNode;
   /** In a tight row it gives up its room after the crumbs above it. */
   keepsName?: boolean;
@@ -59,14 +60,15 @@ export const BreadcrumbLink = ({
   children,
 }: PropsWithChildren<BreadcrumbLinkProps>) => (
   <BreadcrumbItem {...(keepsName ? KEPT_CRUMB : {})}>
-    <TrailLink
-      isParent={isParent}
-      className="hover:text-foreground max-w-64 min-w-6 py-0.5"
-      onClick={onClick}
-      to={to}
-    >
-      <TruncatedText>{children}</TruncatedText>
-    </TrailLink>
-    {action}
+    <NameWithSwitcher switcher={action}>
+      <TrailLink
+        isParent={isParent}
+        className="hover:text-foreground max-w-64 min-w-6 py-0.5"
+        onClick={onClick}
+        to={to}
+      >
+        <TruncatedText>{children}</TruncatedText>
+      </TrailLink>
+    </NameWithSwitcher>
   </BreadcrumbItem>
 );

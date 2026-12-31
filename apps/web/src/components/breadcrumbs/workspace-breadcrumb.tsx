@@ -19,6 +19,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { MatterSwitcher } from "@/components/breadcrumbs/matter-switcher";
+import { NameWithSwitcher } from "@/components/breadcrumbs/name-with-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
 import { TrailLink } from "@/components/breadcrumbs/shared";
 import { MatterNumberHint } from "@/components/matter-number-hint";
@@ -337,42 +338,47 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
                 >
                   <MatterIcon className="size-3.5" matter={workspace} />
                 </MatterColorContextPicker>
-                <ContextMenuSurface
-                  onOpenContextMenu={() => startEditingName()}
-                  preserveNativeTargets={false}
+                <NameWithSwitcher
+                  switcher={
+                    isEditingRef ? null : (
+                      <MatterSwitcher matter={workspace} revealOnHover />
+                    )
+                  }
                 >
-                  <TrailLink
-                    className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center gap-1.5 pointer-coarse:min-h-6 pointer-coarse:min-w-6"
-                    params={{
-                      workspaceId,
-                    }}
-                    to="/workspaces/$workspaceId"
+                  <ContextMenuSurface
+                    onOpenContextMenu={() => startEditingName()}
+                    preserveNativeTargets={false}
                   >
-                    <TruncatedText
-                      className="whitespace-pre"
-                      render={<BidiText as="span" />}
+                    <TrailLink
+                      className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center gap-1.5 pointer-coarse:min-h-6 pointer-coarse:min-w-6"
+                      params={{
+                        workspaceId,
+                      }}
+                      to="/workspaces/$workspaceId"
                     >
-                      {displayName}
-                    </TruncatedText>
-                    {showMatterNumber &&
-                    workspace.reference &&
-                    !isEditingRef ? (
-                      <ContextMenuSurface
-                        onOpenContextMenu={() =>
-                          refRename.startEditing(workspace.reference)
-                        }
-                        preserveNativeTargets={false}
+                      <TruncatedText
+                        className="whitespace-pre"
+                        render={<BidiText as="span" />}
                       >
-                        <span className="text-foreground-muted shrink-0 text-sm whitespace-pre">
-                          {workspace.reference}
-                        </span>
-                      </ContextMenuSurface>
-                    ) : null}
-                  </TrailLink>
-                </ContextMenuSurface>
-                {isEditingRef ? null : (
-                  <MatterSwitcher matter={workspace} revealOnHover />
-                )}
+                        {displayName}
+                      </TruncatedText>
+                      {showMatterNumber &&
+                      workspace.reference &&
+                      !isEditingRef ? (
+                        <ContextMenuSurface
+                          onOpenContextMenu={() =>
+                            refRename.startEditing(workspace.reference)
+                          }
+                          preserveNativeTargets={false}
+                        >
+                          <span className="text-foreground-muted shrink-0 text-sm whitespace-pre">
+                            {workspace.reference}
+                          </span>
+                        </ContextMenuSurface>
+                      ) : null}
+                    </TrailLink>
+                  </ContextMenuSurface>
+                </NameWithSwitcher>
               </>
             );
           })()}
@@ -417,29 +423,34 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
       {clientSegment}
       <BreadcrumbItem className={MATTER_CRUMB_CLASS}>
         {colorPicker}
-        <ContextMenuSurface
-          onOpenContextMenu={() => startEditingName()}
-          preserveNativeTargets={false}
+        <NameWithSwitcher
+          switcher={isEditingRef ? null : <MatterSwitcher matter={workspace} />}
         >
-          <TrailLink
-            className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center pointer-coarse:min-h-6 pointer-coarse:min-w-6"
-            dir="auto"
-            onClick={() => {
-              startEditingName();
-            }}
-            params={{ workspaceId }}
-            to="/workspaces/$workspaceId"
-          >
-            <TruncatedText
-              className="whitespace-pre"
-              render={<BidiText as="span" />}
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <ContextMenuSurface
+              onOpenContextMenu={() => startEditingName()}
+              preserveNativeTargets={false}
             >
-              {displayName}
-            </TruncatedText>
-          </TrailLink>
-        </ContextMenuSurface>
-        {referenceSegment}
-        {isEditingRef ? null : <MatterSwitcher matter={workspace} />}
+              <TrailLink
+                className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center pointer-coarse:min-h-6 pointer-coarse:min-w-6"
+                dir="auto"
+                onClick={() => {
+                  startEditingName();
+                }}
+                params={{ workspaceId }}
+                to="/workspaces/$workspaceId"
+              >
+                <TruncatedText
+                  className="whitespace-pre"
+                  render={<BidiText as="span" />}
+                >
+                  {displayName}
+                </TruncatedText>
+              </TrailLink>
+            </ContextMenuSurface>
+            {referenceSegment}
+          </span>
+        </NameWithSwitcher>
         {referenceHint}
         {referenceConfirmationDialog}
       </BreadcrumbItem>

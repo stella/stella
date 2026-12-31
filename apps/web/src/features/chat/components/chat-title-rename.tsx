@@ -323,13 +323,15 @@ const ChatTitleRenameSession = ({
   }
 
   return (
+    // The pill's end padding shows only on hover: the switcher's arrow stands on
+    // it, and on touch it would take the arrow's taps.
     <Button
-      className="group/plain flex min-w-6 md:-mx-1"
+      className="group/plain -me-1 flex min-w-6 md:-ms-1 pointer-coarse:me-0"
       onClick={startEditing}
       tooltip={t("chat.renameThread")}
       variant="plain"
     >
-      <span className="group-hover/plain:bg-accent group-hover/plain:text-accent-foreground flex min-w-0 items-center rounded-sm px-1 py-0.5">
+      <span className="group-hover/plain:bg-accent group-hover/plain:text-accent-foreground flex min-w-0 items-center rounded-sm px-1 py-0.5 pointer-coarse:pe-0">
         <TruncatedText
           className="whitespace-pre"
           render={<BidiText as="span" />}

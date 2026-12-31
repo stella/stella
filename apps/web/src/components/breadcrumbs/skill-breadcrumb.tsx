@@ -6,6 +6,7 @@ import { BreadcrumbItem, BreadcrumbSeparator } from "@stll/ui/breadcrumb";
 import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { NameWithSwitcher } from "@/components/breadcrumbs/name-with-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
 import { BreadcrumbLink, KEPT_CRUMB } from "@/components/breadcrumbs/shared";
 import { SkillFileSwitcher } from "@/components/breadcrumbs/skill-file-switcher";
@@ -83,13 +84,14 @@ export const SkillBreadcrumb = () => {
         <>
           <BreadcrumbSeparator className="shrink-0" />
           <BreadcrumbItem {...KEPT_CRUMB}>
-            <TruncatedText
-              aria-current="page"
-              className="text-foreground font-medium"
-            >
-              <BidiText>{currentPath.split("/").at(-1)}</BidiText>
-            </TruncatedText>
-            {switcher}
+            <NameWithSwitcher switcher={switcher}>
+              <TruncatedText
+                aria-current="page"
+                className="text-foreground font-medium"
+              >
+                <BidiText>{currentPath.split("/").at(-1)}</BidiText>
+              </TruncatedText>
+            </NameWithSwitcher>
           </BreadcrumbItem>
         </>
       )}
