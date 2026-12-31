@@ -43,6 +43,7 @@ import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
 import { installPageHeldNotice } from "@/lib/errors/page-held-install";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
+import { holdReloadWhileSaving } from "@/lib/preload-error-recovery";
 import { createAppQueryClient } from "@/lib/react-query";
 import { isAuthFlowPathname } from "@/lib/redirect";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
@@ -72,6 +73,7 @@ export function getRouter() {
     reloadDocumentAt: startDocument,
   });
   if (typeof window !== "undefined") {
+    holdReloadWhileSaving(() => queryClient.isMutating() > 0);
     installSessionExpiredNotice(queryClient);
     installPageDocument(queryClient, {
       authFlowStep: () => (isAuthFlowPage() ? window.location.pathname : null),
