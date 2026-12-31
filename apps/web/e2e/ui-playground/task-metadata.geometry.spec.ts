@@ -14,6 +14,7 @@ for (const width of [320, 390, 1280]) {
     }) => {
       await page.goto("/dev?visual=task-metadata", { waitUntil: "commit" });
       const panel = page.locator('[data-playground-section="task-metadata"]');
+      await expect(panel).toBeVisible();
       await waitForStableGeometry(page, panel);
       const rows = await panel
         .locator(":scope > div > div")
