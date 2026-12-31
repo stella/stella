@@ -44,10 +44,10 @@ export const LINK_ICON_TRANSPORT_OWNERS = [
 
 export const OUTBOUND_TRANSPORT_CENSUS = [
   {
-    path: "apps/web/src/workers/pdf-content-worker.ts",
+    path: "apps/web/src/lib/pdf/content-font-loader.ts",
     class: "package-owned-client",
     reason:
-      "Loads bundled font assets on demand for PDF text edits with time and size limits.",
+      "Loads bundled font assets on demand for PDF text edits and bundle labels with time and size limits.",
     transports: ["module:@stll/fetch"],
   },
   {

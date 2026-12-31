@@ -77,6 +77,12 @@ const RUNTIME_ASSET_CONTRACTS = [
   },
   {
     expectedCount: 1,
+    label: "PDF bundle worker",
+    pattern: "dist/client/assets/pdf-bundle-worker-????????.js",
+    sourceEntry: "src/workers/pdf-bundle-worker.ts",
+  },
+  {
+    expectedCount: 1,
     label: "PDF content editor worker",
     pattern: "dist/client/assets/pdf-content-worker-????????.js",
     sourceEntry: "src/workers/pdf-content-worker.ts",

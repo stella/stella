@@ -1,0 +1,5 @@
+--- a/crates/ops/src/edit/outline.rs
++++ b/crates/ops/src/edit/outline.rs
+@@ -487 +487 @@
+-pub(crate) fn set(d: &mut EditDoc, items: &[Entry]) -> Result<()> {
++pub fn set(d: &mut EditDoc, items: &[Entry]) -> Result<()> {

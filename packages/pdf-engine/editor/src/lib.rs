@@ -798,6 +798,8 @@ impl DocumentEditor {
 }
 
 #[cfg(feature = "content")]
+mod bundle;
+#[cfg(feature = "content")]
 mod document_content;
 mod inspection;
 

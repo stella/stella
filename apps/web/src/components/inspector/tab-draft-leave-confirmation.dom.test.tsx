@@ -29,6 +29,8 @@ const {
   keepMarkdownDraft,
   markdownDraft,
 } = await import("@/components/inspector/markdown-drafts");
+const { useInlinePdfTabs, releaseInlinePdfTab } =
+  await import("@/components/inspector/inline-pdf-tabs");
 const { useTabDraftLeave } = await import("@/components/inspector/tab-drafts");
 const { TabDraftLeaveConfirmation } =
   await import("./tab-draft-leave-confirmation");
@@ -167,6 +169,39 @@ test("closing a tab with unsaved text asks, and only consent closes it", async (
   act(() => store().closeTab("first"));
   fireEvent.click(await view.findByRole("button", { name: LEAVE }));
   expect(openTabs()).toEqual(["second"]);
+});
+
+test("a PDF draft stays on its opening field through version refresh and can retry a refused close", async () => {
+  const view = await mount();
+  let maySave = false;
+  const flush = mock(async () => maySave);
+  const tab = fileTab("first");
+  const source = {
+    workspaceId: tab.workspaceId,
+    entityId: tab.entityId,
+    fieldId: tab.id,
+    fileName: tab.fileName,
+    propertyId: "property",
+    versionId: "v1",
+  };
+  const editorRef = { current: { dirty: true, flush } };
+  useInlinePdfTabs.setState({
+    first: { source, editorRef, dirty: true, receipt: null },
+  });
+  try {
+    act(() => store().replaceFileFieldId(tab.id, "different"));
+    expect(openTabs()).toContain(tab.id);
+    act(() => store().closeTab(tab.id));
+    fireEvent.click(await view.findByRole("button", { name: STAY }));
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(openTabs()).toContain(tab.id);
+    maySave = true;
+    act(() => store().closeTab(tab.id));
+    await waitFor(() => expect(openTabs()).not.toContain(tab.id));
+    expect(flush).toHaveBeenCalledTimes(2);
+  } finally {
+    releaseInlinePdfTab(tab.id);
+  }
 });
 
 // DOM events do not supply the native keyboard click for a focused button.

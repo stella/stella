@@ -10,6 +10,7 @@ import {
   caseDecisionTabId,
   isCaseDecisionViewPayload,
 } from "@/components/inspector/case-decision-view";
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
   getInspectorTabGroupId,
@@ -217,6 +218,10 @@ type UpsertFileTabResult = {
   previousId: string | null;
 };
 
+const isFileFieldPinned = (fieldId: string) =>
+  hasMarkdownDraft(fieldId) ||
+  useInlinePdfTabs.getState()[fieldId] !== undefined;
+
 /** Focus-neutral: the caller owns `activeId`. Returns the id the matching
  *  tab had before this upsert, or null when a tab was inserted, so callers
  *  that follow focus across an id replacement can do so. */
@@ -230,7 +235,8 @@ const upsertFileTab = (
   const isReplaced = (candidate: InspectorTab) =>
     candidate.type === "pdf" &&
     (candidate.id === tab.id ||
-      (candidate.entityId === tab.entityId && !hasMarkdownDraft(candidate.id)));
+      (candidate.entityId === tab.entityId &&
+        !isFileFieldPinned(candidate.id)));
   const matchIndex = state.tabs.findIndex(isReplaced);
   if (matchIndex === -1) {
     return {
@@ -279,7 +285,8 @@ const upsertFileTab = (
         : existing.encrypted,
     pdfFileId: tab.pdfFileId,
     renderId:
-      renderIdPolicy === FILE_TAB_RENDER_ID_POLICY.always ||
+      (renderIdPolicy === FILE_TAB_RENDER_ID_POLICY.always &&
+        !useInlinePdfTabs.getState()[previousId]) ||
       previousId !== tab.id
         ? createUuid()
         : existing.renderId,
@@ -1495,7 +1502,7 @@ export const createInspectorTabsSlice = (
       const next =
         typeof replacement === "string" ? { id: replacement } : replacement;
       const idChanged = tab.id !== next.id;
-      if (idChanged && hasMarkdownDraft(oldFieldId)) {
+      if (idChanged && isFileFieldPinned(oldFieldId)) {
         return state;
       }
       if (idChanged) {
@@ -1660,13 +1667,20 @@ export const createInspectorTabsSlice = (
       };
     }),
 
-  setMinimized: (minimized) =>
-    set((state) => (state.minimized === minimized ? state : { minimized })),
+  setMinimized: (minimized) => {
+    const change = () =>
+      set((state) => (state.minimized === minimized ? state : { minimized }));
+    if (!minimized) {
+      change();
+      return;
+    }
+    const editingTabs = get().tabs.filter(
+      (tab) => useInlinePdfTabs.getState()[tab.id]?.editorRef.current?.dirty,
+    );
+    requestInspectorLeaves({ tabs: editingTabs, proceed: change });
+  },
 
-  toggleMinimized: () =>
-    set((state) => ({
-      minimized: !state.minimized,
-    })),
+  toggleMinimized: () => get().setMinimized(!get().minimized),
 });
 
 type ClosableTabsState = Pick<
@@ -1716,7 +1730,7 @@ export const closeTabsForDeletedEntities = (
     (tab) =>
       (tab.type === "pdf" &&
         deleted.has(tab.entityId) &&
-        !hasMarkdownDraft(tab.id)) ||
+        !isFileFieldPinned(tab.id)) ||
       (tab.type === "task" && deleted.has(tab.id) && !hasTabDraft(tab.id)),
   );
 };
@@ -1778,7 +1792,8 @@ export const unsavedTabsMissingFrom = (
 ): InspectorTab[] =>
   tabs.filter(
     (tab) =>
-      hasTabDraft(tab.id) && !nextTabs.some((next) => next.id === tab.id),
+      (hasTabDraft(tab.id) || useInlinePdfTabs.getState()[tab.id]?.dirty) &&
+      !nextTabs.some((next) => next.id === tab.id),
   );
 
 /** Merge cross-window tabs without overwriting state owned by this window. */
@@ -1798,6 +1813,8 @@ export const reconcileSharedInspectorTabs = (
   const localTabs = state.tabs.filter(
     (tab) =>
       unsaved.has(tab) ||
+      (tab.type === "pdf" &&
+        useInlinePdfTabs.getState()[tab.id] !== undefined) ||
       (isWindowLocalTab(tab) &&
         (tab.type !== "chat" || !sharedChatIds.has(tab.id))),
   );
@@ -1818,6 +1835,12 @@ export const reconcileSharedInspectorTabs = (
     ),
   );
   const localTabIds = new Set(localTabs.map((tab) => tab.id));
+  for (const tab of localTabs) {
+    const receipt = useInlinePdfTabs.getState()[tab.id]?.receipt;
+    if (receipt) {
+      localTabIds.add(receipt.fieldId);
+    }
+  }
   const tabs: InspectorTab[] = sharedTabs
     .filter((tab) => !localTabIds.has(tab.id))
     .map((tab) => {

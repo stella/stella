@@ -4,6 +4,7 @@ import type { StoreApi } from "zustand";
 import { isTaskStatus } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
 
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import { isActiveSkillContext } from "@/components/inspector/inspector-active-skill";
 import { normalizeInspectorGroupAssignments } from "@/components/inspector/inspector-groups.logic";
 import {
@@ -684,10 +685,57 @@ export const readPersistedInspectorPaneOpen = (
     (tabScope) => readPersistedInspectorState(tabScope)?.tabs.length ?? 0,
   );
 
+// A mounted editor stays on its opening field for undo. Other windows and
+// reloads reopen the latest confirmed version and keep its active tab/group.
+const savedPdfReferences = (state: InspectorTabsStore) => {
+  const saved = new Map<string, string>();
+  const sessions = useInlinePdfTabs.getState();
+  for (const tab of state.tabs) {
+    const receipt = sessions[tab.id]?.receipt;
+    if (receipt) {
+      saved.set(tab.id, receipt.fieldId);
+    }
+  }
+  if (saved.size === 0) {
+    return state;
+  }
+  const replaced = new Set(saved.values());
+  const tabs = state.tabs
+    .filter((tab) => !replaced.has(tab.id) || saved.has(tab.id))
+    .map((tab) => {
+      const id = saved.get(tab.id);
+      if (tab.type !== "pdf" || !id) {
+        return tab;
+      }
+      return {
+        ...tab,
+        id,
+        pdfFileId: null,
+        justificationFieldId:
+          tab.justificationFieldId === tab.id ? id : tab.justificationFieldId,
+      };
+    });
+  return {
+    ...state,
+    tabs,
+    activeId:
+      state.activeId === null
+        ? null
+        : (saved.get(state.activeId) ?? state.activeId),
+    groupAssignments: Object.fromEntries(
+      Object.entries(state.groupAssignments).map(([id, group]) => [
+        saved.get(id) ?? id,
+        group,
+      ]),
+    ),
+  };
+};
+
 const writePersistedInspectorState = (
   scope: InspectorBroadcastScope,
-  state: InspectorTabsStore,
+  open: InspectorTabsStore,
 ): void => {
+  const state = savedPdfReferences(open);
   if (typeof window === "undefined") {
     return;
   }
@@ -730,8 +778,21 @@ const writePersistedInspectorState = (
 const subscribeInspectorPersistence = (
   store: StoreApi<InspectorTabsStore>,
   scope: InspectorBroadcastScope,
+  onPdfReceipt?: () => void,
 ) => {
   const owner = storageOwner();
+  const unsubscribeReceipts = useInlinePdfTabs.subscribe((next, old) => {
+    if (
+      isCurrentStorageOwner(owner) &&
+      Object.entries(next).some(
+        ([id, session]) =>
+          session.receipt !== null && session.receipt !== old[id]?.receipt,
+      )
+    ) {
+      writePersistedInspectorState(scope, store.getState());
+      onPdfReceipt?.();
+    }
+  });
   const scopeKey = inspectorScopeKey(scope);
   const unsubscribeState = store.subscribe((state, previousState) => {
     if (!isCurrentStorageOwner(owner)) {
@@ -760,6 +821,7 @@ const subscribeInspectorPersistence = (
   return () => {
     unsubscribeState();
     unsubscribeMinimized();
+    unsubscribeReceipts();
     if (store.getState().attachedScopeKey === scopeKey) {
       store.setState({ attachedScopeKey: null });
     }
@@ -783,7 +845,7 @@ export const createInspectorBroadcastSession = (
     if (!isCurrentStorageOwner(owner)) {
       return;
     }
-    const state = store.getState();
+    const state = savedPdfReferences(store.getState());
     const tabs = state.tabs.filter((tab) => !isWindowLocalTab(tab));
     if (
       recipientId !== undefined &&
@@ -830,7 +892,14 @@ export const createInspectorBroadcastSession = (
     lastTabsClock = getNextInspectorBroadcastClock(lastTabsClock, clientId);
     postTabs();
   });
-  const unsubscribePersistence = subscribeInspectorPersistence(store, scope);
+  const unsubscribePersistence = subscribeInspectorPersistence(
+    store,
+    scope,
+    () => {
+      lastTabsClock = getNextInspectorBroadcastClock(lastTabsClock, clientId);
+      postTabs();
+    },
+  );
 
   const handleMessage = (event: MessageEvent<unknown>) => {
     if (!isCurrentStorageOwner(owner)) {

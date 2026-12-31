@@ -8,14 +8,13 @@ import { splitPng } from "@stll/pdf-engine/image-fixture";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { lineBounds } from "@/routes/_protected.workspaces/$workspaceId/-components/document/pdf-content/pdf-content-history";
-
 import {
   type ContentCommand,
   editContent,
   type EditReply,
   type Shape,
 } from "./content-edit";
+import { lineBounds } from "./pdf-content-history";
 
 beforeAll(async () => {
   await initReader({
@@ -229,7 +228,7 @@ test("inserted text is searchable and subsequent markup survives a rewrite", asy
   }
 });
 
-test("an inserted PNG remains targetable after save, move and replacement", async () => {
+test("an inserted PNG remains targetable after save, resize, move and replacement", async () => {
   const file = new File([splitPng(8, 4).slice()], "figure.png", {
     type: "image/png",
   });
@@ -254,10 +253,10 @@ test("an inserted PNG remains targetable after save, move and replacement", asyn
     await editContent({
       bytes: inserted.bytes,
       page: 1,
-      command: { type: "move", id: image.id, bounds: [20, 160, 120, 210] },
+      command: { type: "move", id: image.id, bounds: [20, 160, 140, 220] },
     }),
   );
-  expect(moved.preview.images.at(0)?.bounds).toEqual([20, 160, 120, 210]);
+  expect(moved.preview.images.at(0)?.bounds).toEqual([20, 160, 140, 220]);
   const replacement = new File([splitPng(1, 1).slice()], "red.png", {
     type: "image/png",
   });

@@ -37,47 +37,63 @@ export const draftChanged = ({ text, original, style }: Draft) =>
       original.italic !== style.italic;
 type SessionOptions = {
   bytes: Uint8Array;
-  initialPage: number;
-  onDirtyChange: (dirty: boolean) => void;
+  resume?: ContentHistory | undefined;
+  onCommit: (bytes: Uint8Array) => void;
 };
 type Inspection =
   | { type: "loading" | "blocked" | "failed" }
   | { type: "ready"; preview: ContentPreview };
 const WORKER_TIMEOUT_MS = 30_000;
 
+const listen = (
+  worker: Worker,
+  signal: AbortSignal,
+  finish: (reply: EditReply) => void,
+) => {
+  worker.addEventListener(
+    "message",
+    ({ data }: MessageEvent<EditReply>) => finish(data),
+    { signal },
+  );
+  worker.addEventListener("error", () => finish({ type: "failed" }), {
+    signal,
+  });
+  worker.addEventListener("messageerror", () => finish({ type: "failed" }), {
+    signal,
+  });
+};
 export const usePDFContentSession = ({
   bytes,
-  initialPage,
-  onDirtyChange,
+  resume,
+  onCommit,
 }: SessionOptions) => {
   const t = useTranslations("workspaces.pdf.contentEditor");
-  const [history, setHistory] = useState<ContentHistory>({
-    past: [],
-    present: { bytes, page: initialPage },
-    future: [],
-  });
-  const [page, setPage] = useState(initialPage);
+  const [history, setHistory] = useState<ContentHistory>(
+    resume ?? {
+      past: [],
+      present: { bytes, page: 1 },
+      future: [],
+    },
+  );
+  const [page, setPage] = useState(1);
   const [inspection, setInspection] = useState<Inspection>({ type: "loading" });
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [pending, setPending] = useState(false);
+  const [operation, setOperation] = useState<"idle" | "read" | "write">("idle");
   const workerRef = useRef<Worker | null>(null);
   const active = useRef<(() => void) | null>(null);
-  const dirty = history.present.bytes !== bytes;
-  const updateDraft = (next: Draft | null) => {
-    setDraft(next);
-    onDirtyChange(dirty || (next !== null && draftChanged(next)));
-  };
-
+  const dirty =
+    operation === "write" || (draft !== null && draftChanged(draft));
+  const completion = useRef<Promise<boolean> | null>(null);
   const send = ({
     command,
     current,
     target,
-    after,
+    inspected,
   }: {
     command: ContentCommand;
     current: ContentHistory;
     target: number;
-    after?: ((bytes: Uint8Array) => void) | undefined;
+    inspected?: ((preview: ContentPreview) => void) | undefined;
   }) => {
     if (active.current) {
       return;
@@ -85,16 +101,15 @@ export const usePDFContentSession = ({
     const inspecting = command.type === "inspect";
 
     const editing = !inspecting && command.type !== "read";
-    if (editing) {
-      onDirtyChange(true);
+    if (!inspecting) {
+      setOperation(editing ? "write" : "read");
     }
+    const done = Promise.withResolvers<boolean>();
+    completion.current = done.promise;
     const worker =
       workerRef.current ??
       new Worker(
-        new URL(
-          "../../../../../../workers/pdf-content-worker.ts",
-          import.meta.url,
-        ),
+        new URL("../../../workers/pdf-content-worker.ts", import.meta.url),
         { type: "module" },
       );
     workerRef.current = worker;
@@ -102,17 +117,17 @@ export const usePDFContentSession = ({
     const dispose = () => {
       clearTimeout(timer);
       listeners.abort();
+      completion.current = null;
+      done.resolve(false);
       active.current = null;
     };
     const finish = (reply: EditReply) => {
       if (active.current !== dispose) {
         return;
       }
+      done.resolve(!editing || reply.type === "changed");
       dispose();
-      setPending(false);
-      if (editing && reply.type !== "changed") {
-        onDirtyChange(dirty || (draft !== null && draftChanged(draft)));
-      }
+      setOperation("idle");
       switch (reply.type) {
         case "failed":
           worker.terminate();
@@ -129,9 +144,10 @@ export const usePDFContentSession = ({
         case "ready":
           setPage(reply.preview.page);
           setInspection(reply);
+          inspected?.(reply.preview);
           return;
         case "line":
-          updateDraft({
+          setDraft({
             bounds: reply.bounds,
             angle: reply.angle,
             text: reply.run.text,
@@ -146,9 +162,8 @@ export const usePDFContentSession = ({
           });
           setDraft(null);
           setHistory(next);
-          onDirtyChange(true);
           setInspection({ type: "ready", preview: reply.preview });
-          after?.(reply.bytes);
+          onCommit(reply.bytes);
           return;
         }
       }
@@ -158,33 +173,18 @@ export const usePDFContentSession = ({
       WORKER_TIMEOUT_MS,
     );
     active.current = dispose;
-    worker.addEventListener(
-      "message",
-      ({ data }: MessageEvent<EditReply>) => finish(data),
-      { signal: listeners.signal },
-    );
-    worker.addEventListener("error", () => finish({ type: "failed" }), {
-      signal: listeners.signal,
-    });
-    worker.addEventListener("messageerror", () => finish({ type: "failed" }), {
-      signal: listeners.signal,
-    });
-    worker.postMessage(
-      {
-        bytes: current.present.bytes,
-        page: target,
-        command,
-      } satisfies EditRequest,
-      [],
-    );
+    listen(worker, listeners.signal, finish);
+    const request = {
+      bytes: current.present.bytes,
+      page: target,
+      command,
+    } satisfies EditRequest;
+    worker.postMessage(request, []);
   };
-  useMountEffect(() => {
-    send({ command: { type: "inspect" }, current: history, target: page });
-    return () => {
-      active.current?.();
-      workerRef.current?.terminate();
-      workerRef.current = null;
-    };
+  useMountEffect(() => () => {
+    active.current?.();
+    workerRef.current?.terminate();
+    workerRef.current = null;
   });
   const navigate = (target: number, next = history) => {
     if (active.current || draft) {
@@ -192,7 +192,6 @@ export const usePDFContentSession = ({
     }
     setHistory(next);
     setPage(target);
-    onDirtyChange(next.present.bytes !== bytes);
     setInspection({ type: "loading" });
     send({ command: { type: "inspect" }, current: next, target });
   };
@@ -200,23 +199,47 @@ export const usePDFContentSession = ({
     page,
     inspection,
     draft,
-    updateDraft,
-    pending,
+    updateDraft: setDraft,
+    pending: operation !== "idle",
     dirty,
-    run: (command: ContentCommand, after?: (bytes: Uint8Array) => void) => {
+    run: (command: ContentCommand) => {
       if (active.current) {
         return;
       }
-      setPending(true);
-      send({ command, current: history, target: page, after });
+      send({ command, current: history, target: page });
     },
     bytes: history.present.bytes,
+    history,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
-    goTo: (target: number) => navigate(target),
+    completion,
+    inspect: (target: number, inspected: (preview: ContentPreview) => void) => {
+      if (active.current || draft) {
+        return;
+      }
+      if (inspection.type === "ready" && page === target) {
+        inspected(inspection.preview);
+        return;
+      }
+      setPage(target);
+      setInspection({ type: "loading" });
+      send({
+        command: { type: "inspect" },
+        current: history,
+        target,
+        inspected,
+      });
+    },
+    read: (
+      target: number,
+      command: Extract<ContentCommand, { type: "read" }>,
+    ) => {
+      send({ command, current: history, target });
+    },
     step: (direction: "undo" | "redo") => {
       const next = stepHistory(history, direction);
-      if (next !== history) {
+      if (next !== history && !active.current && !draft) {
+        onCommit(next.present.bytes);
         navigate(
           direction === "undo" ? history.present.page : next.present.page,
           next,

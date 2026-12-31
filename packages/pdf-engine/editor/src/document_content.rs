@@ -95,7 +95,7 @@ fn covers(bytes: &[u8], text: &str) -> bool {
     })
 }
 
-fn editing_font(text: &str, bold: bool, italic: bool) -> Result<FontSpec, JsValue> {
+pub(super) fn editing_font(text: &str, bold: bool, italic: bool) -> Result<FontSpec, JsValue> {
     let (standard, packed) = match (bold, italic) {
         (false, false) => (
             StandardFont::Helvetica,

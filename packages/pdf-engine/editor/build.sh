@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 checksums() {
-  shasum -a 256 Cargo.lock Cargo.toml build.sh ../build.rs ../prepare-upstream.sh pages.patch signing.sh signing.patch src/reservation.rs src/signing.rs src/lib.rs src/inspection.rs src/document_content.rs generated/content* generated/editor*
+  shasum -a 256 Cargo.lock Cargo.toml build.sh ../build.rs ../prepare-upstream.sh pages.patch bundle.patch signing.sh signing.patch src/reservation.rs src/signing.rs src/lib.rs src/inspection.rs src/document_content.rs src/bundle.rs generated/content* generated/editor*
 }
 if [[ ${1:-} == --check ]]; then
   checksums | diff -u generated/SHA256SUMS -
@@ -11,6 +11,7 @@ if [[ ${1:-} == --check ]]; then
 fi
 bash ../prepare-upstream.sh
 bash signing.sh
+patch -d upstream -p1 <bundle.patch
 if [[ ${1:-} == --refresh-lock ]]; then
   cargo +1.100.1 metadata --offline --format-version 1 --filter-platform wasm32-unknown-unknown >/dev/null
   exit 0

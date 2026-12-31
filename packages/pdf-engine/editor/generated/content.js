@@ -4,6 +4,12 @@
  * Edit an existing PDF without reassembling its pages.
  */
 export class DocumentEditor {
+  static __wrap(ptr) {
+    const obj = Object.create(DocumentEditor.prototype);
+    obj.__wbg_ptr = ptr;
+    DocumentEditorFinalization.register(obj, obj.__wbg_ptr, obj);
+    return obj;
+  }
   __destroy_into_raw() {
     const ptr = this.__wbg_ptr;
     this.__wbg_ptr = 0;
@@ -356,6 +362,239 @@ export class DocumentEditor {
         len4,
         ptr5,
         len5,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeFromExternrefTable0(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {number} page
+   * @param {Float64Array | number[]} coords
+   * @param {number} target
+   */
+  bundleLink(page, coords, target) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      const val2 = +page;
+      const val3 = +target;
+      const ptr0 = passArrayF64ToWasm0(coords, wasm.__wbindgen_export);
+      const len0 = WASM_VECTOR_LEN;
+      wasm.documenteditor_bundleLink(
+        retptr,
+        this.__wbg_ptr,
+        val2,
+        ptr0,
+        len0,
+        val3,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeFromExternrefTable0(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * Apply native page/Bates labels in physical output order. The PDF page
+   * label tree and visible stamp use the very same generated strings.
+   * @param {number} start
+   * @param {string | null | undefined} prefix
+   * @param {number} digits
+   * @param {string} font
+   * @param {number} size
+   * @param {string} position
+   * @param {number} margin
+   * @returns {string[]}
+   */
+  bundleNumbers(start, prefix, digits, font, size, position, margin) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      const val4 = +start;
+      const val5 = +digits;
+      const val6 = +size;
+      const val7 = +margin;
+      let ptr0, len0, ptr1, len1, ptr2, len2;
+      try {
+        ptr0 = isLikeNone(prefix)
+          ? 0
+          : passStringToWasm0(
+              prefix,
+              wasm.__wbindgen_export,
+              wasm.__wbindgen_export2,
+            );
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(
+          font,
+          wasm.__wbindgen_export,
+          wasm.__wbindgen_export2,
+        );
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passStringToWasm0(
+          position,
+          wasm.__wbindgen_export,
+          wasm.__wbindgen_export2,
+        );
+        len2 = WASM_VECTOR_LEN;
+      } catch (e) {
+        if (ptr2) {
+          wasm.__wbindgen_export3(ptr2, len2 * 1, 1);
+        }
+        if (ptr1) {
+          wasm.__wbindgen_export3(ptr1, len1 * 1, 1);
+        }
+        if (ptr0) {
+          wasm.__wbindgen_export3(ptr0, len0 * 1, 1);
+        }
+        throw e;
+      }
+      wasm.documenteditor_bundleNumbers(
+        retptr,
+        this.__wbg_ptr,
+        val4,
+        ptr0,
+        len0,
+        val5,
+        ptr1,
+        len1,
+        val6,
+        ptr2,
+        len2,
+        val7,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeFromExternrefTable0(r2);
+      }
+      var v8 = getArrayJsValueFromWasm0(r0, r1);
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v8;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {string[]} titles
+   * @param {Uint32Array | number[]} pages
+   * @param {string[]} groups
+   */
+  bundleOutline(titles, pages, groups) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      let ptr0, len0, ptr1, len1, ptr2, len2;
+      try {
+        ptr0 = passArrayJsValueToWasm0(titles, wasm.__wbindgen_export);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray32ToWasm0(pages, wasm.__wbindgen_export);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArrayJsValueToWasm0(groups, wasm.__wbindgen_export);
+        len2 = WASM_VECTOR_LEN;
+      } catch (e) {
+        if (ptr2) {
+          wasm.__wbindgen_export7(ptr2, len2);
+          wasm.__wbindgen_export3(ptr2, len2 * 4, 4);
+        }
+        if (ptr1) {
+          wasm.__wbindgen_export3(ptr1, len1 * 4, 4);
+        }
+        if (ptr0) {
+          wasm.__wbindgen_export7(ptr0, len0);
+          wasm.__wbindgen_export3(ptr0, len0 * 4, 4);
+        }
+        throw e;
+      }
+      wasm.documenteditor_bundleOutline(
+        retptr,
+        this.__wbg_ptr,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+        ptr2,
+        len2,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeFromExternrefTable0(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @returns {number}
+   */
+  bundlePageCount() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.documenteditor_bundlePageCount(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      if (r2) {
+        throw takeFromExternrefTable0(r1);
+      }
+      return r0 >>> 0;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * Fit a whole front-matter label inside its assigned row, including long titles.
+   * @param {number} page
+   * @param {Float64Array | number[]} coords
+   * @param {string} text
+   * @param {number} size
+   * @param {boolean} bold
+   * @param {boolean} right
+   */
+  bundleText(page, coords, text, size, bold, right) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      const val3 = +page;
+      const val4 = +size;
+      const val5 = +bold;
+      const val6 = +right;
+      let ptr0, len0, ptr1, len1;
+      try {
+        ptr0 = passArrayF64ToWasm0(coords, wasm.__wbindgen_export);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(
+          text,
+          wasm.__wbindgen_export,
+          wasm.__wbindgen_export2,
+        );
+        len1 = WASM_VECTOR_LEN;
+      } catch (e) {
+        if (ptr1) {
+          wasm.__wbindgen_export3(ptr1, len1 * 1, 1);
+        }
+        if (ptr0) {
+          wasm.__wbindgen_export3(ptr0, len0 * 8, 8);
+        }
+        throw e;
+      }
+      wasm.documenteditor_bundleText(
+        retptr,
+        this.__wbg_ptr,
+        val3,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+        val4,
+        val5,
+        val6,
       );
       var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
@@ -954,6 +1193,27 @@ export class DocumentEditor {
   /**
    * @returns {Uint8Array}
    */
+  saveBundle() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.documenteditor_saveBundle(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeFromExternrefTable0(r2);
+      }
+      var v1 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @returns {Uint8Array}
+   */
   save() {
     try {
       const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
@@ -1248,6 +1508,26 @@ export class PdfSources {
   free() {
     const ptr = this.__destroy_into_raw();
     wasm.__wbg_pdfsources_free(ptr, 0);
+  }
+  /**
+   * Assemble just the visible source pages, keeping the base catalog independent of the inputs.
+   * @param {number} front
+   * @returns {DocumentEditor}
+   */
+  bundleDocument(front) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+      wasm.pdfsources_bundleDocument(retptr, this.__wbg_ptr, front);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      if (r2) {
+        throw takeFromExternrefTable0(r1);
+      }
+      return DocumentEditor.__wrap(r0);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * Displayed dimensions and inherited rotation for a single-page export.

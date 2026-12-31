@@ -123,7 +123,6 @@
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-year-grid.tsx": 1,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags.tsx": 4,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/correspondence-drops.tsx": 1,
-    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/document/pdf-content/pdf-content-overlay.tsx": 1,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.tsx": 3,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx": 3,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx": 2,

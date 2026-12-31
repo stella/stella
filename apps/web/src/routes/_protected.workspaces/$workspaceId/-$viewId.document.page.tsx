@@ -64,13 +64,17 @@ import { useIsPdfAddressed } from "@/components/inspector/pdf-sign-selection";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
 import { PlaybookFacet } from "@/components/inspector/playbook-facet";
 import { useIsCurrentVersion } from "@/components/inspector/shown-version";
+import { PdfBatesButton } from "@/components/pdf/bundle/bundle-actions";
+import type { InlinePdfEditorHandle } from "@/components/pdf/inline-pdf-viewer";
 import PdfViewer, { PDFSuspenseFallback } from "@/components/pdf/pdf-viewer";
 import { PdfLoadingShell } from "@/components/pdf/pdf-viewer.pending";
 import { DefaultErrorComponent } from "@/components/route-components";
 import { RouteDocumentTitle } from "@/components/route-document-title";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useLeaveQuestion, useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -79,6 +83,10 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
 import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
+import type {
+  InlinePdfReceipt,
+  InlinePdfSource,
+} from "@/lib/pdf/page-editor/use-inline-pdf-save";
 import {
   PDFProvider,
   usePDFStore,
@@ -121,16 +129,6 @@ const OfficeFileViewer = framePart(
   },
   "inline",
   () => <DocxLoadingShell />,
-);
-
-const PdfContentEditSession = framePart(
-  async () => {
-    const m =
-      await import("./-components/document/pdf-content/pdf-content-edit-session");
-    return { default: m.PdfContentEditSession };
-  },
-  "inline",
-  () => <PDFSuspenseFallback />,
 );
 
 const PDFPageOrganizer = framePart(
@@ -265,6 +263,12 @@ export function DocumentPage() {
   );
 }
 
+type SavedHistory = {
+  fieldId: string;
+  entityId: string;
+  workspaceId: string;
+  history: InlinePdfEditorHandle["history"];
+};
 function DocumentRoute({
   entityId,
   initialFieldId,
@@ -276,6 +280,7 @@ function DocumentRoute({
   viewId: string;
   workspaceId: string;
 }) {
+  const [savedHistory, setSavedHistory] = useState<SavedHistory | null>(null);
   const editorPdfSignFlow = usePdfSignFlow(
     { entityId, fieldId: initialFieldId, workspaceId },
     useIsPdfAddressed(),
@@ -283,6 +288,14 @@ function DocumentRoute({
 
   return (
     <RouteComponentInner
+      resume={
+        savedHistory?.fieldId === initialFieldId &&
+        savedHistory.workspaceId === workspaceId &&
+        savedHistory.entityId === entityId
+          ? savedHistory.history
+          : undefined
+      }
+      setSavedHistory={setSavedHistory}
       editorPdfSignFlow={editorPdfSignFlow}
       entityId={entityId}
       initialFieldId={initialFieldId}
@@ -294,12 +307,16 @@ function DocumentRoute({
 }
 
 function RouteComponentInner({
+  resume,
+  setSavedHistory,
   editorPdfSignFlow,
   workspaceId,
   viewId,
   entityId,
   initialFieldId,
 }: {
+  resume: InlinePdfEditorHandle["history"] | undefined;
+  setSavedHistory: (history: SavedHistory) => void;
   editorPdfSignFlow: ReturnType<typeof usePdfSignFlow>;
   workspaceId: string;
   viewId: string;
@@ -577,7 +594,66 @@ function RouteComponentInner({
     isCurrentVersion: activeFileField !== undefined,
     workspaceId,
   });
-  const isEditingPdf = pdfMode === "edit" || isPDFPageOrganizerOpen;
+
+  const [pinned, setPinned] = useState<InlinePdfSource | null>(null);
+  const [pdfDirty, setPdfDirty] = useState(false);
+  const pdfEditor = useRef<InlinePdfEditorHandle>(null);
+  const [receipt, setReceipt] = useState<InlinePdfReceipt | null>(null);
+  const pdfSource =
+    pinned ??
+    (pdfSignTarget && {
+      ...pdfSignTarget,
+      versionId: entity.currentVersionId,
+      fileName: activeFileLabel,
+    });
+  const leavePdf = useLeaveQuestion();
+  const leavingPdf = useRef(false);
+  const flushPdf = async () => (await pdfEditor.current?.flush()) ?? false;
+  useUnsavedWork({
+    surface: "pdf-content-editor",
+    guard: "decide-navigation",
+    isDirty: pdfDirty,
+    leavesWork: ({ current, next }) =>
+      current.pathname !== next.pathname ||
+      !("field" in next.search) ||
+      next.search.field !== fieldId ||
+      ("pdfMode" in next.search && next.search.pdfMode === "organize") ||
+      ("pane" in next.search && next.search.pane !== undefined),
+    shouldBlockNavigation: async () => {
+      leavingPdf.current = true;
+      if (await flushPdf()) {
+        return false;
+      }
+      const stay = (await leavePdf.ask()) === "stay";
+      leavingPdf.current = !stay;
+      return stay;
+    },
+    onSessionChange: { type: "save", save: flushPdf },
+  });
+  const settlePdf = useLatestCallback(() => {
+    if (
+      leavingPdf.current ||
+      !receipt ||
+      pdfDirty ||
+      pdfEditor.current?.dirty ||
+      !pdfEditor.current ||
+      receipt.fieldId === fieldId
+    ) {
+      return;
+    }
+    setSavedHistory({
+      fieldId: receipt.fieldId,
+      entityId,
+      workspaceId,
+      history: pdfEditor.current.history,
+    });
+    openSavedPdfField(receipt.fieldId, pageNumber);
+  });
+  useExternalSyncEffect(() => {
+    if (receipt && !pdfDirty) {
+      settlePdf();
+    }
+  }, [receipt, pdfDirty, settlePdf]);
   const downloadRenditions = getEntityFileDownloadRenditions({
     entityData: entity,
     fieldId,
@@ -708,7 +784,9 @@ function RouteComponentInner({
 
   useExternalSyncEffect(() => {
     if (
-      isEditingPdf ||
+      pdfDirty ||
+      receipt !== null ||
+      isPDFPageOrganizerOpen ||
       latestFileFieldForProperty === undefined ||
       latestFileFieldForProperty.id === fieldId
     ) {
@@ -758,7 +836,9 @@ function RouteComponentInner({
     docxUnlocked,
     fieldId,
     isLeavingDocx,
-    isEditingPdf,
+    pdfDirty,
+    receipt,
+    isPDFPageOrganizerOpen,
     latestFileFieldForProperty,
     navigate,
   ]);
@@ -768,6 +848,7 @@ function RouteComponentInner({
       aside={
         <>
           <RouteDocumentTitle routeId={routeApi.id} title={documentTitle} />
+          <UnsavedWorkDialog blocker={leavePdf.blocker} />
           <InspectorFieldLifecycle fieldId={fieldId} key={fieldId} />
           {pdfSignTarget !== null && (
             <PdfSignRequiredDialog flow={editorPdfSignFlow} />
@@ -823,26 +904,38 @@ function RouteComponentInner({
       {hasPages &&
         !usesEmbeddedDocumentToolbar &&
         !showsReviewPane &&
-        !isEditingPdf && (
+        !isPDFPageOrganizerOpen && (
           <DocumentToolbarRow>
             <PdfViewerControls
               currentPage={pageNumber}
               downloadRenditions={downloadRenditions}
               extraControls={
-                <TranslateDocumentDialog
-                  disabled={!canCreateEntity}
-                  entityId={entityId}
-                  entityVersionKey={entity.currentVersionId}
-                  fieldId={fieldId}
-                  isDocx={isDocxFile}
-                  viewId={viewId}
-                  workspaceId={workspaceId}
-                />
+                <>
+                  {activeMimeType === PDF_MIME_TYPE && !pdfDirty && (
+                    <PdfBatesButton
+                      workspaceId={workspaceId}
+                      entityId={entityId}
+                      fieldId={fieldId}
+                      fileName={activeFileLabel}
+                    />
+                  )}
+                  <TranslateDocumentDialog
+                    disabled={!canCreateEntity}
+                    entityId={entityId}
+                    entityVersionKey={entity.currentVersionId}
+                    fieldId={fieldId}
+                    isDocx={isDocxFile}
+                    viewId={viewId}
+                    workspaceId={workspaceId}
+                  />
+                </>
               }
               fieldId={fieldId}
               file={activeFile}
               onEditContent={
-                pdfSignTarget !== null ? () => setPdfMode("edit") : undefined
+                pdfSignTarget !== null
+                  ? () => setPdfMode(pdfMode === "edit" ? undefined : "edit")
+                  : undefined
               }
               onEditPages={
                 activeMimeType === PDF_MIME_TYPE && isCurrentVersion
@@ -875,29 +968,6 @@ function RouteComponentInner({
                 fileFieldId={fieldId}
                 workspaceId={workspaceId}
               />
-            );
-          }
-
-          if (pdfMode === "edit") {
-            return (
-              <RecoverableViewerBoundary
-                key={fieldId}
-                onDownload={() => downloadActiveFile()}
-                pending={<PDFSuspenseFallback />}
-                surface="document-pdf"
-              >
-                <PdfContentEditSession
-                  currentSource={
-                    pdfSignTarget === null
-                      ? null
-                      : { ...pdfSignTarget, versionId: entity.currentVersionId }
-                  }
-                  canUpdateEntity={canUpdateEntity}
-                  initialPage={pageNumber}
-                  onClose={() => setPdfMode(undefined)}
-                  onSaved={openSavedPdfField}
-                />
-              </RecoverableViewerBoundary>
             );
           }
 
@@ -1114,7 +1184,28 @@ function RouteComponentInner({
                   <>
                     <AnonymizeScrollSync />
                     <JustificationScrollSync />
-                    <PdfViewer />
+                    <PdfViewer
+                      inlineEditor={
+                        pdfSource
+                          ? {
+                              resume,
+                              source: pdfSource,
+                              canUpdateEntity,
+                              currentVersionId: entity.currentVersionId,
+                              onSaved: setReceipt,
+                              editorRef: pdfEditor,
+                              onDirtyChange: (dirty) => {
+                                setPdfDirty(dirty);
+                                if (dirty) {
+                                  setPinned(pdfSource);
+                                }
+                              },
+                              showTools: pdfMode === "edit",
+                              onCloseTools: () => setPdfMode(undefined),
+                            }
+                          : undefined
+                      }
+                    />
                   </>
                 )}
               </PDFProvider>

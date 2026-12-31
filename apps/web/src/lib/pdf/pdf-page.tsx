@@ -33,6 +33,8 @@ import {
   readScrollPaddingBlockEnd,
 } from "@/lib/search-match-navigation";
 
+import { InlinePageContext } from "./page-editor/inline-page-context";
+
 type PDFPageSearchMatch = {
   boxes: readonly PDFSearchBox[];
   matchIndex: number;
@@ -73,6 +75,12 @@ export const PDFPage = ({
       s.renderPromises.get(pageId),
     ]),
   );
+  const editor = use(InlinePageContext);
+  const number = usePDFStore((s) =>
+    editor && s.document?.pageSource === "document"
+      ? s.document.getPageNumberForId(pageId)
+      : undefined,
+  );
   const deferredPromise = useDeferredValue(renderPromise);
   const store = usePDFStoreApi();
 
@@ -83,6 +91,53 @@ export const PDFPage = ({
   return (
     <div
       {...{ [PAGE_ID_ATTRIBUTE]: pageId }}
+      onPointerUp={(event) => {
+        if (
+          !editor ||
+          number === undefined ||
+          !event.isPrimary ||
+          event.button !== 0 ||
+          event.defaultPrevented ||
+          event.detail > 1 ||
+          event.shiftKey ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          !(event.target instanceof Element) ||
+          !event.target.closest("[data-pdf-content]")
+        ) {
+          return;
+        }
+        const selection = window.getSelection();
+        if (
+          selection &&
+          !selection.isCollapsed &&
+          (!event.currentTarget.contains(selection.anchorNode) ||
+            !event.currentTarget.contains(selection.focusNode))
+        ) {
+          return;
+        }
+        const rect = event.currentTarget.getBoundingClientRect();
+        const selected =
+          selection && !selection.isCollapsed && selection.rangeCount === 1
+            ? selection.getRangeAt(0).getBoundingClientRect()
+            : null;
+        const x = selected ? selected.left + selected.width / 2 : event.clientX;
+        const y = selected ? selected.top + selected.height / 2 : event.clientY;
+        editor.activate(
+          {
+            page: number,
+            x: (x - rect.left) / rect.width,
+            y: (y - rect.top) / rect.height,
+            selection: selection?.toString() ?? "",
+            caret:
+              selection?.anchorNode?.parentElement === event.target
+                ? selection.anchorOffset
+                : undefined,
+          },
+          event,
+        );
+      }}
       className="relative mx-auto border-transparent"
       style={{
         "--total-scale-factor": "var(--scale-factor)",
@@ -114,6 +169,7 @@ export const PDFPage = ({
                 pageId={pageId}
               />
               {renderOverlay?.(pageId)}
+              {number !== undefined ? editor?.overlay(number) : null}
             </>
           ) : (
             (fallback?.suspense ?? <PDFPageSkeleton />)
@@ -221,11 +277,13 @@ const PDFPageLayers = ({
   return (
     <>
       <div
+        data-pdf-content=""
         ref={canvasRef}
         className="size-full overflow-hidden"
         style={{ filter: "var(--pdf-page-filter, none)" }}
       />
       <div
+        data-pdf-content=""
         ref={textRef}
         className="[&_span::selection]:bg-foreground/25 [&_br]:absolute [&_br]:z-1 [&_br]:origin-top-left [&_br]:cursor-text [&_br]:whitespace-pre [&_br]:text-transparent [&_br::selection]:bg-transparent [&_span]:absolute [&_span]:z-1 [&_span]:origin-top-left [&_span]:cursor-text [&_span]:whitespace-pre [&_span]:text-transparent"
       />
