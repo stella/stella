@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-nss-index] The recorded index documents retain their projected text and styling across font changes.
 // parser-output-unchanged: report the existing table boundary to retention without changing which lines build blocks.
 // parser-output-unchanged: segments and inlines are appended through pushEach instead of spread into push; same elements, same order.
 /**
