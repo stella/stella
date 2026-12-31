@@ -90,9 +90,16 @@ export const stellaAuthorizedWorkspaces = p
  * constant-size; when it misses, the planner-visible set lookup can run as a
  * semi-join or hashed subplan once per statement instead of invoking a SQL
  * function for every candidate row.
+ *
+ * Postgres keeps a policy as it was written and the schema is compared with
+ * that text, so a table names the wording its migration used; a new table
+ * takes the default.
  */
-const workspaceAccessCheck = (workspaceId: SQL) => sql`CASE
-  WHEN ${workspaceId} = ANY(
+const workspaceAccessCheck = (
+  workspaceId: SQL,
+  wording: "case" | "caseWithoutAlias" | "or" = "case",
+) => {
+  const named = sql`${workspaceId} = ANY(
     COALESCE(
       NULLIF(
         (SELECT pg_catalog.current_setting(
@@ -102,13 +109,26 @@ const workspaceAccessCheck = (workspaceId: SQL) => sql`CASE
       )::uuid[],
       ARRAY[]::uuid[]
     )
-  )
+  )`;
+  const alias = sql.raw(wording === "caseWithoutAlias" ? "" : "aw");
+  const column = sql.raw(
+    wording === "caseWithoutAlias"
+      ? "authorized_workspace_id"
+      : "aw.authorized_workspace_id",
+  );
+  const namedOr =
+    wording === "or"
+      ? (authorized: SQL) => sql`(${named} OR ${authorized})`
+      : (authorized: SQL) => sql`CASE
+  WHEN ${named}
   THEN true
-  ELSE ${workspaceId} IN (
-    SELECT aw.authorized_workspace_id
-    FROM public.${sql.raw(WORKSPACE_ACCESS_VIEW_NAME)} aw
-  )
+  ELSE ${authorized}
 END`;
+  return namedOr(sql`${workspaceId} IN (
+    SELECT ${column}
+    FROM public.${sql.raw(WORKSPACE_ACCESS_VIEW_NAME)} ${alias}
+  )`);
+};
 
 export const workspaceCheck = workspaceAccessCheck(sql`workspace_id`);
 
@@ -928,31 +948,12 @@ const workspaceOrganizationCheck = sql`(
 
 /**
  * The same workspace-and-organization rule in the words other migrations
- * gave it. Postgres keeps a policy as it was written and the schema is
- * compared with that text, so a table names the wording its migration used; a
- * new table takes the default.
+ * gave it, as `workspaceAccessCheck` explains.
  */
 const WORKSPACE_ORGANIZATION_WORDINGS = {
   case: workspaceOrganizationCheck,
-  // sql-perf-allow: bounded by the workspaces one session is authorized for
   or: sql`(
-  (
-    workspace_id = ANY(
-      COALESCE(
-        NULLIF(
-          (SELECT pg_catalog.current_setting(
-            '${sql.raw(SETTING_WORKSPACE_IDS)}', true
-          )),
-          ''
-        )::uuid[],
-        ARRAY[]::uuid[]
-      )
-    )
-    OR workspace_id IN (
-      SELECT aw.authorized_workspace_id
-      FROM public.${sql.raw(WORKSPACE_ACCESS_VIEW_NAME)} aw
-    )
-  ) AND ${organizationCheck}
+  ${workspaceAccessCheck(sql`workspace_id`, "or")} AND ${organizationCheck}
 )`,
   organizationFirst: sql`(
   ${organizationCheck} AND ${workspaceCheck}
@@ -1048,31 +1049,14 @@ export const wsRecordedOrganizationPolicies = () => {
   ];
 };
 
-/** One rule in two wordings, as `WORKSPACE_ORGANIZATION_WORDINGS` explains. */
+/** One rule in two wordings, as `workspaceAccessCheck` explains. */
 const WORKSPACE_ORGANIZATION_USER_WORDINGS = {
   nested: sql`(
   ${userCheck} AND ${workspaceOrganizationCheck}
 )`,
   flat: sql`(
   ${userCheck}
-  AND CASE
-    WHEN workspace_id = ANY(
-      COALESCE(
-        NULLIF(
-          (SELECT pg_catalog.current_setting(
-            '${sql.raw(SETTING_WORKSPACE_IDS)}', true
-          )),
-          ''
-        )::uuid[],
-        ARRAY[]::uuid[]
-      )
-    )
-    THEN true
-    ELSE workspace_id IN (
-      SELECT authorized_workspace_id
-      FROM public.${sql.raw(WORKSPACE_ACCESS_VIEW_NAME)}
-    )
-  END
+  AND ${workspaceAccessCheck(sql`workspace_id`, "caseWithoutAlias")}
   AND ${organizationCheck}
 )`,
 } as const;
@@ -1434,7 +1418,7 @@ export const userPolicies = () => [
 
 const userOrganizationCheck = sql`(${userCheck} AND ${organizationCheck})`;
 
-/** One rule in two wordings, as `WORKSPACE_ORGANIZATION_WORDINGS` explains. */
+/** One rule in two wordings, as `workspaceAccessCheck` explains. */
 const USER_ORGANIZATION_WORDINGS = {
   userFirst: userOrganizationCheck,
   organizationFirst: sql`(${organizationCheck} AND ${userCheck})`,

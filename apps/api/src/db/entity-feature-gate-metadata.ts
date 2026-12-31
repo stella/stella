@@ -67,17 +67,32 @@ const policySql = (value: SQL | undefined) =>
 const compactSql = (expression: string) =>
   expression.toLowerCase().replace(/\s+/gu, "");
 
-/** Every wording of a tenant scope the migrations gave a policy. */
-const SCOPE_SQL: Record<"workspace" | "organization", ReadonlySet<string>> = {
-  workspace: new Set(
-    [
-      "CASE WHEN workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) THEN true ELSE workspace_id IN (SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw) END",
-      "CASE WHEN workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) THEN true ELSE workspace_id IN (SELECT authorized_workspace_id FROM public.stella_authorized_workspaces) END",
-      "workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) OR workspace_id IN (SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw)",
-      // Admits only the workspaces the session names, so it is a scope too.
-      "workspace_id = ANY((SELECT current_setting('app.workspace_ids', true))::uuid[])",
-    ].map(compactSql),
+/**
+ * Every wording of the workspace scope the migrations gave a policy. Written
+ * out here, not taken from the builder in `rls.ts`: a mistake there must not
+ * pass as a scope.
+ */
+const WORKSPACE_SCOPE_SQL: ReadonlySet<string> = new Set(
+  [
+    "CASE WHEN {named} THEN true ELSE workspace_id IN (SELECT aw.authorized_workspace_id FROM {authorized} aw) END",
+    "CASE WHEN {named} THEN true ELSE workspace_id IN (SELECT authorized_workspace_id FROM {authorized}) END",
+    "{named} OR workspace_id IN (SELECT aw.authorized_workspace_id FROM {authorized} aw)",
+    // Admits only the workspaces the session names, so it is a scope too.
+    "workspace_id = ANY((SELECT current_setting('app.workspace_ids', true))::uuid[])",
+  ].map((wording) =>
+    compactSql(
+      wording
+        .replace(
+          "{named}",
+          "workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[]))",
+        )
+        .replace("{authorized}", "public.stella_authorized_workspaces"),
+    ),
   ),
+);
+
+const SCOPE_SQL: Record<"workspace" | "organization", ReadonlySet<string>> = {
+  workspace: WORKSPACE_SCOPE_SQL,
   organization: new Set([
     compactSql(
       "organization_id = (SELECT current_setting('app.organization_id', true))",
