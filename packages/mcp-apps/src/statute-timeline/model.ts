@@ -3,7 +3,10 @@ import { panic } from "better-result";
 import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";
 import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
-import { versionCoversDate } from "@stll/api-contract/statute-version";
+import {
+  lastDayBefore,
+  versionCoversDate,
+} from "@stll/api-contract/statute-version";
 import { maxOf, minOf } from "@stll/collections";
 import { DAY_IN_MS } from "@stll/time";
 import { diffWords } from "@stll/ui/review-word-diff";
@@ -31,9 +34,13 @@ export const mergeHistory = (
   };
 };
 
-/** Both bounds of a version, with the publisher's stated limit where given. */
+/**
+ * Both bounds of a version, with the publisher's stated limit where given. An
+ * ended window closes on its last day; one that never applied has no such day,
+ * so its end is shown as stored.
+ */
 export const windowLabel = (
-  { versionValidFrom, windowEnd }: ProvisionVersion,
+  { versionValidFrom, windowDisposition, windowEnd }: ProvisionVersion,
   {
     date,
     t,
@@ -53,8 +60,13 @@ export const windowLabel = (
   const from = versionValidFrom === null ? null : date(versionValidFrom);
   const start = from ?? t("timelineOpenStart");
   switch (windowEnd.type) {
-    case "ended":
-      return `${start} – ${date(windowEnd.on)}`;
+    case "ended": {
+      const end =
+        windowDisposition === "effective"
+          ? lastDayBefore(windowEnd.on)
+          : windowEnd.on;
+      return `${start} – ${date(end)}`;
+    }
     case "stated-until": {
       const until = date(windowEnd.on);
       return from === null
