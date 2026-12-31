@@ -87,6 +87,7 @@ import {
   useChatSendGate,
 } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
+import { ChatTurnAnnouncer } from "@/components/chat/chat-turn-announcer";
 import {
   projectCanonicalChatUIMessages,
   selectUnresolvedFolioAgentDocToolCallParts,
@@ -765,6 +766,7 @@ const OpenTemplateStudioChat = ({
     stop,
     leave,
     isGenerating,
+    turnsStarted,
     alwaysApprovedTools,
     conversationApprovedTools,
     confirmStoredApprovalGrant,
@@ -1467,6 +1469,14 @@ const OpenTemplateStudioChat = ({
           />
         )}
 
+        {/* The thread card is no log, so this is what says a question came. */}
+        <ChatTurnAnnouncer
+          hasError={error !== undefined}
+          isGenerating={isGenerating}
+          key={`turn-announcer-${threadRef.threadId}`}
+          messages={messages}
+          turnsStarted={turnsStarted}
+        />
         <ChatAnonymizationLayer
           editor={editorController.editor}
           enabled={anonymized}

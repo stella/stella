@@ -9,7 +9,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { ChatTurnAnnouncer } =
-  await import("@/routes/_protected.chat/-components/chat-turn-announcer");
+  await import("@/components/chat/chat-turn-announcer");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 afterEach(cleanup);

@@ -45,6 +45,7 @@ import {
   mockAiStreamKindOf,
 } from "@/api/dev/mock-ai-stream-kinds";
 import { env } from "@/api/env";
+import { BUSINESS_REGISTRY_LOOKUP_TOOL_NAME } from "@/api/handlers/chat/tools/business-registry-tools";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { logger } from "@/api/lib/observability/logger";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
@@ -906,6 +907,19 @@ const documentToolCall = (
       serialized: JSON.stringify(input),
     };
   }
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.askApproval)) {
+    // Every chat offers this tool, and a person may allow it once, for the
+    // chat or for good.
+    return {
+      streamedArguments: false,
+      toolCallId: `mock-ask-approval-${options.runId ?? "call"}`,
+      toolCallName: BUSINESS_REGISTRY_LOOKUP_TOOL_NAME,
+      serialized: JSON.stringify({
+        jurisdiction: "CZ",
+        query: "Example s.r.o.",
+      }),
+    };
+  }
   const streamedArguments = latestUserText.includes(
     MOCK_CHAT_PROMPT.streamToolArguments,
   );
@@ -1029,7 +1043,10 @@ async function* mockTextChatStream(
     messages.at(-1)?.role === "tool"
       ? undefined
       : mockDocxEdits.find(({ prompt }) => latestUserText.includes(prompt));
-  if (editDocument || createDocumentPhase === "call") {
+  const asksApproval =
+    messages.at(-1)?.role !== "tool" &&
+    latestUserText.includes(MOCK_CHAT_PROMPT.askApproval);
+  if (editDocument || asksApproval || createDocumentPhase === "call") {
     yield* documentCallChunks({
       ...documentToolCall(options, latestUserText, editDocument),
       messageId,

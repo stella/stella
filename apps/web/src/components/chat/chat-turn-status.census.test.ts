@@ -124,3 +124,19 @@ test("the turn status owner is the only turn loader", () => {
   expect(violations).toEqual([]);
   expect(owner?.sourceText).toContain("data-turn-live-status");
 });
+
+test("every chat that shows a transcript says when it needs the member", () => {
+  // `Conversation` is a log, which reads what is added to it; elsewhere only
+  // the announcer does.
+  const silent = sourceFileIndex(SOURCE_ROOT).flatMap(
+    ({ relativePath, sourceText }) =>
+      /<ChatThreadMessages\s+[a-z{]/u.test(sourceText) &&
+      !relativePath.startsWith("routes/dev/") &&
+      !/\.test\.tsx?$/u.test(relativePath) &&
+      relativePath !== "components/chat/chat-thread-dom-page.tsx" &&
+      !/<(?:Conversation|ChatTurnAnnouncer)\b/u.test(sourceText)
+        ? [relativePath]
+        : [],
+  );
+  expect(silent).toEqual([]);
+});

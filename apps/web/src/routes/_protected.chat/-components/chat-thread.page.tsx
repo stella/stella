@@ -61,6 +61,7 @@ import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import { CHAT_THREAD_CONVERSATION_CLASS } from "@/components/chat/chat-reading-column";
 import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
+import { ChatTurnAnnouncer } from "@/components/chat/chat-turn-announcer";
 import { getUserMessageHistory } from "@/components/chat/chat-ui-tools";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
@@ -159,7 +160,6 @@ import {
   ChatThreadGreeting,
   ChatThreadShell,
 } from "@/routes/_protected.chat/-components/chat-thread.pending";
-import { ChatTurnAnnouncer } from "@/routes/_protected.chat/-components/chat-turn-announcer";
 import { ChatTurnNavigator } from "@/routes/_protected.chat/-components/chat-turn-navigator";
 import { OrganizationSetupNudge } from "@/routes/_protected.chat/-components/organization-setup-nudge";
 import { UsageLimitModal } from "@/routes/_protected.chat/-components/usage-limit-modal";

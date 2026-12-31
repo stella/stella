@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
+import { SPEECH_TO_FIELD } from "@stll/ui/editable-target";
 import {
   useExternalSyncEffect,
   useLatest,
@@ -404,6 +405,7 @@ export const DictationControls = ({
         ref={setRow}
         hidden={recovered}
         data-dictation={recovered ? undefined : phase}
+        {...(recovered ? undefined : SPEECH_TO_FIELD)}
         className={cn(!recovered && "flex min-w-0 flex-1 items-center gap-2")}
       >
         {!recovered && content()}
