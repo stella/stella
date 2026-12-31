@@ -72,6 +72,7 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
+import { lastDayBefore } from "@stll/api-contract/statute-version";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -3950,7 +3951,7 @@ const describeStatuteWindow = ({
           ? `This wording applies from: ${versionValidFrom}`
           : "This wording's start date is not recorded.",
         end.type === "ended"
-          ? `This wording applies until: ${end.on}`
+          ? `This wording applies until: ${lastDayBefore(end.on)}`
           : "This wording has no recorded end date.",
       ]
     : [
