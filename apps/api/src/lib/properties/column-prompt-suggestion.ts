@@ -334,7 +334,8 @@ type SuggestColumnPromptOptions = {
   completion: ReturnType<ColumnPromptCompletionDeps>;
   draft: ColumnPromptDraft;
   context: SuggestPromptContext;
-  interfaceLanguage?: SupportedLang | null | undefined;
+  /** The reader's interface language; null when the request names none. */
+  interfaceLanguage: SupportedLang | null;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   userId: SafeId<"user">;
