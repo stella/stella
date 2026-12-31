@@ -240,9 +240,9 @@ test.each([
     },
   ],
   [
-    "on its own page, whose address names no version",
-    DOCUMENT_PAGE,
-    () => openInPanel({ metadataLane: "expanded", facet: "versions" }),
+    "in front in the panel, beside its review on the page",
+    `${DOCUMENT_PAGE}&field=${VERSION_2.fieldId}&pane=review`,
+    () => openInPanel({ metadataLane: "expanded", facet: "preview" }),
   ],
 ])("the version %s is on screen", async (_place, address, arrange) => {
   arrange();
@@ -253,6 +253,42 @@ test.each([
     line.getByText("Document version 2").getAttribute("aria-current"),
   ).toBe("true");
 });
+
+test.each([
+  ["the version the page reviews", VERSION_2.fieldId],
+  ["another version", "version-1"],
+])(
+  "beside the review of %s, the words bring the version out from behind another tab",
+  async (_reviewed, reviewedFieldId) => {
+    openInPanel({
+      id: reviewedFieldId,
+      facet: "versions",
+      metadataLane: "expanded",
+    });
+    openInPanel(ANNEX);
+    const { line, router } = await renderLineAt(
+      `${DOCUMENT_PAGE}&field=${reviewedFieldId}&pane=review`,
+    );
+
+    fireEvent.click(
+      line.getByRole("button", { name: "Open version 2 of the document" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        line.getByText("Document version 2").getAttribute("aria-current"),
+      ).toBe("true"),
+    );
+    const { activeId, tabs } = useInspectorTabsStore.getState();
+    expect(activeId).toBe(VERSION_2.fieldId);
+    expect(tabs).toMatchObject([
+      { id: VERSION_2.fieldId, facet: "preview" },
+      { id: ANNEX.id },
+    ]);
+    expect(router.state.location.searchStr).toContain(VERSION_2.fieldId);
+    expect(router.state.location.searchStr).toContain("pane=review");
+  },
+);
 
 test("on the document's own page the page turns and the panel keeps its history", async () => {
   openInPanel({
