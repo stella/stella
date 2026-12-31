@@ -191,7 +191,7 @@ test("tables retain headers, spans, cell anchors, and inline formatting", () => 
     },
   ]);
 
-  expect(markup).toContain('<th class="border-border/55');
+  expect(markup).toContain('<th class="border-border-subtle');
   expect(markup).toContain('colSpan="2"');
   expect(markup).toContain('rowSpan="2"');
   expect(markup).toContain('data-anchor="table:orders:0:0"');

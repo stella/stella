@@ -52,7 +52,7 @@ export const ProvisionHeaderPlayground = () => (
     <div className="flex flex-col gap-3">
       {PROVISION_HEADER_BENCH_WIDTHS.map((width) => (
         <section
-          className="bg-muted/30 border-border-subtle rounded-lg border px-3 py-2"
+          className="bg-muted-subtle border-border-subtle rounded-lg border px-3 py-2"
           data-header-width={String(width)}
           data-playground-section="provision-header"
           key={width}

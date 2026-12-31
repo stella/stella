@@ -492,7 +492,7 @@ export const PendingToolApprovalCard = ({
   const name = part.name;
   const mcpIconHref = useMcpApprovalIconHref({ activeOrganizationId, name });
   return (
-    <div className="bg-muted/40 my-1 rounded-lg border border-transparent text-sm">
+    <div className="bg-muted-subtle my-1 rounded-lg border border-transparent text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <ToolApprovalLeadingIcon iconHref={mcpIconHref} toolName={name} />
         <span className="font-medium">
@@ -824,8 +824,8 @@ const ApprovalCardFrame = ({
         "my-1 rounded-lg border text-sm",
         "scroll-mt-20 scroll-mb-[calc(var(--composer-block-h,0px)+1.5rem)]",
         asksForDecision
-          ? "border-border bg-muted/30"
-          : "bg-muted/40 border-transparent",
+          ? "border-border bg-muted-subtle"
+          : "bg-muted-subtle border-transparent",
       )}
       ref={cardRef}
     >

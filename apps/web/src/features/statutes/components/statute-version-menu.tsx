@@ -253,7 +253,7 @@ export const StatuteVersionList = ({
                 className={cn(
                   "group-hover/plain:bg-muted grid min-w-0 flex-1 grid-cols-[auto_1fr] items-start gap-3 rounded-md px-4",
                   inForce ? "py-3" : "py-2",
-                  selected && "bg-muted/60",
+                  selected && "bg-muted-subtle",
                   compareFrom !== null && "pe-12",
                 )}
               >

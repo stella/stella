@@ -146,7 +146,9 @@ export const LocalRunQuestionCard = ({
     <div
       className={cn(
         "my-1 rounded-lg border text-sm",
-        isDone ? "bg-muted/40 border-transparent" : "border-border bg-muted/30",
+        isDone
+          ? "bg-muted-subtle border-transparent"
+          : "border-border bg-muted-subtle",
       )}
       data-local-run-question={pause.interruptId}
     >
@@ -396,7 +398,7 @@ export const LocalRunAnsweredQuestions = ({
   const formattingLocale = useFormattingLocale();
   const markerStyle = useStepsMarkerStyle();
   return (
-    <div className="bg-muted/40 my-1 rounded-lg border border-transparent text-sm">
+    <div className="bg-muted-subtle my-1 rounded-lg border border-transparent text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>

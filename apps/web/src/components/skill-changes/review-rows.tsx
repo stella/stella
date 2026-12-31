@@ -203,7 +203,7 @@ const OneColumnLine = ({ current, line }: LineProps) => (
   <div
     className={cn(
       "flex py-px text-sm",
-      line.change !== "none" && "bg-muted/40",
+      line.change !== "none" && "bg-muted-subtle",
       current && "bg-accent",
     )}
   >
@@ -221,7 +221,7 @@ const TwoColumnLine = ({ current, line }: LineProps) => (
   <div
     className={cn(
       "grid grid-cols-2 divide-x text-sm",
-      line.change !== "none" && "bg-muted/40",
+      line.change !== "none" && "bg-muted-subtle",
       current && "bg-accent",
     )}
   >
@@ -301,7 +301,7 @@ const Fold = ({ item: { foldId, hidden, reveals }, onReveal }: FoldProps) => {
 };
 
 const FoldFrame = ({ children }: { children: ReactNode }) => (
-  <div className="bg-muted/40 flex min-h-8 flex-wrap items-center gap-2 px-2">
+  <div className="bg-muted-subtle flex min-h-8 flex-wrap items-center gap-2 px-2">
     {children}
   </div>
 );

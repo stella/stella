@@ -298,7 +298,7 @@ export const EmailHtmlViewer = ({
     return (
       <div
         aria-label={t("common.loading")}
-        className="bg-muted/30 flex min-h-0 flex-1 flex-col gap-2 p-3"
+        className="bg-muted-subtle flex min-h-0 flex-1 flex-col gap-2 p-3"
         role="status"
       >
         <Skeleton className="h-24 w-full rounded-sm" />
@@ -496,7 +496,7 @@ export const EmailHtmlViewer = ({
           </Suspense>
         </div>
       ) : null}
-      <div className="bg-muted/30 min-w-0 shrink-0 p-2">
+      <div className="bg-muted-subtle min-w-0 shrink-0 p-2">
         <iframe
           className="bg-background w-full border-0"
           onLoad={(event) => {

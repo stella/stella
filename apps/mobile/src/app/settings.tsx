@@ -168,7 +168,7 @@ const SettingsScreen = () => {
         <View className="gap-2">
           <View className="border-border bg-background overflow-hidden rounded-xl border">
             <Button
-              className="active:bg-accent/60 min-h-13 w-full items-center justify-center rounded-none border-0 px-4"
+              className="active:bg-muted min-h-13 w-full items-center justify-center rounded-none border-0 px-4"
               disabled={pending}
               loading={pending}
               onPress={() => {

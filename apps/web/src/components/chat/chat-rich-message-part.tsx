@@ -209,7 +209,7 @@ const RichContentStatus = ({ loading = false }: { loading?: boolean }) => {
   return (
     <div
       aria-busy={loading || undefined}
-      className="bg-muted/40 text-muted-foreground rounded-md border px-3 py-2 text-sm"
+      className="bg-muted-subtle text-muted-foreground rounded-md border px-3 py-2 text-sm"
     >
       {t(loading ? "chat.richContentLoading" : "chat.richContentUnavailable")}
     </div>

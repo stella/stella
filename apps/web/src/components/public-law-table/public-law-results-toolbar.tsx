@@ -207,7 +207,7 @@ export const PublicLawFilterChips = ({
     <div className="flex flex-wrap items-center gap-1.5">
       {chips.map((chip) => (
         <span
-          className="border-border/70 bg-muted/40 inline-flex max-w-full items-center gap-1.5 rounded-md border py-0.5 ps-2 pe-0.5 text-xs"
+          className="border-border bg-muted-subtle inline-flex max-w-full items-center gap-1.5 rounded-md border py-0.5 ps-2 pe-0.5 text-xs"
           key={chip.id}
         >
           {chip.kind !== undefined && (

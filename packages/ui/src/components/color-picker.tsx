@@ -147,7 +147,7 @@ const ColorSwatch = ({
   onClick: () => void;
   presentation: "inline" | "popover";
 }) => {
-  let selectionClassName = "border-border/40";
+  let selectionClassName = "border-border-subtle";
   if (selected) {
     selectionClassName =
       presentation === "inline"

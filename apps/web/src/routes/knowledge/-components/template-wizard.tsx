@@ -1117,12 +1117,12 @@ export const FieldConfigEditor = ({
   return (
     <div
       className={cn(
-        "bg-muted/30 flex flex-col gap-4 border-t px-4 py-4",
+        "bg-muted-subtle flex flex-col gap-4 border-t px-4 py-4",
         !embedded && "ps-11",
       )}
     >
       {!embedded && (
-        <p className="bg-muted/60 text-muted-foreground rounded-sm px-3 py-2 text-xs leading-relaxed">
+        <p className="bg-muted text-muted-foreground rounded-sm px-3 py-2 text-xs leading-relaxed">
           <code>{field.path}</code>
         </p>
       )}

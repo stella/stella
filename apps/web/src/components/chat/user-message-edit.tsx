@@ -306,7 +306,7 @@ const RevertFilesConfirmRow = ({
   const t = useTranslations();
   return (
     <div
-      className="border-border bg-muted/40 flex flex-col gap-2 rounded-lg border px-3 py-2.5"
+      className="border-border bg-muted-subtle flex flex-col gap-2 rounded-lg border px-3 py-2.5"
       data-local-files-revert-confirm=""
     >
       <div className="flex flex-col gap-0.5">

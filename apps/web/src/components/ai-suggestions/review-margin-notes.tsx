@@ -346,7 +346,7 @@ const MarginNoteBody = ({
     onClick={() => onOpen(note.id)}
     variant="plain"
   >
-    <span className="hover:bg-muted/70 flex min-h-11 w-full flex-col justify-center gap-0.5 px-2.5 py-1.5">
+    <span className="hover:bg-muted flex min-h-11 w-full flex-col justify-center gap-0.5 px-2.5 py-1.5">
       <BidiText
         as="span"
         className="text-foreground text-xs leading-5 font-medium"

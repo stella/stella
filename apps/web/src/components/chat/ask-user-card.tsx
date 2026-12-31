@@ -719,7 +719,7 @@ export const AskUserCard = ({
 
   if (!input || isWithdrawn) {
     return (
-      <div className="border-border bg-muted/30 my-1 rounded-lg border text-sm">
+      <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
         <div className="flex items-center gap-2 px-3 py-2">
           <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
           <span className="font-medium">{t("chat.tool.ask-user")}</span>
@@ -739,7 +739,9 @@ export const AskUserCard = ({
     <div
       className={cn(
         "my-1 rounded-lg border text-sm",
-        isDone ? "bg-muted/40 border-transparent" : "border-border bg-muted/30",
+        isDone
+          ? "bg-muted-subtle border-transparent"
+          : "border-border bg-muted-subtle",
       )}
     >
       {/* Header */}

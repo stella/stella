@@ -237,7 +237,7 @@ const CitationRow = ({
   return (
     <li className="[&>[data-citation-kind]]:block">
       <CitedDecisionLink
-        className="hover:bg-muted/60 grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1 text-start text-xs"
+        className="hover:bg-muted grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1 text-start text-xs"
         decision={item.decision}
         passage={
           item.citationText === null

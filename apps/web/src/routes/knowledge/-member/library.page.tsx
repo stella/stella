@@ -719,7 +719,7 @@ const LibraryWorkRow = ({
     <li
       className={cn(
         "group flex items-center gap-2 px-4 py-3",
-        isSelected ? "bg-muted/70" : "hover:bg-muted/35",
+        isSelected ? "bg-muted" : "hover:bg-muted-subtle",
       )}
     >
       <Button
@@ -749,7 +749,7 @@ const LibraryWorkRow = ({
                 {work.title}
               </TruncatedText>
               {statuteChip ? (
-                <span className="bg-muted/70 text-muted-foreground text-2xs inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+                <span className="bg-muted text-muted-foreground text-2xs inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
                   <BookTextIcon className="size-3" />
                   {statuteChip}
                 </span>

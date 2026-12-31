@@ -33,7 +33,7 @@ export const CaseLawFilterNotice = ({
 
   return (
     <div
-      className="bg-muted/40 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"
+      className="bg-muted-subtle flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"
       role="status"
     >
       <p>

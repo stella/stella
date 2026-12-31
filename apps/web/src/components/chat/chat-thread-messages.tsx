@@ -3361,7 +3361,7 @@ const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
   }
 
   return (
-    <figure className="border-border bg-muted/30 rounded-md border p-3">
+    <figure className="border-border bg-muted-subtle rounded-md border p-3">
       <figcaption className="text-muted-foreground text-sm">
         {t(labelKey)}
       </figcaption>
@@ -4664,7 +4664,7 @@ const SubagentRunCard = ({
   return (
     <div
       data-slot="chat-subagent-run"
-      className="border-border bg-muted/30 my-1 max-w-[min(44rem,100%)] rounded-lg border text-sm"
+      className="border-border bg-muted-subtle my-1 max-w-[min(44rem,100%)] rounded-lg border text-sm"
     >
       <Collapsible onOpenChange={setIsOpen} open={open}>
         <CollapsibleTrigger
@@ -4849,12 +4849,12 @@ const AssistantThinkingPart = ({
   // and a trailing chevron that shows on hover, so every step in a
   // run lines up and reads at one size.
   return (
-    <div className="group/reasoning border-border/60 border-s text-sm leading-5">
+    <div className="group/reasoning border-border-subtle border-s text-sm leading-5">
       <Collapsible onOpenChange={setIsOpen} open={isOpen}>
         <CollapsibleTrigger
           render={<Button className="flex w-full" variant="plain" />}
         >
-          <span className="text-foreground-label hover:bg-muted/35 hover:text-foreground flex min-h-8 w-full items-center gap-2 rounded-md ps-3 font-normal pointer-coarse:min-h-11">
+          <span className="text-foreground-label hover:bg-muted-subtle hover:text-foreground flex min-h-8 w-full items-center gap-2 rounded-md ps-3 font-normal pointer-coarse:min-h-11">
             <AssistantThinkingHeader
               isExpanded={isOpen}
               isStreaming={isStreaming}

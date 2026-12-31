@@ -444,7 +444,7 @@ const VersionRow = ({
           className={cn(
             "group-hover/plain:bg-muted grid min-w-0 flex-1 grid-cols-[auto_1fr] items-start gap-3 rounded-md px-4 text-start",
             inForce ? "py-3" : "py-2",
-            selected && "bg-muted/60",
+            selected && "bg-muted-subtle",
             trailing === 1 && "pe-12",
             trailing === 2 && "pe-20",
           )}
@@ -551,7 +551,7 @@ const VersionRow = ({
                     className={cn(
                       "group-hover/plain:bg-muted grid min-w-0 flex-1 grid-cols-[auto_1fr] items-center gap-3 rounded-md py-1.5 ps-9 pe-4 text-start text-xs tabular-nums",
                       member.id === selectedId
-                        ? "bg-muted/60 font-medium"
+                        ? "bg-muted-subtle font-medium"
                         : "text-muted-foreground",
                     )}
                   >

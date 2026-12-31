@@ -76,7 +76,7 @@ const localRunStepStanding = ({
 };
 
 const STATUS_BADGE_CLASS =
-  "bg-muted/40 text-muted-foreground text-2xs ms-auto flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium";
+  "bg-muted-subtle text-muted-foreground text-2xs ms-auto flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium";
 
 const SubagentStatus = ({
   status,

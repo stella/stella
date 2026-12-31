@@ -100,7 +100,7 @@ const CHIP_BASE_CLASS =
 const CHIP_ACTIVE_CLASS =
   "bg-foreground text-background border-foreground shadow-xs/5";
 const CHIP_IDLE_CLASS =
-  "text-muted-foreground hover:text-foreground hover:bg-muted/64 border-border";
+  "text-muted-foreground hover:text-foreground hover:bg-muted border-border";
 
 export const TypeChipsRow = <TType extends string>({
   chipDefs,
@@ -269,7 +269,7 @@ const ReadingChip = ({ label, onRemove }: ReadingChipProps) => {
   const t = useTranslations();
 
   return (
-    <span className="bg-muted/64 group text-2xs inline-flex h-6 items-center gap-1 rounded-md px-2">
+    <span className="bg-muted group text-2xs inline-flex h-6 items-center gap-1 rounded-md px-2">
       <FileTextIcon className="size-3" />
       {label}
       {onRemove && (

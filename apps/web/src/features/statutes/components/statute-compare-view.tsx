@@ -1124,7 +1124,7 @@ const CompareCell = ({
   }
 
   return (
-    <div className="bg-muted/40 min-h-6 rounded-md">
+    <div className="bg-muted-subtle min-h-6 rounded-md">
       <VersionName version={version} />
       <span className="sr-only">{t("statutes.compareAbsent")}</span>
     </div>
@@ -1233,7 +1233,7 @@ type OneSidedComparisonProps = {
 const OneSidedComparison = ({ frame, sides }: OneSidedComparisonProps) => {
   const t = useTranslations();
   const notice = (
-    <p className="text-muted-foreground bg-muted/40 rounded-md p-3 text-sm">
+    <p className="text-muted-foreground bg-muted-subtle rounded-md p-3 text-sm">
       {sides.type === "newerOnly"
         ? t("statutes.compareAddedLater")
         : t("statutes.compareNoLongerPresent")}

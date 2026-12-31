@@ -1086,7 +1086,7 @@ export const DraftAssistStrip = ({
       return (
         <section
           aria-label={t("aiProposal")}
-          className="bg-muted/60 flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs"
+          className="bg-muted flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs"
         >
           <ReviewDiffText
             className="text-sm leading-relaxed"
@@ -1374,7 +1374,7 @@ const GuidelineFlags = ({
   return (
     <section
       aria-label={t("aiDraftFlags")}
-      className="bg-muted/60 flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs"
+      className="bg-muted flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs"
     >
       <span className="font-medium">{t("aiDraftFlags")}</span>
       <ul className="flex flex-col gap-2">
@@ -1446,7 +1446,7 @@ const StructureProposal = ({
   return (
     <section
       aria-label={title}
-      className="bg-muted/60 flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs"
+      className="bg-muted flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs"
     >
       <span className="flex items-center gap-1.5 font-medium">
         <AiActionIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -1495,7 +1495,7 @@ export const RecordedElsewhereNote = ({
     case "recorded":
       return (
         <div
-          className="bg-muted/60 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-2 text-xs"
+          className="bg-muted flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-2 text-xs"
           data-activity-recorded-elsewhere=""
           role="status"
         >

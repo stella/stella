@@ -91,7 +91,7 @@ const ReadySetting = ({
   const title = t("lawSuggestionsOnComputer.title");
   return (
     <View className="gap-2">
-      <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+      <View className="border-border-subtle bg-card overflow-hidden rounded-2xl border">
         <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
           <View className="flex-1 gap-0.5">
             <Text variant="rowTitle">{title}</Text>
@@ -109,7 +109,7 @@ const ReadySetting = ({
           />
         </View>
         {state.running === "running" ? (
-          <View className="border-border/60 min-h-14 flex-row items-center gap-3 border-t px-4 py-3">
+          <View className="border-border-subtle min-h-14 flex-row items-center gap-3 border-t px-4 py-3">
             <Text className="flex-1">
               {t("lawSuggestionsOnComputer.running")}
             </Text>

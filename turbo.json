@@ -2486,6 +2486,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/mobile/ui-theme.gen.css",
         "$TURBO_ROOT$/packages/workspace-ui/src/view-switcher.tsx"
       ]
     },

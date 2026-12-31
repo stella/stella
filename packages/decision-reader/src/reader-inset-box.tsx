@@ -19,7 +19,7 @@ export const ReaderInsetBox = ({
 }: ComponentProps<"div"> & { density: keyof typeof INSET_DENSITY }) => (
   <div
     className={cn(
-      "bg-muted/30 border-border-subtle rounded-lg border",
+      "bg-muted-subtle border-border-subtle rounded-lg border",
       INSET_DENSITY[density],
       className,
     )}

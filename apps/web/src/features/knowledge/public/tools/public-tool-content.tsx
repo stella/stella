@@ -155,7 +155,7 @@ const McpConfig = ({ entry }: { entry: LoadedEntryByKind<"mcp"> }) => {
       <p className="text-muted-foreground text-xs">
         {t("publicTools.mcpConfigHint")}
       </p>
-      <pre className="bg-muted/40 border-border overflow-x-auto rounded-md border p-3 font-mono text-xs">
+      <pre className="bg-muted-subtle border-border overflow-x-auto rounded-md border p-3 font-mono text-xs">
         <bdi>{snippet}</bdi>
       </pre>
       <div className="flex flex-wrap gap-3">

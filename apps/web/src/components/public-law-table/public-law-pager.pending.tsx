@@ -68,7 +68,7 @@ const PUBLIC_LAW_PAGER_STEP_CLASS_NAME = "h-7 min-h-0";
 export const PublicLawCurrentPage = ({ children }: { children: ReactNode }) => (
   <span
     aria-current="page"
-    className="border-border bg-muted/60 text-foreground inline-flex h-7 min-w-7 items-center justify-center rounded-md border px-1.5 text-xs tabular-nums"
+    className="border-border bg-muted text-foreground inline-flex h-7 min-w-7 items-center justify-center rounded-md border px-1.5 text-xs tabular-nums"
   >
     {children}
   </span>

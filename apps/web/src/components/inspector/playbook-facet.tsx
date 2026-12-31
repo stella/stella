@@ -4307,7 +4307,7 @@ const NegotiationBlock = ({
   }
   const { talkingPoints } = negotiation;
   return (
-    <div className="border-border/70 mt-1 space-y-1.5 rounded-md border border-dashed p-2">
+    <div className="border-border mt-1 space-y-1.5 rounded-md border border-dashed p-2">
       <p className={REVIEW_SECTION_LABEL_CLASS}>
         {t("knowledge.playbooks.negotiation.title")}
       </p>
@@ -4663,7 +4663,7 @@ const ChatSuggestionCard = ({
       )}
       data-suggestion-id={change.id}
     >
-      <div className="hover:bg-muted/70">
+      <div className="hover:bg-muted">
         <Button className="block w-full" onClick={onFocus} variant="plain">
           <PositionHeader
             label={

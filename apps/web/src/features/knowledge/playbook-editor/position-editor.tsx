@@ -1182,7 +1182,7 @@ const NegotiationSection = ({
     onChange(updateNegotiation(position, { talkingPoints: points }));
 
   return (
-    <div className="border-border/70 border-t border-dashed pt-3">
+    <div className="border-border border-t border-dashed pt-3">
       <InlineAction
         className="inline-flex items-center gap-2 px-0"
         aria-expanded={open}
@@ -1495,7 +1495,7 @@ const ExtractionAdvanced = ({
           {t("knowledge.playbooks.derivedAutomatically")}
         </p>
         {ask.derived ? (
-          <div className="border-border/60 rounded-md border p-2.5">
+          <div className="border-border-subtle rounded-md border p-2.5">
             <DetailsGrid orientation="vertical">
               <DetailsItem
                 label={t("knowledge.playbooks.derivedQuestion")}

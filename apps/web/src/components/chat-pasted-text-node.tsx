@@ -179,7 +179,7 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
                 pasted text reads in small monospace. A fixed-height field
                 scrolls a long paste inside itself, with no resize grip, so
                 the popover keeps its size. */}
-            <div className="bg-muted/40 focus-within:ring-ring text-2xs rounded-md border font-mono whitespace-pre-wrap focus-within:ring-2">
+            <div className="bg-muted-subtle focus-within:ring-ring text-2xs rounded-md border font-mono whitespace-pre-wrap focus-within:ring-2">
               <Textarea
                 aria-label={t("common.edit")}
                 dir={contentDir(draftText)}

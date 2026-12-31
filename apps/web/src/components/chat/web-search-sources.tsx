@@ -49,12 +49,12 @@ export const WebSearchSources = ({ parts }: WebSearchSourcesProps) => {
     return null;
   }
   return (
-    <div className="bg-muted/30 mt-3 rounded-md border">
+    <div className="bg-muted-subtle mt-3 rounded-md border">
       <Collapsible onOpenChange={setOpen} open={open}>
         <CollapsibleTrigger
           render={<Button className="flex w-full" variant="plain" />}
         >
-          <span className="hover:bg-muted/40 flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs">
+          <span className="hover:bg-muted flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs">
             <DirectionalIcon
               className={cn(
                 "text-muted-foreground size-3.5 shrink-0 transition-transform",

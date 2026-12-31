@@ -188,7 +188,7 @@ export const NeedsMatterCard = ({
   };
 
   return (
-    <div className="border-border bg-muted/30 my-1 rounded-lg border text-sm">
+    <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <FilePlusIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">
@@ -276,7 +276,7 @@ const DocumentPreview = ({ name, source }: DocumentPreviewProps) => {
 };
 
 const DocumentThumbnail = () => (
-  <div className="bg-background border-border/60 flex h-16 w-12 shrink-0 items-center justify-center rounded-sm border shadow-sm">
+  <div className="bg-background border-border-subtle flex h-16 w-12 shrink-0 items-center justify-center rounded-sm border shadow-sm">
     <DocumentIcon
       className="size-9"
       fileName="document.docx"
@@ -632,7 +632,7 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
   );
 
   return (
-    <div className="border-border bg-muted/40 my-1 rounded-lg border text-sm">
+    <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <FilePlusIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.createDocument.created")}</span>
@@ -646,7 +646,7 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
           }}
           variant="plain"
         >
-          <span className="border-border-subtle hover:bg-muted/60 flex w-full items-center gap-3 border-t px-3 py-3">
+          <span className="border-border-subtle hover:bg-muted flex w-full items-center gap-3 border-t px-3 py-3">
             {body}
           </span>
         </Button>
@@ -662,7 +662,7 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
 const CreatedFailureCard = ({ message }: { message: string }) => {
   const t = useTranslations();
   return (
-    <div className="border-border bg-muted/30 my-1 rounded-lg border text-sm">
+    <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <FilePlusIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">

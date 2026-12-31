@@ -136,7 +136,7 @@ const DevicePrivacySwitches = ({
     <View className="gap-1.5">
       <View className="border-border bg-background overflow-hidden rounded-xl border">
         {biometricsAvailable ? (
-          <View className="border-border/60 min-h-14 flex-row items-center gap-3 border-b px-4 py-3">
+          <View className="border-border-subtle min-h-14 flex-row items-center gap-3 border-b px-4 py-3">
             <View className="flex-1 gap-0.5">
               <Text variant="rowTitle">{t("appLock")}</Text>
               <Text variant="caption">{t("appLockHint")}</Text>

@@ -1069,7 +1069,7 @@ export const AnonymizationFacet = ({
               return (
                 <Button
                   layout="wrap"
-                  className="text-muted-foreground hover:bg-muted/50 hover:text-foreground w-full gap-2.5 rounded-md px-3 py-2.5 text-sm leading-relaxed"
+                  className="text-muted-foreground hover:bg-muted-subtle hover:text-foreground w-full gap-2.5 rounded-md px-3 py-2.5 text-sm leading-relaxed"
                   onClick={onOpenFullView}
                   type="button"
                   variant="ghost"
@@ -1124,7 +1124,7 @@ export const AnonymizationFacet = ({
           const hitCount = matchSnapshot.countByCanonical.get(entry.canonical);
           return (
             <div
-              className="hover:bg-muted/50 flex items-center justify-between gap-2 rounded-md border px-3 py-2"
+              className="hover:bg-muted-subtle flex items-center justify-between gap-2 rounded-md border px-3 py-2"
               data-anonymization-canonical={entry.canonical}
               key={entry.id}
             >
@@ -1244,7 +1244,7 @@ export const AnonymizationFacet = ({
                   onClick={() => toggleGroup(label)}
                   variant="plain"
                 >
-                  <span className="hover:bg-muted/50 flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2">
+                  <span className="hover:bg-muted-subtle flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2">
                     <span className="flex min-w-0 items-center gap-2">
                       {isOpen ? (
                         <ChevronDown className="text-muted-foreground size-4 shrink-0" />
@@ -1266,8 +1266,8 @@ export const AnonymizationFacet = ({
                       <li
                         className={cn(
                           row.exceptions.length > 0
-                            ? "text-muted-foreground hover:bg-muted/30 flex flex-col items-start gap-1 px-3 py-1.5"
-                            : "hover:bg-muted/50 flex items-center justify-between gap-2 px-3 py-1.5",
+                            ? "text-muted-foreground hover:bg-muted-subtle flex flex-col items-start gap-1 px-3 py-1.5"
+                            : "hover:bg-muted-subtle flex items-center justify-between gap-2 px-3 py-1.5",
                         )}
                         data-anonymization-canonical={row.canonical}
                         key={row.canonical}

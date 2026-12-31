@@ -371,7 +371,7 @@ export const ProvisionCitingDecisions = ({
           />
         )}
         {!view.loading && decisions.length > 0 && (
-          <ul className="divide-border/60 m-0 flex list-none flex-col divide-y p-0">
+          <ul className="divide-border-subtle m-0 flex list-none flex-col divide-y p-0">
             {decisions.map(({ decision, leading }) => (
               <li key={decision.decisionId}>
                 <CitingDecisionItem

@@ -113,7 +113,7 @@ export const SpawnSubagentsCard = ({
  * (`LocalRunSubagentCard`).
  */
 export const SubagentsCardShell = ({ children }: { children: ReactNode }) => (
-  <div className="border-border bg-muted/30 my-1 rounded-lg border text-sm">
+  <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
     {children}
   </div>
 );
@@ -351,20 +351,20 @@ const SubtaskStatus = ({ callStatus, status }: SubtaskStatusProps) => {
   switch (status) {
     case SUBAGENT_RESULT_STATUS.completed:
       return (
-        <span className="bg-muted/40 text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+        <span className="bg-muted-subtle text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
           <CheckIcon aria-hidden="true" className="size-3" />
           {t("common.done")}
         </span>
       );
     case SUBAGENT_RESULT_STATUS.needsInput:
       return (
-        <span className="bg-muted/40 text-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+        <span className="bg-muted-subtle text-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
           {t("chat.subagentTask.status.needsInput")}
         </span>
       );
     case SUBAGENT_RESULT_STATUS.budgetExhausted:
       return (
-        <span className="bg-muted/40 text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+        <span className="bg-muted-subtle text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
           {t("chat.subagentTask.status.budgetExhausted")}
         </span>
       );
@@ -383,14 +383,14 @@ const SubtaskStatus = ({ callStatus, status }: SubtaskStatusProps) => {
 
   if (callStatus !== SPAWN_SUBAGENTS_CALL_STATUS.running) {
     return (
-      <span className="bg-muted/40 text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+      <span className="bg-muted-subtle text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
         <CircleDashedIcon className="size-3" />
       </span>
     );
   }
 
   return (
-    <span className="bg-muted/40 text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+    <span className="bg-muted-subtle text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
       <Loader className="size-3" size="sm" variant="decorative" />
       {t("tasks.statusValues.in_progress")}
     </span>
