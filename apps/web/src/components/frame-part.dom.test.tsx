@@ -4,13 +4,16 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, createEvent, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { registerTypedText } = await import("@/hooks/typed-text");
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { createRootCaughtErrorHandler } =
   await import("@/lib/analytics/root-caught-error");
+const { installPreloadErrorRecovery } =
+  await import("@/lib/preload-error-recovery");
 const { FramePart, framePart } = await import("./frame-part");
 
 afterEach(cleanup);
@@ -91,6 +94,45 @@ for (const { place } of [
     }
   });
 }
+
+test("a second failed load asks to save text held by a registered field", async () => {
+  const { page, editor } = mount("inline");
+  const release = registerTypedText(() => editor.isConnected);
+  try {
+    fireEvent.click(await page.findByRole("button", { name: common.retry }));
+    await page.findByRole("button", { name: common.reload });
+    expect(page.getByRole("alert").textContent).toContain(
+      common.partSaveReload,
+    );
+  } finally {
+    release();
+  }
+});
+
+test("a second failed load asks to save a half-typed invoice line first", async () => {
+  installPreloadErrorRecovery();
+  window.history.replaceState(null, "", "/invoices/example");
+  try {
+    const { page, editor, saved } = mount("inline", false);
+    editor.focus();
+    const input = createEvent.input(editor, {
+      target: { value: "Review of the draft agr" },
+    });
+    fireEvent(
+      editor,
+      Object.defineProperty(input, "isTrusted", { value: true }),
+    );
+    fireEvent.click(await page.findByRole("button", { name: common.retry }));
+    await page.findByRole("button", { name: common.reload });
+    expect(saved).not.toHaveBeenCalled();
+    expect(page.getByDisplayValue("Review of the draft agr")).toBe(editor);
+    expect(page.getByRole("alert").textContent).toContain(
+      common.partSaveReload,
+    );
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
 
 test("a second failed load without unsaved changes asks only for a reload", async () => {
   const { page } = mount("inline", false);
@@ -263,6 +305,7 @@ test("dismissing an unloaded form ends just the request, without creating or cha
   useQuickEntryStore
     .getState()
     .openDialog({ userId: "user", organizationId: "org", opener });
+  expect(pendingTimeEntry().partLabel).toBe("common.logTime");
   pendingTimeEntry().close();
   expect(useQuickEntryStore.getState().dialog.status).toBe("closed");
   expect(page.getByDisplayValue("Draft in the page") === editor).toBe(true);

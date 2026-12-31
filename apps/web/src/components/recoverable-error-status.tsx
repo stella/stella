@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 
-import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
+import { shouldHoldReload } from "@/lib/preload-error-recovery";
 
 export const reloadAdvice = (
   t: (key: "common.partSaveReload" | "common.partReload") => string,
-) => (hasUnsavedWork() ? t("common.partSaveReload") : t("common.partReload"));
+) => (shouldHoldReload() ? t("common.partSaveReload") : t("common.partReload"));
 
 type RecoverableErrorStatusProps = {
   message: ReactNode;

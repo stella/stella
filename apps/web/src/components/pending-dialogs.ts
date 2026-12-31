@@ -15,8 +15,10 @@ const pendingForm = (store: {
   },
 });
 
-export const pendingTimeEntry = () =>
-  pendingForm(useQuickEntryStore.getState());
+export const pendingTimeEntry = () => ({
+  ...pendingForm(useQuickEntryStore.getState()),
+  partLabel: "common.logTime" as const,
+});
 
 export const pendingMatter = () => ({
   ...pendingForm(useCreateMatterStore.getState()),
