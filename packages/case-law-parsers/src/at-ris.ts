@@ -61,6 +61,12 @@ export type ParseRisDecisionInput = {
  */
 export type RisDocumentSections = Readonly<Record<string, string>>;
 
+/** Paragraphs that print a margin number the reader gave no name. */
+type UnnamedMarginNumbers = {
+  readonly reason: "open-quotation" | "sequence";
+  readonly paragraphs: number;
+};
+
 export type ParseRisDecisionOutput = {
   documentAst: DocumentAst;
   /** Set when the text read differs from what the publisher printed. */
@@ -69,6 +75,8 @@ export type ParseRisDecisionOutput = {
   unknownElements: readonly string[];
   /** Files the document embeds; the text holds a marker for each. */
   embeddedFiles: readonly RisEmbeddedFile[];
+  /** Set when a printed margin number stayed in the text; never stored. */
+  unnamedMarginNumbers: UnnamedMarginNumbers | undefined;
   /** Borderless layout tables read as paragraphs instead of TableBlocks. */
   layoutTables: number;
   fulltext: string;
@@ -537,6 +545,7 @@ type MarginNumberingArgs = {
 
 type MarginNumberingResult = {
   readonly blocks: Block[];
+  readonly unnamed: UnnamedMarginNumbers | undefined;
   readonly strippedPrefixes: ReadonlyMap<number, string>;
   readonly stripSections: boolean;
 };
@@ -594,6 +603,7 @@ const applyMarginNumbering = ({
   if (candidates.length === 0) {
     return {
       blocks: [...blocks],
+      unnamed: undefined,
       strippedPrefixes: new Map(),
       stripSections,
     };
@@ -609,10 +619,21 @@ const applyMarginNumbering = ({
     isStrictSequenceFromOne(beforeOpen.map(({ number }) => number))
       ? beforeOpen
       : [];
+  const unnamed: UnnamedMarginNumbers | undefined =
+    kept.length === candidates.length
+      ? undefined
+      : {
+          reason:
+            beforeOpen.length < candidates.length
+              ? "open-quotation"
+              : "sequence",
+          paragraphs: candidates.length - kept.length,
+        };
 
   if (kept.length === 0) {
     return {
       blocks: [...blocks],
+      unnamed,
       strippedPrefixes: new Map(),
       stripSections,
     };
@@ -639,7 +660,7 @@ const applyMarginNumbering = ({
       plainText: plainTextOf(inlines),
     };
   });
-  return { blocks: numbered, strippedPrefixes, stripSections };
+  return { blocks: numbered, unnamed, strippedPrefixes, stripSections };
 };
 
 const SPRUCH_HEADING_RE = /^spruch\b/iu;
@@ -897,6 +918,7 @@ export const parseRisDecisionXml = (
 
   const {
     blocks: finalBlocks,
+    unnamed: unnamedMarginNumbers,
     strippedPrefixes,
     stripSections,
   } = applyMarginNumbering({
@@ -943,6 +965,7 @@ export const parseRisDecisionXml = (
     ),
     unknownElements,
     embeddedFiles,
+    unnamedMarginNumbers,
     layoutTables,
     textFidelity,
   });

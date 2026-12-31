@@ -2193,6 +2193,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
                   b.type === "paragraph" ? b.number : undefined,
                 ),
               ).toEqual(Array.from({ length: printedCount }, (_, k) => k + 1));
+              expect(parsed.unnamedMarginNumbers).toBeUndefined();
               return;
             }
 
@@ -2207,7 +2208,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
               const numbered = parsed.documentAst.blocks.filter(
                 (b) => b.type === "paragraph" && b.number !== undefined,
               );
-              expect(numbered.length).toBeLessThan(printedCount);
+              expect(numbered).toEqual([]);
+              expect(parsed.unnamedMarginNumbers).toEqual({
+                reason: "sequence",
+                paragraphs: printedCount,
+              });
               return;
             }
 
@@ -2312,6 +2317,15 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
                 b.type === "paragraph" ? b.number : undefined,
               ),
             ).toEqual(Array.from({ length: leadHost }, (_, k) => k + 1));
+            // Invariant 3 (Rule 6): every printed number left in text is counted.
+            expect(parsed.unnamedMarginNumbers).toEqual(
+              printedCount === leadHost
+                ? undefined
+                : {
+                    reason: "open-quotation",
+                    paragraphs: printedCount - leadHost,
+                  },
+            );
           },
         ),
         propertyConfig({ numRuns: 1000, seed: propertySeed() }),

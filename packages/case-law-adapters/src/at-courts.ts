@@ -126,6 +126,10 @@ import { adapterCatch } from "./utils";
 /** The document printed an element outside the RIS vocabulary; its text is kept. */
 const RIS_UNKNOWN_ELEMENT = "case_law.ingestion.ris_unknown_element";
 
+/** Printed margin numbers the parser gave no name, so nothing cites them. */
+const RIS_MARGIN_NUMBERS_UNNAMED =
+  "case_law.ingestion.ris_margin_numbers_unnamed";
+
 /** The decision has pictures or other files of its own that the row lacks. */
 const RIS_EMBEDDED_FILES_NOT_HELD =
   "case_law.ingestion.ris_embedded_files_not_held";
@@ -1935,6 +1939,14 @@ export const assembleAtRisDecision = (
       elements: parsed.unknownElements.join(","),
     });
   }
+  if (parsed.unnamedMarginNumbers !== undefined) {
+    getIngestionDiagnosticsSink().warn(RIS_MARGIN_NUMBERS_UNNAMED, {
+      adapterKey: source.key,
+      caseNumber: data.caseNumber,
+      reason: parsed.unnamedMarginNumbers.reason,
+      paragraphs: parsed.unnamedMarginNumbers.paragraphs,
+    });
+  }
 
   const embeddedFiles = embeddedFilesNotHeld(
     data.documentParts,
@@ -2001,9 +2013,6 @@ export const assembleAtRisDecision = (
           ...(headnotesReadOutcome === undefined
             ? {}
             : { headnotesReadOutcome }),
-          ...(parsed.textFidelity === undefined
-            ? {}
-            : { textFidelity: parsed.textFidelity }),
           ...(embeddedFiles === undefined ? {} : { embeddedFiles }),
         },
         AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,

@@ -1473,6 +1473,48 @@ describe("Austrian RIS detail identity verification", () => {
     }
   });
 
+  it("reports margin numbers left without a name, and only those", () => {
+    const xml = (opening: string) =>
+      xmlFor().replace(
+        "</abschnitt>",
+        () =>
+          `${[
+            "1<tab/>Eins.",
+            "2<tab/>Zwei.",
+            opening,
+            "3<tab/>Drei.",
+            "4<tab/>Vier.",
+          ]
+            .map((text) => `<absatz ct="begruendung">${text}</absatz>`)
+            .join("")}</abschnitt>`,
+      );
+    const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
+    try {
+      const assemble = (documentXml: string) =>
+        assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), { documentXml });
+      const EVENT = "case_law.ingestion.ris_margin_numbers_unnamed";
+
+      assemble(xml("„Zitat“ im Satz."));
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([]);
+
+      const decision = assemble(xml("„Zitat:"));
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([
+        [
+          EVENT,
+          {
+            adapterKey: "at-courts",
+            caseNumber: CASE_NUMBER,
+            reason: "open-quotation",
+            paragraphs: 2,
+          },
+        ],
+      ]);
+      expect(JSON.stringify(decision)).not.toContain("unnamedMarginNumbers");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it("archives already-fetched headnote listing on refusal and returns all three identity failures", async () => {
     const otherXml = await rawFixtureXml();
     const headnoteJson = JSON.stringify({
