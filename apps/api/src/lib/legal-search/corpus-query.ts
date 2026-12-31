@@ -269,10 +269,10 @@ export const distinctCorpusQueryWords = (
 ): CorpusQueryWord[] => {
   const distinct = new Map<string, CorpusQueryWord>();
   for (const word of words) {
-    const known = distinct.get(word.value);
-    if (known === undefined || known.printed === undefined) {
-      distinct.set(word.value, word);
+    if (distinct.get(word.value)?.printed !== undefined) {
+      continue;
     }
+    distinct.set(word.value, word);
   }
   return [...distinct.values()];
 };
