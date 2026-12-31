@@ -1,3 +1,6 @@
+import { isSameDocumentType } from "@stll/api-contract/document-type-names";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
+
 import type { TableColumnDef } from "@/components/workspaces/table/types";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import { toSafeId } from "@/lib/safe-id";
@@ -112,16 +115,19 @@ export const buildDocTypeGateLabels = ({
 };
 
 // The column subset for one group section: every ungated column plus the
-// document-type-gated columns whose gate matches this section's label. The
+// document-type-gated columns whose gate means this section's type, under any
+// name the type has or had. The
 // uncategorized section (null value) carries only the ungated columns. Returns
 // the input array unchanged when nothing is gated (non-document-type groupings),
 // preserving referential stability for the table instance.
 export const selectGroupColumns = ({
   columns,
+  documentTypes,
   gateLabelsByColumnId,
   groupValue,
 }: {
   columns: TableColumnDef[];
+  documentTypes: readonly NamedDocumentType[];
   gateLabelsByColumnId: Map<string, Set<string>>;
   groupValue: string | null;
 }): TableColumnDef[] => {
@@ -134,6 +140,11 @@ export const selectGroupColumns = ({
     if (labels === undefined) {
       return true;
     }
-    return groupValue !== null && labels.has(groupValue);
+    return (
+      groupValue !== null &&
+      [...labels].some((label) =>
+        isSameDocumentType(documentTypes, label, groupValue),
+      )
+    );
   });
 };

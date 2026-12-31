@@ -61,6 +61,7 @@ describe("document-type grouped columns", () => {
     expect(
       selectGroupColumns({
         columns: [column(manualScoped.id), column(ungated.id)],
+        documentTypes: [],
         gateLabelsByColumnId,
         groupValue: "MSA",
       }).map((selected) => selected.id),
@@ -68,9 +69,33 @@ describe("document-type grouped columns", () => {
     expect(
       selectGroupColumns({
         columns: [column(manualScoped.id), column(ungated.id)],
+        documentTypes: [],
         gateLabelsByColumnId,
         groupValue: "NDA",
       }).map((selected) => selected.id),
     ).toEqual([manualScoped.id, ungated.id]);
+  });
+
+  test("a column stands in every group whose name means its document type", () => {
+    const documentTypes = [
+      { id: "lease", label: "Tenancy", formerNames: ["Lease"] },
+      { id: "nda", label: "NDA", formerNames: [] },
+    ];
+    const columnsIn = (gateLabel: string, groupValue: string | null) =>
+      selectGroupColumns({
+        columns: [column("scoped"), column("common")],
+        documentTypes,
+        gateLabelsByColumnId: new Map([["scoped", new Set([gateLabel])]]),
+        groupValue,
+      }).map(({ id }) => id);
+
+    for (const gateLabel of ["Lease", "Tenancy"]) {
+      for (const groupValue of ["Lease", "Tenancy", "LEASE"]) {
+        expect(columnsIn(gateLabel, groupValue)).toEqual(["scoped", "common"]);
+      }
+      for (const groupValue of ["NDA", "Leasehold", null]) {
+        expect(columnsIn(gateLabel, groupValue)).toEqual(["common"]);
+      }
+    }
   });
 });
