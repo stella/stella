@@ -383,7 +383,21 @@ export const watchPageRefusals = (
     };
     const organizationId = organizations[sent.index];
     if (organizationId === undefined || started() <= sent.index) {
-      unexpected.push(requestOf(response));
+      // Named for the reader only: a page that sends an earlier organization by
+      // mistake must stay unexpected.
+      const named = organizations.indexOf(
+        response.request().headers()[PAGE_ORGANIZATION_HEADER] ?? "",
+      );
+      unexpected.push(
+        [
+          requestOf(response),
+          named === -1
+            ? "names no organization the page leaves"
+            : `names organization ${named + 1} the page leaves`,
+          `counted after ${sent.index} of ${started()} started switches`,
+          `sent by document ${sent.document} of ${documents}`,
+        ].join(", "),
+      );
       return;
     }
     refused.push({
@@ -396,6 +410,9 @@ export const watchPageRefusals = (
   return {
     unexpected,
     checkRefusals: async (postReads: ReadonlySet<string>) => {
+      // First: such a read also leaves its console line over, which does not
+      // say that no switch explains it.
+      expect(unexpected, "refused reads no switch explains").toEqual([]);
       checkRefusals(refused, { tab: "document", postReads });
       for (const { response, body, document } of refused) {
         const { pathname } = new URL(response.url());
