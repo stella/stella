@@ -77,6 +77,8 @@ const ONE_LETTER_WORDS = new Set(["a", "i", "k", "o", "s", "u", "v", "w", "z"]);
 const ONE_LETTER_CONJUNCTIONS = new Set(["a", "i"]);
 
 export type LetterSpacingOptions = {
+  /** The source can retain its published reading until the next parser revision. */
+  readonly reading?: "word-evidence" | "cz-us-v53";
   /**
    * How many times the document prints each word, lowercased in NFC (see
    * {@link documentWordCounts}). Permits uneven chunks; never a dictionary
@@ -204,6 +206,21 @@ const isSetApartRun = (tokens: readonly Token[], run: Run): boolean => {
     letters.some((letter) => !ONE_LETTER_WORDS.has(letter))
   );
 };
+
+/**
+ * A short run in a text that spaces a long word elsewhere: lowercase, no
+ * mark on its last letter, a wide gap on at least one side, and not a row
+ * of words. A file's text layer keeps the gaps only roughly (`Žalobcovi
+ * s a náhrada …  n e p r i z n á v a.`), so one side is enough.
+ */
+const isShortRunOfSpacedText = (tokens: readonly Token[], run: Run): boolean =>
+  !run.marked &&
+  (isWideGap(run.start === 0 ? undefined : tokens[run.start]?.gap) ||
+    isWideGap(tokens[run.end]?.gap)) &&
+  tokens
+    .slice(run.start, run.start + run.letters)
+    .every(({ text }) => LOWERCASE_LETTER_RE.test(text)) &&
+  !isRowOfWords(lettersOf(tokens, run));
 
 // These words also occur inside a sentence without any change of type.
 // Match the entire run: a further letter may start the following clause.
@@ -449,18 +466,100 @@ const inSpacedPhrase = (
   return false;
 };
 
+const containsOrdinaryWords = (tokens: readonly Token[]): boolean =>
+  tokens.some(
+    ({ text }) =>
+      !LETTER_RE.test(text) &&
+      !MARKED_LETTER_RE.test(text) &&
+      !TRAILING_MARK_RE.test(text),
+  );
+
+type NeighbourOptions = {
+  runs: readonly Run[];
+  tokens: readonly Token[];
+  spaced: boolean[];
+  ordinaryRuns: ReadonlySet<Run>;
+};
+
+const includeNeighbours = ({
+  runs,
+  tokens,
+  spaced,
+  ordinaryRuns,
+}: NeighbourOptions): Run[] => {
+  // A run right beside a spaced word, across a wide gap, is part of the
+  // spaced phrase. One pass each way reaches every chain.
+  const joinsNeighbour = (index: number, neighbour: number): boolean => {
+    const run = runs[index];
+    const other = runs[neighbour];
+    if (
+      run === undefined ||
+      other === undefined ||
+      spaced[neighbour] !== true ||
+      ordinaryRuns.has(run)
+    ) {
+      return false;
+    }
+    const [left, right] = neighbour < index ? [other, run] : [run, other];
+    return left.end === right.start && isWideGap(tokens[right.start]?.gap);
+  };
+  for (let index = 1; index < runs.length; index++) {
+    if (spaced[index] !== true && joinsNeighbour(index, index - 1)) {
+      spaced[index] = true;
+    }
+  }
+  for (let index = runs.length - 2; index >= 0; index--) {
+    if (spaced[index] !== true && joinsNeighbour(index, index + 1)) {
+      spaced[index] = true;
+    }
+  }
+  return runs.filter((_, index) => spaced[index] === true);
+};
+
+/** Runs selected by typography alone, as in the published cz-us reading. */
+const typographicRunsOf = (
+  tokens: readonly Token[],
+  runs: readonly Run[],
+  options: LetterSpacingOptions,
+): Run[] => {
+  const hasOrdinaryWords = containsOrdinaryWords(tokens);
+  // In a text that is all single letters there is no prose to protect.
+  const ordinaryRuns = new Set(
+    hasOrdinaryWords || options.setApart === true
+      ? runs.filter((run) => isRowOfWords(lettersOf(tokens, run)))
+      : [],
+  );
+  const strongRuns = runs.filter(
+    (run) => run.letters >= STRONG_RUN_LETTERS && !ordinaryRuns.has(run),
+  );
+  const strongTokens = new Set(
+    strongRuns.flatMap((run) =>
+      Array.from({ length: run.end - run.start }, (_, i) => run.start + i),
+    ),
+  );
+  const spacesWords = strongRuns.length > 0;
+  const spaced = runs.map(
+    (run) =>
+      options.emphasis === true ||
+      (!ordinaryRuns.has(run) &&
+        (run.letters >= STRONG_RUN_LETTERS ||
+          inSpacedPhrase(run, tokens, strongTokens) ||
+          (spacesWords && isShortRunOfSpacedText(tokens, run)) ||
+          (options.setApart === true && isSetApartRun(tokens, run)))),
+  );
+  return includeNeighbours({ runs, tokens, spaced, ordinaryRuns });
+};
+
 /** The runs that are spaced words. */
 const spacedRunsOf = (
   tokens: readonly Token[],
   runs: readonly Run[],
   options: LetterSpacingOptions,
 ): Run[] => {
-  const hasOrdinaryWords = tokens.some(
-    ({ text }) =>
-      !LETTER_RE.test(text) &&
-      !MARKED_LETTER_RE.test(text) &&
-      !TRAILING_MARK_RE.test(text),
-  );
+  if (options.reading === "cz-us-v53") {
+    return typographicRunsOf(tokens, runs, options);
+  }
+  const hasOrdinaryWords = containsOrdinaryWords(tokens);
   const ordinaryRuns = new Set<Run>();
   const strongRuns = new Set<Run>();
   for (const run of runs) {
@@ -502,33 +601,7 @@ const spacedRunsOf = (
           /^s[ae]$/u.test(lettersOf(tokens, run).join(""))) ||
         (options.setApart === true && isSetApartRun(tokens, run))),
   );
-  // A run right beside a spaced word, across a wide gap, is part of the
-  // spaced phrase. One pass each way reaches every chain.
-  const joinsNeighbour = (index: number, neighbour: number): boolean => {
-    const run = runs[index];
-    const other = runs[neighbour];
-    if (
-      run === undefined ||
-      other === undefined ||
-      spaced[neighbour] !== true ||
-      ordinaryRuns.has(run)
-    ) {
-      return false;
-    }
-    const [left, right] = neighbour < index ? [other, run] : [run, other];
-    return left.end === right.start && isWideGap(tokens[right.start]?.gap);
-  };
-  for (let index = 1; index < runs.length; index++) {
-    if (spaced[index] !== true && joinsNeighbour(index, index - 1)) {
-      spaced[index] = true;
-    }
-  }
-  for (let index = runs.length - 2; index >= 0; index--) {
-    if (spaced[index] !== true && joinsNeighbour(index, index + 1)) {
-      spaced[index] = true;
-    }
-  }
-  return runs.filter((_, index) => spaced[index] === true);
+  return includeNeighbours({ runs, tokens, spaced, ordinaryRuns });
 };
 
 const CHUNK_RE = /^(?<letters>\p{L}[\p{L}\p{M}]*)(?<mark>[.,:;!?]*)$/u;
@@ -573,6 +646,7 @@ const MAX_LEADING_PIECE_LETTERS = 3;
  */
 const isUnattestedSpacedWord = (
   chunks: readonly Chunk[],
+  reading: LetterSpacingOptions["reading"],
   counts: ReadonlyMap<string, number>,
 ): boolean => {
   const rare = (letters: string) => (counts.get(wordKey(letters)) ?? 0) <= 1;
@@ -591,7 +665,9 @@ const isUnattestedSpacedWord = (
     pieces.length >= 2 &&
     // A single interior label beside ordinary words remains a label,
     // even if the whole string also happens to be a word (je n a tom).
-    (isFragment(first.letters) || fragments.length >= 2) &&
+    (reading === "cz-us-v53"
+      ? fragments.length > 0
+      : isFragment(first.letters) || fragments.length >= 2) &&
     chunks.every(
       ({ letters }) =>
         size(letters) <= MAX_UNATTESTED_PIECE_LETTERS &&
@@ -679,7 +755,8 @@ const readChunks = (
     if (
       index > start &&
       hasChunk &&
-      (((markedFragment ||
+      ((((options.reading === "cz-us-v53" && fragments > 0) ||
+        markedFragment ||
         fragments >= 2 ||
         (chunks.length >= 3 &&
           isFragment(chunks.at(0)?.letters ?? "") &&
@@ -735,14 +812,15 @@ const collapseUnevenChunks = (
       counts !== undefined &&
       closed &&
       (attestedEnd === start || attestedLetters < STRONG_RUN_LETTERS) &&
-      !(
-        first.gap === LETTER_GAP &&
-        LETTER_RE.test(first.text) &&
-        LETTER_RE.test(tokens[start - 1]?.text ?? "")
-      ) &&
       opensWord(tokens, start, counts) &&
-      isUnattestedSpacedWord(chunks, counts) &&
-      !chunks.some((_, index) => uniform.has(start + index));
+      isUnattestedSpacedWord(chunks, options.reading, counts) &&
+      (options.reading === "cz-us-v53" ||
+        (!(
+          first.gap === LETTER_GAP &&
+          LETTER_RE.test(first.text) &&
+          LETTER_RE.test(tokens[start - 1]?.text ?? "")
+        ) &&
+          !chunks.some((_, index) => uniform.has(start + index))));
     let end = unattested ? start + chunks.length - 1 : attestedEnd;
     result += first.gap;
     result += tokens
@@ -780,15 +858,16 @@ export const collapseLetterSpacing = (
 ): string => {
   // The opening quote may share its token with the first letter. Only
   // an entire vocabulary word can justify removing that first gap too.
-  const quoted = /[„“«"‘(]\p{L} /u.test(text)
-    ? text.replaceAll(
-        /(?<=[„“«"‘(])\p{L}(?: \p{Ll}){3,63}(?=[.,:;!?]|\s|$)/gu,
-        (run) => {
-          const word = run.replaceAll(" ", "");
-          return INLINE_WORDS.has(wordKey(word)) ? word : run;
-        },
-      )
-    : text;
+  const quoted =
+    options.reading !== "cz-us-v53" && /[„“«"‘(]\p{L} /u.test(text)
+      ? text.replaceAll(
+          /(?<=[„“«"‘(])\p{L}(?: \p{Ll}){3,63}(?=[.,:;!?]|\s|$)/gu,
+          (run) => {
+            const word = run.replaceAll(" ", "");
+            return INLINE_WORDS.has(wordKey(word)) ? word : run;
+          },
+        )
+      : text;
   const uneven =
     options.chunks === "uniform" ||
     (options.documentWords === undefined && options.spacedWords === undefined)

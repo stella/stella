@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_US",
   "key": "cz-us",
-  "parserVersion": 54,
+  "parserVersion": 53,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."
+    "reason": "A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."
   }
 }

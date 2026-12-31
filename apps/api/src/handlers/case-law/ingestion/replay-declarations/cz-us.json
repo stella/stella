@@ -71,11 +71,5 @@
     "parserVersion": 53,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
-  },
-  {
-    "source": "cz-us",
-    "parserVersion": 54,
-    "type": "pending-enrolment-wave",
-    "wave": "stored-document-objects-dry-run"
   }
 ]

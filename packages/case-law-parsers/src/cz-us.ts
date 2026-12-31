@@ -131,6 +131,12 @@ import {
   separateOpinionHeading,
   separateOpinionHeadingNamesAuthor,
 } from "@stll/legal-ast/separate-opinion-heading";
+import type { LetterSpacingOptions } from "@stll/text-normalize";
+
+// parser-output-unchanged: [cz-us] Keep the v53 output unchanged in this change for both printed lines and document-wide word evidence.
+const CZ_US_SPACING = {
+  reading: "cz-us-v53",
+} as const satisfies LetterSpacingOptions;
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -170,7 +176,7 @@ export const parseUsDecisionHtml = (
 
   const lines = extractLines($, docContent);
   const blocks = courtParagraphNumbers(
-    withAttestedLetterSpacing(classifyUsDocumentLines(lines)),
+    withAttestedLetterSpacing(classifyUsDocumentLines(lines), CZ_US_SPACING),
     {
       parser: "cz-us",
       caseNumber: input.caseNumber,
@@ -511,10 +517,6 @@ const appendPrintedLine = (
   }
 };
 
-// A typewriter can leave a whole syllable in a tracked ruling or heading.
-// Only these complete words license a join across such uneven chunks.
-const SPACED_WORDS = new Set(["odmítá", "odůvodnění"]);
-
 /**
  * The printed lines as the court's paragraphs: letter-spaced words read as
  * words, and a typescript's margin-wrapped lines joined back together. See
@@ -547,7 +549,7 @@ const reflowUsLines = (
       reading === null ? inlines : mapInlineText(inlines, reading.clean),
     );
   const spelled = (inlines: readonly Inline[]): Inline[] =>
-    readInlineLetterSpacing(inlines, { spacedWords: SPACED_WORDS });
+    readInlineLetterSpacing(inlines, CZ_US_SPACING);
 
   const lines: ParsedLine[] = [];
   let paragraph: Inline[] | null = null;
