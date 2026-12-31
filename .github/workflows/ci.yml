@@ -5424,7 +5424,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-web-build
-          path: apps/web/dist/
+          # Half of the build, and nothing that downloads it reads them.
+          path: |
+            apps/web/dist/
+            !apps/web/dist/**/*.map
           if-no-files-found: error
           retention-days: 1
 
@@ -5695,7 +5698,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-web-build
-          path: apps/web/dist/
+          # Half of the build, and nothing that downloads it reads them.
+          path: |
+            apps/web/dist/
+            !apps/web/dist/**/*.map
           if-no-files-found: error
           retention-days: 1
 

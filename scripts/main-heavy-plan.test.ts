@@ -452,6 +452,54 @@ test("a thin-depth skip on any gated code job violates merge-group coverage", ()
   }
 });
 
+test("no upload of the web build carries its source maps", async () => {
+  const uploads: { file: string; paths: string[] }[] = [];
+  const visit = (file: string, value: unknown): void => {
+    if (typeof value !== "object" || value === null) {
+      return;
+    }
+    if (
+      "uses" in value &&
+      String(value.uses).startsWith("actions/upload-artifact@") &&
+      "with" in value &&
+      typeof value.with === "object" &&
+      value.with !== null &&
+      "path" in value.with
+    ) {
+      const paths = String(value.with.path)
+        .trim()
+        .split(/\s*\n\s*/u);
+      if (paths.some((entry) => /^(?:\.\/)?apps\/web\/dist\b/u.test(entry))) {
+        uploads.push({ file, paths });
+      }
+    }
+    for (const child of Object.values(value)) {
+      visit(file, child);
+    }
+  };
+  for (const pattern of [
+    ".github/workflows/*.{yml,yaml}",
+    ".github/actions/**/action.{yml,yaml}",
+  ]) {
+    for (const file of new Bun.Glob(pattern).scanSync({
+      cwd: root,
+      dot: true,
+    })) {
+      visit(file, Bun.YAML.parse(await Bun.file(path.join(root, file)).text()));
+    }
+  }
+  expect(uploads.map(({ file }) => file).toSorted()).toEqual([
+    ".github/workflows/ci.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/network-baseline-record.yml",
+    ".github/workflows/repeat-changed-specs.yml",
+    ".github/workflows/route-scale-nightly.yml",
+  ]);
+  for (const { file, paths } of uploads) {
+    expect(paths, file).toEqual(["apps/web/dist/", "!apps/web/dist/**/*.map"]);
+  }
+});
+
 test("production web artifacts have at most one selected producer", () => {
   const producers = Object.entries(workflow.jobs).filter(([, body]) =>
     body.steps?.some(
