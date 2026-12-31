@@ -8,7 +8,7 @@ import { fetch as streamingFetch } from "expo/fetch";
 import { Alert, AppState } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { KEPT_DRAFT_DAYS } from "@stll/api-contract/desktop-edit-file-types";
+import { KEPT_DRAFT_DAYS } from "@stll/api-contract/kept-drafts";
 import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 

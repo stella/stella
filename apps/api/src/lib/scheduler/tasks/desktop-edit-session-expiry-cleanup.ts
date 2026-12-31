@@ -1,4 +1,4 @@
-import { KEPT_DRAFT_DAYS } from "@stll/api-contract/desktop-edit-file-types";
+import { KEPT_DRAFT_DAYS } from "@stll/api-contract/kept-drafts";
 import { DAY_IN_MS } from "@stll/time";
 
 import {
