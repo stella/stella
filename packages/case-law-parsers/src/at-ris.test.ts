@@ -534,4 +534,44 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       "Bregenz, am 19.02.2020",
     ]);
   });
+
+  it("keeps rising XML margin numbers after an unclosed or differently closed quote", () => {
+    const unclosed = parseBody(
+      '<absatz ct="text">1<tab/>Der Kläger sagt „unbeendet</absatz>' +
+        '<absatz ct="text">2<tab/>Zweiter Absatz.</absatz>' +
+        '<absatz ct="text">3<tab/>Dritter Absatz.</absatz>',
+    );
+    expect(unclosed.marginNumberDoubt).toBe(false);
+    expect(
+      unclosed.documentAst.blocks.map((b) =>
+        b.type === "paragraph" ? b.number : undefined,
+      ),
+    ).toEqual([1, 2, 3]);
+
+    const straightClose = parseBody(
+      '<absatz ct="text">1<tab/>Zitat „eröffnet" geschlossen.</absatz>' +
+        '<absatz ct="text">2<tab/>Weiter im Text.</absatz>' +
+        '<absatz ct="text">3<tab/>„Wörtliches Zitat“ am Beginn.</absatz>',
+    );
+    expect(straightClose.marginNumberDoubt).toBe(false);
+    expect(
+      straightClose.documentAst.blocks.map((b) =>
+        b.type === "paragraph" ? b.number : undefined,
+      ),
+    ).toEqual([1, 2, 3]);
+  });
+
+  it("flags doubt when a non-sequential XML tab number follows an unclosed quote", () => {
+    const parsed = parseBody(
+      '<absatz ct="text">1<tab/>Erster Absatz.</absatz>' +
+        '<absatz ct="text">2<tab/>Zweiter mit „offenem Zitat</absatz>' +
+        '<absatz ct="text">7<tab/>Sprung im offenen Zitat.</absatz>',
+    );
+    expect(parsed.marginNumberDoubt).toBe(true);
+    expect(
+      parsed.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
 });

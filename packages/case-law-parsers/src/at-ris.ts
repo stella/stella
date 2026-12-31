@@ -377,16 +377,18 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
 const OPENING_QUOTE_RE = /^[„"»«]/u;
 const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
 
-const quoteDelta = (text: string): number => {
-  let delta = 0;
+const updateQuoteDepth = (depth: number, text: string): number => {
+  let current = depth;
   for (const ch of text) {
     if (ch === "„" || ch === "»") {
-      delta += 1;
-    } else if (ch === "“" || ch === "«") {
-      delta -= 1;
+      current += 1;
+    } else if (ch === "“" || ch === "”" || ch === "«") {
+      current = Math.max(0, current - 1);
+    } else if (ch === '"' && current > 0) {
+      current -= 1;
     }
   }
-  return delta;
+  return current;
 };
 
 type ResolvedMarginNumbers = {
@@ -398,9 +400,11 @@ const isStrictSequenceFromOne = (values: readonly number[]): boolean =>
   values.length >= 2 && values.every((value, index) => value === index + 1);
 
 /**
- * Resolve XML `N<tab/>` margin numbers in court body sections. Excludes
- * paragraphs inside a quoted judgment, and flags doubt (leaving all blocks
- * unnumbered) on any gap or sequence not starting at 1.
+ * Resolve XML `N<tab/>` margin numbers in court body sections. A rising-by-one
+ * XML tab sequence is proof by itself so an unclosed or differently closed
+ * quotation cannot silence later paragraphs. Non-sequential numbers inside a
+ * closed quotation are skipped; any other break or unclosed-quote jump sets
+ * `doubt: true` and leaves all blocks unnumbered.
  */
 const resolveXmlMarginNumbers = (
   units: readonly RisItem[],
@@ -410,6 +414,8 @@ const resolveXmlMarginNumbers = (
 ): ResolvedMarginNumbers => {
   const candidates: { unitIndex: number; number: number }[] = [];
   let quoteDepth = 0;
+  let expected = 1;
+  let skippedInUnclosedQuote = false;
 
   for (const [index, unit] of units.entries()) {
     const line = rendered[index];
@@ -424,14 +430,27 @@ const resolveXmlMarginNumbers = (
         : text.replace(LEADING_MARGIN_NUMBER_RE, "");
     const opensQuote = OPENING_QUOTE_RE.test(postNumber);
     const isQuoted = quoteDepth > 0 || opensQuote;
-    const nextDepth = Math.max(0, quoteDepth + quoteDelta(postNumber));
+    const nextDepth = updateQuoteDepth(quoteDepth, postNumber);
 
-    if (inBody && unit.marginNumber !== undefined && !isQuoted) {
-      candidates.push({ unitIndex: index, number: unit.marginNumber });
+    if (inBody && unit.marginNumber !== undefined) {
+      if (unit.marginNumber === expected && (!isQuoted || expected > 1)) {
+        candidates.push({ unitIndex: index, number: unit.marginNumber });
+        expected += 1;
+      } else if (isQuoted) {
+        skippedInUnclosedQuote = true;
+      } else {
+        return { numbers: new Map(), doubt: true };
+      }
     }
     quoteDepth = nextDepth;
+    if (quoteDepth === 0) {
+      skippedInUnclosedQuote = false;
+    }
   }
 
+  if (skippedInUnclosedQuote) {
+    return { numbers: new Map(), doubt: true };
+  }
   if (candidates.length === 0) {
     return { numbers: new Map(), doubt: false };
   }
