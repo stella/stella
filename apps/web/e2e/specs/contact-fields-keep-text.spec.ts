@@ -50,7 +50,13 @@ const test = base.extend<object, { person: TemporaryOrganization }>({
         for (const step of [removeSecond, openFirst, person.cleanup]) {
           const done = await Result.tryPromise(step);
           if (Result.isError(done)) {
-            failures.push(String(done.error.cause));
+            const { cause } = done.error;
+            // The person's own cleanup keeps the server's answer as its cause.
+            failures.push(
+              cause instanceof Error && cause.cause instanceof Error
+                ? `${cause.message}: ${cause.cause.message}`
+                : String(cause),
+            );
           }
         }
         expect(failures, "removing the person's organizations").toEqual([]);

@@ -20,6 +20,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { act, cleanup, render, waitFor, fireEvent } =
   await import("@testing-library/react");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { PendingCacheScope } = await import("@/components/pending-cache");
 const { PendingTextIntlScope } = await import("@/components/pending-text");
@@ -29,6 +30,9 @@ const { memberSessionFor } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { pageWorkUnderWay } = await import("@/lib/account/page-work");
+const { openWorkNow } = await import("@/hooks/open-work");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
@@ -100,6 +104,11 @@ const renderProfile = async (
     }).queryKey,
     citationCheckSettings(feature),
   );
+  // Unsaved text asks before the page is left, so the fields need a router.
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory(),
+    routeTree: router.createRootRoute(),
+  });
   const view = render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -118,7 +127,9 @@ const renderProfile = async (
           <FormattingProvider locale="en-GB" timeZone="UTC">
             <PendingTextIntlScope formattingLocale="en-GB">
               <PendingCacheScope client={client}>
-                {phase === "loaded" ? <ProfilePage /> : <ProfilePending />}
+                <router.RouterContextProvider router={appRouter}>
+                  {phase === "loaded" ? <ProfilePage /> : <ProfilePending />}
+                </router.RouterContextProvider>
               </PendingCacheScope>
             </PendingTextIntlScope>
           </FormattingProvider>
@@ -127,7 +138,7 @@ const renderProfile = async (
     </QueryClientProvider>,
   );
   await act(async () => await Promise.resolve());
-  return view;
+  return { ...view, client };
 };
 
 test("the three names keep their limits and the date fold opens all four choices", async () => {
@@ -187,6 +198,119 @@ test("the three names keep their limits and the date fold opens all four choices
   expect(fold?.getAttribute("aria-expanded")).toBe("false");
   expect(fold?.textContent).toContain(messages.appearance.weekStartMonday);
 });
+
+const unsaved = () => [
+  isTypedTextHeld(),
+  openWorkNow().some((work) => work.isUnsaved()),
+];
+type NameAnswer = "answer-lost" | "refused" | "stored";
+/** Holds each save of a name until the test answers it. */
+const holdNames = () => {
+  const account = serveAccount();
+  const serve = globalThis.fetch;
+  const saves: PromiseWithResolvers<NameAnswer>[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (!request.url.endsWith("/update-user")) {
+        return await serve(request);
+      }
+      const save = Promise.withResolvers<NameAnswer>();
+      saves.push(save);
+      const answer = await save.promise;
+      if (answer !== "refused") {
+        Object.assign(
+          account,
+          v.parse(v.record(v.string(), v.string()), await request.json()),
+        );
+      }
+      return answer === "stored"
+        ? Response.json({ status: true })
+        : Response.json({ message: "Unavailable" }, { status: 503 });
+    },
+    { preconnect: () => undefined },
+  );
+  const answer = async (index: number, value: NameAnswer) => {
+    await waitFor(() => expect(saves).toHaveLength(index + 1));
+    // A save under way is not stored yet.
+    expect(unsaved()).toEqual([true, true]);
+    saves[index]?.resolve(value);
+  };
+  return { answer, saves };
+};
+
+test.each([
+  messages.common.displayName,
+  messages.settings.account.nameInWord,
+  messages.settings.account.initialsInWord,
+])("the field %s counts as unsaved until it is stored", async (name) => {
+  const { answer, saves } = holdNames();
+  const view = await renderProfile("enabled");
+  const field = view.getByRole("textbox", { name });
+  const type = (value: string) =>
+    fireEvent.change(field, { target: { value } });
+  expect(unsaved()).toEqual([false, false]);
+  type("Typed");
+  expect(unsaved()).toEqual([true, true]);
+  fireEvent.blur(field);
+  // Before the request goes out: a sign-out now waits for the save.
+  expect([...pageWorkUnderWay()]).toEqual(["write"]);
+  await answer(0, "refused");
+  await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+  expect(view.getByDisplayValue("Typed")).toBe(field);
+  expect(unsaved()).toEqual([true, true]);
+
+  fireEvent.blur(field);
+  await answer(1, "stored");
+  await waitFor(() => expect(unsaved()).toEqual([false, false]));
+  expect(view.getByDisplayValue("Typed")).toBe(field);
+
+  // Typed back to the stored name there is nothing a save would store.
+  type("Typed again");
+  expect(unsaved()).toEqual([true, true]);
+  type("Typed ");
+  expect(unsaved()).toEqual([false, false]);
+  fireEvent.blur(field);
+  expect(saves).toHaveLength(2);
+});
+
+test("a name stored with a space at its end is not unsaved", async () => {
+  const { saves } = holdNames();
+  const view = await renderProfile("enabled");
+  await act(async () => {
+    view.client.setQueryData(sessionOptions.queryKey, {
+      ...session,
+      user: { ...session.user, name: "Stored " },
+    });
+  });
+  const field = view.getByRole("textbox", {
+    name: messages.common.displayName,
+  });
+  await waitFor(() => expect(field.getAttribute("value")).toBe("Stored "));
+  expect(unsaved()).toEqual([false, false]);
+  fireEvent.focus(field);
+  fireEvent.blur(field);
+  expect(saves).toEqual([]);
+});
+
+test("a name whose answer was lost is no longer unsaved once the session holds it", async () => {
+  const { answer } = holdNames();
+  const view = await renderProfile("enabled");
+  const field = view.getByRole("textbox", {
+    name: messages.common.displayName,
+  });
+  fireEvent.change(field, { target: { value: "Typed" } });
+  fireEvent.blur(field);
+  await answer(0, "answer-lost");
+  await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+  expect(unsaved()).toEqual([true, true]);
+  await act(
+    async () =>
+      await view.client.refetchQueries({ queryKey: sessionOptions.queryKey }),
+  );
+  await waitFor(() => expect(unsaved()).toEqual([false, false]));
+});
+
 test("deleting an account requires the full confirmation phrase", async () => {
   serveAccount();
   const view = await renderProfile("enabled");

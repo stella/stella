@@ -9,6 +9,7 @@
 import { useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -32,6 +33,7 @@ import { SettingsRow } from "@stll/ui/settings";
 
 import { BlockingForm } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useUnsavedField } from "@/hooks/use-unsaved-field";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -488,16 +490,26 @@ export const DocumentTypeRow = ({
     },
   });
 
+  const label = draft?.trim() ?? "";
+  const isRenamed = label !== "" && label !== savedLabel;
+  const trackRename = useUnsavedField(isRenamed ? label : null);
+
   const commitRename = () => {
     if (draft === null || renameMutation.isPending) {
       return;
     }
-    const label = draft.trim();
-    if (label.length === 0 || label === savedLabel) {
+    if (!isRenamed) {
       setDraft(null);
       return;
     }
-    renameMutation.mutate(label);
+    // The mutation says why a name was not stored.
+    const save = async () =>
+      Result.isOk(
+        await Result.tryPromise(
+          async () => await renameMutation.mutateAsync(label),
+        ),
+      );
+    detached(trackRename(save), "document-types-card.rename");
   };
 
   const invalid =

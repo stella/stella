@@ -190,7 +190,7 @@ function ProfileField({
         name === "name" ? t("settings.account.displayNameRequired") : undefined
       }
       state={fieldState()}
-      onSave={(value) => update.mutate(value)}
+      onSave={update.mutateAsync}
     />
   );
 }
