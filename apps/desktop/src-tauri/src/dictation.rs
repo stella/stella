@@ -1056,6 +1056,10 @@ pub fn tray_state(app: &AppHandle) -> Option<DictationInTray> {
 /// A build that can run the model, for an account the server enabled and
 /// an organization that did not turn dictation off.
 pub(crate) fn access(app: &AppHandle) -> DictationAccess {
+  #[cfg(feature = "proof-windows-dictation")]
+  if crate::dictation_proof::active() {
+    return DictationAccess::Available;
+  }
   DictationAccess::of(
     SUPPORTED,
     app
@@ -1076,6 +1080,10 @@ fn model_path() -> Option<PathBuf> {
 /// The model file, once a complete download sits at its path. Its digest was
 /// checked before the rename that put it there.
 pub fn installed_model() -> Option<PathBuf> {
+  #[cfg(feature = "proof-windows-dictation")]
+  if let Some(path) = crate::dictation_proof::model_path() {
+    return Some(path);
+  }
   model_path().filter(|path| {
     std::fs::symlink_metadata(path)
       .is_ok_and(|meta| meta.is_file() && meta.len() == MODEL_BYTES)
@@ -2276,6 +2284,8 @@ pub fn started(app: &AppHandle) {
 /// The server's decision, applied whenever it arrives or changes. Nothing
 /// listens for the shortcut until it says this account may dictate.
 pub fn apply_feature_gate(app: &AppHandle, enabled: bool) {
+  #[cfg(feature = "proof-windows-dictation")]
+  let enabled = enabled || crate::dictation_proof::active();
   let (wanted, running) = app
     .state::<DictationState>()
     .update(|inner| (inner.enabled, inner.commands.is_some()));

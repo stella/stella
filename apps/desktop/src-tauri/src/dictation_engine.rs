@@ -1609,6 +1609,13 @@ fn type_checked(
       _ => AppClass::Other,
     },
   };
+  #[cfg(feature = "proof-windows-dictation")]
+  let proof_runs = crate::dictation_proof::formatted_runs();
+  #[cfg(feature = "proof-windows-dictation")]
+  let (cleaned, class) = match proof_runs.as_deref() {
+    Some(runs) => (Some(runs), AppClass::Rich),
+    None => (cleaned, class),
+  };
   let strokes = dictation_continuation::join(
     dictation_cleanup::strokes(text, cleaned, class),
     joining,
@@ -2687,12 +2694,107 @@ impl Startup {
   }
 }
 
+#[cfg(feature = "proof-windows-dictation")]
+fn open_proof_into_tape(
+  tape: &Shared,
+  limit: usize,
+  metered: bool,
+) -> Option<crate::dictation_proof::ProofStream> {
+  let shared = Arc::clone(tape);
+  let heard = Arc::new(AtomicBool::new(false));
+  crate::dictation_proof::ProofStream::open(move |chunk| {
+    let mut tape = lock(&shared);
+    tape.observe(chunk, &heard);
+    let room = limit.saturating_sub(tape.taken + tape.samples.len());
+    let take = chunk.len().min(room);
+    if take > 0 {
+      tape.samples.extend_from_slice(&chunk[..take]);
+    }
+    if metered {
+      tape.push_level(level_dbfs(chunk));
+    }
+  })
+}
+
+#[cfg(feature = "proof-windows-dictation")]
+fn capture_proof(
+  meter: Option<&(AppHandle, Arc<AtomicBool>)>,
+  ready: &Sender<Result<Opened, OpenFailure>>,
+  signals: &Signals,
+) {
+  let metered = meter.is_some();
+  let channels = crate::dictation_proof::CHANNELS;
+  let rate = crate::dictation_proof::SAMPLE_RATE;
+  let limit = MAX_RECORDING_SECONDS * rate as usize * channels;
+  let tape: Shared = Arc::new(Mutex::new(Tape {
+    input: Some(Arc::new(InputDevice {
+      id: "proof-input".to_owned(),
+      name: "Proof Input".to_owned(),
+      bluetooth: false,
+      built_in: true,
+    })),
+    ..Tape::default()
+  }));
+  let opened = Opened {
+    tape: Arc::clone(&tape),
+    channels,
+    rate,
+    limit,
+    device: Some("Proof Input".to_owned()),
+    missing: None,
+    lid_closed: false,
+  };
+  let stream = open_proof_into_tape(&tape, limit, metered);
+  let handed = stream
+    .as_ref()
+    .map(|_| opened.clone())
+    .ok_or(OpenFailure::Microphone);
+  if ready.send(handed).is_err() {
+    return;
+  }
+  let Some(stream) = stream else {
+    return;
+  };
+  let started = Instant::now();
+  keep_capturing(
+    stream,
+    &opened.tape,
+    signals,
+    if metered {
+      METER_INTERVAL
+    } else {
+      WATCH_INTERVAL
+    },
+    || Moment {
+      monotonic: started.elapsed(),
+      wall: SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default(),
+    },
+    |_, _, _| {
+      let Some((app, _)) = meter else { return };
+      let dbfs = lock(&opened.tape).take_level();
+      if dictation_preview::accepts_level(app)
+        && let Some(dbfs) = dbfs
+      {
+        dictation_preview::level(app, dbfs);
+      }
+    },
+    |_attempt| open_proof_into_tape(&opened.tape, opened.limit, metered),
+  );
+}
+
 fn capture(
   choice: Option<&Choice>,
   meter: Option<&(AppHandle, Arc<AtomicBool>)>,
   ready: &Sender<Result<Opened, OpenFailure>>,
   signals: &Signals,
 ) {
+  #[cfg(feature = "proof-windows-dictation")]
+  if crate::dictation_proof::active() {
+    capture_proof(meter, ready, signals);
+    return;
+  }
   let metered = meter.is_some();
   let opened = open_stream(choice, metered, &signals.sender, 0);
   let handed = opened
