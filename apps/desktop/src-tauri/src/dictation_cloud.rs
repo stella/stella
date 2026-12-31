@@ -38,6 +38,7 @@ use crate::{
   dictation_ai::{Binding, Permission},
   dictation_audio::{MODEL_SAMPLE_RATE, samples_in},
   dictation_cleanup::{self, dictation_account},
+  dictation_live::{CLOUD_WINDOW, CloudBudget, RECORDING_BUDGET_RESERVE, SlotWait},
   dictation_models::{self, ListRead, Looked},
   feature_gate::{DesktopFeature, FeatureGates},
   http_client::{DesktopHttpClient, HttpClientOptions},
@@ -48,14 +49,16 @@ const FAILURE: &str = "dictation transcription request failed";
 const UNAVAILABLE: &str = "stella AI transcription is not enabled for this account";
 const STOPPED: &str = "dictation no longer goes to stella AI";
 const TIMED_OUT: &str = "stella AI transcription timed out";
-/// stella AI returned 429/503 (not a model refusal) or a passing failure:
-/// retry when budget allows.
-const RETRY_LATER: &str = "stella AI is temporarily busy";
+const BUDGET_EXHAUSTED: &str = "stella AI transcription budget exhausted";
+/// stella AI returned 429 or non-model-refusal 503: server says wait.
+const BUSY: &str = "stella AI is temporarily busy";
+/// Network error, reset, 408, or other 5xx: server is away.
+const AWAY: &str = "stella AI is temporarily unreachable";
 /// stella AI returned 401/403: refresh sign-in/feature access once before
 /// treating the refusal as final.
 const AUTH_REFUSED: &str = "stella AI refused sign-in";
-/// Maximum transient 429/503 retries for one recording piece before failing.
-const RECORDING_RETRY_LATER_ATTEMPTS: usize = 4;
+/// Maximum transient retries for one recording piece before failing.
+const RECORDING_RETRY_ATTEMPTS: usize = 4;
 /// stella AI does not take the model a chunk named: the model list changed.
 const MODEL_REFUSED: &str = "stella AI refused the transcription model";
 /// The stored model is no longer offered and no model of its class is:
@@ -388,11 +391,7 @@ async fn read_body(
   limit: usize,
 ) -> Result<Vec<u8>, String> {
   let mut body = Vec::new();
-  while let Some(chunk) = response
-    .chunk()
-    .await
-    .map_err(request_cause_logged(RETRY_LATER))?
-  {
+  while let Some(chunk) = response.chunk().await.map_err(request_cause_logged(AWAY))? {
     if body.len() + chunk.len() > limit {
       return Err("stella AI answer is too large".to_string());
     }
@@ -427,20 +426,20 @@ fn retry_after_delay(headers: &reqwest::header::HeaderMap) -> Duration {
   crate::dictation_live::retry_after_from_header(raw, chrono::Utc::now())
 }
 
-/// Maps a non-success HTTP status and body to a model refusal, passing retry,
-/// one-shot sign-in refresh refusal, or permanent invalid-request error.
+/// Maps a non-success HTTP status and body to a model refusal, BUSY (429/503),
+/// AWAY (408/5xx), one-shot auth refresh (401/403), or permanent 4xx refusal.
 fn classify_status_error(status: reqwest::StatusCode, body: &[u8]) -> String {
   if refuses_model(status, body) {
     return MODEL_REFUSED.to_string();
   }
   if matches!(
     status,
-    reqwest::StatusCode::TOO_MANY_REQUESTS
-      | reqwest::StatusCode::SERVICE_UNAVAILABLE
-      | reqwest::StatusCode::REQUEST_TIMEOUT
-  ) || status.is_server_error()
-  {
-    return RETRY_LATER.to_string();
+    reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+  ) {
+    return BUSY.to_string();
+  }
+  if status == reqwest::StatusCode::REQUEST_TIMEOUT || status.is_server_error() {
+    return AWAY.to_string();
   }
   if matches!(
     status,
@@ -451,28 +450,30 @@ fn classify_status_error(status: reqwest::StatusCode, body: &[u8]) -> String {
   refused(status)
 }
 
-/// Classifies an internal transcription error into a passing [`CloudError::RetryLater`]
-/// or a final [`CloudError::Failed`]. A 401/403 triggers at most one sign-in/feature
-/// refresh before counting as final.
+/// Classifies an internal transcription error into [`CloudError::Busy`],
+/// [`CloudError::Away`], or [`CloudError::No`]. A 401/403 triggers at most one
+/// sign-in/feature refresh before counting as `No`.
 fn classify_transcribe_error(
   err: String,
   auth_refreshed: &mut bool,
   on_auth_refresh: impl FnOnce(),
 ) -> CloudError {
-  if err == RETRY_LATER || err == TIMED_OUT {
-    return CloudError::RetryLater;
+  if err == BUSY {
+    return CloudError::Busy;
+  }
+  if err == AWAY || err == TIMED_OUT {
+    return CloudError::Away;
   }
   if err == AUTH_REFUSED && !*auth_refreshed {
     *auth_refreshed = true;
     on_auth_refresh();
-    return CloudError::RetryLater;
+    return CloudError::Away;
   }
-  CloudError::Failed(err)
+  CloudError::No(err)
 }
 
-/// A chunk's answer, [`MODEL_REFUSED`] when the API refused its model,
-/// [`RETRY_LATER`] on passing 408/429/5xx failures, [`AUTH_REFUSED`] on
-/// 401/403, or a permanent refusal for invalid 4xx requests.
+/// A chunk's answer: [`MODEL_REFUSED`], [`BUSY`] (noting server `Retry-After`
+/// in [`CloudBudget::shared`]), [`AWAY`], [`AUTH_REFUSED`], or permanent 4xx.
 async fn read_chunk_answer(response: reqwest::Response) -> Result<Vec<u8>, String> {
   let status = response.status();
   if status.is_success() {
@@ -487,7 +488,7 @@ async fn read_chunk_answer(response: reqwest::Response) -> Result<Vec<u8>, Strin
     .await
     .unwrap_or_default();
   let classified = classify_status_error(status, &body);
-  if classified == RETRY_LATER
+  if classified == BUSY
     && let Some(delay) = delay
   {
     crate::dictation_live::CloudBudget::shared().note_retry_after(delay);
@@ -598,7 +599,7 @@ async fn send_chunk(
       &client(chunk.timeout)?,
       &contract().transcribe_path,
       |request| request.multipart(form),
-      request_cause_logged(RETRY_LATER),
+      request_cause_logged(AWAY),
     )
     .await?;
   chunk_text(response).await
@@ -624,7 +625,7 @@ async fn send_recording_chunk(
   )?
   .send()
   .await
-  .map_err(request_cause_logged(RETRY_LATER))?;
+  .map_err(request_cause_logged(AWAY))?;
   chunk_text(response).await
 }
 
@@ -639,52 +640,41 @@ async fn chunk_text(response: reqwest::Response) -> Result<String, String> {
 /// Sends `pieces` in order, each within [`CHUNK_TIMEOUT`] and all active
 /// upload time within `budget`, asking `allowed` before every one; the first
 /// refusal, failure or timeout stops the rest.
-#[cfg(test)]
-async fn upload<F>(
-  pieces: Vec<Vec<u8>>,
-  budget: Duration,
-  allowed: impl Fn() -> bool,
-  mut send: impl FnMut(Vec<u8>) -> F,
-) -> Result<String, String>
-where
-  F: Future<Output = Result<String, String>>,
-{
-  let active_budget = Cell::new(budget);
-  upload_with_slots(
-    pieces,
-    allowed,
-    || async { Ok(()) },
-    |piece| {
-      let fut = (!active_budget.get().is_zero()).then(|| send(piece));
-      let active_budget = &active_budget;
-      async move {
-        let Some(fut) = fut else {
-          return Err(TIMED_OUT.to_string());
-        };
-        send_timed(active_budget, || fut).await
-      }
-    },
-  )
-  .await
+fn deadline_after(limit: Duration) -> tokio::time::Instant {
+  tokio::time::Instant::now() + limit
 }
 
-/// Runs one active HTTP request within `CHUNK_TIMEOUT.min(budget)` and deducts
-/// only its elapsed time from `budget`. Slot waits stay outside this helper so
-/// waiting for a rate-limit slot never exhausts `CHUNK_TIMEOUT` or `DEADLINE`.
-async fn send_timed<T, F>(
+/// Runs one active request within `min(max_cap, budget, deadline_left)` and
+/// deducts its elapsed time from `budget`. Exhausting `budget` returns
+/// [`BUDGET_EXHAUSTED`] (`No`); hitting `max_cap` or `deadline` returns
+/// [`TIMED_OUT`] (`Away`).
+async fn run_timed<T, F>(
   budget: &Cell<Duration>,
-  make: impl FnOnce() -> F,
+  max_cap: Duration,
+  deadline: Option<tokio::time::Instant>,
+  make: impl FnOnce(Duration) -> F,
 ) -> Result<T, String>
 where
   F: Future<Output = Result<T, String>>,
 {
   let remaining = budget.get();
   if remaining.is_zero() {
-    return Err(TIMED_OUT.to_string());
+    return Err(BUDGET_EXHAUSTED.to_string());
+  }
+  let mut cap = max_cap.min(remaining);
+  if let Some(dl) = deadline {
+    cap = cap.min(dl.saturating_duration_since(tokio::time::Instant::now()));
+    if cap.is_zero() {
+      return Err(TIMED_OUT.to_string());
+    }
   }
   let started = tokio::time::Instant::now();
-  let result = within(CHUNK_TIMEOUT.min(remaining), TIMED_OUT, make()).await;
-  budget.set(remaining.saturating_sub(started.elapsed()));
+  let result = within(cap, TIMED_OUT, make(cap)).await;
+  let left = remaining.saturating_sub(started.elapsed());
+  budget.set(left);
+  if left.is_zero() && matches!(&result, Err(err) if err == TIMED_OUT) {
+    return Err(BUDGET_EXHAUSTED.to_string());
+  }
   result
 }
 
@@ -809,28 +799,34 @@ fn same_class_model<'a>(
     })
 }
 
-/// `future`'s result within what is left of `budget`, which then loses the
-/// time the future took, whether it answered, failed or ran out.
-async fn spend<T>(
-  budget: &mut Duration,
+/// Runs `future` until it finishes or `cancelled` becomes true, dropping an
+/// in-flight request immediately on cancel.
+async fn run_cancellable<T>(
+  cancelled: &AtomicBool,
   future: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
-  if budget.is_zero() {
-    return Err(TIMED_OUT.to_string());
+  let cancel = async {
+    while !cancelled.load(Ordering::SeqCst) {
+      tokio::time::sleep(crate::dictation_live::WAIT_POLL_STEP).await;
+    }
+  };
+  tokio::select! {
+    biased;
+    () = cancel => Err(STOPPED.to_string()),
+    result = future => result,
   }
-  let started = tokio::time::Instant::now();
-  let result = within(*budget, TIMED_OUT, future).await;
-  *budget = budget.saturating_sub(started.elapsed());
-  result
 }
 
 /// Outcome of [`CloudSession::transcribe`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CloudError {
-  /// Transient 429/503 refusal or slot wait exhaustion: caller may retry later.
-  RetryLater,
-  /// Permanent failure or cancellation.
-  Failed(String),
+  /// 429 or non-model-refusal 503 (or slot wait exhausted): server says wait.
+  Busy,
+  /// Network error, reset, timeout, 5xx, account lease unavailable, or first
+  /// 401/403 refresh.
+  Away,
+  /// Permanent refusal, cancellation, or session 120 s budget exhausted.
+  No(String),
 }
 
 /// One dictation's way to stella AI. Every stretch is uploaded the way a
@@ -927,17 +923,27 @@ impl CloudSession {
     ));
   }
 
+  /// Whether this session can attempt a cloud request at all.
+  pub(crate) fn is_ready(&self) -> bool {
+    !self.budget.is_zero() && !self.stored_model_unreadable && self.binding.is_some()
+  }
+
   /// The text of one stretch of 16 kHz audio, or an error that names no
-  /// audio and no text. `slot_wait` is the remaining budget for any extra WAV
-  /// piece or model-refusal retry slot wait; any time spent waiting is
-  /// deducted from it.
+  /// audio and no text. When `limit` is `Some`, the entire attempt (including
+  /// any extra piece or model-refusal retry) is bounded to at most `limit`.
   pub(crate) fn transcribe(
     &mut self,
     samples: &[f32],
-    slot_wait: &mut Duration,
+    limit: Option<Duration>,
   ) -> Result<String, CloudError> {
     if samples.is_empty() {
       return Ok(String::new());
+    }
+    if self.budget.is_zero() {
+      return Err(CloudError::No(BUDGET_EXHAUSTED.to_string()));
+    }
+    if self.cancelled.load(Ordering::SeqCst) {
+      return Err(CloudError::No(STOPPED.to_string()));
     }
     let pieces = chunks(samples, MODEL_SAMPLE_RATE)
       .into_iter()
@@ -947,15 +953,16 @@ impl CloudSession {
       .iter()
       .any(|piece| piece.len() > contract().max_audio_bytes)
     {
-      return Err(CloudError::Failed(
+      return Err(CloudError::No(
         "dictation audio is larger than stella AI accepts".to_string(),
       ));
     }
     let mut budget = self.budget;
-    let total_cap = DEADLINE + *slot_wait;
+    let total_cap = limit.unwrap_or(DEADLINE + CLOUD_WINDOW);
+    let cancelled = Arc::clone(&self.cancelled);
     let text = dictation_cleanup::bounded(
       total_cap,
-      self.send_within(&mut budget, slot_wait, pieces),
+      run_cancellable(&cancelled, self.send_within(&mut budget, limit, pieces)),
     );
     self.budget = budget;
     match text {
@@ -973,9 +980,12 @@ impl CloudSession {
         },
       )),
       None => {
-        self.budget = Duration::ZERO;
-        *slot_wait = Duration::ZERO;
-        Err(CloudError::RetryLater)
+        if limit.is_none() {
+          self.budget = Duration::ZERO;
+          Err(CloudError::No(BUDGET_EXHAUSTED.to_string()))
+        } else {
+          Err(CloudError::Away)
+        }
       }
     }
   }
@@ -1059,11 +1069,14 @@ impl CloudSession {
   async fn send_within(
     &mut self,
     budget: &mut Duration,
-    slot_wait: &mut Duration,
+    limit: Option<Duration>,
     pieces: Vec<Vec<u8>>,
   ) -> Result<String, String> {
-    let model = RefCell::new(spend(budget, self.model()).await?);
-    // The list is read again at most once a dictation.
+    let deadline = limit.map(deadline_after);
+    let active_budget = Cell::new(*budget);
+    let model = RefCell::new(
+      run_timed(&active_budget, *budget, deadline, |_| self.model()).await?,
+    );
     let may_read_again = Cell::new(!self.read_again);
     let replacement = RefCell::new(None);
     let app = &self.app;
@@ -1073,47 +1086,57 @@ impl CloudSession {
     let refused_model = model.borrow().clone();
     let binding = self.binding.as_ref().ok_or(UNAVAILABLE)?;
     let cancelled = &self.cancelled;
-    // The first HTTP request in `transcribe()` already reserved its slot in
-    // `Transcription::upload_front`; every extra WAV piece and model-refusal
-    // retry takes a fresh slot asynchronously before sending.
-    let shared_budget = crate::dictation_live::CloudBudget::shared();
-    let slot_waiter = ExtraSlotWaiter::new(&shared_budget, *slot_wait, cancelled);
-    let active_budget = Cell::new(*budget);
-    let text = slot_waiter
-      .upload_pieces(
-        pieces,
-        || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
-        |piece| {
-          let slot_waiter = &slot_waiter;
-          let refused_model = &refused_model;
-          let active_budget = &active_budget;
-          send_replacing(
-            piece,
-            &model,
-            &may_read_again,
-            &replacement,
-            move |piece, model| async move {
-              send_timed(active_budget, || {
-                send_piece(app, binding, piece, &model, language, words)
-              })
-              .await
-            },
-            move || {
-              replace_for_retry(
-                active_budget,
-                move || replacing(app, stored, refused_model),
-                move || slot_waiter.take_slot(),
-                move || {
-                  dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst)
-                },
-              )
-            },
-          )
-        },
-      )
-      .await;
+    let shared_budget = CloudBudget::shared();
+    let first_slot_taken = Cell::new(true);
+    let take_extra_slot = || {
+      let shared_budget = &shared_budget;
+      let first_slot_taken = &first_slot_taken;
+      async move {
+        if first_slot_taken.replace(false) {
+          return Ok(());
+        }
+        let max_wait = deadline.map_or(CLOUD_WINDOW, |dl| {
+          dl.saturating_duration_since(tokio::time::Instant::now())
+        });
+        match shared_budget.wait_and_take(0, max_wait, cancelled).await {
+          SlotWait::Taken => Ok(()),
+          SlotWait::Cancelled => Err(STOPPED.to_string()),
+          SlotWait::TimedOut => Err(BUSY.to_string()),
+        }
+      }
+    };
+    let text = upload_with_slots(
+      pieces,
+      || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
+      take_extra_slot,
+      |piece| {
+        let refused_model = &refused_model;
+        let active_budget = &active_budget;
+        send_replacing(
+          piece,
+          &model,
+          &may_read_again,
+          &replacement,
+          move |piece, model| async move {
+            run_timed(active_budget, CHUNK_TIMEOUT, deadline, |timeout| {
+              send_piece(app, binding, piece, &model, language, words, timeout)
+            })
+            .await
+          },
+          move || {
+            replace_for_retry(
+              active_budget,
+              deadline,
+              move || replacing(app, stored, refused_model),
+              take_extra_slot,
+              move || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
+            )
+          },
+        )
+      },
+    )
+    .await;
     *budget = active_budget.get();
-    *slot_wait = slot_waiter.remaining();
     self.read_again |= !may_read_again.get();
     if let Some((choice, offered)) = replacement.into_inner() {
       self.adopt(&choice, &offered)?;
@@ -1122,70 +1145,11 @@ impl CloudSession {
   }
 }
 
-/// Shared slot-wait budget for extra WAV pieces and model-refusal retries
-/// within one [`CloudSession::transcribe`] call.
-struct ExtraSlotWaiter<'a> {
-  cloud_budget: &'a crate::dictation_live::CloudBudget,
-  cancelled: &'a AtomicBool,
-  first_slot_taken: Cell<bool>,
-  wait_budget: Cell<Duration>,
-}
-
-impl<'a> ExtraSlotWaiter<'a> {
-  const fn new(
-    cloud_budget: &'a crate::dictation_live::CloudBudget,
-    slot_wait: Duration,
-    cancelled: &'a AtomicBool,
-  ) -> Self {
-    Self {
-      cloud_budget,
-      cancelled,
-      first_slot_taken: Cell::new(true),
-      wait_budget: Cell::new(slot_wait),
-    }
-  }
-
-  fn remaining(&self) -> Duration {
-    self.wait_budget.get()
-  }
-
-  async fn take_slot(&self) -> Result<(), String> {
-    if self.first_slot_taken.replace(false) {
-      return Ok(());
-    }
-    let started = tokio::time::Instant::now();
-    let outcome = self
-      .cloud_budget
-      .wait_and_take(0, self.wait_budget.get(), self.cancelled)
-      .await;
-    self
-      .wait_budget
-      .set(self.wait_budget.get().saturating_sub(started.elapsed()));
-    match outcome {
-      crate::dictation_live::SlotWait::Taken => Ok(()),
-      crate::dictation_live::SlotWait::Cancelled => Err(STOPPED.to_string()),
-      crate::dictation_live::SlotWait::TimedOut => Err(RETRY_LATER.to_string()),
-    }
-  }
-
-  async fn upload_pieces<F, Fut>(
-    &self,
-    pieces: Vec<Vec<u8>>,
-    allowed: impl Fn() -> bool,
-    send_piece: F,
-  ) -> Result<String, String>
-  where
-    F: FnMut(Vec<u8>) -> Fut,
-    Fut: Future<Output = Result<String, String>>,
-  {
-    upload_with_slots(pieces, allowed, || self.take_slot(), send_piece).await
-  }
-}
-
-/// Reads a replacement model within `active_budget`, then acquires a retry
-/// slot and re-checks whether cloud transcription is still allowed.
+/// Reads a replacement model within `active_budget` and `deadline`, then
+/// acquires a retry slot and re-checks whether cloud transcription is allowed.
 async fn replace_for_retry<X, R, RFut, S, SFut, A>(
   active_budget: &Cell<Duration>,
+  deadline: Option<tokio::time::Instant>,
   find_replacement: R,
   take_retry_slot: S,
   still_allowed: A,
@@ -1197,10 +1161,11 @@ where
   SFut: Future<Output = Result<(), String>>,
   A: FnOnce() -> bool,
 {
-  let next = send_timed(active_budget, find_replacement).await?;
+  let next = run_timed(active_budget, CHUNK_TIMEOUT, deadline, |_| {
+    find_replacement()
+  })
+  .await?;
   if next.is_some() {
-    // Acquire retry slot OUTSIDE `send_timed` so waiting never hits
-    // `CHUNK_TIMEOUT` or consumes `DEADLINE`.
     take_retry_slot().await?;
     if !still_allowed() {
       return Err(STOPPED.to_string());
@@ -1311,6 +1276,7 @@ async fn send_piece(
   model: &ChosenModel,
   language: Option<&str>,
   words: &[String],
+  timeout: Duration,
 ) -> Result<String, String> {
   let gates = app.try_state::<FeatureGates>().ok_or(UNAVAILABLE)?;
   let permission = Permission::obtain(&gates, binding)
@@ -1327,7 +1293,7 @@ async fn send_piece(
       vocabulary: chunk_vocabulary(model.takes_vocabulary, words),
       matter_id: None,
       piece_id: None,
-      timeout: CHUNK_TIMEOUT,
+      timeout,
     },
   )
   .await;
@@ -1570,6 +1536,38 @@ fn save_request(
   )
 }
 
+/// Retries one recording piece up to [`RECORDING_RETRY_ATTEMPTS`] times:
+/// `BUSY` relies on `CloudBudget` (`Retry-After`), while `AWAY` waits
+/// 1, 2, 4 s between tries, never zero.
+async fn retry_recording_attempts<A, AFut, S, SFut>(
+  mut attempt_once: A,
+  mut sleep_away: S,
+) -> Result<String, PieceFailure>
+where
+  A: FnMut() -> AFut,
+  AFut: Future<Output = Result<String, PieceFailure>>,
+  S: FnMut(Duration) -> SFut,
+  SFut: Future<Output = ()>,
+{
+  let mut last_err = BUSY.to_string();
+  for attempt in 0..RECORDING_RETRY_ATTEMPTS {
+    match attempt_once().await {
+      Ok(text) => return Ok(text),
+      Err(PieceFailure::Failed(err)) if err == BUSY => {
+        last_err = err;
+      }
+      Err(PieceFailure::Failed(err)) if err == AWAY || err == TIMED_OUT => {
+        last_err = err;
+        if attempt + 1 < RECORDING_RETRY_ATTEMPTS {
+          sleep_away(crate::dictation_live::away_backoff((attempt + 1) as u32)).await;
+        }
+      }
+      Err(other) => return Err(other),
+    }
+  }
+  Err(PieceFailure::Failed(last_err))
+}
+
 /// One piece of a recording, already 16 kHz WAV, transcribed by stella AI,
 /// and only for the account the recording started for while the server
 /// still enables it. Waits for a [`CloudBudget`] slot leaving
@@ -1586,54 +1584,46 @@ pub(crate) async fn transcribe_recording_piece(
     ));
   }
   static NEVER_CANCELLED: AtomicBool = AtomicBool::new(false);
-  for _ in 0..RECORDING_RETRY_LATER_ATTEMPTS {
-    // Wait for a rate-limit slot BEFORE holding the account lease or starting
-    // `piece.timeout` so a recording waiting for budget never loses its piece.
-    match crate::dictation_live::CloudBudget::shared()
-      .wait_and_take(
-        crate::dictation_live::RECORDING_BUDGET_RESERVE,
-        crate::dictation_live::CLOUD_WINDOW * 2,
-        &NEVER_CANCELLED,
+  retry_recording_attempts(
+    || async {
+      // Wait for a rate-limit slot BEFORE holding the account lease or starting
+      // `piece.timeout` so a recording waiting for budget never loses its piece.
+      match CloudBudget::shared()
+        .wait_and_take(RECORDING_BUDGET_RESERVE, CLOUD_WINDOW * 2, &NEVER_CANCELLED)
+        .await
+      {
+        SlotWait::Taken => {}
+        SlotWait::Cancelled => return Err(PieceFailure::Failed(STOPPED.to_string())),
+        SlotWait::TimedOut => return Err(PieceFailure::Failed(TIMED_OUT.to_string())),
+      }
+      let waited = std::time::Instant::now();
+      let account = cloud_account_within(app, piece.timeout)
+        .await
+        .map_err(PieceFailure::Failed)?;
+      if account.local_data_namespace() != piece.model.account {
+        return Err(PieceFailure::AccountChanged);
+      }
+      let timeout = upload_budget(piece.timeout, waited.elapsed());
+      let words = crate::dictation_words::stored_for(&piece.model.account);
+      let text = send_recording_chunk(
+        &account,
+        wav.clone(),
+        ChunkRequest {
+          model_id: Some(&piece.model.id),
+          language: piece.language,
+          vocabulary: chunk_vocabulary(piece.model.takes_vocabulary, &words),
+          matter_id: piece.matter_id,
+          piece_id: Some(piece.piece_id),
+          timeout,
+        },
       )
-      .await
-    {
-      crate::dictation_live::SlotWait::Taken => {}
-      crate::dictation_live::SlotWait::Cancelled => {
-        return Err(PieceFailure::Failed(STOPPED.to_string()));
-      }
-      crate::dictation_live::SlotWait::TimedOut => {
-        return Err(PieceFailure::Failed(TIMED_OUT.to_string()));
-      }
-    }
-    let waited = std::time::Instant::now();
-    let account = cloud_account_within(app, piece.timeout)
-      .await
-      .map_err(PieceFailure::Failed)?;
-    if account.local_data_namespace() != piece.model.account {
-      return Err(PieceFailure::AccountChanged);
-    }
-    let timeout = upload_budget(piece.timeout, waited.elapsed());
-    let words = crate::dictation_words::stored_for(&piece.model.account);
-    let text = send_recording_chunk(
-      &account,
-      wav.clone(),
-      ChunkRequest {
-        model_id: Some(&piece.model.id),
-        language: piece.language,
-        vocabulary: chunk_vocabulary(piece.model.takes_vocabulary, &words),
-        matter_id: piece.matter_id,
-        piece_id: Some(piece.piece_id),
-        timeout,
-      },
-    )
-    .await;
-    drop(account);
-    if matches!(&text, Err(err) if err == RETRY_LATER) {
-      continue;
-    }
-    return text.map_err(classify_piece_error);
-  }
-  Err(PieceFailure::Failed(RETRY_LATER.to_string()))
+      .await;
+      drop(account);
+      text.map_err(classify_piece_error)
+    },
+    tokio::time::sleep,
+  )
+  .await
 }
 
 /// What is left of a piece's budget for its upload once it had to wait for
@@ -1747,7 +1737,7 @@ async fn models_for(account: AccountRequest) -> Result<CloudModels, String> {
   )?
   .send()
   .await
-  .map_err(request_cause_logged(RETRY_LATER));
+  .map_err(request_cause_logged(AWAY));
   drop(account);
   let body = read_bounded(response?).await?;
   serde_json::from_slice(&body).map_err(json_cause_logged(FAILURE))
@@ -1758,6 +1748,34 @@ mod tests {
   use std::sync::atomic::{AtomicUsize, Ordering};
 
   use super::*;
+
+  async fn upload<F>(
+    pieces: Vec<Vec<u8>>,
+    budget: Duration,
+    allowed: impl Fn() -> bool,
+    mut send: impl FnMut(Vec<u8>) -> F,
+  ) -> Result<String, String>
+  where
+    F: Future<Output = Result<String, String>>,
+  {
+    let active_budget = Cell::new(budget);
+    upload_with_slots(
+      pieces,
+      allowed,
+      || async { Ok(()) },
+      |piece| {
+        let fut = (!active_budget.get().is_zero()).then(|| send(piece));
+        let active_budget = &active_budget;
+        async move {
+          let Some(fut) = fut else {
+            return Err(BUDGET_EXHAUSTED.to_string());
+          };
+          run_timed(active_budget, CHUNK_TIMEOUT, None, |_cap| fut).await
+        }
+      },
+    )
+    .await
+  }
   use crate::dictation_format::{AppClass, Stroke, is_untyped};
 
   const RATE: u32 = 16_000;
@@ -2021,9 +2039,9 @@ mod tests {
 
   #[tokio::test(start_paused = true)]
   async fn the_dictation_budget_counts_only_time_spent_on_requests() {
-    let mut budget = DEADLINE;
+    let budget = Cell::new(DEADLINE);
     for _ in 0..2 {
-      let answer = spend(&mut budget, async {
+      let answer = run_timed(&budget, DEADLINE, None, |_| async {
         tokio::time::advance(Duration::from_secs(50)).await;
         Ok("part")
       })
@@ -2032,22 +2050,22 @@ mod tests {
       // Waiting for the next stretch costs nothing.
       tokio::time::advance(Duration::from_secs(300)).await;
     }
-    assert_eq!(budget, Duration::from_secs(20));
+    assert_eq!(budget.get(), Duration::from_secs(20));
     let sent = AtomicUsize::new(0);
-    let late = spend(&mut budget, async {
+    let late = run_timed(&budget, DEADLINE, None, |_| async {
       sent.fetch_add(1, Ordering::SeqCst);
       std::future::pending::<Result<&str, String>>().await
     })
     .await;
-    assert_eq!(late, Err(TIMED_OUT.to_string()));
-    assert!(budget.is_zero());
+    assert_eq!(late, Err(BUDGET_EXHAUSTED.to_string()));
+    assert!(budget.get().is_zero());
     // Once the budget is gone nothing more is sent.
-    let after = spend(&mut budget, async {
+    let after = run_timed(&budget, DEADLINE, None, |_| async {
       sent.fetch_add(1, Ordering::SeqCst);
       Ok("never")
     })
     .await;
-    assert_eq!(after, Err(TIMED_OUT.to_string()));
+    assert_eq!(after, Err(BUDGET_EXHAUSTED.to_string()));
     assert_eq!(sent.load(Ordering::SeqCst), 1);
   }
 
@@ -2064,14 +2082,14 @@ mod tests {
 
   #[tokio::test(start_paused = true)]
   async fn a_failed_request_still_spends_its_time() {
-    let mut budget = DEADLINE;
-    let failed = spend(&mut budget, async {
+    let budget = Cell::new(DEADLINE);
+    let failed = run_timed(&budget, DEADLINE, None, |_| async {
       tokio::time::advance(Duration::from_secs(30)).await;
       Err::<(), String>(FAILURE.to_string())
     })
     .await;
     assert_eq!(failed, Err(FAILURE.to_string()));
-    assert_eq!(budget, Duration::from_secs(90));
+    assert_eq!(budget.get(), Duration::from_secs(90));
   }
 
   #[test]
@@ -2383,7 +2401,7 @@ mod tests {
     // Four answers take 116 s; the fifth may use only the 4 s left, and with
     // the deadline gone no sixth chunk is sent. Chunk timeouts alone would
     // have sent all six.
-    assert_eq!(result, Err(TIMED_OUT.to_string()));
+    assert_eq!(result, Err(BUDGET_EXHAUSTED.to_string()));
     assert_eq!(sent.load(Ordering::SeqCst), 5);
     assert_eq!(DEADLINE, Duration::from_secs(120));
   }
@@ -2783,7 +2801,7 @@ mod tests {
         Ok(())
       },
       |_piece| {
-        send_timed(&active_budget, || async {
+        run_timed(&active_budget, CHUNK_TIMEOUT, None, |_| async {
           tokio::time::advance(Duration::from_secs(2)).await;
           Ok("ok".to_string())
         })
@@ -2820,7 +2838,7 @@ mod tests {
           &may_read_again,
           &replacement,
           move |_piece, chosen| {
-            send_timed(active_budget, || async move {
+            run_timed(active_budget, CHUNK_TIMEOUT, None, |_| async move {
               tokio::time::advance(Duration::from_secs(1)).await;
               if chosen.id == "old" {
                 Err(MODEL_REFUSED.to_string())
@@ -2832,6 +2850,7 @@ mod tests {
           move || {
             replace_for_retry(
               active_budget,
+              None,
               || async move {
                 Ok(Some((
                   ChosenModel {
@@ -2863,180 +2882,228 @@ mod tests {
     );
   }
 
-  #[test]
-  fn cloud_error_table_classifies_every_error_kind_as_passing_or_final() {
+  #[tokio::test(start_paused = true)]
+  async fn cloud_error_table_classifies_busy_away_and_no_through_real_paths() {
     use reqwest::StatusCode;
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+      Busy,
+      Away,
+      No,
+    }
+    let kind_of = |err: &CloudError| match err {
+      CloudError::Busy => Kind::Busy,
+      CloudError::Away => Kind::Away,
+      CloudError::No(_) => Kind::No,
+    };
+
     // 1. HTTP status classification (read_chunk_answer / read_bounded path).
-    let status_cases: &[(&str, StatusCode, &[u8], bool, bool)] = &[
-      // (name, status, body, passing_before_refresh, passing_after_refresh)
+    let status_cases: &[(&str, StatusCode, &[u8], Kind, Kind)] = &[
       (
         "429_rate_limit",
         StatusCode::TOO_MANY_REQUESTS,
         b"",
-        true,
-        true,
+        Kind::Busy,
+        Kind::Busy,
       ),
-      ("503_busy", StatusCode::SERVICE_UNAVAILABLE, b"", true, true),
+      (
+        "503_busy",
+        StatusCode::SERVICE_UNAVAILABLE,
+        b"",
+        Kind::Busy,
+        Kind::Busy,
+      ),
       (
         "503_model_unavailable",
         StatusCode::SERVICE_UNAVAILABLE,
         br#"{"code":"transcription_model_unavailable"}"#,
-        false,
-        false,
+        Kind::No,
+        Kind::No,
       ),
       (
         "500_internal",
         StatusCode::INTERNAL_SERVER_ERROR,
         b"",
-        true,
-        true,
+        Kind::Away,
+        Kind::Away,
       ),
-      ("502_bad_gateway", StatusCode::BAD_GATEWAY, b"", true, true),
+      (
+        "502_bad_gateway",
+        StatusCode::BAD_GATEWAY,
+        b"",
+        Kind::Away,
+        Kind::Away,
+      ),
       (
         "504_gateway_timeout",
         StatusCode::GATEWAY_TIMEOUT,
         b"",
-        true,
-        true,
+        Kind::Away,
+        Kind::Away,
       ),
       (
         "408_request_timeout",
         StatusCode::REQUEST_TIMEOUT,
         b"",
-        true,
-        true,
+        Kind::Away,
+        Kind::Away,
       ),
       (
         "401_unauthorized",
         StatusCode::UNAUTHORIZED,
         b"",
-        true,
-        false,
+        Kind::Away,
+        Kind::No,
       ),
-      ("403_forbidden", StatusCode::FORBIDDEN, b"", true, false),
+      (
+        "403_forbidden",
+        StatusCode::FORBIDDEN,
+        b"",
+        Kind::Away,
+        Kind::No,
+      ),
       (
         "400_bad_request",
         StatusCode::BAD_REQUEST,
         b"",
-        false,
-        false,
+        Kind::No,
+        Kind::No,
       ),
-      ("404_not_found", StatusCode::NOT_FOUND, b"", false, false),
+      (
+        "404_not_found",
+        StatusCode::NOT_FOUND,
+        b"",
+        Kind::No,
+        Kind::No,
+      ),
       (
         "405_method_not_allowed",
         StatusCode::METHOD_NOT_ALLOWED,
         b"",
-        false,
-        false,
+        Kind::No,
+        Kind::No,
       ),
       (
         "413_payload_too_large",
         StatusCode::PAYLOAD_TOO_LARGE,
         b"",
-        false,
-        false,
+        Kind::No,
+        Kind::No,
       ),
       (
         "415_unsupported_media",
         StatusCode::UNSUPPORTED_MEDIA_TYPE,
         b"",
-        false,
-        false,
+        Kind::No,
+        Kind::No,
       ),
       (
         "422_unprocessable",
         StatusCode::UNPROCESSABLE_ENTITY,
         b"",
-        false,
-        false,
+        Kind::No,
+        Kind::No,
       ),
     ];
 
     for &(name, status, body, expected_first, expected_second) in status_cases {
       let mut auth_refreshed = false;
       let mut refresh_calls = 0usize;
-      let err1 = classify_status_error(status, body);
-      let first = classify_transcribe_error(err1, &mut auth_refreshed, || {
-        refresh_calls += 1;
-      });
-      assert_eq!(
-        matches!(first, CloudError::RetryLater),
-        expected_first,
-        "{name}: first attempt passing mismatch ({first:?})"
+      let first = classify_transcribe_error(
+        classify_status_error(status, body),
+        &mut auth_refreshed,
+        || refresh_calls += 1,
       );
-      let err2 = classify_status_error(status, body);
-      let second = classify_transcribe_error(err2, &mut auth_refreshed, || {
-        refresh_calls += 1;
-      });
-      assert_eq!(
-        matches!(second, CloudError::RetryLater),
-        expected_second,
-        "{name}: second attempt passing mismatch ({second:?})"
+      assert_eq!(kind_of(&first), expected_first, "{name}: first attempt");
+      let second = classify_transcribe_error(
+        classify_status_error(status, body),
+        &mut auth_refreshed,
+        || refresh_calls += 1,
       );
-      if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
-        assert_eq!(
-          refresh_calls, 1,
-          "{name}: sign-in/feature access must refresh exactly once"
-        );
-      } else {
-        assert_eq!(refresh_calls, 0, "{name}: unexpected sign-in refresh");
-      }
+      assert_eq!(kind_of(&second), expected_second, "{name}: second attempt");
+      let expected_refreshes = usize::from(matches!(
+        status,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+      ));
+      assert_eq!(refresh_calls, expected_refreshes, "{name}: refresh count");
     }
 
-    // 2. Non-HTTP error kinds (network, timeout/account lease, account/model/cancel refusals).
-    let direct_cases: &[(&str, &str, bool)] = &[
-      ("network_or_connection_reset", RETRY_LATER, true),
-      ("timeout_or_account_lease_busy", TIMED_OUT, true),
-      ("account_or_org_unavailable", UNAVAILABLE, false),
-      ("model_withdrawn", MODEL_WITHDRAWN, false),
-      ("model_unreadable", MODEL_UNREADABLE, false),
-      ("stopped_or_cancelled", STOPPED, false),
-      (
-        "audio_too_large",
-        "dictation audio is larger than stella AI accepts",
-        false,
-      ),
-      ("unreplaced_model_refused", MODEL_REFUSED, false),
-    ];
-    for &(name, err, expected_passing) in direct_cases {
-      let mut auth_refreshed = false;
-      let outcome =
-        classify_transcribe_error(err.to_string(), &mut auth_refreshed, || {
-          panic!("{name}: unexpected sign-in refresh");
-        });
-      assert_eq!(
-        matches!(outcome, CloudError::RetryLater),
-        expected_passing,
-        "{name}: classification mismatch ({outcome:?})"
-      );
-    }
+    // 2. Real timeout, budget-exhaustion, deadline-cap, and cancel paths.
+    let mut refreshed = false;
+    // 2a. Chunk timeout (30 s) with budget left -> Away.
+    let budget = Cell::new(DEADLINE);
+    let err = run_timed(&budget, CHUNK_TIMEOUT, None, |cap| async move {
+      assert_eq!(cap, CHUNK_TIMEOUT);
+      std::future::pending::<Result<String, String>>().await
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(
+      kind_of(&classify_transcribe_error(err, &mut refreshed, || {})),
+      Kind::Away
+    );
+    // 2b. Session 120 s budget exhausted -> No (never retries).
+    let tiny_budget = Cell::new(Duration::from_secs(5));
+    let err = run_timed(&tiny_budget, CHUNK_TIMEOUT, None, |cap| async move {
+      assert_eq!(cap, Duration::from_secs(5));
+      std::future::pending::<Result<String, String>>().await
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(
+      kind_of(&classify_transcribe_error(err, &mut refreshed, || {})),
+      Kind::No
+    );
+    // 2c. Finish deadline shorter than CHUNK_TIMEOUT caps request to min(30 s, time_left) -> Away.
+    let budget = Cell::new(DEADLINE);
+    let deadline = deadline_after(Duration::from_secs(4));
+    let err = run_timed(&budget, CHUNK_TIMEOUT, Some(deadline), |cap| async move {
+      assert!(cap <= Duration::from_secs(4));
+      std::future::pending::<Result<String, String>>().await
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(
+      kind_of(&classify_transcribe_error(err, &mut refreshed, || {})),
+      Kind::Away
+    );
+    // 2d. Cancelled in-flight request stops immediately -> No.
+    let cancelled = AtomicBool::new(true);
+    let err =
+      run_cancellable(&cancelled, std::future::pending::<Result<String, String>>())
+        .await
+        .unwrap_err();
+    assert_eq!(
+      kind_of(&classify_transcribe_error(err, &mut refreshed, || {})),
+      Kind::No
+    );
   }
 
   #[tokio::test(start_paused = true)]
-  async fn send_within_extra_piece_respects_remaining_slot_wait_budget() {
-    let budget = crate::dictation_live::CloudBudget::with_clock(|| Duration::ZERO);
-    // Server Retry-After is 10 s, longer than the 2 s left in `slot_wait`.
-    budget.note_retry_after(Duration::from_secs(10));
-    let cancelled = AtomicBool::new(false);
-    let waiter = ExtraSlotWaiter::new(&budget, Duration::from_secs(2), &cancelled);
-    let result = tokio::time::timeout(
-      Duration::from_secs(5),
-      waiter.upload_pieces(
-        vec![vec![1], vec![2]],
-        || true,
-        |piece| async move {
-          if piece == vec![1] {
-            Ok("first".to_string())
-          } else {
-            panic!("second piece must time out waiting for slot within 2 s")
-          }
-        },
-      ),
+  async fn recording_piece_away_waits_one_two_four_seconds_never_zero() {
+    let sleeps = RefCell::new(Vec::new());
+    let mut attempts = 0usize;
+    let res = retry_recording_attempts(
+      || {
+        attempts += 1;
+        async { Err(PieceFailure::Failed(AWAY.to_string())) }
+      },
+      |delay| {
+        sleeps.borrow_mut().push(delay);
+        async {}
+      },
     )
-    .await
-    .expect("extra piece must bound its slot wait to the remaining 2 s, not 60 s");
-    assert_eq!(result, Err(RETRY_LATER.to_string()));
-    assert_eq!(waiter.remaining(), Duration::ZERO);
+    .await;
+    assert_eq!(res, Err(PieceFailure::Failed(AWAY.to_string())));
+    assert_eq!(attempts, RECORDING_RETRY_ATTEMPTS);
+    assert_eq!(
+      sleeps.into_inner(),
+      vec![
+        Duration::from_secs(1),
+        Duration::from_secs(2),
+        Duration::from_secs(4),
+      ]
+    );
   }
 }

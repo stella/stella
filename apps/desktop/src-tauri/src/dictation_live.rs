@@ -78,12 +78,12 @@ const FINAL_UPLOAD_RESERVE: usize = 1;
 pub(crate) const RECORDING_BUDGET_RESERVE: usize = 15;
 /// Longest passing-failure stall without a single success before it counts as final.
 const CLOUD_STALL_LIMIT: Duration = CLOUD_WINDOW;
-/// Maximum time the final upload waits for a slot to open in a full 60 s window
-/// when no local speech model is installed (cloud-only).
-pub(crate) const FINAL_UPLOAD_MAX_WAIT: Duration = CLOUD_WINDOW;
 /// Maximum time the final upload waits for a cloud slot when a local speech
 /// model is installed; past this, fall back to the local model immediately.
 const LOCAL_FALLBACK_MAX_WAIT: Duration = Duration::from_secs(5);
+/// Minimum timeout given to the probe attempt after a clock jump (e.g. laptop
+/// sleep) even when a deadline has already passed.
+const MIN_POST_JUMP_ATTEMPT: Duration = Duration::from_secs(5);
 /// Maximum sleep step while waiting for a cloud slot so cancellation,
 /// sign-out, turning dictation off, and quit interrupt within 100 ms.
 pub(crate) const WAIT_POLL_STEP: Duration = Duration::from_millis(100);
@@ -256,19 +256,23 @@ pub(crate) fn question_seam_windows(entries: &[(usize, &str)]) -> Vec<Vec<usize>
 /// Result of one stella AI transcription attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CloudOutcome {
+  /// `OK`: transcription succeeded.
   Text(String),
-  /// Transient 429/503 refusal: audio stays queued and retries when the
-  /// budget allows; repairs simply skip.
-  RetryLater,
-  /// Permanent failure: fall back to the local model or fail the dictation.
-  Failed,
+  /// `BUSY`: 429 or non-model-refusal 503; the server is there and says wait.
+  Busy,
+  /// `AWAY`: no network, reset, timeout, 5xx, account lease unavailable, or
+  /// first 401/403 refresh.
+  Away,
+  /// `NO`: not allowed or unavailable after one refresh, invalid request, or
+  /// session 120 s request budget exhausted.
+  No,
 }
 
 impl From<Option<String>> for CloudOutcome {
   fn from(value: Option<String>) -> Self {
     match value {
       Some(text) => Self::Text(text),
-      None => Self::Failed,
+      None => Self::No,
     }
   }
 }
@@ -277,13 +281,17 @@ impl From<Option<String>> for CloudOutcome {
 /// cannot.
 pub trait Transcribe {
   fn cloud(&mut self, samples: &[f32]) -> CloudOutcome;
-  /// Like [`Self::cloud`], with the remaining slot-wait budget for any
-  /// extra WAV piece or model-refusal retry; implementations deduct any
-  /// slot wait they spend from `slot_wait`.
-  fn cloud_with_wait(
+  /// Whether the cloud session can send a request at all; returning `false`
+  /// avoids taking a shared rate-limit slot for a no-op attempt.
+  fn cloud_ready(&self) -> bool {
+    true
+  }
+  /// Like [`Self::cloud`], bounded to at most `limit` wall-clock time when
+  /// `Some` (remaining time before a finish or stall deadline).
+  fn cloud_within(
     &mut self,
     samples: &[f32],
-    _slot_wait: &mut Duration,
+    _limit: Option<Duration>,
   ) -> CloudOutcome {
     self.cloud(samples)
   }
@@ -295,6 +303,9 @@ pub trait Transcribe {
   /// computer's after each stretch, stella AI's after each request. Empty
   /// once a fallback, a failure or a cancel discarded what came before.
   fn preview(&mut self, _text: &str) {}
+  /// Whether stella AI is currently not answering and audio is waiting
+  /// (`true` from the first failed BUSY/AWAY attempt to the next OK or end).
+  fn cloud_waiting(&mut self, _waiting: bool) {}
 }
 
 /// The texts of a dictation's stretches by their place in it, joined in that
@@ -442,11 +453,152 @@ pub(crate) fn clamp_retry_after(delay: Duration) -> Duration {
   delay.clamp(MIN_RETRY_AFTER, MAX_RETRY_AFTER)
 }
 
-/// Growing pause after consecutive passing cloud failures (1 s, 2 s, 4 s, 8 s,
-/// 16 s, 32 s, 60 s), bounded by the shared retry rule.
-pub(crate) fn transient_backoff(consecutive_failures: u32) -> Duration {
-  let shift = consecutive_failures.saturating_sub(1).min(6);
-  clamp_retry_after(Duration::from_secs(1u64 << shift))
+/// Growing pause after consecutive `AWAY` failures: 1, 2, 4, 8 s, then every 8 s.
+/// Kept per dictation (never written into the shared [`CloudBudget`]).
+pub(crate) fn away_backoff(consecutive_away: u32) -> Duration {
+  let shift = consecutive_away.saturating_sub(1).min(3);
+  Duration::from_secs(1u64 << shift)
+}
+
+/// Next action decided by [`CloudGate`] for a queued cloud upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CloudStep {
+  Send { max_duration: Option<Duration> },
+  Wait(Duration),
+  GiveUp,
+}
+
+/// Single owner of waiting, retrying, and giving up for one dictation's cloud
+/// uploads.
+struct CloudGate {
+  local_installed: bool,
+  away_streak: u32,
+  away_until: Option<Duration>,
+  stall_since: Option<Duration>,
+  no_ok_deadline: Option<Duration>,
+  finish_hard_end: Option<Duration>,
+  waiting_on_cloud: bool,
+  last_now: Option<Duration>,
+  pending_jump: Duration,
+}
+
+impl CloudGate {
+  const fn new(local_installed: bool) -> Self {
+    Self {
+      local_installed,
+      away_streak: 0,
+      away_until: None,
+      stall_since: None,
+      no_ok_deadline: None,
+      finish_hard_end: None,
+      waiting_on_cloud: false,
+      last_now: None,
+      pending_jump: Duration::ZERO,
+    }
+  }
+
+  fn begin_finish(&mut self, now: Duration, waiting_audio: Duration) {
+    self.last_now = Some(now);
+    if self.local_installed {
+      self.finish_hard_end = Some(now + LOCAL_FALLBACK_MAX_WAIT);
+      self.no_ok_deadline = None;
+    } else {
+      self.no_ok_deadline = Some(self.stall_since.unwrap_or(now) + CLOUD_WINDOW);
+      self.finish_hard_end = Some(now + CLOUD_WINDOW + waiting_audio / 2);
+    }
+  }
+
+  fn deadline(&self) -> Option<Duration> {
+    if self.finish_hard_end.is_some() {
+      match (self.no_ok_deadline, self.finish_hard_end) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+      }
+    } else {
+      self.stall_since.map(|since| since + CLOUD_STALL_LIMIT)
+    }
+  }
+
+  fn next_step(&mut self, now: Duration, budget_wait: Duration) -> CloudStep {
+    let prev_now = self.last_now.replace(now);
+    let time_left = self.deadline().map(|d| d.saturating_sub(now));
+    let away_wait = self
+      .away_until
+      .map_or(Duration::ZERO, |u| u.saturating_sub(now));
+    let wait = budget_wait.max(away_wait);
+    if !wait.is_zero() {
+      return if time_left == Some(Duration::ZERO) {
+        CloudStep::GiveUp
+      } else {
+        CloudStep::Wait(wait)
+      };
+    }
+    if time_left == Some(Duration::ZERO) {
+      self.pending_jump = prev_now.map_or(Duration::ZERO, |p| now.saturating_sub(p));
+      CloudStep::Send {
+        max_duration: Some(MIN_POST_JUMP_ATTEMPT),
+      }
+    } else {
+      self.pending_jump = Duration::ZERO;
+      CloudStep::Send {
+        max_duration: time_left,
+      }
+    }
+  }
+
+  fn on_outcome(
+    &mut self,
+    outcome: &CloudOutcome,
+    attempt_started: Duration,
+    now_after: Duration,
+  ) -> bool {
+    self.last_now = Some(now_after);
+    let jump = std::mem::take(&mut self.pending_jump);
+    match outcome {
+      CloudOutcome::Text(_) => {
+        self.away_streak = 0;
+        self.away_until = None;
+        self.stall_since = None;
+        self.waiting_on_cloud = false;
+        if !self.local_installed && self.finish_hard_end.is_some() {
+          self.no_ok_deadline = Some(now_after + CLOUD_WINDOW);
+          if let Some(hard) = &mut self.finish_hard_end
+            && *hard <= now_after
+          {
+            *hard += jump;
+          }
+        }
+        false
+      }
+      CloudOutcome::No => {
+        self.waiting_on_cloud = false;
+        true
+      }
+      CloudOutcome::Away if self.local_installed => {
+        self.waiting_on_cloud = false;
+        true
+      }
+      CloudOutcome::Away => {
+        self.away_streak = self.away_streak.saturating_add(1);
+        self.stall_since.get_or_insert(attempt_started);
+        if self.deadline().is_some_and(|d| now_after >= d) {
+          self.waiting_on_cloud = false;
+          return true;
+        }
+        self.waiting_on_cloud = true;
+        self.away_until = Some(now_after + away_backoff(self.away_streak));
+        false
+      }
+      CloudOutcome::Busy => {
+        if self.deadline().is_some_and(|d| now_after >= d) {
+          self.waiting_on_cloud = false;
+          return true;
+        }
+        self.waiting_on_cloud = true;
+        false
+      }
+    }
+  }
 }
 
 /// Shared retry-delay rule for dictation, repair, and recordings: parses a
@@ -491,10 +643,10 @@ pub(crate) enum SlotWait {
 impl CloudBudget {
   pub(crate) fn new() -> Self {
     let started = Instant::now();
-    Self::with_clock_fn(move || started.elapsed())
+    Self::with_clock(move || started.elapsed())
   }
 
-  fn with_clock_fn(clock: impl FnMut() -> Duration + Send + 'static) -> Self {
+  pub(crate) fn with_clock(clock: impl FnMut() -> Duration + Send + 'static) -> Self {
     Self {
       inner: Arc::new(Mutex::new(CloudBudgetInner {
         sent: VecDeque::new(),
@@ -502,11 +654,6 @@ impl CloudBudget {
         clock: Box::new(clock),
       })),
     }
-  }
-
-  #[cfg(test)]
-  pub(crate) fn with_clock(clock: impl FnMut() -> Duration + Send + 'static) -> Self {
-    Self::with_clock_fn(clock)
   }
 
   /// App-wide shared budget for production dictations and recording uploads.
@@ -554,7 +701,7 @@ impl CloudBudget {
 
   /// Waits asynchronously in at most [`WAIT_POLL_STEP`] steps until a slot
   /// with `reserve` other slots free is taken, `cancelled` is set, or
-  /// `max_wait` elapses.
+  /// `max_wait` elapses on this budget's clock.
   pub(crate) async fn wait_and_take(
     &self,
     reserve: usize,
@@ -577,7 +724,7 @@ impl CloudBudget {
     F: FnMut(Duration) -> Fut,
     Fut: std::future::Future<Output = ()>,
   {
-    let mut waited = Duration::ZERO;
+    let deadline = self.now() + max_wait;
     loop {
       if cancelled.load(Ordering::SeqCst) {
         return SlotWait::Cancelled;
@@ -589,13 +736,11 @@ impl CloudBudget {
       if wait.is_zero() {
         continue;
       }
-      let remaining = max_wait.saturating_sub(waited);
+      let remaining = deadline.saturating_sub(self.now());
       if remaining.is_zero() {
         return SlotWait::TimedOut;
       }
-      let step = wait.min(remaining).min(WAIT_POLL_STEP);
-      sleep(step).await;
-      waited += step;
+      sleep(wait.min(remaining).min(WAIT_POLL_STEP)).await;
     }
   }
 
@@ -660,11 +805,11 @@ pub struct Transcription<T> {
   cancelled: Arc<AtomicBool>,
   /// Rolling 60 s window over all cloud requests (shared across dictations).
   cloud_budget: CloudBudget,
-  /// Consecutive passing cloud failures since the last successful upload.
-  consecutive_failures: u32,
-  /// Clock time of the first passing failure in the current unbroken stall.
-  stall_since: Option<Duration>,
-  /// Wait hook used when the final upload must wait for a slot in a full window.
+  /// Single owner of cloud waiting, retrying, and giving up for this dictation.
+  cloud_gate: CloudGate,
+  /// Last `cloud_waiting` state reported to the transcriber / preview.
+  cloud_waiting_reported: bool,
+  /// Wait hook used when the final upload must wait for a slot or backoff.
   sleep: Box<dyn FnMut(Duration) + Send>,
 }
 
@@ -722,8 +867,8 @@ impl<T: Transcribe> Transcription<T> {
       joined_over_resume: None,
       cancelled: Arc::new(AtomicBool::new(false)),
       cloud_budget,
-      consecutive_failures: 0,
-      stall_since: None,
+      cloud_gate: CloudGate::new(local_installed),
+      cloud_waiting_reported: false,
       sleep: Box::new(sleep),
     }
   }
@@ -836,8 +981,7 @@ impl<T: Transcribe> Transcription<T> {
         .back()
         .is_some_and(|waiting| waiting.index >= self.stop_phrase_from)
       {
-        let mut slot_wait = self.slot_wait_limit();
-        if !self.upload_front(FINAL_UPLOAD_RESERVE, &mut slot_wait) {
+        if !self.upload_front(FINAL_UPLOAD_RESERVE) {
           break;
         }
       }
@@ -897,120 +1041,102 @@ impl<T: Transcribe> Transcription<T> {
       && self.failure.is_some()
   }
 
-  /// Maximum time this dictation may spend waiting for cloud slots.
-  const fn slot_wait_limit(&self) -> Duration {
-    if self.local_installed {
-      LOCAL_FALLBACK_MAX_WAIT
-    } else {
-      FINAL_UPLOAD_MAX_WAIT
+  fn sync_cloud_waiting(&mut self) {
+    let waiting = self.cloud_gate.waiting_on_cloud && self.wants_audio();
+    if waiting != self.cloud_waiting_reported {
+      self.cloud_waiting_reported = waiting;
+      self.transcriber.cloud_waiting(waiting);
     }
   }
 
-  /// Whether passing cloud failures have stalled for [`CLOUD_STALL_LIMIT`]
-  /// in a row without a single success.
-  fn stall_exceeded(&self) -> bool {
-    self.stall_since.is_some_and(|since| {
-      self.cloud_budget.now().saturating_sub(since) >= CLOUD_STALL_LIMIT
-    })
+  fn fall_back_front(&mut self) {
+    self.cloud_gate.waiting_on_cloud = false;
+    self.sync_cloud_waiting();
+    if let Some(w) = self.waiting.pop_front() {
+      self.fall_back(w.index, w.samples, w.gated_only);
+    }
   }
 
   /// Sends stella AI the stretches that wait, once they are worth a request
-  /// while recording goes on: sooner for the first request of the
-  /// dictation. Defers when only the final-upload reserve remains.
+  /// while recording goes on: sooner for the first request of the dictation.
   pub fn upload_due(&mut self) {
-    if self.stall_exceeded() && !self.waiting.is_empty() {
-      let mut slot_wait = self.slot_wait_limit();
-      let _sent = self.upload_front(FINAL_UPLOAD_RESERVE, &mut slot_wait);
+    if self.waiting.is_empty() || !self.wants_audio() {
       return;
     }
-    let millis = if self.tally.requests == 0 {
-      FIRST_UPLOAD_MILLIS
-    } else {
-      UPLOAD_MILLIS
-    };
-    let due = samples_in(millis, MODEL_SAMPLE_RATE);
+    let due = samples_in(
+      if self.tally.requests == 0 {
+        FIRST_UPLOAD_MILLIS
+      } else {
+        UPLOAD_MILLIS
+      },
+      MODEL_SAMPLE_RATE,
+    );
     let total: usize = self.waiting.iter().map(|w| w.samples.len()).sum();
-    if total >= due {
-      let mut slot_wait = self.slot_wait_limit();
-      let _sent = self.upload_front(FINAL_UPLOAD_RESERVE, &mut slot_wait);
+    if self.cloud_gate.away_streak > 0 || total >= due {
+      let _sent = self.upload_front(FINAL_UPLOAD_RESERVE);
     }
   }
 
-  /// Sends the oldest waiting batch to stella AI when `reserve` slots remain
-  /// in the rolling 60 s window. Returns `false` if nothing waited or the
-  /// budget deferred the upload (leaving the batch intact).
-  fn upload_front(&mut self, reserve: usize, slot_wait: &mut Duration) -> bool {
+  /// Sends the oldest waiting batch to stella AI when the gate and rolling
+  /// 60 s budget allow.
+  fn upload_front(&mut self, reserve: usize) -> bool {
     if self.waiting.is_empty() || !self.wants_audio() {
       return false;
     }
-    if self.stall_exceeded() {
-      if let Some(Waiting {
-        index,
-        samples,
-        gated_only,
-      }) = self.waiting.pop_front()
-      {
-        self.fall_back(index, samples, gated_only);
-      }
+    if !self.transcriber.cloud_ready() {
+      self.fall_back_front();
       return false;
     }
+    let max_duration = match self.cloud_gate.next_step(
+      self.cloud_budget.now(),
+      self.cloud_budget.wait_for_slot(reserve),
+    ) {
+      CloudStep::GiveUp => {
+        self.fall_back_front();
+        return false;
+      }
+      CloudStep::Wait(_) => return false,
+      CloudStep::Send { max_duration } => max_duration,
+    };
     if !self.cloud_budget.try_take(reserve) {
       return false;
     }
-    let Some(Waiting {
-      index,
-      samples,
-      gated_only,
-    }) = self.waiting.pop_front()
-    else {
+    let Some(w) = self.waiting.pop_front() else {
       return false;
     };
     self.tally.requests += 1;
-    match self.transcriber.cloud_with_wait(&samples, slot_wait) {
+    let started = self.cloud_budget.now();
+    let outcome = self.transcriber.cloud_within(&w.samples, max_duration);
+    let give_up =
+      self
+        .cloud_gate
+        .on_outcome(&outcome, started, self.cloud_budget.now());
+    self.sync_cloud_waiting();
+    match outcome {
       CloudOutcome::Text(text) => {
-        self.consecutive_failures = 0;
-        self.stall_since = None;
-        self.record_chunk(index, &samples, &text, gated_only);
+        self.record_chunk(w.index, &w.samples, &text, w.gated_only);
         if self.local_installed {
           self.kept.push(Kept {
-            index,
-            samples,
-            gated_only,
+            index: w.index,
+            samples: w.samples,
+            gated_only: w.gated_only,
           });
         }
         true
       }
-      CloudOutcome::RetryLater => {
-        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-        let now = self.cloud_budget.now();
-        let since = *self.stall_since.get_or_insert(now);
-        if now.saturating_sub(since) >= CLOUD_STALL_LIMIT {
-          self.fall_back(index, samples, gated_only);
-          return false;
+      CloudOutcome::Busy | CloudOutcome::Away | CloudOutcome::No => {
+        if give_up {
+          self.fall_back(w.index, w.samples, w.gated_only);
+        } else {
+          self.waiting.push_front(w);
         }
-        // Put the batch back at the front in order, leaving texts untouched;
-        // during recording this returns immediately without blocking.
-        self.waiting.push_front(Waiting {
-          index,
-          samples,
-          gated_only,
-        });
-        self
-          .cloud_budget
-          .note_retry_after(transient_backoff(self.consecutive_failures));
-        false
-      }
-      CloudOutcome::Failed => {
-        self.fall_back(index, samples, gated_only);
         false
       }
     }
   }
 
-  /// Sends all remaining waiting audio as one final request at finish, waiting
-  /// in at most [`WAIT_POLL_STEP`] increments up to [`FINAL_UPLOAD_MAX_WAIT`]
-  /// if the rolling 60 s window is full or `Retry-After` is active, and
-  /// stopping immediately if cancelled.
+  /// Sends all remaining waiting audio as one final request at finish, within
+  /// one wall-clock deadline set once when recording ended.
   fn upload_final(&mut self) {
     if self.is_cancelled() {
       return;
@@ -1024,34 +1150,29 @@ impl<T: Transcribe> Transcription<T> {
       }
       self.waiting.push_front(merged);
     }
-    let mut remaining = self.slot_wait_limit();
+    let waiting_samples: usize = self.waiting.iter().map(|w| w.samples.len()).sum();
+    let waiting_audio =
+      Duration::from_secs_f64(waiting_samples as f64 / f64::from(MODEL_SAMPLE_RATE));
+    self
+      .cloud_gate
+      .begin_finish(self.cloud_budget.now(), waiting_audio);
     while !self.waiting.is_empty() && self.wants_audio() {
-      if self.upload_front(0, &mut remaining) {
+      if self.upload_front(0) || self.waiting.is_empty() || !self.wants_audio() {
         return;
       }
-      if self.waiting.is_empty() || !self.wants_audio() {
-        return;
+      let now = self.cloud_budget.now();
+      let left = self
+        .cloud_gate
+        .deadline()
+        .map_or(Duration::ZERO, |d| d.saturating_sub(now));
+      match self
+        .cloud_gate
+        .next_step(now, self.cloud_budget.wait_for_slot(0))
+      {
+        CloudStep::GiveUp => return self.fall_back_front(),
+        CloudStep::Send { .. } => {}
+        CloudStep::Wait(wait) => (self.sleep)(wait.min(left).min(WAIT_POLL_STEP)),
       }
-      let wait = self.cloud_budget.wait_for_slot(0);
-      if wait.is_zero() && !remaining.is_zero() {
-        // A slot opened since the attempt above: try again, never give up.
-        continue;
-      }
-      if remaining.is_zero() {
-        if !self.is_cancelled()
-          && let Some(Waiting {
-            index,
-            samples,
-            gated_only,
-          }) = self.waiting.pop_front()
-        {
-          self.fall_back(index, samples, gated_only);
-        }
-        return;
-      }
-      let step = wait.min(remaining).min(WAIT_POLL_STEP);
-      (self.sleep)(step);
-      remaining = remaining.saturating_sub(step);
     }
   }
 
@@ -1315,14 +1436,23 @@ impl<T: Transcribe> Transcription<T> {
     }
     let text = match self.attempt {
       Attempt::Cloud => {
+        if !self.transcriber.cloud_ready() {
+          return None;
+        }
+        let now = self.cloud_budget.now();
+        let CloudStep::Send { max_duration } = self
+          .cloud_gate
+          .next_step(now, self.cloud_budget.wait_for_slot(reserve))
+        else {
+          return None;
+        };
         if !self.cloud_budget.try_take(reserve) {
           return None;
         }
         self.tally.requests += 1;
-        let mut slot_wait = self.slot_wait_limit();
-        match self.transcriber.cloud_with_wait(clip, &mut slot_wait) {
+        match self.transcriber.cloud_within(clip, max_duration) {
           CloudOutcome::Text(text) => Some(text),
-          CloudOutcome::RetryLater | CloudOutcome::Failed => None,
+          CloudOutcome::Busy | CloudOutcome::Away | CloudOutcome::No => None,
         }
       }
       Attempt::Local => self.transcriber.local(clip),
@@ -1528,6 +1658,8 @@ impl<T: Transcribe> Transcription<T> {
   /// The transcriber back without another request: what waits is dropped,
   /// and so is what the preview shows.
   pub fn discard(mut self) -> T {
+    self.cloud_gate.waiting_on_cloud = false;
+    self.sync_cloud_waiting();
     self.texts = Transcripts::default();
     self.seam_audio.clear();
     self.seam_audio_samples = 0;
@@ -2478,7 +2610,7 @@ mod tests {
     struct Lengths(Vec<usize>);
     impl Transcribe for Lengths {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
-        CloudOutcome::Failed
+        CloudOutcome::No
       }
       fn local(&mut self, samples: &[f32]) -> Option<String> {
         self.0.push(samples.len());
@@ -3333,7 +3465,7 @@ mod tests {
           // Periodic empty reply to trigger gap repairs.
           1 => CloudOutcome::Text(String::new()),
           // Periodic transient refusal to trigger retries.
-          2 => CloudOutcome::RetryLater,
+          2 => CloudOutcome::Busy,
           _ => CloudOutcome::Text(format!("word{}", self.call)),
         }
       }
@@ -4086,8 +4218,7 @@ mod tests {
             transcription.recovery_overflow = longer_than_recovery;
             for index in 0..alone.len() {
               transcription.add(index, stretch(index), Speech::Sustained);
-              let mut slot_wait = transcription.slot_wait_limit();
-              let _sent = transcription.upload_front(0, &mut slot_wait);
+              let _sent = transcription.upload_front(0);
             }
             let (result, reader, tally) = transcription.finish_tallied();
             let expected = words((0..alone.len()).filter(|&index| {
@@ -4277,8 +4408,8 @@ mod tests {
     impl Transcribe for RetryOnceCloud {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
         self.calls += 1;
-        let out = self.outcomes.pop_front().unwrap_or(CloudOutcome::Failed);
-        if out == CloudOutcome::RetryLater {
+        let out = self.outcomes.pop_front().unwrap_or(CloudOutcome::No);
+        if out == CloudOutcome::Busy {
           self.budget.note_retry_after(Duration::from_secs(5));
         }
         out
@@ -4292,7 +4423,7 @@ mod tests {
         budget: budget.clone(),
         outcomes: VecDeque::from([
           CloudOutcome::Text("first".into()),
-          CloudOutcome::RetryLater,
+          CloudOutcome::Busy,
           CloudOutcome::Text("second".into()),
         ]),
         calls: 0,
@@ -4327,7 +4458,7 @@ mod tests {
     struct RetryRepairCloud;
     impl Transcribe for RetryRepairCloud {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
-        CloudOutcome::RetryLater
+        CloudOutcome::Busy
       }
       fn local(&mut self, _samples: &[f32]) -> Option<String> {
         panic!("cloud-only")
@@ -4491,8 +4622,8 @@ mod tests {
     }
     impl Transcribe for RefusedAtEnd {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
-        let out = self.replies.pop_front().unwrap_or(CloudOutcome::RetryLater);
-        if out == CloudOutcome::RetryLater {
+        let out = self.replies.pop_front().unwrap_or(CloudOutcome::Busy);
+        if out == CloudOutcome::Busy {
           self.budget.note_retry_after(Duration::from_secs(60));
         }
         out
@@ -4507,7 +4638,7 @@ mod tests {
         replies: VecDeque::from([
           CloudOutcome::Text("first stretch.".into()),
           CloudOutcome::Text("second stretch.".into()),
-          CloudOutcome::RetryLater,
+          CloudOutcome::Busy,
         ]),
       },
       Destination::Cloud,
@@ -4569,7 +4700,7 @@ mod tests {
         if self.cloud_calls == 1 {
           CloudOutcome::Text("cloud one".into())
         } else {
-          CloudOutcome::Failed
+          CloudOutcome::No
         }
       }
       fn local(&mut self, _samples: &[f32]) -> Option<String> {
@@ -4720,7 +4851,7 @@ mod tests {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
         self.attempts += 1;
         self.budget.note_retry_after(Duration::ZERO);
-        CloudOutcome::RetryLater
+        CloudOutcome::Busy
       }
 
       fn local(&mut self, _samples: &[f32]) -> Option<String> {
@@ -4749,12 +4880,12 @@ mod tests {
     transcription.add(0, speech(0, SECOND), Speech::Sustained);
     let (result, transcriber) = transcription.finish();
     assert_eq!(result, Ok("local fallback".to_string()));
-    // Growing pauses (1 s, 2 s, 4 s) within the 5 s local-fallback wait:
-    // attempts at t = 0 s, 1 s, 3 s, leaving 27 of 30 slots free.
-    assert_eq!(transcriber.attempts, 3);
+    // `Retry-After: 0` clamps to 1 s in CloudBudget: attempts at 0, 1, 2, 3, 4 s,
+    // then local fallback at 5 s, leaving 25 of 30 slots free.
+    assert_eq!(transcriber.attempts, 6);
     assert_eq!(*now.lock().unwrap(), LOCAL_FALLBACK_MAX_WAIT);
-    // Advance past the last attempt's backoff: slots remain free.
-    *now.lock().unwrap() += Duration::from_secs(4);
+    // Advance past the last attempt's 1 s Retry-After: slots remain free.
+    *now.lock().unwrap() += Duration::from_secs(1);
     assert!(
       budget.try_take(0),
       "slots must remain free in the 30-slot window after Retry-After: 0 refusals"
@@ -4762,29 +4893,29 @@ mod tests {
   }
 
   #[test]
-  fn upload_final_shares_slot_wait_budget_with_cloud_transcribe() {
+  fn upload_final_shares_deadline_with_cloud_within() {
     struct SpendWaitCloud {
       budget: CloudBudget,
       now: Arc<std::sync::Mutex<Duration>>,
-      seen_wait: Option<Duration>,
+      seen_limit: Option<Duration>,
     }
 
     impl Transcribe for SpendWaitCloud {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
-        panic!("expected cloud_with_wait to be called");
+        panic!("expected cloud_within to be called");
       }
 
-      fn cloud_with_wait(
+      fn cloud_within(
         &mut self,
         _samples: &[f32],
-        slot_wait: &mut Duration,
+        limit: Option<Duration>,
       ) -> CloudOutcome {
-        self.seen_wait = Some(*slot_wait);
-        let spend = *slot_wait;
-        *self.now.lock().unwrap() += spend;
-        *slot_wait = slot_wait.saturating_sub(spend);
+        self.seen_limit = limit;
+        if let Some(spend) = limit {
+          *self.now.lock().unwrap() += spend;
+        }
         self.budget.note_retry_after(Duration::from_secs(5));
-        CloudOutcome::RetryLater
+        CloudOutcome::Busy
       }
 
       fn local(&mut self, _samples: &[f32]) -> Option<String> {
@@ -4803,7 +4934,7 @@ mod tests {
       SpendWaitCloud {
         budget: budget.clone(),
         now: Arc::clone(&now),
-        seen_wait: None,
+        seen_limit: None,
       },
       Destination::Cloud,
       true,
@@ -4817,27 +4948,27 @@ mod tests {
     let (result, transcriber) = transcription.finish();
     assert_eq!(result, Ok("local".to_string()));
     assert_eq!(
-      transcriber.seen_wait,
+      transcriber.seen_limit,
       Some(Duration::from_secs(2)),
-      "take_slot must receive only the remaining 2 s of the 5 s local-fallback wait"
+      "cloud_within must receive only the remaining 2 s of the 5 s local-fallback deadline"
     );
     assert_eq!(
       *now.lock().unwrap(),
       LOCAL_FALLBACK_MAX_WAIT,
-      "total wait across upload_final and cloud_with_wait must never exceed 5 s"
+      "total time across upload_final and cloud_within must never exceed 5 s"
     );
   }
 
   #[test]
   fn passing_failures_grow_pauses_keep_audio_and_end_after_sixty_second_stall() {
-    struct AlwaysRetry {
+    struct AlwaysAway {
       at: Vec<Duration>,
       clock: Arc<Mutex<Duration>>,
     }
-    impl Transcribe for AlwaysRetry {
+    impl Transcribe for AlwaysAway {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
         self.at.push(*self.clock.lock().unwrap());
-        CloudOutcome::RetryLater
+        CloudOutcome::Away
       }
       fn local(&mut self, _samples: &[f32]) -> Option<String> {
         panic!("cloud-only dictation")
@@ -4850,7 +4981,7 @@ mod tests {
       move || *now.lock().unwrap()
     });
     let mut transcription = Transcription::new(
-      AlwaysRetry {
+      AlwaysAway {
         at: Vec::new(),
         clock: Arc::clone(&now),
       },
@@ -4864,22 +4995,20 @@ mod tests {
     transcription.upload_due();
     assert!(
       !transcription.cloud_failed_permanently(),
-      "a single passing failure must not end the recording"
+      "a single AWAY failure must not end the recording"
     );
     assert_eq!(transcription.transcriber.at, vec![Duration::ZERO]);
 
-    // Advance second by second up to 60 s: pauses must grow (1 s, 2 s, 4 s, 8 s, 16 s, 32 s)
-    // and at 60 s without a single success the stall must become final.
+    // Advance second by second up to 60 s: pauses are 1, 2, 4, 8, then every 8 s,
+    // and at 60 s without one OK the stall becomes final.
     for sec in 1..=60u64 {
       *now.lock().unwrap() = Duration::from_secs(sec);
       transcription.upload_due();
     }
     assert!(
       transcription.cloud_failed_permanently(),
-      "after 60 s in a row without one success, the failure must count as final"
+      "after 60 s without one OK, the failure must count as final"
     );
-    // Attempts happen at 0 s, 1 s (+1), 3 s (+2), 7 s (+4), 15 s (+8), 31 s (+16);
-    // next pause is 32 s (63 s), so at 60 s the stall ends without spinning.
     assert_eq!(
       transcription.transcriber.at,
       vec![
@@ -4888,7 +5017,11 @@ mod tests {
         Duration::from_secs(3),
         Duration::from_secs(7),
         Duration::from_secs(15),
+        Duration::from_secs(23),
         Duration::from_secs(31),
+        Duration::from_secs(39),
+        Duration::from_secs(47),
+        Duration::from_secs(55),
       ]
     );
   }
@@ -4918,9 +5051,9 @@ mod tests {
     let mut transcription = Transcription::new(
       FlakyThenOk {
         replies: VecDeque::from([
-          CloudOutcome::RetryLater,
+          CloudOutcome::Away,
           CloudOutcome::Text("first".into()),
-          CloudOutcome::RetryLater,
+          CloudOutcome::Away,
           CloudOutcome::Text("second".into()),
         ]),
       },
@@ -4937,7 +5070,7 @@ mod tests {
     transcription.upload_due();
     assert!(!transcription.cloud_failed_permanently());
 
-    // 70 s later, another passing failure starts a fresh 60 s stall window and recovers.
+    // 70 s later, another AWAY failure starts a fresh 60 s stall window and recovers.
     *now.lock().unwrap() = Duration::from_secs(71);
     transcription.add(1, long(2), Speech::Sustained);
     transcription.upload_due();
@@ -4948,5 +5081,748 @@ mod tests {
 
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("first second".to_string()));
+  }
+
+  #[test]
+  fn second_dictation_after_away_failure_inherits_no_pause() {
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let budget = CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    struct AlwaysAway;
+    impl Transcribe for AlwaysAway {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        CloudOutcome::Away
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only")
+      }
+    }
+    let mut first = Transcription::new(AlwaysAway, Destination::Cloud, false)
+      .with_budget(budget.clone());
+    first.add(0, long(1), Speech::Sustained);
+    first.upload_due();
+    // Advance through 4 AWAY failures (0, 1, 3, 7 s -> 8 s per-dictation pause active).
+    for sec in 1..=7u64 {
+      *now.lock().unwrap() = Duration::from_secs(sec);
+      first.upload_due();
+    }
+    // Abandon first dictation right when its 8 s AWAY pause starts.
+    let _ = first.discard();
+
+    // Second dictation starts immediately at t = 7 s on the same shared budget.
+    let slept = Arc::new(Mutex::new(Duration::ZERO));
+    struct OkCloud;
+    impl Transcribe for OkCloud {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        CloudOutcome::Text("recovered".into())
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only")
+      }
+    }
+    let mut second = Transcription::new(OkCloud, Destination::Cloud, false)
+      .with_budget(budget)
+      .with_sleep({
+        let slept = Arc::clone(&slept);
+        let now = Arc::clone(&now);
+        move |step| {
+          *slept.lock().unwrap() += step;
+          *now.lock().unwrap() += step;
+        }
+      });
+    second.add(0, speech(0, SECOND), Speech::Sustained);
+    let (result, _, tally) = second.finish_tallied();
+    assert_eq!(result, Ok("recovered".to_string()));
+    assert_eq!(tally.requests, 1);
+    assert_eq!(
+      *slept.lock().unwrap(),
+      Duration::ZERO,
+      "second dictation must not inherit any AWAY pause from the first"
+    );
+  }
+
+  #[test]
+  fn unready_cloud_session_takes_no_slot() {
+    let budget = CloudBudget::with_clock(|| Duration::ZERO);
+    struct UnreadyCloud {
+      calls: usize,
+    }
+    impl Transcribe for UnreadyCloud {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.calls += 1;
+        CloudOutcome::No
+      }
+      fn cloud_ready(&self) -> bool {
+        false
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some("local".into())
+      }
+    }
+    let mut t = Transcription::new(UnreadyCloud { calls: 0 }, Destination::Cloud, true)
+      .with_budget(budget.clone());
+    t.add(0, speech(0, SECOND), Speech::Sustained);
+    let (result, tr, tally) = t.finish_tallied();
+    assert_eq!(result, Ok("local".to_string()));
+    assert_eq!(tr.calls, 0);
+    assert_eq!(tally.requests, 0);
+    assert_eq!(budget.lock().sent.len(), 0);
+  }
+
+  #[test]
+  fn cloud_rule_generated_table_covers_every_case() {
+    #[derive(Clone, Copy)]
+    enum Kind {
+      Ok,
+      Busy,
+      Away,
+      No,
+      Hang30s,
+      AwayThenOk,
+      BusyThenNo,
+    }
+    impl Kind {
+      const fn name(self) -> &'static str {
+        match self {
+          Self::Ok => "OK",
+          Self::Busy => "BUSY(2s)",
+          Self::Away => "AWAY",
+          Self::No => "NO",
+          Self::Hang30s => "HANG(30s)",
+          Self::AwayThenOk => "AWAY->OK",
+          Self::BusyThenNo => "BUSY->NO",
+        }
+      }
+    }
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Phase {
+      During,
+      After,
+    }
+    impl Phase {
+      const fn name(self) -> &'static str {
+        match self {
+          Self::During => "during",
+          Self::After => "after",
+        }
+      }
+    }
+
+    struct TableCloud {
+      kind: Kind,
+      budget: CloudBudget,
+      clock: Arc<Mutex<Duration>>,
+      cancelled: Arc<AtomicBool>,
+      cancel_on_fault: bool,
+      phase2_calls: usize,
+      cloud_ok_count: usize,
+      local_calls: usize,
+    }
+
+    impl Transcribe for TableCloud {
+      fn cloud(&mut self, samples: &[f32]) -> CloudOutcome {
+        self.cloud_within(samples, None)
+      }
+
+      fn cloud_within(
+        &mut self,
+        _samples: &[f32],
+        limit: Option<Duration>,
+      ) -> CloudOutcome {
+        // First upload in every scenario establishes prior text "one".
+        if self.cloud_ok_count == 0 {
+          self.cloud_ok_count += 1;
+          return CloudOutcome::Text("one".into());
+        }
+        self.phase2_calls += 1;
+        let call = self.phase2_calls;
+        if self.cancel_on_fault {
+          self.cancelled.store(true, Ordering::SeqCst);
+          return CloudOutcome::No;
+        }
+        match self.kind {
+          Kind::Ok => CloudOutcome::Text("two".into()),
+          Kind::Busy => {
+            self.budget.note_retry_after(Duration::from_secs(2));
+            CloudOutcome::Busy
+          }
+          Kind::Away => CloudOutcome::Away,
+          Kind::No => CloudOutcome::No,
+          Kind::Hang30s => {
+            let hang = Duration::from_secs(30);
+            let actual = limit.map_or(hang, |l| hang.min(l));
+            *self.clock.lock().unwrap() += actual;
+            CloudOutcome::Away
+          }
+          Kind::AwayThenOk => {
+            if call == 1 {
+              CloudOutcome::Away
+            } else {
+              CloudOutcome::Text("two".into())
+            }
+          }
+          Kind::BusyThenNo => {
+            if call == 1 {
+              self.budget.note_retry_after(Duration::from_secs(2));
+              CloudOutcome::Busy
+            } else {
+              CloudOutcome::No
+            }
+          }
+        }
+      }
+
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        self.local_calls += 1;
+        Some(if self.local_calls == 1 {
+          "L1".into()
+        } else {
+          "L2".into()
+        })
+      }
+    }
+
+    let kinds = [
+      Kind::Ok,
+      Kind::Busy,
+      Kind::Away,
+      Kind::No,
+      Kind::Hang30s,
+      Kind::AwayThenOk,
+      Kind::BusyThenNo,
+    ];
+    let mut rows = Vec::new();
+    rows.push(format!(
+      "{:<24} {:<5} {:<6} {:<6} | {:<10} {:>6} {:>4} {:>5} | {}",
+      "scenario", "local", "phase", "cancel", "ended", "time", "reqs", "slots", "words"
+    ));
+    let mut failures = Vec::new();
+
+    for &kind in &kinds {
+      for local in [true, false] {
+        for phase in [Phase::During, Phase::After] {
+          for cancel in [false, true] {
+            let now = Arc::new(Mutex::new(Duration::ZERO));
+            let budget = CloudBudget::with_clock({
+              let now = Arc::clone(&now);
+              move || *now.lock().unwrap()
+            });
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let mut t = Transcription::new(
+              TableCloud {
+                kind,
+                budget: budget.clone(),
+                clock: Arc::clone(&now),
+                cancelled: Arc::clone(&cancelled),
+                cancel_on_fault: cancel,
+                phase2_calls: 0,
+                cloud_ok_count: 0,
+                local_calls: 0,
+              },
+              Destination::Cloud,
+              local,
+            )
+            .with_budget(budget.clone())
+            .with_cancelled(Arc::clone(&cancelled))
+            .with_sleep({
+              let now = Arc::clone(&now);
+              move |step| *now.lock().unwrap() += step
+            });
+
+            // Stretch 0 succeeds on cloud ("one") at t = 0 s.
+            t.add(0, speech(0, 3 * SECOND), Speech::Sustained);
+            t.upload_due();
+            assert_eq!(t.texts.joined(), "one");
+
+            // Stretch 1 triggers the tested answer either during recording or after.
+            t.add(1, speech(1, 5 * SECOND), Speech::Sustained);
+            if phase == Phase::During {
+              t.upload_due();
+              if !cancel && matches!(kind, Kind::AwayThenOk | Kind::BusyThenNo) {
+                *now.lock().unwrap() += Duration::from_secs(2);
+                t.upload_due();
+              }
+            }
+
+            let finish_start = *now.lock().unwrap();
+            let (result, _tr, tally) = t.finish_tallied();
+            let total_time = *now.lock().unwrap();
+            let finish_time = total_time.saturating_sub(finish_start);
+            let slots = budget.lock().sent.len();
+            let ended_label = if cancelled.load(Ordering::SeqCst) {
+              "Cancelled"
+            } else if tally.fell_back {
+              "Local"
+            } else if tally.cut_short.is_some() {
+              "Partial"
+            } else if result.is_ok() {
+              "Text"
+            } else {
+              "Failed"
+            };
+            let words = match &result {
+              Ok(text) => text.clone(),
+              Err(f) => format!("Err({f:?})"),
+            };
+            let row = format!(
+              "{:<24} {:<5} {:<6} {:<6} | {:<10} {:>5}s {:>4} {:>5} | {}",
+              kind.name(),
+              local,
+              phase.name(),
+              cancel,
+              ended_label,
+              total_time.as_secs(),
+              tally.requests,
+              slots,
+              words
+            );
+            rows.push(row.clone());
+
+            // Invariants over every row:
+            if slots > tally.requests {
+              failures.push(format!(
+                "slots ({slots}) > reqs ({}): {row}",
+                tally.requests
+              ));
+            }
+            if cancel {
+              if !cancelled.load(Ordering::SeqCst) {
+                failures.push(format!("cancel did not trip: {row}"));
+              }
+              if finish_time > Duration::ZERO {
+                failures.push(format!("cancel waited {finish_time:?}: {row}"));
+              }
+              continue;
+            }
+            match (kind, local) {
+              (Kind::Ok, _) => {
+                if words != "one two"
+                  || ended_label != "Text"
+                  || total_time != Duration::ZERO
+                {
+                  failures.push(format!("OK mismatch: {row}"));
+                }
+              }
+              (Kind::No, true) | (Kind::Away, true) => {
+                if words != "L1 L2"
+                  || ended_label != "Local"
+                  || total_time != Duration::ZERO
+                  || tally.requests != 2
+                {
+                  failures.push(format!("immediate local fallback mismatch: {row}"));
+                }
+              }
+              (Kind::No, false) => {
+                if words != "one"
+                  || ended_label != "Partial"
+                  || total_time != Duration::ZERO
+                  || tally.requests != 2
+                {
+                  failures.push(format!("immediate NO partial mismatch: {row}"));
+                }
+              }
+              (Kind::Busy, true) => {
+                if words != "L1 L2"
+                  || ended_label != "Local"
+                  || finish_time != LOCAL_FALLBACK_MAX_WAIT
+                {
+                  failures.push(format!("BUSY+local 5s fallback mismatch: {row}"));
+                }
+              }
+              (Kind::Busy, false) => {
+                if words != "one"
+                  || ended_label != "Partial"
+                  || finish_time != CLOUD_WINDOW
+                {
+                  failures.push(format!("BUSY+cloud-only 60s partial mismatch: {row}"));
+                }
+              }
+              (Kind::Away, false) => {
+                if words != "one"
+                  || ended_label != "Partial"
+                  || total_time != CLOUD_STALL_LIMIT
+                {
+                  failures.push(format!("AWAY+cloud-only 60s stall mismatch: {row}"));
+                }
+              }
+              (Kind::Hang30s, true) => {
+                let expected_t = if phase == Phase::During {
+                  Duration::from_secs(30)
+                } else {
+                  LOCAL_FALLBACK_MAX_WAIT
+                };
+                if words != "L1 L2"
+                  || ended_label != "Local"
+                  || total_time != expected_t
+                  || tally.requests != 2
+                {
+                  failures.push(format!("HANG+local mismatch: {row}"));
+                }
+              }
+              (Kind::Hang30s, false) => {
+                if words != "one"
+                  || ended_label != "Partial"
+                  || total_time != CLOUD_STALL_LIMIT
+                  || tally.requests != 3
+                {
+                  failures.push(format!("HANG+cloud-only 60s cap mismatch: {row}"));
+                }
+              }
+              (Kind::AwayThenOk, true) => {
+                if words != "L1 L2" || ended_label != "Local" || tally.requests != 2 {
+                  failures.push(format!("AWAY->OK+local mismatch: {row}"));
+                }
+              }
+              (Kind::AwayThenOk, false) => {
+                if words != "one two" || ended_label != "Text" || tally.requests != 3 {
+                  failures.push(format!("AWAY->OK+cloud-only mismatch: {row}"));
+                }
+              }
+              (Kind::BusyThenNo, true) => {
+                if words != "L1 L2"
+                  || ended_label != "Local"
+                  || total_time != Duration::from_secs(2)
+                  || tally.requests != 3
+                {
+                  failures.push(format!("BUSY->NO+local mismatch: {row}"));
+                }
+              }
+              (Kind::BusyThenNo, false) => {
+                if words != "one"
+                  || ended_label != "Partial"
+                  || total_time != Duration::from_secs(2)
+                  || tally.requests != 3
+                {
+                  failures.push(format!("BUSY->NO+cloud-only mismatch: {row}"));
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Additional rows (ADDED A, B, C):
+    // 1. 3 minutes of audio with OK, then 90 s BUSY, then OK (during recording and across end).
+    for across_end in [false, true] {
+      let now = Arc::new(Mutex::new(Duration::ZERO));
+      let budget = CloudBudget::with_clock({
+        let now = Arc::clone(&now);
+        move || *now.lock().unwrap()
+      });
+      struct LongBusyThenOk {
+        budget: CloudBudget,
+        clock: Arc<Mutex<Duration>>,
+        busy_start: Duration,
+        busy_end: Duration,
+        ok_n: usize,
+      }
+      impl Transcribe for LongBusyThenOk {
+        fn cloud(&mut self, samples: &[f32]) -> CloudOutcome {
+          let t = *self.clock.lock().unwrap();
+          if t >= self.busy_start && t < self.busy_end {
+            self.budget.note_retry_after(Duration::from_secs(5));
+            return CloudOutcome::Busy;
+          }
+          self.ok_n += 1;
+          let secs = samples.len() / SECOND;
+          CloudOutcome::Text(format!("ok{}:{secs}s", self.ok_n))
+        }
+        fn local(&mut self, _samples: &[f32]) -> Option<String> {
+          panic!("cloud-only")
+        }
+      }
+      // During recording: BUSY from t=60s to t=150s (90 s), recording ends at t=180s.
+      // Across end: BUSY from t=135s to t=225s (45 s during + 45 s after end at t=180s).
+      let (busy_start, busy_end) = if across_end {
+        (Duration::from_secs(135), Duration::from_secs(225))
+      } else {
+        (Duration::from_secs(60), Duration::from_secs(150))
+      };
+      let mut t = Transcription::new(
+        LongBusyThenOk {
+          budget: budget.clone(),
+          clock: Arc::clone(&now),
+          busy_start,
+          busy_end,
+          ok_n: 0,
+        },
+        Destination::Cloud,
+        false,
+      )
+      .with_budget(budget.clone())
+      .with_sleep({
+        let now = Arc::clone(&now);
+        move |step| *now.lock().unwrap() += step
+      });
+      // Feed 36 stretches of 5 s = 180 s (3 minutes) of audio.
+      for i in 0..36usize {
+        *now.lock().unwrap() = Duration::from_secs((i as u64) * 5);
+        t.add(i, speech(i, 5 * SECOND), Speech::Sustained);
+        t.upload_due();
+      }
+      *now.lock().unwrap() = Duration::from_secs(180);
+      let (result, _tr, tally) = t.finish_tallied();
+      let total_time = *now.lock().unwrap();
+      let words = result.as_ref().cloned().unwrap_or_default();
+      let accounted_secs: usize = words
+        .split_whitespace()
+        .filter_map(|tok| {
+          tok
+            .split(':')
+            .nth(1)?
+            .strip_suffix('s')?
+            .parse::<usize>()
+            .ok()
+        })
+        .sum();
+      let label = if across_end {
+        "3m+90sBUSY->OK(across)"
+      } else {
+        "3m+90sBUSY->OK(during)"
+      };
+      let row = format!(
+        "{:<24} {:<5} {:<6} {:<6} | {:<10} {:>5}s {:>4} {:>5} | {}s/180s",
+        label,
+        false,
+        if across_end { "across" } else { "during" },
+        false,
+        if tally.cut_short.is_none() && result.is_ok() {
+          "Text"
+        } else {
+          "Partial"
+        },
+        total_time.as_secs(),
+        tally.requests,
+        budget.lock().sent.len(),
+        accounted_secs
+      );
+      rows.push(row.clone());
+      if accounted_secs != 180 || tally.cut_short.is_some() {
+        failures.push(format!("3m+90s BUSY lost audio: {row}"));
+      }
+    }
+
+    // 2. Clock jump of 2 hours while waiting, during and after recording, then OK and then AWAY.
+    for phase in [Phase::During, Phase::After] {
+      for recover_ok in [true, false] {
+        let now = Arc::new(Mutex::new(Duration::ZERO));
+        let budget = CloudBudget::with_clock({
+          let now = Arc::clone(&now);
+          move || *now.lock().unwrap()
+        });
+        struct JumpCloud {
+          calls: usize,
+          recover_ok: bool,
+          seen_post_jump_limit: Option<Duration>,
+        }
+        impl Transcribe for JumpCloud {
+          fn cloud(&mut self, samples: &[f32]) -> CloudOutcome {
+            self.cloud_within(samples, None)
+          }
+          fn cloud_within(
+            &mut self,
+            _samples: &[f32],
+            limit: Option<Duration>,
+          ) -> CloudOutcome {
+            self.calls += 1;
+            match self.calls {
+              1 => CloudOutcome::Text("one".into()),
+              2 => CloudOutcome::Away,
+              _ => {
+                self.seen_post_jump_limit = limit;
+                if self.recover_ok {
+                  CloudOutcome::Text("two".into())
+                } else {
+                  CloudOutcome::Away
+                }
+              }
+            }
+          }
+          fn local(&mut self, _samples: &[f32]) -> Option<String> {
+            panic!("cloud-only")
+          }
+        }
+        let jumped = Arc::new(AtomicBool::new(false));
+        let mut t = Transcription::new(
+          JumpCloud {
+            calls: 0,
+            recover_ok,
+            seen_post_jump_limit: None,
+          },
+          Destination::Cloud,
+          false,
+        )
+        .with_budget(budget.clone())
+        .with_sleep({
+          let now = Arc::clone(&now);
+          let jumped = Arc::clone(&jumped);
+          move |step| {
+            if !jumped.swap(true, Ordering::SeqCst) {
+              *now.lock().unwrap() += Duration::from_secs(7200);
+            } else {
+              *now.lock().unwrap() += step;
+            }
+          }
+        });
+        t.add(0, speech(0, 3 * SECOND), Speech::Sustained);
+        t.upload_due();
+        t.add(1, speech(1, 5 * SECOND), Speech::Sustained);
+        if phase == Phase::During {
+          t.upload_due();
+          // Simulate 2-hour sleep while waiting during recording.
+          jumped.store(true, Ordering::SeqCst);
+          *now.lock().unwrap() += Duration::from_secs(7200);
+          t.upload_due();
+        }
+        let (result, tr, tally) = t.finish_tallied();
+        let total_time = *now.lock().unwrap();
+        let ended_label = if tally.cut_short.is_some() {
+          "Partial"
+        } else {
+          "Text"
+        };
+        let words = result.as_ref().cloned().unwrap_or_default();
+        let label = format!("JUMP(2h)->{}", if recover_ok { "OK" } else { "AWAY" });
+        let row = format!(
+          "{:<24} {:<5} {:<6} {:<6} | {:<10} {:>5}s {:>4} {:>5} | {}",
+          label,
+          false,
+          phase.name(),
+          false,
+          ended_label,
+          total_time.as_secs(),
+          tally.requests,
+          budget.lock().sent.len(),
+          words
+        );
+        rows.push(row.clone());
+        if tr.seen_post_jump_limit != Some(MIN_POST_JUMP_ATTEMPT) {
+          failures.push(format!(
+            "post-jump probe must get at least 5 s (got {:?}): {row}",
+            tr.seen_post_jump_limit
+          ));
+        }
+        if recover_ok && (words != "one two" || ended_label != "Text") {
+          failures.push(format!("post-jump OK should recover: {row}"));
+        }
+        if !recover_ok
+          && (words != "one" || ended_label != "Partial" || tally.requests != 3)
+        {
+          failures.push(format!("post-jump AWAY should give up after probe: {row}"));
+        }
+      }
+    }
+
+    if !failures.is_empty() {
+      panic!(
+        "cloud rule table failed ({} mismatches):\n{}\n\nFull table:\n{}",
+        failures.len(),
+        failures.join("\n"),
+        rows.join("\n")
+      );
+    }
+  }
+
+  #[test]
+  fn busy_ten_minutes_while_recording_keeps_all_audio_until_end() {
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let budget = CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    struct TenMinBusy {
+      budget: CloudBudget,
+      clock: Arc<Mutex<Duration>>,
+      waiting_events: Vec<bool>,
+    }
+    impl Transcribe for TenMinBusy {
+      fn cloud(&mut self, samples: &[f32]) -> CloudOutcome {
+        let t = *self.clock.lock().unwrap();
+        if t < Duration::from_secs(600) {
+          self.budget.note_retry_after(Duration::from_secs(10));
+          return CloudOutcome::Busy;
+        }
+        CloudOutcome::Text(format!("samples={}", samples.len()))
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only")
+      }
+      fn cloud_waiting(&mut self, waiting: bool) {
+        self.waiting_events.push(waiting);
+      }
+    }
+    let mut t = Transcription::new(
+      TenMinBusy {
+        budget: budget.clone(),
+        clock: Arc::clone(&now),
+        waiting_events: Vec::new(),
+      },
+      Destination::Cloud,
+      false,
+    )
+    .with_budget(budget)
+    .with_sleep({
+      let now = Arc::clone(&now);
+      move |step| *now.lock().unwrap() += step
+    });
+    // 120 stretches * 5 s = 600 s (10 minutes = MAX_RECORDING_SECONDS).
+    for i in 0..120usize {
+      *now.lock().unwrap() = Duration::from_secs((i as u64) * 5);
+      t.add(i, speech(i, 5 * SECOND), Speech::Sustained);
+      t.upload_due();
+      assert!(
+        t.wants_audio(),
+        "BUSY while recording must never drop audio or end early (at stretch {i})"
+      );
+    }
+    *now.lock().unwrap() = Duration::from_secs(600);
+    let (result, tr, tally) = t.finish_tallied();
+    assert_eq!(result, Ok(format!("samples={}", 600 * SECOND)));
+    assert_eq!(tally.cut_short, None);
+    assert_eq!(
+      tr.waiting_events,
+      vec![true, false],
+      "cloud_waiting must flip true on first BUSY and false on OK"
+    );
+  }
+
+  #[test]
+  fn cloud_gate_hard_end_includes_half_waiting_audio_and_shifts_on_jump() {
+    let mut gate = CloudGate::new(false);
+    // Recording ends at t=0 with 120 s of audio waiting:
+    // deadline (1) = 60 s, hard end (2) = 60 s + 60 s = 120 s.
+    gate.begin_finish(Duration::ZERO, Duration::from_secs(120));
+    assert_eq!(gate.no_ok_deadline, Some(Duration::from_secs(60)));
+    assert_eq!(gate.finish_hard_end, Some(Duration::from_secs(120)));
+    assert_eq!(gate.deadline(), Some(Duration::from_secs(60)));
+
+    // An OK at t=50 s resets deadline (1) to 110 s; hard end stays 120 s.
+    assert!(!gate.on_outcome(
+      &CloudOutcome::Text("part1".into()),
+      Duration::from_secs(49),
+      Duration::from_secs(50),
+    ));
+    assert_eq!(gate.no_ok_deadline, Some(Duration::from_secs(110)));
+    assert_eq!(gate.finish_hard_end, Some(Duration::from_secs(120)));
+
+    // Clock jumps 2 hours (7200 s) to t=7250 s: probe gets at least 5 s.
+    assert_eq!(
+      gate.next_step(Duration::from_secs(7250), Duration::ZERO),
+      CloudStep::Send {
+        max_duration: Some(MIN_POST_JUMP_ATTEMPT)
+      }
+    );
+    // Probe succeeds at t=7251 s: deadline (1) starts anew (7311 s), hard end
+    // moves by the 7200 s jump (120 + 7200 = 7320 s).
+    assert!(!gate.on_outcome(
+      &CloudOutcome::Text("part2".into()),
+      Duration::from_secs(7250),
+      Duration::from_secs(7251),
+    ));
+    assert_eq!(gate.no_ok_deadline, Some(Duration::from_secs(7311)));
+    assert_eq!(gate.finish_hard_end, Some(Duration::from_secs(7320)));
   }
 }
