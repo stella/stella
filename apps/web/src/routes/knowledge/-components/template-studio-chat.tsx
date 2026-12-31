@@ -69,6 +69,7 @@ import type { PromptBarPresetScope } from "@/components/ai-suggestions/host";
 import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
 import { scrollEditorToPos } from "@/components/ai-suggestions/scroll-editor-to-pos";
 import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { useEditorReady } from "@/components/ai-suggestions/use-editor-ready";
 import {
   CHAT_SEND_KEPT,
   useChatEditor,
@@ -370,44 +371,10 @@ const OpenTemplateStudioChat = ({
   const upsertField = useTemplateStudioState((s) => s.upsertField);
 
   // ---- editor readiness gate ------------------------------------------------
-  // Folio's PM view exists almost immediately, but there is a window
-  // where `createAIEditSnapshot()` still returns null. A send in that
-  // window gives the model no editable blocks. Poll until the first
-  // non-null snapshot, then stop (mirrors the file overlay).
-  // oxlint-disable-next-line react/refs -- mount-time seed of readiness from the imperative Folio editor instance; the ref read runs once in the useState initializer, and the poll below keeps it in sync
-  const [editorReady, setEditorReady] = useState(() =>
-    Boolean(editorRef.current?.createAIEditSnapshot()),
-  );
-  useExternalSyncEffect(() => {
-    if (editorReady) {
-      return undefined;
-    }
-    ensureView();
-    // Every check runs from a timer, the first one at once: a view that
-    // became ready after the render is picked up on the next task. Once
-    // ready, this effect's cleanup stops the timers.
-    const probe = () => {
-      if (editorRef.current?.createAIEditSnapshot()) {
-        setEditorReady(true);
-      }
-    };
-    const first = window.setTimeout(probe, 0);
-    const id = window.setInterval(() => {
-      ensureView();
-      probe();
-    }, 80);
-    // Never gate the input forever; `canSubmitNow` re-checks the
-    // snapshot at submit time anyway.
-    const fallback = window.setTimeout(() => {
-      window.clearInterval(id);
-      setEditorReady(true);
-    }, 3000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(id);
-      window.clearTimeout(fallback);
-    };
-  }, [editorReady, editorRef, ensureView]);
+  const { editorReady, waitAgain } = useEditorReady({
+    documentKey: templateId,
+    editorRef,
+  });
 
   // ---- per-turn template context --------------------------------------------
 
@@ -1284,7 +1251,7 @@ const OpenTemplateStudioChat = ({
     if (snapshot) {
       return true;
     }
-    setEditorReady(false);
+    waitAgain();
     return false;
   });
 
