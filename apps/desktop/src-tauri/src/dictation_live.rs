@@ -64,14 +64,10 @@ const UPLOAD_MILLIS: usize = 5_000;
 const FIRST_UPLOAD_MILLIS: usize = 3_000;
 /// A pause sends stella AI what waits only while the dictation has made
 /// fewer requests than one per this much recording, the first one aside,
-/// so pausing often never spends more than fifteen requests a minute.
+/// so pausing often never spends more than fifteen requests a minute. An
+/// upload that keeps audio from before a resume apart from the speech after
+/// it counts the same.
 const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
-/// Uploads forced per minute of recording to keep audio from before a resume
-/// apart from the speech after it. Two adjacent windows put at most ten into
-/// any minute; with the sixteen of the pause budget that leaves room for the
-/// last upload and its retries within thirty requests a minute.
-const RESUME_UPLOADS_PER_MINUTE: usize = 5;
-const RESUME_WINDOW: Duration = Duration::from_secs(60);
 /// Maximum total 16 kHz audio retained across a dictation for repairing `?`
 /// seams on finish, bounding memory on long dictations.
 const MAX_SEAM_AUDIO_SAMPLES: usize = 60 * MODEL_SAMPLE_RATE as usize;
@@ -395,13 +391,19 @@ pub struct Transcription<T> {
   stop_phrases: Vec<String>,
   /// Earliest stretch index whose text may match a stop phrase.
   stop_phrase_from: usize,
-  /// Cloud uploads forced to separate pre-resume audio from post-resume speech;
-  /// excluded from the pause-upload budget.
-  resume_uploads: usize,
-  /// Recording time when the current 60 s forced-upload window began.
-  resume_window_start: Duration,
-  /// Forced cloud uploads used within the current 60 s window.
-  resume_window_uploads: usize,
+  /// How much was recorded by the latest resume.
+  resumed_at: Duration,
+  /// Text from before the latest resume that a repair joined with text from
+  /// after it.
+  joined_over_resume: Option<JoinedOverResume>,
+}
+
+/// A repair that decoded audio from both sides of a resume as one clip.
+struct JoinedOverResume {
+  /// Where the repaired text is; before the resume.
+  index: usize,
+  /// What the stretches after the resume said by themselves.
+  after: String,
 }
 
 impl<T: Transcribe> Transcription<T> {
@@ -431,9 +433,8 @@ impl<T: Transcribe> Transcription<T> {
       previewed: String::new(),
       stop_phrases: Vec::new(),
       stop_phrase_from: 0,
-      resume_uploads: 0,
-      resume_window_start: Duration::ZERO,
-      resume_window_uploads: 0,
+      resumed_at: Duration::ZERO,
+      joined_over_resume: None,
     }
   }
 
@@ -455,10 +456,32 @@ impl<T: Transcribe> Transcription<T> {
   /// phrases are matched only against text from `from_index` on.
   pub fn resume(&mut self, from_index: usize, recorded: Duration) {
     self.stop_phrase_from = self.stop_phrase_from.max(from_index);
-    if recorded.saturating_sub(self.resume_window_start) >= RESUME_WINDOW {
-      self.resume_window_start = recorded;
-      self.resume_window_uploads = 0;
-    }
+    self.resumed_at = recorded;
+    self.joined_over_resume = None;
+  }
+
+  /// Whether stella AI may get an upload before it is due, `recorded` into
+  /// the recording.
+  const fn may_upload_early(&self, recorded: Duration) -> bool {
+    (self.tally.requests as u128) < 1 + recorded.as_millis() / PAUSE_UPLOAD_EVERY_MILLIS
+  }
+
+  /// Whether what was said since the latest resume ends with a stop phrase.
+  /// Where a repair joined it with words from before the resume, the phrase
+  /// must be there both as first heard and as repaired: the earlier words can
+  /// neither make one nor hide one.
+  fn ends_with_stop_phrase(&self) -> bool {
+    let rest = self.texts.joined_from(self.stop_phrase_from);
+    let Some(joined) = &self.joined_over_resume else {
+      return dictation_voice_commands::ends_with_phrase(&rest, &self.stop_phrases);
+    };
+    let heard = format!("{} {rest}", joined.after);
+    let repaired = self.texts.joined_from(joined.index);
+    self.stop_phrases.iter().any(|phrase| {
+      let phrase = std::slice::from_ref(phrase);
+      dictation_voice_commands::ends_with_phrase(heard.trim(), phrase)
+        && dictation_voice_commands::ends_with_phrase(&repaired, phrase)
+    })
   }
 
   /// The speaker paused after `recorded` of recording: sends stella AI
@@ -468,22 +491,15 @@ impl<T: Transcribe> Transcription<T> {
     if self.stop_phrases.is_empty() || !self.wants_audio() {
       return false;
     }
-    let budget = 1 + recorded.as_millis() / PAUSE_UPLOAD_EVERY_MILLIS;
-    let pause_requests = self.tally.requests.saturating_sub(self.resume_uploads);
     if self
       .waiting
       .as_ref()
       .is_some_and(|waiting| waiting.index >= self.stop_phrase_from)
-      && (pause_requests as u128) < budget
+      && self.may_upload_early(recorded)
     {
       self.upload();
     }
-    self.waiting.is_none()
-      && self.wants_audio()
-      && dictation_voice_commands::ends_with_phrase(
-        &self.texts.joined_from(self.stop_phrase_from),
-        &self.stop_phrases,
-      )
+    self.waiting.is_none() && self.wants_audio() && self.ends_with_stop_phrase()
   }
 
   /// Whether another stretch would still be transcribed.
@@ -505,13 +521,11 @@ impl<T: Transcribe> Transcription<T> {
     self.tally.stretches += 1;
     self.speech_samples += samples.len();
     if self.attempt == Attempt::Cloud
-      && self.resume_window_uploads < RESUME_UPLOADS_PER_MINUTE
+      && self.may_upload_early(self.resumed_at)
       && self.waiting.as_ref().is_some_and(|waiting| {
         waiting.index < self.stop_phrase_from && index >= self.stop_phrase_from
       })
     {
-      self.resume_uploads += 1;
-      self.resume_window_uploads += 1;
       self.upload();
       if !self.wants_audio() {
         return;
@@ -582,6 +596,7 @@ impl<T: Transcribe> Transcription<T> {
 
   fn clear_recovery(&mut self) {
     self.gap_window.clear();
+    self.joined_over_resume = None;
     self.recovery_audio.clear();
     self.recovery_chunks = 0;
     self.recovery_overflow = false;
@@ -696,15 +711,6 @@ impl<T: Transcribe> Transcription<T> {
   /// gap again once the entry after it has text. A question may have been cut
   /// short, so the window runs on through it, as a question seam's does.
   fn recover_gaps(&mut self, index: usize, samples: &[f32]) {
-    if index >= self.stop_phrase_from
-      && self
-        .gap_window
-        .iter()
-        .any(|span| span.index < self.stop_phrase_from)
-    {
-      self.repair_gaps();
-      self.gap_window.clear();
-    }
     if !self.gap_window_fits(samples) {
       // The entry before a gap may already span several chunks; the gap then
       // goes with the entry after it alone.
@@ -763,6 +769,7 @@ impl<T: Transcribe> Transcription<T> {
       if let Some(text) = self.decode_again(&clip)
         && spoken_length(&text) > said
       {
+        self.note_joined_over_resume(&window);
         self.texts.splice_window(&window, &text);
         for &index in &window {
           self.release_seam_audio(index);
@@ -780,6 +787,32 @@ impl<T: Transcribe> Transcription<T> {
     self
       .gap_window
       .extend(spans.pop().filter(|span| !self.texts.is_gap(span.index)));
+  }
+
+  /// Keeps what the stretches after the latest resume said, before the repair
+  /// of `window` puts it into an entry from before the resume.
+  fn note_joined_over_resume(&mut self, window: &[usize]) {
+    let from = self.stop_phrase_from;
+    let Some(&index) = window.first().filter(|&&first| first < from) else {
+      return;
+    };
+    let before = self
+      .joined_over_resume
+      .take()
+      .filter(|joined| joined.index == index)
+      .map(|joined| joined.after);
+    let after = window
+      .iter()
+      .filter(|&&index| index >= from)
+      .filter_map(|&index| self.texts.get(index));
+    let after = before
+      .as_deref()
+      .into_iter()
+      .chain(after)
+      .filter(|text| !text.is_empty())
+      .collect::<Vec<_>>()
+      .join(" ");
+    self.joined_over_resume = Some(JoinedOverResume { index, after });
   }
 
   /// Decodes audio that already has a text once more; `None` when that fails,
@@ -1961,7 +1994,7 @@ mod tests {
   }
 
   #[test]
-  fn fallback_replay_keeps_pre_pause_gap_separate_from_post_resume_stop_phrase() {
+  fn fallback_replay_repairs_a_pre_pause_gap_and_hears_the_post_resume_stop_phrase() {
     struct FallbackReplay {
       cloud_replies: VecDeque<Option<&'static str>>,
       local_replies: VecDeque<&'static str>,
@@ -1994,8 +2027,8 @@ mod tests {
         "",
         // Post-resume stretch 2: stop phrase under index 2 >= 2.
         "konec diktátu",
-        // Repair of pre-pause [0, 1] triggered when post-resume 2 enters gap_window.
-        "first second",
+        // Repair of the pre-pause gap with its neighbours [0, 1, 2].
+        "first second konec diktátu",
       ]),
       cloud_calls: 0,
     };
@@ -2027,14 +2060,15 @@ mod tests {
     assert_eq!(transcription.tally.requests, 0);
     transcription.add(1, stretch(2), Speech::Sustained);
     assert_eq!(transcription.tally.requests, 1);
-    assert_eq!(transcription.resume_uploads, 1);
-    assert!(transcription.pause(Duration::from_millis(3_500)));
+    // One request in under four seconds of recording: what waits stays.
+    assert!(!transcription.pause(Duration::from_millis(3_500)));
+    assert!(transcription.pause(Duration::from_secs(4)));
     let (result, _) = transcription.finish();
     assert_eq!(result, Ok("hello konec diktátu".to_string()));
   }
 
   #[test]
-  fn quick_pause_resume_cycles_stay_within_thirty_requests_per_minute() {
+  fn quick_pause_resume_cycles_stay_within_sixteen_requests_per_minute() {
     struct CountingCloud {
       words: Vec<String>,
       at: Vec<Duration>,
@@ -2086,17 +2120,102 @@ mod tests {
       .collect::<Vec<_>>()
       .join(" ");
     assert_eq!(result, Ok(every_word));
-    // In any 60 s sliding window, cloud requests never exceed 30.
+    // In any 60 s sliding window, no more than pausing without a resume makes.
     for (i, &start) in cloud.at.iter().enumerate() {
       let in_minute = cloud.at[i..]
         .iter()
         .take_while(|&&t| t < start + Duration::from_secs(60))
         .count();
       assert!(
-        in_minute <= 30,
-        "exceeded 30 requests/min: {in_minute} starting at {start:?}"
+        in_minute <= 16,
+        "exceeded 16 requests/min: {in_minute} starting at {start:?}"
       );
     }
+  }
+
+  /// The words right before a pause came back empty. They are decoded again
+  /// with what follows the resume, also once the dictation is too long to be
+  /// decoded again as a whole.
+  #[test]
+  fn an_empty_answer_right_before_a_resume_is_repaired_with_what_follows() {
+    for longer_than_recovery in [false, true] {
+      for destination in [Destination::Local, Destination::Cloud] {
+        let scripted =
+          Scripted::new([Some(""), Some("the deposit"), Some("pay back the deposit")]);
+        let mut transcription =
+          Transcription::new(scripted, destination, destination == Destination::Local)
+            .listening_for(vec!["konec diktátu".to_string()]);
+        // What more than two minutes of earlier audio leaves behind.
+        transcription.recovery_overflow = longer_than_recovery;
+        transcription.add(0, long(1), Speech::Sustained);
+        transcription.upload_due();
+        transcription.resume(1, Duration::from_secs(5));
+        transcription.add(1, long(2), Speech::Sustained);
+        transcription.upload_due();
+        assert!(!transcription.pause(Duration::from_secs(10)));
+        let (result, _) = transcription.finish();
+        assert_eq!(
+          result,
+          Ok("pay back the deposit".to_string()),
+          "{longer_than_recovery} {destination:?}"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn a_repair_across_a_resume_keeps_the_stop_phrase_rule() {
+    let heard = |replies: Vec<Option<&'static str>>, stretches: usize| {
+      let mut transcription =
+        Transcription::new(Scripted::new(replies), Destination::Local, true)
+          .listening_for(vec!["end dictation".to_string()]);
+      transcription.add(0, stretch(1), Speech::Sustained);
+      transcription.resume(1, Duration::from_secs(1));
+      for index in 1..=stretches {
+        transcription.add(index, stretch(index + 1), Speech::Sustained);
+      }
+      let heard = transcription.pause(Duration::from_secs(9));
+      transcription.resume(stretches + 1, Duration::from_secs(9));
+      // What was said before a resume never ends the dictation after it.
+      assert!(!transcription.pause(Duration::from_secs(9)));
+      heard
+    };
+    // Said after the resume, and still there once repaired.
+    assert!(heard(
+      vec![Some(""), Some("end dictation"), Some("pay end dictation")],
+      1
+    ));
+    // The phrase runs on into the stretch after the repaired one.
+    assert!(heard(
+      vec![Some(""), Some("end"), Some("pay end"), Some("dictation")],
+      2
+    ));
+    // Only the words from before the resume make it a stop phrase.
+    assert!(!heard(
+      vec![Some(""), Some("dictation"), Some("end dictation")],
+      1
+    ));
+    // The repair reads it differently: not a stop phrase.
+    assert!(!heard(
+      vec![
+        Some(""),
+        Some("end dictation"),
+        Some("pay and the dictation went on")
+      ],
+      1
+    ));
+    // A second repair takes the first one in.
+    assert!(heard(
+      vec![
+        Some(""),
+        Some("end"),
+        Some("pay end"),
+        Some(""),
+        Some("dictation"),
+        Some("pay back end dictation"),
+      ],
+      3
+    ));
   }
 
   /// Records speech, a pause on a quiet microphone and then `after` at a
