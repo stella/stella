@@ -15,7 +15,7 @@ import { Text } from "@stll/ui/text";
 import { KeyboardHandoffBody } from "@/components/keyboard-handoff-body";
 import { KeyboardHandoffHeader } from "@/components/keyboard-handoff-header";
 import { RetryButton } from "@/components/retry-button";
-import { useKeyboardStatus } from "@/components/use-keyboard-status";
+import { useKeyboardHandoffStatus } from "@/components/use-keyboard-status";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
 import {
@@ -27,7 +27,6 @@ import {
   stopKeyboardCapture,
 } from "@/native/keyboard-dictation";
 import {
-  handoffSession,
   readKeyboardHandoff,
   startKeyboardHandoff,
 } from "@/state/keyboard-dictation";
@@ -60,17 +59,12 @@ const Handoff = ({
   params: Readonly<Record<string, string | string[] | undefined>>;
 }) => {
   const t = useTranslations();
-  const [outcome, setOutcome] = useState<HandoffStart>();
   const [retry, setRetry] = useState<RecordingRequest>();
-  const { status, refresh } = useKeyboardStatus();
-  const session =
-    outcome?.type === "started"
-      ? handoffSession(status, outcome.jobId)
-      : undefined;
+  const { outcome, onOutcome, session, refresh } = useKeyboardHandoffStatus();
   let content;
   if (outcome === undefined) {
     content = (
-      <StartHandoff params={params} retry={retry} onOutcome={setOutcome} />
+      <StartHandoff params={params} retry={retry} onOutcome={onOutcome} />
     );
   } else if (outcome.type === "failed") {
     content = (
@@ -80,7 +74,7 @@ const Handoff = ({
           label={t("chat.retry")}
           onPress={() => {
             setRetry(outcome.request);
-            setOutcome(undefined);
+            onOutcome(undefined);
           }}
         />
       </View>

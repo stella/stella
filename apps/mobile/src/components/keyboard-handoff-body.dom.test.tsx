@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, createRef, useImperativeHandle } from "react";
 import type { PropsWithChildren, Ref } from "react";
 
 import { plugin } from "bun";
@@ -45,6 +45,7 @@ plugin({
   },
 });
 void mock.module("react-native", () => ({
+  AppState: { addEventListener: () => ({ remove: () => undefined }) },
   Pressable: Action,
   ActivityIndicator: () => null,
   StyleSheet: { create: (value: unknown) => value },
@@ -79,7 +80,47 @@ void mock.module("react-native", () => ({
     ) => events.push(`${options.queue ? "queued" : "interrupt"} ${words}`),
   },
 }));
-void mock.module("expo", () => ({ requireOptionalNativeModule: () => null }));
+const jobId = "df856ffd-58f8-45a6-a0e3-1ed777d52506";
+let nativePhase: Phase | "other" = "off";
+let onStatus: (() => void) | undefined;
+void mock.module("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      extra: {
+        variant: "development",
+        keyboardDictation: { appGroup: "test" },
+      },
+    },
+  },
+}));
+void mock.module("expo-linking", () => ({}));
+const keyboard = {
+  configure: () => true,
+  status: () => {
+    const phase = nativePhase === "other" ? "recording" : nativePhase;
+    return {
+      active: phase !== "off" && phase !== "failed",
+      phase: phase === "off" || phase === "failed" ? "ready" : phase,
+      failedStartJobId: phase === "failed" ? jobId : undefined,
+      keepWarmSeconds: 0,
+      jobId: nativePhase === "other" ? "another" : jobId,
+    };
+  },
+  addListener: (event: string, listener: () => void) => {
+    if (event === "onStatus") {
+      onStatus = listener;
+    }
+    return {
+      remove: () => {
+        onStatus = undefined;
+      },
+    };
+  },
+};
+void mock.module("expo", () => ({
+  requireOptionalNativeModule: (name: string) =>
+    name === "KeyboardDictation" ? keyboard : null,
+}));
 void mock.module("expo-router", () => ({ DarkTheme: {}, DefaultTheme: {} }));
 void mock.module("react-native-safe-area-context", () => ({
   SafeAreaView: Box,
@@ -87,6 +128,7 @@ void mock.module("react-native-safe-area-context", () => ({
 void mock.module("uniwind", () => ({
   withUniwind: (component: unknown) => component,
 }));
+const { useKeyboardHandoffStatus } = await import("./use-keyboard-status");
 const { KeyboardHandoffBody } = await import("./keyboard-handoff-body");
 type Session = ReturnType<typeof handoffSession>;
 type Phase = Extract<Session, { type: "warm" }>["phase"] | "failed" | "off";
@@ -107,9 +149,10 @@ afterEach(async () => {
   pending.clear();
   events.length = 0;
   reader = true;
+  nativePhase = "off";
 });
 afterAll(unregisterDomEnvironment);
-const fixture = async () => {
+const mount = () => {
   spyOn(globalThis, "requestAnimationFrame").mockImplementation((callback) => {
     handle += 1;
     pending.set(handle, callback);
@@ -125,6 +168,71 @@ const fixture = async () => {
   cleanup = async () => {
     await act(async () => root.unmount());
   };
+  return { host, root };
+};
+
+test.each([
+  "starting",
+  "recording",
+  "ready",
+  "transcribing",
+  "failed",
+  "other",
+  "off",
+] as const)(
+  "a started handoff reads %s before the delayed native status event",
+  async (next) => {
+    const { host, root } = mount();
+    nativePhase = "off";
+    const start = createRef<() => void>();
+    const Handoff = () => {
+      const { session, refresh, onOutcome } = useKeyboardHandoffStatus();
+      useImperativeHandle(
+        start,
+        () => () => onOutcome({ type: "started", jobId }),
+      );
+      return (
+        <KeyboardHandoffBody
+          session={session}
+          refresh={refresh}
+          onCancel={() => false}
+          onStop={() => false}
+        />
+      );
+    };
+    await act(async () =>
+      root.render(
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <Handoff />
+        </IntlProvider>,
+      ),
+    );
+    nativePhase = next;
+    expect(start.current).not.toBeNull();
+    await act(async () => start.current?.());
+    frame();
+    const before = host.textContent;
+    const spoken = [...events];
+    expect(onStatus).toBeDefined();
+    await act(async () => onStatus?.());
+    frame();
+    expect(before).toBe(host.textContent);
+    expect(before.includes(messages.keyboardDictation.micOff)).toBe(
+      next === "off" || next === "other",
+    );
+    const expected: string[] = [];
+    if (next === "failed") {
+      expected.push(`queued ${messages.keyboardDictation.micFailed}`);
+    } else if (next === "off") {
+      expected.push(`queued ${messages.keyboardDictation.micOff}`);
+    }
+    expect(spoken).toEqual(expected);
+    expect(events).toEqual(expected);
+  },
+);
+
+const fixture = async () => {
+  const { host, root } = mount();
   let phase: Phase = "starting";
   const render = () => {
     const session: Session =

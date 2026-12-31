@@ -14,6 +14,7 @@ import { DictationLevel } from "@/components/dictation-signal";
 import { screenStyles } from "@/components/empty-state-screen";
 import { KeyboardCaptureButtons } from "@/components/keyboard-capture-buttons";
 import { SafeAreaView } from "@/components/ui/safe-area-view";
+import { readKeyboardStatus } from "@/native/keyboard-dictation";
 import type { handoffSession } from "@/state/keyboard-dictation";
 
 type Session = ReturnType<typeof handoffSession>;
@@ -21,6 +22,7 @@ type Session = ReturnType<typeof handoffSession>;
 const useStatus = (
   label: string | undefined,
   capturing: boolean,
+  kind: Session["type"] | undefined,
   refresh: () => void,
 ) => {
   const node = useRef<React.ComponentRef<typeof View>>(null);
@@ -57,12 +59,27 @@ const useStatus = (
   useLayoutSyncEffect(() => {
     const previous = last.current;
     last.current = { press, label };
-    if (!label || label === previous.label || capturing || !reader.current) {
+    if (
+      !label ||
+      label === previous.label ||
+      capturing ||
+      !reader.current ||
+      (previous.label === undefined && kind === "warm")
+    ) {
       return undefined;
     }
     // VoiceOver can still see the old native label during layout.
     const frame = requestAnimationFrame(() => {
       if (!reader.current || !node.current) {
+        return;
+      }
+      // Another job also looks off to this handoff. Never speak over it.
+      const current = readKeyboardStatus()?.session;
+      if (
+        (kind === "off" && current?.type !== "off") ||
+        (current?.type === "warm" &&
+          (current.phase === "starting" || current.phase === "recording"))
+      ) {
         return;
       }
       if (previous.press !== press) {
@@ -74,7 +91,7 @@ const useStatus = (
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [label, capturing, press]);
+  }, [label, capturing, kind, press]);
 
   const finish = (action: () => boolean) => {
     if (action()) {
@@ -137,7 +154,12 @@ export const KeyboardHandoffBody = ({
   const recording = session?.type === "warm" && session.phase === "recording";
   // Both starting and recording can capture speech. Only speak on exploration.
   const label = recording ? t("quickDictation.activityRecording") : words;
-  const { node, finish } = useStatus(label, starting || recording, refresh);
+  const { node, finish } = useStatus(
+    label,
+    starting || recording,
+    session?.type,
+    refresh,
+  );
   return (
     <SafeAreaView>
       <View style={[screenStyles.content, { flex: 1, gap: 12 }]}>
