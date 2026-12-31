@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
 import { apiGet, apiPost, apiPut } from "../helpers/api";
+import { endSession } from "../helpers/end-session";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { expect } from "../helpers/test";
 import { test } from "../helpers/two-organizations-test";
@@ -82,8 +83,7 @@ test("a note that waited for the connection is stored for its author alone", asy
   const stored = async (id: string) =>
     await apiGet<StoredContact>(await outside(first), `/contacts/${id}`);
   const leaveAsAuthor = async (id: string) => {
-    await page.goto("about:blank", { waitUntil: "commit" });
-    await page.context().clearCookies();
+    await endSession(page);
     await page.context().addCookies(author);
     await leaveNoteOffline(page, id);
   };
