@@ -1274,10 +1274,36 @@ mod tests {
       );
       focuses.push(focus);
     }
-    // Every focus once, in whatever order the fixture lists them.
-    assert_eq!(focuses.len(), crate::AgentSettingsFocus::ALL.len());
+    // Every linkable focus once, in whatever order the fixture lists them;
+    // row-only notification focuses cannot be opened from a deep link.
+    let mut linkable = Vec::new();
+    let mut row_only = Vec::new();
     for focus in crate::AgentSettingsFocus::ALL {
+      match focus {
+        crate::AgentSettingsFocus::All | crate::AgentSettingsFocus::Harness(_) => {
+          linkable.push(focus);
+        }
+        crate::AgentSettingsFocus::Row(_) => {
+          row_only.push(focus);
+        }
+      }
+    }
+    assert_eq!(focuses.len(), linkable.len());
+    for focus in linkable {
       assert!(focuses.contains(&focus), "{focus:?} has no settings link");
+    }
+    assert!(!row_only.is_empty());
+    for focus in row_only {
+      assert!(
+        !focuses.contains(&focus),
+        "{focus:?} must not have a settings link"
+      );
+      for url in [
+        format!("stella://settings/agents/{}", focus.id()),
+        format!("stella://settings/agents?harness={}", focus.id()),
+      ] {
+        assert_eq!(parse_deep_link(&url), None, "{url}");
+      }
     }
     let rejected = links["rejected"].as_array().unwrap();
     assert!(!rejected.is_empty());

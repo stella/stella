@@ -123,10 +123,16 @@ pub async fn chatgpt_auth_disconnect(
   app: AppHandle,
   gates: State<'_, FeatureGates>,
 ) -> Result<ChatGptDisconnected, ChatGptCommandError> {
-  let revocation_confirmed = auth(&app, &gates)?
+  let auth = auth(&app, &gates)?;
+  let sign_out = crate::ai_sign_in_notice::begin_sign_out(
+    &app,
+    crate::ai_sign_in_notice::AiTool::ChatGpt,
+  );
+  let revocation_confirmed = auth
     .disconnect()
     .await
     .map_err(|_unavailable| ChatGptCommandError::Storage)?;
+  sign_out.finish_signed_out();
   Ok(ChatGptDisconnected {
     revocation_confirmed,
   })
@@ -190,6 +196,7 @@ pub fn manage(app: &AppHandle) {
           "ChatGPT connection change was not announced",
         );
         crate::desktop_runner::harness_sign_in_changed();
+        crate::ai_sign_in_notice::on_chatgpt_changed(&changed);
       }),
       clear_harness_sign_in: Box::new(move || {
         if let Some(installation) = harness.try_state::<HarnessInstallation>()
