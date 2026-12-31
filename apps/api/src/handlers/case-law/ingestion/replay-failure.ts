@@ -1,5 +1,7 @@
 import { TaggedError } from "better-result";
 
+import type { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
+
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ReplaySourceKey } from "@/api/lib/case-law/replay-policy";
 import {
@@ -58,9 +60,20 @@ const failureScopes = {
   unexpected: "systemic",
 } as const satisfies Record<ReplayFailure["code"], ReplayFailure["scope"]>;
 
+/** Where a row's `adapter-exception` arose. */
+export type ReplayAdapterStage =
+  /** The adapter threw while re-parsing the stored payload. */
+  | "reparse"
+  /** The re-parsed result is no decision the writer accepts. */
+  | "validate"
+  /** The text rules refused the re-parsed text, under no shared rule. */
+  | "text";
+
 export class ReplayStageError extends TaggedError("ReplayStageError")<{
   message: string;
   failure: ReplayFailure;
+  /** Present on an `adapter-exception` raised by {@link replayAdapterError}. */
+  adapterStage?: ReplayAdapterStage;
   cause?: unknown;
 }> {}
 
@@ -94,6 +107,203 @@ export const replayFailure = (code: ReplayFailure["code"]): ReplayFailure => ({
   code,
   scope: failureScopes[code],
   messageClass: failureClasses[code],
+});
+
+type ReplayAdapterErrorOptions = {
+  stage: ReplayAdapterStage;
+  message: string;
+  cause: unknown;
+};
+
+/** How each stage of a row's replay reports its `adapter-exception`. */
+export const replayAdapterError = ({
+  stage,
+  message,
+  cause,
+}: ReplayAdapterErrorOptions) =>
+  new ReplayStageError({
+    message,
+    cause,
+    failure: replayFailure("adapter-exception"),
+    adapterStage: stage,
+  });
+
+/**
+ * The error names an `adapter-exception` may be logged under. A thrown error
+ * may carry publisher text even in its name, so the log states a name from
+ * this list, never the error's own. A plain `Error` is left out: it says
+ * nothing, and would hide the named error that wraps it.
+ */
+export const REPLAY_ADAPTER_ERROR_NAMES = [
+  // The adapters, their parsers and the shared text rules.
+  "AdapterFetchError",
+  "BodyLengthMismatchError",
+  "BrTstParseError",
+  "CitationScopesRejectedError",
+  "CourtListenerRawDecodeError",
+  "CourtListenerRecordRejectedError",
+  "CzIsirFeedParseError",
+  "CzIsirParseError",
+  "CzNsSbirkaParseError",
+  "CzUsCursorError",
+  "EchrDocxParseError",
+  "FindokResponseError",
+  "InvalidItalianIdentity",
+  "ItalianArchiveError",
+  "ItalianArchiveTruncation",
+  "ListingItemError",
+  "MetadataUrlDefect",
+  "NalusRateLimitedError",
+  "NalusResponseError",
+  "ParseXmlError",
+  "PlKioHtmlBudgetError",
+  "PlainTextError",
+  "PublisherGateClosedError",
+  "PublisherPageError",
+  "PublisherRateLimitRefusalError",
+  "PublisherTargetError",
+  "SearchPageDriftError",
+  "SkCollectionIssueError",
+  "SkNssIndexIncompleteError",
+  "StoredRawReadError",
+  "UnreadableCourtPdfError",
+  "UsCitationWorkBudgetError",
+  // What they read through, and what validating their result refuses.
+  "BodyByteLimitError",
+  "ConfigurationError",
+  "DecisionCourtIdentityError",
+  "DocxArchiveError",
+  "FetchBoundaryError",
+  "PayloadBudgetError",
+  "S3ObjectBudgetError",
+  "StoredCorpusValidationError",
+  "StoredRawBudgetError",
+  "UnpersistableDecisionFieldError",
+  "UsCitationBundleOverflowError",
+  "UsCitationOccurrenceOverflowError",
+  "court_unrecognized",
+  // Built in, and the Result library's own.
+  "AggregateError",
+  "EvalError",
+  "Panic",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+  "UnhandledException",
+] as const;
+
+type ReplayAdapterErrorName = (typeof REPLAY_ADAPTER_ERROR_NAMES)[number];
+
+const listedErrorNames = new Map<unknown, ReplayAdapterErrorName>(
+  REPLAY_ADAPTER_ERROR_NAMES.map((name) => [name, name]),
+);
+
+/** Total over the type's reasons, so a new one is logged once it is stated. */
+const PLAIN_TEXT_REASONS = {
+  "rtf-syntax": "rtf-syntax",
+  "control-character": "control-character",
+  "unsupported-metadata": "unsupported-metadata",
+  "empty-present-text": "empty-present-text",
+  "entity-decode-failed": "entity-decode-failed",
+  "address-as-label": "address-as-label",
+  "unpersistable-identifier": "unpersistable-identifier",
+} as const satisfies {
+  [Reason in PlainTextError["reason"]]: Reason;
+};
+
+const listedPlainTextReasons = new Map<unknown, PlainTextError["reason"]>(
+  Object.entries(PLAIN_TEXT_REASONS),
+);
+
+/** What the log says of an `adapter-exception`: closed values, never text. */
+export type ReplayAdapterFailureOrigin = {
+  stage: ReplayAdapterStage;
+  /** The innermost listed error of the cause chain. */
+  errorName: ReplayAdapterErrorName | "unlisted";
+  /** Present on a `PlainTextError`: its typed reason. */
+  plainTextReason?: PlainTextError["reason"];
+};
+
+/** A cause chain is read this deep at most: a malformed one may loop. */
+const ORIGIN_CAUSE_DEPTH = 6;
+
+const innermostListedError = (cause: unknown) => {
+  let innermost: {
+    errorName: ReplayAdapterErrorName;
+    error: Record<string, unknown>;
+  } | null = null;
+  let current = cause;
+  for (
+    let depth = 0;
+    depth < ORIGIN_CAUSE_DEPTH && isRecord(current);
+    depth++
+  ) {
+    // A subclass keeps its parent's tag and states a name of its own.
+    const errorName =
+      listedErrorNames.get(current["name"]) ??
+      listedErrorNames.get(current["_tag"]);
+    if (errorName !== undefined) {
+      innermost = { errorName, error: current };
+    }
+    current = current["cause"];
+  }
+  return innermost;
+};
+
+/** The stage and error behind an `adapter-exception`; null for any other. */
+export const replayAdapterFailureOrigin = (
+  error: unknown,
+): ReplayAdapterFailureOrigin | null => {
+  if (
+    !(error instanceof ReplayStageError) ||
+    error.adapterStage === undefined
+  ) {
+    return null;
+  }
+  const stage = error.adapterStage;
+  const innermost = innermostListedError(error.cause);
+  if (innermost === null) {
+    return { stage, errorName: "unlisted" };
+  }
+  const plainTextReason =
+    innermost.errorName === "PlainTextError"
+      ? listedPlainTextReasons.get(innermost.error["reason"])
+      : undefined;
+  return {
+    stage,
+    errorName: innermost.errorName,
+    ...(plainTextReason === undefined ? {} : { plainTextReason }),
+  };
+};
+
+type ReplayRowFailureLogOptions = {
+  sourceId: SafeId<"caseLawSource">;
+  decisionId: SafeId<"caseLawDecision">;
+  failure: ReplayFailure;
+  /** Where the row's adapter failure arose, if its replay met one. */
+  origin: ReplayAdapterFailureOrigin | null;
+};
+
+/**
+ * The log line of a row's failure. Only an `adapter-exception` states its
+ * origin: a tick stopped after the adapter failed records the stop.
+ */
+export const replayRowFailureLogRecord = ({
+  sourceId,
+  decisionId,
+  failure,
+  origin,
+}: ReplayRowFailureLogOptions) => ({
+  event: "case_law.replay.row_failure",
+  sourceId,
+  decisionId,
+  haltReason: failure.code,
+  failureScope: failure.scope,
+  failureCode: failure.code,
+  messageClass: failure.messageClass,
+  ...(failure.code === "adapter-exception" ? origin : null),
 });
 
 const tagOf = (value: Record<string, unknown>) =>

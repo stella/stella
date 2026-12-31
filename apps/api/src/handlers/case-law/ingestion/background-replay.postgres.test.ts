@@ -1381,10 +1381,35 @@ if (!databaseUrl || !enabled) {
               return canonical.adapter.reparseStoredRaw(stored);
             },
           } satisfies SourceAdapter;
+          const logged: object[] = [];
           expect(
-            (await tick({ fixture: state, slot, canonical: { adapter } }))
-              .status,
+            (
+              await tick({
+                fixture: state,
+                slot,
+                canonical: {
+                  adapter,
+                  onPreview: (_decisionId, record) => {
+                    logged.push(record);
+                  },
+                },
+              })
+            ).status,
           ).toBe("retryable");
+          expect(logged).toEqual([
+            expect.objectContaining({ event: "case_law.replay.preview" }),
+            {
+              event: "case_law.replay.row_failure",
+              sourceId: state.source.id,
+              decisionId: state.ids.at(0),
+              haltReason: "adapter-exception",
+              failureScope: "row",
+              failureCode: "adapter-exception",
+              messageClass: "adapter",
+              stage: "reparse",
+              errorName: "TypeError",
+            },
+          ]);
           expect(inspected).toEqual(["engine-0"]);
           const cursor = async () =>
             (

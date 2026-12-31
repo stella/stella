@@ -260,6 +260,9 @@ import {
 import {
   classifyReplayFailure,
   REPLAY_PREVIEW_FAILURE,
+  replayAdapterError,
+  type ReplayAdapterFailureOrigin,
+  replayAdapterFailureOrigin,
   type ReplayFailure,
   replayFailure,
   ReplayStageError,
@@ -3342,10 +3345,10 @@ const plainTextRefusalResult = (
   const refusal = textRuleRefusal(error);
   return refusal === null
     ? Result.err(
-        new ReplayStageError({
+        replayAdapterError({
+          stage: "text",
           message: "Stored replay adapter result was refused",
           cause: error,
-          failure: replayFailure("adapter-exception"),
         }),
       )
     : Result.ok(refusedTextRow(row, refusal));
@@ -3811,10 +3814,10 @@ const replayRow = async ({
     return reading.error instanceof PlainTextError
       ? plainTextRefusalResult(row, reading.error)
       : Result.err(
-          new ReplayStageError({
+          replayAdapterError({
+            stage: "validate",
             message: "Stored replay result is no valid decision",
             cause: reading.error,
-            failure: replayFailure("adapter-exception"),
           }),
         );
   }
@@ -4379,6 +4382,10 @@ const writeReplayCandidate = async ({
   );
 };
 
+type ReplayAdapterFailureListener = (
+  origin: ReplayAdapterFailureOrigin,
+) => void;
+
 type ReplayOneRowOptions = {
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
@@ -4398,6 +4405,7 @@ type ReplayOneRowOptions = {
   sourceLease: CaseLawSourceIngestionLease | null;
   fieldPreview: boolean;
   withdraw: WithdrawDocument;
+  onAdapterFailure?: ReplayAdapterFailureListener;
 };
 
 /**
@@ -4495,10 +4503,10 @@ const replayOneRow = async ({
         }),
       }),
     catch: (cause) =>
-      new ReplayStageError({
+      replayAdapterError({
+        stage: "reparse",
         message: "Stored replay adapter failed",
         cause,
-        failure: replayFailure("adapter-exception"),
       }),
   });
   if (parsed.isErr()) {
@@ -4564,6 +4572,13 @@ const completeReplayRow = async (
     options.signal?.throwIfAborted();
   }
   await options.sourceLease?.beforeDatabaseMark();
+  const origin =
+    failed !== null && replayed.isErr()
+      ? replayAdapterFailureOrigin(replayed.error)
+      : null;
+  if (origin !== null) {
+    options.onAdapterFailure?.(origin);
+  }
   return report;
 };
 
@@ -4789,6 +4804,12 @@ export type ReplayCaseLawSourceOptions = ReplayRawReader & {
     row: ReplayDecisionRow;
     report: ReplayRowReport;
   }) => void | Promise<void>;
+  /**
+   * Told where a row's `adapter-exception` arose, before that row's report.
+   * Kept out of the report, which receipts, results files and halt reasons
+   * are written from.
+   */
+  onAdapterFailure?: ReplayAdapterFailureListener;
   /** Defaults to reporting; withdrawing is opted into per run. */
   rejectionPolicy?: ReplayRejectionPolicy;
   /**
@@ -4979,6 +5000,7 @@ export const replayCaseLawSource = async ({
   scope,
   selection = OPERATOR_REPLAY_SELECTION,
   onRow,
+  onAdapterFailure,
   rejectionPolicy = REPLAY_REJECTION_POLICY.REPORT,
   citationLossPolicy = REPLAY_CITATION_LOSS_POLICY.HOLD,
   withdraw = withdrawCaseLawDecisionDocument,
@@ -5054,6 +5076,7 @@ export const replayCaseLawSource = async ({
     withdraw,
     corpus,
     previewAdoptedIds,
+    ...(onAdapterFailure === undefined ? {} : { onAdapterFailure }),
   };
 
   const replayPage = async (

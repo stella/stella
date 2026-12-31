@@ -1874,6 +1874,90 @@ describe("replay of a source", () => {
 
   test.each([
     {
+      stage: "reparse",
+      origin: { stage: "reparse", errorName: "TypeError" },
+    },
+    {
+      stage: "validate",
+      origin: { stage: "validate", errorName: "DecisionCourtIdentityError" },
+    },
+    {
+      stage: "text",
+      origin: {
+        stage: "text",
+        errorName: "PlainTextError",
+        plainTextReason: "unsupported-metadata",
+      },
+    },
+  ] as const)(
+    "a row the adapter fails at the $stage stage says so beside its report, never in it",
+    async ({ stage, origin }) => {
+      const sourceId = await createSource();
+      const id = createSafeId<"caseLawDecision">();
+      await insertDecision({
+        sourceId,
+        id,
+        sub: 121,
+        caseNumber: "C-121/26",
+        storedRaw: true,
+        sourceHash: "stored-hash-121",
+      });
+      const told: unknown[] = [];
+      const ran = await replayCaseLawSource({
+        fieldPreview: true,
+        adapter: stubAdapter({
+          reparse: (stored) => {
+            if (stage === "reparse") {
+              throw new TypeError("payload has no judgment body");
+            }
+            return {
+              type: "parsed",
+              result: plainTextIngestionResult({
+                caseNumber: stored.caseNumber,
+                court:
+                  stage === "validate"
+                    ? "No court this source knows"
+                    : stored.court,
+                country: stage === "validate" ? "CZE" : "EU",
+                language: stored.language,
+                metadata: {
+                  ...reparsedMetadata(stored.metadata),
+                  ...(stage === "text"
+                    ? { score: Number.POSITIVE_INFINITY }
+                    : {}),
+                },
+                textFields: absentDecisionTextFields(
+                  TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+                ),
+                rawHash: "new-hash-121",
+                documentAst: EMPTY_AST,
+              }),
+            };
+          },
+        }),
+        scopedDb,
+        sourceId,
+        scope: { type: "decision", decisionId: id },
+        readStoredRaw: storedRawReader([]),
+        sourceLease: null,
+        bound: { type: "all" },
+        pageSize: 1,
+        onAdapterFailure: (failure) => {
+          told.push(failure);
+        },
+      });
+      if (ran.type !== "ran") {
+        throw new TypeError("Expected the capable adapter to run");
+      }
+      expect(told).toEqual([origin]);
+      expect(ran.report.rowFailure).toEqual(replayFailure("adapter-exception"));
+      expect(ran.report.problems).toHaveLength(1);
+      expect(JSON.stringify(ran.report)).not.toContain(origin.errorName);
+    },
+  );
+
+  test.each([
+    {
       fault: "an unexpected error",
       error: () => new TypeError("adapter interrupted"),
     },

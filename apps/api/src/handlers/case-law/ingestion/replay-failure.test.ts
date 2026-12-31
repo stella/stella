@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
+import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 
+import { createSafeId } from "@/api/lib/branded-types";
 import { PayloadBudgetError } from "@/api/lib/compression";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { StoredRawBudgetError } from "@/api/lib/legal-search/stored-raw";
@@ -9,11 +13,169 @@ import { S3ObjectBudgetError } from "@/api/lib/s3";
 
 import {
   classifyReplayFailure,
+  REPLAY_ADAPTER_ERROR_NAMES,
+  REPLAY_FAILURE_CODES,
+  replayAdapterError,
+  replayAdapterFailureOrigin,
   replayFailure,
   replayFailurePgLogFields,
+  replayRowFailureLogRecord,
   ReplayStageError,
   ReplayWriteError,
 } from "./replay-failure";
+
+const PUBLISHER_TEXT = "Stěžovatel Novák";
+const ROW = {
+  sourceId: createSafeId<"caseLawSource">(),
+  decisionId: createSafeId<"caseLawDecision">(),
+};
+
+test.each(["reparse", "validate", "text"] as const)(
+  "an adapter exception at the %s stage names its stage and its error",
+  (stage) => {
+    const error = replayAdapterError({
+      stage,
+      message: PUBLISHER_TEXT,
+      cause: new TypeError(PUBLISHER_TEXT),
+    });
+    expect(classifyReplayFailure(error)).toEqual(
+      replayFailure("adapter-exception"),
+    );
+    expect(replayAdapterFailureOrigin(error)).toEqual({
+      stage,
+      errorName: "TypeError",
+    });
+  },
+);
+
+test("the innermost listed error of the chain is the one named", () => {
+  const originOf = (cause: unknown) =>
+    replayAdapterFailureOrigin(
+      replayAdapterError({ stage: "reparse", message: "fixture", cause }),
+    );
+  const plainText = new PlainTextError({
+    message: PUBLISHER_TEXT,
+    reason: "unsupported-metadata",
+  });
+  expect(originOf(new TypeError("outer", { cause: plainText }))).toEqual({
+    stage: "reparse",
+    errorName: "PlainTextError",
+    plainTextReason: "unsupported-metadata",
+  });
+  // The reason is the named error's, not one of an error around it.
+  expect(
+    originOf(
+      Object.assign(plainText, { cause: new RangeError(PUBLISHER_TEXT) }),
+    ),
+  ).toEqual({ stage: "reparse", errorName: "RangeError" });
+  // An unlisted cause leaves the listed error around it named.
+  expect(
+    originOf(new SyntaxError("outer", { cause: new Error("inner") })),
+  ).toEqual({ stage: "reparse", errorName: "SyntaxError" });
+  // A subclass keeps its parent's tag; its own name says more.
+  expect(
+    originOf(
+      Object.assign(new Error("fixture"), {
+        name: "PublisherPageError",
+        _tag: "AdapterFetchError",
+      }),
+    ),
+  ).toEqual({ stage: "reparse", errorName: "PublisherPageError" });
+  const looping = new TypeError("fixture");
+  looping.cause = looping;
+  expect(originOf(looping)).toEqual({
+    stage: "reparse",
+    errorName: "TypeError",
+  });
+});
+
+test("an error's own words never reach the log line", () => {
+  const named = new Error(PUBLISHER_TEXT);
+  named.name = PUBLISHER_TEXT;
+  const reasoned = Object.assign(new Error("fixture"), {
+    _tag: "PlainTextError",
+    reason: PUBLISHER_TEXT,
+  });
+  for (const [cause, expected] of [
+    [named, { errorName: "unlisted" }],
+    [{ _tag: PUBLISHER_TEXT }, { errorName: "unlisted" }],
+    [PUBLISHER_TEXT, { errorName: "unlisted" }],
+    [undefined, { errorName: "unlisted" }],
+    [reasoned, { errorName: "PlainTextError" }],
+  ] as const) {
+    const record = replayRowFailureLogRecord({
+      ...ROW,
+      failure: replayFailure("adapter-exception"),
+      origin: replayAdapterFailureOrigin(
+        replayAdapterError({
+          stage: "reparse",
+          message: PUBLISHER_TEXT,
+          cause,
+        }),
+      ),
+    });
+    expect(record).toEqual({
+      event: "case_law.replay.row_failure",
+      ...ROW,
+      haltReason: "adapter-exception",
+      failureScope: "row",
+      failureCode: "adapter-exception",
+      messageClass: "adapter",
+      stage: "reparse",
+      ...expected,
+    });
+    expect(JSON.stringify(record)).not.toContain(PUBLISHER_TEXT);
+  }
+});
+
+test("every other failure code logs the line it logged before", () => {
+  const origin = { stage: "reparse", errorName: "TypeError" } as const;
+  for (const code of REPLAY_FAILURE_CODES.filter(
+    (candidate) => candidate !== "adapter-exception",
+  )) {
+    const failure = replayFailure(code);
+    expect(replayRowFailureLogRecord({ ...ROW, failure, origin })).toEqual({
+      event: "case_law.replay.row_failure",
+      ...ROW,
+      haltReason: code,
+      failureScope: failure.scope,
+      failureCode: code,
+      messageClass: failure.messageClass,
+    });
+  }
+});
+
+test("a failure no stage of the replay raised has no origin", () => {
+  for (const error of [
+    new TypeError("fixture"),
+    new ReplayStageError({
+      message: "fixture",
+      failure: replayFailure("stored-raw-read"),
+      cause: new TypeError("fixture"),
+    }),
+  ]) {
+    expect(replayAdapterFailureOrigin(error)).toBeNull();
+  }
+});
+
+test("every tagged error this package's adapters declare is listed", () => {
+  const adapters = path.join(import.meta.dir, "adapters");
+  const declared = readdirSync(adapters, {
+    recursive: true,
+    encoding: "utf-8",
+  })
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .flatMap((file) =>
+      [
+        ...readFileSync(path.join(adapters, file), "utf-8").matchAll(
+          /\bTaggedError\(\s*"(?<tag>[^"]+)"/gu,
+        ),
+      ].map((match) => match.groups?.["tag"]),
+    );
+  expect(declared).toContain("NalusResponseError");
+  const listed = new Set<string | undefined>(REPLAY_ADAPTER_ERROR_NAMES);
+  expect(declared.filter((tag) => !listed.has(tag))).toEqual([]);
+});
 
 test("stored payload budgets and timeout causes produce stable content-free classes", () => {
   const budget = new S3ObjectBudgetError({
