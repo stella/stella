@@ -73,7 +73,6 @@ import {
   getColumnPinningGroup,
   getOrderedHeaders,
   getRequiredHeader,
-  getScrollableAncestor,
   getVerticalScrollbarWidth,
   getWorkspaceGridColumnMetadata,
   getWorkspaceGridTemplateColumns,
@@ -84,6 +83,7 @@ import {
 } from "@/components/workspaces/table/workspace-table/row-window.logic";
 import { WorkspaceTableSkeletonRows } from "@/components/workspaces/table/workspace-table/skeleton-rows";
 import { TOOLBAR_ROW_HEIGHT_PX } from "@/lib/consts";
+import { getScrollableAncestor } from "@/lib/scrollable-ancestor";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
 
 type WorkspaceTableProps<TRow extends TableRowData> = {

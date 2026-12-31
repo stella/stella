@@ -1,7 +1,8 @@
 import { dropTargetForElements } from "@/lib/drag-and-drop/element-registration";
+import { getScrollableAncestor } from "@/lib/scrollable-ancestor";
 
 import type { ColumnDropPosition } from "./internals";
-import { getColumnDragData, getScrollableAncestor } from "./internals-helpers";
+import { getColumnDragData } from "./internals-helpers";
 import type { ColumnDragData } from "./internals-helpers";
 
 type Track = {

@@ -65,13 +65,13 @@ import {
 import {
   addPropertyColId,
   getEndFillerGridColumn,
-  getScrollableAncestor,
   getWorkspaceGridTemplateColumns,
   tableEndFillerCellStyle,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
+import { getScrollableAncestor } from "@/lib/scrollable-ancestor";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
 import { visibleEntityFieldIds } from "@/lib/workspaces/queries/entities";
 import type { EntitiesFindKey } from "@/lib/workspaces/queries/entities.logic";
