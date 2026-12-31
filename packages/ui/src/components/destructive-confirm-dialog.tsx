@@ -391,6 +391,7 @@ const DestructiveConfirm = ({
   title,
   trigger,
 }: DestructiveConfirmProps) => {
+  const cancel = React.useRef<HTMLButtonElement>(null);
   const [triggered, setTriggered] = React.useState(false);
   const isOpen = open ?? triggered;
   const { changeOpen, phase, start } = useConfirmRun({
@@ -408,7 +409,18 @@ const DestructiveConfirm = ({
       {trigger === undefined ? null : (
         <AlertDialogTrigger nativeButton render={trigger} />
       )}
-      <AlertDialogPopup>
+      <AlertDialogPopup
+        initialFocus={(interaction) => {
+          // A controlled opening without a trigger has no interaction type.
+          const touch =
+            interaction === "touch" ||
+            (interaction === "" &&
+              window.matchMedia("(pointer: coarse)").matches);
+          return touch
+            ? cancel.current?.closest<HTMLElement>('[role="alertdialog"]')
+            : cancel.current;
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle className="leading-snug wrap-anywhere">
             {title}
@@ -421,32 +433,43 @@ const DestructiveConfirm = ({
           </AlertDialogPanel>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={pending !== null}
-            render={<Button variant="ghost" />}
-          >
-            {cancelLabel}
-          </AlertDialogClose>
-          {alternative === undefined ? null : (
-            <Button
-              disabled={pending === "confirm"}
-              disabledReason={confirmLabel}
-              loading={pending === "alternative"}
-              onClick={() => start("alternative", alternative.onConfirm)}
-              variant="outline"
-            >
-              {alternative.label}
-            </Button>
-          )}
-          <Button
-            disabled={pending === "alternative"}
-            disabledReason={alternative?.label}
-            loading={pending === "confirm"}
-            onClick={() => start("confirm", onConfirm)}
-            variant="destructive"
-          >
-            {confirmLabel}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
+                disabled={pending !== null}
+                ref={cancel}
+                render={<Button variant="outline" />}
+              >
+                {cancelLabel}
+              </AlertDialogClose>
+            }
+            others={[
+              alternative === undefined ? null : (
+                <Button
+                  key="alternative"
+                  disabled={pending === "confirm"}
+                  disabledReason={confirmLabel}
+                  loading={pending === "alternative"}
+                  onClick={() => start("alternative", alternative.onConfirm)}
+                  variant="outline"
+                >
+                  {alternative.label}
+                </Button>
+              ),
+            ]}
+            main={
+              <Button
+                disabled={pending === "alternative"}
+                disabledReason={alternative?.label}
+                loading={pending === "confirm"}
+                onClick={() => start("confirm", onConfirm)}
+                variant="destructive"
+              >
+                {confirmLabel}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
