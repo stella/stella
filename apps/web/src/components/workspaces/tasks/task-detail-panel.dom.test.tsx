@@ -40,6 +40,8 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { stellaToast } = await import("@stll/ui/toast");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { taskDetailOptions } = await import("@/lib/workspaces/queries/tasks");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { TaskDetailPanel } = await import("./task-detail-panel");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
@@ -52,6 +54,7 @@ const USER = "00000000-0000-7000-8000-0000000000ff";
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
   cleanup();
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   for (const client of clients) {
     client.clear();
   }
@@ -314,7 +317,12 @@ test.each([false, true])(
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: linked.name }));
     });
-    await waitFor(() => expect(opened).toEqual([linked.id]));
+    await waitFor(() =>
+      expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+        expect.objectContaining({ id: linked.id, type: "task" }),
+      ),
+    );
+    expect(opened).toEqual([linked.id]);
     expect(screen.queryByText(messages.tasks.linkedEntities)).toBeNull();
     await act(async () => {
       fireEvent.click(links);
@@ -779,8 +787,6 @@ test("returning to the parent waits for its pending subtask creation", async () 
 });
 
 test("renaming an untitled child opens the name without assigning it", async () => {
-  const { useInspectorTabsStore } =
-    await import("@/components/inspector/inspector-tabs-store");
   const child = {
     ...taskIn(OTHER_TASK, "open"),
     name: "",
@@ -934,8 +940,6 @@ test.each([
   "an Agenda task keeps one action bar while it loads and once it is $outcome",
   async ({ outcome, showsRetry }) => {
     const answer = Promise.withResolvers<Response>();
-    const { useInspectorTabsStore } =
-      await import("@/components/inspector/inspector-tabs-store");
     serveAgendaTask({
       taskAction: "done",
       read: async () => await answer.promise,
@@ -976,8 +980,6 @@ test.each([
 );
 
 test("work to acknowledge can be acknowledged once where the task cannot be read", async () => {
-  const { useInspectorTabsStore } =
-    await import("@/components/inspector/inspector-tabs-store");
   serveAgendaTask({
     taskAction: "acknowledge",
     read: async () =>
@@ -1004,8 +1006,6 @@ test("work to acknowledge can be acknowledged once where the task cannot be read
 });
 
 test("a task deleted elsewhere says so and still shows what was typed into it", async () => {
-  const { useInspectorTabsStore } =
-    await import("@/components/inspector/inspector-tabs-store");
   const { dropDraftsOfMissingTabs, updateTabDraft } =
     await import("@/components/inspector/tab-drafts");
   let isDeleted = false;
