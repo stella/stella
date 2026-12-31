@@ -106,7 +106,15 @@ type WorkerResponse =
 const serializeRefusal = (error: unknown): SerializedDocxRefusal => {
   let candidate: unknown = error;
   for (let depth = 0; depth < 3 && candidate !== undefined; depth += 1) {
-    if (DocxArchiveError.is(candidate) || DocxUtilsArchiveError.is(candidate)) {
+    if (DocxArchiveError.is(candidate)) {
+      const reason: DocxUtilsArchiveError["reason"] =
+        candidate.reason === "input-too-large" ||
+        candidate.reason === "invalid-options"
+          ? "load-failed"
+          : candidate.reason;
+      return { kind: "DocxArchiveError", reason };
+    }
+    if (DocxUtilsArchiveError.is(candidate)) {
       return { kind: "DocxArchiveError", reason: candidate.reason };
     }
     if (
@@ -181,7 +189,10 @@ const runOperation = async (request: WorkerRequest): Promise<unknown> => {
     case "readBilingualDocx":
       return await readBilingualDocx(bytes);
     case "extractDocumentStyleSet":
-      return await extractDocumentStyleSetFromDocx(bytes, request.options);
+      return await extractDocumentStyleSetFromDocx(
+        bytes,
+        request.options ?? { name: "Document" },
+      );
     case "openCheck":
       await FolioDocxReviewer.fromBuffer(bytes, { session: "canonical" });
       return { ok: true };

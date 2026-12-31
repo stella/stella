@@ -451,17 +451,18 @@ export const assembleMultiPartLibraryRevision = async ({
   if (Result.isError(assembled)) {
     const failure = assembled.error;
     if (failure.type === "unreadable") {
-      const isBusy = WorkRefusal.is(failure.error.cause);
-      const isLimit = isDocumentParserLimitError(failure.error.cause);
+      const cause = failure.error.cause;
+      const isBusy = WorkRefusal.is(cause);
+      const isLimit = isDocumentParserLimitError(cause);
       let errorCode = failure.errorCode;
       let errorMessage = failure.errorMessage;
       if (isBusy) {
         errorCode = "service_busy";
         errorMessage =
           "Documents are taking longer than usual. Try again in a moment.";
-      } else if (isLimit) {
+      } else if (isDocumentParserLimitError(cause)) {
         errorCode =
-          failure.error.cause.reason === "timeout"
+          cause.reason === "timeout"
             ? "document_parser_timeout"
             : DOCUMENT_PARSER_LIMIT_CODE;
         errorMessage = DOCUMENT_PARSER_LIMIT_MESSAGE;
@@ -477,7 +478,7 @@ export const assembleMultiPartLibraryRevision = async ({
         return Result.err(
           new IngestDocxError({
             message: errorMessage,
-            cause: failure.error.cause,
+            cause,
           }),
         );
       }

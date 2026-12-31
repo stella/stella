@@ -310,7 +310,7 @@ test("busy DOCX parser marks revision failed with service_busy, and reading the 
       processingMode: DOCUMENT_PROCESSING_MODE.SEARCHABLE_TEXT,
       lawReaders: {
         readActProvisions: async () =>
-          await Promise.resolve(Result.ok({ type: "not_held" })),
+          await Promise.resolve(Result.ok({ type: "not_held" as const })),
         readHeldLaws: async () => await Promise.resolve(Result.ok(new Map())),
       },
       recordAuditEvent: audit,

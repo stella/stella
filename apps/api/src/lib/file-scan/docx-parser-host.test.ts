@@ -20,7 +20,10 @@ import { createTestState } from "@stll/test-state";
 import { ChatError } from "@/api/handlers/chat/errors";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
-import { createSafePublicHandler } from "@/api/lib/api-handlers";
+import {
+  ACCOUNT_ACCESS,
+  createSafePublicHandler,
+} from "@/api/lib/api-handlers";
 import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import {
@@ -886,7 +889,10 @@ describe("docx-parser-host (binary light lane)", () => {
         contract: "patch",
         contentDelivery: { type: "none", reason: "test" },
         description: "test busy",
-        access: "public",
+        access: "read",
+        cache: { kind: "none" },
+        accountAccess: ACCOUNT_ACCESS.sandbox,
+        mcp: { type: "internal", reason: "document_processing" },
       },
       async function* () {
         const cause = new ChatError({
@@ -914,7 +920,10 @@ describe("docx-parser-host (binary light lane)", () => {
         contract: "patch",
         contentDelivery: { type: "none", reason: "test" },
         description: "test limit",
-        access: "public",
+        access: "read",
+        cache: { kind: "none" },
+        accountAccess: ACCOUNT_ACCESS.sandbox,
+        mcp: { type: "internal", reason: "document_processing" },
       },
       async function* () {
         const limitErr = new DocumentParserLimitError({

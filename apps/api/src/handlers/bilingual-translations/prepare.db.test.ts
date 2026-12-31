@@ -103,6 +103,7 @@ const makePrepareContext = () => {
     session: { activeOrganizationId: organizationId },
     safeDb: memberSafeDb(testDb, scope),
     scopedDb: memberScopedDb(testDb, scope),
+    audit: () => undefined,
   });
 };
 

@@ -19,6 +19,8 @@ import { DEFAULT_SANDBOX_LIMITS } from "@/api/handlers/chat/tools/execute/sandbo
 import { buildHostBridgePrelude } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
 import { runScriptProcess } from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
+import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
+import { createDocxLightWorkerHost } from "@/api/lib/file-scan/docx-parser-host";
 import { readDarklinePages } from "@/api/lib/files/darkline";
 import {
   blankPagePdf,
@@ -263,9 +265,33 @@ const checkChatScriptWorker = async () => {
   }
 };
 
+const checkDocxParserWorker = async (): Promise<void> => {
+  const docxBytes = new Uint8Array(
+    await createTemplateBuffer({ type: "stella" }),
+  );
+  const ab = docxBytes.buffer.slice(
+    docxBytes.byteOffset,
+    docxBytes.byteOffset + docxBytes.byteLength,
+  );
+  const host = createDocxLightWorkerHost();
+  try {
+    const extracted = await host.execute({
+      op: "extractDocxText",
+      bytes: ab,
+      priority: "interactive",
+    });
+    if (!Array.isArray(extracted.paragraphs)) {
+      panic("docx parser worker did not return paragraphs");
+    }
+  } finally {
+    host.shutdown();
+  }
+};
+
 export const RUNTIME_WORKER_PROBES = {
   chatScript: checkChatScriptWorker,
   documentMask: checkDocumentMaskWorker,
+  docxParser: checkDocxParserWorker,
   extraction: checkExtractionWorker,
   officeEvidence: checkOfficeEvidenceWorker,
   ocrLocal: checkLocalOcrWorker,
