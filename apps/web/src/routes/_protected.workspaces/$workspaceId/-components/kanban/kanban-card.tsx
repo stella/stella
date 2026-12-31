@@ -20,6 +20,7 @@ import { renderMultiDragPreview } from "@/components/drag-preview";
 import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useTabDrafts } from "@/components/inspector/tab-drafts";
 import { UserIdentity } from "@/components/user-avatar";
 import { EditableField } from "@/components/workspaces/editable-field";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -109,8 +110,12 @@ export const KanbanCard = ({
 }: KanbanCardProps) => {
   const t = useTranslations();
   const name = getEntityName(entity);
-  const taskName = useTaskDisplayName(entity.name);
   const isTask = entity.kind === "task";
+  const draftName = useTabDrafts((drafts) =>
+    isTask ? drafts[entity.entityId]?.name?.text : undefined,
+  );
+  const title = draftName ?? entity.name;
+  const taskName = useTaskDisplayName(title);
   const dragName = isTask ? taskName.label : name;
   const file = getFirstFile(entity);
   const isActivePeek = useInspectorTabsStore((s) => {
@@ -230,7 +235,7 @@ export const KanbanCard = ({
       />
     ) : (
       <TruncatedText className="whitespace-pre">
-        {isTask ? <TaskName name={entity.name} /> : name}
+        {isTask ? <TaskName name={title} /> : name}
       </TruncatedText>
     );
 

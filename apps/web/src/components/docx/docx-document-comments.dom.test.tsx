@@ -397,6 +397,7 @@ const openBrowserEditor = async (
         }
         scaleOffset={scaleOffset}
         canUnlock={canUnlock}
+        isOlderVersion={false}
         entityId={ENTITY_ID}
         fieldId={fieldId}
         hostActionsRef={hostActionsRef}

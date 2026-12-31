@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "The line above an older document version holds one action and an X that only closes the line. It is no decision, so DecisionBar, which puts the main action last, does not fit."
+}

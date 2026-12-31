@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Išsaugomas peržiūros sprendimas…",
     "barLabel": "Pasiūlymų peržiūra",
     "blockedCollaboration": "Bendro redagavimo sesija dar atveriama. Pabandykite dar kartą po akimirkos.",
+    "blockedOlderVersion": "Tai senesnė versija. Redaguoti galima tik dabartinę versiją.",
     "blockedOpening": "Dokumentas dar atveriamas. Pabandykite dar kartą po akimirkos.",
     "blockedReadOnly": "Šis bendrinamas dokumentas atvertas tik skaityti.",
     "change": {

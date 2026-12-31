@@ -44,6 +44,7 @@ import {
 } from "@/components/inspector/tab-drafts";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
 import { MatterRef } from "@/components/matter-ref";
+import { PersonMentionLabel } from "@/components/person-mention-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
 import {
@@ -315,7 +316,7 @@ const TaskDetailPanelContent = ({
   const matter = queryView(useQuery(workspaceOptions(workspaceId)));
   useQueryViewError(matter, "TaskDetailPanel:matter");
   const [section, setSection] = useState<
-    "subtasks" | "links" | "details" | "pickLink" | null
+    "subtasks" | "details" | "pickLink" | null
   >(null);
   const toggle = (next: NonNullable<typeof section>) =>
     setSection((current) => (current === next ? null : next));
@@ -1012,7 +1013,7 @@ const TaskDetailPanelContent = ({
                   ...linkedTo.map((link) => link.sourceEntity.id),
                 ])
               }
-              onLinked={() => setSection("links")}
+              onLinked={() => setSection("details")}
               onCancel={() => setSection(null)}
             />
           )}
@@ -1024,11 +1025,13 @@ const TaskDetailPanelContent = ({
               subtasks={task.children}
             />
           )}
-          {section === "links" && (
-            <LinksSection linkedFrom={linkedFrom} linkedTo={linkedTo} />
-          )}
           {section === "details" && (
             <>
+              <LinksSection
+                workspaceId={workspaceId}
+                linkedFrom={linkedFrom}
+                linkedTo={linkedTo}
+              />
               <div className="grid grid-cols-subgrid gap-y-2 border-t px-4 py-3">
                 <MetadataRow as="div" label={tCommon("edited")}>
                   <time className="text-sm">
@@ -1178,7 +1181,10 @@ const TaskDetailPanelContent = ({
                               {event.actor?.name && (
                                 <>
                                   {" · "}
-                                  <bdi>{event.actor.name}</bdi>
+                                  <PersonMentionLabel
+                                    className="inline-flex align-middle"
+                                    mention={event.actor}
+                                  />
                                 </>
                               )}
                             </p>

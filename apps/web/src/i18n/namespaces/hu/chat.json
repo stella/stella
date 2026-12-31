@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Csevegés erről: {title}",
     "sourcePlaceholderAction": "Csevegés erről:",
+    "sourceVersion": "{version, number}. verzió",
     "sources": "Források:",
     "steerPrompt": "Küldés az AI-nak munka közben",
     "steerRefused": {

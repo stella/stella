@@ -106,7 +106,9 @@ export const ChatThreadShell = ({
         className={cn(
           CHAT_COMPOSER_COLUMN_CLASS_NAME,
           "bg-background relative shrink-0",
-          start !== null && "mt-auto pt-6",
+          // The transcript follows the greeting. An auto margin would push
+          // the greeting to the bottom until the transcript reaches the DOM.
+          start !== null && "pt-6",
         )}
       >
         {start}

@@ -1,18 +1,11 @@
 import type { ReactNode } from "react";
 import { Fragment } from "react";
 
-import { useTranslations } from "use-intl";
-
-import { Button } from "@stll/ui/button";
-import { EyeIcon } from "@stll/ui/icons";
 import {
-  Menu,
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
-  MenuPopup,
   MenuSeparator,
-  MenuTrigger,
 } from "@stll/ui/menu";
 
 /** One column a reader may show or hide, however the column came about. */
@@ -83,23 +76,4 @@ export const ColumnToggleItems = ({
       </MenuGroup>
     </Fragment>
   ));
-};
-
-/** Which columns show, behind a button of its own. */
-export const ColumnToggle = (props: ColumnToggleProps) => {
-  const t = useTranslations();
-
-  return (
-    <Menu>
-      <MenuTrigger
-        aria-label={t("common.columns")}
-        render={<Button size="icon-xs" variant="ghost" />}
-      >
-        <EyeIcon className="size-3.5" />
-      </MenuTrigger>
-      <MenuPopup>
-        <ColumnToggleItems {...props} />
-      </MenuPopup>
-    </Menu>
-  );
 };

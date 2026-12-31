@@ -330,30 +330,6 @@ function PublicStatuteFullText({ query }: { query: string }) {
   );
 }
 
-/** The page and the alias the entry resolved to, held during a refresh. */
-const StatuteListHeading = ({
-  alias,
-  isRefreshing,
-  page,
-}: {
-  alias: string | null;
-  isRefreshing: boolean;
-  page: number;
-}) => {
-  const t = useTranslations();
-  return (
-    <p
-      aria-busy={isRefreshing}
-      className="flex flex-wrap items-baseline gap-x-3 text-xs tabular-nums transition-opacity duration-200 aria-busy:opacity-56"
-    >
-      <span>{t("common.page", { page: String(page) })}</span>
-      {alias !== null && (
-        <span>{t("statutes.resolvedAlias", { label: alias })}</span>
-      )}
-    </p>
-  );
-};
-
 type StatuteListFilterChipsOptions = {
   search: StatutesIndexSearch;
   onRemove: (key: "year" | "validity" | "type") => void;
@@ -763,15 +739,9 @@ function PublicStatuteList() {
           layout={layout}
           onLayoutChange={setLayout}
           summary={
-            <StatuteListHeading
-              alias={
-                intent.type === "act" && intent.label !== null
-                  ? intent.label
-                  : null
-              }
-              isRefreshing={rows === "stale"}
-              page={pager.currentPage}
-            />
+            intent.type === "act" && intent.label !== null
+              ? t("statutes.resolvedAlias", { label: intent.label })
+              : undefined
           }
         />
       }

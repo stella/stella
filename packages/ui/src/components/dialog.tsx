@@ -281,9 +281,9 @@ const DialogPopup = ({
           {...props}
         >
           {dismissal !== "idle" && (
-            <div className="flex shrink-0 justify-end ps-2 pe-12 pt-2">
+            <div className="flex shrink-0 justify-center px-12 pt-2">
               <span
-                className="text-muted-foreground max-w-64 px-2 py-1 text-xs"
+                className="text-muted-foreground px-2 py-1 text-center text-xs text-balance"
                 role="status"
               >
                 {dismissal === "confirm-escape"

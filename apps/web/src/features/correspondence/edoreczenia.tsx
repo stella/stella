@@ -8,6 +8,7 @@ import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { DocumentIcon } from "@/components/document-icon";
 import type { UploadOptionProps } from "@/components/workspaces/upload-option";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -73,7 +74,12 @@ export const EDoreczenia = ({
           <ScrollArea className="max-h-40">
             <ul className="text-sm wrap-anywhere">
               {selection.tree.files.map(({ file }) => (
-                <li key={file.name}>
+                <li className="flex items-center gap-2" key={file.name}>
+                  <DocumentIcon
+                    className="size-4 shrink-0"
+                    fileName={file.name}
+                    mimeType={file.type}
+                  />
                   <BidiText>{file.name}</BidiText>
                 </li>
               ))}

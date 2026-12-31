@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
+import { DocumentIcon } from "@/components/document-icon";
 import type { DuplicateFile } from "@/lib/files/exact-duplicate-queries";
 import type { ExactDuplicateUploadPrompt } from "@/lib/files/exact-duplicate-upload-store";
 import {
@@ -192,7 +193,12 @@ const DuplicateFileRow = ({
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3">
-      <span className="text-sm font-medium">
+      <span className="flex items-center gap-2 text-sm font-medium">
+        <DocumentIcon
+          className="size-4 shrink-0"
+          fileName={file.name}
+          mimeType={file.type}
+        />
         <BidiText>{file.name}</BidiText>
       </span>
       <span className="text-muted-foreground text-xs">

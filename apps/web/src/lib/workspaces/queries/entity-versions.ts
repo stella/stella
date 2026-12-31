@@ -210,6 +210,7 @@ export const fetchOlderVersions = async ({
 // version, then reload). Kept off the versions cache key so it never refetches
 // the page; fired only when the active field isn't already loaded.
 type FieldFileData = {
+  versionNumber: number;
   file: {
     propertyId: string;
     fileName: string;
@@ -239,12 +240,13 @@ export const fieldFileOptions = ({
           .field({ fieldId })
           .file.get({ fetch: { signal } });
 
-        const { file } = unwrapApiResponse(response);
+        const { file, versionNumber } = unwrapApiResponse(response);
         if (file === null) {
-          return { file: null };
+          return { versionNumber, file: null };
         }
 
         return {
+          versionNumber,
           file: {
             propertyId: file.propertyId,
             fileName: file.fileName,

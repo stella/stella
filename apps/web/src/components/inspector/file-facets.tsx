@@ -2,48 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Skeleton } from "@stll/ui/skeleton";
 
 import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { FacetBar } from "@/components/inspector/inspector-facet-bar";
-import type {
-  FileFacet,
-  FileTab,
-} from "@/components/inspector/inspector-store-types";
+import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { isEmailFile } from "@/lib/consts";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 
 export type Facet = FileFacet;
-
-/**
- * Mounted only inside the fullscreen branch. If the user enters Full
- * view while their tab still holds `facet: "preview"` (carried over
- * from sidepeek), silently swap to Metadata. Silently: the swap fires on
- * every remount of the branch, and a toast explaining it read as noise
- * the second time.
- */
-type FullViewPreviewGuardProps = {
-  tabId: string;
-  facet: FileTab["facet"];
-  setFileFacet: (tabId: string, facet: NonNullable<FileTab["facet"]>) => void;
-};
-
-export const FullViewPreviewGuard = ({
-  tabId,
-  facet,
-  setFileFacet,
-}: FullViewPreviewGuardProps) => {
-  useExternalSyncEffect(() => {
-    if (facet !== "preview") {
-      return;
-    }
-    setFileFacet(tabId, "metadata");
-  }, [facet, tabId, setFileFacet]);
-  return null;
-};
 
 /**
  * Per-tab wrapper around the shared `FacetBar`. Two jobs:

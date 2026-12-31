@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -17,10 +17,11 @@ import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useDebouncedValue } from "@stll/ui/effects";
 import { LinkIcon, ListTreeIcon, PlusIcon, XIcon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { EntityOptionLabel } from "@/components/workspaces/entity-option-label";
+import { getFirstFile } from "@/components/workspaces/entity-utils";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -28,7 +29,9 @@ import { detached } from "@/lib/detached";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
+import type { WorkspaceEntity } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { byActivity, openedDocuments } from "@/lib/workspaces/document-recency";
 import {
   SUBTASK_OPERATION,
   useCreateTask,
@@ -40,7 +43,7 @@ export const TaskFacts = ({ children }: { children: ReactNode }) => (
   <div className="grid grid-cols-subgrid border-t px-4 py-2">{children}</div>
 );
 
-type TaskSection = "subtasks" | "links" | "details";
+type TaskSection = "subtasks" | "details";
 export const TaskActionRow = ({
   children,
   subtasks,
@@ -71,17 +74,6 @@ export const TaskActionRow = ({
           {t("subtasks")} ({format.number(subtasks)})
         </Button>
       )}
-      {links > 0 && (
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-expanded={section === "links"}
-          onClick={() => toggle("links")}
-        >
-          <LinkIcon />
-          {t("links")}
-        </Button>
-      )}
       <Button
         size="sm"
         variant="ghost"
@@ -89,7 +81,8 @@ export const TaskActionRow = ({
         aria-expanded={section === "details"}
         onClick={() => toggle("details")}
       >
-        {tCommon("details")}
+        {links > 0 && <LinkIcon />}
+        {links > 0 ? t("links") : tCommon("details")}
         <DisclosureChevron open={section === "details"} />
       </Button>
     </div>
@@ -186,7 +179,7 @@ export const TaskAddMenuView = ({
   );
 };
 
-type Choice = { id: string; label: string };
+type Choice = { id: string; label: string; entity: WorkspaceEntity };
 
 export const TaskLinkPicker = ({
   workspaceId,
@@ -203,22 +196,51 @@ export const TaskLinkPicker = ({
   const format = useFormatter();
   const [input, setInput] = useState("");
   const search = useDebouncedValue(input.trim(), 250);
+  const client = useQueryClient();
+  const opened = openedDocuments(client, workspaceId);
+  const entityIds = [...opened.keys()];
   const items = useInfiniteQuery(
-    entitiesWindowOptions({ workspaceId, filters: [], sorts: [], search }),
+    entitiesWindowOptions({
+      workspaceId,
+      filters: [],
+      sorts: [{ propertyId: "_activity-at", desc: true }],
+      search,
+    }),
   );
+  const recent = useInfiniteQuery({
+    ...entitiesWindowOptions({
+      workspaceId,
+      filters: [],
+      sorts: [],
+      entityIds,
+      search,
+    }),
+    enabled: entityIds.length > 0,
+  });
+  const recentView = queryView(recent);
+  useQueryViewError(recentView, "TaskLinkPicker:recent");
   const view = queryView(items);
   useQueryViewError(view, "TaskLinkPicker:items");
   const link = useLinkTask(workspaceId, taskId);
   const available =
     view.type === "items"
-      ? view.items.pages
-          .flatMap((page) => page.entities)
-          .filter(
-            (item) =>
-              item.entityId !== taskId &&
-              !linkedIds.has(item.entityId) &&
-              !(item.kind === "task" && item.readOnly),
-          )
+      ? byActivity(
+          [
+            ...(recentView.type === "items"
+              ? recentView.items.pages
+                  .flatMap((page) => page.entities)
+                  .filter((item) => opened.has(item.entityId))
+              : []),
+            ...view.items.pages.flatMap((page) => page.entities),
+          ],
+          opened,
+          (item) => item.updatedAt ?? item.createdAt,
+        ).filter(
+          (item) =>
+            item.entityId !== taskId &&
+            !linkedIds.has(item.entityId) &&
+            !(item.kind === "task" && item.readOnly),
+        )
       : [];
   const names = new Map<string, number>();
   for (const item of available) {
@@ -229,7 +251,7 @@ export const TaskLinkPicker = ({
     const name = item.name?.trim() ?? "";
     const label = name || t("workspaces.defaultName");
     if (name && names.get(name) === 1) {
-      return { id: item.entityId, label };
+      return { id: item.entityId, label, entity: item };
     }
     const date = format.dateTime(
       new Date(item.createdAt).getTime(),
@@ -237,6 +259,7 @@ export const TaskLinkPicker = ({
     );
     return {
       id: item.entityId,
+      entity: item,
       label: `${label} · ${date} · ${item.entityId.slice(-6)}`,
     };
   });
@@ -274,13 +297,20 @@ export const TaskLinkPicker = ({
         />
         <ComboboxPopup>
           <ComboboxList>
-            {(item: Choice) => (
-              <ComboboxItem key={item.id} value={item}>
-                <TruncatedText className="min-w-0">
-                  <bdi>{item.label}</bdi>
-                </TruncatedText>
-              </ComboboxItem>
-            )}
+            {(item: Choice) => {
+              const file = getFirstFile(item.entity);
+              return (
+                <ComboboxItem key={item.id} value={item}>
+                  <EntityOptionLabel
+                    kind={item.entity.kind}
+                    fileName={file?.fileName ?? item.entity.name}
+                    mimeType={file?.mimeType ?? null}
+                    status={item.entity.status}
+                    label={item.label}
+                  />
+                </ComboboxItem>
+              );
+            }}
           </ComboboxList>
           <ComboboxEmpty>{t("common.noResults")}</ComboboxEmpty>
         </ComboboxPopup>

@@ -23,7 +23,11 @@ import {
   CHAT_TURN_STEERING,
   type ChatMemberSendAction,
 } from "@stll/api-contract/chat-send-intent";
-import type { ThreadPageAuthorship } from "@stll/api-contract/chat-thread-seat";
+import {
+  canSendInThread,
+  type ChatThreadSeat,
+  type ThreadPageAuthorship,
+} from "@stll/api-contract/chat-thread-seat";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { sleep } from "@stll/concurrency/sleep";
 import type { HandlerExceptionScope } from "@stll/errors";
@@ -288,6 +292,7 @@ type UseChatSessionOptions = {
    * someone in the chat cannot open.
    */
   sendRefusalAction?: ChatSendRefusalAction | undefined;
+  seat?: ChatThreadSeat;
   /**
    * In a shared chat, whether the turn a message belongs to is the member's
    * own to answer; every turn of any other chat is. Keep it stable.
@@ -561,6 +566,7 @@ export const useChatSession = ({
   timingSurface,
   workspaceId,
   sendRefusalAction,
+  seat = { type: "owner" },
   actsOnTurnOf = actsOnEveryTurn,
 }: UseChatSessionOptions) => {
   const t = useTranslations();
@@ -1000,15 +1006,19 @@ export const useChatSession = ({
     }),
     [organizationId, threadRef.threadId, userId],
   );
+  const readsQueue =
+    canSendInThread(seat) && (threadExists || messages.length > 0);
   const chatQueueView = queryView(
     useQuery({
       ...chatQueueOptions(queueThread),
-      enabled: threadExists || messages.length > 0,
+      enabled: readsQueue,
     }),
   );
   useQueryViewError(chatQueueView, "useChatSession:queue");
   const chatQueue: ChatQueue =
-    chatQueueView.type === "items" ? chatQueueView.items : EMPTY_CHAT_QUEUE;
+    readsQueue && chatQueueView.type === "items"
+      ? chatQueueView.items
+      : EMPTY_CHAT_QUEUE;
   /** Whether the chat holds a message that was sent: something to read, name
    *  the chat after or learn from. */
   const hasSentMessages = messages.length > 0;
@@ -2996,7 +3006,7 @@ export const useChatSession = ({
     /** Nothing was sent here yet; false while the queue is still read. */
     isEmptyChat:
       !hasSentOrQueuedMessages &&
-      !(threadExists && chatQueueView.type === "pending"),
+      !(readsQueue && chatQueueView.type === "pending"),
     loadOlder,
     olderPages,
     olderCursor,
