@@ -1630,6 +1630,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "packages/ui/src/styles/theme.css",
+      "packages/ui/src/styles/text-scale-theme.css",
       // The sign-in sky's phases, which the generator reads the tints for.
       "packages/ui/src/lib/auth-sky.logic.ts",
       "scripts/generate-mobile-ui-theme.ts",
@@ -1728,6 +1729,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/ui/src/icons.ts",
       "packages/ui/src/lib/utils.ts",
       "packages/ui/src/styles/theme.css",
+      "packages/ui/src/styles/text-scale-theme.css",
       // The tab icon the loopback pages inline.
       "apps/web/public/favicon.svg",
       // The lucide, React and Tailwind versions the lockfile pins.

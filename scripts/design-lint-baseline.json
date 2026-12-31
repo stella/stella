@@ -170,7 +170,7 @@
     "apps/landing/src/components/react/AnonymizeLiveDemo.tsx": 1,
     "apps/web/src/components/ai-prompt-input/ai-prompt-input.tsx": 1,
     "apps/web/src/components/ai-suggestions/review-redline-preview.tsx": 2,
-    "apps/web/src/components/chat/chat-thread-messages.tsx": 5,
+    "apps/web/src/components/chat/chat-thread-messages.tsx": 1,
     "apps/web/src/components/inspector/desktop-open-button.tsx": 1,
     "apps/web/src/components/inspector/entity-metadata-panel.tsx": 1,
     "apps/web/src/components/pdf/page-organizer.tsx": 1,

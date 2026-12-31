@@ -6,7 +6,7 @@
  */
 .md-editor.md-theme-stella {
   --markdown-font-family: var(--font-sans);
-  --markdown-font-size: 0.875rem;
+  --markdown-font-size: var(--text-sm, 0.875rem);
   --vscode-editor-font-family:
     ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
     monospace;
@@ -95,7 +95,7 @@
   inset-block-start: calc(0.75rem + var(--markdown-inset-block-start, 0px));
   inset-inline: var(--markdown-inset-inline, 1rem);
   color: var(--muted-foreground);
-  font-size: 0.875rem;
+  font-size: var(--text-sm, 0.875rem);
   line-height: 1.5;
   text-align: start;
   pointer-events: none;

@@ -25,6 +25,10 @@ import { writeOrCheckArtifacts } from "./generated-artifacts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const UI_THEME = path.join(REPO_ROOT, "packages/ui/src/styles/theme.css");
+const UI_TEXT_SCALE_THEME = path.join(
+  REPO_ROOT,
+  "packages/ui/src/styles/text-scale-theme.css",
+);
 const OUTPUT = path.join(REPO_ROOT, "apps/mobile/src/ui-theme.gen.ts");
 const CSS_OUTPUT = path.join(REPO_ROOT, "apps/mobile/ui-theme.gen.css");
 
@@ -253,14 +257,20 @@ export const renderMobileUiTheme = (
 
 /** The type sizes the web adds to Tailwind's scale (`text-2xs`, ...). */
 export const extraTextSizesOf = (css: string): string[] => {
-  const start = css.indexOf("@theme inline {");
-  const block = css.slice(start, css.indexOf("\n}", start));
-  return [...block.matchAll(/(--text-[\w-]+)\s*:([^;]+);/gu)].flatMap(
+  const match = /@theme(?:\s+(?:inline|static))?\s*\{([\s\S]*?)\n\}/u.exec(css);
+  if (match?.[1] === undefined) {
+    return panic("text-scale-theme.css has no @theme block");
+  }
+  const sizes = [...match[1].matchAll(/(--text-[\w-]+)\s*:([^;]+);/gu)].flatMap(
     ([, name, value]) =>
       name === undefined || value === undefined
         ? []
         : [`${name}: ${value.trim()};`],
   );
+  if (sizes.length === 0) {
+    return panic("text-scale-theme.css @theme block defines no --text-* sizes");
+  }
+  return sizes;
 };
 
 /**
@@ -301,6 +311,7 @@ export const generateMobileUiTheme = async (write: boolean) => {
     "tailwindcss/theme.css",
   );
   const uiCss = await readFile(UI_THEME, "utf-8");
+  const textScaleCss = await readFile(UI_TEXT_SCALE_THEME, "utf-8");
   const tailwindCss = await readFile(tailwindTheme, "utf-8");
   const theme = mobileUiTheme(uiCss, tailwindCss);
   return await writeOrCheckArtifacts(
@@ -314,7 +325,7 @@ export const generateMobileUiTheme = async (write: boolean) => {
       },
       {
         path: CSS_OUTPUT,
-        contents: renderMobileUiThemeCss(theme, extraTextSizesOf(uiCss)),
+        contents: renderMobileUiThemeCss(theme, extraTextSizesOf(textScaleCss)),
       },
     ],
     { matched: "the web theme's colours", write },
