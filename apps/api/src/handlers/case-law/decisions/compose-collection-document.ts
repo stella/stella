@@ -22,6 +22,7 @@ import {
 } from "@stll/legal-ast/document-ast";
 import {
   mapInlineText,
+  normalizeInlineLine,
   rewriteInlineWhitespace,
 } from "@stll/legal-ast/inline-line";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
@@ -196,9 +197,13 @@ const mergeTextRuns = (nodes: readonly Inline[]): Inline[] => {
 
 const LIST_ITEM_START = /^(?:\d+[.)]|[a-zA-Z][.)]|[IVXLCDM]+[.)]|[•‣▪])\s/u;
 const NON_ROMAN_LIST_ITEM_START = /^(?:\d+[.)]|[a-z][.)]|[•‣▪])\s/u;
+const RESTARTED_NUMBERED_ITEM = /^1[.)]\s/u;
 const CONTENTS_START = /^OBSAH(?:\s|$)/u;
+const INLINE_CONTENTS_START = /^OBSAH\s+I\./iu;
 const ROMAN_CHAPTER_LINE = /^i{1,3}\s+\p{L}/u;
 const BARE_ROMAN_MARKER = /^[IVX]+\.?$/iu;
+const COLLECTION_REASONS_HEADING_RE = /^z\s+(?:odůvodnění|odôvodnenia)\s*:?$/iu;
+const CZ_NS_SBIRKA_OWN_HOST = "nsoud.cz";
 
 const chapterKey = (value: string): string =>
   value
@@ -206,19 +211,6 @@ const chapterKey = (value: string): string =>
     .replace(/\s+/gu, " ")
     .trim()
     .toLocaleLowerCase("cs");
-
-const isMergeableContextParagraph = (
-  block: Block | undefined,
-): block is ParagraphBlock =>
-  block !== undefined &&
-  block.type === "paragraph" &&
-  (block.role === undefined || block.role === "apparatus") &&
-  block.listDepth === undefined &&
-  block.number === undefined &&
-  block.note === undefined;
-
-const countListLines = (text: string, pattern: RegExp): number =>
-  text.split("\n").filter((line) => pattern.test(line.trim())).length;
 
 /** Printed markers retain item boundaries even when an edition wraps beside one. */
 const listWrappingKey = (text: string): string => {
@@ -252,7 +244,85 @@ const sameInlineWrapper = (
   left.type === right.type &&
   (left.type !== "link" || (right.type === "link" && left.href === right.href));
 
-const appendInlineRun = (
+const mergeAdjacentInlines = (nodes: readonly Inline[]): Inline[] => {
+  const merged: Inline[] = [];
+  for (const node of nodes) {
+    const normalized: Inline = hasInlineChildren(node)
+      ? { ...node, children: mergeAdjacentInlines(node.children) }
+      : { ...node };
+    const previous = merged.at(-1);
+    if (
+      normalized.type === "text" &&
+      previous?.type === "text" &&
+      normalized.anonymized === previous.anonymized
+    ) {
+      previous.text += normalized.text;
+    } else if (
+      previous !== undefined &&
+      hasInlineChildren(previous) &&
+      hasInlineChildren(normalized) &&
+      sameInlineWrapper(previous, normalized)
+    ) {
+      merged[merged.length - 1] = {
+        ...previous,
+        children: mergeAdjacentInlines([
+          ...previous.children,
+          ...normalized.children,
+        ]),
+      };
+    } else {
+      merged.push(normalized);
+    }
+  }
+  return merged;
+};
+
+const splitInlineLines = (inlines: readonly Inline[]): Inline[][] => {
+  const lines: Inline[][] = [[]];
+  const pushToCurrent = (node: Inline): void => {
+    const current = lines.at(-1);
+    if (current !== undefined) {
+      current.push(node);
+    }
+  };
+  const walk = (
+    nodes: readonly Inline[],
+    wrap: (inner: Inline[]) => Inline[],
+  ): void => {
+    for (const node of nodes) {
+      if (node.type === "line-break") {
+        lines.push([]);
+        continue;
+      }
+      if (hasInlineChildren(node)) {
+        walk(node.children, (inner) =>
+          wrap([
+            node.type === "link"
+              ? { type: "link", href: node.href, children: inner }
+              : { type: node.type, children: inner },
+          ]),
+        );
+        continue;
+      }
+      for (const wrapped of wrap([{ ...node }])) {
+        pushToCurrent(wrapped);
+      }
+    }
+  };
+  walk(inlines, (inner) => inner);
+  return lines.map((line) => mergeAdjacentInlines(line));
+};
+
+const normalizeLineInlines = (
+  raw: readonly Inline[],
+): { inlines: Inline[]; plainText: string } => {
+  const collapsed = mapInlineText(raw, (text) => text.replace(/\s+/gu, " "));
+  const normalized = normalizeInlineLine(collapsed);
+  const inlines = mergeAdjacentInlines(normalized.inlines);
+  return { inlines, plainText: plainTextOf(inlines) };
+};
+
+const appendInlineWithSpace = (
   target: Inline[],
   addition: readonly Inline[],
 ): void => {
@@ -266,170 +336,448 @@ const appendInlineRun = (
     sameInlineWrapper(last, first)
   ) {
     const mergedChildren = [...last.children];
-    appendInlineRun(mergedChildren, first.children);
+    appendInlineWithSpace(mergedChildren, first.children);
     target[target.length - 1] = { ...last, children: mergedChildren };
     pushEach(target, addition.slice(1));
     return;
   }
-  target.push({ type: "line-break" });
+  target.push({ type: "text", text: " " });
   pushEach(target, addition);
 };
 
-const canonicalRunKey = (run: readonly ParagraphBlock[]): string => {
-  const [first, ...rest] = run;
+const joinLineRunInlines = (
+  lines: readonly (readonly Inline[])[],
+): Inline[] => {
+  const [first, ...rest] = lines;
   if (first === undefined) {
-    return panic("Expected a non-empty context paragraph run");
+    return [];
   }
-  const joined: Inline[] = [...first.inlines];
-  for (const block of rest) {
-    appendInlineRun(joined, block.inlines);
+  const joined: Inline[] = [...first];
+  for (const line of rest) {
+    appendInlineWithSpace(joined, line);
   }
-  const inlines = mergeTextRuns(
-    rewriteInlineWhitespace(
-      mapInlineText(joined, (text) => text.replace(/\s+/gu, " ")),
-      (text) => text.replace(/\s+/gu, " ").trim(),
-    ),
-  );
-  return commonBlockKey({ ...first, inlines, plainText: plainTextOf(inlines) });
+  return normalizeLineInlines(joined).inlines;
 };
 
-const repeatsContentsChapter = (
-  blocks: readonly Block[],
+type ContextLineUnit =
+  | {
+      readonly kind: "line";
+      readonly role: ParagraphBlock["role"];
+      readonly inlines: readonly Inline[];
+      readonly plainText: string;
+    }
+  | {
+      readonly kind: "reasons-heading";
+      readonly inlines: readonly Inline[];
+      readonly plainText: string;
+    }
+  | {
+      readonly kind: "exact-block";
+      readonly block: Block;
+    };
+
+type ContextUnit =
+  | {
+      readonly kind: "line" | "wrapped-run";
+      readonly role: ParagraphBlock["role"];
+      readonly inlines: readonly Inline[];
+    }
+  | {
+      readonly kind: "reasons-heading";
+      readonly inlines: readonly Inline[];
+    }
+  | {
+      readonly kind: "exact-block";
+      readonly block: Block;
+    };
+
+const pushSplitLineUnits = (
+  target: ContextLineUnit[],
+  rawInlines: readonly Inline[],
+  role: ParagraphBlock["role"],
+): void => {
+  for (const part of splitInlineLines(rawInlines)) {
+    const { inlines, plainText } = normalizeLineInlines(part);
+    if (plainText === "") {
+      continue;
+    }
+    if (COLLECTION_REASONS_HEADING_RE.test(plainText)) {
+      target.push({ kind: "reasons-heading", inlines, plainText });
+    } else {
+      target.push({ kind: "line", role, inlines, plainText });
+    }
+  }
+};
+
+/**
+ * Expand blocks into exact line-aligned units so pre-split (v6) and split (v7)
+ * editions of the same shared HTML match without loosening a single word or
+ * formatting mark:
+ * - body/apparatus paragraphs split on `<br>` line-breaks (re-attaching a
+ *   stripped paragraph number prefix so v6 `1. ...` matches v7 `{ number: 1 }`);
+ * - standalone `Z odůvodnění:` / `Z odôvodnenia:` lines align with their v7
+ *   section heading;
+ * - table cells align in reading order with v6 per-cell paragraphs;
+ * - quoted, list-depth, annotated, and all other blocks remain strict.
+ */
+const expandContextLines = (blocks: readonly Block[]): ContextLineUnit[] => {
+  const units: ContextLineUnit[] = [];
+  for (const block of blocks) {
+    if (
+      block.type === "paragraph" &&
+      (block.role === undefined || block.role === "apparatus") &&
+      block.listDepth === undefined &&
+      block.note === undefined
+    ) {
+      const sourceInlines: readonly Inline[] =
+        block.number === undefined
+          ? block.inlines
+          : [
+              { type: "text", text: `${String(block.number)}. ` },
+              ...block.inlines,
+            ];
+      pushSplitLineUnits(units, sourceInlines, block.role);
+      continue;
+    }
+    if (
+      block.type === "heading" &&
+      block.level === 1 &&
+      block.role === "section-heading" &&
+      COLLECTION_REASONS_HEADING_RE.test(block.plainText.trim())
+    ) {
+      const { inlines, plainText } = normalizeLineInlines(block.inlines);
+      units.push({ kind: "reasons-heading", inlines, plainText });
+      continue;
+    }
+    if (block.type === "table") {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          pushSplitLineUnits(units, cell.inlines, undefined);
+        }
+      }
+      continue;
+    }
+    units.push({ kind: "exact-block", block });
+  }
+  return units;
+};
+
+const repeatsContentsChapterLine = (
+  lines: readonly ContextLineUnit[],
   index: number,
   role: ParagraphBlock["role"],
   soFarChapterKey: string,
 ): boolean => {
-  const block = blocks[index];
-  if (!isMergeableContextParagraph(block) || block.role !== role) {
+  const current = lines[index];
+  if (current?.kind !== "line" || current.role !== role) {
     return false;
   }
-  const single = chapterKey(block.plainText);
+  const single = chapterKey(current.plainText);
   if (
     ROMAN_CHAPTER_LINE.test(single) &&
     soFarChapterKey.includes(` ${single} `)
   ) {
     return true;
   }
-  if (!BARE_ROMAN_MARKER.test(block.plainText.trim())) {
+  if (!BARE_ROMAN_MARKER.test(current.plainText.trim())) {
     return false;
   }
-  const next = blocks[index + 1];
-  if (!isMergeableContextParagraph(next) || next.role !== role) {
+  const next = lines[index + 1];
+  if (next?.kind !== "line" || next.role !== role) {
     return false;
   }
-  const paired = chapterKey(`${block.plainText} ${next.plainText}`);
+  const paired = chapterKey(`${current.plainText} ${next.plainText}`);
   return (
     ROMAN_CHAPTER_LINE.test(paired) && soFarChapterKey.includes(` ${paired} `)
   );
 };
 
-const contentsRunEnd = (
-  blocks: readonly Block[],
+const contentsLineRunEnd = (
+  lines: readonly ContextLineUnit[],
   start: number,
   role: ParagraphBlock["role"],
+  startsInlineObsah: boolean,
 ): number => {
   let soFar = "";
   let listLines = 0;
   let lastItemEnd = start;
-  for (let index = start; index < blocks.length; index += 1) {
-    const block = blocks[index];
-    if (!isMergeableContextParagraph(block) || block.role !== role) {
+  for (let index = start; index < lines.length; index += 1) {
+    const unit = lines[index];
+    if (unit?.kind !== "line" || unit.role !== role) {
       break;
     }
     if (
       index > start &&
-      listLines >= 2 &&
-      repeatsContentsChapter(blocks, index, role, ` ${chapterKey(soFar)} `)
+      (listLines >= 2 || startsInlineObsah) &&
+      repeatsContentsChapterLine(lines, index, role, ` ${chapterKey(soFar)} `)
     ) {
       return index;
     }
-    soFar = soFar === "" ? block.plainText : `${soFar}\n${block.plainText}`;
-    const items = countListLines(block.plainText, LIST_ITEM_START);
-    listLines += items;
-    if (items > 0) {
+    soFar = soFar === "" ? unit.plainText : `${soFar}\n${unit.plainText}`;
+    if (LIST_ITEM_START.test(unit.plainText.trim())) {
+      listLines += 1;
       lastItemEnd = index + 1;
     }
   }
   return listLines >= 2 && lastItemEnd > start ? lastItemEnd : start + 1;
 };
 
-const printedListRunEnd = (
-  blocks: readonly Block[],
+const printedListLineRunEnd = (
+  lines: readonly ContextLineUnit[],
   start: number,
   role: ParagraphBlock["role"],
 ): number => {
   let listLines = 0;
   let lastItemEnd = start;
-  for (let index = start; index < blocks.length; index += 1) {
-    const block = blocks[index];
-    if (!isMergeableContextParagraph(block) || block.role !== role) {
+  let nonListStreak = 0;
+  for (let index = start; index < lines.length; index += 1) {
+    const unit = lines[index];
+    if (unit?.kind !== "line" || unit.role !== role) {
       break;
     }
-    const items = countListLines(block.plainText, NON_ROMAN_LIST_ITEM_START);
-    listLines += items;
-    if (items > 0) {
+    const trimmed = unit.plainText.trim();
+    if (index > start && ROMAN_CHAPTER_LINE.test(chapterKey(trimmed))) {
+      break;
+    }
+    if (NON_ROMAN_LIST_ITEM_START.test(trimmed)) {
+      if (nonListStreak > 0 && RESTARTED_NUMBERED_ITEM.test(trimmed)) {
+        break;
+      }
+      listLines += 1;
       lastItemEnd = index + 1;
+      nonListStreak = 0;
+    } else {
+      nonListStreak += 1;
     }
   }
   return listLines >= 2 && lastItemEnd > start ? lastItemEnd : start + 1;
 };
 
 /**
- * Shared context compares contents lists and printed lists by their words and
- * inline marks regardless of how lines were cut into blocks, while keeping all
- * other blocks strict.
+ * Group contents lists (`OBSAH`) and printed lists across line wraps while
+ * keeping every other line boundary strict.
  */
-const commonContextKeys = (blocks: readonly Block[]): string[] => {
-  const keys: string[] = [];
-  for (let index = 0; index < blocks.length;) {
-    const block = blocks[index];
-    if (block === undefined) {
+const groupContextUnits = (blocks: readonly Block[]): ContextUnit[] => {
+  const lines = expandContextLines(blocks);
+  const units: ContextUnit[] = [];
+  for (let index = 0; index < lines.length;) {
+    const unit = lines[index];
+    if (unit === undefined) {
       break;
     }
-    if (!isMergeableContextParagraph(block)) {
-      keys.push(commonBlockKey(block));
+    if (unit.kind !== "line") {
+      units.push(unit);
       index += 1;
       continue;
     }
-    const trimmed = block.plainText.trimStart();
+    const trimmed = unit.plainText.trimStart();
     if (CONTENTS_START.test(trimmed)) {
-      const end = contentsRunEnd(blocks, index, block.role);
-      const run = blocks.slice(index, end).filter(isMergeableContextParagraph);
-      if (
-        run.length > 1 ||
-        countListLines(block.plainText, LIST_ITEM_START) >= 2
-      ) {
-        keys.push(canonicalRunKey(run));
+      const startsInlineObsah = INLINE_CONTENTS_START.test(trimmed);
+      const end = contentsLineRunEnd(
+        lines,
+        index,
+        unit.role,
+        startsInlineObsah,
+      );
+      if (end > index + 1 || startsInlineObsah) {
+        const runInlines = lines
+          .slice(index, end)
+          .flatMap((entry) => (entry.kind === "line" ? [entry.inlines] : []));
+        units.push({
+          kind: "wrapped-run",
+          role: unit.role,
+          inlines: joinLineRunInlines(runInlines),
+        });
         index = end;
         continue;
       }
     } else if (NON_ROMAN_LIST_ITEM_START.test(trimmed)) {
-      const end = printedListRunEnd(blocks, index, block.role);
+      const end = printedListLineRunEnd(lines, index, unit.role);
       if (end > index + 1) {
-        keys.push(
-          canonicalRunKey(
-            blocks.slice(index, end).filter(isMergeableContextParagraph),
-          ),
-        );
+        const runInlines = lines
+          .slice(index, end)
+          .flatMap((entry) => (entry.kind === "line" ? [entry.inlines] : []));
+        units.push({
+          kind: "wrapped-run",
+          role: unit.role,
+          inlines: joinLineRunInlines(runInlines),
+        });
         index = end;
         continue;
       }
     }
-    keys.push(commonContextKey(block));
+    units.push({ kind: "line", role: unit.role, inlines: unit.inlines });
     index += 1;
   }
-  return keys;
+  return units;
+};
+
+type ForeignHrefPredicate = (href: string) => boolean;
+
+const foreignHrefPredicateOf = (
+  publication: Pick<CollectionPublication, "source" | "sourceUrl">,
+): ForeignHrefPredicate => {
+  const ownHost =
+    publication.source.adapterKey === "cz-ns-sbirka"
+      ? CZ_NS_SBIRKA_OWN_HOST
+      : Result.try(() =>
+          new URL(publication.sourceUrl).hostname.toLowerCase(),
+        ).unwrapOr(null);
+  return (rawHref: string): boolean => {
+    const trimmed = rawHref.trim();
+    if (
+      trimmed.startsWith("#") ||
+      (trimmed.startsWith("/") && !trimmed.startsWith("//"))
+    ) {
+      return false;
+    }
+    const parsed = Result.try(() => new URL(trimmed));
+    if (Result.isError(parsed)) {
+      return true;
+    }
+    if (
+      parsed.value.protocol !== "http:" &&
+      parsed.value.protocol !== "https:"
+    ) {
+      return true;
+    }
+    if (ownHost === null) {
+      return false;
+    }
+    const host = parsed.value.hostname.toLowerCase();
+    return host !== ownHost && !host.endsWith(`.${ownHost}`);
+  };
+};
+
+const inlinesKey = (inlines: readonly Inline[]): string =>
+  JSON.stringify(sortDeep(inlines));
+
+const stripForeignLinkInlines = (
+  inlines: readonly Inline[],
+  isForeign: ForeignHrefPredicate,
+): Inline[] =>
+  mergeAdjacentInlines(
+    inlines.flatMap((inline): Inline[] => {
+      if (inline.type === "link") {
+        const children = stripForeignLinkInlines(inline.children, isForeign);
+        return isForeign(inline.href) ? children : [{ ...inline, children }];
+      }
+      return hasInlineChildren(inline)
+        ? [
+            {
+              ...inline,
+              children: stripForeignLinkInlines(inline.children, isForeign),
+            },
+          ]
+        : [inline];
+    }),
+  );
+
+const hasForeignLinkInlines = (
+  inlines: readonly Inline[],
+  isForeign: ForeignHrefPredicate,
+): boolean =>
+  inlines.some((inline) => {
+    if (inline.type === "link" && isForeign(inline.href)) {
+      return true;
+    }
+    return hasInlineChildren(inline)
+      ? hasForeignLinkInlines(inline.children, isForeign)
+      : false;
+  });
+
+const hasForeignLinksInBlocks = (
+  blocks: readonly Block[],
+  isForeign: ForeignHrefPredicate,
+): boolean =>
+  blocks.some((block) => {
+    if (block.type === "table") {
+      return block.rows.some((row) =>
+        row.some((cell) => hasForeignLinkInlines(cell.inlines, isForeign)),
+      );
+    }
+    return "inlines" in block && Array.isArray(block.inlines)
+      ? hasForeignLinkInlines(block.inlines, isForeign)
+      : false;
+  });
+
+const sameLineInlines = (
+  left: readonly Inline[],
+  right: readonly Inline[],
+  leftForeign: ForeignHrefPredicate,
+  rightForeign: ForeignHrefPredicate,
+): boolean => {
+  const leftKey = inlinesKey(left);
+  const rightKey = inlinesKey(right);
+  if (leftKey === rightKey) {
+    return true;
+  }
+  return (
+    inlinesKey(stripForeignLinkInlines(left, leftForeign)) === rightKey ||
+    leftKey === inlinesKey(stripForeignLinkInlines(right, rightForeign))
+  );
+};
+
+const sameContextUnit = (
+  left: ContextUnit,
+  right: ContextUnit,
+  leftForeign: ForeignHrefPredicate,
+  rightForeign: ForeignHrefPredicate,
+): boolean => {
+  if (left.kind === "exact-block" || right.kind === "exact-block") {
+    if (left.kind !== "exact-block" || right.kind !== "exact-block") {
+      return false;
+    }
+    if (commonBlockKey(left.block) === commonBlockKey(right.block)) {
+      return true;
+    }
+    return (
+      left.block.type === "heading" &&
+      right.block.type === "heading" &&
+      left.block.level === right.block.level &&
+      left.block.role === right.block.role &&
+      sameLineInlines(
+        normalizeLineInlines(left.block.inlines).inlines,
+        normalizeLineInlines(right.block.inlines).inlines,
+        leftForeign,
+        rightForeign,
+      )
+    );
+  }
+  if (left.kind === "reasons-heading" || right.kind === "reasons-heading") {
+    return (
+      left.kind === "reasons-heading" &&
+      right.kind === "reasons-heading" &&
+      sameLineInlines(left.inlines, right.inlines, leftForeign, rightForeign)
+    );
+  }
+  return (
+    left.role === right.role &&
+    sameLineInlines(left.inlines, right.inlines, leftForeign, rightForeign)
+  );
 };
 
 const sameContextBlocks = (
   left: readonly Block[],
   right: readonly Block[],
+  leftForeign: ForeignHrefPredicate,
+  rightForeign: ForeignHrefPredicate,
 ): boolean => {
-  const leftKeys = commonContextKeys(left);
-  const rightKeys = commonContextKeys(right);
+  // Preserve the exact pre-existing comparison so no previously composable pair regresses.
+  if (sameBlocks(left, right, commonContextKey)) {
+    return true;
+  }
+  const leftUnits = groupContextUnits(left);
+  const rightUnits = groupContextUnits(right);
   return (
-    leftKeys.length === rightKeys.length &&
-    leftKeys.every((key, index) => key === rightKeys.at(index))
+    leftUnits.length === rightUnits.length &&
+    leftUnits.every((unit, index) => {
+      const other = rightUnits.at(index);
+      return (
+        other !== undefined &&
+        sameContextUnit(unit, other, leftForeign, rightForeign)
+      );
+    })
   );
 };
 
@@ -443,6 +791,55 @@ const sameBlocks = (
     const other = right.at(index);
     return other !== undefined && keyOf(block) === keyOf(other);
   });
+
+type SectionFragmentContext = {
+  readonly isForeignHref: ForeignHrefPredicate;
+  readonly prefix: readonly Block[];
+  readonly suffix: readonly Block[];
+};
+
+const allFragmentsShareContext = (
+  first: SectionFragmentContext,
+  fragments: readonly SectionFragmentContext[],
+): boolean => {
+  const firstLinkedPrefix = fragments.find(({ prefix, isForeignHref }) =>
+    hasForeignLinksInBlocks(prefix, isForeignHref),
+  );
+  const firstLinkedSuffix = fragments.find(({ suffix, isForeignHref }) =>
+    hasForeignLinksInBlocks(suffix, isForeignHref),
+  );
+  return fragments.every(
+    ({ prefix, suffix, isForeignHref }) =>
+      sameContextBlocks(
+        first.prefix,
+        prefix,
+        first.isForeignHref,
+        isForeignHref,
+      ) &&
+      sameContextBlocks(
+        first.suffix,
+        suffix,
+        first.isForeignHref,
+        isForeignHref,
+      ) &&
+      (firstLinkedPrefix === undefined ||
+        !hasForeignLinksInBlocks(prefix, isForeignHref) ||
+        sameContextBlocks(
+          firstLinkedPrefix.prefix,
+          prefix,
+          firstLinkedPrefix.isForeignHref,
+          isForeignHref,
+        )) &&
+      (firstLinkedSuffix === undefined ||
+        !hasForeignLinksInBlocks(suffix, isForeignHref) ||
+        sameContextBlocks(
+          firstLinkedSuffix.suffix,
+          suffix,
+          firstLinkedSuffix.isForeignHref,
+          isForeignHref,
+        )),
+  );
+};
 
 /** Parts are retained snapshots, never publisher calls or inferred missing sections. */
 export const composeCollectionDocument = ({
@@ -526,6 +923,7 @@ export const composeCollectionDocument = ({
         }
         fragments.push({
           publication,
+          isForeignHref: foreignHrefPredicateOf(publication),
           statutes: payload.ast.metadata.statutes,
           prefix: payload.ast.blocks.slice(0, firstBlock),
           section: payload.ast.blocks.slice(firstBlock, afterLastBlock),
@@ -533,13 +931,7 @@ export const composeCollectionDocument = ({
         });
       }
       const first = fragments.at(0) ?? panic("Selected no collection sections");
-      if (
-        fragments.some(
-          ({ prefix, suffix }) =>
-            !sameContextBlocks(first.prefix, prefix) ||
-            !sameContextBlocks(first.suffix, suffix),
-        )
-      ) {
+      if (!allFragmentsShareContext(first, fragments)) {
         return Result.err(
           new CollectionDocumentCompositionError({
             message:

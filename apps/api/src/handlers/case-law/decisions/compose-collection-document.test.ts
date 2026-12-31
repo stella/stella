@@ -634,23 +634,27 @@ const parseSbirkaSection = ({
 
 const sbirkaReportHtml = ({
   obsah,
+  chapterOne = `<p>I. ÚVOD</p>`,
   intro = `<p>Úvodní odstavec.</p>`,
   sectionHtml,
+  closing = `<p>Společný závěr.</p>`,
 }: {
   obsah: string;
+  chapterOne?: string;
   intro?: string;
   sectionHtml: string;
+  closing?: string;
 }) =>
   [
     `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>`,
     `<p>Č. 5</p>`,
     `<p>${obsah}</p>`,
-    `<p>I. ÚVOD</p>`,
+    chapterOne,
     intro,
     `<p>II. ROZHODNUTÍ</p>`,
     sectionHtml,
     `<p>III. ZÁVĚR</p>`,
-    `<p>Společný závěr.</p>`,
+    closing,
   ].join("");
 
 test("split-block OBSAH with different line wrapping composes and preserves both layouts", () => {
@@ -881,5 +885,324 @@ test("word, mark, non-list, and body-prose differences stay common-context-confl
     }
     expect(result.error.reason).toBe("common-context-conflict");
   }
+  return undefined;
+});
+
+test("single-line OBSAH beside line-broken OBSAH composes when chapter I opens with a numbered item", () => {
+  const multiline = parseSbirkaSection({
+    postId: "401",
+    legacyRead: true,
+    html: sbirkaReportHtml({
+      obsah: "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr",
+      intro: `<p>1. bod</p>`,
+      sectionHtml: `<p>1. Část 1</p><p>Text 1.</p>`,
+      closing: `<p>Konec.</p>`,
+    }),
+  });
+  const singleLine = parseSbirkaSection({
+    postId: "402",
+    legacyRead: true,
+    html: sbirkaReportHtml({
+      obsah: "OBSAH I. Úvod II. Rozhodnutí III. Závěr",
+      intro: `<p>1. bod</p>`,
+      sectionHtml: `<p>2. Část 2</p><p>Text 2.</p>`,
+      closing: `<p>Konec.</p>`,
+    }),
+  });
+  const currentSplit = parseSbirkaSection({
+    postId: "403",
+    html: sbirkaReportHtml({
+      obsah: "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr",
+      intro: `<p>1. bod</p>`,
+      sectionHtml: `<p>3. Část 3</p><p>Text 3.</p>`,
+      closing: `<p>Konec.</p>`,
+    }),
+  });
+
+  for (const pair of [
+    [multiline, singleLine],
+    [singleLine, multiline],
+    [singleLine, currentSplit],
+    [currentSplit, singleLine],
+  ] as const) {
+    const composed = compose(pair).unwrap(
+      "Expected single-line and line-broken OBSAH posts to compose",
+    );
+    expect(composed.payload.text).toContain("1. bod");
+    expect(
+      composed.contextLayouts.map(({ representation }) => representation),
+    ).toEqual(["displayed", "alternate-wrapping"]);
+  }
+});
+
+test.each([
+  {
+    name: "two-line paragraph split at <br>",
+    chapterOne: `<p>I. ÚVOD</p>`,
+    intro: `<p>Konec zprávy.<br>Druhý řádek.</p>`,
+    closing: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "sentence followed by <br>-separated list",
+    chapterOne: `<p>I. ÚVOD</p>`,
+    intro: `<p>Soud zjistil toto:<br>1. a<br>2. b</p>`,
+    closing: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "sentence followed by <br>-separated numbered paragraphs",
+    chapterOne: `<p>I. ÚVOD</p>`,
+    intro: `<p>Soud zjistil toto:<br>1. První věta o skutkovém stavu.<br>2. Druhá věta o skutkovém stavu.<br>3. Třetí věta o skutkovém stavu.<br>4. Čtvrtá věta o skutkovém stavu.</p>`,
+    closing: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "roman chapter heading split across <br>",
+    chapterOne: `<p>I.<br>ÚVOD</p>`,
+    intro: `<p>Úvodní odstavec.</p>`,
+    closing: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "standalone Z odůvodnění: line",
+    chapterOne: `<p>I. ÚVOD</p>`,
+    intro: `<p>Z odůvodnění:</p><p>Úvodní odstavec.</p>`,
+    closing: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "HTML table in shared context",
+    chapterOne: `<p>I. ÚVOD</p>`,
+    intro: `<table><tr><th>Sloupec 1</th><th>Sloupec 2</th></tr><tr><td><strong>A</strong></td><td>B<br>C</td></tr></table>`,
+    closing: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "link to a foreign host",
+    chapterOne: `<p>I. ÚVOD</p>`,
+    intro: `<p>Viz <a href="https://example.com/ref/1">nález</a> a <a href="https://sbirka.nsoud.cz/sbirka/5/">č. 5</a>.</p>`,
+    closing: `<p>Konec zprávy.<br>Druhý řádek.</p>`,
+  },
+])(
+  "legacy v6 part composes beside current v7 part for $name in both orders",
+  ({ chapterOne, intro, closing }) => {
+    const obsah =
+      "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. První oddíl<br>2. Druhý oddíl<br>III. Závěr";
+    const html1 = sbirkaReportHtml({
+      obsah,
+      chapterOne,
+      intro,
+      sectionHtml: `<p>1. První oddíl</p><p>Text prvního oddílu.</p>`,
+      closing,
+    });
+    const html2 = sbirkaReportHtml({
+      obsah,
+      chapterOne,
+      intro,
+      sectionHtml: `<p>2. Druhý oddíl</p><p>Text druhého oddílu.</p>`,
+      closing,
+    });
+
+    // Baseline: v6+v6 and v7+v7 both compose.
+    const v6A = parseSbirkaSection({
+      postId: "501",
+      html: html1,
+      legacyRead: true,
+    });
+    const v6B = parseSbirkaSection({
+      postId: "502",
+      html: html2,
+      legacyRead: true,
+    });
+    const v7A = parseSbirkaSection({ postId: "503", html: html1 });
+    const v7B = parseSbirkaSection({ postId: "504", html: html2 });
+    expect(Result.isOk(compose([v6A, v6B]))).toBe(true);
+    expect(Result.isOk(compose([v7A, v7B]))).toBe(true);
+
+    // Mixed: v6+v7 and v7+v6 both compose and preserve both representations.
+    for (const pair of [
+      [v6A, v7B],
+      [v7A, v6B],
+      [v7B, v6A],
+    ] as const) {
+      const composed = compose(pair).unwrap(
+        "Expected mixed v6/v7 pair to compose",
+      );
+      expect(composed.payload.text).toContain("Text prvního oddílu.");
+      expect(composed.payload.text).toContain("Text druhého oddílu.");
+      expect(
+        composed.contextLayouts.map(({ representation }) => representation),
+      ).toEqual(["displayed", "alternate-wrapping"]);
+    }
+  },
+);
+
+test("mixed v6/v7 context still rejects word, mark, own-host link, and competing foreign link differences", () => {
+  const obsah =
+    "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. První oddíl<br>2. Druhý oddíl<br>III. Závěr";
+  const cases: readonly [
+    LoadedCollectionPublication,
+    LoadedCollectionPublication,
+  ][] = [
+    // Different word inside <br> block
+    [
+      parseSbirkaSection({
+        postId: "601",
+        legacyRead: true,
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Konec zprávy.<br>Druhý řádek.</p>`,
+          sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+        }),
+      }),
+      parseSbirkaSection({
+        postId: "602",
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Konec zprávy.<br>Jiný řádek.</p>`,
+          sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+        }),
+      }),
+    ],
+    // Different word in table cell
+    [
+      parseSbirkaSection({
+        postId: "603",
+        legacyRead: true,
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<table><tr><td>A</td><td>B</td></tr></table>`,
+          sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+        }),
+      }),
+      parseSbirkaSection({
+        postId: "604",
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<table><tr><td>A</td><td>C</td></tr></table>`,
+          sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+        }),
+      }),
+    ],
+    // Missing own-host link stays a conflict
+    [
+      parseSbirkaSection({
+        postId: "605",
+        legacyRead: true,
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Viz <a href="https://sbirka.nsoud.cz/sbirka/5/">č. 5</a>.</p>`,
+          sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+        }),
+      }),
+      parseSbirkaSection({
+        postId: "606",
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Viz č. 5.</p>`,
+          sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+        }),
+      }),
+    ],
+    // Two posts with two different foreign hrefs stay a conflict
+    [
+      parseSbirkaSection({
+        postId: "607",
+        legacyRead: true,
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Viz <a href="https://example.com/first">nález</a>.</p>`,
+          sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+        }),
+      }),
+      parseSbirkaSection({
+        postId: "608",
+        legacyRead: true,
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Viz <a href="https://example.com/second">nález</a>.</p>`,
+          sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+        }),
+      }),
+    ],
+    // Formatting mark difference inside foreign link stays a conflict
+    [
+      parseSbirkaSection({
+        postId: "609",
+        legacyRead: true,
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Viz <a href="https://example.com/ref/1"><strong>nález</strong></a>.</p>`,
+          sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+        }),
+      }),
+      parseSbirkaSection({
+        postId: "610",
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<p>Viz nález.</p>`,
+          sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+        }),
+      }),
+    ],
+    // Table caption dropped in v6 has different words from v7 -> conflict (words are never loosened)
+    [
+      parseSbirkaSection({
+        postId: "611",
+        legacyRead: true,
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<table><caption>Tabulka 1</caption><tr><td>A</td></tr></table>`,
+          sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+        }),
+      }),
+      parseSbirkaSection({
+        postId: "612",
+        html: sbirkaReportHtml({
+          obsah,
+          intro: `<table><caption>Tabulka 1</caption><tr><td>A</td></tr></table>`,
+          sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+        }),
+      }),
+    ],
+  ];
+
+  for (const pair of cases) {
+    const result = compose(pair);
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isOk(result)) {
+      return panic("Expected strict conflict on mixed v6/v7 difference");
+    }
+    expect(result.error.reason).toBe("common-context-conflict");
+  }
+
+  // Three posts: one v7 (stripped) with two v6 posts carrying conflicting foreign hrefs stays a conflict.
+  const v7Stripped = parseSbirkaSection({
+    postId: "613",
+    html: sbirkaReportHtml({
+      obsah,
+      intro: `<p>Viz <a href="https://example.com/first">nález</a>.</p>`,
+      sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+    }),
+  });
+  const v6ForeignA = parseSbirkaSection({
+    postId: "614",
+    legacyRead: true,
+    html: sbirkaReportHtml({
+      obsah,
+      intro: `<p>Viz <a href="https://example.com/first">nález</a>.</p>`,
+      sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+    }),
+  });
+  const v6ForeignB = parseSbirkaSection({
+    postId: "615",
+    legacyRead: true,
+    html: sbirkaReportHtml({
+      obsah,
+      intro: `<p>Viz <a href="https://example.com/second">nález</a>.</p>`,
+      sectionHtml: `<p>3. Třetí oddíl</p><p>Text 3.</p>`,
+    }),
+  });
+  const threeWay = compose([v7Stripped, v6ForeignA, v6ForeignB]);
+  expect(Result.isError(threeWay)).toBe(true);
+  if (Result.isOk(threeWay)) {
+    return panic("Expected three-way competing foreign link conflict");
+  }
+  expect(threeWay.error.reason).toBe("common-context-conflict");
   return undefined;
 });
