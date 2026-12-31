@@ -20,7 +20,7 @@ type Publication = {
   claimCutoff?: string;
   structure?: "blocks" | "plain";
   from?: string | null;
-  text?: string;
+  text?: string | null;
   other?: string;
 };
 
@@ -77,7 +77,10 @@ export const seedSkillLawHistory = async (
           plainText: "§ 204",
           inlines: [{ type: "text", text: "§ 204" }],
         },
-        ...[text, other].map((plainText, index) => {
+        ...[text, other].flatMap((plainText, index) => {
+          if (plainText === null) {
+            return [];
+          }
           const anchorId = `par_204-odst_${String(index + 1)}`;
           return {
             id: anchorId,

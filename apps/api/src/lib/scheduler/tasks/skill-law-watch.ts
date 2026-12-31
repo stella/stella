@@ -9,6 +9,7 @@ import {
   gte,
   inArray,
   isNull,
+  not,
   sql,
 } from "drizzle-orm";
 
@@ -18,6 +19,7 @@ import {
   SIGNAL_SEVERITY,
   SIGNAL_STATUSES,
 } from "@stll/api-contract/signals";
+import { compareCodeUnit } from "@stll/collation";
 import { decideStart, type Signal } from "@stll/db-load-gate/health";
 
 import {
@@ -45,23 +47,28 @@ import {
   lockSkillCitation,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import {
-  readBounded,
-  readCapped,
-  readLeading,
-} from "@/api/lib/db/read-bounded";
+import { readBounded, readLeading } from "@/api/lib/db/read-bounded";
+import { VERSION_CHANGE_COMPARISON_BATCH_MAX } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { ringWaitingLawDrafts } from "@/api/lib/scheduler/tasks/skill-law-draft-rings";
-import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
+import {
+  type SchedulerDb,
+  schedulerFailureCause,
+  type SchedulerTask,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import { emitSignals, type NewSignal } from "@/api/lib/signals/emit";
 
 export const SKILL_LAW_WATCH_TASK = "agentSkills.watchLawChanges";
 export const WORK_PAGE = 256;
 const CITATION_PAGE = 8;
+// The corpus reader returns at most two successive changes per citation.
+const PROPOSAL_PAGE = CITATION_PAGE * VERSION_CHANGE_COMPARISON_BATCH_MAX;
 const LOCK_WAIT_MS = 500;
 const DAILY_HINTS = 3;
 type Work = typeof changes.$inferSelect;
@@ -72,6 +79,16 @@ type OrganizationProposals = {
   signals: NewSignal[];
   jobs: Map<string, Pick<LawJob, "skillId" | "citationId">>;
 };
+
+const todayFor = (
+  id: Citation["organizationId"] | typeof citations.organizationId,
+) =>
+  and(
+    eq(signals.organizationId, id),
+    eq(signals.kind, SIGNAL_KIND.LAW_CHANGE),
+    inArray(signals.status, SIGNAL_STATUSES),
+    gte(signals.createdAt, sql`date_trunc('day',now(),'UTC')`),
+  );
 
 // The same UTC day as the law model-call budget. Count all statuses.
 // Exclude repeats before taking places so a replay can reach the next hint.
@@ -93,24 +110,13 @@ const publishWithinDay = async (
           ),
         ),
       ),
-    CITATION_PAGE,
+    PROPOSAL_PAGE,
   );
   const fresh = proposed.filter(
     (item) => !seen.some((row) => row.key === item.dedupeKey),
   );
   const today = await readLeading(
-    tx
-      .select({ id: signals.id })
-      .from(signals)
-      .where(
-        and(
-          eq(signals.organizationId, organizationId),
-          eq(signals.kind, SIGNAL_KIND.LAW_CHANGE),
-          // Use the organization/status/created-at index for today alone.
-          inArray(signals.status, SIGNAL_STATUSES),
-          gte(signals.createdAt, sql`date_trunc('day',now(),'UTC')`),
-        ),
-      ),
+    tx.select({ id: signals.id }).from(signals).where(todayFor(organizationId)),
     DAILY_HINTS,
   );
   const remaining = DAILY_HINTS - today.length;
@@ -136,6 +142,15 @@ const watchedCitation = (db: Pick<SchedulerDb, "select">) =>
       ),
   );
 
+const scanPosition = ({ skillCursor, skillVersion }: Work) => ({
+  skillCursor,
+  skillVersion:
+    skillVersion && "pending" in skillVersion
+      ? skillVersion.version
+      : skillVersion,
+});
+type Position = ReturnType<typeof scanPosition>;
+
 const workMatch = (db: SchedulerDb, work: Work) =>
   and(
     watchedCitation(db),
@@ -143,7 +158,10 @@ const workMatch = (db: SchedulerDb, work: Work) =>
     eq(citations.eli, work.eli),
     work.skillCursor === null
       ? undefined
-      : (work.skillVersion === null ? gt : gte)(citations.id, work.skillCursor),
+      : (scanPosition(work).skillVersion === null ? gt : gte)(
+          citations.id,
+          work.skillCursor,
+        ),
   );
 
 const unchangedCursor = (work: Work) =>
@@ -206,7 +224,7 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
 const positionBeforeWaiting = (
   batch: readonly Citation[],
   waiting: ReadonlySet<string>,
-  work: Work,
+  work: Position,
 ) => {
   const index = batch.findIndex((row) => waiting.has(row.id));
   const before = index > 0 ? batch[index - 1] : undefined;
@@ -215,21 +233,54 @@ const positionBeforeWaiting = (
     : { skillCursor: work.skillCursor, skillVersion: work.skillVersion };
 };
 
-export const processSkillLawChange = async (
+// Read the first skipped citation and the eligible page in one snapshot.
+// An organization at its limit cannot fill the page or delay another one.
+const readCitationPage = async (db: SchedulerDb, work: Work) => {
+  const capped = exists(
+    db
+      .select({ id: signals.id })
+      .from(signals)
+      .where(todayFor(citations.organizationId))
+      .offset(DAILY_HINTS - 1)
+      .limit(1),
+  );
+  const selectPage = (skip: boolean) =>
+    db
+      .select({
+        citation: citations,
+        skipped: sql<boolean>`${skip}::boolean`.as("skipped"),
+      })
+      .from(citations)
+      .where(and(workMatch(db, work), skip ? capped : not(capped)))
+      .orderBy(asc(citations.id))
+      .limit(skip ? 1 : CITATION_PAGE + 1);
+  const rows = await selectPage(false).unionAll(selectPage(true));
+  const eligible = rows
+    .filter((row) => !row.skipped)
+    .map((row) => row.citation)
+    .toSorted((a, b) => compareCodeUnit(a.id, b.id));
+  const last = eligible[CITATION_PAGE];
+  return {
+    batch: eligible.slice(0, CITATION_PAGE),
+    more: !!last,
+    skipped: rows.some(
+      (row) => row.skipped && (!last || row.citation.id < last.id),
+    ),
+  };
+};
+
+const observePage = async (
   db: SchedulerDb,
   work: Work,
   legislationDb: LegislationReadDb,
 ) => {
-  const batchRead = await readCapped(
-    db
-      .select()
-      .from(citations)
-      .where(workMatch(db, work))
-      .orderBy(asc(citations.id)),
-    CITATION_PAGE,
-  );
-  const batch =
-    batchRead.type === "complete" ? batchRead.rows : batchRead.shown;
+  const position = scanPosition(work);
+  const { batch, more, skipped } = await readCitationPage(db, work);
+  const pendingStart =
+    (work.skillVersion && "pending" in work.skillVersion
+      ? work.skillVersion.pending
+      : null) ?? (skipped ? position : null);
+  let resume: Position | undefined;
   const observations = new Map<
     string,
     {
@@ -244,14 +295,58 @@ export const processSkillLawChange = async (
       const result = await readSkillLawChanges(
         citation,
         legislationDb,
-        "latest",
+        citation.id === position.skillCursor ? position.skillVersion : null,
       );
       observations.set(key, { citation, changes: result });
       if (result.isErr()) {
         break;
       }
+      if (result.value.next) {
+        resume = { skillCursor: citation.id, skillVersion: result.value.next };
+        break;
+      }
     }
   }
+  const nextPosition = (waiting: ReadonlySet<string>) => {
+    if (waiting.size) {
+      resume = positionBeforeWaiting(batch, waiting, position);
+    } else if (!resume && more) {
+      resume = {
+        skillCursor: batch.at(-1)?.id ?? panic("Missing page"),
+        skillVersion: null,
+      };
+    }
+    if (resume || pendingStart) {
+      const next =
+        resume && pendingStart
+          ? {
+              skillCursor: resume.skillCursor,
+              skillVersion: {
+                version: resume.skillVersion,
+                pending: pendingStart,
+              },
+            }
+          : (resume ?? pendingStart ?? panic("Missing position"));
+      return {
+        position: next,
+        deferred: waiting.size || pendingStart ? 1 : 0,
+      };
+    }
+    return null;
+  };
+  return { observations, nextPosition };
+};
+
+export const processSkillLawChange = async (
+  db: SchedulerDb,
+  work: Work,
+  legislationDb: LegislationReadDb,
+) => {
+  const { observations, nextPosition } = await observePage(
+    db,
+    work,
+    legislationDb,
+  );
   return await withAggregateTransaction(db, async (tx) => {
     await setSharedLockTimeout(tx, LOCK_WAIT_MS);
     // audit: skip - the queue checkpoint is ephemeral. emitSignals records the durable events in this transaction.
@@ -411,14 +506,10 @@ export const processSkillLawChange = async (
       await tx.insert(agentSkillLawJobs).values(pending);
       inserted = pending.length;
     }
-    if (waiting.size) {
-      await requeue(positionBeforeWaiting(batch, waiting, work));
-      return { acknowledged: 0, inserted, deferred: 1 };
-    }
-    const last = batch.at(-1);
-    if (batchRead.type === "partial" && last) {
-      await requeue({ skillCursor: last.id, skillVersion: null });
-      return { acknowledged: 0, inserted, deferred: 0 };
+    const next = nextPosition(waiting);
+    if (next) {
+      await requeue(next.position);
+      return { acknowledged: 0, inserted, deferred: next.deferred };
     }
     return { acknowledged: 1, inserted, deferred: 0 };
   });
@@ -445,10 +536,26 @@ export const runLawWatchBatch = async ({
   })();
   if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
     logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
-    return null;
+    return Result.ok(null);
   }
   signal.throwIfAborted();
-  return await watchSkillLawChanges(db);
+  const batch = await Result.tryPromise({
+    try: async () => await watchSkillLawChanges(db),
+    catch: schedulerFailureCause,
+  });
+  if (batch.isOk()) {
+    return Result.ok(batch.value);
+  }
+  if (isPgError(batch.error, PG_ERROR.LOCK_NOT_AVAILABLE)) {
+    logger.info("scheduler.skill_law_watch_held", { verdict: "lock_wait" });
+    return Result.ok(null);
+  }
+  return Result.err(
+    new SchedulerTaskFailure({
+      message: "Law changes could not be read",
+      cause: batch.error,
+    }),
+  );
 };
 
 export const runSkillLawWatch: SchedulerTask = async ({
@@ -460,7 +567,11 @@ export const runSkillLawWatch: SchedulerTask = async ({
   signal,
 }) => {
   const now = dueAt.claimedAtDate();
-  const result = await runLawWatchBatch({ db, logger, signal, now });
+  const batch = await runLawWatchBatch({ db, logger, signal, now });
+  if (batch.isErr()) {
+    return Result.err(batch.error);
+  }
+  const result = batch.value;
   if (!result) {
     return Result.ok();
   }
