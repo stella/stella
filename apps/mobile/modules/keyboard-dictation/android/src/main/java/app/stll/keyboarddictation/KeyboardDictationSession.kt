@@ -102,6 +102,7 @@ object KeyboardDictationSession {
     insertion = mapOf("jobId" to jobId, "at" to System.currentTimeMillis().toDouble())
     emitStatus()
   }
+
   private var currentRules = ChunkRules()
   private var warmUntilMs: Long = 0L
 
