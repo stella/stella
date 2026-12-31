@@ -10,6 +10,8 @@ import { panic } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
+import { toSafeId } from "@stll/api-contract/safe-id";
+
 import { apiPut, E2E_API_ORIGIN } from "../helpers/api";
 import { LOADED_MAIN } from "../helpers/app-shell";
 import { gotoWithBusyRetry } from "../helpers/busy-navigation";
@@ -23,7 +25,7 @@ import {
   registerDeferredE2eCleanup,
 } from "../helpers/deferred-cleanup";
 import { createUploadedDocumentRoute } from "../helpers/document";
-import { relay } from "../helpers/route-mock";
+import { apiJson, relay, respond } from "../helpers/route-mock";
 import {
   SMOKE_ROUTE_DEFS,
   type SmokeRouteDef,
@@ -207,6 +209,10 @@ const NEVER_HELD = /\/v1\/(?:views\/|me\/two-factor-requirement)/u;
 const SHARED_LISTS =
   /\/v1\/(?:workspaces\/navigation|audit-logs|contacts|playbooks(?:\/recent)?)(?:\?|$)/u;
 
+/** What the member always allows: a list shown only when it holds something.
+ *  Stored in the shared account it would join every other test's pages. */
+const STANDING_PERMISSIONS = /\/v1\/chat\/agent-permissions(?:\?|$)/u;
+
 /**
  * Which held reply is let in next. No part of a page may count on another
  * being first, its own or the page's.
@@ -314,6 +320,24 @@ const expectSteadyArrival = async (
   const sharedLists = new Map<string, Promise<APIResponse>>();
   const answer = async (route: Route) => {
     const url = route.request().url();
+    if (STANDING_PERMISSIONS.test(url)) {
+      await respond(
+        route,
+        apiJson("v1/chat/agent-permissions", "get", {
+          organizationLimit: "none",
+          permissions: [
+            {
+              harness: "codex",
+              id: toSafeId<"chatAgentPermission">(
+                "0198a2b4-6a1e-7c2d-9a3b-1c2d3e4f5a6b",
+              ),
+              subject: { type: "web_search" },
+            },
+          ],
+        }),
+      );
+      return;
+    }
     if (!SHARED_LISTS.test(url)) {
       await route.continue();
       return;
@@ -323,6 +347,7 @@ const expectSteadyArrival = async (
     await relay(route, await listed);
   };
   await page.route(SHARED_LISTS, answer);
+  await page.route(STANDING_PERMISSIONS, answer);
   await gotoWithBusyRetry(page, from, 30_000);
   const main = page.locator(LOADED_MAIN);
   await expect(main).toBeVisible({

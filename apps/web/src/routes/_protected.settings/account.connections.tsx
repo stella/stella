@@ -1,13 +1,19 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { browserSiteGrantsOptions } from "@/features/chat/browser-control/browser-site-grants";
 import { browserSiteNotesOptions } from "@/features/chat/browser-control/browser-site-notes";
+import { agentPermissionsOptions } from "@/features/chat/chat-agent-permissions";
+import { standingToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { prefetchSharepointAccess } from "@/features/sharepoint/sharepoint-queries";
+import { getAnalytics } from "@/lib/analytics/provider";
+import { roleOptions } from "@/lib/auth-queries";
 import {
   mcpConnectionsOptions,
   mcpConnectorsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import {
   settingsPageTitle,
@@ -17,6 +23,39 @@ import { connectedAppsOptions } from "@/routes/_protected.settings/-queries/conn
 
 import { ConnectionsPage } from "./-account.connections.page";
 import { ConnectionsPending } from "./-account.connections.pending";
+
+const reportPrefetchError = (error: unknown) => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: "account.connections.loader:prefetch-failure",
+    scope: {
+      type: "request",
+      method: "GET",
+      routeTemplate: "/_protected/settings/account/connections",
+    },
+  });
+};
+
+/** What is always allowed, as the page's other reads: the route keeps hold of
+ *  it while the settings menu, which looks at the same list, comes and goes.
+ *  A read that fails says so in its own group. */
+const readAlwaysAllowed = async (
+  queryClient: QueryClient,
+  owner: { activeOrganizationId: string; userId: string },
+) => {
+  await ensureRouteQueryData(queryClient, roleOptions);
+  if (!cachedRoleGrants(queryClient, { chat: ["create"] })) {
+    return;
+  }
+  const reads = await Promise.allSettled([
+    ensureRouteQueryData(queryClient, agentPermissionsOptions(owner)),
+    ensureRouteQueryData(queryClient, standingToolGrantsOptions(owner)),
+  ]);
+  for (const read of reads) {
+    if (read.status === "rejected") {
+      reportPrefetchError(read.reason);
+    }
+  }
+};
 
 export const Route = createFileRoute(
   "/_protected/settings/account/connections",
@@ -64,6 +103,12 @@ export const Route = createFileRoute(
           userId: context.user.id,
         }),
       ),
+      // What is always allowed stands above other groups, so the page waits
+      // for it as for the rest.
+      readAlwaysAllowed(context.queryClient, {
+        activeOrganizationId: organizationId,
+        userId: context.user.id,
+      }),
     ]);
   },
   component: ConnectionsPage,
