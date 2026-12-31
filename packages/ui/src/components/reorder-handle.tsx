@@ -127,7 +127,7 @@ const Handle = ({
   useExternalSyncEffect(() => {
     const row = rowRef.current;
     if (!row || disabled) {
-      return;
+      return undefined;
     }
     row.dataset["reorderRow"] = "";
     return () => {

@@ -83,7 +83,6 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { documentTypesOptions, playbookDetailOptions } =
   await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
-const { newGradedPosition } = await import("@/lib/knowledge/playbook-types");
 const { PlaybooksBreadcrumb } =
   await import("@/components/breadcrumbs/playbooks-breadcrumb");
 const {
@@ -363,8 +362,33 @@ test("saving an edited playbook goes back to the list without asking", async () 
 });
 
 test("Save opens every invalid position and scrolls to the first", async () => {
-  const first = { ...newGradedPosition(), issue: "First position" };
-  const second = { ...newGradedPosition(), issue: "Second position" };
+  const gradedPosition = (
+    sourceId: string,
+    issue: string,
+  ): PlaybookDetailData["positions"]["items"][number] => ({
+    mode: "graded",
+    sourceId,
+    issue,
+    severity: "medium",
+    standard: {
+      source: "tiers",
+      tiers: {
+        acceptable: { rules: [] },
+        fallback: { entries: [] },
+        notAcceptable: { rules: [] },
+      },
+    },
+    ask: { mode: "auto" },
+    enabled: true,
+  });
+  const first = gradedPosition(
+    "00000000-0000-4000-8000-000000000601",
+    "First position",
+  );
+  const second = gradedPosition(
+    "00000000-0000-4000-8000-000000000602",
+    "Second position",
+  );
   const { view, client } = await mountPage({
     edited: false,
     positions: [first, second],
