@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -53,6 +53,7 @@ import {
   resetWorkAdmissionForTesting,
   WorkRefusal,
 } from "@/api/lib/load/work-admission";
+import * as observeFailureModule from "@/api/lib/observability/observe-failure";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { internalFailureResult } from "@/api/mcp/tool-utils";
 import { serveForTest } from "@/api/tests/helpers/test-server";
@@ -151,6 +152,15 @@ for await (const chunk of Bun.stdin.stream()) {
     }
     if (marker === "CRASH") {
       process.exit(17);
+    }
+    if (marker === "UNKNOWN_REFUSAL") {
+      writeFrame({
+        id: req.id,
+        ok: false,
+        refusal: { kind: "unknown" },
+        rssBytes: process.memoryUsage.rss(),
+      });
+      continue;
     }
     if (marker === "SLOW_20MS") {
       await Bun.sleep(20);
@@ -1137,7 +1147,7 @@ describe("docx-parser-host (binary light lane)", () => {
         });
       }
 
-      // (d) Two reads in one request share a single deadlineAtMs: first takes ~80 ms, second gets shortened remaining ~70 ms and answers service_busy.
+      // (d) Two reads in one request share a single deadlineAtMs: first takes ~80 ms, second gets shortened remaining ~100 ms and answers service_busy.
       // Warm up replacement worker after (c)'s timeout so (d) measures read time, not cold spawn.
       await host.execute({ op: "parseDocx", bytes: toAb("OK") });
       const sharedDeadlineAtMs = host.nowMonotonicMs() + 180;
@@ -1328,6 +1338,71 @@ describe("docx-parser-host (binary light lane)", () => {
       expect(Result.isError(err)).toBe(true);
       if (Result.isError(err)) {
         expect(DocumentParserLimitError.is(err.error)).toBe(true);
+      }
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("unknown worker refusal records outcome crashed once, returns 500, and observes failure once", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const observeSpy = spyOn(observeFailureModule, "observeFailure");
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const result = await host.execute({
+        op: "parseDocx",
+        bytes: toAb("UNKNOWN_REFUSAL"),
+      });
+      expect(Result.isError(result)).toBe(true);
+      if (Result.isError(result)) {
+        expect(SubprocessError.is(result.error)).toBe(true);
+        expect(httpFailureAnswer(result.error).status).toBe(500);
+      }
+      expect(host.stats().outcomes["parseDocx"]?.crashed).toBe(1);
+      expect(observeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      observeSpy.mockRestore();
+      host.shutdown();
+    }
+  });
+
+  test("non-cloneable request options return Result.err without throwing and leave the worker usable", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const warm = await host.execute({ op: "parseDocx", bytes: toAb("WARM") });
+      expect(Result.isOk(warm)).toBe(true);
+      const warmPid = Result.isOk(warm)
+        ? v.parse(echoResponseSchema, warm.value).pid
+        : -1;
+
+      const failed = await host.execute({
+        op: "parseDocx",
+        bytes: toAb("UNCLONEABLE"),
+        options: { uncloneable: () => undefined },
+      });
+      expect(Result.isError(failed)).toBe(true);
+      if (Result.isError(failed)) {
+        expect(SubprocessError.is(failed.error)).toBe(true);
+      }
+
+      const next = await host.execute({
+        op: "parseDocx",
+        bytes: toAb("AFTER_UNCLONEABLE"),
+      });
+      expect(Result.isOk(next)).toBe(true);
+      if (Result.isOk(next)) {
+        const parsed = v.parse(echoResponseSchema, next.value);
+        expect(parsed.echoed).toBe("AFTER_UNCLONEABLE");
+        expect(parsed.pid).toBe(warmPid);
       }
     } finally {
       host.shutdown();

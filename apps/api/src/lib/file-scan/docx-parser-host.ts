@@ -750,12 +750,27 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
 
     const id = state.nextRequestId;
     state.nextRequestId += 1;
-    const framePayload = serialize({
-      id,
-      op,
-      docxBytes: new Uint8Array(bytes),
-      ...(options === undefined ? {} : { options }),
+    const framePayloadResult = Result.try({
+      try: () =>
+        serialize({
+          id,
+          op,
+          docxBytes: new Uint8Array(bytes),
+          ...(options === undefined ? {} : { options }),
+        }),
+      catch: (error) =>
+        new SubprocessError({
+          cause: error,
+          exitCode: null,
+          message: "DOCX parser request could not be serialized",
+          termination: null,
+        }),
     });
+    if (Result.isError(framePayloadResult)) {
+      lifecycle.scheduleIdleRecycle(managed);
+      return Result.err(mapWorkerFailure(framePayloadResult.error));
+    }
+    const framePayload = framePayloadResult.value;
 
     const pending = Promise.withResolvers<WorkerResponseEnvelope>();
     if (managed.disposed) {
@@ -827,12 +842,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
         message: "DOCX parser worker failed unexpectedly",
         termination: null,
       });
-      recordOutcome(op, "crashed", performance.now() - startedAt);
-      observeFailure(crash, {
-        sink: DOCX_PARSER_CRASH_SINK,
-        ctx: { operation: op },
-      });
-      return Result.err(crash);
+      return Result.err(mapWorkerFailure(crash));
     }
     recordOutcome(op, "ok", performance.now() - startedAt);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- typed by DocxLightOpResultMap[TOp]
@@ -981,7 +991,7 @@ const createOpenCheckVerifier =
       });
       return Result.err(error);
     }
-    return Result.ok(undefined);
+    return panic("openCheck verifier exhausted attempts without returning");
   };
 
 /**
