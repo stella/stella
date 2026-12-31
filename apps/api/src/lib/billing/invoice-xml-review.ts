@@ -5,19 +5,20 @@ import {
   isInvoiceXmlFormat,
 } from "@stll/api-contract/invoice-report";
 import { invoiceXmlExportConflicts } from "@stll/invoicing";
-import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import type { Transaction } from "@/api/db/types";
+import {
+  holdInvoiceExportAccess,
+  type InvoiceExportAccess,
+  invoiceExportUnavailable,
+} from "@/api/lib/billing/invoice-export-access";
 import {
   exportOriginalOf,
   invoiceExportWorkspaceId,
   type LoadedExport,
 } from "@/api/lib/billing/invoice-export-records";
 import { readInvoiceSourceLines } from "@/api/lib/billing/invoice-lines";
-import type { SafeId } from "@/api/lib/branded-types";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 type Selection = LoadedExport["invoices"][number];
 
@@ -49,52 +50,20 @@ export const invoiceXmlConflicts = (
   );
 };
 
-type RefusalOptions = {
+type RefusalOptions = InvoiceExportAccess & {
   conflicts: ReturnType<typeof invoiceXmlConflicts>;
   sellers: LoadedExport["sellers"];
   request: Request;
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-  workspaceIds: readonly SafeId<"workspace">[];
-  memberRole: AuthorizedMemberRole;
 };
-
-const unavailable = () =>
-  new HandlerError({
-    status: 404,
-    code: "not_found",
-    message: "Invoice not found",
-  });
 
 /** A refusal that names documents is itself a billing read. */
 export const invoiceXmlRefusal = async (
   tx: Transaction,
-  {
-    sellers,
-    request,
-    conflicts,
-    organizationId,
-    userId,
-    workspaceIds,
-    memberRole,
-  }: RefusalOptions,
+  { sellers, request, conflicts, ...scope }: RefusalOptions,
 ) => {
-  const access = await holdMemberAccessOnTx(tx, {
-    organizationId,
-    userId,
-    workspaceIds,
-    permission: {
-      authority: memberRole,
-      required: BILLING_MATTER_READ_PERMISSION,
-    },
-  });
-  if (
-    !conflicts.length ||
-    !workspaceIds.length ||
-    access.type !== "held" ||
-    access.workspaceIds.length !== workspaceIds.length
-  ) {
-    return unavailable();
+  const matters = await holdInvoiceExportAccess(tx, scope, "prepare");
+  if (!conflicts.length || !matters) {
+    return invoiceExportUnavailable("invoice");
   }
   const blockedInvoiceDocuments: BlockedInvoiceDocument[] = [];
   for (const {
@@ -105,9 +74,9 @@ export const invoiceXmlRefusal = async (
     if (
       !invoice.invoiceNumber ||
       !workspaceId ||
-      !access.workspaceIds.includes(workspaceId)
+      !matters.includes(workspaceId)
     ) {
-      return unavailable();
+      return invoiceExportUnavailable("invoice");
     }
     const seller =
       invoice.sellerProfileId === null

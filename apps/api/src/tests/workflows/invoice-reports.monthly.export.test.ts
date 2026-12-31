@@ -24,7 +24,10 @@ import previewMonthly from "@/api/handlers/invoice-reports/monthly/get";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { invoiceExportFixture } from "@/api/tests/helpers/invoice-export-fixture";
+import {
+  expectUndeliveredExports,
+  invoiceExportFixture,
+} from "@/api/tests/helpers/invoice-export-fixture";
 import { ISSUABLE_BUYER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
@@ -456,9 +459,42 @@ testWriteWorkflow(
         ok(!JSON.stringify(deniedXml).includes("RE-2026-01"));
       }
       deepStrictEqual(downloadState(), oneDownload);
-      const denied = await exportMonthly.handler(request(instructed.revision));
+      const denied = await expectUndeliveredExports(
+        0,
+        async () => await exportMonthly.handler(request(instructed.revision)),
+      );
       ok("code" in denied && denied.code === 404);
-      deepStrictEqual(downloadState().actions, oneDownload.actions);
+      ok(!("downloadUrl" in denied));
+      deepStrictEqual(downloadState(), oneDownload);
+
+      await testDb
+        .update(member)
+        .set({ billingAccess: true })
+        .where(eq(member.id, ids.memberA1org));
+      const hold = store.holdNext({
+        method: "PUT",
+        keyIncludes: "/invoice-reports/",
+      });
+      const revoked = await expectUndeliveredExports(1, async () => {
+        const pending = exportMonthly.handler(request(instructed.revision));
+        try {
+          await Promise.race([hold.reached, pending]);
+          ok(hold.isReached);
+          await testDb
+            .update(member)
+            .set({ billingAccess: false })
+            .where(eq(member.id, ids.memberA1org));
+        } finally {
+          hold.release();
+        }
+        return await pending;
+      });
+      ok("code" in revoked && revoked.code === 404);
+      ok(!("downloadUrl" in revoked));
+      deepStrictEqual(downloadState(), {
+        files: 2,
+        actions: oneDownload.actions,
+      });
     } finally {
       await testDb
         .delete(invoicePayments)
