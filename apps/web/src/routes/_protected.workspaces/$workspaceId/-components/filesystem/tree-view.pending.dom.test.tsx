@@ -11,6 +11,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 const testing = await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
 const { toSafeId } = await import("@/lib/safe-id");
+const { FILE_TREE_ROW_HEIGHT_PX } =
+  await import("@/components/file-tree/file-tree.pending");
+const { TOOLBAR_ROW_HEIGHT } = await import("@stll/ui/layout-tokens");
 const columns =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic");
 const {
@@ -122,7 +125,11 @@ describe("a filesystem view before its entities load", () => {
     byClass(root, FILESYSTEM_BREADCRUMB_ROW_CLASS);
     const scroller = byClass(root, FILESYSTEM_SCROLL_CLASS);
     byClass(scroller, FILESYSTEM_CONTENT_CLASS);
-    byClass(root, FILESYSTEM_FOOTER_CLASS);
+    expect(
+      byClass(root, FILESYSTEM_FOOTER_CLASS).classList.contains(
+        TOOLBAR_ROW_HEIGHT,
+      ),
+    ).toBe(true);
 
     const extra = columns.resolveExtraColumns(
       view.layout.hiddenProperties,
@@ -150,9 +157,7 @@ describe("a filesystem view before its entities load", () => {
     );
     expect(rows.length).toBe(12);
     for (const row of rows) {
-      expect(row.style.height).toBe(
-        `${String(columns.FILESYSTEM_ROW_HEIGHT_PX)}px`,
-      );
+      expect(row.style.height).toBe(`${String(FILE_TREE_ROW_HEIGHT_PX)}px`);
       const grid = byClass(row, FILESYSTEM_ROW_GRID_CLASS);
       expect(grid.style.gridTemplateColumns).toBe(template);
       expect(
@@ -168,6 +173,7 @@ describe("a filesystem view before its entities load", () => {
   test("stands stored column widths in the template", async () => {
     // A column nobody sized yields from its default width to the minimum.
     const YIELDING_TRACK = `minmax(${String(columns.MIN_COLUMN_WIDTH_PX)}px, ${String(columns.DEFAULT_EXTRA_WIDTH_PX)}px)`;
+    const UPDATED_AT_TRACK = `minmax(${String(columns.MIN_COLUMN_WIDTH_PX)}px, 192px)`;
     const container = await renderAt(
       `/workspaces/${WORKSPACE_ID}/view-files`,
       () => (
@@ -181,7 +187,7 @@ describe("a filesystem view before its entities load", () => {
     );
     const header = byClass(container, FILESYSTEM_COLUMN_HEADER_CLASS);
     expect(header.style.gridTemplateColumns).toBe(
-      `300px ${YIELDING_TRACK} ${YIELDING_TRACK} 200px 3.5rem`,
+      `300px ${YIELDING_TRACK} ${UPDATED_AT_TRACK} 200px 3.5rem`,
     );
   });
 

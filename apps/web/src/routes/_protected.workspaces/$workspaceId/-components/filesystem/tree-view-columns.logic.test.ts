@@ -164,18 +164,24 @@ describe("buildGridTemplate", () => {
 
   test("a column nobody sized yields between the minimum and its default width", () => {
     const tracks = tracksOf(buildGridTemplate(METADATA_COLUMNS, {}), 1024);
-    for (const track of tracks.slice(1, -1)) {
-      expect(track).toEqual({
-        narrowest: MIN_COLUMN_WIDTH_PX,
-        widest: DEFAULT_EXTRA_WIDTH_PX,
-      });
-    }
+    expect(tracks.slice(1, -1)).toEqual([
+      { narrowest: MIN_COLUMN_WIDTH_PX, widest: DEFAULT_EXTRA_WIDTH_PX },
+      { narrowest: MIN_COLUMN_WIDTH_PX, widest: 192 },
+      { narrowest: MIN_COLUMN_WIDTH_PX, widest: DEFAULT_EXTRA_WIDTH_PX },
+    ]);
     expect(tracks.at(0)?.widest).toBeNull();
+  });
+
+  test("Last updated gets room for longer translations when the list is wide", () => {
+    const wide = resolvedWidths(buildGridTemplate(METADATA_COLUMNS, {}), 1024);
+    const narrow = resolvedWidths(buildGridTemplate(METADATA_COLUMNS, {}), 640);
+    expect(wide.at(2)).toBe(192);
+    expect(narrow.at(2)).toBeLessThan(DEFAULT_EXTRA_WIDTH_PX);
   });
 
   test("a width someone dragged a column to is kept as it is", () => {
     const nameWidth = DEFAULT_EXTRA_WIDTH_PX * 3;
-    const updatedWidth = DEFAULT_EXTRA_WIDTH_PX + MIN_COLUMN_WIDTH_PX;
+    const updatedWidth = MIN_COLUMN_WIDTH_PX + 16;
     const tracks = tracksOf(
       buildGridTemplate(METADATA_COLUMNS, {
         [NAME_COL_ID]: nameWidth,

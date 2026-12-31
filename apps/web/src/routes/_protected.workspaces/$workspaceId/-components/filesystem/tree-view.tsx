@@ -35,7 +35,9 @@ import {
   EntityActions,
 } from "@stll/ui/entity-actions";
 import { getFileSizeDisplay } from "@stll/ui/file-size";
+import { HorizontalScroller } from "@stll/ui/horizontal-scroller";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, HideIcon } from "@stll/ui/icons";
+import { TOOLBAR_ROW_HEIGHT_PX } from "@stll/ui/layout-tokens";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import { RecordFieldValue } from "@stll/workspace-ui/field-value";
@@ -45,6 +47,7 @@ import { DocumentIcon } from "@/components/document-icon";
 import type { DragPreviewData } from "@/components/drag-preview";
 import { FileTreeNameCell } from "@/components/file-tree/file-tree";
 import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
+import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
 import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
@@ -98,7 +101,6 @@ import {
   FILESYSTEM_CREATED_BY_ID,
   FILESYSTEM_METADATA_LABEL_IDS,
   FILESYSTEM_NAME_MIN_PX,
-  FILESYSTEM_ROW_HEIGHT_PX,
   FILESYSTEM_UPDATED_AT_ID,
   FILESYSTEM_VERSION_ID,
   filesystemRowContentStyle,
@@ -517,7 +519,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     count: flattenedRows.length,
     getScrollElement: () => viewport,
     estimateSize: () =>
-      compact ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX : FILESYSTEM_ROW_HEIGHT_PX,
+      compact ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX : FILE_TREE_ROW_HEIGHT_PX,
     getItemKey: (index) => flattenedRows.at(index)?.node.entityId ?? index,
     overscan: FILESYSTEM_ROW_OVERSCAN,
   });
@@ -642,7 +644,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
         }}
       >
         <div className={FILESYSTEM_BREADCRUMB_ROW_CLASS}>
-          <div className="min-w-0">
+          <div className={cn("min-w-0", currentFolderId && "pt-2")}>
             {currentFolderId && (
               <Breadcrumb aria-label={t("common.breadcrumb")}>
                 <BreadcrumbList>
@@ -868,13 +870,18 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
           </div>
         </div>
         <div className={FILESYSTEM_FOOTER_CLASS}>
-          <AddEntityMenu
-            onFolderCreated={setEditingEntityId}
-            parentId={currentFolderId}
-            showTaskOption={false}
-            toolbarMode="files-bar"
-            workspaceId={workspaceId}
-          />
+          <HorizontalScroller
+            nextLabel={t("common.next")}
+            previousLabel={t("common.previous")}
+          >
+            <AddEntityMenu
+              onFolderCreated={setEditingEntityId}
+              parentId={currentFolderId}
+              showTaskOption={false}
+              toolbarMode="files-bar"
+              workspaceId={workspaceId}
+            />
+          </HorizontalScroller>
         </div>
         {/* Background right-click context menu (same items as "+") */}
         <AddEntityMenu
@@ -1074,11 +1081,13 @@ const fileRowLayout = ({
   const summary = compact && !isFolder;
   const active = isSelected || isFolderDropTarget || isExternalDropTarget;
 
+  const compactHeight = isFolder
+    ? TOOLBAR_ROW_HEIGHT_PX
+    : FILESYSTEM_COMPACT_ROW_HEIGHT_PX;
+
   return {
-    height: summary
-      ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
-      : FILESYSTEM_ROW_HEIGHT_PX,
-    background: active ? "before:bg-accent" : isFolder && "before:bg-muted",
+    height: compact ? compactHeight : FILE_TREE_ROW_HEIGHT_PX,
+    background: active && "before:bg-accent",
     depth: Math.min(depth, compact ? 3 : 6),
     summary: summary && (!isSelected || isBulkSelected),
     details: summary && isSelected && !isBulkSelected && !isEditing,
@@ -1382,7 +1391,6 @@ export const FilesystemRow = ({
 
   const gridCls = cn(
     FILESYSTEM_ROW_GRID_CLASS,
-    isFolder && "bg-muted",
     (isFolderDropTarget || isExternalDropTarget) && "bg-accent",
     isSelected && "bg-accent",
   );

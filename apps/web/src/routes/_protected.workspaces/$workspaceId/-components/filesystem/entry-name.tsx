@@ -1,7 +1,6 @@
-import { Fragment } from "react";
-
 import { panic } from "better-result";
 
+import { MiddleTruncate } from "@stll/ui/middle-truncate";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -12,7 +11,12 @@ type EntryNameProps = {
   name: string;
 };
 
-/** Wrap at separators before breaking a long word. Keep the actual name intact for copying. */
+/**
+ * An entry's name in the tree, on one line. The kind decides which end
+ * survives a narrow column, never the name: a folder can have a dot and a file
+ * no extension. A folder is told apart by how its name starts, a file by how
+ * it ends (its version, date, extension).
+ */
 export const EntryName = ({ kind, name }: EntryNameProps) => {
   switch (kind) {
     case "task":
@@ -26,22 +30,7 @@ export const EntryName = ({ kind, name }: EntryNameProps) => {
     case "document":
     case "link":
     case "message":
-      return (
-        <TruncatedText
-          className="font-medium [overflow-wrap:anywhere] whitespace-normal"
-          dir="auto"
-          lines={2}
-          title={name}
-          hint={false}
-        >
-          {Array.from(name.matchAll(/[^_.-]+[_.-]?|[_.-]/gu), (match) => (
-            <Fragment key={match.index}>
-              {match.index > 0 && <wbr />}
-              {match[0]}
-            </Fragment>
-          ))}
-        </TruncatedText>
-      );
+      return <MiddleTruncate value={name} />;
     default:
       kind satisfies never;
       return panic(`Unknown entry kind: ${String(kind)}`);

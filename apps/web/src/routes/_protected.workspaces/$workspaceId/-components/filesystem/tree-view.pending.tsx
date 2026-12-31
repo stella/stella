@@ -6,10 +6,12 @@ import { useSearch } from "@tanstack/react-router";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { PlusIcon } from "@stll/ui/icons";
+import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { TRUNCATED_TEXT_LINES_CLASS } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
 
+import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
 import { PendingText } from "@/components/pending-text";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import {
@@ -17,7 +19,6 @@ import {
   filesCompact,
   FILESYSTEM_COMPACT_ROW_HEIGHT_PX,
   FILESYSTEM_METADATA_LABEL_IDS,
-  FILESYSTEM_ROW_HEIGHT_PX,
   filesystemRowContentStyle,
   resolveExtraColumns,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic";
@@ -31,10 +32,10 @@ import type { ExtraColumn } from "@/routes/_protected.workspaces/$workspaceId/-c
 
 /** The view's box: the breadcrumb row, the scrolling tree, the add row. */
 export const FILESYSTEM_VIEW_CLASS =
-  "flex h-full flex-1 flex-col overflow-hidden p-2";
-export const FILESYSTEM_BREADCRUMB_ROW_CLASS = "mb-2 px-2";
+  "flex h-full flex-1 flex-col overflow-hidden";
+export const FILESYSTEM_BREADCRUMB_ROW_CLASS = "px-2";
 export const FILESYSTEM_SCROLL_CLASS =
-  "@container mt-1 min-h-0 flex-1 overflow-auto rounded-xl border";
+  "@container min-h-0 flex-1 overflow-auto";
 /**
  * The tree's width: the view's, so the columns yield to it, and never less
  * than the columns at their narrowest, past which it scrolls sideways.
@@ -51,10 +52,13 @@ export const FILESYSTEM_COLUMN_LABEL_CLASS =
 export const FILESYSTEM_ROWS_CLASS = "relative w-full";
 /** A row's grid, in the header's template. */
 export const FILESYSTEM_ROW_GRID_CLASS =
-  "hover:bg-muted grid h-full w-full items-center gap-x-4 border-b px-2 text-start text-sm";
+  "hover:bg-muted border-border-subtle grid h-full w-full items-center gap-x-4 border-b px-2 text-start text-sm";
 export const FILESYSTEM_EXTRA_CELL_CLASS =
   "text-muted-foreground flex h-full min-w-0 items-center overflow-hidden text-start text-xs whitespace-nowrap";
-export const FILESYSTEM_FOOTER_CLASS = "mt-2 shrink-0 px-2";
+export const FILESYSTEM_FOOTER_CLASS = cn(
+  "flex shrink-0 items-center border-t px-2",
+  TOOLBAR_ROW_HEIGHT,
+);
 
 /** Rows the tree stands in while its entities load: about a screen. */
 const PENDING_TREE_ROWS = 12;
@@ -102,7 +106,7 @@ const FilesystemRowPending = ({
     style={{
       height: compact
         ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
-        : FILESYSTEM_ROW_HEIGHT_PX,
+        : FILE_TREE_ROW_HEIGHT_PX,
     }}
   >
     <div className="relative h-full">
@@ -169,7 +173,7 @@ export const FilesystemViewPending = ({
         <div className="min-w-0">
           {inFolder && (
             // The folder trail's names arrive with the entities.
-            <div className="text-muted-foreground flex items-center text-sm">
+            <div className="text-muted-foreground flex items-center pt-2 text-sm">
               <FaceLabelPending className="w-40" />
             </div>
           )}
