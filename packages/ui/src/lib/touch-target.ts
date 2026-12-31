@@ -15,9 +15,13 @@ export const TOUCH_TARGET_REACH_PX = 2;
  * the control whatever its size or the line's direction. The control must be positioned (`relative`) for the area to
  * follow it. A small control relies on its row's spacing, not on its own
  * reach, for a finger's room (WCAG 2.5.8 spacing).
+ *
+ * A control as wide as what holds it (`w-full`, or `inset-0` over a row) has
+ * no neighbour beside it, and there the reach would widen the list it scrolls
+ * in: it reaches up and down only.
  */
 export const TOUCH_TARGET_CLASS =
-  "pointer-coarse:after:absolute pointer-coarse:after:-inset-0.5";
+  "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-0.5 pointer-coarse:not-[.inset-0,.w-full]:after:-inset-x-0.5";
 
 /**
  * The same hit area drawn behind a group's own contents, for a control that

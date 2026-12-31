@@ -12,6 +12,7 @@ import {
 } from "../../icons";
 import { Button } from "../button";
 import { MenuItem, MenuPopup } from "../menu";
+import { ScrollArea } from "../scroll-area";
 import { SearchField } from "../search-field";
 import { SplitButton } from "../split-button";
 
@@ -92,6 +93,20 @@ const TapTargetsFixture = () => {
           New
         </Button>
       </div>
+      {/* Rows that touch both sides of the list they scroll in. */}
+      <ScrollArea aria-label="Rows" className="h-24" role="region">
+        <Button className="w-full" variant="plain">
+          <span className="block border-b py-3">A row that is a button</span>
+        </Button>
+        <div className="relative border-b py-3">
+          A row under a button
+          <Button
+            aria-label="Open the row"
+            className="absolute inset-0"
+            variant="plain"
+          />
+        </div>
+      </ScrollArea>
     </main>
   );
 };
