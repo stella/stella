@@ -83,6 +83,24 @@ test("what is typed is kept, with its reading below", () => {
   expect(note()).toBe("45 min");
 });
 
+test("the reading shows only where it says more than the text", () => {
+  render(<Host opened={90} />);
+  const shown = () =>
+    document
+      .querySelector(`[id="${field().getAttribute("aria-describedby") ?? ""}"]`)
+      ?.classList.contains("sr-only") === false;
+  expect(field().value).toBe("1:30");
+  expect(note()).toBe("1 hr 30 min");
+  expect(shown()).toBe(false);
+
+  type("1,5");
+  expect(shown()).toBe(true);
+  type("1:30");
+  expect(shown()).toBe(false);
+  type("");
+  expect(shown()).toBe(true);
+});
+
 test("a text that is no duration never leaves the older one behind", () => {
   render(<Host opened={90} />);
   expect(field().value).toBe("1:30");

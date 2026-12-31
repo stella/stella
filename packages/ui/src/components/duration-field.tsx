@@ -59,7 +59,8 @@ type DurationFieldProps = {
 
 /**
  * A duration in one field, typed as people write it, with what was understood
- * always in words below. A text that cannot be read stays as typed and says
+ * in words below, unless the text already is that duration as written here:
+ * then only a screen reader gets the words. A text that cannot be read stays as typed and says
  * why once the field is left. The clock opens hours and minutes in two boxes
  * that write into the same text.
  */
@@ -102,6 +103,9 @@ export const DurationField = ({
       : parsed;
   const write = (next: string) => onChange(minutesOf(next), next);
   const failed = reading.type === "problem" && !typing;
+  const repeatsText =
+    reading.type === "minutes" &&
+    text.trim() === durationText(reading.minutes, locale);
   const note = () => {
     if (reading.type === "minutes") {
       return durationWords(reading.minutes, locale);
@@ -180,6 +184,7 @@ export const DurationField = ({
         aria-live="polite"
         className={cn(
           "text-xs",
+          repeatsText && "sr-only",
           failed ? "text-destructive-foreground" : "text-muted-foreground",
         )}
         id={noteId}
