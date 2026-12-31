@@ -880,6 +880,12 @@ const OpenChatThreadPage = ({
                   className="@container relative flex min-h-0 flex-1 flex-col"
                   key={threadRef.threadId}
                 >
+                  {/* Before the conversation, which it floats beside, so Tab goes
+                      from the last answer straight to the message box. */}
+                  <ChatTurnNavigator
+                    messages={messages}
+                    hasOlder={olderCursor !== null}
+                  />
                   <Conversation className={CHAT_THREAD_CONVERSATION_CLASS}>
                     <ConversationContent
                       className={CHAT_THREAD_TRANSCRIPT_CLASS}
@@ -1067,10 +1073,6 @@ const OpenChatThreadPage = ({
                       />
                     )}
                   </Conversation>
-                  <ChatTurnNavigator
-                    messages={messages}
-                    hasOlder={olderCursor !== null}
-                  />
                 </div>
               }
               overlays={

@@ -88,7 +88,7 @@ const dockedChat = async (page: Page, url: string) => {
  */
 const CHATS = {
   "full page": {
-    maxPresses: 8,
+    maxPresses: 6,
     open: async (page: Page) => {
       await page.goto("/chat", { waitUntil: "commit" });
       return page.getByRole("main");

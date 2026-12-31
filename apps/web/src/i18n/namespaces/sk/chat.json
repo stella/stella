@@ -856,6 +856,7 @@
       "tryOne": "Začni s jedným z týchto"
     },
     "questionAt": "Otázka {number}: {preview}",
+    "questionsInChat": "Otázky v tomto chate",
     "queue": {
       "actions": "Akcie správy vo fronte",
       "editNeedsComposer": "Správu vo fronte upravíte, keď otvoríte tento chat.",

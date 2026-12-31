@@ -2559,6 +2559,51 @@ const answeredTwice = {
   ],
 } satisfies ThreadResponse;
 
+test("the list of questions is a named landmark before the conversation and follows its scrolling", async () => {
+  serveSavedBuilder({ thread: answeredTwice });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(NEXT_ANSWER);
+  const list = ui.getByRole("navigation", {
+    name: messages.chat.questionsInChat,
+  });
+  const log = ui.getByRole("log");
+  expect(list.compareDocumentPosition(log)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+
+  const viewport = log.querySelector("[data-slot=scroll-area-viewport]");
+  if (viewport === null) {
+    throw new TypeError("Expected the chat to scroll its messages");
+  }
+  // happy-dom lays nothing out: each turn is 1000 px tall in a 500 px view.
+  Object.defineProperty(list, "clientHeight", { value: 100 });
+  Object.defineProperty(viewport, "clientHeight", { value: 500 });
+  Object.defineProperty(viewport, "scrollHeight", { value: 2000 });
+  const turns = log.querySelectorAll("[data-chat-turn-id]");
+  expect(turns).toHaveLength(2);
+  for (const [index, turn] of turns.entries()) {
+    turn.getBoundingClientRect = () =>
+      new DOMRect(0, index * 1000 - viewport.scrollTop, 100, 1000);
+  }
+  for (const [scrollTop, id] of [
+    [0, QUESTION_ID],
+    [1200, NEXT_QUESTION_ID],
+    [300, QUESTION_ID],
+    [1500, NEXT_QUESTION_ID],
+  ] as const) {
+    await testing.act(async () => {
+      viewport.scrollTop = scrollTop;
+      testing.fireEvent.scroll(viewport);
+    });
+    expect(
+      [...list.querySelectorAll<HTMLElement>("[aria-current=location]")].map(
+        (link) => link.dataset["turnLink"],
+      ),
+    ).toEqual([id]);
+  }
+  expect(unexpected).toEqual([]);
+});
+
 // Retry regenerates the latest answer of the chat it runs on. A retry of an
 // answer a thread refresh has since followed with a newer one retries
 // nothing: it never regenerates the newer answer in its place.

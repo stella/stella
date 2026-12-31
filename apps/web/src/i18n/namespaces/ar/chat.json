@@ -856,6 +856,7 @@
       "tryOne": "جرّب إحدى هذه للبدء"
     },
     "questionAt": "السؤال {number}: {preview}",
+    "questionsInChat": "الأسئلة في هذه الدردشة",
     "queue": {
       "actions": "إجراءات الرسالة في قائمة الانتظار",
       "editNeedsComposer": "افتح هذه الدردشة لتعديل رسالة في قائمة الانتظار.",

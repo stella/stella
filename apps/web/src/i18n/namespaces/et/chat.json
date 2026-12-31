@@ -856,6 +856,7 @@
       "tryOne": "Alusta ühe nendest"
     },
     "questionAt": "{number}. küsimus: {preview}",
+    "questionsInChat": "Küsimused selles vestluses",
     "queue": {
       "actions": "Järjekorras oleva sõnumi toimingud",
       "editNeedsComposer": "Järjekorras oleva sõnumi muutmiseks avage see vestlus.",

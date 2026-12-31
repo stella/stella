@@ -856,6 +856,7 @@
       "tryOne": "Probieren Sie zum Einstieg einen davon aus"
     },
     "questionAt": "Frage {number}: {preview}",
+    "questionsInChat": "Fragen in diesem Chat",
     "queue": {
       "actions": "Aktionen für die Nachricht in der Warteschlange",
       "editNeedsComposer": "Öffnen Sie diesen Chat, um eine Nachricht in der Warteschlange zu bearbeiten.",
