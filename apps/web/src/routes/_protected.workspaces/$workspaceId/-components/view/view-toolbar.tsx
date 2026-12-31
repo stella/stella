@@ -1,4 +1,4 @@
-import type { ComponentProps, ComponentType, RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { Fragment, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,19 +47,22 @@ import {
 } from "@stll/ui/view-toolbar";
 import { ViewToolbarChip, ViewToolbarChips } from "@stll/ui/view-toolbar-shell";
 
-import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
+import { DocxIcon } from "@/components/document-icon";
 import { FolderExpandToggle } from "@/components/file-tree/folder-expand-toggle";
 import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
+import {
+  ExportFormatIcon,
+  SPREADSHEET_EXPORT_FORMATS,
+} from "@/components/table-export-formats";
 import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-controls";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
-import type { TranslationKey } from "@/i18n/types";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -568,59 +571,16 @@ export const SelectionActions = ({
 
 // -- Layout-specific controls --
 
-type TableExportFormat = "csv" | "xlsx" | "docx";
-
-// One row per downloadable format, in menu order. `separatorBefore` splits the
-// spreadsheet formats from the document formats.
 const TABLE_EXPORT_FORMATS = [
-  {
-    format: "csv",
-    icon: CsvIcon,
-    labelKey: "workspaces.views.exportCsv",
-    separatorBefore: false,
-  },
-  {
-    format: "xlsx",
-    icon: XlsxIcon,
-    labelKey: "workspaces.views.exportXlsx",
-    separatorBefore: false,
-  },
+  ...SPREADSHEET_EXPORT_FORMATS,
   {
     format: "docx",
     icon: DocxIcon,
     labelKey: "workspaces.views.exportDocxPlain",
-    separatorBefore: true,
   },
-] as const satisfies readonly {
-  format: TableExportFormat;
-  icon: ComponentType<{ className?: string }>;
-  labelKey: TranslationKey;
-  separatorBefore: boolean;
-}[];
+] as const;
 
-type ExportFormatIconProps = {
-  Icon: ComponentType<{ className?: string }>;
-  pending: boolean;
-};
-
-// The file-type icons carry their own colours, so `opacity-100` opts them out
-// of the menu's default icon dimming. The spinner is the only signal that an
-// export is running, so it is labelled rather than left aria-hidden.
-const ExportFormatIcon = ({ Icon, pending }: ExportFormatIconProps) => {
-  const t = useTranslations();
-
-  if (pending) {
-    return (
-      <Loader
-        className="size-4.5 sm:size-4"
-        label={t("common.loading")}
-        size="sm"
-      />
-    );
-  }
-
-  return <Icon className="size-4.5 opacity-100 sm:size-4" />;
-};
+type TableExportFormat = (typeof TABLE_EXPORT_FORMATS)[number]["format"];
 
 type TableExportMenuProps = {
   translate: Pick<
@@ -745,7 +705,7 @@ const TableExportMenu = ({
               )}
               {TABLE_EXPORT_FORMATS.map((option) => (
                 <Fragment key={option.format}>
-                  {option.separatorBefore ? <MenuSeparator /> : null}
+                  {option.format === "docx" ? <MenuSeparator /> : null}
                   <MenuItem
                     closeOnClick={false}
                     disabled={exportingFormat !== null}

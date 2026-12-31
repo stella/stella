@@ -200,7 +200,11 @@ test("history shows actor and kind, previews the applied diff and restores by ap
   ).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Change 3" }));
   expect(view.container.querySelector("del")?.textContent).toBe("old text");
-  expect(view.container.querySelector("ins")?.textContent).toBe("**old text**");
+  await waitFor(() =>
+    expect(
+      view.container.querySelector("ins [data-streamdown=strong]")?.textContent,
+    ).toBe("old text"),
+  );
   fireEvent.click(
     view.getByRole("button", { name: messages.clauses.restoreVersion }),
   );
@@ -346,7 +350,40 @@ test("loading four history pages preserves the newest revisions when reopened", 
     }
   });
   fireEvent.click(reopened.getByRole("button", { name: "Change 5" }));
-  expect(reopened.baseElement.querySelector("ins")?.textContent).toBe(
-    "**old text**",
+  await waitFor(() =>
+    expect(
+      reopened.baseElement.querySelector("ins [data-streamdown=strong]")
+        ?.textContent,
+    ).toBe("old text"),
   );
+});
+
+test("history renders lists and citations without printing internal link targets", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const source = `#stella-source=pdf-passage:${id}:${id}:${id}:${id}:share%20price`;
+  readPages = new Map([
+    [
+      "",
+      {
+        ...defaultPage,
+        items: defaultPage.items.map((item) => ({
+          ...item,
+          beforeText: `- [Price](${source})`,
+          afterText: `**Výpočet**\n\n- [Price](${source})`,
+        })),
+      },
+    ],
+  ]);
+  const view = mount({ refresh: async () => undefined });
+  fireEvent.click(await view.findByRole("button", { name: "Change 3" }));
+  await waitFor(() =>
+    expect(
+      view.container.querySelector("ins [data-streamdown=strong]")?.textContent,
+    ).toBe("Výpočet"),
+  );
+  for (const tag of ["del", "ins"]) {
+    const list = view.container.querySelector(`${tag} li`);
+    expect(list?.textContent).toContain("Price");
+    expect(list?.textContent).not.toContain("#stella-source");
+  }
 });
