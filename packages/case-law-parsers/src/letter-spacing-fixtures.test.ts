@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
  * parser that meets it. Asserted on the text the stored inlines draw, not
  * only on the folded `plainText`: a reader shows the inlines.
  */
+import { readdir } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import * as v from "valibot";
 
@@ -30,6 +31,7 @@ import {
   courtWordsIn,
   WHOLE_WORDS,
 } from "../../text-normalize/src/court-words";
+import { collapseSpacedLetters } from "../../text-normalize/src/letter-spacing";
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 import { readRtf } from "./rtf-reader";
 
@@ -261,14 +263,12 @@ describe("Polish courts read spaced headings and verbs as words", () => {
 });
 
 const originals = {
-  at_ris_bvwg_beschluss: "at-ris-bvwg-beschluss.xml",
   cz_ns_25_cdo_803_2003: "cz-ns-25-cdo-803-2003.print.html.gz",
   cz_ns_sbirka_19679: "../../adapters/__fixtures__/cz-ns-sbirka-19679.html.gz",
   cz_plenary_pl_us_29_11: "cz-plenary-pl-us-29-11.html.gz",
   cz_uohs_2026_R0137: "../../adapters/__fixtures__/cz-uohs-2026-R0137.pdf",
   hu_bhgy_decision: "hu-bhgy-decision.rtf",
   hu_bhgy_g_41582_2011_98: "hu-bhgy-g-41582-2011-98.rtf",
-  hu_bhgy_kf_700217_2022_7: "hu-bhgy-kf-700217-2022-7.docx",
   pl_courts_dump_day: "../../adapters/__fixtures__/pl-courts-dump-day.json.gz",
   sk_codes: "sk-codes.json",
   sk_us_codelist: "../../adapters/__fixtures__/sk-us-codelist.json.gz",
@@ -420,4 +420,48 @@ test("every retained word is printed whole in its publisher original", async () 
     }
   }
   expect(missing).toEqual([]);
+});
+
+// What the rule reads as several words. Every entry was looked up in its
+// fixture: a new one is either a list word to drop or a rule to correct.
+const REFUSED_FIXTURE_WORDS: readonly string[] = [
+  // Cut short by a span boundary in cz-nss-9-as-264-2020-51.
+  "stěžovatelk",
+];
+
+test("the fixture vocabulary reads whole in every surrounding", async () => {
+  const words = new Set<string>();
+  const directories = [
+    FIXTURES,
+    new URL("../../adapters/__fixtures__/", FIXTURES),
+  ];
+  for (const directory of directories) {
+    for (const file of await readdir(directory)) {
+      if (!/\.(?:html|json)(?:\.gz)?$/u.test(file)) {
+        continue;
+      }
+      // db-await-in-loop: decode one publisher file at a time to bound memory.
+      const text = await textOf(new URL(file, directory).href);
+      for (const [word] of text.matchAll(
+        /(?<![\p{L}\p{N}])\p{Ll}{5,20}(?![\p{L}\p{N}])/gu,
+      )) {
+        words.add(word);
+      }
+    }
+  }
+  expect(words.size).toBeGreaterThan(10_000);
+  const refused = [...words].filter((word) => {
+    const letters = Array.from(word).join(" ");
+    return [
+      `Text ${letters} text`,
+      `Text  ${letters}  text`,
+      letters,
+      `Text ${letters} ho v texte`,
+    ].some(
+      (printed) =>
+        collapseSpacedLetters(printed) !==
+        collapseSpacedLetters(printed, "published"),
+    );
+  });
+  expect(refused.toSorted()).toEqual([...REFUSED_FIXTURE_WORDS]);
 });

@@ -44,7 +44,7 @@ describe("collapseSpacedLetters", () => {
         `Text ${word} text`,
       );
       expect(collapseSpacedLetters(`Text  ${printed} text`)).toBe(
-        `Text ${printed} text`,
+        `Text ${word} text`,
       );
     },
   );
@@ -347,6 +347,55 @@ test.each([
   "odkladáa",
   "oprávnenýapovinný",
 ])("recognizes the missing gaps in %s", (word) => {
+  const text = `Text ${Array.from(word).join(" ")} text`;
+  expect(collapseSpacedLetters(text)).toBe(text);
+});
+
+// Each word holds a court word and a prefix or an ending.
+test.each([
+  "uniewinnia",
+  "protože",
+  "nařízení",
+  "powinna",
+  "wskazuje",
+  "žalovanému",
+  "usnesením",
+  "wyroku",
+  "návrhu",
+  "výroku",
+  "rozhodla",
+  "zrušila",
+])("reads %s whole in every surrounding", (word) => {
+  const printed = Array.from(word).join(" ");
+  expect(collapseSpacedLetters(`Text ${printed} text`)).toBe(
+    `Text ${word} text`,
+  );
+  expect(collapseSpacedLetters(`Text  ${printed}  text`)).toBe(
+    `Text ${word} text`,
+  );
+  expect(collapseSpacedLetters(printed)).toBe(word);
+  expect(collapseSpacedLetters(`Text ${printed} ho v texte`)).toBe(
+    `Text ${word} ho v texte`,
+  );
+});
+
+test.each([
+  ["Súd o p r a v u j e ho v texte.", "Súd opravuje ho v texte."],
+  ["Súd z b a v u j e ju v celom rozsahu.", "Súd zbavuje ju v celom rozsahu."],
+  ["Soud v y z ý v á ji k doplnění.", "Soud vyzývá ji k doplnění."],
+  ["Súd a ho z b a v u j e výkonu.", "Súd a ho zbavuje výkonu."],
+])("a short word beside the run leaves it whole in %s", (printed, expected) => {
+  expect(collapseSpacedLetters(printed)).toBe(expected);
+});
+
+test.each([
+  "zastavujea",
+  "zaneplatné",
+  "ženáhrada",
+  "muukladá",
+  "návrhje",
+  "žalobanávrh",
+])("a piece no ordinary word has proves the lost gap in %s", (word) => {
   const text = `Text ${Array.from(word).join(" ")} text`;
   expect(collapseSpacedLetters(text)).toBe(text);
 });

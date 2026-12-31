@@ -19,6 +19,7 @@ import {
   collapseLetterSpacing,
   collapsePrintedSpacing,
   collapseSpacedLetters,
+  readsAsSeveralWords,
 } from "./letter-spacing.js";
 
 // Seeded in PR CI so a counterexample is reproducible from the log, and
@@ -333,13 +334,23 @@ test("single lower-case words in prose retain the published join", async () => {
   await assertProperty(
     "single lower-case words in prose retain the published join",
     fc.property(
-      fc.array(letter, { minLength: 5, maxLength: 20 }),
+      fc.oneof(
+        fc.array(letter, { minLength: 5, maxLength: 20 }),
+        fc
+          .tuple(
+            fc.array(letter, { maxLength: 3 }),
+            fc.constantFrom(...WHOLE_WORDS),
+            fc.array(letter, { minLength: 1, maxLength: 3 }),
+          )
+          .map(([prefix, piece, ending]) => [...prefix, ...piece, ...ending]),
+      ),
       (letters) => {
         const word = letters.join("");
-        // Exclude every possible court piece, including ambiguous inflections.
+        // Only what the rule itself calls several words may differ. The
+        // fixture vocabulary bounds how many ordinary words that is.
+        fc.pre(!readsAsSeveralWords(word, false));
+        // A row of one-letter words, which the published reading keeps too.
         fc.pre(!/^[ai]+[aikosuvwz]$/u.test(word));
-        fc.pre(![...WHOLE_WORDS].some((piece) => word.includes(piece)));
-        fc.pre(!/^(?:nieje|niesú|.?(?:decisão|despacho).?)$/u.test(word));
         const printed = `Text ${letters.join(" ")} text`;
         expect(collapseSpacedLetters(printed)).toBe(
           collapseSpacedLetters(printed, "published"),

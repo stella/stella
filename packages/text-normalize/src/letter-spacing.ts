@@ -237,50 +237,87 @@ const PARTY_LETTERS =
 const POINT_LETTERS = /^\p{Ll}i\p{Ll}[iwz]$/u;
 const TITLE_SEQUENCE = /^(?:\p{Lu}\p{Ll}{2,}){2,}$/u;
 
-// Linking words in Slovak, Czech and Polish court formulas.
-const LINKS: ReadonlySet<string> = new Set([
+// Words that link the parts of a Slovak, Czech or Polish court formula. None
+// begins or ends an ordinary word built on a court word.
+const LINKS: ReadonlySet<string> = new Set(
+  courtWordsIn(`je sa sú čím tým má majú bolo súd podľa alebo podmienečne
+    neodkladne aby jest są się oraz`),
+);
+// These also begin or end ordinary words (`na·řízení`, `výrok·u`), so they
+// carry a split on but never prove one.
+const AFFIXES: ReadonlySet<string> = new Set([
   ...ONE_LETTER_WORDS,
-  ...courtWordsIn(`je sa sú nie čím tým že má majú bolo súd mu podľa alebo
-    podmienečne neodkladne bez na za do od po vo so ku ke se si aby jest są się oraz`),
+  ...courtWordsIn("nie proti bez na za do od po vo so ku ke se si"),
 ]);
+// These end ordinary words (`proto·že`, `winne·mu`) but begin none.
+const ENDINGS: ReadonlySet<string> = new Set(["že", "mu"]);
+// Prepositions no court word takes as an ending.
+const FINAL_PREPOSITION = /[kvz]$/u;
+// No ending of the three languages is an `a` after another vowel.
+const FINAL_CONJUNCTION = /[aáeéěiíoóuúůyý]a$/u;
 
-// A reachable prefix either contains a court word (true) or only links
-// (false). Check all splits of at most 64 letters, never split a known
-// inflection, and allow a final one-letter ending at a wide right margin.
-const readsAsSeveralWords = (key: string, wideRight: boolean): boolean => {
+/** What a split has shown so far. Two words, one a court word, prove it. */
+type Split = "none" | "link" | "court" | "proved";
+
+const AFTER_LINK = {
+  none: "link",
+  link: "link",
+  court: "proved",
+  proved: "proved",
+} as const satisfies Record<Split, Split>;
+
+/** The split after one more piece, or null where the piece is no known word. */
+const splitAfter = (
+  split: Split,
+  piece: string,
+  start: number,
+): Split | null => {
+  if (WHOLE_WORDS.has(piece)) {
+    // A prefix stands before a verb or noun, never before its negation.
+    return split === "none" && !(start > 0 && piece.startsWith("ne"))
+      ? "court"
+      : "proved";
+  }
+  if (LINKS.has(piece) || (start === 0 && ENDINGS.has(piece))) {
+    return AFTER_LINK[split];
+  }
+  return AFFIXES.has(piece) || ENDINGS.has(piece) ? split : null;
+};
+
+/**
+ * Whether a run is several words whose gaps the print lost. Checks every
+ * split of its at most 64 letters and never cuts a known inflection.
+ */
+export const readsAsSeveralWords = (
+  key: string,
+  wideRight: boolean,
+): boolean => {
   if (key.length > MAX_SPACED_WORD_LENGTH || WHOLE_WORDS.has(key)) {
     return false;
   }
-  if (
-    wideRight &&
-    ONE_LETTER_WORDS.has(key.slice(-1)) &&
-    WHOLE_WORDS.has(key.slice(0, -1))
-  ) {
-    return false;
-  }
-  if (
-    /^nie(?:je|sú)$/u.test(key) ||
-    HEADING_WORDS.has(key.slice(1)) ||
-    HEADING_WORDS.has(key.slice(0, -1))
-  ) {
+  if (/^nie(?:je|sú)$/u.test(key)) {
     return true;
   }
-  const prefixes: (boolean | undefined)[] = [false];
-  for (let start = 0; start < key.length; start++) {
-    const court = prefixes[start];
-    if (court === undefined) {
-      continue;
+  if (WHOLE_WORDS.has(key.slice(0, -1))) {
+    if (FINAL_CONJUNCTION.test(key)) {
+      return true;
     }
-    for (let end = start + 1; end <= key.length; end++) {
-      const piece = key.slice(start, end);
-      if (WHOLE_WORDS.has(piece)) {
-        prefixes[end] = true;
-      } else if (LINKS.has(piece)) {
-        prefixes[end] ||= court;
+    if (FINAL_PREPOSITION.test(key)) {
+      return !wideRight;
+    }
+  }
+  const splits: Set<Split>[] = [new Set(["none"])];
+  for (let start = 0; start < key.length; start++) {
+    for (const split of splits[start] ?? []) {
+      for (let end = start + 1; end <= key.length; end++) {
+        const next = splitAfter(split, key.slice(start, end), start);
+        if (next !== null) {
+          splits[end] = (splits[end] ?? new Set()).add(next);
+        }
       }
     }
   }
-  return prefixes[key.length] === true;
+  return splits[key.length]?.has("proved") === true;
 };
 
 const isSingleHeading = (word: string): boolean =>
@@ -342,6 +379,9 @@ const headingEvidence = (
     : "none";
 };
 
+// No word of two letters is written without a vowel; a digraph is.
+const CONSONANT_PAIR = /^[^\P{Ll}aáąäeéęěiíoóôöőuúůüűyý]{2}$/u;
+
 const interruptsTracking = (tokens: readonly Token[], run: Run) => {
   // A pair between tracked fragments can interrupt one word (spá ch al).
   for (const [pair, next] of [
@@ -350,8 +390,7 @@ const interruptsTracking = (tokens: readonly Token[], run: Run) => {
   ] as const) {
     const chunk = tokens[pair]?.text ?? "";
     if (
-      /^\p{Ll}{2}$/u.test(chunk) &&
-      !LINKS.has(chunk) &&
+      CONSONANT_PAIR.test(chunk) &&
       LETTER_RE.test(tokens[next]?.text ?? "")
     ) {
       return true;

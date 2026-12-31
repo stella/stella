@@ -3,26 +3,24 @@
 // parser-output-unchanged: [case-law-reviews] The recorded review stream is unchanged.
 // Each group names one publisher original in letter-spacing-fixtures.test.ts.
 export const COURT_WORDS = {
-  at_ris_bvwg_beschluss: "recht",
-  cz_ns_25_cdo_803_2003: "nepřiznává vyhlašuje",
+  cz_ns_25_cdo_803_2003: "nárokuje nepřiznává vyhlašuje",
   cz_ns_sbirka_19679: "přikazuje",
   cz_plenary_pl_us_29_11: `odmítá odůvodnění potvrzuje poučení proto rozhodl ruší vrací vylučuje
     řízení`,
   cz_uohs_2026_R0137: "měním zamítá zamítám",
   hu_bhgy_decision: "helybenhagyja ítéletet",
   hu_bhgy_g_41582_2011_98: "bíró elutasítja határozat kötelezi",
-  hu_bhgy_kf_700217_2022_7: "ítéli",
   pl_courts_dump_day: `koszty nakazuje nakazują obciąża oddala oddalił odmawia odrzuca orzeka
     oskarżona oskarżony postanawia postanawiają postanowienie powód
     powódka pozwana pozwany przekazuje przyznaje skarżący skazuje sprawa
     sprawy stwierdza uchyla uchylił umarza ustala utrzymuje uwzględnia
-    uzasadnienie uznaje winna winnego winni winny wymierza wyrok zasad
+    uzasadnienie uznaje winna winnego winni winny wymierza wyrok
     zasada zasady zasądza zmienia zobowiązuje zwalnia`,
   sk_codes: "môže odkladá",
   sk_us_codelist: `dovolanie konania nahradiť nemá neplatné nepripúšťa nepriznáva náhrada
     náhradu nárok návrh obvinený obžalovaný odmieta odvolanie odôvodnenie
     oprávnená oprávnený poučenie povinnosti povinnosť povinné povinných
-    pozastavuje prerušuje priznáva proti práva právo príkaz rozhodnutie
+    pozastavuje prerušuje priznáva práva právo príkaz rozhodnutie
     rozsudok styk súhrnný sťažnosť trest trestu trov trovy uznesenie veci
     vinné vinný vracia vyhovuje zakazuje zamieta zaplatiť zastavuje zmene
     zrušuje úhrnný žaloba`,
