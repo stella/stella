@@ -465,3 +465,73 @@ describe("Austrian RIS marked lists (D2)", () => {
     ]);
   });
 });
+
+describe("Austrian RIS tables and emphasis (D3)", () => {
+  const parseBody = (body: string) =>
+    parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "BVwG",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml: `<risdok><nutzdaten><abschnitt>${body}</abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+
+  it("emits a TableBlock for bordered data tables, maps <em> to italic, and reports no unknown elements", () => {
+    const parsed = parseBody(
+      '<absatz ct="text">Vor der <em>Tabelle</em>.</absatz>' +
+        '<table id="Tabelle1" style="border-collapse:collapse;">' +
+        '<tr><td style="border:solid windowtext 0.5pt;"><absatz typ="tabtext" ct="text">Distanz</absatz></td>' +
+        '<td style="border:solid windowtext 0.5pt;"><absatz typ="tabtext" ct="text">Preis</absatz></td></tr>' +
+        '<tr><td colspan="2" style="border:solid windowtext 0.5pt;"><absatz typ="tabtext" ct="text">10 km – <em>20 EUR</em></absatz></td></tr>' +
+        "</table>",
+    );
+
+    expect(parsed.unknownElements).toEqual([]);
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.layoutTables).toBe(0);
+    const first = parsed.documentAst.blocks[0];
+    expect(first?.type).toBe("paragraph");
+    if (first?.type === "paragraph") {
+      expect(first.inlines).toContainEqual({
+        type: "italic",
+        children: [{ type: "text", text: "Tabelle" }],
+      });
+    }
+    const table = parsed.documentAst.blocks.find((b) => b.type === "table");
+    expect(table).toBeDefined();
+    if (table?.type === "table") {
+      expect(table.rows).toHaveLength(2);
+      expect(table.rows[0]?.map((c) => c.plainText)).toEqual([
+        "Distanz",
+        "Preis",
+      ]);
+      expect(table.rows[1]?.[0]).toMatchObject({
+        colSpan: 2,
+        plainText: "10 km – 20 EUR",
+      });
+    }
+  });
+
+  it("keeps borderless layout tables as paragraphs and counts them in layoutTables", () => {
+    const parsed = parseBody(
+      '<table id="Tabelle1" style="border-collapse:collapse;">' +
+        '<tr><td style="padding:0pt;"><absatz typ="tabtext" ct="text">Zahl: LVwG-1/2020</absatz></td>' +
+        '<td style="padding:0pt;"><absatz typ="tabtext" ct="text">Bregenz, am 19.02.2020</absatz></td></tr>' +
+        "</table>",
+    );
+
+    expect(parsed.unknownElements).toEqual([]);
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.layoutTables).toBe(1);
+    expect(parsed.documentAst.blocks.some((b) => b.type === "table")).toBe(
+      false,
+    );
+    expect(parsed.documentAst.blocks.map((b) => b.plainText)).toEqual([
+      "Zahl: LVwG-1/2020",
+      "Bregenz, am 19.02.2020",
+    ]);
+  });
+});

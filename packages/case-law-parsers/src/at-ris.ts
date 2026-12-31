@@ -32,6 +32,8 @@ import {
   type ParagraphRole,
   plainTextOf,
   startsDecisionBody,
+  type TableBlock,
+  type TableCell,
 } from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import {
@@ -71,6 +73,8 @@ export type ParseRisDecisionOutput = {
   embeddedFiles: readonly RisEmbeddedFile[];
   /** True when margin-number candidates had a gap or did not start at 1. */
   marginNumberDoubt: boolean;
+  /** Borderless layout tables read as paragraphs instead of TableBlocks. */
+  layoutTables: number;
   fulltext: string;
   sections: RisDocumentSections;
 };
@@ -458,6 +462,50 @@ const applyBracketMarginNumbers = (
   return { blocks: numbering.blocks, doubt: false };
 };
 
+const buildTableBlock = (
+  blockIndex: number,
+  rawRows: readonly (readonly TableCell[])[],
+): TableBlock => {
+  const rows = rawRows.map((row) =>
+    row.map((cell) => {
+      const inlines = readInlineLetterSpacing(cell.inlines);
+      return { ...cell, inlines, plainText: plainTextOf(inlines) };
+    }),
+  );
+  const plainText = rows
+    .map((row) =>
+      row
+        .map((cell) => cell.plainText)
+        .filter(Boolean)
+        .join(" | "),
+    )
+    .filter(Boolean)
+    .join("\n");
+  return {
+    id: `b${blockIndex}`,
+    anchorId: `t-${blockIndex}`,
+    type: "table",
+    rows,
+    plainText,
+  };
+};
+
+const appendSectionText = (
+  sections: Map<string, string[]>,
+  contentType: string | undefined,
+  text: string,
+): void => {
+  if (contentType === undefined || text === "") {
+    return;
+  }
+  const existing = sections.get(contentType);
+  if (existing === undefined) {
+    sections.set(contentType, [text]);
+  } else {
+    existing.push(text);
+  }
+};
+
 export const parseRisDecisionXml = (
   input: ParseRisDecisionInput,
 ): Result<ParseRisDecisionOutput, ParseXmlError> => {
@@ -472,7 +520,8 @@ export const parseRisDecisionXml = (
     );
   }
 
-  const { items, embeddedFiles, unknownElements } = readRisContent(content);
+  const { items, embeddedFiles, unknownElements, layoutTables } =
+    readRisContent(content);
   if (items.length === 0) {
     return parseFailure("no-text");
   }
@@ -484,7 +533,7 @@ export const parseRisDecisionXml = (
   let bodyStarted = false;
   const units = joinWrappedLines(items);
   const rendered = units.map((unit) => {
-    if (unit.type === "break") {
+    if (unit.type === "break" || unit.type === "table") {
       return undefined;
     }
     const inlines = readInlineLetterSpacing(unit.inlines);
@@ -500,6 +549,9 @@ export const parseRisDecisionXml = (
       }
       if (unit.type === "heading") {
         return { type: "heading", text };
+      }
+      if (unit.type === "table") {
+        return { type: "field" };
       }
       const section = courtTextSection(unit.contentType);
       return section === undefined
@@ -517,8 +569,18 @@ export const parseRisDecisionXml = (
   );
   const xmlMargin = resolveXmlMarginNumbers(units, rendered);
   for (const [index, item] of units.entries()) {
+    if (item.type === "break") {
+      continue;
+    }
+    if (item.type === "table") {
+      blockIndex += 1;
+      const tableBlock = buildTableBlock(blockIndex, item.rows);
+      blocks.push(tableBlock);
+      appendSectionText(sections, item.contentType, tableBlock.plainText);
+      continue;
+    }
     const line = rendered[index];
-    if (item.type === "break" || line === undefined) {
+    if (line === undefined) {
       continue;
     }
     const { inlines: rawInlines, text: rawText } = line;
@@ -552,14 +614,7 @@ export const parseRisDecisionXml = (
             LEADING_MARGIN_NUMBER_RE,
           ).line.inlines;
     const text = marginNumber === undefined ? rawText : plainTextOf(inlines);
-    if (item.contentType !== undefined) {
-      const sectionText = sections.get(item.contentType);
-      if (sectionText === undefined) {
-        sections.set(item.contentType, [text]);
-      } else {
-        sectionText.push(text);
-      }
-    }
+    appendSectionText(sections, item.contentType, text);
     const role =
       courtTextSection(item.contentType) === undefined
         ? publisherFieldRole(item.contentType, text)
@@ -623,6 +678,7 @@ export const parseRisDecisionXml = (
     unknownElements,
     embeddedFiles,
     marginNumberDoubt,
+    layoutTables,
     textFidelity,
   });
 };

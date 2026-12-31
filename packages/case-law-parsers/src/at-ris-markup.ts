@@ -18,9 +18,14 @@ import { panic } from "better-result";
 
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
+import { pushEach } from "@stll/collections";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
-import type { Inline, ParagraphListDepth } from "@stll/legal-ast/document-ast";
-import { hasInlineChildren } from "@stll/legal-ast/document-ast";
+import type {
+  Inline,
+  ParagraphListDepth,
+  TableCell,
+} from "@stll/legal-ast/document-ast";
+import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
 import { flattenInlineText, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 type RisElementSpec =
@@ -30,6 +35,7 @@ type RisElementSpec =
   | { type: "furniture" }
   | { type: "heading" }
   | { type: "paragraph" }
+  | { type: "table" }
   /** The publisher's own paragraph separator. */
   | { type: "break" }
   /** A list marker (`1.`, `-`): printed, then a space before the item. */
@@ -70,10 +76,18 @@ export const RIS_ELEMENTS = {
   symbol: { type: "label" },
   b: { type: "mark", mark: "bold" },
   i: { type: "mark", mark: "italic" },
+  em: { type: "mark", mark: "italic" },
   u: { type: "mark", mark: "underline" },
   super: { type: "mark", mark: "superscript" },
   sup: { type: "mark", mark: "superscript" },
   sub: { type: "mark", mark: "subscript" },
+  table: { type: "table" },
+  thead: { type: "container" },
+  tbody: { type: "container" },
+  tfoot: { type: "container" },
+  tr: { type: "container" },
+  td: { type: "container" },
+  th: { type: "container" },
   link: { type: "link" },
   span: { type: "transparent" },
   feld: { type: "transparent" },
@@ -118,6 +132,11 @@ export type RisItem =
       listDepth?: ParagraphListDepth | undefined;
       inlines: Inline[];
     }
+  | {
+      type: "table";
+      contentType: string | undefined;
+      rows: TableCell[][];
+    }
   | { type: "break" };
 
 /** An embedded file by the address the document prints for it, if any. */
@@ -129,6 +148,8 @@ export type RisReading = {
   embeddedFiles: RisEmbeddedFile[];
   /** Element names outside {@link RIS_ELEMENTS}, in first-seen order. */
   unknownElements: string[];
+  /** Borderless layout tables read as paragraphs instead of TableBlocks. */
+  layoutTables: number;
 };
 
 const attr = (element: Element, name: string): string | undefined => {
@@ -136,7 +157,11 @@ const attr = (element: Element, name: string): string | undefined => {
   return value === undefined || value === "" ? undefined : value;
 };
 
-type Reader = { unknown: Set<string>; embeddedFiles: RisEmbeddedFile[] };
+type Reader = {
+  unknown: Set<string>;
+  embeddedFiles: RisEmbeddedFile[];
+  layoutTables: number;
+};
 
 /**
  * An embedded file's address and its other children. The address is the first
@@ -229,7 +254,8 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
       }
       case "container":
       case "heading":
-      case "paragraph": {
+      case "paragraph":
+      case "table": {
         return [
           BLOCK_GAP,
           ...readInlineNodes(node.children, reader),
@@ -380,7 +406,7 @@ const extractTabMarginNumber = (
 };
 
 const pushBlock = (items: RisItem[], item: RisItem): void => {
-  if (item.type === "break") {
+  if (item.type === "break" || item.type === "table") {
     items.push(item);
     return;
   }
@@ -399,8 +425,138 @@ const isBlockElement = (node: AnyNode): boolean => {
     type === "container" ||
     type === "heading" ||
     type === "paragraph" ||
+    type === "table" ||
     type === "break"
   );
+};
+
+const VISIBLE_BORDER_RE =
+  /border(?:-top|-bottom|-left|-right)?:\s*(?:solid|outset|inset|double|ridge|groove|dashed|dotted)/iu;
+
+const collectTableRows = (element: Element): Element[] => {
+  const rows: Element[] = [];
+  for (const child of element.children) {
+    if (!isTag(child)) {
+      continue;
+    }
+    if (child.name === "tr") {
+      rows.push(child);
+    } else if (
+      child.name === "thead" ||
+      child.name === "tbody" ||
+      child.name === "tfoot"
+    ) {
+      pushEach(rows, collectTableRows(child));
+    }
+  }
+  return rows;
+};
+
+const parsePositiveSpan = (raw: string | undefined): number | undefined => {
+  if (raw === undefined || !/^[2-9]\d*$/u.test(raw.trim())) {
+    return undefined;
+  }
+  return Number(raw.trim());
+};
+
+const readCellInlines = (cell: Element, reader: Reader): Inline[] => {
+  const cellItems: RisItem[] = [];
+  readRisBlocks(cell.children, reader, cellItems, 0);
+  const combined: Inline[] = [];
+  for (const item of cellItems) {
+    if (item.type === "break" || item.type === "table") {
+      continue;
+    }
+    if (combined.length > 0) {
+      combined.push({ type: "line-break" });
+    }
+    pushEach(combined, item.inlines);
+  }
+  return normalizeInlineLayout(combined);
+};
+
+const firstContentTypeIn = (element: Element): string | undefined => {
+  const direct = attr(element, "ct");
+  if (direct !== undefined) {
+    return direct;
+  }
+  for (const child of element.children) {
+    if (isTag(child)) {
+      const found = firstContentTypeIn(child);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+};
+
+const hasVisibleTableBorder = (
+  table: Element,
+  rows: readonly Element[],
+): boolean => {
+  if (VISIBLE_BORDER_RE.test(attr(table, "style") ?? "")) {
+    return true;
+  }
+  for (const row of rows) {
+    for (const child of row.children) {
+      if (!isTag(child)) {
+        continue;
+      }
+      if (child.name === "th") {
+        return true;
+      }
+      if (
+        child.name === "td" &&
+        VISIBLE_BORDER_RE.test(attr(child, "style") ?? "")
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+const readDataTable = (
+  table: Element,
+  reader: Reader,
+): Extract<RisItem, { type: "table" }> | undefined => {
+  const rowEls = collectTableRows(table);
+  if (rowEls.length < 2 || !hasVisibleTableBorder(table, rowEls)) {
+    return undefined;
+  }
+  const rows: TableCell[][] = [];
+  let maxCols = 0;
+  for (const rowEl of rowEls) {
+    const cells: TableCell[] = [];
+    for (const child of rowEl.children) {
+      if (!isTag(child) || (child.name !== "td" && child.name !== "th")) {
+        continue;
+      }
+      const inlines = readCellInlines(child, reader);
+      const colSpan = parsePositiveSpan(attr(child, "colspan"));
+      const rowSpan = parsePositiveSpan(attr(child, "rowspan"));
+      cells.push({
+        inlines,
+        plainText: plainTextOf(inlines),
+        ...(colSpan === undefined ? {} : { colSpan }),
+        ...(rowSpan === undefined ? {} : { rowSpan }),
+        ...(child.name === "th" ? { header: true as const } : {}),
+      });
+    }
+    if (cells.length > 0) {
+      maxCols = Math.max(maxCols, cells.length);
+      rows.push(cells);
+    }
+  }
+  if (rows.length < 2 || maxCols < 2) {
+    return undefined;
+  }
+  return {
+    type: "table",
+    contentType: firstContentTypeIn(table),
+    rows,
+  };
 };
 
 /**
@@ -498,6 +654,17 @@ const readRisBlocks = (
         );
         break;
       }
+      case "table": {
+        flushRun();
+        const tableItem = readDataTable(node, reader);
+        if (tableItem === undefined) {
+          reader.layoutTables += 1;
+          readRisBlocks(node.children, reader, items, listDepth);
+        } else {
+          pushBlock(items, tableItem);
+        }
+        break;
+      }
       case "break": {
         flushRun();
         items.push({ type: "break" });
@@ -558,13 +725,18 @@ const readRisBlocks = (
 
 /** Read the children of a `nutzdaten` element as printed units. */
 export const readRisContent = (content: Element): RisReading => {
-  const reader: Reader = { unknown: new Set(), embeddedFiles: [] };
+  const reader: Reader = {
+    unknown: new Set(),
+    embeddedFiles: [],
+    layoutTables: 0,
+  };
   const items: RisItem[] = [];
   readRisBlocks(content.children, reader, items);
   return {
     items,
     embeddedFiles: reader.embeddedFiles,
     unknownElements: [...reader.unknown],
+    layoutTables: reader.layoutTables,
   };
 };
 
@@ -636,7 +808,13 @@ export const risTextFidelity = (
   }
   let read = "";
   for (const item of items) {
-    if (item.type !== "break") {
+    if (item.type === "table") {
+      for (const row of item.rows) {
+        for (const cell of row) {
+          read += inlineNonSpace(cell.inlines);
+        }
+      }
+    } else if (item.type !== "break") {
       read += inlineNonSpace(item.inlines);
     }
   }
