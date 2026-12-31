@@ -12,7 +12,8 @@ const { pageWorkSettled, pageWorkUnderWay } =
   await import("@/lib/account/page-work");
 const { openWorkNow } = await import("./open-work");
 const { isTypedTextHeld } = await import("./typed-text");
-const { useUnsavedField } = await import("./use-unsaved-field");
+const { useUnsavedEntry, useUnsavedField } =
+  await import("./use-unsaved-field");
 
 afterEach(() => cleanup());
 afterAll(async () => await unregisterDomEnvironment());
@@ -54,6 +55,20 @@ for (const isStored of [true, false]) {
     expect(await saving).toBe(isStored);
   });
 }
+
+test("text that only a button saves counts the same way", async () => {
+  const entry = renderHook(() => useUnsavedEntry("typed"), { wrapper });
+  expect(unsaved()).toEqual([true, true]);
+  const answer = Promise.withResolvers<boolean>();
+  const saving = entry.result.current.track(async () => await answer.promise);
+  expect([...pageWorkUnderWay()]).toEqual(["write"]);
+  expect(unsaved()).toEqual([true, true]);
+  answer.resolve(true);
+  await pageWorkSettled(AbortSignal.timeout(1000));
+  // The row still shows the text; nothing has drawn it again.
+  expect(unsaved()).toEqual([false, false]);
+  expect(await saving).toBe(true);
+});
 
 test("text typed after a save counts as unsaved again, and no text never does", async () => {
   const field = mountField(null);

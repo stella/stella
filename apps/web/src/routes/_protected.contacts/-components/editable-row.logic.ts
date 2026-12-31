@@ -181,6 +181,38 @@ export const buildContactRatePayload = ({
   } as const;
 };
 
+type DraftAsStoredOptions = {
+  field: EditableField;
+  draft: string;
+  currency: string | null;
+  locale: string;
+};
+
+/** The draft as the row would show it once stored; one that cannot be read
+ *  stays as typed. */
+export const draftAsStored = ({
+  field,
+  draft,
+  currency,
+  locale,
+}: DraftAsStoredOptions): string => {
+  const trimmedInput = draft.trim();
+  if (field === "defaultHourlyRate") {
+    const rate = buildContactRatePayload({ trimmedInput, currency, locale });
+    return rate.status === "invalid"
+      ? trimmedInput
+      : (contactRateInput(rate.payload.defaultHourlyRate, currency, locale) ??
+          "");
+  }
+  if (isNumericEditableField(field)) {
+    const number = buildNumericContactPayload(field, trimmedInput);
+    return number.status === "invalid"
+      ? trimmedInput
+      : (number.payload[field]?.toString() ?? "");
+  }
+  return trimmedInput;
+};
+
 export const buildTextContactPayload = (
   field: TextEditableField,
   value: string,

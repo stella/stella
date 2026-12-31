@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -9,6 +10,7 @@ import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useInlineRename } from "@/hooks/use-inline-rename";
+import { useUnsavedField } from "@/hooks/use-unsaved-field";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import {
   useContactFieldPending,
@@ -16,7 +18,6 @@ import {
 } from "@/lib/contacts/mutations";
 import type { ContactUpdate } from "@/lib/contacts/mutations";
 import { contactOptions } from "@/lib/contacts/queries";
-import { isContactChangedError } from "@/lib/contacts/save-contact-fields";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { DETAIL_ROW_LABEL_CLASS } from "@/routes/_protected.contacts/-components/detail-section.pending";
@@ -26,6 +27,7 @@ import {
   buildNumericContactPayload,
   buildTextContactPayload,
   contactRateInput,
+  draftAsStored,
   EDITABLE_FIELD_POLICY,
   getEditableFieldInputAttributes,
   isNumericEditableField,
@@ -56,7 +58,7 @@ type EditableRowProps = {
 /** What the field does once its save is answered. */
 type SaveSettled = {
   onSaved?: () => void;
-  onChanged?: () => void;
+  onRefused?: () => void;
 };
 
 /** One field of the contact: edited in place, or read by who may not. */
@@ -121,10 +123,19 @@ const EditableRowField = ({
   // What the record held as the field opened: a draft never replaces a value
   // that arrived later without asking.
   const [base, setBase] = useState(current);
-  const isConflict = (draft: string) =>
-    base !== current &&
-    draft.trim() !== base.trim() &&
-    draft.trim() !== current.trim();
+  // The field stays, with this text, until its save is answered: one that came
+  // back would take the focus from where the person went on.
+  const [sent, setSent] = useState<string | null>(null);
+  const isSame = (draft: string, held: string) => {
+    const { currency } = contact;
+    return (
+      draftAsStored({ field, draft, currency, locale }) ===
+      draftAsStored({ field, draft: held, currency, locale })
+    );
+  };
+  const isChange = (draft: string) =>
+    !isSame(draft, base) && !isSame(draft, current);
+  const isConflict = (draft: string) => base !== current && isChange(draft);
 
   const draftProblem = (draft: string): string | null =>
     numberProblem(draft) ??
@@ -173,21 +184,25 @@ const EditableRowField = ({
       payload = buildTextContactPayload(field, trimmed);
     }
 
-    updateContact.mutate(
-      {
-        ...scope,
-        read: contact,
-        ...payload,
-      },
-      {
-        onSuccess: () => settle.onSaved?.(),
-        onError: (error) => {
-          if (isContactChangedError(error)) {
-            settle.onChanged?.();
-          }
-        },
-      },
-    );
+    const store = async () => {
+      // The mutation says itself why it was refused.
+      const saved = await Result.tryPromise(
+        async () =>
+          await updateContact.mutateAsync({
+            ...scope,
+            read: contact,
+            ...payload,
+          }),
+      );
+      return Result.isOk(saved);
+    };
+    const send = async () => {
+      setSent(trimmed);
+      const isStored = await trackSave(store);
+      (isStored ? settle.onSaved : settle.onRefused)?.();
+      setSent(null);
+    };
+    detached(send(), "editable-row.save");
   };
   const rename = useInlineRename({
     initial: current,
@@ -203,14 +218,26 @@ const EditableRowField = ({
     // A number that cannot be read keeps its text, with the reason beside it.
     // Neither is a draft sent over a value that changed under it.
     validate: draftProblem,
-    onCommit: (trimmed, { setError }) =>
+    onCommit: (trimmed, { setError }) => {
+      // Written differently only, or stored by a save whose answer was lost.
+      if (!isChange(trimmed)) {
+        return;
+      }
       save(trimmed, {
-        // The text comes back into the field, with the choice beside it.
-        onChanged: () => {
-          setError(t("contacts.changedMeanwhile"));
+        // The text can be edited again; a change meanwhile brings its choice.
+        onRefused: () => {
+          setError(t("errors.actionFailed"));
         },
-      }),
+      });
+    },
   });
+  const typed = rename.state.mode === "edit" ? rename.state.draft : sent;
+  // A conflict in the open field reports itself.
+  const conflict =
+    rename.state.mode === "edit" && isConflict(rename.state.draft);
+  const trackSave = useUnsavedField(
+    typed !== null && isChange(typed) && !conflict ? typed.trim() : null,
+  );
 
   const startEditing = () => {
     setBase(current);
@@ -225,12 +252,21 @@ const EditableRowField = ({
     }
   });
 
-  if (rename.state.mode === "edit") {
-    const { draft } = rename.state;
-    const conflict = isConflict(draft);
+  if (typed !== null) {
+    const draft = typed;
+    const commit = () => {
+      onDraftChecked?.(draftProblem(draft));
+      detached(rename.commit(), "editable-row.commit");
+    };
+    const close = () => {
+      onDraftChecked?.(null);
+      rename.cancel();
+    };
     // A conflict shows its own text, with the choice beside it.
     const error =
-      rename.state.error === undefined ? null : numberProblem(draft);
+      rename.state.mode === "view" || rename.state.error === undefined
+        ? null
+        : numberProblem(draft);
     return (
       <div className="flex flex-wrap items-baseline gap-2">
         {label && <span className={DETAIL_ROW_LABEL_CLASS}>{label}</span>}
@@ -246,18 +282,19 @@ const EditableRowField = ({
               ? (policy.maxLength ?? undefined)
               : undefined
           }
-          onCommit={() => {
-            onDraftChecked?.(draftProblem(draft));
-            detached(rename.commit(), "editable-row.commit");
-          }}
+          // Leaving it again sends a refused text again.
+          onBlur={commit}
+          onCommit={commit}
           onValueChange={(next) => {
             onDraftChecked?.(null);
             rename.setDraft(next);
           }}
           onCancel={() => {
-            onDraftChecked?.(null);
-            rename.cancel();
+            if (sent === null) {
+              close();
+            }
           }}
+          readOnly={sent !== null}
           value={draft}
         />
         {error !== null && (
@@ -275,11 +312,8 @@ const EditableRowField = ({
             keepMineProblem={numberProblem(draft)}
             // The text stays in the field until it is saved: the record may
             // change again before that.
-            onKeepMine={() => save(draft.trim(), { onSaved: rename.cancel })}
-            onTakeTheirs={() => {
-              onDraftChecked?.(null);
-              rename.cancel();
-            }}
+            onKeepMine={() => save(draft.trim(), { onSaved: close })}
+            onTakeTheirs={close}
             surface="contact-field"
             theirs={current}
           />
