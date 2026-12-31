@@ -592,6 +592,7 @@
     "scripts/render-web-build-args.test.sh": [
       "scripts/render-web-build-args.sh"
     ],
+    "scripts/repeat-changed-specs.test.ts": ["**"],
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
     "scripts/request-wait-census.test.ts": [
       "apps/api/src/**",
