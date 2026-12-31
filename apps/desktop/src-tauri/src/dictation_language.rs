@@ -217,6 +217,9 @@ pub fn automatic_speaker_languages(
     let Some(language) = normalize_detected(Some(tag)) else {
       return Vec::new();
     };
+    if tag_script(tag).is_some_and(|script| !language_uses_script(language, script)) {
+      return Vec::new();
+    }
     if !languages.contains(&language) {
       languages.push(language);
     }
@@ -262,10 +265,28 @@ fn char_script(ch: char) -> Script {
   }
 }
 
+/// The script a language tag names, such as `Cyrl` in `az-Cyrl-AZ`.
+fn tag_script(tag: &str) -> Option<Script> {
+  let subtag = tag.split(['-', '_']).skip(1).find(|subtag| {
+    subtag.len() == 4 && subtag.chars().all(|ch| ch.is_ascii_alphabetic())
+  })?;
+  Some(match subtag.to_ascii_lowercase().as_str() {
+    "latn" => Script::Latin,
+    "cyrl" => Script::Cyrillic,
+    "grek" => Script::Greek,
+    "arab" => Script::Arabic,
+    "hebr" => Script::Hebrew,
+    "hans" | "hant" | "hani" | "jpan" | "hira" | "kana" | "kore" | "hang" => {
+      Script::Cjk
+    }
+    _ => Script::Other,
+  })
+}
+
 fn language_uses_script(language: &str, script: Script) -> bool {
   match language {
     "ru" | "uk" | "bg" | "be" | "mk" | "kk" | "mn" => script == Script::Cyrillic,
-    "sr" | "uz" => matches!(script, Script::Cyrillic | Script::Latin),
+    "sr" | "bs" | "uz" | "az" => matches!(script, Script::Cyrillic | Script::Latin),
     "el" => script == Script::Greek,
     "ar" | "fa" | "ur" => script == Script::Arabic,
     "he" | "yi" => script == Script::Hebrew,
@@ -277,6 +298,7 @@ fn language_uses_script(language: &str, script: Script) -> bool {
 
 /// Whether `text` is mostly written in a script that none of `allowed_languages`
 /// uses (for example Cyrillic or Greek when the speaker's languages are Latin).
+/// Latin never counts: names and terms in it are said in every language.
 pub fn text_mostly_foreign_script(text: &str, allowed_languages: &[&str]) -> bool {
   let mut total = 0usize;
   let mut foreign = 0usize;
@@ -286,9 +308,10 @@ pub fn text_mostly_foreign_script(text: &str, allowed_languages: &[&str]) -> boo
     }
     total += 1;
     let script = char_script(ch);
-    if !allowed_languages
-      .iter()
-      .any(|language| language_uses_script(language, script))
+    if script != Script::Latin
+      && !allowed_languages
+        .iter()
+        .any(|language| language_uses_script(language, script))
     {
       foreign += 1;
     }
@@ -578,7 +601,12 @@ mod tests {
       (&["ar", "cs"], "cs", &["ar", "cs"]),
       (&["ja-JP"], "en", &["ja", "en"]),
       (&[], "cs", &[]),
-      // A script stella does not know may be the right one.
+      (&["zh-Hant-TW", "sr-Latn-RS"], "en", &["zh", "sr", "en"]),
+      (&["az-Cyrl-AZ", "bs-Cyrl-BA"], "en", &["az", "bs", "en"]),
+      // A script stella does not know, or does not expect for the language,
+      // may be the right one.
+      (&["cs", "mn-Mong-CN"], "cs", &[]),
+      (&["cs", "kk_Arab_CN"], "cs", &[]),
       (&["cs", "am-ET"], "cs", &[]),
     ] {
       assert_eq!(
@@ -602,6 +630,8 @@ mod tests {
       ("ar", "مرحبا بك", "ar"),
       ("he-IL", "שלום", "he"),
       ("hi-IN", "नमस्ते", "hi"),
+      ("bs-Cyrl-BA", "Добар дан", "sr"),
+      ("az-Cyrl-AZ", "Салам", "ru"),
     ] {
       let own = automatic_speaker_languages(
         &Choice::Automatic,
@@ -615,7 +645,18 @@ mod tests {
           "{device}"
         );
       }
-      assert_eq!(language_to_ask_again("Агов", Some("uk"), &own), Some("cs"));
+      assert_eq!(language_to_ask_again("Γεια", Some("el"), &own), Some("cs"));
+    }
+  }
+
+  #[test]
+  fn latin_words_are_never_questioned() {
+    for own in [&["ar"][..], &["uk"], &["zh", "ja"]] {
+      assert_eq!(
+        language_to_ask_again("Microsoft Word", Some("en"), own),
+        None
+      );
+      assert_eq!(language_to_ask_again("Microsoft Word", None, own), None);
     }
   }
 
