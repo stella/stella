@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
@@ -21,7 +22,8 @@ const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { contactOptions } = await import("@/lib/contacts/queries");
-const { workspaceOptions } = await import("@/lib/workspaces/queries");
+const { workspaceOptions, workspacesKeys } =
+  await import("@/lib/workspaces/queries");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { skillDetailOptions } = await import("@/lib/knowledge/queries");
@@ -326,17 +328,23 @@ test.each([
   });
   clients.push(client);
   seedOrganizationSettings(client);
-  client.setQueryData(workspaceOptions("matter").queryKey, {
+  client.setQueryData(workspacesKeys.byId("matter"), {
     id: "matter",
     name: "Delivery",
     client: null,
     color: null,
-    reference: null,
+    reference: "",
+    stampedVersionCount: 0,
     status: "active",
   });
   client.setQueryData(
     fileMetadataOptions({ workspaceId: "matter", fieldId: "file" }).queryKey,
-    { fileName: "Agreement", originalMimeType: "application/pdf" },
+    {
+      fileId: "file",
+      fileName: "Agreement",
+      mimeType: PDF_MIME_TYPE,
+      originalMimeType: PDF_MIME_TYPE,
+    },
   );
   const root = router.createRootRoute({ component: AppBreadcrumbs });
   const auth = router.createRoute({

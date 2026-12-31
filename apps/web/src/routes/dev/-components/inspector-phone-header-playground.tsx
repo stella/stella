@@ -1,3 +1,4 @@
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { DownloadIcon } from "@stll/ui/icons";
@@ -85,7 +86,7 @@ export const InspectorPhoneHeaderPlayground = () => {
                 <DocumentIcon
                   className="size-3.5 shrink-0"
                   fileName={fileName}
-                  mimeType="application/pdf"
+                  mimeType={PDF_MIME_TYPE}
                 />
               }
               matter={
