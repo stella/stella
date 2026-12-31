@@ -55,3 +55,50 @@ describe("server bundle build", () => {
     );
   });
 });
+
+/** Values of each `--external` flag in a registered bundle command. */
+const externalsOf = (command: string): string[] =>
+  [...command.matchAll(/--external (\S+)/gu)].flatMap(([, name]) => name ?? []);
+
+describe("uncompiled server bundles", () => {
+  const registered = BUNDLED_CONSUMERS.filter(
+    ({ command }) =>
+      command.endsWith("src/server.ts") && !command.includes("--compile"),
+  );
+
+  test("are registered", () => {
+    expect(registered.length).toBeGreaterThan(0);
+  });
+
+  test.each(registered)(
+    "$file resolves the agent engine with its externals",
+    async ({ command }) => {
+      const flags = externalsOf(command).flatMap((name) => [
+        "--external",
+        name,
+      ]);
+      const build = Bun.spawn(
+        [
+          process.execPath,
+          "build",
+          "--target=bun",
+          ...flags,
+          "packages/agent-engine/src/index.ts",
+        ],
+        {
+          cwd: path.resolve(import.meta.dir, "../../.."),
+          stdout: "ignore",
+          stderr: "pipe",
+        },
+      );
+      const [stderr, exitCode] = await Promise.all([
+        new Response(build.stderr).text(),
+        build.exited,
+      ]);
+      expect({ exitCode, stderr: exitCode === 0 ? "" : stderr }).toEqual({
+        exitCode: 0,
+        stderr: "",
+      });
+    },
+  );
+});
