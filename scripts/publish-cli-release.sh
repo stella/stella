@@ -86,6 +86,12 @@ is_complete() {
   done
 }
 
+# The commit the version tag names; empty when there is no tag.
+tag_commit() {
+  bash "$GH_RETRY_SCRIPT" api "repos/$repository/git/matching-refs/tags/$tag" \
+    --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha"
+}
+
 read_release
 draft=$(jq -r 'if .id == null then "absent" else (.draft | tostring) end' "$scratch/release.json")
 if [[ "$draft" == false ]]; then
@@ -116,8 +122,7 @@ case "$npm_status:$draft" in
   *) fail "npm answered HTTP $npm_status for @stll/cli $version." ;;
 esac
 if [[ "$npm_status" == 404 ]]; then
-  target=$(bash "$GH_RETRY_SCRIPT" api "repos/$repository/git/matching-refs/tags/$tag" \
-    --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+  target=$(tag_commit)
   [[ -z "$target" || "$target" == "$sha" ]] ||
     fail "$tag names $target, not the released commit $sha: publish a new CLI version."
 fi
@@ -142,8 +147,12 @@ case "$command" in
     if [[ "$draft" == true ]]; then
       bash "$GH_RETRY_SCRIPT" api --method DELETE "repos/$repository/releases/$(jq -r .id "$scratch/release.json")"
     fi
+    # GitHub lets a job token name a commit only while its workflow files are
+    # those of the default branch. An existing tag already names the commit.
+    source=(--verify-tag)
+    [[ -n "$target" ]] || source=(--target "$sha")
     bash "$script_dir/release-create-once.sh" "$repository" "$tag" \
-      --draft --latest=false --target "$sha" --title "stella CLI $version" \
+      --draft --latest=false "${source[@]}" --title "stella CLI $version" \
       --notes "Standalone executables of @stll/cli $version. checksums.txt lists their SHA-256 digests."
     bash "$script_dir/upload-release-assets.sh" "$repository" "$tag" "${files[@]}"
     read_release
@@ -151,6 +160,13 @@ case "$command" in
     bash "$GH_RETRY_SCRIPT" release edit "$tag" --repo "$repository" --draft=false --latest=false
     read_release
     [[ "$(jq -r .draft "$scratch/release.json")" == false ]] || fail "$tag is not public after publication."
+    # A tag that publication creates can take a moment to be listed.
+    for delay in 0 2 5 10; do
+      sleep "$delay"
+      target=$(tag_commit)
+      [[ -z "$target" ]] || break
+    done
+    [[ "$target" == "$sha" ]] || fail "$tag is public but names ${target:-no commit}, not the released commit $sha."
     echo "Published $tag"
     ;;
   *) usage ;;
