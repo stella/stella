@@ -184,11 +184,12 @@ mod tray_menu;
 mod types;
 mod unanswered_upload;
 mod updater;
-#[cfg(test)]
-mod window_permissions;
 mod window_placement;
 
 include!("command_manifest.rs");
+
+#[cfg(test)]
+mod window_permissions;
 
 macro_rules! generate_stella_handler {
   ($($path:path => $name:literal),* $(,)?) => {

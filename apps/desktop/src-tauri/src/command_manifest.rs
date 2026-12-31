@@ -133,6 +133,7 @@ macro_rules! with_stella_commands {
       onboarding::onboarding_get_snapshot => "onboarding_get_snapshot",
       onboarding::onboarding_get_account => "onboarding_get_account",
       onboarding::onboarding_advance => "onboarding_advance",
+      onboarding::onboarding_set_try_it_ready => "onboarding_set_try_it_ready",
       onboarding::onboarding_complete => "onboarding_complete",
       onboarding::onboarding_later => "onboarding_later",
       onboarding::onboarding_open_settings => "onboarding_open_settings",

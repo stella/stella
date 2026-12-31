@@ -387,6 +387,7 @@ const openWindow = async (
       // The updater is idle, so About shows only its check button.
       updater_state: () => ({ revision: 1, state: { status: "idle" } }),
       onboarding_get_snapshot: () => data.onboarding,
+      onboarding_set_try_it_ready: () => null,
       onboarding_advance: async () => {
         if (!data.onboardingNext) {
           return await Promise.withResolvers<never>().promise;
