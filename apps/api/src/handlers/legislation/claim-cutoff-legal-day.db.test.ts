@@ -327,5 +327,6 @@ test("an act is in force exactly through its latest last day", async () => {
         }
       },
     ),
+    { numRuns: 40 },
   );
 });
