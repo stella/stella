@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import {
   type AtCourtTextSection,
@@ -583,9 +584,11 @@ const applyMarginNumbering = ({
         continue;
       }
       const match = LEADING_BRACKET_MARGIN_RE.exec(block.plainText);
-      const num = match?.groups?.["num"];
-      if (match !== null && num !== undefined) {
-        candidates.push({ blockIndex, number: Number(num) });
+      const number = parseIntegerToken(match?.groups?.["num"], {
+        sign: "unsigned",
+      }).unwrapOr(undefined);
+      if (number !== undefined) {
+        candidates.push({ blockIndex, number });
       } else if (
         candidates.length === 0 &&
         block.role === "argumentation" &&

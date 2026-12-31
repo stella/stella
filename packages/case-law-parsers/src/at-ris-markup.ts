@@ -17,6 +17,7 @@
  */
 import { panic } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { pushEach } from "@stll/collections";
@@ -429,7 +430,9 @@ const extractTabMarginNumber = (
   const hasRest = children
     .slice(index + 1)
     .some((node) => hasVisibleContent(node));
-  return hasRest ? Number(raw) : undefined;
+  return hasRest
+    ? parseIntegerToken(raw, { sign: "unsigned" }).unwrapOr(undefined)
+    : undefined;
 };
 
 const pushBlock = (items: RisItem[], item: RisItem): void => {
@@ -483,12 +486,9 @@ const parsePositiveSpan = (raw: string | undefined): number | undefined => {
   if (raw === undefined) {
     return undefined;
   }
-  const trimmed = raw.trim();
-  if (!/^\d+$/u.test(trimmed)) {
-    return undefined;
-  }
-  const value = Number(trimmed);
-  return value >= 2 ? value : undefined;
+  return parseIntegerToken(raw.trim(), { sign: "unsigned", min: 2 }).unwrapOr(
+    undefined,
+  );
 };
 
 const flattenTableIntoInlines = (
@@ -711,11 +711,10 @@ const childListDepth = (node: Element, currentDepth: number): number => {
   if (!TYPED_LIST_CONTAINERS.has(node.name)) {
     return currentDepth;
   }
-  const ebene = attr(node, "ebene");
-  if (ebene !== undefined && /^[1-9]\d*$/u.test(ebene)) {
-    return Number(ebene);
-  }
-  return currentDepth + 1;
+  return parseIntegerToken(attr(node, "ebene"), {
+    sign: "unsigned",
+    min: 1,
+  }).unwrapOr(currentDepth + 1);
 };
 
 type ReadBlockContext = {
