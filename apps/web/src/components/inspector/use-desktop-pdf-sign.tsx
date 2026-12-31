@@ -228,15 +228,11 @@ export const useDesktopPdfSign = ({
 
   const retryAction = (request: PdfSignRequest) => ({
     label: t("common.retry"),
-    onClick: () => {
-      if (request.authority?.() === false) {
-        return;
-      }
+    onClick: () =>
       detachedUserAction(sign(request), {
         context: "use-desktop-pdf-sign.retry",
         failureMessage: t("errors.actionFailed"),
-      });
-    },
+      }),
   });
 
   type NotifyExpiredOptions = {
