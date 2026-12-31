@@ -52,6 +52,8 @@ export const COURT_WORDS = {
     "vylučuje",
     "vyzýva",
     "zakazuje",
+    // sk-us-ii-us-111-2015.content.json.gz, decoded XHTML line 85.
+    "zamietol",
     "zaplatenia",
     "zaplatiť",
     "zaraďuje",
@@ -69,7 +71,38 @@ export const COURT_WORDS = {
     "vrací",
     "zastavuje",
     "řízení",
+    // cz-ns-22-cdo-1717-2000.print.html.gz:58.
+    "zrušil",
+    // cz-ns-29-odo-231-2002.web.html.gz:129.
+    "uložil",
   ],
   // pl-tk-*.html.gz and HTML body of pl-kis-detail-07-wis-zm.json.gz.
-  pl: ["drobnych", "niektórych", "ustania", "zasad", "zasady"],
+  pl: [
+    "drobnych",
+    "niektórych",
+    "ustania",
+    "zasad",
+    "zasady",
+    // pl-courts-detail-303939.json.gz:1, textContent.
+    "zasądza",
+    "sprawy",
+    // pl-courts-detail-common.json.gz:1, textContent.
+    "odrzuca",
+    // pl-courts-dump-day.json.gz:1, items[5].textContent.
+    "uchyla",
+    "umarza",
+  ],
+  hu: [
+    // hu-bhgy-decision.docx, word/document.xml:1.
+    "bíró",
+    "ítéletet",
+    "határozat",
+    // hu-bhgy-decision.rtf:14.
+    "helybenhagyja",
+    // hu-bhgy-g-41582-2011-98.rtf:18,20,81,93 (CP1250).
+    "elutasítja",
+    "kötelezi",
+    "keresetében",
+    "ellenkérelmében",
+  ],
 } as const;

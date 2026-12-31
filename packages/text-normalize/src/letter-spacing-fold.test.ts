@@ -260,3 +260,28 @@ test("consecutive hard tracking gaps can alternate with ordinary tracking", () =
     "bude",
   );
 });
+
+test.each([
+  ["Soud z r u š i l rozsudek.", "Soud zrušil rozsudek."],
+  ["Súd u l o ž i l trest.", "Súd uložil trest."],
+  ["Sąd o d r z u c a apelację.", "Sąd odrzuca apelację."],
+  [
+    "A bíróság e l u t a s í t j a keresetet.",
+    "A bíróság elutasítja keresetet.",
+  ],
+  ["Súd z a m i e t o l žalobu.", "Súd zamietol žalobu."],
+  ["Sąd u c h y l a wyrok.", "Sąd uchyla wyrok."],
+  ["A bíróság k ö t e l e z i az alperest.", "A bíróság kötelezi az alperest."],
+])("retains attested emphasis in %s", (printed, expected) => {
+  expect(collapseSpacedLetters(printed)).toBe(expected);
+});
+
+test.each([
+  // The article is part of the same run. Keeping only a prefix would split it.
+  "A bíróság e l u t a s í t j a a keresetet.",
+  "Soud o d s u z u j e obžalovaného.",
+  "V I S S Z A S Z O L G Á L T A T Á S Á R A",
+  "Súd j e p o v i n n ý zaplatiť.",
+])("leaves unattested emphasis as printed in %s", (printed) => {
+  expect(collapseSpacedLetters(printed)).toBe(printed);
+});
