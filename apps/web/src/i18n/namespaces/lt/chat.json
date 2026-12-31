@@ -257,12 +257,12 @@
       "notConnected": "„Chrome“ papildinys įdiegtas, bet dar neprijungtas.",
       "notInstalled": "„Chrome“ papildinys dar neįdiegtas.",
       "page": "§ 2000 Bet kuri šalis gali atsisakyti sutarties iki jos įvykdymo. <passage>§ 2001 Atsisakymui būtinas rašytinis pranešimas kitai šaliai.</passage>",
-      "prompt": "Ką mano portale rašoma apie atsisakymą?",
+      "prompt": "Kas šioje svetainėje rašoma apie atsisakymą?",
       "reload": "„Chrome“ papildinys atnaujintas: įkelkite šią kortelę iš naujo.",
       "steps": {
         "ask": "Klausiate",
         "cited": "stella atsako",
-        "read": "stella skaito jūsų portalą"
+        "read": "stella skaito svetainę"
       },
       "updating": "Laukiama „Chrome“ papildinio atnaujinimo."
     },

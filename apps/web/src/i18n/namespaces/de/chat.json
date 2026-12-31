@@ -257,12 +257,12 @@
       "notConnected": "Chrome-Plugin ist installiert, aber noch nicht verbunden.",
       "notInstalled": "Chrome-Plugin ist noch nicht installiert.",
       "page": "§ 2000 Jede Partei kann vor der Leistung zurücktreten. <passage>§ 2001 Der Rücktritt erfordert eine schriftliche Erklärung gegenüber der anderen Partei.</passage>",
-      "prompt": "Was sagt mein Portal zum Rücktritt?",
+      "prompt": "Was steht auf dieser Website zum Rücktritt?",
       "reload": "Chrome-Plugin wurde aktualisiert: Laden Sie diesen Tab neu.",
       "steps": {
         "ask": "Sie fragen",
         "cited": "stella antwortet",
-        "read": "stella liest Ihr Portal"
+        "read": "stella liest die Website"
       },
       "updating": "Chrome-Plugin-Update ausstehend."
     },

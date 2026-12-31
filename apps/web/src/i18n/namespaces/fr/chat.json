@@ -257,12 +257,12 @@
       "notConnected": "Le plugin Chrome est installé, mais pas encore connecté.",
       "notInstalled": "Le plugin Chrome n'est pas encore installé.",
       "page": "§ 2000 Chaque partie peut résilier avant l'exécution. <passage>§ 2001 La résiliation exige une notification écrite à l'autre partie.</passage>",
-      "prompt": "Que dit mon portail sur la résiliation ?",
+      "prompt": "Que dit ce site sur la résiliation ?",
       "reload": "Le plugin Chrome a été mis à jour : rechargez cet onglet.",
       "steps": {
         "ask": "Vous demandez",
         "cited": "stella répond",
-        "read": "stella lit votre portail"
+        "read": "stella lit le site"
       },
       "updating": "Mise à jour du plugin Chrome en attente."
     },

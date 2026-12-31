@@ -257,12 +257,12 @@
       "notConnected": "Chrome plugin je nainštalovaný, ale ešte nie je pripojený.",
       "notInstalled": "Chrome plugin ešte nie je nainštalovaný.",
       "page": "§ 2000 Každá strana môže odstúpiť pred plnením. <passage>§ 2001 Odstúpenie vyžaduje písomné oznámenie druhej strane.</passage>",
-      "prompt": "Čo hovorí môj portál o odstúpení?",
+      "prompt": "Čo sa na tomto webe píše o odstúpení?",
       "reload": "Chrome plugin sa aktualizoval: načítajte túto kartu znova.",
       "steps": {
         "ask": "Opýtate sa",
         "cited": "stella odpovie",
-        "read": "stella číta váš portál"
+        "read": "stella si web prečíta"
       },
       "updating": "Čaká sa na aktualizáciu Chrome pluginu."
     },

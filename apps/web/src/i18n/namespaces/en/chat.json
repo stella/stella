@@ -257,12 +257,12 @@
       "notConnected": "Chrome plugin is installed but not connected yet.",
       "notInstalled": "Chrome plugin is not installed yet.",
       "page": "§ 2000 Either party may withdraw before performance. <passage>§ 2001 Withdrawal requires written notice to the other party.</passage>",
-      "prompt": "What does my portal say about withdrawal?",
+      "prompt": "What does this website say about withdrawal?",
       "reload": "Chrome plugin was updated: reload this tab to keep using it.",
       "steps": {
         "ask": "You ask",
         "cited": "stella answers",
-        "read": "stella reads your portal"
+        "read": "stella reads the website"
       },
       "updating": "Chrome plugin update pending."
     },

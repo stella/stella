@@ -257,12 +257,12 @@
       "notConnected": "Chrome spraudnis ir instalēts, bet vēl nav savienots.",
       "notInstalled": "Chrome spraudnis vēl nav instalēts.",
       "page": "§ 2000 Jebkura puse var atkāpties pirms izpildes. <passage>§ 2001 Atkāpšanai nepieciešams rakstisks paziņojums otrai pusei.</passage>",
-      "prompt": "Ko mans portāls saka par atkāpšanos?",
+      "prompt": "Kas šajā vietnē rakstīts par atkāpšanos?",
       "reload": "Chrome spraudnis tika atjaunināts: pārlādējiet šo cilni.",
       "steps": {
         "ask": "Jautājat",
         "cited": "stella atbild",
-        "read": "stella lasa jūsu portālu"
+        "read": "stella lasa vietni"
       },
       "updating": "Gaida Chrome spraudņa atjauninājumu."
     },

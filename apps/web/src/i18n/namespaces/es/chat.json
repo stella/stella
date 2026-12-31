@@ -257,12 +257,12 @@
       "notConnected": "El plugin de Chrome está instalado, pero aún no está conectado.",
       "notInstalled": "El plugin de Chrome aún no está instalado.",
       "page": "§ 2000 Cualquiera de las partes puede desistir antes del cumplimiento. <passage>§ 2001 El desistimiento requiere aviso por escrito a la otra parte.</passage>",
-      "prompt": "¿Qué dice mi portal sobre el desistimiento?",
+      "prompt": "¿Qué dice este sitio sobre el desistimiento?",
       "reload": "El plugin de Chrome se actualizó: recarga esta pestaña.",
       "steps": {
         "ask": "Preguntas",
         "cited": "stella responde",
-        "read": "stella lee tu portal"
+        "read": "stella lee el sitio"
       },
       "updating": "Actualización del plugin de Chrome pendiente."
     },

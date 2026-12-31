@@ -257,12 +257,12 @@
       "notConnected": "Chrome'i plugin on installitud, kuid pole veel ühendatud.",
       "notInstalled": "Chrome'i plugin pole veel installitud.",
       "page": "§ 2000 Kumbki pool võib enne täitmist lepingust taganeda. <passage>§ 2001 Taganemiseks tuleb teisele poolele saata kirjalik teade.</passage>",
-      "prompt": "Mida mu portaal taganemise kohta ütleb?",
+      "prompt": "Mida sellel saidil taganemise kohta öeldakse?",
       "reload": "Chrome'i plugin uuenes: laadige see kaart uuesti.",
       "steps": {
         "ask": "Küsite",
         "cited": "stella vastab",
-        "read": "stella loeb teie portaali"
+        "read": "stella loeb saiti"
       },
       "updating": "Chrome'i plugina uuendus ootel."
     },
