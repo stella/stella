@@ -131,6 +131,7 @@ const createClientInvoice = createSafeRootHandler(
       });
       const invoiceDetails = { ...details, taxableSupplyDate };
       const made = await createDraftInvoice(tx, {
+        clientMatters: matters,
         actorUserId: user.id,
         memberRole,
         organizationId: session.activeOrganizationId,
@@ -174,7 +175,9 @@ const createClientInvoice = createSafeRootHandler(
       for (const matter of matters.slice(1)) {
         // db-await-in-loop: bounded matter groups share one transaction and invoice lock
         const attached = await appendClientInvoiceMatter(tx, {
+          clientMatters: matters,
           actorUserId: user.id,
+          memberRole,
           created: made.value,
           body: createInvoiceInput({
             ...invoiceDetails,

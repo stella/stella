@@ -89,6 +89,8 @@ test("Back, the tab switcher and Close do not move when the header loads", async
     );
     // A vacuous pass would measure controls the phone does not show.
     expect(pending?.switcher.width, `switcher shown at ${width}px`).toBe(32);
+    expect(pending?.back.width).toBe(44);
+    expect(pending?.back.height).toBe(44);
     expect(loaded, `header at ${width}px`).toEqual(pending);
   }
 });

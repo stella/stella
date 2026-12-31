@@ -223,8 +223,28 @@ describe("an hour of work through lowering, taking off, billing again, issue and
       for (const entry of [hour, other]) {
         // db-await-in-loop: two refusals, one per entry.
         expect(await tryInvoice({ timeEntryIds: [entry] })).toMatchObject({
-          code: 400,
+          code: 409,
+          response: {
+            code: "time_entry_invoiced",
+            existingInvoice: {
+              workspaceId: ids.wsA1,
+              invoiceId: entry === hour ? second : first,
+            },
+          },
         });
+      }
+      const together = await tryInvoice({ timeEntryIds: [hour, other] });
+      expect(together).toMatchObject({
+        code: 409,
+        response: { code: "time_entry_invoiced" },
+      });
+      if (first === second) {
+        expect(together).toHaveProperty("response.existingInvoice", {
+          workspaceId: ids.wsA1,
+          invoiceId: first,
+        });
+      } else {
+        expect(together).not.toHaveProperty("response.existingInvoice");
       }
       expect([await placeOf(hour), await placeOf(other)]).toEqual([
         on(second),

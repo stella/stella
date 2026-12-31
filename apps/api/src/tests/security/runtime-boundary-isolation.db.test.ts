@@ -332,6 +332,15 @@ describe("runtime boundary isolation", () => {
       {
         id: createSafeId<"property">(),
         workspaceId: matterB,
+        name: "Summary",
+        content: { type: "text", version: 1 },
+        tool: { version: 1, type: "manual-input" },
+        status: "fresh",
+        kinds: ["document"],
+      },
+      {
+        id: createSafeId<"property">(),
+        workspaceId: matterB,
         name: "File",
         content: { type: "file", version: 1 },
         tool: { version: 1, type: "manual-input" },

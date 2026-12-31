@@ -10,7 +10,7 @@ describe("version refresh after navigation", () => {
     expect(
       shouldRefreshAfterNavigation({
         currentPathname: "/workspaces/active-matter",
-        detectedPathname: "/workspaces/active-matter",
+        previousPathname: "/workspaces/active-matter",
         isReloadHeld: false,
       }),
     ).toBe(false);
@@ -20,7 +20,7 @@ describe("version refresh after navigation", () => {
     expect(
       shouldRefreshAfterNavigation({
         currentPathname: "/workspaces",
-        detectedPathname: "/workspaces/active-matter",
+        previousPathname: "/workspaces/active-matter",
         isReloadHeld: false,
       }),
     ).toBe(true);
@@ -30,7 +30,7 @@ describe("version refresh after navigation", () => {
     expect(
       shouldRefreshAfterNavigation({
         currentPathname: "/workspaces",
-        detectedPathname: "/workspaces/active-matter",
+        previousPathname: "/workspaces/active-matter",
         isReloadHeld: true,
       }),
     ).toBe(false);

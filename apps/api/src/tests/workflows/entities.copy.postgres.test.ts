@@ -41,6 +41,8 @@ testPostgresWriteWorkflow(
               entityId,
               entityIds: [entityId],
               field: null,
+              droppedColumns: [],
+              droppedFiles: { count: 0, files: [] },
             }),
           },
           created: (id) => ({

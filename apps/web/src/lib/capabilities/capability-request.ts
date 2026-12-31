@@ -86,6 +86,7 @@ export type AppOnlyWriteId =
   | "chat.threads.shares.matter.set"
   | "chat.threads.shares.members.delete"
   | "chat.threads.shares.members.update"
+  | "chat.tool-grants.delete"
   | "chat.turns.request.answer"
   | "chat.turns.steer"
   | "clauses.export.read"

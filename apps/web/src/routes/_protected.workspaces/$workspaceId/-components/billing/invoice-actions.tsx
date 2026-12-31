@@ -438,7 +438,11 @@ const InvoiceStepButton = ({
           transition={transition}
         >
           <CheckIcon className="size-3.5" />
-          {t("billing.invoices.finalize")}
+          {t(
+            transition.paymentReview
+              ? "billing.invoiceComposer.issueInvoice"
+              : "billing.invoices.finalize",
+          )}
         </InvoiceTransitionButton>
       );
     case "send":

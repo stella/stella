@@ -15,6 +15,7 @@ import {
 } from "@/components/chat/chat-ui-tools";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -57,6 +58,43 @@ export const chatToolGrantsOptions = ({
 export type ChatToolGrantsResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof chatToolGrantsOptions>["queryFn"]>>
 >;
+
+/** The approvals the user gave for every chat, as Settings lists them. */
+export const standingToolGrantsOptions = ({
+  activeOrganizationId,
+  userId,
+}: Omit<ChatToolGrantsKey, "threadId">) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.standingToolGrants(activeOrganizationId, userId),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.chat["tool-grants"].get({ query: {}, fetch: { signal } }),
+        ),
+      staleTime: 0,
+      retry: false,
+    }),
+    {
+      // Disconnecting a service takes its permission along.
+      resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.MCP_CONNECTOR],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId,
+      },
+    },
+  );
+
+export type StandingToolGrant = ChatToolGrantsResponse["grants"][number];
+
+export const removeStandingToolGrant = async (id: string) =>
+  await invokeAppOnlyWrite("chat.tool-grants.delete", async () =>
+    unwrapApiResponse(
+      await api.chat["tool-grants"]({
+        grantId: toSafeId<"chatToolGrant">(id),
+      }).delete(),
+    ),
+  );
 
 /** Whether the API holds a grant covering `toolName` in this conversation now. */
 const readChatToolGrantCoverage = async ({
@@ -145,7 +183,5 @@ const toApprovalGrant = (
   if (grant.toolName !== null) {
     return isToolApprovalGrant(grant.toolName) ? grant.toolName : null;
   }
-  return grant.mcpConnectorToolNamespace === null
-    ? null
-    : getExternalMcpConnectorApprovalGrant(grant.mcpConnectorToolNamespace);
+  return getExternalMcpConnectorApprovalGrant(grant.mcpConnectorToolNamespace);
 };

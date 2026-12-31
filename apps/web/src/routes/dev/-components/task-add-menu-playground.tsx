@@ -3,11 +3,14 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import {
+  MetadataGrid,
+  MetadataRow,
+} from "@/components/inspector/metadata-section";
+import {
   TaskActionRow,
   TaskAddMenuView,
   TaskFacts,
 } from "@/components/workspaces/tasks/task-add-menu";
-import { MetadataRow } from "@/components/workspaces/tasks/task-metadata";
 import { TaskNameField } from "@/components/workspaces/tasks/task-name-field";
 import { useMessageLocale } from "@/i18n/message-locale";
 
@@ -37,13 +40,18 @@ export const TaskAddMenuPlayground = () => {
         tabId="playground"
         updatedAt="2026-01-03T09:00:00.000Z"
       />
-      <TaskFacts>
-        <div data-slot="task-fact">
-          <MetadataRow label={t("inbox.evidence.dueAt")}>
-            {t("common.today")}
-          </MetadataRow>
-        </div>
-      </TaskFacts>
+      <MetadataGrid>
+        <TaskFacts>
+          <div
+            className="col-span-full grid grid-cols-subgrid"
+            data-slot="task-fact"
+          >
+            <MetadataRow as="div" label={t("inbox.evidence.dueAt")}>
+              {t("common.today")}
+            </MetadataRow>
+          </div>
+        </TaskFacts>
+      </MetadataGrid>
       {[0, 2].map((count) => (
         <TaskActionRow
           key={count}

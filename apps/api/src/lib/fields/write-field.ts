@@ -313,7 +313,7 @@ const readReplacedField = async ({
 // (property content types never include clip), and the variants that carry no
 // `value` answer for themselves: a money amount of zero is an amount, and a
 // person is empty only when unnamed.
-const isEmptyContent = (content: FieldWriteContent): boolean => {
+export const isEmptyContent = (content: FieldWriteContent): boolean => {
   switch (content.type) {
     case "text":
     case "single-select":

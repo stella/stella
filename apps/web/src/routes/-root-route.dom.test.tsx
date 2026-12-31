@@ -41,6 +41,7 @@ const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
 const { installPreloadErrorRecovery } =
   await import("@/lib/preload-error-recovery");
+const { registerUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { Route: rootRoute } = await import("@/routes/__root");
 const { Route: protectedRoute } = await import("@/routes/_protected");
@@ -148,6 +149,12 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
       });
       await screen.findByText(NEXT_PAGE);
     },
+    goBackToFirstPage: async () => {
+      await act(async () => {
+        await router.navigate({ href: "/first" });
+      });
+      await screen.findByText(FIRST_PAGE);
+    },
   };
 };
 
@@ -204,6 +211,23 @@ test.each([
   },
 );
 
+test("a page change held while a save runs leaves the next one to reload, also back to the page the version was seen on", async () => {
+  const reload = spyOn(window.location, "reload").mockImplementation(
+    () => undefined,
+  );
+  const app = await openApp("/first", "1.3.0");
+  await screen.findByText(FIRST_PAGE);
+  await app.readServerVersion();
+
+  const release = registerUnsavedWork();
+  await app.openNextPage();
+  expect(reload).not.toHaveBeenCalled();
+
+  release();
+  await app.goBackToFirstPage();
+  await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+});
+
 test("after a newer server version was seen, a hidden page somebody typed on reloads only once they went on", async () => {
   const reload = spyOn(window.location, "reload").mockImplementation(
     () => undefined,
@@ -233,6 +257,26 @@ test("after a newer server version was seen, a hidden page somebody typed on rel
   showPage("hidden");
   expect(reload).toHaveBeenCalledTimes(1);
   window.history.replaceState(null, "", "/first");
+});
+
+test("after a newer server version was seen, the page reloads only with a connection", async () => {
+  const reload = spyOn(window.location, "reload").mockImplementation(
+    () => undefined,
+  );
+  let isOnline = false;
+  spyOn(navigator, "onLine", "get").mockImplementation(() => isOnline);
+  const app = await openApp("/first", "1.3.0");
+  await screen.findByText(FIRST_PAGE);
+  await app.readServerVersion();
+
+  spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await app.openNextPage();
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(reload).not.toHaveBeenCalled();
+
+  isOnline = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(reload).toHaveBeenCalledTimes(1);
 });
 
 test("an address no page answers says it was not found", async () => {

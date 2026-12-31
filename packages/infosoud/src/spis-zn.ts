@@ -7,13 +7,20 @@ import {
 import { InfoSoudParseError } from "./errors.js";
 import type { SpisZn } from "./types.js";
 
-const SPIS_ZN_SEPARATOR_PATTERN = String.raw`(?:[/_]\s*|\s+)`;
+const SPIS_ZN_START = String.raw`(?<cisloSenatu>\d{1,15})\s*(?<druhVeci>[A-Za-z]+)\s*(?<bcVec>\d{1,15})`;
+const SPIS_ZN_YEAR = String.raw`(?<rocnik>[1-9]\d{3})`;
 
-const SPIS_ZN_BODY = String.raw`(?<cisloSenatu>\d{1,15})\s*(?<druhVeci>[A-Za-z]+)\s*(?<bcVec>\d{1,15})\s*${SPIS_ZN_SEPARATOR_PATTERN}(?<rocnik>[1-9]\d{3})`;
+// The blanks stand inside each choice, so a run of them is read in one way.
+const SPIS_ZN_BODY = String.raw`${SPIS_ZN_START}(?:\s*[/_]\s*|\s+)${SPIS_ZN_YEAR}`;
 
-// For inputs that carry the court in a separate field.
+/**
+ * For inputs that carry the court in a separate field. Published in a tool's
+ * input schema, where another spelling of the same rule counts as another
+ * rule, so it keeps its own. It reads a run of blanks in several ways: check
+ * the length of a text first.
+ */
 export const SPIS_ZN_WITHOUT_COURT_PATTERN: RegExp = new RegExp(
-  String.raw`^${SPIS_ZN_BODY}$`,
+  String.raw`^${SPIS_ZN_START}\s*(?:[/_]\s*|\s+)${SPIS_ZN_YEAR}$`,
   "u",
 );
 
@@ -23,7 +30,7 @@ const SPIS_ZN_PATTERN = new RegExp(
 );
 
 const SPIS_ZN_WITH_TAIL_PATTERN = new RegExp(
-  String.raw`^(?<spis>${SPIS_ZN_BODY})(?:\s+(?<tail>.+))?$`,
+  String.raw`^(?<spis>${SPIS_ZN_BODY})(?:\s+(?<tail>\S.*))?$`,
   "u",
 );
 

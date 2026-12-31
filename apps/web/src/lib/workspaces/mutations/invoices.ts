@@ -359,8 +359,14 @@ const unreadStateOf = (
 /** The invoice's own query, which the caller already observes. */
 type InvoiceRead = {
   data:
-    | (Pick<InvoiceDetail, "updatedAt"> &
-        Partial<Pick<InvoiceDetail, "paymentInstruction">>)
+    | Pick<
+        InvoiceDetail,
+        | "updatedAt"
+        | "paymentInstruction"
+        | "buyerName"
+        | "totalAmount"
+        | "currency"
+      >
     | undefined;
   dataUpdatedAt: number;
   error: unknown;
@@ -403,7 +409,14 @@ type InvoiceTransitionRunOptions = {
 };
 
 export type InvoiceTransition = {
-  paymentInstruction?: InvoicePaymentInstruction | null | undefined;
+  paymentReview:
+    | (Pick<
+        InvoiceDetail,
+        "buyerName" | "totalAmount" | "currency" | "updatedAt"
+      > & {
+        method: InvoicePaymentInstruction;
+      })
+    | null;
   state: InvoiceTransitionState;
   /** The version of the shown invoice; undefined before it was read. */
   version: string | undefined;
@@ -526,7 +539,15 @@ export const useInvoiceTransition = ({
   return {
     state,
     version,
-    paymentInstruction: read.data?.paymentInstruction,
+    paymentReview: read.data?.paymentInstruction
+      ? {
+          method: read.data.paymentInstruction,
+          updatedAt: read.data.updatedAt,
+          buyerName: read.data.buyerName,
+          totalAmount: read.data.totalAmount,
+          currency: read.data.currency,
+        }
+      : null,
     isOutdated: isInvalidated && read.isFetching,
     run: async (
       action,

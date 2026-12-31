@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -25,6 +25,7 @@ import { BracesIcon, RepeatIcon, SplitIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useDocxShapeSafety } from "@/components/docx/use-docx-shape-safety";
+import { framePart } from "@/components/frame-part";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 
@@ -113,10 +114,14 @@ import {
 import { filledByForFieldMeta } from "@/routes/knowledge/-components/template-studio-suggestions";
 import { useSaveTemplateDocument } from "@/routes/knowledge/-components/use-save-template-document";
 
-const DocxEditor = lazy(async () => {
-  const m = await import("@/components/docx/app-docx-editor");
-  return { default: m.DocxEditor };
-});
+const DocxEditor = framePart(
+  async () => {
+    const m = await import("@/components/docx/app-docx-editor");
+    return { default: m.DocxEditor };
+  },
+  "inline",
+  ({ readOnly }) => (readOnly ? <TemplateDocumentPending /> : null),
+);
 
 const MAKE_FIELD_CONTEXT_ID = "make-field";
 const WRAP_IF_CONTEXT_ID = "wrap-if";
@@ -1768,15 +1773,13 @@ const TemplateStudioSurface = ({
 
   if (!shapesAllowed) {
     return (
-      <Suspense fallback={<TemplateDocumentPending />}>
-        <DocxEditor
-          accessibleName={name}
-          documentBuffer={docBuffer}
-          mode="viewing"
-          readOnly
-          showToolbar={false}
-        />
-      </Suspense>
+      <DocxEditor
+        accessibleName={name}
+        documentBuffer={docBuffer}
+        mode="viewing"
+        readOnly
+        showToolbar={false}
+      />
     );
   }
 
@@ -1786,39 +1789,37 @@ const TemplateStudioSurface = ({
           popover anchor over the doc. */}
       <div className="relative min-h-0 flex-1" ref={overlayHostRef}>
         <div className="h-full overflow-auto">
-          <Suspense fallback={null}>
-            <DocxEditor
-              ref={editorRef}
-              accessibleName={name}
-              autoOpenReviewSidebar={false}
-              className="h-full"
-              documentBuffer={docBuffer}
-              initialZoom="fit-width"
-              loadingIndicator={null}
-              onChange={handleEditorChange}
-              onEditorViewReady={handleViewReady}
-              onCustomContextAction={(id, range) => {
-                if (id === MAKE_FIELD_CONTEXT_ID) {
-                  makeField(range);
-                }
-                if (id === WRAP_IF_CONTEXT_ID) {
-                  wrapBlockWithMirrorOffer("if", range);
-                }
-                if (id === WRAP_EACH_CONTEXT_ID) {
-                  wrapBlockWithMirrorOffer("for", range);
-                }
-              }}
-              customContextMenuItems={makeFieldContextItems}
-              onSelectionChange={(state) => {
-                setHasSelection(state?.hasSelection ?? false);
-                syncSelection();
-              }}
-              onSelectionTextChange={selectionGesture.onSelectionTextChange}
-              onSlashMenuChange={slashMenu.onSlashMenuChange}
-              onSlashMenuKeyAction={slashMenu.onSlashMenuKeyAction}
-              showTemplateDirectives={showDirectives}
-            />
-          </Suspense>
+          <DocxEditor
+            ref={editorRef}
+            accessibleName={name}
+            autoOpenReviewSidebar={false}
+            className="h-full"
+            documentBuffer={docBuffer}
+            initialZoom="fit-width"
+            loadingIndicator={null}
+            onChange={handleEditorChange}
+            onEditorViewReady={handleViewReady}
+            onCustomContextAction={(id, range) => {
+              if (id === MAKE_FIELD_CONTEXT_ID) {
+                makeField(range);
+              }
+              if (id === WRAP_IF_CONTEXT_ID) {
+                wrapBlockWithMirrorOffer("if", range);
+              }
+              if (id === WRAP_EACH_CONTEXT_ID) {
+                wrapBlockWithMirrorOffer("for", range);
+              }
+            }}
+            customContextMenuItems={makeFieldContextItems}
+            onSelectionChange={(state) => {
+              setHasSelection(state?.hasSelection ?? false);
+              syncSelection();
+            }}
+            onSelectionTextChange={selectionGesture.onSelectionTextChange}
+            onSlashMenuChange={slashMenu.onSlashMenuChange}
+            onSlashMenuKeyAction={slashMenu.onSlashMenuKeyAction}
+            showTemplateDirectives={showDirectives}
+          />
         </div>
         {slashMenu.renderState !== null && (
           <TemplateStudioSlashMenu {...slashMenu.renderState} />

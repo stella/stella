@@ -35,6 +35,7 @@ import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
 import {
   MetadataBlank,
   MetadataFold,
+  MetadataGrid,
   MetadataRow,
   revealFold,
 } from "@/components/inspector/metadata-section";
@@ -526,18 +527,21 @@ const EntityMetadataContent = ({
     if (handleJustifyClick) {
       return (
         <div
-          className={cn("rounded-md", isActive && "bg-accent")}
+          className={cn(
+            "col-span-full grid grid-cols-subgrid rounded-md",
+            isActive && "bg-accent",
+          )}
           key={field.id + field.propertyId}
         >
           <Button
             aria-pressed={isActive}
-            className="flex w-full"
+            className="col-span-full grid w-full grid-cols-subgrid"
             onClick={handleJustifyClick}
             variant="plain"
           >
             <span
               className={cn(
-                "block w-full rounded-md",
+                "col-span-full grid w-full grid-cols-subgrid rounded-md",
                 !isActive && "hover:bg-accent",
               )}
             >
@@ -545,7 +549,7 @@ const EntityMetadataContent = ({
             </span>
           </Button>
           {isActive && activeJustification && fileFieldId !== null && (
-            <div className="mx-2 mb-2 max-h-48 overflow-y-auto ps-3">
+            <div className="col-span-full mx-2 mb-2 max-h-48 overflow-y-auto ps-3">
               <div className="text-muted-foreground mb-1 text-xs font-medium">
                 {t("workspaces.justification")}
               </div>
@@ -563,7 +567,14 @@ const EntityMetadataContent = ({
         </div>
       );
     }
-    return <div key={field.id + field.propertyId}>{fieldBody}</div>;
+    return (
+      <div
+        className="col-span-full grid grid-cols-subgrid"
+        key={field.id + field.propertyId}
+      >
+        {fieldBody}
+      </div>
+    );
   };
 
   return (
@@ -588,54 +599,60 @@ const EntityMetadataContent = ({
           }}
           unusual={unusual}
         />
-        <div className="flex flex-col px-2 py-3">
-          {/* A person is shown as a person here, the same as everywhere else
+        <MetadataGrid>
+          <div className="grid grid-cols-subgrid px-2 py-3">
+            {/* A person is shown as a person here, the same as everywhere else
               in the app; a bare name in a panel of machine fields read as one
               more string. Version and its timestamp answer the same question
               ("which revision am I looking at, and when"), so they share a
               row instead of being read as two unrelated facts. */}
-          <PersonRow
-            label={t("inspector.metadata.lastUpdatedBy")}
-            isPending={versionsDataView.type === "pending"}
-            person={currentVersion?.author ?? null}
-          />
-          <ReadOnlyRow
-            isPending={versionsDataView.type === "pending"}
-            label={t("common.version")}
-            title={
-              updatedAtIso === null
-                ? undefined
-                : formatFullTimestamp(updatedAtIso)
-            }
-            trailing={
-              documentReference === null ? null : (
-                <DocumentReferenceChip reference={documentReference} />
-              )
-            }
-            value={
-              versionLabel === null || updatedAtIso === null
-                ? versionLabel
-                : `${versionLabel} · ${formatRelativeTime(updatedAtIso)}`
-            }
-          />
-          {currentVersion?.browserDownload ? (
-            <BrowserDownloadRows origin={currentVersion.browserDownload} />
-          ) : null}
-        </div>
+            <PersonRow
+              label={t("inspector.metadata.lastUpdatedBy")}
+              isPending={versionsDataView.type === "pending"}
+              person={currentVersion?.author ?? null}
+            />
+            <ReadOnlyRow
+              isPending={versionsDataView.type === "pending"}
+              label={t("common.version")}
+              title={
+                updatedAtIso === null
+                  ? undefined
+                  : formatFullTimestamp(updatedAtIso)
+              }
+              trailing={
+                documentReference === null ? null : (
+                  <DocumentReferenceChip reference={documentReference} />
+                )
+              }
+              value={
+                versionLabel === null || updatedAtIso === null
+                  ? versionLabel
+                  : `${versionLabel} · ${formatRelativeTime(updatedAtIso)}`
+              }
+            />
+            {currentVersion?.browserDownload ? (
+              <BrowserDownloadRows origin={currentVersion.browserDownload} />
+            ) : null}
+          </div>
 
-        {/* What the matter records about the document is what people come
+          {/* What the matter records about the document is what people come
             for, so it stands above what the file says about itself. One list:
             the sparkle says which columns AI filled. */}
-        {columnFields.length > 0 && (
-          <section className="border-t py-3">
-            <Heading className="mx-4 mb-1.5" level={3} variant="label">
-              {t("inspector.metadata.matterColumnsHeading")}
-            </Heading>
-            <div className="flex flex-col px-2">
-              {columnFields.map(renderField)}
-            </div>
-          </section>
-        )}
+          {columnFields.length > 0 && (
+            <section className="grid grid-cols-subgrid border-t py-3">
+              <Heading
+                className="col-span-full mx-4 mb-1.5"
+                level={3}
+                variant="label"
+              >
+                {t("inspector.metadata.matterColumnsHeading")}
+              </Heading>
+              <div className="col-span-full grid grid-cols-subgrid px-2">
+                {columnFields.map(renderField)}
+              </div>
+            </section>
+          )}
+        </MetadataGrid>
         <DocumentCitationsPanelSection
           entity={entity}
           fileFieldId={fileFieldId}

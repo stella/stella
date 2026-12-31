@@ -728,14 +728,17 @@
       "mcpTitle": "MCP-szerver",
       "mcpUrlLabel": "Szerver URL-je",
       "permissions": {
-        "description": "Amit az AI kérdés nélkül megtehet a számítógépén.",
-        "empty": "Nincs mentett engedély.",
-        "limited": "Ezek az engedélyek jelenleg nem érvényesek.",
+        "description": "Ha visszavon egy engedélyt, az AI a következő üzenetétől újra kérdezni fog.",
+        "limited": "Az „{label}” jelölésű engedélyek jelenleg nem érvényesek.",
         "loadFailed": "Az engedélyeket nem sikerült betölteni.",
+        "more": "{count, plural, one {+ # további} other {+ # további}}",
         "open": "Keresés a weben és a talált oldalak megnyitása",
-        "remove": "A(z) {program} engedélyének visszavonása",
+        "remove": "Engedély visszavonása: {name}",
         "removeFailed": "Nem sikerült visszavonni az engedélyt. Próbálja újra.",
-        "search": "Keresés a weben"
+        "search": "Keresés a weben",
+        "serviceEverything": "Bármi, a küldést és a törlést is beleértve",
+        "serviceReading": "Csak az, amit a szolgáltatás olvasásként jelöl meg",
+        "unknown": "Ismeretlen engedély"
       },
       "privateCredentialOnly": "Csak privát hitelesítő adat",
       "restricted": "Az irodában csak a kijelölt tagok csatlakoztathatnak alkalmazásokat. Forduljon a rendszergazdához.",

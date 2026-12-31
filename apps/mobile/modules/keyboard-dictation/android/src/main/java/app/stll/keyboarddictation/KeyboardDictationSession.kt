@@ -95,6 +95,14 @@ object KeyboardDictationSession {
   private var active = false
   private var phase = "ready"
   private var currentJobId: String? = null
+  private var insertion: Map<String, Any>? = null
+
+  @Synchronized
+  fun inserted(jobId: String) {
+    insertion = mapOf("jobId" to jobId, "at" to System.currentTimeMillis().toDouble())
+    emitStatus()
+  }
+
   private var currentRules = ChunkRules()
   private var warmUntilMs: Long = 0L
 
@@ -299,7 +307,13 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
+  fun endPractice() {
+    insertion = null
+  }
+
+  @Synchronized
   fun end() {
+    insertion = null
     if (phase == "recording") {
       cancelCaptureLocked()
     }
@@ -452,6 +466,7 @@ object KeyboardDictationSession {
         put("warmUntil", warmUntilMs.toDouble())
       }
       currentJobId?.let { put("jobId", it) }
+      insertion?.let { put("inserted", it) }
       if (seenAt > 0L) {
         put("keyboardSeenAt", seenAt.toDouble())
       }

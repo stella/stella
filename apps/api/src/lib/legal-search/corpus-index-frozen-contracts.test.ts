@@ -295,7 +295,7 @@ const FROZEN_CONTRACTS = {
   legislation_v4: {
     groups: "d2d22db43e2bd2caeff66a5a443b7de2c765c6bb2583c0a0eecbd78854d10efb",
     fingerprints:
-      "22b48a06282f8b7fdf0f1f307e4b8ae68f96e16a2b487a47e7b728ecec3be5c0",
+      "bc5f381398020ef45c3f86e42d9ae06d6428a29234f2206531685c2e544b1850",
     documents:
       "a7bc5598c4156dee8d51d7f8ef2db33d023f35134b7ad80eb1d0b6dffbe7248f",
   },

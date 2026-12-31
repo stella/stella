@@ -264,6 +264,7 @@ test.each([false, true])(
       name: messages.workspaces.lists.addDate,
     });
     expect(screen.getAllByText(task.name)).toHaveLength(1);
+    expect(screen.getByText(messages.tasks.priorityValues.none)).toBeDefined();
     expect(screen.queryByText(messages.tasks.owner)).toBeNull();
     if (!populated) {
       expect(
@@ -273,6 +274,7 @@ test.each([false, true])(
       ).toBeNull();
       expect(screen.queryByText(messages.tasks.links)).toBeNull();
       await openDetails();
+      expect(screen.getByText(messages.common.edited)).toBeDefined();
       expect(screen.queryByText(messages.tasks.activity)).toBeNull();
       expect(screen.queryByText(messages.tasks.noActivity)).toBeNull();
       expect(

@@ -380,6 +380,8 @@ export const RESULT_BOUNDARY_GLOBS = [
   // folio's tool executor reads comments through a bridge that answers with a
   // list; it is the boundary that turns the bridge's throw into a refused call.
   "apps/web/src/components/docx/docx-agent-bridge.ts",
+  // React needs the original render error rethrown to the parent boundary and cannot consume a Result.
+  "apps/web/src/components/lazy-part.tsx",
   // TanStack Query consumes read failures through queryFn Promise rejection;
   // this adapter translates typed Result errors at that framework boundary.
   "apps/web/src/lib/errors/query-result.ts",

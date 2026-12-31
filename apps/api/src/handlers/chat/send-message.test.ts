@@ -270,6 +270,11 @@ const noMemberIdentity = {
   innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
 };
 
+const noStoredGrants = {
+  leftJoin: () => noStoredGrants,
+  where: () => ({ limit: async () => [] }),
+};
+
 const fromSharedReads = (table: unknown, otherwise: () => unknown) => {
   if (table === member) {
     return noMemberIdentity;
@@ -279,7 +284,7 @@ const fromSharedReads = (table: unknown, otherwise: () => unknown) => {
   }
   // The turn loads the user's stored approval grants; these users have none.
   if (table === chatToolGrants) {
-    return { leftJoin: () => ({ where: () => ({ limit: async () => [] }) }) };
+    return noStoredGrants;
   }
   return otherwise();
 };

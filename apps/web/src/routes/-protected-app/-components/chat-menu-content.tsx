@@ -1,24 +1,18 @@
-import { Suspense } from "react";
-import type { ReactNode } from "react";
-
 import { NewChatIcon } from "@stll/ui/icons";
 import { MenuItem } from "@stll/ui/menu";
 
-export const ChatMenuContent = ({
-  children,
-  label,
-}: {
-  children: ReactNode;
-  label: string;
-}) => (
-  <Suspense
-    fallback={
-      <MenuItem disabled>
-        <NewChatIcon />
-        {label}
-      </MenuItem>
-    }
-  >
-    {children}
-  </Suspense>
+export const ChatMenuPending = ({ label }: { label: string }) => (
+  <MenuItem disabled>
+    <NewChatIcon />
+    {label}
+  </MenuItem>
 );
+
+// Use the menu's roving focus and leave it open while the item retries.
+export const chatMenuFailure = {
+  action: (label: string, run: () => void) => (
+    <MenuItem closeOnClick={false} onClick={run}>
+      {label}
+    </MenuItem>
+  ),
+};

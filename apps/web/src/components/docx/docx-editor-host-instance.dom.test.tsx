@@ -12,6 +12,9 @@ registerDomEnvironment({ url: "http://localhost:3000/document" });
 const { act, cleanup, fireEvent, render } =
   await import("@testing-library/react");
 const { useContext } = await import("react");
+const { IntlProvider } = await import("use-intl");
+const { default: messages } = await import("@/i18n/langs/en.json");
+const { DocxEditorSlot, DocxEditorHost } = await import("./docx-editor-host");
 const browser = await import("./docx-browser-editor");
 const { DocxReadingPlaceContext, readDocxPosition } =
   await import("./docx-reading-position");
@@ -47,6 +50,65 @@ const Reader = ({
     </div>
   );
 };
+
+test("the editor load notice replaces the shell in its current pane and retries there", async () => {
+  spyOn(browser, "DocxBrowserEditor").mockImplementation(Reader);
+  const retry = Promise.withResolvers<{ default: typeof HostedDocxEditor }>();
+  const load = mock(async () => await retry.promise);
+  load.mockRejectedValueOnce(
+    new TypeError("Failed to fetch dynamically imported module"),
+  );
+  const doc = {
+    workspaceId: "matter",
+    entityId: "entity",
+    fileFieldId: "field",
+    propertyId: "property",
+  };
+  const bindings = { onClose: () => undefined };
+  const pending = <div data-testid="pending" />;
+  const page = (full: boolean) => (
+    <IntlProvider locale="en" messages={messages}>
+      <DocxEditorHost load={load} />
+      <section
+        data-testid={full ? "main" : "panel"}
+        key={full ? "main" : "panel"}
+      >
+        <DocxEditorSlot
+          document={doc}
+          bindings={bindings}
+          canUnlock
+          isEditing={false}
+          fallback={pending}
+          {...(full
+            ? { slot: DOCX_EDITOR_SLOT.main }
+            : { slot: DOCX_EDITOR_SLOT.inspector, initialPosition: undefined })}
+        />
+      </section>
+    </IntlProvider>
+  );
+  const view = render(page(false), { onCaughtError: () => undefined });
+  const notice = await view.findByRole("alert");
+  expect(view.getByTestId("panel").contains(notice)).toBe(true);
+  expect(view.queryByTestId("pending")).toBeNull();
+  view.rerender(page(true));
+  expect(
+    view.getByTestId("main").contains(await view.findByRole("alert")),
+  ).toBe(true);
+  expect(load).toHaveBeenCalledTimes(1);
+  fireEvent.click(view.getByRole("button", { name: messages.common.retry }));
+  await view.findByTestId("pending");
+  await act(async () => {
+    retry.resolve({ default: HostedDocxEditor });
+    await retry.promise;
+  });
+  expect(
+    view
+      .getByTestId("main")
+      .contains(await view.findByRole("button", { name: replaceLabel })),
+  ).toBe(true);
+  expect(view.queryByTestId("pending")).toBeNull();
+  expect(load).toHaveBeenCalledTimes(2);
+});
 
 const open = (full: boolean) => {
   spyOn(browser, "DocxBrowserEditor").mockImplementation(Reader);

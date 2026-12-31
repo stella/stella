@@ -94,7 +94,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.AT_COURTS]: 17,
 
-  [ADAPTER_KEYS.AT_FINDOK]: 19,
+  [ADAPTER_KEYS.AT_FINDOK]: 20,
 
   [ADAPTER_KEYS.AT_LVWG]: 17,
 
@@ -136,7 +136,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.HU_BHGY]: 40,
 
-  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: 1,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: 3,
 
   [ADAPTER_KEYS.PL_COURTS]: 44,
 
@@ -254,7 +254,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
 
-  [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Verify Findok decision and headnote XML identity against the manifest before attaching text or fiscal metadata; keep raw XMLs on refusal."} },
+  [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Verify every Grundk group and ECLI within each Findok segment against the manifest before attaching text or fiscal metadata."} },
 
   [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
 

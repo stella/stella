@@ -7,6 +7,8 @@ import { browserSiteNotesOptions } from "@/features/chat/browser-control/browser
 import { browserSites } from "@/features/chat/browser-control/browser-sites.logic";
 import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use-browser-extension-store-url";
 import { localRunnersOptions } from "@/features/chat/queries";
+import { useStandingPermissions } from "@/features/chat/standing-permissions";
+import { showsStandingPermissions } from "@/features/chat/standing-permissions.logic";
 import { sharepointOffer } from "@/features/sharepoint/sharepoint-access.logic";
 import { useSharepointViewer } from "@/features/sharepoint/sharepoint-hooks";
 import { sharepointAccessOptions } from "@/features/sharepoint/sharepoint-queries";
@@ -81,6 +83,9 @@ const useKnownSettings = () => {
         grants: queryView(grants),
         notes: queryView(notes),
       }).length > 0,
+    alwaysAllowed: showsStandingPermissions(
+      useStandingPermissions({ read: false }),
+    ),
     addService: usePermissions({ organizationSettings: ["update"] }),
     deleteOrganization: usePermissions(DELETE_ORGANIZATION),
     memberColumns: useMemberColumnsShown(),

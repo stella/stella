@@ -20,6 +20,8 @@
 // parser-output-unchanged: The HUDOC manifest and COE grammar disposition leave all existing source manifests unchanged.
 // parser-output-unchanged: the common courts' thesis placeholders are read only by the pl-courts and pl-ncourt text fields, whose versions are bumped; other adapters read their own patterns.
 // parser-output-unchanged: each source's reference number scope is read by the citation resolver only; parsed decision output is unchanged.
+// parser-output-unchanged: Italian publisherTotal policy disables count-endpoint polling only; parsed decision output is unchanged.
+// parser-output-unchanged: [case-law-citations] Italian publisherTotal policy disables count-endpoint polling only; citation extraction is unchanged.
 import { panic } from "better-result";
 
 import {
@@ -829,7 +831,7 @@ export const ADAPTER_MANIFESTS = {
       reconciliation: ADAPTER_SCHEDULE.ON_REQUEST,
       publisherTotals: ADAPTER_SCHEDULE.ON_REQUEST,
     },
-    publisherTotal: OWN_LISTING_ROWS,
+    publisherTotal: NO_PUBLISHER_TOTAL,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1956-01-01",

@@ -213,9 +213,15 @@ let prefillReads = 0;
 let prefillFails = false;
 /** Holds the reply to a save until the test lets it go. */
 let holdSave: Promise<null> | undefined;
+let holdPrefill: Promise<null> | undefined;
+type WorkReply = {
+  code: "time_entry_invoiced";
+  existingInvoice?: { workspaceId: string; invoiceId: string };
+};
+
 /** How the next saves are answered, in order; any later one succeeds. */
 const saveReplies: (
-  "lost" | "gateway" | "unreadable" | "in-progress" | "refused"
+  "lost" | "gateway" | "unreadable" | "in-progress" | "refused" | WorkReply
 )[] = [];
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
@@ -229,6 +235,7 @@ globalThis.fetch = Object.assign(
       path.endsWith(`/client-invoices/${CLIENT_ID}/prefill`)
     ) {
       prefillReads += 1;
+      await holdPrefill;
       return prefillFails
         ? Response.json({ message: "Unavailable" }, { status: 500 })
         : Response.json(served);
@@ -254,6 +261,12 @@ globalThis.fetch = Object.assign(
       await holdSave;
       served = servedAfterSave ?? served;
       const reply = saveReplies.shift();
+      if (typeof reply === "object") {
+        return Response.json(
+          { message: "Already billed", ...reply },
+          { status: 409 },
+        );
+      }
       switch (reply) {
         case "lost":
           throw new TypeError("Failed to fetch");
@@ -321,6 +334,7 @@ afterEach(async () => {
   prefillReads = 0;
   prefillFails = false;
   holdSave = undefined;
+  holdPrefill = undefined;
   onlineManager.setOnline(true);
 });
 afterAll(async () => {
@@ -414,20 +428,22 @@ const mount = async (client = newClient()) => {
     isServer: false,
   });
   await router.load();
-  render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <PendingTextIntlScope formattingLocale="en">
-            <AuthenticatedUserProvider user={MEMBER}>
-              <RouterProvider router={router} />
-              <SavesBesideComposer />
-            </AuthenticatedUserProvider>
-          </PendingTextIntlScope>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <PendingTextIntlScope formattingLocale="en">
+              <AuthenticatedUserProvider user={MEMBER}>
+                <RouterProvider router={router} />
+                <SavesBesideComposer />
+              </AuthenticatedUserProvider>
+            </PendingTextIntlScope>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+  });
 };
 
 const click = async (name: string) => {
@@ -542,6 +558,22 @@ test.each([
   },
 );
 
+const chooseKoruna = async () => {
+  await act(async () => {
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: messages.common.currency }),
+      { button: 0 },
+    );
+  });
+  const czk = await screen.findByRole("option", { name: "CZK" });
+  await act(async () => {
+    fireEvent.pointerDown(czk, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(czk, { button: 0, pointerType: "mouse" });
+    fireEvent.click(czk, { button: 0, detail: 1 });
+  });
+  await screen.findByRole("heading", { name: LATER_NAME });
+};
+
 test("work in two currencies bills only the chosen currency's matters", async () => {
   served = mixedCurrencyData;
   await mount();
@@ -552,16 +584,7 @@ test("work in two currencies bills only the chosen currency's matters", async ()
   expect(currency.textContent).toBe("EUR");
   expect(screen.getByRole("heading", { name: FIRST_NAME })).toBeDefined();
   expect(screen.queryByRole("heading", { name: LATER_NAME })).toBeNull();
-  await act(async () => {
-    fireEvent.mouseDown(currency, { button: 0 });
-  });
-  const czk = await screen.findByRole("option", { name: "CZK" });
-  await act(async () => {
-    fireEvent.pointerDown(czk, { button: 0, pointerType: "mouse" });
-    fireEvent.pointerUp(czk, { button: 0, pointerType: "mouse" });
-    fireEvent.click(czk, { button: 0, detail: 1 });
-  });
-  await screen.findByRole("heading", { name: LATER_NAME });
+  await chooseKoruna();
   expect(screen.queryByRole("heading", { name: FIRST_NAME })).toBeNull();
   await click(messages.billing.invoiceComposer.continueToDetails);
   await click(messages.billing.invoiceComposer.continueToIssue);
@@ -726,7 +749,7 @@ const pickInvoiceDate = async () => {
 
 const includeBoxes = () =>
   screen
-    .getAllByRole("checkbox", {
+    .queryAllByRole("checkbox", {
       name: messages.billing.invoiceComposer.include,
     })
     .map((box) => box.getAttribute("aria-checked"));
@@ -800,26 +823,34 @@ const closeSheet = async (client: InstanceType<typeof QueryClient>) => {
   );
 };
 
+const withAddedTime = (work: ClientInvoicePrefill) => {
+  const entry =
+    data.matters.at(0)?.prefill.timeEntries.at(0) ?? panic("Missing entry");
+  return {
+    ...work,
+    matters: work.matters.map((matter) =>
+      matter.workspaceId === FIRST_MATTER_ID
+        ? {
+            ...matter,
+            prefill: {
+              ...matter.prefill,
+              timeEntries: [
+                ...matter.prefill.timeEntries,
+                { ...entry, id: ADDED_ENTRY_ID },
+              ],
+            },
+          }
+        : matter,
+    ),
+  };
+};
+
 test("reopening bills the work recorded while the sheet was closed", async () => {
   const client = newClient();
   await mount(client);
   await screen.findByRole("heading", { name: FIRST_NAME });
   await closeSheet(client);
-  const [first, ...others] = data.matters;
-  const entry = first?.prefill.timeEntries.at(0) ?? panic("Missing entry");
-  served = {
-    ...data,
-    matters: [
-      {
-        ...(first ?? panic("Missing matter")),
-        prefill: {
-          ...(first ?? panic("Missing matter")).prefill,
-          timeEntries: [entry, { ...entry, id: ADDED_ENTRY_ID }],
-        },
-      },
-      ...others,
-    ],
-  };
+  served = withAddedTime(data);
   await mount(client);
   await waitFor(() => expect(includeBoxes()).toHaveLength(3));
   expect(includeBoxes()).toEqual(["true", "true", "true"]);
@@ -1004,6 +1035,215 @@ test("after an unreadable answer the chosen work stays and is sent again as the 
   await expectSameRequestAfter("unreadable");
 });
 
+const copy = messages.billing.invoiceComposer;
+const existingInvoice = {
+  workspaceId: FIRST_MATTER_ID,
+  invoiceId: toSafeId<"invoice">("00000000-0000-4000-8000-000000000010"),
+};
+const workReply: WorkReply = {
+  code: "time_entry_invoiced",
+  existingInvoice,
+};
+
+const saveWithPickedDate = async () => {
+  await click(copy.continueToDetails);
+  await pickInvoiceDate();
+  await click(copy.continueToIssue);
+  await saveDraft(1);
+};
+
+test("the date and excluded matter survive a partial conflict", async () => {
+  served = withAddedTime(data);
+  servedAfterSave = data;
+  saveReplies.push(workReply);
+  await mount();
+  await screen.findByRole("heading", { name: LATER_NAME });
+  await toggleLaterMatter();
+  await saveWithPickedDate();
+  expect(requests.at(0)?.["matters"]).toEqual([
+    {
+      workspaceId: FIRST_MATTER_ID,
+      timeEntryIds: [FIRST_ENTRY_ID, ADDED_ENTRY_ID],
+      expenseIds: [],
+    },
+  ]);
+
+  await screen.findByText(copy.selectionUpdated);
+  const reason = screen
+    .getByText(copy.timeEntryInvoiced)
+    .closest('[role="status"]');
+  expect(reason?.textContent).toContain(copy.notCreated);
+  const link = screen.getByRole("link", { name: copy.openInvoice });
+  expect(link.getAttribute("href")).toBe(
+    `/workspaces/${FIRST_MATTER_ID}/invoices/${existingInvoice.invoiceId}`,
+  );
+  expect(includeBoxes()).toEqual(["true", "false"]);
+  await openIssueStep();
+  await saveDraft(2);
+  expect(requests.at(1)).toMatchObject({
+    invoiceDate: "2025-02-12",
+    expectedTotalAmount: 12_000,
+    matters: [
+      {
+        workspaceId: FIRST_MATTER_ID,
+        timeEntryIds: [FIRST_ENTRY_ID],
+        expenseIds: [],
+      },
+    ],
+  });
+  await screen.findByRole("heading", { name: copy.draftSavedTitle });
+  expect(screen.queryByText(copy.notCreated)).toBeNull();
+});
+
+test("new work after an empty refresh starts unchecked", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push({ code: "time_entry_invoiced" });
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await saveWithPickedDate();
+  await screen.findByRole("button", { name: messages.common.done });
+  expect(screen.queryByText(copy.nothingToBill)).toBeNull();
+  expect(screen.getByText(copy.notCreated)).toBeDefined();
+  expect(screen.queryByRole("link", { name: copy.openInvoice })).toBeNull();
+
+  servedAfterSave = withAddedTime(allBilledData);
+  await saveElsewhere(SAVE_TIME);
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  expect(includeBoxes()).toEqual(["false"]);
+  const next = screen.getByRole("button", { name: copy.continueToDetails });
+  expect(isDisabledControl(next)).toBe(true);
+  const box = screen.getByRole("checkbox", { name: copy.include });
+  await act(async () => {
+    fireEvent.click(box);
+  });
+  await openIssueStep();
+  await saveDraft(2);
+  expect(requests.at(1)).toMatchObject({
+    invoiceDate: "2025-02-12",
+    matters: [
+      {
+        workspaceId: FIRST_MATTER_ID,
+        timeEntryIds: [ADDED_ENTRY_ID],
+        expenseIds: [],
+      },
+    ],
+  });
+});
+
+test("a refusal in euros leaves the koruna work for a choice", async () => {
+  served = mixedCurrencyData;
+  servedAfterSave = euroBilledData;
+  saveReplies.push(workReply);
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+  await waitFor(() => expect(includeBoxes()).toEqual([]));
+  expect(screen.getByText(copy.timeEntryInvoiced)).toBeDefined();
+  const currency = screen.getByRole("combobox", {
+    name: messages.common.currency,
+  });
+  expect(currency.textContent).toBe("EUR");
+  expect(screen.queryByRole("heading", { name: LATER_NAME })).toBeNull();
+  await chooseKoruna();
+  expect(screen.queryByText(copy.notCreated)).toBeNull();
+  await openIssueStep();
+  await saveDraft(2);
+  expect(requests.at(1)).toMatchObject({
+    currency: "CZK",
+    matters: [
+      {
+        workspaceId: LATER_MATTER_ID,
+        timeEntryIds: [LATER_ENTRY_ID],
+        expenseIds: [],
+      },
+    ],
+  });
+});
+
+test("a delayed client refresh keeps the current period and holds the next draft", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push(workReply);
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  const reply = Promise.withResolvers<null>();
+  holdPrefill = reply.promise;
+  await click(copy.saveDraft);
+  const link = await screen.findByRole("link", { name: copy.openInvoice });
+  await waitFor(() => expect(prefillReads).toBe(2));
+  expect(includeBoxes()).toEqual(["true", "true"]);
+  await act(async () => link.focus());
+  const next = screen.queryByRole("button", { name: copy.continueToDetails });
+  await act(async () => reply.resolve(null));
+  await waitFor(() => expect(includeBoxes()).toEqual([]));
+  expect(next).toBeNull();
+  expect(document.activeElement).toBe(link);
+  expect(requests).toHaveLength(1);
+});
+
+test("a refused selection keeps its period and currency until a successful read", async () => {
+  served = mixedCurrencyData;
+  servedAfterSave = euroBilledData;
+  saveReplies.push(workReply);
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  const reply = Promise.withResolvers<null>();
+  holdPrefill = reply.promise;
+  prefillFails = true;
+  await click(copy.saveDraft);
+  await screen.findByText(copy.timeEntryInvoiced);
+  const scope = () => {
+    const name = messages.billing.clientComposer.periodStart;
+    return [
+      screen.getByRole("combobox", { name: messages.common.currency }),
+      screen.getByRole("button", { name }),
+      screen.getByRole("textbox", { name }),
+    ].map((control) => isDisabledControl(control));
+  };
+  const whileReading = scope();
+  await act(async () => reply.resolve(null));
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(whileReading).toEqual([true, true, true]);
+  expect(scope()).toEqual([true, true, true]);
+  prefillFails = false;
+  await click(messages.common.retry);
+  await waitFor(() => expect(includeBoxes()).toEqual([]));
+  expect(scope()).toEqual([false, false, false]);
+  await chooseKoruna();
+  expect(screen.queryByText(copy.notCreated)).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+
+test("retry refreshes the work without saving another draft", async () => {
+  servedAfterSave = allBilledData;
+  saveReplies.push(workReply);
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  prefillFails = true;
+  await saveDraft(1);
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(screen.getByText(copy.timeEntryInvoiced)).toBeDefined();
+  expect(screen.queryByText(copy.selectionUpdated)).toBeNull();
+  expect(includeBoxes()).toEqual(["true", "true"]);
+  expect(
+    screen.queryByRole("button", { name: copy.continueToDetails }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: copy.saveDraft })).toBeNull();
+
+  prefillFails = false;
+  await click(messages.common.retry);
+  await waitFor(() => expect(includeBoxes()).toEqual([]));
+  expect(screen.queryByText(copy.selectionUpdated)).toBeNull();
+  expect(screen.getByText(copy.notCreated)).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: messages.common.retry }),
+  ).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+
 test("a refused invoice shows the work that is left", async () => {
   servedAfterSave = allBilledData;
   saveReplies.push("refused");
@@ -1037,19 +1277,7 @@ test("another currency after a lost reply shows the client's current work", asyn
   await screen.findByRole("heading", { name: FIRST_NAME });
   await openIssueStep();
   await saveDraft(1);
-  await act(async () => {
-    fireEvent.mouseDown(
-      screen.getByRole("combobox", { name: messages.common.currency }),
-      { button: 0 },
-    );
-  });
-  const czk = await screen.findByRole("option", { name: "CZK" });
-  await act(async () => {
-    fireEvent.pointerDown(czk, { button: 0, pointerType: "mouse" });
-    fireEvent.pointerUp(czk, { button: 0, pointerType: "mouse" });
-    fireEvent.click(czk, { button: 0, detail: 1 });
-  });
-  await screen.findByRole("heading", { name: LATER_NAME });
+  await chooseKoruna();
   // Euros are billed, so no currency is left to choose.
   expect(
     screen.queryByRole("combobox", { name: messages.common.currency }),

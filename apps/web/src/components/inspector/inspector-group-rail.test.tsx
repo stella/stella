@@ -7,6 +7,7 @@ import { IntlProvider } from "use-intl";
 
 import { InspectorRailGroup } from "@/components/inspector/inspector-group-rail";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { FormattingProvider } from "@/i18n/formatting-context";
 import ar from "@/i18n/langs/ar.json";
 import en from "@/i18n/langs/en.json";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
@@ -50,41 +51,43 @@ describe("Inspector group disclosure", () => {
             messages={locale === "ar" ? ar : en}
             timeZone="Europe/Prague"
           >
-            <DirectionProvider direction={locale === "ar" ? "rtl" : "ltr"}>
-              <QueryClientProvider client={queryClient}>
-                <AuthenticatedUserProvider
-                  user={{
-                    id: "test-user",
-                    activeOrganizationId: "test-org",
-                    email: "inspector@example.test",
-                    image: null,
-                    name: "Test",
-                    preferredName: null,
-                    timezoneId: "Europe/Prague",
-                    wordEditShortcut: null,
-                  }}
-                >
-                  <InspectorRailGroup
-                    activeId={useInspectorTabsStore.getState().activeId}
-                    collapsed={useInspectorTabsStore
-                      .getState()
-                      .collapsedGroupIds.includes("matter:matter-1")}
-                    group={{
-                      id: "matter:matter-1",
-                      type: "matter",
-                      workspaceId: "matter-1",
-                      name: "Novák",
-                      color: "--option-blue",
+            <FormattingProvider locale={locale} timeZone="Europe/Prague">
+              <DirectionProvider direction={locale === "ar" ? "rtl" : "ltr"}>
+                <QueryClientProvider client={queryClient}>
+                  <AuthenticatedUserProvider
+                    user={{
+                      id: "test-user",
+                      activeOrganizationId: "test-org",
+                      email: "inspector@example.test",
+                      image: null,
+                      name: "Test",
+                      preferredName: null,
+                      timezoneId: "Europe/Prague",
+                      wordEditShortcut: null,
                     }}
-                    tabs={useInspectorTabsStore.getState().tabs}
                   >
-                    <button type="button">
-                      {useInspectorTabsStore.getState().tabs.at(0)?.label}
-                    </button>
-                  </InspectorRailGroup>
-                </AuthenticatedUserProvider>
-              </QueryClientProvider>
-            </DirectionProvider>
+                    <InspectorRailGroup
+                      activeId={useInspectorTabsStore.getState().activeId}
+                      collapsed={useInspectorTabsStore
+                        .getState()
+                        .collapsedGroupIds.includes("matter:matter-1")}
+                      group={{
+                        id: "matter:matter-1",
+                        type: "matter",
+                        workspaceId: "matter-1",
+                        name: "Novák",
+                        color: "--option-blue",
+                      }}
+                      tabs={useInspectorTabsStore.getState().tabs}
+                    >
+                      <button type="button">
+                        {useInspectorTabsStore.getState().tabs.at(0)?.label}
+                      </button>
+                    </InspectorRailGroup>
+                  </AuthenticatedUserProvider>
+                </QueryClientProvider>
+              </DirectionProvider>
+            </FormattingProvider>
           </IntlProvider>,
         );
       const collapsed = render();

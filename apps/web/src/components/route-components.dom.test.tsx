@@ -1,9 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import { intlErrorHandlers } from "@/i18n/intl-errors";
 // The fallback views render before the root has loaded a locale, so they
 // render here against the shell (`core`) alone: a key from any other domain
@@ -13,6 +14,9 @@ import en from "@/i18n/namespaces/en/core.json";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
+Object.assign(globalThis, { __APP_VERSION__: "test" });
+const { fireEvent, render, cleanup } = await import("@testing-library/react");
+const { registerUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { within } = await import("@testing-library/dom");
 const { CancelledError, QueryClient, QueryClientProvider } =
@@ -29,7 +33,7 @@ const { RouteErrorLifecycleProvider } =
   await import("@/lib/analytics/route-error-lifecycle-context");
 const { APIError } = await import("@/lib/errors/api");
 const { AuthClientError } = await import("@/lib/errors/auth");
-const { DefaultErrorComponent, DefaultNotFoundComponent } =
+const { DefaultErrorComponent, DefaultNotFoundComponent, ReportProblem } =
   await import("./route-components");
 
 afterAll(async () => await unregisterDomEnvironment());
@@ -69,6 +73,106 @@ test("not found renders a message and a route back without redirecting", () => {
       .getAttribute("href"),
   ).toBe("/workspaces");
 });
+
+const checkReportDialog = async (shell: boolean) => {
+  const { default: full } = await import("@/i18n/langs/en.json");
+  const client = new QueryClient();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routeTree: createRootRoute(),
+  });
+  const reference = "ERR-1234-5678-90AB";
+  try {
+    const view = (messages: typeof en | typeof full) => (
+      <QueryClientProvider client={client}>
+        <RouterContextProvider router={router}>
+          <IntlProvider
+            locale="en"
+            messages={messages}
+            timeZone="UTC"
+            {...intlErrorHandlers("en")}
+          >
+            <ReportProblem errorReference={reference} />
+          </IntlProvider>
+        </RouterContextProvider>
+      </QueryClientProvider>
+    );
+    const page = render(view(shell ? en : full));
+    await pressWhenEnabled(() =>
+      page.getByRole("button", { name: en.routeError.reportProblem }),
+    );
+    const dialog = await page.findByRole("dialog", { name: en.feedback.title });
+    expect(within(dialog).queryByText(en.feedback.area) !== null).toBe(!shell);
+    const subject = within(dialog).getByLabelText(en.feedback.subject);
+    expect(subject).toHaveProperty(
+      "value",
+      en.feedback.errorTitle.replace("{reference}", () => reference),
+    );
+    if (shell) {
+      subject.focus();
+      fireEvent.change(subject, { target: { value: "Meeting notes" } });
+      page.rerender(view(full));
+      await within(dialog).findByText(en.feedback.area);
+      expect(document.activeElement).toBe(subject);
+      expect(subject).toHaveProperty("value", "Meeting notes");
+    }
+  } finally {
+    cleanup();
+    client.clear();
+  }
+};
+
+test("the report button opens the loaded feedback dialog with the error reference", async () => {
+  await checkReportDialog(false);
+});
+
+test("a report with only the core catalogue opens without the area picker", async () => {
+  await checkReportDialog(true);
+});
+
+for (const dirty of [true, false]) {
+  test(`a second report dialog failure offers reload with unsaved work = ${dirty}`, async () => {
+    const load = mock(async () => {
+      throw new TypeError("Failed to fetch dynamically imported module");
+    });
+    const release = registerUnsavedWork(() => dirty);
+    const reload = spyOn(window.location, "reload").mockImplementation(
+      () => undefined,
+    );
+    try {
+      const page = render(
+        <IntlProvider
+          locale="en"
+          messages={en}
+          timeZone="UTC"
+          {...intlErrorHandlers("en")}
+        >
+          <ReportProblem errorReference="ERR-1234-5678-90AB" load={load} />
+        </IntlProvider>,
+      );
+      fireEvent.click(
+        page.getByRole("button", { name: en.routeError.reportProblem }),
+      );
+      await pressWhenEnabled(() =>
+        page.getByRole("button", { name: en.common.retry }),
+      );
+      await page.findByRole("button", { name: en.common.reload });
+      expect(page.getByRole("alert").textContent).toBe(
+        `${en.common.partLoadFailed} ${dirty ? en.common.partSaveReload : en.common.partReload}`,
+      );
+      expect(reload).not.toHaveBeenCalled();
+      await pressWhenEnabled(() =>
+        page.getByRole("button", { name: en.common.reload }),
+      );
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      cleanup();
+      release();
+      reload.mockRestore();
+    }
+  });
+}
 
 const errors = [
   { kind: "cancellation", error: new CancelledError({ revert: true }) },

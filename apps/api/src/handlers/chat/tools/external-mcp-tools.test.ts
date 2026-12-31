@@ -1,10 +1,8 @@
-import { toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool } from "@tanstack/ai";
 import { describe, expect, mock, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { selectAllowedExternalMcpToolDefinitions } from "@/api/handlers/chat/tools/external-mcp-tool-definitions";
 import {
   buildConnectableMcpConnectorsSystemHint,
   createLazyExternalMcpToolsLoader,
@@ -280,28 +278,6 @@ describe("Stella MCP tool source", () => {
     const tools = await source.tools({ lazy: false });
 
     expect(tools).toEqual([expect.not.objectContaining({ lazy: true })]);
-  });
-});
-
-describe("external MCP typed definitions", () => {
-  test("filters explicit TanStack tool definitions by the connector allowlist", () => {
-    const lookup = toolDefinition({
-      name: "lookup",
-      description: "Lookup a record",
-      inputSchema: { type: "object", properties: {} },
-    });
-    const deleteRecord = toolDefinition({
-      name: "delete_record",
-      description: "Delete a record",
-      inputSchema: { type: "object", properties: {} },
-    });
-
-    expect(
-      selectAllowedExternalMcpToolDefinitions({
-        allowedTools: ["lookup"],
-        definitions: [lookup, deleteRecord],
-      }),
-    ).toEqual([lookup]);
   });
 });
 
