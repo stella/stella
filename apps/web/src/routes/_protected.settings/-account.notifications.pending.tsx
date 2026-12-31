@@ -51,9 +51,8 @@ const ChannelGridPending = () => {
   );
 };
 
-/** Whether the account has a phone for push, and so whether a line under the
- *  grid says why it has none, is not known yet: this browser's section, under
- *  that line, arrives with the page. */
+/** The grid's loading rows; this browser's section, under them, arrives with
+ *  the page. */
 const NotificationsPendingView = () => (
   <SettingsPagePending area="account">
     <NotificationsPageShell browser={null} channels={<ChannelGridPending />} />
