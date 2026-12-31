@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ContactType } from "@stll/api-contract";
@@ -108,12 +109,14 @@ type CreateContactVars = {
   nationalityCodes?: string[];
 };
 
-export const useCreateContact = () => {
+/** `sharedSubmission` is the key of the shared flight the write runs in. */
+export const useCreateContact = (sharedSubmission?: QueryKey) => {
   const analytics = useAnalytics();
   const t = useTranslations();
   const queryClient = useQueryClient();
 
   return useIdempotentMutation({
+    sharedSubmission,
     mutationFn: resourceMutation({
       mutation: "createContact",
       queryClient,
