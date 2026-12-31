@@ -89,12 +89,15 @@
     "property-no-unknown": true,
     "rule-selector-property-disallowed-list": [
       {
+        "/\\[\\s*data-slot\\s*[*~|^$]?=\\s*['\"]?(composer-veil|docked-chat-column)\\b/i": [
+          "/^(background(-.*)?|display|(-webkit-)?backdrop-filter)$/i"
+        ],
         "/^\\s*(from|to|-?\\d+(\\.\\d+)?%)(\\s*,\\s*(from|to|-?\\d+(\\.\\d+)?%))*\\s*$/": [
           "/^(min-|max-)?(width|height|top|right|bottom|left|inset|margin|padding|flex-basis|font-size)(-[a-z-]+)?$/"
         ]
       },
       {
-        "message": "conventions-ux (Interactions & Animations): animate transform and opacity only. The `%s` frame animates `%s`, which forces a layout recalc on every frame; use scale/translate instead."
+        "message": "conventions-ux (Interactions & Animations): animate transform and opacity only. DockedComposer owns the floating bar and its veil. Found `%s` setting `%s`."
       }
     ],
     "media-feature-name-value-allowed-list": [

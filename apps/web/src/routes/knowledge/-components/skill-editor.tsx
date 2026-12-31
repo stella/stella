@@ -56,7 +56,6 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
 import { cn } from "@stll/ui/utils";
 
-import { pageDockedComposer } from "@/components/ai-suggestions/composer-geometry";
 import { FileDropZone } from "@/components/file-drop-zone";
 import { FileTree, visibleFileTreeIds } from "@/components/file-tree/file-tree";
 import type { FileTreeNode } from "@/components/file-tree/file-tree";
@@ -1788,10 +1787,7 @@ export function SkillEditor({
         />
       )}
       {resolvedTab === "configure" && (
-        <div
-          className="min-h-0 flex-1 overflow-y-auto"
-          {...pageDockedComposer(filled)}
-        >
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <EditedSkillOverview
             canEditContent={canEditContent}
             canEditIcon={access !== "none"}
@@ -1821,7 +1817,7 @@ export function SkillEditor({
             className={cn(
               "mx-auto flex w-full flex-col",
               !textShown && "hidden",
-              filled ? "min-h-full max-w-5xl" : SKILL_EDITOR_COLUMN_CLASS,
+              filled ? "h-full max-w-5xl" : SKILL_EDITOR_COLUMN_CLASS,
             )}
           >
             <SkillInstructionsCard
@@ -2091,7 +2087,10 @@ function SkillInstructionsCard({
   };
   return (
     <div
-      className={cn(SKILL_TEXT_INSET_CLASS, filled && "flex flex-1 flex-col")}
+      className={cn(
+        SKILL_TEXT_INSET_CLASS,
+        filled && "flex min-h-0 flex-1 flex-col",
+      )}
       data-slot="skill-editor-instructions"
     >
       {error && (
@@ -2102,7 +2101,7 @@ function SkillInstructionsCard({
       {hasData && (
         <div
           className={cn(
-            filled ? "flex flex-1 flex-col" : SKILL_EDITOR_CARD_CLASS,
+            filled ? "flex min-h-0 flex-1 flex-col" : SKILL_EDITOR_CARD_CLASS,
           )}
         >
           {!filled && (
