@@ -127,6 +127,15 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
+test("the app's own query cache is the only one it creates", () => {
+  // A cache made elsewhere would hold its writes back without a word.
+  expect(filesWith(/\bnew QueryClient\(/u).toSorted()).toEqual([
+    // Drawn by tests alone.
+    "components/chat/chat-thread-dom-page.tsx",
+    "lib/react-query.ts",
+  ]);
+});
+
 test("a write without a connection fails at once and is not sent later", async () => {
   const client = createAppQueryClient();
   let attempts = 0;

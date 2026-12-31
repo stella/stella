@@ -28,6 +28,7 @@ import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 
 import { withMovedFiles } from "./skill-moved-files.logic";
@@ -303,7 +304,10 @@ const createOwner = (
       // A read sent before the refusal may be older than what refused it.
       await queryClient.cancelQueries({ exact: true, queryKey });
       const read = await Result.tryPromise(
-        async () => await queryClient.query({ ...options, staleTime: 0 }),
+        async () =>
+          await readUnlessOffline(
+            async () => await queryClient.query({ ...options, staleTime: 0 }),
+          ),
       );
       if (read.isErr()) {
         return null;

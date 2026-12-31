@@ -6,6 +6,7 @@ import type { TimeEntryStatus } from "@stll/api-contract/billing";
 
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { readUnlessOffline } from "@/lib/react-query";
 
 /** Why a record can no longer be saved; what was typed stays, to copy. */
 export type EndedEdit = "gone" | "not-draft";
@@ -39,7 +40,7 @@ export const useReadAgain = () => {
     missing,
   }: ReadAgainOptions<Stored>) => {
     const answer = await Result.tryPromise({
-      try: read,
+      try: async () => await readUnlessOffline(read),
       catch: (error: unknown): unknown => error,
     });
     if (Result.isError(answer)) {

@@ -127,7 +127,10 @@ const useInvoiceLineWrites = ({
       }
     },
     onSettled: refreshInvoice,
-    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
+    onError: (error) =>
+      notifyUserError(error, t("billing.failedToSave"), {
+        unconfirmedWriteMessage: t("common.networkError"),
+      }),
   });
   const remove = useResourceMutation({
     resource: { mutation: "deleteInvoiceLine" },

@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { syncSkillTabs } from "@/components/skill-publishing/sync-skill-tabs";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillDetailOptions } from "@/lib/knowledge/queries";
+import { readUnlessOffline } from "@/lib/react-query";
 
 /**
  * Reads the skill after something other than typing replaced its text, and
@@ -17,10 +18,13 @@ export const useReadSkillAgain = (skillId: string) => {
   return async () => {
     const read = await Result.tryPromise(
       async () =>
-        await queryClient.query({
-          ...skillDetailOptions(activeOrganizationId, userId, skillId),
-          staleTime: 0,
-        }),
+        await readUnlessOffline(
+          async () =>
+            await queryClient.query({
+              ...skillDetailOptions(activeOrganizationId, userId, skillId),
+              staleTime: 0,
+            }),
+        ),
     );
     if (read.isErr()) {
       return null;

@@ -58,6 +58,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
+const { onlineManager } = await import("@tanstack/react-query");
 const { stellaToast } = await import("@stll/ui/toast");
 const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { claimPage, readSessionForPage, setPageHost } =
@@ -1011,6 +1012,67 @@ test.each(sendFailures(en))(
     expect(server.unexpected).toEqual([]);
   },
 );
+
+test("a send without a connection hands the draft back at once, over the messages shown", async () => {
+  const earlier = [
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ];
+  const server = serve(earlier, "offline");
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    threadId: THREAD_ID,
+  });
+  const page = within(live.view.container);
+  onlineManager.setOnline(false);
+  try {
+    await act(async () => {
+      expect(
+        await live
+          .session()
+          .sendMessage(
+            { content: REFUSED_TEXT, id: toSafeId<"chatMessage">(REFUSED_ID) },
+            live.session().sendDestinationOf("send"),
+          ),
+      ).toEqual(CHAT_SEND_KEPT);
+    });
+    expect(onlineManager.isOnline()).toBe(false);
+    expect(live.session().draftNotice?.key).toBe("sendDraftUnknown");
+    expect(page.getByText("First answer.")).toBeDefined();
+    expect(page.queryAllByText(REFUSED_TEXT)).toHaveLength(0);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  expect(server.stored).toEqual(earlier);
+  expect(server.unexpected).toEqual([]);
+});
+
+test("a new chat's first message comes back at once when the connection goes", async () => {
+  const server = serve([], "offline");
+  const answer = Promise.withResolvers<undefined>();
+  server.answers = answer.promise;
+  const composer = createRecordedState<ChatEditorController>("The composer");
+  await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    renderComposer: () => <Composer onController={composer.record} />,
+    threadId: THREAD_ID,
+    routeHandoff: await messageWithEverything(),
+  });
+  onlineManager.setOnline(false);
+  try {
+    const held = await composer.after(
+      async () => await act(async () => answer.resolve(undefined)),
+      (current) =>
+        current.editor?.getText().includes(REFUSED_TEXT) === true
+          ? current
+          : undefined,
+    );
+    expect(await heldBy(held)).toMatchObject(EVERYTHING);
+    expect(onlineManager.isOnline()).toBe(false);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
 
 test.each(sendFailures(en))(
   "a new chat keeps its first draft and files after $refusal",

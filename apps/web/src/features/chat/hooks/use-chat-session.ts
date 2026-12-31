@@ -257,6 +257,7 @@ import {
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -1033,10 +1034,13 @@ export const useChatSession = ({
   const readQueueAgain = useCallback(async () => {
     const read = await Result.tryPromise(
       async () =>
-        await queryClient.query({
-          ...chatQueueOptions(queueThread),
-          staleTime: 0,
-        }),
+        await readUnlessOffline(
+          async () =>
+            await queryClient.query({
+              ...chatQueueOptions(queueThread),
+              staleTime: 0,
+            }),
+        ),
     );
     if (Result.isError(read)) {
       notifyUserError(read.error, t("common.loadFailed"));
