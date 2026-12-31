@@ -1902,7 +1902,10 @@ for (const provider of ["ElevenLabs", null]) {
     await trigger.press("Enter");
     await expect(
       page.getByText(
-        en.transcribe.destination.retainsData.replace("{provider}", () => name),
+        en.transcribe.destination.retainsData.replaceAll(
+          "{provider}",
+          () => name,
+        ),
       ),
     ).toBeVisible();
     await page.keyboard.press("Escape");

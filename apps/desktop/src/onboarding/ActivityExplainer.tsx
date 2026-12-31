@@ -17,16 +17,18 @@ export const ActivityExplainer = () => {
   const t = useTranslations("onboarding");
   const activityT = useTranslations("activity");
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2">
       <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
         {t("activityEssentials")}
       </p>
       <Accordion>
         <AccordionItem value={DISCLOSURE_ITEM}>
-          <AccordionTrigger>{t("activityDisclosureTitle")}</AccordionTrigger>
-          <AccordionPanel>
+          <AccordionTrigger className="py-1.5">
+            {t("activityDisclosureTitle")}
+          </AccordionTrigger>
+          <AccordionPanel className="pb-0">
             <ActivityDisclosure />
-            <p className="text-muted-foreground mt-4 text-xs leading-relaxed text-pretty">
+            <p className="text-muted-foreground mt-2 text-xs leading-relaxed text-pretty">
               {activityT("disclosure.control")}
             </p>
           </AccordionPanel>
