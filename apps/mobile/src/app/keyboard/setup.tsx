@@ -2,33 +2,26 @@ import { useState, useTransition } from "react";
 
 import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
-import * as Linking from "expo-linking";
-import {
-  ActionSheetIOS,
-  Platform,
-  ScrollView,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ActionSheetIOS, Platform, View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
-import { screenStyles } from "@/components/empty-state-screen";
+import { ChoiceIcon } from "@/components/direction-icons";
+import { KeyboardGuide } from "@/components/keyboard-guide";
+import { PictureLayout } from "@/components/keyboard-picture";
 import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { PickerCard, PickerRow } from "@/components/picker-row";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
-import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
+import { CheckIcon } from "@/icons.gen";
 import {
   endKeyboardSession,
-  openKeyboardInputMethodSettings,
   setKeepWarm,
   setKeyboardHaptics,
   setKeyboardLanguage,
   setKeyboardLayout,
-  showKeyboardInputMethodPicker,
   startKeyboardSession,
 } from "@/native/keyboard-dictation";
 import {
@@ -55,100 +48,33 @@ import { useUiColors } from "@/theme";
 const KeyboardSetupScreen = () => {
   const t = useTranslations("keyboardDictation");
   const { refresh, status } = useKeyboardStatus();
-  const { fontScale } = useWindowDimensions();
   const isAndroid = Platform.OS === "android";
-  const setupSteps = isAndroid
-    ? [t("androidSetupEnable"), t("androidSetupMic"), t("androidSetupSwitch")]
-    : [t("setupAdd"), t("setupFullAccess"), t("setupSwitch")];
-
   return (
-    <ScrollView
-      alwaysBounceVertical={false}
-      className="bg-background flex-1"
-      contentContainerStyle={screenStyles.content}
-      contentInsetAdjustmentBehavior="automatic"
-    >
+    <>
       <LinkedScreenHeader presentation="modal" title={t("title")} />
-      {isAndroid ? null : (
-        <View className="border-border gap-3 border-b pb-5">
-          <Text accessibilityRole="header" variant="label">
-            {t("fullAccessTitle")}
-          </Text>
-          <Text>{t("fullAccessBody")}</Text>
-          <Text>{t("fullAccessAudio")}</Text>
-          <Text variant="caption">{t("fullAccessMicOff")}</Text>
-        </View>
-      )}
-      <View className="gap-3">
-        <Text accessibilityRole="header" variant="label">
-          {t("setupTitle")}
-        </Text>
-        {setupSteps.map((step, index) => (
-          <View className="flex-row gap-2" key={step}>
-            <Text variant="rowTitle" style={{ width: 18 * fontScale }}>
-              {index + 1}.
-            </Text>
-            <Text className="flex-1">{step}</Text>
-          </View>
-        ))}
-        {isAndroid ? null : (
-          <Text variant="caption">
-            {status === null || status.keyboardSeenAt === null
-              ? t("fullAccessNotSeen")
-              : t("fullAccessOn")}
-          </Text>
-        )}
-        {isAndroid ? (
-          <View className="gap-2">
-            <Button
-              onPress={() => {
-                if (!openKeyboardInputMethodSettings()) {
-                  void Linking.openSettings();
-                }
-              }}
-              variant="outline"
-            >
-              {t("openKeyboardSettings")}
-            </Button>
-            <Button
-              onPress={() => {
-                void requestRecordingPermissionsAsync();
-                showKeyboardInputMethodPicker();
-              }}
-              variant="outline"
-            >
-              {t("switchKeyboard")}
-            </Button>
-          </View>
-        ) : (
-          <Button
-            onPress={() => {
-              void Linking.openSettings();
-            }}
-          >
-            {t("openSettings")}
-          </Button>
-        )}
-      </View>
-      {status === null ? null : (
-        <HapticsSetting haptics={status.haptics} onChange={refresh} />
-      )}
-      {status === null ? null : (
-        <LayoutSetting layout={status.layout} onChange={refresh} />
-      )}
-      {status === null ? null : (
-        <LanguageSetting language={status.language} onChange={refresh} />
-      )}
-      {isAndroid || status === null ? null : (
-        <KeepWarmSetting
-          keepWarm={status.keepWarm}
-          onChange={refresh}
-          warmUntil={
-            status.session.type === "warm" ? status.session.warmUntil : null
-          }
-        />
-      )}
-    </ScrollView>
+      <PictureLayout value={status?.layout ?? null}>
+        <KeyboardGuide seen={status !== null && status.keyboardSeenAt !== null}>
+          {status === null ? null : (
+            <HapticsSetting haptics={status.haptics} onChange={refresh} />
+          )}
+          {status === null ? null : (
+            <LayoutSetting layout={status.layout} onChange={refresh} />
+          )}
+          {status === null ? null : (
+            <LanguageSetting language={status.language} onChange={refresh} />
+          )}
+          {isAndroid || status === null ? null : (
+            <KeepWarmSetting
+              keepWarm={status.keepWarm}
+              onChange={refresh}
+              warmUntil={
+                status.session.type === "warm" ? status.session.warmUntil : null
+              }
+            />
+          )}
+        </KeyboardGuide>
+      </PictureLayout>
+    </>
   );
 };
 
@@ -268,7 +194,7 @@ const LanguageSetting = ({
           {t("language")}
         </Text>
         <Text variant="caption">{label(language)}</Text>
-        <ChevronDownIcon color={ui.foreground} size={18} />
+        <ChoiceIcon color={ui.foreground} size={18} />
       </PickerRow>
     </PickerCard>
   );
@@ -331,7 +257,7 @@ const LayoutSetting = ({
               {t("layoutTitle")}
             </Text>
             <Text variant="caption">{label(selected)}</Text>
-            <ChevronDownIcon color={ui.foreground} size={18} />
+            <ChoiceIcon color={ui.foreground} size={18} />
           </PickerRow>
         ) : (
           ANDROID_KEYBOARD_LAYOUTS.map((choice, index) => (

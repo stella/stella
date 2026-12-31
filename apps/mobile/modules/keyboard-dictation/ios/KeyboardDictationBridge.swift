@@ -12,7 +12,18 @@ import Security
 //
 // Times are milliseconds since 1970: both processes read the same clock.
 
+struct KeyboardInsertion: Codable {
+  let jobId: String
+  let insertedAt: Int64
+
+  private enum CodingKeys: String, CodingKey {
+    case jobId
+    case insertedAt = "at"
+  }
+}
+
 enum KeyboardDictationBridge {
+  static let insertionKey = "keyboardDictation.insertion"
   static let commandsKey = "keyboardDictation.commands"
   static let snapshotKey = "keyboardDictation.snapshot"
   static let resultsKey = "keyboardDictation.results"
@@ -270,6 +281,11 @@ struct KeyboardDictationStore {
 
   var results: [KeyboardResult] {
     read([KeyboardResult].self, KeyboardDictationBridge.resultsKey) ?? []
+  }
+
+  /// Practice receipts are independent from the keyboard's list of consumed results.
+  func clearInsertion() {
+    remove(KeyboardDictationBridge.insertionKey)
   }
 
   var inserted: [String] {
