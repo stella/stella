@@ -1080,26 +1080,16 @@ export const printedWordGap = (left: string, right: string): " " | "  " =>
     ? "  "
     : " ";
 
-// Keep a gap between unrecognised tracked runs through later projections.
-// Bound each lookaround so long justified paragraphs stay linear.
+// Two unresolved single letters can become part of a longer run on the
+// next pass, even when neither has a narrow gap beside it yet.
+const BETWEEN_LETTERS =
+  /(?<=(?<!\S)\p{L}\p{M}*)[ \u00a0]+(?=\p{L}\p{M}*(?:[.,:;!?]|\s|$))/uy;
 const squeezedGap = (gap: string, offset: number, text: string) => {
   if (gap === LETTER_GAP) {
     return gap;
   }
-  const end = offset + gap.length;
-  const left = text.slice(Math.max(0, offset - 12), offset);
-  const right = text.slice(end, end + 12);
-  // A single-letter word can border a tracked one. Keep that boundary
-  // through the next fold pass, even when only one side has tracking.
-  if (
-    (/(?:^|\s)\p{L}\p{M}*$/u.test(left) &&
-      /^\p{L}\p{M}* \p{L}\p{M}*(?:[.,:;!?]|\s|$)/u.test(right)) ||
-    (/(?:^|\s)\p{L}\p{M}* \p{L}\p{M}*$/u.test(left) &&
-      /^\p{L}\p{M}*(?:[.,:;!?]|\s|$)/u.test(right))
-  ) {
-    return "  ";
-  }
-  return " ";
+  BETWEEN_LETTERS.lastIndex = offset;
+  return BETWEEN_LETTERS.test(text) ? "  " : " ";
 };
 
 const foldPass = (text: string): string => {
@@ -1129,8 +1119,7 @@ let lastResult: string | undefined;
  * with layout spaces squeezed until it settles. A gap between two
  * unresolved runs stays wider than their tracking.
  *
- * Applied to a fixpoint, so `f(f(x)) === f(x)`: a run written with two
- * spaces between its letters only shows once the squeeze has run, and the
+ * Applied to a fixpoint, so `f(f(x)) === f(x)`: the
  * index side and the query side are folded at different times, the query
  * side often over text the index side already folded.
  */

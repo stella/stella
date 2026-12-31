@@ -176,11 +176,37 @@ describe("collapseSpacedLetters (properties)", () => {
     );
   });
 
-  /**
-   * The specific input that used to need two calls.
-   */
-  test("collapses a run written with two spaces in one call", () => {
-    expect(collapseSpacedLetters("a  b  c  d")).toBe("abcd");
+  test.each(["w  i  m  i  e  n  i  u", "v  m  e  n  e", "a  b  c  d"])(
+    "keeps wide tracking unresolved in %s",
+    (printed) => expect(collapseSpacedLetters(printed)).toBe(printed),
+  );
+
+  test("folding never erases a wide boundary between letters", async () => {
+    await assertProperty(
+      "folding never erases a wide boundary between letters",
+      fc.property(
+        fc.array(fc.tuple(letter, fc.constantFrom(" ", "  ", "   ")), {
+          minLength: 3,
+          maxLength: 35,
+        }),
+        (pairs) => {
+          const input = `${pairs.map(([char, gap]) => char + gap).join("")}x`;
+          const once = collapseSpacedLetters(input);
+          expect(collapseSpacedLetters(once)).toBe(once);
+          const boundaries = new Set(
+            Array.from(
+              once.matchAll(/ +/gu),
+              ({ index }) => nonSpace(once.slice(0, index)).length,
+            ),
+          );
+          for (const [i, [, gap]] of pairs.entries()) {
+            if (gap.length > 1) {
+              expect(boundaries.has(i + 1)).toBe(true);
+            }
+          }
+        },
+      ),
+    );
   });
 
   /**
