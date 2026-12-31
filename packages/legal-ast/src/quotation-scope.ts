@@ -7,53 +7,121 @@
  * blocks: that would be a guess. This module says only from which block on a
  * quotation is open; what to name is each reader's decision.
  *
- * One set of marks and pairs serves every source. A mark glued between two
- * letters (`Gesetz'Auszug`) cannot be told from an apostrophe and is read as
- * one.
+ * One set of marks and pairs serves every source. Two tables decide: `MARKS`
+ * says what a mark can be, `markPlace` what the place it is printed in allows.
+ *
+ * | before the mark                   | behind: end, space, closing sign | behind: other |
+ * | --------------------------------- | -------------------------------- | ------------- |
+ * | start, space, bracket, dash       | unclear                          | opens         |
+ * | letter, `*`, digit, closing sign  | closes                           | unclear       |
+ * | anything else (`:`, `=`, `/`)     | unclear                          | unclear       |
+ *
+ * A mark in an unclear place leaves the quotation open. So does `”`, `"` or
+ * `''` where it may be an inch, a second or part of a symbol: after a digit,
+ * `]` or `*`, and after a letter when the quotation holds no sentence end and a small
+ * letter goes on behind it (`Winkel α” gleich`).
+ *
+ * Known limits, where the common reading is taken: a mark between two letters
+ * (`Gesetz'Auszug`) or after s, x or z before a space is an apostrophe; `“`
+ * after a digit (`5“`) ends a quotation.
  */
 
 import { panic } from "better-result";
 
 import type { Block } from "./document-ast.js";
 
-/**
- * The closed set of quotation marks:
- * `„ “ ” " « » ‹ › ‚ ‘ ’ '` and the typed forms `,,` and `''`.
- */
-const QUOTATION_TOKEN_RE = /,,|''|[„“”"«»‹›‚‘’']/gu;
-const LETTER_RE = /^\p{L}$/u;
-const WORD_CHAR_RE = /^[\p{L}\p{N}]$/u;
-/** A German genitive or plural of a word ending in these takes a bare apostrophe. */
-const GERMAN_APOSTROPHE_ENDING_RE = /^[sxz]$/iu;
-const OPENER_BEFORE_RE = /^[\s([{\p{Pd}]$/u;
-/** After a digit or a symbol, `"`, `”` and `''` may be an inch or a second. */
-const UNIT_LIKE_CLOSER_BEFORE_RE = /^[\p{L}.,;!?)…]$/u;
-
-/**
- * The openers each mark can close. `’` and `'` are missing: they are also the
- * apostrophe and the minute or foot sign, so they never prove a closed pair.
- */
-const CLOSES_OPENER: Readonly<Record<string, readonly string[]>> = {
-  "“": ["„"],
-  "”": ["„", "“"],
-  "‘": ["‚"],
-  "''": [",,"],
-  '"': ['"'],
-  "«": ["»"],
-  "»": ["«"],
-  "‹": ["›"],
-  "›": ["‹"],
+type MarkRule = {
+  /** `by-place`: the same sign also closes, so its place decides. */
+  readonly opens: "always" | "by-place" | "never";
+  /** The openers it closes; empty when it never proves a closed pair. */
+  readonly closes: readonly string[];
+  /** What else the sign can be. */
+  readonly alsoReads?: "unit" | "apostrophe";
 };
+
+/** The closed set of quotation marks, typed forms first. */
+const MARKS = new Map<string, MarkRule>([
+  [",,", { opens: "always", closes: [] }],
+  ["''", { opens: "never", closes: [",,"], alsoReads: "unit" }],
+  ["„", { opens: "always", closes: [] }],
+  ["‚", { opens: "always", closes: [] }],
+  ["“", { opens: "by-place", closes: ["„"] }],
+  ["”", { opens: "never", closes: ["„", "“"], alsoReads: "unit" }],
+  ['"', { opens: "by-place", closes: ['"'], alsoReads: "unit" }],
+  ["‘", { opens: "by-place", closes: ["‚"] }],
+  ["«", { opens: "by-place", closes: ["»"] }],
+  ["»", { opens: "by-place", closes: ["«"] }],
+  ["‹", { opens: "by-place", closes: ["›"] }],
+  ["›", { opens: "by-place", closes: ["‹"] }],
+  ["’", { opens: "never", closes: [], alsoReads: "apostrophe" }],
+  ["'", { opens: "never", closes: [], alsoReads: "apostrophe" }],
+]);
+
+/** Marks printed next to each other share what stands before and behind them. */
+const MARK_RUN_RE = new RegExp(`(?:${[...MARKS.keys()].join("|")})+`, "gu");
+const MARK_RE = new RegExp([...MARKS.keys()].join("|"), "gu");
+
+const LETTER_RE = /^\p{L}$/u;
+const STARTS_WITH_LETTER_RE = /^\p{L}/u;
+/**
+ * A German genitive or plural of a word ending in these takes a bare
+ * apostrophe. The rule holds for every source: other languages rarely print a
+ * single mark there, and one that opens a quotation is told by what follows.
+ */
+const GERMAN_APOSTROPHE_ENDING_RE = /^[sxz]$/iu;
+const OPENING_PLACE_RE = /^[\s([{\p{Pd}]?$/u;
+/** `*` stands for the letters of a name the court left out (`„F*“`). */
+const CLOSING_PLACE_RE = /^[\p{L}\p{N}*.,;!?)\]…]$/u;
+/** After a digit, `]` or `*`, a unit-like mark may be an inch or a second. */
+const UNIT_PLACE_RE = /^[\p{N}*\]]$/u;
+const BEHIND_AN_END_RE = /^(?:$|[\s.,;:!?)\]}…])/u;
+const SENTENCE_END_RE = /[.!?…]/u;
+const GOES_ON_RE = /^\s+\p{Ll}/u;
+/** An ellipsis stands behind an end as well as at the start of a quotation. */
+const ELLIPSIS_RE = /^(?:…|\.\.\.)/u;
 
 const charBefore = (text: string, start: number): string =>
   Array.from(text.slice(Math.max(0, start - 2), start)).at(-1) ?? "";
 
-const charAfter = (text: string, end: number): string =>
-  Array.from(text.slice(end, end + 2)).at(0) ?? "";
+/** Characters read behind a mark: a few spaces and the next letter. */
+const LOOKAHEAD = 8;
 
-const isApostrophe = (before: string, after: string): boolean =>
-  (LETTER_RE.test(before) && LETTER_RE.test(after)) ||
-  (GERMAN_APOSTROPHE_ENDING_RE.test(before) && !WORD_CHAR_RE.test(after));
+type MarkPlace = "opens" | "closes" | "unclear";
+
+type MarkContext = {
+  /** The character before the mark; empty at the start. */
+  readonly before: string;
+  /** The text behind the mark, up to `LOOKAHEAD`. */
+  readonly behind: string;
+};
+
+const markPlace = ({ before, behind }: MarkContext): MarkPlace => {
+  const behindAnEnd = BEHIND_AN_END_RE.test(behind);
+  if (OPENING_PLACE_RE.test(before)) {
+    return !behindAnEnd || ELLIPSIS_RE.test(behind) ? "opens" : "unclear";
+  }
+  return CLOSING_PLACE_RE.test(before) && behindAnEnd ? "closes" : "unclear";
+};
+
+const isApostrophe = (
+  { before, behind }: MarkContext,
+  standsAlone: boolean,
+): boolean =>
+  BEHIND_AN_END_RE.test(behind)
+    ? GERMAN_APOSTROPHE_ENDING_RE.test(before)
+    : standsAlone &&
+      LETTER_RE.test(before) &&
+      STARTS_WITH_LETTER_RE.test(behind);
+
+type Opener = { readonly mark: string; holdsSentenceEnd: boolean };
+
+/** Whether a unit-like mark may be something else than the end of `opener`. */
+const mayBeUnit = (
+  { before, behind }: MarkContext,
+  { holdsSentenceEnd }: Opener,
+): boolean =>
+  UNIT_PLACE_RE.test(before) ||
+  (LETTER_RE.test(before) && !holdsSentenceEnd && GOES_ON_RE.test(behind));
 
 /**
  * Whether a text holds a quotation mark outside a properly nested pair. Only a
@@ -61,55 +129,59 @@ const isApostrophe = (before: string, after: string): boolean =>
  * counts as open.
  */
 const hasOpenQuotationMark = (text: string): boolean => {
-  const openers: string[] = [];
+  const openers: Opener[] = [];
   let openSingles = 0;
+  let textStart = 0;
 
-  for (const { 0: mark, index } of text.matchAll(QUOTATION_TOKEN_RE)) {
-    const before = charBefore(text, index);
-    const after = charAfter(text, index + mark.length);
+  for (const { 0: run, index } of text.matchAll(MARK_RUN_RE)) {
+    const innermost = openers.at(-1);
+    if (innermost && SENTENCE_END_RE.test(text.slice(textStart, index))) {
+      innermost.holdsSentenceEnd = true;
+    }
+    textStart = index + run.length;
+    const behind = text.slice(textStart, textStart + LOOKAHEAD);
+    let before = charBefore(text, index);
 
-    switch (mark) {
-      case "’":
-      case "'": {
-        if (openSingles > 0 || !isApostrophe(before, after)) {
+    for (const { 0: mark, index: position } of run.matchAll(MARK_RE)) {
+      const rule = MARKS.get(mark) ?? panic("Quotation mark without a rule");
+      const context = { before, behind };
+
+      if (rule.alsoReads === "apostrophe") {
+        // An apostrophe stands directly behind its word.
+        if (
+          openSingles > 0 ||
+          position > 0 ||
+          !isApostrophe(context, run === mark)
+        ) {
           return true;
         }
         continue;
       }
-      case "„":
-      case "‚":
-      case ",,": {
-        openers.push(mark);
+
+      const place = rule.opens === "always" ? "opens" : markPlace(context);
+      if (place === "opens" && rule.opens !== "never") {
+        openers.push({ mark, holdsSentenceEnd: false });
         openSingles += mark === "‚" ? 1 : 0;
+        // What stands behind an opener is the start of its quotation.
+        before = "";
         continue;
       }
-      case "”":
-      case "''": {
-        if (!UNIT_LIKE_CLOSER_BEFORE_RE.test(before)) {
-          return true;
-        }
-        break;
-      }
-      default: {
-        if (before === "" || OPENER_BEFORE_RE.test(before)) {
-          openers.push(mark);
-          continue;
-        }
-        if (mark === '"' && !UNIT_LIKE_CLOSER_BEFORE_RE.test(before)) {
-          return true;
-        }
-      }
-    }
 
-    const opener = openers.pop();
-    if (
-      opener === undefined ||
-      WORD_CHAR_RE.test(after) ||
-      CLOSES_OPENER[mark]?.includes(opener) !== true
-    ) {
-      return true;
+      const opener = openers.pop();
+      if (
+        place !== "closes" ||
+        opener === undefined ||
+        !rule.closes.includes(opener.mark) ||
+        (rule.alsoReads === "unit" && mayBeUnit(context, opener))
+      ) {
+        return true;
+      }
+      openSingles -= opener.mark === "‚" ? 1 : 0;
+      const outer = openers.at(-1);
+      if (outer && opener.holdsSentenceEnd) {
+        outer.holdsSentenceEnd = true;
+      }
     }
-    openSingles -= opener === "‚" ? 1 : 0;
   }
   return openers.length > 0;
 };

@@ -1126,8 +1126,13 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ],
       [
         'tab: balanced straight "word" inside own paragraph keeps 1..3',
-        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Mit "Wort" im Satz.'),
+        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Im Satz ein "Wort".'),
         [1, 2, 3],
+      ],
+      [
+        "tab: a straight mark that may be a unit sign inside a sentence keeps prior names",
+        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Mit "Wort" im Satz.'),
+        [1, 2],
       ],
       [
         "bracket: odd straight-sign quotation keeps prior names",
@@ -1686,7 +1691,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         "tab: closed same-block pairs of every listed style keep all names",
         [
           p('1<tab/>„A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
-          p("2<tab/>‚J‘ ,,N'' und „O ‚P‘ Q“ – \"R\"."),
+          p("2<tab/>‚J‘ ,,N'', „O ‚P‘ Q“ – \"R\"."),
           borderedTable("„Zelle“", "«Zelle»"),
           p("3<tab/>Drei."),
         ].join(""),
@@ -1697,7 +1702,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         [
           p("Begründung:"),
           p('[1] „A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
-          p("[2] ‚J‘ ,,N'' und „O ‚P‘ Q“ – \"R\"."),
+          p("[2] ‚J‘ ,,N'', „O ‚P‘ Q“ – \"R\"."),
           borderedTable("„Zelle“", "«Zelle»"),
           p("[3] Drei."),
         ].join(""),
@@ -1949,6 +1954,66 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         const gap = parse("„Auszug.“", 4);
         expect(gap.numbers).toEqual([]);
         expect(gap.unnamed).toEqual({ reason: "sequence", paragraphs: 4 });
+      },
+    );
+
+    const CLOSING_PAIRS = [
+      ["„", "“"],
+      ["„", "”"],
+      ["“", "”"],
+      ['"', '"'],
+      [",,", "''"],
+      ["‚", "‘"],
+      ["«", "»"],
+      ["»", "«"],
+      ["‹", "›"],
+      ["›", "‹"],
+    ] as const;
+
+    it.each(
+      CLOSING_PAIRS.flatMap(([open, close]) =>
+        Object.entries(NUMBER_FORMS).map(
+          ([form, number]) => [open, close, form, number] as const,
+        ),
+      ),
+    )(
+      "names the numbers behind a quotation only after a clear closing mark: %s %s, %s",
+      (open, close, _form, number) => {
+        const named = (before: string, behind: string) =>
+          numbersOf(
+            [
+              p(`${number(1)}Eins.`),
+              p(`${number(2)}Zwei.`),
+              p(`${number(3)}${open}${before}${close}${behind}`),
+              p(`${number(4)}Fremd.`),
+              p(`${number(5)}Ende.${close}${open}`),
+            ].join(""),
+          );
+        const places = [
+          "Er las",
+          "Er las.",
+          "Er las:",
+          "Er las (",
+          "Er las –",
+          "Er las =",
+        ].flatMap((before) =>
+          ["", ".", " Abschnitt eins:", "[…] Es gilt:", "Begriff", "(1)"].map(
+            (behind) => ({ before, behind }),
+          ),
+        );
+        const clear = places.filter(
+          ({ before, behind }) => named(before, behind).length === 4,
+        );
+        expect(clear).toEqual(
+          ["Er las", "Er las."].flatMap((before) =>
+            ["", ".", " Abschnitt eins:"].map((behind) => ({ before, behind })),
+          ),
+        );
+        for (const { before, behind } of places) {
+          if (!clear.some((c) => c.before === before && c.behind === behind)) {
+            expect(named(before, behind)).toEqual([1, 2]);
+          }
+        }
       },
     );
   });
