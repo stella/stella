@@ -75,7 +75,7 @@ test("every jurisdiction enforces cutoff admission before revision writes", asyn
           country: country.toLowerCase(),
           claimCutoff,
         });
-        if (country === "ITA") {
+        if (country === "AUT" || country === "ITA") {
           expect(revision.unwrap().input.claimCutoff).toBe(claimCutoff);
         } else {
           expect(revision).toMatchObject({
