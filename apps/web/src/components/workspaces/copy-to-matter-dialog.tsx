@@ -137,7 +137,7 @@ const OperationChoice = ({
       <Label id={operationId} render={<span />}>
         {t("workspaces.copyToMatter.operation")}
       </Label>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           disabled={submitting}
           disabledReason={t("common.loading")}
