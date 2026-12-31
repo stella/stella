@@ -129,6 +129,7 @@ describe("marketing recording freshness", () => {
         cwd,
         encoding: "utf-8",
         env: repositoryGitEnv(),
+        maxBuffer: 2 ** 20,
         stdio: ["ignore", "pipe", "pipe"],
       }).trim();
     const commit = (message: string) => {
