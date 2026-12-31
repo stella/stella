@@ -7,6 +7,7 @@ import type {
   VerdictKind,
 } from "@stll/db-load-gate/health";
 
+import { LoadIndicatorsDeniedError } from "@/api/db/indicator-query";
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 import {
@@ -150,7 +151,7 @@ class CaseLawReadHeldError extends TaggedError("CaseLawReadHeldError")<{
 
 /** Why a session answers nothing more. */
 export type CaseLawReadRefusal =
-  CaseLawReadHeldError | PayloadDeadlineWaitError;
+  CaseLawReadHeldError | LoadIndicatorsDeniedError | PayloadDeadlineWaitError;
 
 export type CaseLawReadHold = {
   reads: BrakedReadKind;
@@ -204,9 +205,10 @@ const holdReasons = ({ signals }: Verdict): string =>
  * programming error and refused at once. So is one opened while a payload's
  * deadline runs, which the wait would use up.
  *
- * A session that was held too long, or asked inside such a deadline, answers
- * nothing more: a caller that takes the failure for a bad payload cannot carry
- * on past it, and `onEnded` fails the run even if it was the last read.
+ * A session that was held too long, was refused the load reading, or asked
+ * inside such a deadline, answers nothing more: a caller that takes the failure
+ * for a bad payload cannot carry on past it, and `onEnded` fails the run even
+ * if it was the last read.
  */
 export const createCaseLawReadBrake = ({
   reads,
@@ -253,11 +255,23 @@ export const createCaseLawReadBrake = ({
     }
   };
 
+  /** A right the database refuses stays refused: the session ends, unheld. */
+  const verdictOrEnd = async (): Promise<Verdict> => {
+    try {
+      return await readVerdict();
+    } catch (error) {
+      if (LoadIndicatorsDeniedError.is(error)) {
+        end(error);
+      }
+      throw error;
+    }
+  };
+
   const currentVerdict = async (): Promise<Verdict> => {
     if (answered !== null && clock() - answered.at < VERDICT_FRESH_MS) {
       return answered.verdict;
     }
-    const verdict = await readVerdict();
+    const verdict = await verdictOrEnd();
     answered = { verdict, at: clock() };
     return verdict;
   };

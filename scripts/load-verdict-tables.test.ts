@@ -245,3 +245,14 @@ test("the ingestion role reads no citations of stored documents", () => {
   expect(canRead("document_citations")).toBe(false);
   expect(canRead("case_law_decisions")).toBe(true);
 });
+
+test.each([INDICATOR_ROLE, "stella_corpus_sample_reader"])(
+  "%s may run the load indicators its read sessions pace on",
+  (name) => {
+    expect(
+      roleCensus.roles.find(({ role }) => role === name)?.privileges,
+    ).toContain(
+      "function:public.stella_database_load_indicators(target_relation regclass):EXECUTE:EFFECTIVE",
+    );
+  },
+);

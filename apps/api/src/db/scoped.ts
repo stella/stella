@@ -842,6 +842,15 @@ export type CreateIngestionDbOptions = {
   signal?: AbortSignal;
 };
 
+type IngestionRoleOptions = {
+  /**
+   * `if-member` leaves a login that may not take the ingestion role in its own
+   * one, for reads a login that only reads makes too. A write states nothing
+   * and is refused.
+   */
+  ingestionRole?: "required" | "if-member";
+};
+
 // SET LOCAL ROLE stella_ingestion per transaction. Used by the
 // case-law ingestion daemon — narrowed to writes on case_law_*
 // (see 20260516000000_case_law_ingestion_role). No app.* settings
@@ -856,7 +865,11 @@ export type CreateIngestionDbOptions = {
 export const createIngestionDb =
   <TTransaction extends ScopedTransactionBase>(
     database: RlsDatabase<TTransaction>,
-    { laneWaitMs, signal }: CreateIngestionDbOptions = {},
+    {
+      ingestionRole = "required",
+      laneWaitMs,
+      signal,
+    }: CreateIngestionDbOptions & IngestionRoleOptions = {},
   ) =>
   async <T>(
     fn: (tx: TTransaction) => Promise<T>,
@@ -865,7 +878,9 @@ export const createIngestionDb =
     await runUnderCorpusSchemaLane({
       database,
       work: async (tx) => {
-        await enterIngestionRole(tx);
+        await (ingestionRole === "required"
+          ? enterIngestionRole(tx)
+          : enterIngestionRoleIfMember(tx));
         return await fn(tx);
       },
       ...(laneWaitMs === undefined ? {} : { laneWaitMs }),
@@ -876,6 +891,13 @@ export const createIngestionDb =
 const enterIngestionRole = async (tx: ScopedTransactionBase) => {
   await tx.execute(
     sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
+  );
+};
+
+const enterIngestionRoleIfMember = async (tx: ScopedTransactionBase) => {
+  await tx.execute(
+    sql`SELECT CASE WHEN pg_catalog.pg_has_role(current_user, '${sql.raw(stellaIngestion.name)}', 'SET')
+      THEN set_config('role', '${sql.raw(stellaIngestion.name)}', true) END`,
   );
 };
 

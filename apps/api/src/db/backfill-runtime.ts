@@ -59,6 +59,8 @@ import type {
 import { runAdaptiveBackfillBatch } from "./adaptive-backfill";
 import {
   createBoundedIndicatorQuery,
+  isDeniedIndicatorCause,
+  LoadIndicatorsDeniedError,
   warnIndicatorFailure,
 } from "./indicator-query";
 import type {
@@ -885,6 +887,20 @@ export const admitScriptPage = async ({
   return { sleepMs: config.minSleepMs };
 };
 
+const innermostMessage = (error: unknown): string => {
+  let node = error;
+  for (
+    let depth = 0;
+    depth < 10 && isRecord(node) && isRecord(node["cause"]);
+    depth += 1
+  ) {
+    node = node["cause"];
+  }
+  return isRecord(node) && typeof node["message"] === "string"
+    ? node["message"]
+    : String(error);
+};
+
 const indicatorFailureCause = (error: unknown): IndicatorFailureCause => {
   const state = getPgErrorCode(error);
   if (state === "42883") {
@@ -938,6 +954,11 @@ type LoadVerdictSettings = {
   clock?: () => number;
   readEbsSignal?: () => Promise<Signal>;
   warn: IndicatorWarningReporter;
+  /**
+   * What a reading the database refuses becomes: an unknown verdict, which
+   * holds (the default), or a `LoadIndicatorsDeniedError` that ends the work.
+   */
+  whenDenied?: "hold" | "throw";
 };
 
 /** Work whose load no single table describes: it names none and asks none. */
@@ -969,6 +990,7 @@ export const createDatabaseLoadVerdictReader = ({
   clock = () => Temporal.Now.instant().epochMilliseconds,
   readEbsSignal,
   warn,
+  whenDenied = "hold",
   ...load
 }: DatabaseLoadVerdictReaderOptions): ((
   options?: CreateIngestionDbOptions,
@@ -1054,12 +1076,20 @@ export const createDatabaseLoadVerdictReader = ({
     await indicators.settle();
     if (Result.isError(result)) {
       const sqlState = getPgErrorCode(result.error);
+      const failureCause = indicatorFailureCause(result.error);
       warnIndicatorFailure({
-        failureCause: indicatorFailureCause(result.error),
+        failureCause,
         now: clock(),
         ...(sqlState === undefined ? {} : { sqlState }),
         warn,
       });
+      if (whenDenied === "throw" && isDeniedIndicatorCause(failureCause)) {
+        throw new LoadIndicatorsDeniedError({
+          message: `The database refused the load reading of ${tableName} (${failureCause}): ${innermostMessage(result.error)}`,
+          failureCause,
+          cause: result.error,
+        });
+      }
       return {
         kind: "unknown",
         signals: [

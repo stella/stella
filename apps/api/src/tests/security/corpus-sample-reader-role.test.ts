@@ -378,7 +378,7 @@ const READER_GRANT_PATTERN =
   /^(?<verb>GRANT|REVOKE) SELECT \((?<columns>[^)]+)\) ON TABLE "?(?<table>[a-z_]+)"? (?:TO|FROM) "?stella_corpus_sample_reader"?$/iu;
 const READER_ROLE_NAME_PATTERN = /\bstella_corpus_sample_reader\b/iu;
 const READER_DDL_PATTERN =
-  /^(?:CREATE ROLE "?stella_corpus_sample_reader"? NOLOGIN|GRANT USAGE ON SCHEMA public TO "?stella_corpus_sample_reader"?|GRANT EXECUTE ON FUNCTION public\.case_law_citation_host_queued\(uuid\) TO "?stella_corpus_sample_reader"?|CREATE POLICY "\w+" ON "?[a-z_]+"? AS PERMISSIVE FOR SELECT TO "?stella_corpus_sample_reader"? USING \((?:true|redacted_at IS NULL)\)|DROP POLICY (?:IF EXISTS )?"\w+" ON "?[a-z_]+"?)$/iu;
+  /^(?:CREATE ROLE "?stella_corpus_sample_reader"? NOLOGIN|GRANT USAGE ON SCHEMA public TO "?stella_corpus_sample_reader"?|GRANT EXECUTE ON FUNCTION public\.(?:case_law_citation_host_queued\(uuid\)|stella_database_load_indicators\(regclass\)) TO "?stella_corpus_sample_reader"?|CREATE POLICY "\w+" ON "?[a-z_]+"? AS PERMISSIVE FOR SELECT TO "?stella_corpus_sample_reader"? USING \((?:true|redacted_at IS NULL)\)|DROP POLICY (?:IF EXISTS )?"\w+" ON "?[a-z_]+"?)$/iu;
 
 /** Fold every migration's column grants for the role into one effective map. */
 const foldReaderGrants = (
