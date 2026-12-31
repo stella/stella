@@ -7105,9 +7105,9 @@ jobs:
         shell: bash
         env:
           RATCHET_BASE_REF: HEAD^1
-          RETRY_ATTEMPT_TIMEOUT_SECONDS: 90
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "90"
           # Findings are an answer; only the module's download is worth another try.
-          RETRY_PASSTHROUGH_EXIT_CODES: 3
+          RETRY_PASSTHROUGH_EXIT_CODES: "3"
         run: bash scripts/retry.sh bun scripts/ci/check-powershell-scripts.ts
 
       - name: Test dev runner and process tree cleanup

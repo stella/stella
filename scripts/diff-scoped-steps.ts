@@ -433,6 +433,9 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:dependency-audit#Audit changed dependency resolutions": diffComplete(
     "Concerns changed resolutions; the scheduled full audit covers unchanged dependencies.",
   ),
+  "ci.yml:windows-scripts#Analyze all tracked PowerShell scripts": fullTree(
+    "Analyzes every tracked script; the base only limits which findings fail while the guard's rollout is on changed lines.",
+  ),
   "ci.yml:dependency-review#Derive dependency changes": diffComplete(
     "Concerns the dependency diff.",
   ),
