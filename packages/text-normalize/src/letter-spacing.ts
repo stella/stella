@@ -24,8 +24,8 @@
  *
  * The rules, each on evidence the text itself carries:
  *
- * - Four letters qualify a run for inspection. It needs its own boundaries,
- *   an intact witness or a recognized court word. A rejected long run
+ * - Four letters qualify a run for inspection. Regular words of five or
+ *   more letters keep their join unless they spell a phrase. A retained run
  *   cannot lend evidence to a short one or inherit it from a neighbour.
  * - A shorter run (`s e`) is a spaced word beside one, across wide gaps, or
  *   when a reflexive particle is set apart from a spaced verb elsewhere,
@@ -44,7 +44,7 @@
  *   to the gap or mark that ends the word.
  */
 
-import { BOUNDARY_WORDS, WHOLE_WORDS } from "./court-words.js";
+import { courtWordsIn, WHOLE_WORDS } from "./court-words.js";
 import { normalizeUnicode } from "./unicode.js";
 
 type Token = {
@@ -236,28 +236,51 @@ const PARTY_LETTERS =
   /^(?:[wz]?\p{Lu}(?:[aix][wz]?\p{Lu})+[aiswz]?|\p{Lu}{2,}[ai][wz])$/u;
 const POINT_LETTERS = /^\p{Ll}i\p{Ll}[iwz]$/u;
 const TITLE_SEQUENCE = /^(?:\p{Lu}\p{Ll}{2,}){2,}$/u;
-// A missing gap after an auxiliary or a formula opener is ambiguous even
-// on a line of its own. Refuse the run without inferring a split point.
-const CLAUSE =
-  /^(?:čím|tým|podmienečne|zatosa|zatomu)\p{Ll}{4}|\p{Ll}{4}saza\p{Ll}{3}/u;
-const PREDICATE =
-  /^(?:je(?:povinn|vinn)|súvinn|(?:nieje|bolo)prípust|sa(?:zastav|zamiet|zruš|vrac|uznáv))\p{Ll}+$/u;
 
-// With the word gap lost, a preposition and adjective, two auxiliaries
-// or a court word and a conjunction can look like one spaced heading.
-const hasExtraWord = (key: string, wideRight: boolean): boolean => {
-  const prefix = key.slice(0, -1);
-  return (
-    /^(?:zane.+[áéý]|nie(?:je|sú)|nemá(?:právo|nárok))$/u.test(key) ||
-    CLAUSE.test(key) ||
-    PREDICATE.test(key) ||
-    HEADING_WORDS.has(prefix) ||
+// Linking words in Slovak, Czech and Polish court formulas.
+const LINKS: ReadonlySet<string> = new Set([
+  ...ONE_LETTER_WORDS,
+  ...courtWordsIn(`je sa sú nie čím tým že má majú bolo súd mu podľa alebo
+    podmienečne neodkladne bez na za do od po vo so ku ke se si aby jest są się oraz`),
+]);
+
+// A reachable prefix either contains a court word (true) or only links
+// (false). Check all splits of at most 64 letters, never split a known
+// inflection, and allow a final one-letter ending at a wide right margin.
+const readsAsSeveralWords = (key: string, wideRight: boolean): boolean => {
+  if (key.length > MAX_SPACED_WORD_LENGTH || WHOLE_WORDS.has(key)) {
+    return false;
+  }
+  if (
+    wideRight &&
+    ONE_LETTER_WORDS.has(key.slice(-1)) &&
+    WHOLE_WORDS.has(key.slice(0, -1))
+  ) {
+    return false;
+  }
+  if (
+    /^nie(?:je|sú)$/u.test(key) ||
     HEADING_WORDS.has(key.slice(1)) ||
-    (!wideRight &&
-      !BOUNDARY_WORDS.has(key) &&
-      BOUNDARY_WORDS.has(prefix) &&
-      ONE_LETTER_WORDS.has(key.slice(-1)))
-  );
+    HEADING_WORDS.has(key.slice(0, -1))
+  ) {
+    return true;
+  }
+  const prefixes: (boolean | undefined)[] = [false];
+  for (let start = 0; start < key.length; start++) {
+    const court = prefixes[start];
+    if (court === undefined) {
+      continue;
+    }
+    for (let end = start + 1; end <= key.length; end++) {
+      const piece = key.slice(start, end);
+      if (WHOLE_WORDS.has(piece)) {
+        prefixes[end] = true;
+      } else if (LINKS.has(piece)) {
+        prefixes[end] ||= court;
+      }
+    }
+  }
+  return prefixes[key.length] === true;
 };
 
 const isSingleHeading = (word: string): boolean =>
@@ -319,6 +342,24 @@ const headingEvidence = (
     : "none";
 };
 
+const interruptsTracking = (tokens: readonly Token[], run: Run) => {
+  // A pair between tracked fragments can interrupt one word (spá ch al).
+  for (const [pair, next] of [
+    [run.end, run.end + 1],
+    [run.start - 1, run.start - 2],
+  ] as const) {
+    const chunk = tokens[pair]?.text ?? "";
+    if (
+      /^\p{Ll}{2}$/u.test(chunk) &&
+      !LINKS.has(chunk) &&
+      LETTER_RE.test(tokens[next]?.text ?? "")
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const wordEvidence = (
   tokens: readonly Token[],
   run: Run,
@@ -342,7 +383,7 @@ const wordEvidence = (
   const right = isWideGap(after?.gap);
   const separated =
     (run.start > 0 && hasPrintedGap(before)) || hasPrintedGap(after?.gap);
-  if (hasExtraWord(key, right)) {
+  if (readsAsSeveralWords(key, right)) {
     return "none";
   }
   const witnessed = isAttested(key, options);
@@ -354,7 +395,9 @@ const wordEvidence = (
       : "none";
   }
   if (word === word.toUpperCase()) {
-    return headingEvidence(tokens, run, key);
+    return run.letters >= 6 && WHOLE_WORDS.has(key)
+      ? "retained"
+      : headingEvidence(tokens, run, key);
   }
   // A capital inside the run is an initial or another word.
   if (!/^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word)) {
@@ -363,7 +406,10 @@ const wordEvidence = (
   if (witnessed || separated || hasInlineEmphasis(tokens, run, word)) {
     return "strong";
   }
-  return WHOLE_WORDS.has(key) ? "retained" : "none";
+  return WHOLE_WORDS.has(key) ||
+    (run.letters >= 5 && !interruptsTracking(tokens, run))
+    ? "retained"
+    : "none";
 };
 
 /**

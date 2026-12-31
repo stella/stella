@@ -25,7 +25,11 @@ import { type Block, plainTextOf } from "@stll/legal-ast/document-ast";
 import { initSync, PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 
-import { COURT_WORDS } from "../../text-normalize/src/court-words";
+import {
+  COURT_WORDS,
+  courtWordsIn,
+  WHOLE_WORDS,
+} from "../../text-normalize/src/court-words";
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 import { readRtf } from "./rtf-reader";
 
@@ -266,11 +270,11 @@ const originals = {
   hu_bhgy_g_41582_2011_98: "hu-bhgy-g-41582-2011-98.rtf",
   hu_bhgy_kf_700217_2022_7: "hu-bhgy-kf-700217-2022-7.docx",
   pl_courts_dump_day: "../../adapters/__fixtures__/pl-courts-dump-day.json.gz",
+  sk_codes: "sk-codes.json",
   sk_us_codelist: "../../adapters/__fixtures__/sk-us-codelist.json.gz",
   sk_us_ii_us_111_2015: "sk-us-ii-us-111-2015.content.json.gz",
   sk_us_iii_us_298_2018: "sk-us-iii-us-298-2018.content.json.gz",
   sk_us_pl_us_15_98: "sk-us-pl-us-15-98.content.json.gz",
-  cz_ns_25_cdo_803_2003_orders: "cz-ns-25-cdo-803-2003.print.html.gz",
   cz_ns_29_odo_231_2002: "cz-ns-29-odo-231-2002.print.html.gz",
   cz_ns_8_tdo_245_2026: "cz-ns-8-tdo-245-2026.print.html.gz",
   cz_ns_sbirka_14095: "../../adapters/__fixtures__/cz-ns-sbirka-14095.html.gz",
@@ -278,17 +282,12 @@ const originals = {
   cz_nss_22_as_35_2026: "cz-nss-22-as-35-2026.html.gz",
   cz_nss_5_as_1_2011: "cz-nss-5-as-1-2011.html.gz",
   cz_nss_9_as_264_2020_51: "cz-nss-9-as-264-2020-51.html.gz",
-  pl_courts_dump_day_orders:
-    "../../adapters/__fixtures__/pl-courts-dump-day.json.gz",
   pl_kio_content_9302: "pl-kio-content-9302.html.gz",
   pl_tk_case_k_2_26: "pl-tk-case-k-2-26.html.gz",
   sk_courts_2t_103_2020: "sk-courts-2t-103-2020.pdf",
-  sk_us_codelist_orders: "../../adapters/__fixtures__/sk-us-codelist.json.gz",
   sk_us_i_us_618_2026: "sk-us-i-us-618-2026.content.json.gz",
-  sk_us_iii_us_298_2018_orders: "sk-us-iii-us-298-2018.content.json.gz",
   sk_us_iii_us_5_2019: "sk-us-iii-us-5-2019.content.json.gz",
   sk_us_pl_us_10_2014: "sk-us-pl-us-10-2014.content.json.gz",
-  sk_us_pl_us_15_98_orders: "sk-us-pl-us-15-98.content.json.gz",
   sk_us_pl_us_1_2021: "sk-us-pl-us-1-2021.content.json.gz",
   statutes: new URL(
     "../../../apps/api/src/handlers/legislation/fixtures/statute-recall/documents.json",
@@ -369,6 +368,23 @@ const originalText = async (file: string) => {
     );
     return items.flatMap(({ textContent }) => printedText(textContent));
   }
+  if (file === originals.sk_codes) {
+    return v
+      .parse(
+        v.array(
+          v.object({
+            act: v.pipe(
+              v.string(),
+              v.startsWith("https://www.slov-lex.sk/eli/"),
+            ),
+            provision: v.string(),
+            sentence: v.string(),
+          }),
+        ),
+        JSON.parse(text),
+      )
+      .map(({ sentence }) => sentence);
+  }
   if (file.endsWith("documents.json")) {
     return v
       .parse(v.array(v.object({ text: v.string() })), JSON.parse(text))
@@ -378,8 +394,8 @@ const originalText = async (file: string) => {
 };
 
 test("every retained word is printed whole in its publisher original", async () => {
-  const all = Object.values(COURT_WORDS).flat();
-  expect(all.length).toBeLessThanOrEqual(250);
+  const all = Object.values(COURT_WORDS).flatMap(courtWordsIn);
+  expect(WHOLE_WORDS.size).toBeLessThanOrEqual(250);
   expect(new Set(all).size).toBe(all.length);
   const files = new Map(Object.entries(originals));
   const missing: string[] = [];
@@ -395,7 +411,7 @@ test("every retained word is printed whole in its publisher original", async () 
       if (files.get(group) !== file) {
         continue;
       }
-      for (const word of entries) {
+      for (const word of courtWordsIn(entries)) {
         expect(word).toMatch(/^\p{Ll}{4,}$/u);
         if (!words.has(word)) {
           missing.push(`${file}: ${word}`);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { COURT_WORDS } from "./court-words.js";
+import { CLAUSE_PIECES, WHOLE_WORDS } from "./court-words.js";
 import {
   collapseLetterSpacing,
   collapsePrintedSpacing,
@@ -254,13 +254,16 @@ test("the court vocabulary excludes every sampled multiword run", () => {
     ["čímspáchali", 2],
   ]);
   expect([...fused.values()].reduce((sum, count) => sum + count, 0)).toBe(95);
-  for (const word of Object.values(COURT_WORDS).flat()) {
+  for (const piece of CLAUSE_PIECES) {
+    expect([...fused.keys()].some((run) => run.includes(piece))).toBe(true);
+  }
+  for (const word of WHOLE_WORDS) {
     expect(fused.has(word)).toBe(false);
   }
 });
 
 test("whole words preserve only existing joins, never a printed boundary", () => {
-  for (const word of Object.values(COURT_WORDS).flat()) {
+  for (const word of WHOLE_WORDS) {
     const letters = Array.from(word);
     const printed = letters.join(" ");
     const line = `Text ${printed} text`;
@@ -307,9 +310,43 @@ test.each([
 test.each([
   // The article is part of the same run. Keeping only a prefix would split it.
   "A bíróság e l u t a s í t j a a keresetet.",
-  "Soud o d s u z u j e obžalovaného.",
   "V I S S Z A S Z O L G Á L T A T Á S Á R A",
   "Súd j e p o v i n n ý zaplatiť.",
 ])("leaves unattested emphasis as printed in %s", (printed) => {
   expect(collapseSpacedLetters(printed)).toBe(printed);
+});
+
+test.each([
+  "odsuzuje",
+  "vyzýva",
+  "odsudzujú",
+  "prijíma",
+  "opravuje",
+  "zbavuje",
+  "Otvára",
+  "sudca",
+  "Čadca",
+  "Styk",
+  "UZNESENIE",
+  "môže",
+  "zato",
+])("retains %s without lending evidence to its neighbour", (word) => {
+  const text = `Súd  s a dnes ${Array.from(word).join(" ")} ďalej`;
+  expect(collapseSpacedLetters(text)).toBe(`Súd s a dnes ${word} ďalej`);
+});
+
+test.each([
+  "čímspáchal",
+  "týmspáchala",
+  "čímspáchali",
+  "jevinná",
+  "súvinní",
+  "zatomusúdukladá",
+  "sauznávajúzavinných",
+  "môžesúd",
+  "odkladáa",
+  "oprávnenýapovinný",
+])("recognizes the missing gaps in %s", (word) => {
+  const text = `Text ${Array.from(word).join(" ")} text`;
+  expect(collapseSpacedLetters(text)).toBe(text);
 });

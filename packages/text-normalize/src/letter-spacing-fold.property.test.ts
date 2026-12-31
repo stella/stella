@@ -9,12 +9,12 @@
  * committed fixtures then supplied back as pretty-printer newlines.
  */
 
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
-import { COURT_WORDS, WHOLE_WORDS } from "./court-words.js";
+import { WHOLE_WORDS } from "./court-words.js";
 import {
   collapseLetterSpacing,
   collapsePrintedSpacing,
@@ -279,10 +279,7 @@ test("evidence retains a complete typographic join or the printed run", async ()
   await assertProperty(
     "evidence retains a complete typographic join or the printed run",
     fc.property(
-      fc.oneof(
-        collapsibleWord,
-        fc.constantFrom(...Object.values(COURT_WORDS).flat()),
-      ),
+      fc.oneof(collapsibleWord, fc.constantFrom(...WHOLE_WORDS)),
       fc.constantFrom("", "Text ", "Uvádza, ", "„", "«", "\n"),
       fc.constantFrom("", " text", " m“", "“", ".", " .", "\n"),
       (word, before, after) => {
@@ -332,57 +329,39 @@ test("a chunk witness cannot cut into a longer run", async () => {
   );
 });
 
-test("adding evidence changes only that whole run within the published joins", async () => {
-  const has = WHOLE_WORDS.has.bind(WHOLE_WORDS);
+test("single lower-case words in prose retain the published join", async () => {
   await assertProperty(
-    "adding evidence changes only that whole run within the published joins",
+    "single lower-case words in prose retain the published join",
     fc.property(
-      fc.oneof(collapsibleWord, fc.constantFrom(...WHOLE_WORDS)),
-      fc.constantFrom("", "Text ", "Text s e  ", "Text z a m í t á  ", "„"),
-      fc.constantFrom("", " text", "  s a text", "  a b c d", "“"),
-      fc.constantFrom("a", "i", "s", "v", "z"),
-      (word, before, after, suffix) => {
-        const target = word.toLowerCase();
-        const printed = Array.from(word).join(" ");
-        const inputs = [
-          before + printed + after,
-          `${printed} ${suffix}`,
-          `${suffix} ${printed}`,
-          `${before}${printed} ${suffix}${after}`,
-          before + printed.slice(2) + after,
-        ];
-        const lookup = spyOn(WHOLE_WORDS, "has");
-        try {
-          lookup.mockImplementation((key) => key !== target && has(key));
-          const without = inputs.map((input) => ({
-            input,
-            original: collapseLetterSpacing(input),
-          }));
-          lookup.mockImplementation((key) => key === target || has(key));
-          for (const [index, { input, original }] of without.entries()) {
-            const result = collapseLetterSpacing(input);
-            if (result === original) {
-              continue;
-            }
-            expect(index).toBe(0);
-            expect(result).toBe(original.replace(printed, () => word));
-            const published = collapseLetterSpacing(input, {
-              reading: "published",
-            });
-            // Locate this occurrence even when the same word appears
-            // elsewhere or the published reader joined a neighbour.
-            const start = nonSpace(before).length;
-            for (const gap of published.matchAll(/ +/gu)) {
-              const offset = nonSpace(published.slice(0, gap.index)).length;
-              expect(offset <= start || offset >= start + word.length).toBe(
-                true,
-              );
-            }
-          }
-        } finally {
-          lookup.mockRestore();
-        }
+      fc.array(letter, { minLength: 5, maxLength: 20 }),
+      (letters) => {
+        const word = letters.join("");
+        // Exclude every possible court piece, including ambiguous inflections.
+        fc.pre(!/^[ai]+[aikosuvwz]$/u.test(word));
+        fc.pre(![...WHOLE_WORDS].some((piece) => word.includes(piece)));
+        fc.pre(!/^(?:nieje|niesú|.?(?:decisão|despacho).?)$/u.test(word));
+        const printed = `Text ${letters.join(" ")} text`;
+        expect(collapseSpacedLetters(printed)).toBe(
+          collapseSpacedLetters(printed, "published"),
+        );
+        expect(
+          collapseSpacedLetters(`Text  s a dnes ${letters.join(" ")} text`),
+        ).toBe(`Text s a dnes ${word} text`);
       },
     ),
+  );
+});
+
+test("two court words without their gap never become one", async () => {
+  const word = fc.constantFrom(...WHOLE_WORDS);
+  await assertProperty(
+    "two court words without their gap never become one",
+    fc.property(word, word, (first, second) => {
+      const printed = Array.from(first + second).join(" ");
+      expect(collapseSpacedLetters(printed)).toBe(printed);
+      expect(collapseSpacedLetters(`Text ${printed} text`)).toBe(
+        `Text ${printed} text`,
+      );
+    }),
   );
 });
