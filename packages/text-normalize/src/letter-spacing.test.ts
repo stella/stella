@@ -405,13 +405,16 @@ test("seam repair leaves single-letter runs for the spacing reader", () => {
 });
 
 test("an intact word can confirm an otherwise ambiguous run inside prose", () => {
-  const text = "Podle b o d u platí.";
+  expect(collapseLetterSpacing("Podle b o d u platí.")).toBe(
+    "Podle bodu platí.",
+  );
+  const text = "Podle P D P K T platí.";
   expect(collapseLetterSpacing(text)).toBe(text);
   expect(
     collapseLetterSpacing(text, {
-      documentWords: documentWordCounts(["bodu"]),
+      documentWords: documentWordCounts(["PDPKT"]),
     }),
-  ).toBe("Podle bodu platí.");
+  ).toBe(text);
 });
 
 test.each([

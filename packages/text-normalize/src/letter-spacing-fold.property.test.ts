@@ -249,7 +249,8 @@ test("initials in ordinary prose keep their boundaries", async () => {
   await assertProperty(
     "initials in ordinary prose keep their boundaries",
     fc.property(
-      fc.array(letter, { minLength: 2, maxLength: 32 }),
+      // A longer row of capitals in prose reads as a word, as published.
+      fc.array(letter, { minLength: 2, maxLength: 5 }),
       fc.constantFrom("", ".", ","),
       (letters, mark) => {
         const text = `Osoby ${letters.join(" ").toUpperCase()}${mark} podpisują umowę.`;

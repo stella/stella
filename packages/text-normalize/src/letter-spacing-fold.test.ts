@@ -281,7 +281,61 @@ test("whole words preserve only existing joins, never a printed boundary", () =>
   expect(collapseSpacedLetters("Text P O U Č E N I E: text")).toBe(
     "Text POUČENIE: text",
   );
-  expect(collapseSpacedLetters("Text B U D E text")).toBe("Text B U D E text");
+  expect(collapseSpacedLetters("Text B U D E text")).toBe("Text BUDE text");
+});
+
+// Ordinary words that end like a court word beside a link or a preposition,
+// short words and capitals: all of them words the published reading joins.
+test.each([
+  "wyrokuje",
+  "zawyrokuje",
+  "kötelezik",
+  "fűződő",
+  "fûzõdõ",
+  "fizetésképtelenséggel",
+  "elektroenergetycznych",
+  "zprostředkovatelských",
+])("joins the whole word %s in every surrounding and case", (word) => {
+  const capital = word.slice(0, 1).toUpperCase() + word.slice(1);
+  for (const printed of [word, capital, word.toUpperCase()]) {
+    const letters = Array.from(printed).join(" ");
+    for (const [before, after] of [
+      ["", ""],
+      ["Text ", " text"],
+      ["Text  ", "  text"],
+      ["Text  ", " text"],
+      ["Text ", "  text"],
+      ["Text ", ", text"],
+    ] as const) {
+      const line = `${before}${letters}${after}`;
+      expect(collapseSpacedLetters(line)).toBe(
+        collapseSpacedLetters(line, "published"),
+      );
+      expect(collapseSpacedLetters(line)).toContain(printed);
+    }
+  }
+});
+
+test.each([
+  ["Nejvyšší s o u d rozhodl", "Nejvyšší soud rozhodl"],
+  ["od d n i a dzisiejszego", "od dnia dzisiejszego"],
+  ["před n i m i stál", "před nimi stál"],
+  ["č i l i", "čili"],
+  ["Soud Z A M Í T L žalobu", "Soud ZAMÍTL žalobu"],
+])("joins the short word or the capitals in %s", (printed, expected) => {
+  expect(collapseSpacedLetters(printed)).toBe(expected);
+});
+
+test.each([
+  "strany A B C D text",
+  "Osoby A A A N podpisují",
+  "a X i Y w text",
+  "body a i b i text",
+  "zkratka P D P K T text",
+  "Text j e p o v i n n ý text",
+  "Text n i e j e text",
+])("leaves initials, points and fused words as printed in %s", (printed) => {
+  expect(collapseSpacedLetters(printed)).toBe(printed);
 });
 
 test.each(["„r u š í m“", "Text b u  d e text", "Text r u\u00a0š í text"])(
@@ -310,7 +364,6 @@ test.each([
 test.each([
   // The article is part of the same run. Keeping only a prefix would split it.
   "A bíróság e l u t a s í t j a a keresetet.",
-  "V I S S Z A S Z O L G Á L T A T Á S Á R A",
   "Súd j e p o v i n n ý zaplatiť.",
 ])("leaves unattested emphasis as printed in %s", (printed) => {
   expect(collapseSpacedLetters(printed)).toBe(printed);

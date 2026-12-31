@@ -228,17 +228,19 @@ const HEADING_WORDS = new Set(["decisão", "despacho", "usnesení", "rozsudek"])
 const LATIN_POINT_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 // A continuous line of letters can be a whole passage with
-// its word gaps lost. Beyond this bound require independent evidence.
-const MAX_UNWITNESSED_LINE = 20;
+// its word gaps lost. Beyond this bound, longer than the compounds courts
+// write, require independent evidence.
+const MAX_UNWITNESSED_LINE = 30;
 
 // Isolated queries can be excerpts from a list of parties or points.
 const PARTY_LETTERS =
   /^(?:[wz]?\p{Lu}(?:[aix][wz]?\p{Lu})+[aiswz]?|\p{Lu}{2,}[ai][wz])$/u;
-const POINT_LETTERS = /^\p{Ll}i\p{Ll}[iwz]$/u;
+const POINT_LETTERS = /^(?!(?:nimi|jimi|čili|lidi|žili)$)\p{Ll}i\p{Ll}[iwz]$/u;
 const TITLE_SEQUENCE = /^(?:\p{Lu}\p{Ll}{2,}){2,}$/u;
 
 // Words that link the parts of a Slovak, Czech or Polish court formula. None
-// begins or ends an ordinary word built on a court word.
+// begins or ends an ordinary word built on a court word, but for the `je` of
+// the verbs in `-uje` (`wyrok·uje`), which splitAfter tells apart.
 const LINKS: ReadonlySet<string> = new Set(
   courtWordsIn(`je sa sú čím tým má majú bolo súd podľa alebo podmienečne
     neodkladne aby jest są się oraz`),
@@ -254,8 +256,9 @@ const ENDINGS: ReadonlySet<string> = new Set(["že", "mu"]);
 // `nie je`, and `za vinného` (guilty): the ordinary word for fault is written
 // with one n (`zavinený`, `zaviněný`).
 const LOST_GAP = /^(?:nie(?:je|sú)|zavinn\p{L}+)$/u;
-// Prepositions no court word takes as an ending.
-const FINAL_PREPOSITION = /[kvz]$/u;
+// Prepositions no court word takes as an ending; `-ik` ends Hungarian verbs
+// (`kötelezik`).
+const FINAL_PREPOSITION = /(?:(?<!i)k|[vz])$/u;
 // No ending of the three languages is an `a` after another vowel.
 const FINAL_CONJUNCTION = /[aáeéěiíoóuúůyý]a$/u;
 
@@ -269,17 +272,30 @@ const AFTER_LINK = {
   proved: "proved",
 } as const satisfies Record<Split, Split>;
 
+type PieceOptions = {
+  split: Split;
+  piece: string;
+  start: number;
+  /** Whether the letter before the piece is `u`. */
+  afterU: boolean;
+};
+
 /** The split after one more piece, or null where the piece is no known word. */
-const splitAfter = (
-  split: Split,
-  piece: string,
-  start: number,
-): Split | null => {
+const splitAfter = ({
+  split,
+  piece,
+  start,
+  afterU,
+}: PieceOptions): Split | null => {
   if (WHOLE_WORDS.has(piece)) {
     // A prefix stands before a verb or noun, never before its negation.
     return split === "none" && !(start > 0 && piece.startsWith("ne"))
       ? "court"
       : "proved";
+  }
+  // `-uje` is a verb ending: it carries a split on but proves none.
+  if (piece === "je" && afterU) {
+    return split;
   }
   if (LINKS.has(piece) || (start === 0 && ENDINGS.has(piece))) {
     return AFTER_LINK[split];
@@ -313,7 +329,12 @@ export const readsAsSeveralWords = (
   for (let start = 0; start < key.length; start++) {
     for (const split of splits[start] ?? []) {
       for (let end = start + 1; end <= key.length; end++) {
-        const next = splitAfter(split, key.slice(start, end), start);
+        const next = splitAfter({
+          split,
+          piece: key.slice(start, end),
+          start,
+          afterU: key[start - 1] === "u",
+        });
         if (next !== null) {
           splits[end] = (splits[end] ?? new Set()).add(next);
         }
@@ -413,6 +434,28 @@ const interruptsTracking = (
   return false;
 };
 
+const VOWEL = /[aeiouy]/iu;
+
+/** Capitals tracked unevenly (`H A T Á R O ZA T`): the run is a word's part. */
+const besideCapitalPiece = (tokens: readonly Token[], run: Run): boolean =>
+  [tokens[run.start - 1], tokens[run.end]].some(
+    (token) => token !== undefined && /^\p{Lu}{2,3}$/u.test(token.text),
+  );
+
+// Up to five capitals in a row are as likely the initials of parties.
+const MIN_CAPITAL_WORD = 6;
+
+/**
+ * Whether the letters can be one word. Rows of initials, point labels and
+ * one-letter words spell none; whatever else the published reading joined
+ * stays joined.
+ */
+const spellsWord = (word: string): boolean =>
+  (VOWEL.test(normalizeUnicode(word, "NFD")) ||
+    (word.length > STRONG_RUN_LETTERS && word === word.toLowerCase())) &&
+  isSingleHeading(word) &&
+  !isRowOfWords([...word.toLowerCase()]);
+
 const wordEvidence = (
   tokens: readonly Token[],
   run: Run,
@@ -448,9 +491,16 @@ const wordEvidence = (
       : "none";
   }
   if (word === word.toUpperCase()) {
-    return run.letters >= 6 && WHOLE_WORDS.has(key)
+    const heading = headingEvidence(tokens, run, key);
+    return heading === "none" &&
+      (WHOLE_WORDS.has(key) ||
+        (run.letters >= MIN_CAPITAL_WORD &&
+          spellsWord(word) &&
+          !HEADING_WORDS.has(key.slice(0, -1)) &&
+          !besideCapitalPiece(tokens, run))) &&
+      !interruptsTracking(tokens, run, key)
       ? "retained"
-      : headingEvidence(tokens, run, key);
+      : heading;
   }
   // A capital inside the run is an initial or another word.
   if (!/^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word)) {
@@ -460,7 +510,7 @@ const wordEvidence = (
     return "strong";
   }
   return WHOLE_WORDS.has(key) ||
-    (run.letters >= 5 && !interruptsTracking(tokens, run, key))
+    (spellsWord(word) && !interruptsTracking(tokens, run, key))
     ? "retained"
     : "none";
 };
