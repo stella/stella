@@ -123,6 +123,16 @@ const OfficeFileViewer = framePart(
   () => <DocxLoadingShell />,
 );
 
+const PdfContentEditSession = framePart(
+  async () => {
+    const m =
+      await import("./-components/document/pdf-content/pdf-content-edit-session");
+    return { default: m.PdfContentEditSession };
+  },
+  "inline",
+  () => <PDFSuspenseFallback />,
+);
+
 const PDFPageOrganizer = framePart(
   async () => {
     const m = await import("@/components/pdf/page-organizer");
@@ -276,7 +286,7 @@ function DocumentRoute({
       editorPdfSignFlow={editorPdfSignFlow}
       entityId={entityId}
       initialFieldId={initialFieldId}
-      key={initialFieldId}
+      key={`${workspaceId}:${entityId}:${initialFieldId}`}
       viewId={viewId}
       workspaceId={workspaceId}
     />
@@ -456,7 +466,7 @@ function RouteComponentInner({
   );
   // Exit the organizer and reveal the upload receipt in one navigation.
   // Closing on the old field first lets a later version refresh choose the target.
-  const openSavedPdfField = (savedFieldId: string) => {
+  const openSavedPdfField = (savedFieldId: string, savedPage?: number) => {
     useInspectorTabsStore.getState().replaceFileFieldId(fieldId, savedFieldId);
     detached(
       navigate({
@@ -465,19 +475,19 @@ function RouteComponentInner({
           ...previous,
           field: savedFieldId,
           pdfMode: undefined,
-          pdfPage: undefined,
+          pdfPage: savedPage,
         }),
       }),
       "document.navigate",
     );
   };
-  const setIsPDFPageOrganizerOpen = (open: boolean) => {
+  const setPdfMode = (mode: typeof pdfMode) => {
     detached(
       navigate({
         replace: true,
         search: (previous) => ({
           ...previous,
-          pdfMode: open ? "organize" : undefined,
+          pdfMode: mode,
         }),
       }),
       "document.navigate",
@@ -567,6 +577,7 @@ function RouteComponentInner({
     isCurrentVersion: activeFileField !== undefined,
     workspaceId,
   });
+  const isEditingPdf = pdfMode === "edit" || isPDFPageOrganizerOpen;
   const downloadRenditions = getEntityFileDownloadRenditions({
     entityData: entity,
     fieldId,
@@ -697,7 +708,7 @@ function RouteComponentInner({
 
   useExternalSyncEffect(() => {
     if (
-      isPDFPageOrganizerOpen ||
+      isEditingPdf ||
       latestFileFieldForProperty === undefined ||
       latestFileFieldForProperty.id === fieldId
     ) {
@@ -747,7 +758,7 @@ function RouteComponentInner({
     docxUnlocked,
     fieldId,
     isLeavingDocx,
-    isPDFPageOrganizerOpen,
+    isEditingPdf,
     latestFileFieldForProperty,
     navigate,
   ]);
@@ -812,7 +823,7 @@ function RouteComponentInner({
       {hasPages &&
         !usesEmbeddedDocumentToolbar &&
         !showsReviewPane &&
-        !isPDFPageOrganizerOpen && (
+        !isEditingPdf && (
           <DocumentToolbarRow>
             <PdfViewerControls
               currentPage={pageNumber}
@@ -830,9 +841,12 @@ function RouteComponentInner({
               }
               fieldId={fieldId}
               file={activeFile}
+              onEditContent={
+                pdfSignTarget !== null ? () => setPdfMode("edit") : undefined
+              }
               onEditPages={
                 activeMimeType === PDF_MIME_TYPE && isCurrentVersion
-                  ? () => setIsPDFPageOrganizerOpen(true)
+                  ? () => setPdfMode("organize")
                   : undefined
               }
               pdfSignTarget={pdfSignTarget}
@@ -860,6 +874,22 @@ function RouteComponentInner({
                 entityId={entityId}
                 fileFieldId={fieldId}
                 workspaceId={workspaceId}
+              />
+            );
+          }
+
+          if (pdfMode === "edit") {
+            return (
+              <PdfContentEditSession
+                currentSource={
+                  pdfSignTarget === null
+                    ? null
+                    : { ...pdfSignTarget, versionId: entity.currentVersionId }
+                }
+                canUpdateEntity={canUpdateEntity}
+                initialPage={pageNumber}
+                onClose={() => setPdfMode(undefined)}
+                onSaved={openSavedPdfField}
               />
             );
           }
@@ -1061,7 +1091,7 @@ function RouteComponentInner({
                     entityId={entityId}
                     fieldId={fieldId}
                     fileName={activeFileLabel}
-                    onClose={() => setIsPDFPageOrganizerOpen(false)}
+                    onClose={() => setPdfMode(undefined)}
                     pdfSign={
                       pdfSignTarget === null
                         ? null

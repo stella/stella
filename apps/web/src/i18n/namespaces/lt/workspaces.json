@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Ši ištrauka per ilga pažymėti. Pasirinkite trumpesnę."
       },
       "backToPeek": "Grįžti į peržiūrą",
+      "contentEditor": {
+        "arrow": "Nubrėžti rodyklę",
+        "edit": "Redaguoti PDF",
+        "editText": "Redaguoti tekstą",
+        "ellipse": "Nubrėžti elipsę",
+        "failed": "Nepavyko pritaikyti pakeitimo. Pasirinkite kitą vietą arba įveskite trumpesnį tekstą.",
+        "image": "Įterpti vaizdą",
+        "images": "Vilkite vaizdą, kad jį perkeltumėte, arba spustelėkite, kad pakeistumėte",
+        "ink": "Piešti laisva ranka",
+        "line": "Nubrėžti liniją",
+        "rectangle": "Nubrėžti stačiakampį",
+        "text": "Pridėti tekstą"
+      },
       "evidence": "Pagrindimas",
       "hiddenText": {
         "heading": "Paslėptas tekstas",

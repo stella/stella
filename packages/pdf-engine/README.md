@@ -1,13 +1,14 @@
 # PDF engine
 
 Use Darkline for new PDF work. Extend the shared bindings here when a caller
-needs another Darkline operation. Keep both Wasm modules on the same revision.
+needs another Darkline operation. Keep all Wasm modules on the same revision.
 The native CLI in the API image is a published build without the local patches:
 update it only to a version whose page text equals the reader's. The reader embeds fonts and character maps. Darkline
 uses DejaVu Sans for missing standard-font outlines, preserving the original
 font and metrics for glyphs that already have outlines. Page assembly,
 previews, raster exports, model labels, metadata, invoices, text markup and
-signing use the separate editor module.
+signing use the separate editor module. Only the PDF content editor loads
+the larger build with text replacement and its rendering checks.
 
 Run `bash packages/pdf-engine/build.sh` and
 `bash packages/pdf-engine/editor/build.sh` to rebuild. Each script lists its
@@ -16,8 +17,8 @@ checksums without downloading or compiling anything.
 
 The editor assembles pages with Darkline's `EditDoc::set_pages`. Dispatching
 through the complete operation enum would link unrelated operations into the
-browser worker, so `editor/pages.patch` makes the stamp, text layer and
-metadata helpers public instead. Both bindings turn off the default features
+browser worker, so `editor/pages.patch` makes the rotation, crop, stamp, text layer
+and metadata helpers public instead. Both bindings turn off the default features
 of `reader-ops`, which leaves out native form submission and JPEG
 recompression. On upgrades, test duplicate pages, inherited boxes, rotations,
 and cleaned scans.
@@ -80,6 +81,22 @@ contents. The API can then request the signature and fill that reservation
 without giving the editor access to the private key. On upgrades, check the
 revision implementation selected by `editor/signing.sh` against upstream
 and verify the two signing phases reproduce the same digest.
+
+## Browser content editing
+
+The content editor worker uses the reader and the content build. A text selection must
+match one visible, editable Darkline run in both position and text. Darkline
+verifies the replacement against the page. Unchanged styling keeps the
+original font. Style overrides use standard Helvetica for supported text and embed a matching
+Liberation Sans face for additional Latin, Greek and Cyrillic characters. The
+worker can install further script fonts on demand. A replacement outside the
+displayed page is refused before it changes the document.
+Added text is page content, and drawings are PDF annotations. Image indices
+belong to one page of one revision. Reopen the edited bytes for the next
+preview and read the placements again before targeting another image.
+
+The editor rejects protected files and checks for signatures in earlier
+revisions. The viewer keeps edits local until the user saves a new version.
 
 ## Browser viewing and redaction
 

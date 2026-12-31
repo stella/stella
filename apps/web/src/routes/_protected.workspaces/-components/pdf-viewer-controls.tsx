@@ -9,6 +9,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   EditPagesIcon,
+  PencilIcon,
   PrinterIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -50,6 +51,7 @@ type PdfViewerControlsProps = {
   file: PdfViewerControlsFile | null;
   currentPage: number;
   downloadRenditions: readonly DownloadRendition[];
+  onEditContent?: (() => void) | undefined;
   onEditPages?: (() => void) | undefined;
   /** The current PDF the viewer may sign; `null` offers no signing. */
   pdfSignTarget?: PdfSignTarget | null | undefined;
@@ -62,6 +64,7 @@ export const PdfViewerControls = ({
   file,
   currentPage,
   downloadRenditions,
+  onEditContent,
   onEditPages,
   pdfSignTarget,
   extraControls,
@@ -185,6 +188,12 @@ export const PdfViewerControls = ({
 
   const fileActions = (
     <div className="flex items-center">
+      {onEditContent && (
+        <Button onClick={onEditContent} size="sm" variant="ghost">
+          <PencilIcon />
+          {t("workspaces.pdf.contentEditor.edit")}
+        </Button>
+      )}
       {onEditPages && (
         <ToolbarIconAction
           density="toolbar"

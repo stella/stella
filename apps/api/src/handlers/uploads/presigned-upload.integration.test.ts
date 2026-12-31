@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   describe,
@@ -1113,6 +1113,50 @@ describe("presigned upload finalize lifecycle", () => {
     });
     expect(await uploadStatus(uploadId)).toBe("rejected");
     expect(await versionCount(ids.entityA1)).toBe(before);
+  });
+
+  test("an edit of an older version is refused before an upload is reserved", async () => {
+    const source = await testDb.query.entities.findFirst({
+      where: { id: { eq: ids.entityA1 } },
+      columns: { currentVersionId: true },
+    });
+    if (!source?.currentVersionId) {
+      panic("Missing current document version");
+    }
+    const { uploadId } = await stageDocxVersion("updated.docx");
+    expect(await finalizeAsOwner(uploadId)).toHaveProperty(
+      "finalizedResult.type",
+      "entity_version",
+    );
+    const name = "edited-older-version.pdf";
+    const result = await presignUpload.handler(
+      asTestRaw<PresignCtx>(
+        createContext({
+          body: {
+            purpose: "entity_version",
+            entityId: ids.entityA1,
+            expectedCurrentVersionId: source.currentVersionId,
+            name,
+            mimeType: "application/pdf",
+            size: 12,
+            sha256Hex: hashSha256Hex("older source"),
+          },
+          workspaceId: ids.wsA1,
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        }),
+      ),
+    );
+    expect(result).toMatchObject({
+      code: 409,
+      response: { code: "version_conflict" },
+    });
+    expect(
+      await testDb.query.pendingUploads.findFirst({
+        where: { workspaceId: { eq: ids.wsA1 }, declaredName: { eq: name } },
+        columns: { id: true },
+      }),
+    ).toBeUndefined();
   });
 
   test("a later finalize cannot replace a version saved during the upload", async () => {

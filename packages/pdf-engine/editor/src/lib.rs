@@ -253,8 +253,8 @@ impl PageEditor {
             .map_err(|e| e.code())?;
         for (index, plan) in self.pages.into_iter().enumerate() {
             let r = doc.page(index).map_err(|e| e.code())?;
-            let mut d = doc.get_dict(r).ok_or("invalid_page")?;
-            let base = if let Some((image, [pw, ph, w, skew_y, skew_x, h, x, y])) = plan.scan {
+            if let Some((image, [pw, ph, w, skew_y, skew_x, h, x, y])) = plan.scan {
+                let mut d = doc.get_dict(r).ok_or("invalid_page")?;
                 let mut objects = Dict::new();
                 objects.set("Scan", image);
                 let mut resources = Dict::new();
@@ -269,24 +269,21 @@ impl PageEditor {
                 let media = [0., 0., pw, ph];
                 d.set("MediaBox", rect(media));
                 d.set("CropBox", rect(media));
-                media
-            } else {
-                PageGeom::of(&doc, r).crop
-            };
-            d.set("Rotate", Obj::Int(i64::from(plan.rotation)));
-            if let Some([x, y, w, h]) = plan.crop {
-                let [l, b, right, t] = base;
-                d.set(
-                    "CropBox",
-                    rect([
-                        l + x * (right - l),
-                        b + y * (t - b),
-                        l + (x + w) * (right - l),
-                        b + (y + h) * (t - b),
-                    ]),
-                );
+                doc.set(r, Obj::Dict(d));
             }
-            doc.set(r, Obj::Dict(d));
+            edit::rotate_pages(&mut doc, &[index], plan.rotation, true).map_err(|e| e.code())?;
+            if let Some([x, y, w, h]) = plan.crop {
+                let (width, height) = PageGeom::of(&doc, r).size();
+                // The page planner measures normalized crops from the displayed bottom left.
+                // Darkline accepts the displayed top-left and bottom-right points.
+                let area = [
+                    x * width,
+                    (1.0 - y - h) * height,
+                    (x + w) * width,
+                    (1.0 - y) * height,
+                ];
+                edit::crop_page_boxes(&mut doc, &[(index, area)]).map_err(|e| e.code())?;
+            }
         }
         rewrite(&doc)
     }
@@ -800,6 +797,8 @@ impl DocumentEditor {
     }
 }
 
+#[cfg(feature = "content")]
+mod document_content;
 mod inspection;
 
 mod signing;

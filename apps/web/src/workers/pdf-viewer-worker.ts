@@ -5,6 +5,7 @@ import init, { PdfDocument } from "@stll/pdf-engine";
 import engineUrl from "@stll/pdf-engine/darkline.wasm?url";
 
 import { portfolioFiles } from "@/lib/pdf/parse-attachments";
+import { viewLines } from "@/lib/pdf/view-lines";
 import type {
   ViewerMessage,
   ViewerReply,
@@ -60,14 +61,7 @@ const handle = (
     case "lines":
       return {
         op: r.op,
-        lines: doc.viewLines(p).map((line) => {
-          try {
-            const { text, x, y, width, height, angle } = line;
-            return { text, x, y, width, height, angle };
-          } finally {
-            line.free();
-          }
-        }),
+        lines: viewLines(doc, p),
       };
     default:
       r satisfies never;
