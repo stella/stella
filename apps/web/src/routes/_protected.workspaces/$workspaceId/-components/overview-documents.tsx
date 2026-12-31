@@ -249,6 +249,7 @@ const DocumentRow = ({
                 image: document.createdByImage,
                 deletedAt: document.createdByDeletedAt,
               }}
+              size="xs"
             />
           </ListItemDescription>
         )}
