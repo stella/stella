@@ -118,7 +118,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.CZ_ISIR]: 15,
 
-  [ADAPTER_KEYS.CZ_NS_SBIRKA]: 6,
+  [ADAPTER_KEYS.CZ_NS_SBIRKA]: 7,
 
   [ADAPTER_KEYS.CZ_NS]: 42,
 
@@ -278,7 +278,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.CZ_ISIR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_ISIR], scope: {"type":"all","reason":"Darkline 1.9.17 changes PDF text extraction, including displayed soft hyphens. Stored decisions do not identify pages that use these glyphs."} },
 
-  [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Reconcile primary ECLIs with the deciding court. The retained title is needed to distinguish a refuted publisher ECLI from an omission."} },
+  [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Split non-heading body paragraphs at <br>, descend into block-wrapping inline tags, read standalone Z odůvodnění:/Z odôvodnenia: lines as section headings, and emit HTML tables as TableBlock."} },
 
   [ADAPTER_KEYS.CZ_NS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS], scope: {"type":"all","reason":"Read the presiding judge only from a signature line, not from a sentence that names another judge as presiding a senate."} },
 

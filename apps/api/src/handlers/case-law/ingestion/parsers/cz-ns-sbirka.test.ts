@@ -183,4 +183,210 @@ describe("the collection's text", () => {
       ),
     ).toBe(true);
   });
+
+  test("older recorded entries split <br> walls, unpack misnested <em> wrappers, and emit Z odůvodnění: as a section heading", () => {
+    const expected = [
+      ["10001", 18, 1000],
+      ["13914", 97, 5000],
+      ["14047", 19, 4000],
+      ["14085", 19, 4000],
+      ["14095", 14, 5000],
+      ["14098", 19, 2500],
+      ["14102", 19, 4000],
+    ] as const;
+
+    for (const [postId, expectedBlocks, maxLenCeiling] of expected) {
+      const page = readCzNsSbirkaPage(czNsSbirkaRecordedPage(postId));
+      const parsed = parseCzNsSbirkaText(page.textHtml ?? "", {
+        ...IDENTITY,
+        postId,
+      });
+      if (Result.isError(parsed)) {
+        throw parsed.error;
+      }
+      const { blocks } = parsed.value.documentAst;
+      expect({ postId, count: blocks.length }).toEqual({
+        postId,
+        count: expectedBlocks,
+      });
+      const longest = Math.max(
+        ...blocks.map((block) => block.plainText.length),
+      );
+      expect(longest).toBeLessThan(maxLenCeiling);
+      expect(
+        blocks.some(
+          (block) =>
+            block.type === "heading" &&
+            block.role === "section-heading" &&
+            block.plainText === "Z odůvodnění:",
+        ),
+      ).toBe(true);
+      expect(parsed.value.sections?.map((section) => section.title)).toContain(
+        "Z odůvodnění:",
+      );
+    }
+  });
+
+  test("non-heading <p> splits at <br> while preserving inline formatting and keeping centred bold headings intact", () => {
+    const parsed = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p style="text-align: center"><strong>II.<br>Dovolání a vyjádření k němu</strong></p>` +
+        `<p><em>První <strong>tučný<br>pokračující</strong> odstavec.</em><br><br>Třetí odstavec.</p>` +
+        `<p>Z odůvodnění napadeného rozsudku vyplývá, že dovolání je důvodné.</p>` +
+        `<p>Z odôvodnenia:</p>` +
+        `<p>Text odôvodnenia.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(parsed)) {
+      throw parsed.error;
+    }
+    const { blocks } = parsed.value.documentAst;
+    expect(
+      blocks.map((block) => [
+        block.type,
+        "role" in block ? (block.role ?? null) : null,
+        block.plainText,
+      ]),
+    ).toEqual([
+      ["heading", "publisher-heading", "Sbírkový text rozhodnutí"],
+      ["heading", "section-heading", "II.\nDovolání a vyjádření k němu"],
+      ["paragraph", null, "První tučný"],
+      ["paragraph", null, "pokračující odstavec."],
+      ["paragraph", null, "Třetí odstavec."],
+      [
+        "paragraph",
+        null,
+        "Z odůvodnění napadeného rozsudku vyplývá, že dovolání je důvodné.",
+      ],
+      ["heading", "section-heading", "Z odôvodnenia:"],
+      ["paragraph", null, "Text odôvodnenia."],
+    ]);
+    // Bold + italic formatting survives across the <br> split.
+    const firstSplit = blocks[2];
+    const secondSplit = blocks[3];
+    expect(
+      firstSplit?.type === "paragraph" ? firstSplit.inlines : undefined,
+    ).toEqual([
+      {
+        type: "italic",
+        children: [
+          { type: "text", text: "První " },
+          { type: "bold", children: [{ type: "text", text: "tučný" }] },
+        ],
+      },
+    ]);
+    expect(
+      secondSplit?.type === "paragraph" ? secondSplit.inlines : undefined,
+    ).toEqual([
+      {
+        type: "italic",
+        children: [
+          { type: "bold", children: [{ type: "text", text: "pokračující" }] },
+          { type: "text", text: " odstavec." },
+        ],
+      },
+    ]);
+  });
+
+  test("HTML tables emit TableBlock with headers, spans, caption, inline formatting and empty-table filtering", () => {
+    const parsed = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Z odůvodnění:</p>` +
+        `<table>` +
+        `<caption>Přehled lhůt</caption>` +
+        `<thead><tr><th colspan="2">Údaj</th><th rowspan="2">Částka</th></tr></thead>` +
+        `<tbody>` +
+        `<tr><td><em>Položka</em> 1</td><td>§ 10<sup>2</sup></td><td>100 Kč</td></tr>` +
+        `<tr></tr>` +
+        `<tr><td colspan="1">Celkem</td><td>—</td><td><strong>100 Kč</strong></td></tr>` +
+        `</tbody>` +
+        `</table>` +
+        `<table><tr><td>   </td></tr></table>`,
+      IDENTITY,
+    );
+    if (Result.isError(parsed)) {
+      throw parsed.error;
+    }
+    const { blocks } = parsed.value.documentAst;
+    expect(blocks.map((block) => block.type)).toEqual([
+      "heading",
+      "heading",
+      "paragraph",
+      "table",
+    ]);
+    expect(blocks[2]?.plainText).toBe("Přehled lhůt");
+    const table = blocks[3];
+    if (table?.type !== "table") {
+      throw new Error("Expected TableBlock");
+    }
+    expect(table.anchorId).toBe("t-4");
+    expect(table.plainText).toBe(
+      "Údaj\tČástka\nPoložka 1\t§ 102\t100 Kč\nCelkem\t—\t100 Kč",
+    );
+    expect(table.rows).toEqual([
+      [
+        {
+          inlines: [{ type: "text", text: "Údaj" }],
+          plainText: "Údaj",
+          header: true,
+          colSpan: 2,
+        },
+        {
+          inlines: [{ type: "text", text: "Částka" }],
+          plainText: "Částka",
+          header: true,
+          rowSpan: 2,
+        },
+      ],
+      [
+        {
+          inlines: [
+            { type: "italic", children: [{ type: "text", text: "Položka" }] },
+            { type: "text", text: " 1" },
+          ],
+          plainText: "Položka 1",
+        },
+        {
+          inlines: [
+            { type: "text", text: "§ 10" },
+            { type: "superscript", children: [{ type: "text", text: "2" }] },
+          ],
+          plainText: "§ 102",
+        },
+        {
+          inlines: [{ type: "text", text: "100 Kč" }],
+          plainText: "100 Kč",
+        },
+      ],
+      [
+        {
+          inlines: [{ type: "text", text: "Celkem" }],
+          plainText: "Celkem",
+        },
+        {
+          inlines: [{ type: "text", text: "—" }],
+          plainText: "—",
+        },
+        {
+          inlines: [
+            { type: "bold", children: [{ type: "text", text: "100 Kč" }] },
+          ],
+          plainText: "100 Kč",
+        },
+      ],
+    ]);
+
+    // A cell whose body holds only a non-empty table still parses cleanly.
+    const tableOnly = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<table><tr><td>Jediná buňka</td></tr></table>`,
+      IDENTITY,
+    );
+    expect(Result.isOk(tableOnly)).toBe(true);
+    if (Result.isOk(tableOnly)) {
+      expect(
+        tableOnly.value.documentAst.blocks.map((block) => block.type),
+      ).toEqual(["heading", "table"]);
+    }
+  });
 });

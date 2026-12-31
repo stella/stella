@@ -20,14 +20,20 @@
  * (the court's name may differ from the printed collection; the annotation is
  * not the court's binding opinion); a tooltip is the page's, not the field's.
  *
- * The text is HTML paragraphs. Two paragraph shapes carry structure, and
- * both are read from the markup alone, never from wording:
+ * The text is HTML paragraphs and occasional HTML tables. Structure is read
+ * from the markup and the collection's own reasons heading:
  *
  * - a centred paragraph set wholly in bold (`<p style="text-align: center">
- *   <strong>Z odůvodnění:</strong></p>`) is a heading;
- * - a paragraph set wholly in italics is the editors' summary of the case's
- *   history before the court, which the collection prints above the reasons
- *   and which is not the court's own words.
+ *   <strong>Z odůvodnění:</strong></p>`), or a standalone unbolded
+ *   `Z odůvodnění:` / `Z odôvodnenia:` line, is a section heading;
+ * - a paragraph set wholly in italics before the body starts is the editors'
+ *   summary of the case's history before the court, which is not the court's
+ *   own words;
+ * - non-heading body paragraphs split on `<br>` (and misnested inline wrappers
+ *   around block elements are descended into) so older entries do not collapse
+ *   into one block;
+ * - `<table>` elements emit structured table blocks (`<caption>` preserved as
+ *   a paragraph before the table).
  *
  * The cell's own heading opens the document as the publisher's heading.
  * Everything else is a paragraph in printed order.
@@ -49,12 +55,14 @@ import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
-import type {
-  Block,
-  DocumentAst,
-  HeadingRole,
-  Inline,
-  ParagraphRole,
+import {
+  type Block,
+  type DocumentAst,
+  hasInlineChildren,
+  type HeadingRole,
+  type Inline,
+  type ParagraphRole,
+  type TableCell,
 } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { normalizeInlineLine } from "@stll/legal-ast/inline-line";
@@ -200,7 +208,8 @@ export type CzNsSbirkaParsedDocument = {
 
 type BlockDraft =
   | { type: "heading"; role: HeadingRole; inlines: Inline[] }
-  | { type: "paragraph"; role: ParagraphRole | undefined; inlines: Inline[] };
+  | { type: "paragraph"; role: ParagraphRole | undefined; inlines: Inline[] }
+  | { type: "table"; rows: TableCell[][] };
 
 /** Whether every visible character of `element` sits inside `selector`. */
 const wholly = (
@@ -219,12 +228,114 @@ const wholly = (
 };
 
 const CENTRED_STYLE = /text-align:\s*center/iu;
+const COLLECTION_REASONS_HEADING_RE = /^z\s+(?:odůvodnění|odôvodnenia)\s*:?$/iu;
+const BLOCK_CHILDREN_SELECTOR =
+  "p, div, section, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6";
 
-/** A paragraph's shape, read from its markup alone. */
-const paragraphDraft = (
+const splitInlinesOnLineBreaks = (inlines: readonly Inline[]): Inline[][] => {
+  const segments: Inline[][] = [[]];
+  const pushToCurrent = (node: Inline): void => {
+    const current = segments.at(-1);
+    if (current !== undefined) {
+      current.push(node);
+    }
+  };
+  for (const inline of inlines) {
+    if (inline.type === "line-break") {
+      segments.push([]);
+      continue;
+    }
+    if (hasInlineChildren(inline)) {
+      const childSegments = splitInlinesOnLineBreaks(inline.children);
+      for (const [index, children] of childSegments.entries()) {
+        if (index > 0) {
+          segments.push([]);
+        }
+        if (children.length > 0) {
+          pushToCurrent({ ...inline, children });
+        }
+      }
+      continue;
+    }
+    pushToCurrent(inline);
+  }
+  return segments;
+};
+
+const parseSpan = (value: string | undefined): number | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const parsed = parseIntegerToken(value.trim(), { sign: "unsigned" });
+  return Result.isOk(parsed) && parsed.value >= 2 ? parsed.value : undefined;
+};
+
+const tableDrafts = (
   $: cheerio.CheerioAPI,
   element: cheerio.Cheerio<AnyNode>,
-): BlockDraft => {
+): BlockDraft[] => {
+  const out: BlockDraft[] = [];
+  const caption = element.children("caption").first();
+  if (caption.length > 0) {
+    const captionInlines = walkInlines($, caption, {
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+    });
+    if (collapse(normalizeInlineLine(captionInlines).plainText) !== "") {
+      out.push({
+        type: "paragraph",
+        role: undefined,
+        inlines: captionInlines,
+      });
+    }
+  }
+  const rows: TableCell[][] = [];
+  for (const row of ownTableRows(element).toArray()) {
+    const cells = $(row).children("td, th").toArray();
+    if (cells.length === 0) {
+      continue;
+    }
+    rows.push(
+      cells.map((cell): TableCell => {
+        const line = normalizeInlineLine(
+          collapseHtmlWhitespace(
+            walkInlines($, $(cell), {
+              scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+            }),
+          ),
+        );
+        const colSpan = parseSpan($(cell).attr("colspan"));
+        const rowSpan = parseSpan($(cell).attr("rowspan"));
+        return {
+          inlines: line.inlines,
+          plainText: line.plainText,
+          ...(isTag(cell) && cell.name === "th"
+            ? { header: true as const }
+            : {}),
+          ...(colSpan === undefined ? {} : { colSpan }),
+          ...(rowSpan === undefined ? {} : { rowSpan }),
+        };
+      }),
+    );
+  }
+  if (rows.some((row) => row.some((cell) => collapse(cell.plainText) !== ""))) {
+    out.push({ type: "table", rows });
+  }
+  return out;
+};
+
+/**
+ * A paragraph's shape, read from its markup and collection heading line:
+ * - centred bold paragraphs stay one section heading (preserving `<br>` inside
+ *   two-line Roman headings like `II.\nDovolání a vyjádření k němu`);
+ * - body paragraphs split at `<br>` so older entries that pack an entire
+ *   reasoning into one `<p>` become separate paragraphs;
+ * - a standalone unbolded `Z odůvodnění:` / `Z odôvodnenia:` line (whether
+ *   its own `<p>` or the first line before `<br>`) is a section heading.
+ */
+const paragraphDrafts = (
+  $: cheerio.CheerioAPI,
+  element: cheerio.Cheerio<AnyNode>,
+): BlockDraft[] => {
   const inlines = walkInlines($, element, {
     scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
   });
@@ -232,13 +343,20 @@ const paragraphDraft = (
     CENTRED_STYLE.test(element.attr("style") ?? "") &&
     wholly(element, "strong, b")
   ) {
-    return { type: "heading", role: "section-heading", inlines };
+    return [{ type: "heading", role: "section-heading", inlines }];
   }
-  return {
-    type: "paragraph",
-    role: wholly(element, "em, i") ? "apparatus" : undefined,
-    inlines,
-  };
+  const role: ParagraphRole | undefined = wholly(element, "em, i")
+    ? "apparatus"
+    : undefined;
+  return splitInlinesOnLineBreaks(inlines).map((segment): BlockDraft => {
+    const plain = collapse(
+      normalizeInlineLine(collapseHtmlWhitespace(segment)).plainText,
+    );
+    if (COLLECTION_REASONS_HEADING_RE.test(plain)) {
+      return { type: "heading", role: "section-heading", inlines: segment };
+    }
+    return { type: "paragraph", role, inlines: segment };
+  });
 };
 
 /** Every block under `root`, in printed order. */
@@ -262,20 +380,13 @@ const textDrafts = (
     const element = $(node);
     switch (node.name) {
       case "p":
-        drafts.push(paragraphDraft($, element));
+        for (const draft of paragraphDrafts($, element)) {
+          drafts.push(draft);
+        }
         return;
       case "table":
-        // One paragraph per cell, so cells never run together into one word.
-        for (const row of ownTableRows(element).toArray()) {
-          for (const cell of $(row).children("td, th").toArray()) {
-            drafts.push({
-              type: "paragraph",
-              role: undefined,
-              inlines: walkInlines($, $(cell), {
-                scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
-              }),
-            });
-          }
+        for (const draft of tableDrafts($, element)) {
+          drafts.push(draft);
         }
         return;
       case "div":
@@ -288,6 +399,14 @@ const textDrafts = (
         }
         return;
       default:
+        // Older entries occasionally leave an unclosed inline wrapper (`<em>`)
+        // around multiple `<p>` blocks; descend so those paragraphs survive.
+        if (element.children(BLOCK_CHILDREN_SELECTOR).length > 0) {
+          for (const child of node.children) {
+            visit(child);
+          }
+          return;
+        }
         drafts.push({
           type: "paragraph",
           role: undefined,
@@ -314,6 +433,21 @@ const numberedBlocks = (drafts: readonly BlockDraft[]): Block[] => {
   const blocks: Block[] = [];
   let bodyStarted = false;
   for (const candidate of drafts) {
+    if (candidate.type === "table") {
+      const plainText = candidate.rows
+        .map((row) => row.map((cell) => cell.plainText).join("\t"))
+        .join("\n");
+      bodyStarted = true;
+      const position = blocks.length + 1;
+      blocks.push({
+        id: `b${position}`,
+        anchorId: positionalBlockAnchor({ kind: "t", ordinal: position }),
+        type: "table",
+        rows: candidate.rows,
+        plainText,
+      });
+      continue;
+    }
     const line = normalizeInlineLine(collapseHtmlWhitespace(candidate.inlines));
     if (collapse(line.plainText) === "") {
       continue;
@@ -322,7 +456,7 @@ const numberedBlocks = (drafts: readonly BlockDraft[]): Block[] => {
       candidate.type === "heading"
         ? candidate.role === "publisher-heading"
         : candidate.role === "apparatus";
-    const draft: BlockDraft =
+    const draft: Exclude<BlockDraft, { type: "table" }> =
       bodyStarted && candidate.type === "paragraph" && headMatter
         ? { ...candidate, role: undefined }
         : candidate;
@@ -356,28 +490,44 @@ const chapterTitle = (value: string) =>
   collapse(value.replaceAll(".", "")).toLocaleLowerCase("cs");
 
 const NUMBERED_SUBSECTION = /^(?<number>[1-9]\d{0,5})\.\s+\p{L}/u;
+const ROMAN_CONTENTS_ITEM_RE = /^[IVX]+\.\s+\p{L}/u;
 
 /** Both editions print a contents block naming the chapters around the numbered sections. */
 const reportEdition = (
   blocks: readonly Block[],
 ): CzNsReportEdition | undefined => {
   const contentsIndex = blocks.findIndex(({ plainText }) =>
-    /^OBSAH\s+I\./u.test(plainText),
+    /^OBSAH(?:\s+I\.|$)/u.test(plainText),
   );
   const contents = blocks.at(contentsIndex);
   if (contentsIndex === -1 || contents === undefined) {
     return undefined;
   }
-  const titles = chapterTitle(contents.plainText);
+  // When `OBSAH<br>I. …<br>II. …<br>III. …` was split on `<br>`, gather its
+  // contiguous Roman chapter list so chapter headings match past the TOC.
+  let contentsEnd = contentsIndex;
+  if (/^OBSAH$/u.test(contents.plainText)) {
+    while (
+      contentsEnd + 1 < blocks.length &&
+      ROMAN_CONTENTS_ITEM_RE.test(blocks.at(contentsEnd + 1)?.plainText ?? "")
+    ) {
+      contentsEnd += 1;
+    }
+  }
+  const contentsText = blocks
+    .slice(contentsIndex, contentsEnd + 1)
+    .map(({ plainText }) => plainText)
+    .join(" ");
+  const titles = chapterTitle(contentsText);
   const chapter = (marker: string, after: number) =>
     blocks.findIndex(({ plainText }, index) => {
-      if (index <= after || plainText.length > contents.plainText.length) {
+      if (index <= after || plainText.length > contentsText.length) {
         return false;
       }
       const title = chapterTitle(plainText);
       return title.startsWith(marker) && titles.includes(title);
     });
-  const secondChapter = chapter("ii ", contentsIndex);
+  const secondChapter = chapter("ii ", contentsEnd);
   const thirdChapter = chapter("iii ", secondChapter);
   if (secondChapter < 0 || thirdChapter <= secondChapter + 1) {
     return undefined;
@@ -421,7 +571,7 @@ const reportEdition = (
       },
     };
   }
-  const listed = sectionHeadings(contentsIndex + 1, secondChapter);
+  const listed = sectionHeadings(contentsEnd + 1, secondChapter);
   return listed.length > 1 &&
     listed.length === sections.length &&
     listed.every(
@@ -455,8 +605,10 @@ export const parseCzNsSbirkaText = (
   heading.remove();
   const drafts = textDrafts($, body);
   if (
-    !drafts.some(
-      (draft) => collapse(normalizeInlineLine(draft.inlines).plainText) !== "",
+    !drafts.some((draft) =>
+      draft.type === "table"
+        ? true
+        : collapse(normalizeInlineLine(draft.inlines).plainText) !== "",
     )
   ) {
     return Result.err(
