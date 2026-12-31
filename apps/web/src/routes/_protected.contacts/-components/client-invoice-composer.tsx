@@ -158,7 +158,7 @@ const ClientInvoiceSelection = ({
   const {
     work,
     submitted,
-    saving,
+    scopeLocked,
     release,
     onSaveProgress,
     refusal,
@@ -286,12 +286,12 @@ const ClientInvoiceSelection = ({
           </Label>
           <DatePickerPopover
             day="organization"
-            disabled={saving}
+            disabled={scopeLocked}
             id="client-invoice-period-start"
             dateInputLabel={t("billing.clientComposer.periodStart")}
             value={periodStart}
             onChange={(day) => {
-              if (!saving && day !== periodStart) {
+              if (!scopeLocked && day !== periodStart) {
                 release();
                 setPeriodStart(day);
               }
@@ -306,12 +306,12 @@ const ClientInvoiceSelection = ({
           </Label>
           <DatePickerPopover
             day="organization"
-            disabled={saving}
+            disabled={scopeLocked}
             id="client-invoice-period-end"
             dateInputLabel={t("billing.clientComposer.periodEnd")}
             value={periodEnd}
             onChange={(day) => {
-              if (!saving && day !== periodEnd) {
+              if (!scopeLocked && day !== periodEnd) {
                 release();
                 setPeriodEnd(day);
               }
@@ -326,10 +326,10 @@ const ClientInvoiceSelection = ({
               {t("common.currency")}
             </Label>
             <Select
-              disabled={saving}
+              disabled={scopeLocked}
               onValueChange={(value) => {
                 const next = currencies.find((option) => option === value);
-                if (next !== undefined && next !== currency && !saving) {
+                if (next !== undefined && next !== currency && !scopeLocked) {
                   release();
                   choose(next);
                 }

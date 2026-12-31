@@ -1182,6 +1182,40 @@ test("a delayed client refresh keeps the current period and holds the next draft
   expect(requests).toHaveLength(1);
 });
 
+test("a refused selection keeps its period and currency until a successful read", async () => {
+  served = mixedCurrencyData;
+  servedAfterSave = euroBilledData;
+  saveReplies.push(workReply);
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  const reply = Promise.withResolvers<null>();
+  holdPrefill = reply.promise;
+  prefillFails = true;
+  await click(copy.saveDraft);
+  await screen.findByText(copy.timeEntryInvoiced);
+  const scope = () => {
+    const name = messages.billing.clientComposer.periodStart;
+    return [
+      screen.getByRole("combobox", { name: messages.common.currency }),
+      screen.getByRole("button", { name }),
+      screen.getByRole("textbox", { name }),
+    ].map((control) => isDisabledControl(control));
+  };
+  const whileReading = scope();
+  await act(async () => reply.resolve(null));
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(whileReading).toEqual([true, true, true]);
+  expect(scope()).toEqual([true, true, true]);
+  prefillFails = false;
+  await click(messages.common.retry);
+  await waitFor(() => expect(includeBoxes()).toEqual([]));
+  expect(scope()).toEqual([false, false, false]);
+  await chooseKoruna();
+  expect(screen.queryByText(copy.notCreated)).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+
 test("retry refreshes the work without saving another draft", async () => {
   servedAfterSave = allBilledData;
   saveReplies.push(workReply);

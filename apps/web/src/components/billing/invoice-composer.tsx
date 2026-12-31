@@ -525,7 +525,7 @@ export const useWorkBeingSaved = <TWork,>({
   const notice = review();
   return {
     work,
-    saving: sent?.status === "saving",
+    scopeLocked: sent?.status === "saving" || awaitingWork(notice),
     submitted: refusal?.submitted,
     refusal: notice,
     readFailed: query.isError || notice?.selection === "unavailable",

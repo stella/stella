@@ -938,6 +938,21 @@ test("a pending activity read holds the edited note without moving focus from th
   expect(await saveRemaining(client)).toHaveProperty("notes", editedNote);
 });
 
+test("the person can leave the note off if the activity read keeps failing", async () => {
+  activity = twoMonths;
+  splitMonths = true;
+  activityReadFails = true;
+  const client = await sendWithNote("edited");
+  await screen.findByRole("button", { name: messages.common.retry });
+  expectOneAttempt();
+  const toggle = screen.getByRole("switch", { name: noteName });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  await act(async () => {
+    fireEvent.click(toggle);
+  });
+  expect(await saveRemaining(client)).not.toHaveProperty("notes");
+});
+
 test("a failed note read only offers the edited words after a successful retry", async () => {
   activity = twoMonths;
   splitMonths = true;

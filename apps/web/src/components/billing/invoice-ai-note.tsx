@@ -94,7 +94,18 @@ export const useInvoiceNote = ({
   };
   const feedback =
     grant && months && (failed || (reviewing && view.type === "pending")) ? (
-      <QueryViewFeedback view={view} />
+      <>
+        {!waitingForWork && failed && needsReview && (
+          <NoteSwitch
+            checked
+            onCheckedChange={() => {
+              change(null);
+              reason.current?.focus();
+            }}
+          />
+        )}
+        <QueryViewFeedback view={view} />
+      </>
     ) : null;
   const editor =
     !waitingForWork && !failed && rows.length > 0 ? (
@@ -125,6 +136,23 @@ export const useInvoiceNote = ({
     review: needsReview ? editor : null,
     editor: needsReview ? null : editor,
   };
+};
+
+const NoteSwitch = ({
+  checked,
+  onCheckedChange,
+}: {
+  checked: boolean;
+  onCheckedChange: (on: boolean) => void;
+}) => {
+  const id = useId();
+  const t = useTranslations("billing.invoiceComposer.aiNote");
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <Label htmlFor={id}>{t("title")}</Label>
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
+    </div>
+  );
 };
 
 const NoteEditor = ({
@@ -188,20 +216,16 @@ const NoteEditor = ({
   const edited = note?.draft?.trim();
   return (
     <div className="space-y-3 border-t px-1 pt-4">
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor={id}>{a("title")}</Label>
-        <Switch
-          id={id}
-          checked={note !== null}
-          onCheckedChange={(on) => {
-            if (on) {
-              start();
-            } else {
-              change(null);
-            }
-          }}
-        />
-      </div>
+      <NoteSwitch
+        checked={note !== null}
+        onCheckedChange={(on) => {
+          if (on) {
+            start();
+          } else {
+            change(null);
+          }
+        }}
+      />
       <p className="text-muted-foreground flex items-start gap-2 text-sm leading-5">
         <LockIcon className="mt-0.5 size-4 shrink-0" />
         {a("privateLine", { details, month })}
