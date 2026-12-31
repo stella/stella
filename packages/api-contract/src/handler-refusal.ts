@@ -304,6 +304,8 @@ export type SafeErrorBody = {
   /** What a credit note could still credit (see HandlerErrorCreditLimit).
    *  Optional everywhere. */
   creditLimit?: HandlerErrorCreditLimit;
+  /** Only when the caller can open the invoice that already holds this work. */
+  existingInvoice?: { workspaceId: string; invoiceId: string };
   /** Authorized billing view only. Keep both fields out of diagnostics. */
   blockedInvoiceDocuments?: BlockedInvoiceDocument[];
   blockedInvoiceNumbers?: string[];
