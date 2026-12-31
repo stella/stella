@@ -210,6 +210,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(await fixture.watch()).toEqual({
           acknowledged: 1,
           inserted: 0,
+          readCorpus: false,
           deferred: 0,
         });
         expect(await fixture.signalIds()).toEqual([]);
