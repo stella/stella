@@ -172,7 +172,7 @@ describe("statute timeline model", () => {
     expect(current).toEqual([...LEGISLATION_WINDOW_STATUSES]);
   });
 
-  test("an ended window is labelled by its last day, one that never applied as stated", () => {
+  test("an ended window is labelled by its last covered day, whatever its disposition", () => {
     const words = {
       date: (value: string) => value,
       t: (key: string) => key,
@@ -192,16 +192,34 @@ describe("statute timeline model", () => {
         new Date(end),
       );
     }
-    expect(
+    const INELIGIBLE = [
+      { windowDisposition: "withdrawn" },
+      { windowDisposition: "invalid-window" },
+      { windowDisposition: "never-in-force" },
+      { expressionKind: "promulgated" },
+    ] as const;
+    const labelTo = (on: string, kind: Partial<FoundVersion> = {}) =>
       windowLabel(
         version({
-          versionValidTo: "2024-01-01",
-          windowEnd: { type: "ended", on: "2024-01-01" },
-          windowDisposition: "invalid-window",
+          versionValidFrom: "1953-06-30",
+          versionValidTo: on,
+          windowEnd: { type: "ended", on },
+          ...kind,
         }),
         words,
-      ),
-    ).toBe("2024-01-01 – 2024-01-01");
+      );
+    for (const kind of INELIGIBLE) {
+      expect(labelTo("1954-01-01", kind)).toBe("1953-06-30 – 1953-12-31");
+      expect(labelTo("1953-07-01", kind)).toBe("1953-06-30 – 1953-06-30");
+    }
+    // Empty (52/1953) or reversed: only a version that cannot apply shows the
+    // dates its publisher stated.
+    for (const on of ["1953-06-30", "1953-06-29"]) {
+      expect(labelTo(on)).toBe("1953-06-30 – timelineEndNotStated");
+      for (const kind of INELIGIBLE) {
+        expect(labelTo(on, kind)).toBe(`1953-06-30 – ${on}`);
+      }
+    }
   });
 
   test("a current window stops at the stated limit", () => {

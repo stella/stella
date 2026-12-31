@@ -130,7 +130,7 @@ export const StatuteVersionMenu = ({
 export const useStatuteVersionLabel = () => {
   const t = useTranslations();
   const format = useFormatter();
-  const { validityRange } = useStatuteWindowFormat();
+  const { versionRange } = useStatuteWindowFormat();
   return (version: PublicStatuteVersion): string => {
     const end = legislationWindowEnd(version);
     const futureDate =
@@ -140,7 +140,7 @@ export const useStatuteVersionLabel = () => {
     // An open end reads "until now", which a version not yet in force has
     // not reached: it is dated by the day it takes effect instead.
     return futureDate === null
-      ? validityRange({
+      ? versionRange(version, {
           validFrom: version.versionValidFrom,
           end,
         })
