@@ -57,12 +57,24 @@ const WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 /** Whose hours the overview shows: the team's to who reviews them. */
 export type OverviewTimeKind = "none" | "own" | "team";
 
+/** The people with the most hours; the rest share one line. */
+export const OVERVIEW_PEOPLE_SHOWN = 5;
+
+/** The rows a team takes: one more person would take the line that says so. */
+const peopleRows = (people: number) =>
+  Math.min(people, OVERVIEW_PEOPLE_SHOWN + 1);
+
+type OverviewTimeListPendingProps = {
+  kind: Exclude<OverviewTimeKind, "none">;
+  /** How many the team is, so the hours take the room they are given here. */
+  people?: number | undefined;
+};
+
 /** The hours before their data: the week's row, then the team's people. */
 export const OverviewTimeListPending = ({
   kind,
-}: {
-  kind: Exclude<OverviewTimeKind, "none">;
-}) => (
+  people = 3,
+}: OverviewTimeListPendingProps) => (
   <div aria-hidden="true" className="contents">
     <OverviewTimeList>
       <li className="flex">
@@ -94,7 +106,7 @@ export const OverviewTimeListPending = ({
         </div>
       </li>
       {kind === "team" &&
-        [0, 1, 2].map((index) => (
+        Array.from({ length: peopleRows(people) }, (_, index) => (
           <ListItemSkeleton
             description={false}
             index={index}
