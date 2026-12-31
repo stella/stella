@@ -245,7 +245,7 @@ const PREDICATE =
 
 // With the word gap lost, a preposition and adjective, two auxiliaries
 // or a court word and a conjunction can look like one spaced heading.
-const hasExtraWord = (key: string): boolean => {
+const hasExtraWord = (key: string, wideRight: boolean): boolean => {
   const prefix = key.slice(0, -1);
   return (
     /^(?:zane.+[áéý]|nie(?:je|sú)|nemá(?:právo|nárok))$/u.test(key) ||
@@ -253,7 +253,8 @@ const hasExtraWord = (key: string): boolean => {
     PREDICATE.test(key) ||
     HEADING_WORDS.has(prefix) ||
     HEADING_WORDS.has(key.slice(1)) ||
-    (!BOUNDARY_WORDS.has(key) &&
+    (!wideRight &&
+      !BOUNDARY_WORDS.has(key) &&
       BOUNDARY_WORDS.has(prefix) &&
       ONE_LETTER_WORDS.has(key.slice(-1)))
   );
@@ -341,7 +342,7 @@ const wordEvidence = (
   const right = isWideGap(after?.gap);
   const separated =
     (run.start > 0 && hasPrintedGap(before)) || hasPrintedGap(after?.gap);
-  if (hasExtraWord(key)) {
+  if (hasExtraWord(key, right)) {
     return "none";
   }
   const witnessed = isAttested(key, options);
@@ -1046,13 +1047,6 @@ export const joinWordSeams = (
 
 const SPACES_RE = / {2,}/gu;
 
-/** A wrap only separates tracked words when each side has tracking. */
-export const printedWordGap = (left: string, right: string): " " | "  " =>
-  /(?:^|\s)\p{L}\p{M}* \p{L}\p{M}*$/u.test(left) &&
-  /^\p{L}\p{M}* \p{L}\p{M}*(?:[.,:;!?]|\s|$)/u.test(right)
-    ? "  "
-    : " ";
-
 // Measure each continuous sequence independently. A publisher can use
 // several spaces for tracking and still leave a wider gap between words.
 const relativeTracking = (text: string): string =>
@@ -1083,6 +1077,10 @@ const renderGaps = (text: string): string => {
   const squeezed = text.replaceAll(SPACES_RE, " ");
   return collapseLetterSpacing(squeezed) === squeezed ? squeezed : text;
 };
+
+// Increasing tracking widths can expose just one group per pass. Keep
+// the original if the reading has not stabilized, so re-folding is safe.
+const MAX_TRACKING_PASSES = 4;
 
 // Single-entry cache: the role vocabularies re-fold the same line text in
 // sequence while classifying it. A pure function, so caching only the most
@@ -1117,12 +1115,12 @@ export const collapseSpacedLetters = (
     return lastResult;
   }
   let result = text;
-  for (;;) {
+  for (let pass = 1; pass <= MAX_TRACKING_PASSES; pass++) {
     const next = renderGaps(collapseLetterSpacing(relativeTracking(result)));
     if (next === result) {
       break;
     }
-    result = next;
+    result = pass === MAX_TRACKING_PASSES ? text : next;
   }
   // With mixed tracking widths a later pass can expose different runs.
   // The published fold bounds the whole reading, including those passes.
@@ -1165,8 +1163,11 @@ const WHITESPACE_RE = /\s/u;
  * the folded text; find-in-page reads them as joins rather than as word
  * boundaries.
  */
-export const letterSpacingJoins = (text: string): number[] =>
-  removedWhitespace({ text, folded: collapseSpacedLetters(text) });
+export const letterSpacingJoins = (
+  text: string,
+  reading?: LetterSpacingOptions["reading"],
+): number[] =>
+  removedWhitespace({ text, folded: collapseSpacedLetters(text, reading) });
 
 type RemovedWhitespaceOptions = { text: string; folded: string };
 

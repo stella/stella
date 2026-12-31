@@ -35,6 +35,31 @@ const GOLDEN: readonly (readonly [string, string])[] = [
 ];
 
 describe("collapseSpacedLetters", () => {
+  test.each(["wyroku", "návrhu", "zrušila", "uložili", "rechts"])(
+    "keeps the final letter of %s at a wide right boundary",
+    (word) => {
+      const printed = Array.from(word).join(" ");
+      expect(collapseSpacedLetters(printed)).toBe(word);
+      expect(collapseSpacedLetters(`Text  ${printed}  text`)).toBe(
+        `Text ${word} text`,
+      );
+      expect(collapseSpacedLetters(`Text  ${printed} text`)).toBe(
+        `Text ${printed} text`,
+      );
+    },
+  );
+
+  test("leaves a cascade of increasing tracking widths intact", () => {
+    // Each joined group exposes a new minimum width. The final split
+    // word prevents a whitespace squeeze from hiding the cascade.
+    const groups = Array.from({ length: 32 }, (_, index) => {
+      const gap = " ".repeat(index + 2);
+      return gap + ["a", "b", "c", "d"].join(gap);
+    });
+    const printed = `${groups.join("").trim()} Text b u  d e text`;
+    expect(collapseSpacedLetters(printed)).toBe(printed);
+  });
+
   test.each(GOLDEN)("collapse(%p) === %p", (input, expected) => {
     expect(collapseSpacedLetters(input)).toBe(expected);
   });

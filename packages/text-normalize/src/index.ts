@@ -65,7 +65,6 @@ export {
   joinWordSeams,
   letterGapCounts,
   letterSpacingJoins,
-  printedWordGap,
 } from "./letter-spacing.js";
 export type { LetterSpacingOptions } from "./letter-spacing.js";
 export { slugify } from "./slug.js";
