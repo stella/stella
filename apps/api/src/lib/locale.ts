@@ -10,6 +10,7 @@
 
 import {
   displayLanguageName,
+  matchAcceptLanguage,
   resolveAcceptLanguage,
   resolveUiLocale,
 } from "@stll/locales";
@@ -44,31 +45,37 @@ export const acceptLanguagePrimaryTag = (
 };
 
 /**
- * The caller's interface language when the request explicitly names a
- * supported UI locale; `null` when the header is absent or unrecognized so
- * callers never mistake a default `"en"` for an explicit choice.
+ * The interface language a request names, or null when it names none the
+ * interface ships: unlike `extractLangFromRequest`, never a default English
+ * that nobody chose.
  */
 export const extractKnownUiLocale = (
   request: Request | undefined,
-): SupportedLang | null => {
-  const tag = acceptLanguagePrimaryTag(request);
-  return tag === null ? null : resolveUiLocale(tag.toLowerCase());
+): SupportedLang | null =>
+  matchAcceptLanguage(request?.headers.get("Accept-Language") ?? undefined)
+    ?.locale ?? null;
+
+type InterfaceLanguageFallbackOptions = {
+  /** What the person wrote, as the prompt names it: "column name". */
+  subject: string;
+  locale: SupportedLang | null | undefined;
 };
 
 /**
- * One-sentence tiebreaker for AI prompts whose input is short user text:
- * the user's text still decides its own language, and the reader's interface
- * language breaks ties only when the text leaves it open. Returns `null`
- * when no interface language is known.
+ * Tiebreaker for a prompt that follows the language of a short text: the text
+ * decides, and the reader's interface language only when the text leaves it
+ * open ("Typ dokumentu" is both Czech and Polish). Null when that language is
+ * not known.
  */
-export const interfaceLanguageFallbackSentence = (
-  locale: SupportedLang | null | undefined,
-): string | null => {
+export const interfaceLanguageFallback = ({
+  locale,
+  subject,
+}: InterfaceLanguageFallbackOptions): string | null => {
   if (locale === null || locale === undefined) {
     return null;
   }
-  const languageName = displayLanguageName(locale, { prefer: "english" });
-  return `If the text itself does not clearly determine its language (for example, it is very short or spelled the same in multiple languages), use ${languageName} (the reader's interface language) rather than any other context; if it is clearly in another language, keep that language.`;
+  const language = displayLanguageName(locale, { prefer: "english" });
+  return `If the ${subject} is clearly in one language, keep that language. If it could be in several, because it is short or spelled the same, write in ${language}, the reader's interface language.`;
 };
 
 export const extractLangFromRequest = (

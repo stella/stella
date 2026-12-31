@@ -64,7 +64,7 @@ describe("matter column prompts", () => {
     });
 
     expect(message).toContain(
-      "Output language: Match the column name's language. If the text itself does not clearly determine its language (for example, it is very short or spelled the same in multiple languages), use Czech (the reader's interface language) rather than any other context; if it is clearly in another language, keep that language.",
+      "Output language: Match the column name's language. If the column name is clearly in one language, keep that language. If it could be in several, because it is short or spelled the same, write in Czech, the reader's interface language.",
     );
   });
 
@@ -82,7 +82,7 @@ describe("matter column prompts", () => {
     expect(message).toContain("Column name: Data zawarcia umowy");
     expect(message).toContain("Match the column name's language.");
     expect(message).toContain(
-      "if it is clearly in another language, keep that language.",
+      "If the column name is clearly in one language, keep that language.",
     );
   });
 
@@ -116,9 +116,9 @@ describe("matter column prompts", () => {
     });
 
     expect(message).toContain(
-      "Output language: Match the current draft's language.\n",
+      "Output language: Match the current draft's language. If the current draft is clearly in one language, keep that language.",
     );
-    expect(message).not.toContain("interface language");
+    expect(message).not.toContain("column name's language");
     expect(message).toContain("Requested adjustment: Make it concise.");
   });
 
@@ -249,7 +249,7 @@ describe("question column prompts", () => {
     expect(message).toContain("country code PL");
     expect(message).toContain("language pl");
     expect(message).toContain(
-      "Output language: Match the column name's language. If the text itself does not clearly determine its language (for example, it is very short or spelled the same in multiple languages), use Czech (the reader's interface language) rather than any other context; if it is clearly in another language, keep that language.",
+      "Output language: Match the column name's language. If the column name is clearly in one language, keep that language. If it could be in several, because it is short or spelled the same, write in Czech, the reader's interface language.",
     );
   });
 

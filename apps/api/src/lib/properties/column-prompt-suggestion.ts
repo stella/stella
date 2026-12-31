@@ -17,7 +17,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
-  interfaceLanguageFallbackSentence,
+  interfaceLanguageFallback,
   type SupportedLang,
 } from "@/api/lib/locale";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -229,17 +229,20 @@ export const buildSuggestPromptUserMessage = ({
   if (options && options.length > 0) {
     lines.push(`Allowed options: ${options.join(", ")}`);
   }
-  if (currentPrompt && currentPrompt.length > 0) {
+  const hasDraft = currentPrompt !== undefined && currentPrompt.length > 0;
+  if (hasDraft) {
     lines.push(`Current draft (refine, don't replace): ${currentPrompt}`);
-    lines.push("Output language: Match the current draft's language.");
-  } else {
-    const fallback = interfaceLanguageFallbackSentence(interfaceLanguage);
-    lines.push(
-      fallback === null
-        ? "Output language: Match the column name's language."
-        : `Output language: Match the column name's language. ${fallback}`,
-    );
   }
+  const subject = hasDraft ? "current draft" : "column name";
+  const fallback = interfaceLanguageFallback({
+    locale: interfaceLanguage,
+    subject,
+  });
+  lines.push(
+    [`Output language: Match the ${subject}'s language.`, fallback]
+      .filter((part) => part !== null)
+      .join(" "),
+  );
   lines.push(`Requested adjustment: ${instruction}`);
   lines.push(closingLine(context));
   return lines.join("\n");

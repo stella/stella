@@ -5,7 +5,7 @@ import {
   extractFormattingLocale,
   extractKnownUiLocale,
   extractLangFromRequest,
-  interfaceLanguageFallbackSentence,
+  interfaceLanguageFallback,
 } from "./locale";
 
 describe("request locale preferences", () => {
@@ -62,6 +62,7 @@ describe("extractKnownUiLocale", () => {
     expect(extractKnownUiLocale(withHeader("CS"))).toBe("cs");
     expect(extractKnownUiLocale(withHeader("en-US,en;q=0.9"))).toBe("en");
     expect(extractKnownUiLocale(withHeader("pt-BR"))).toBe("pt-BR");
+    expect(extractKnownUiLocale(withHeader("en;q=0.5,cs;q=0.9"))).toBe("cs");
   });
 
   test("returns null when no language is named or the language is unknown", () => {
@@ -73,16 +74,20 @@ describe("extractKnownUiLocale", () => {
   });
 });
 
-describe("interfaceLanguageFallbackSentence", () => {
-  test("names the interface language in English when known", () => {
-    expect(interfaceLanguageFallbackSentence("cs")).toBe(
-      "If the text itself does not clearly determine its language (for example, it is very short or spelled the same in multiple languages), use Czech (the reader's interface language) rather than any other context; if it is clearly in another language, keep that language.",
+describe("interfaceLanguageFallback", () => {
+  test("names the text and the interface language", () => {
+    expect(
+      interfaceLanguageFallback({ locale: "cs", subject: "column name" }),
+    ).toBe(
+      "If the column name is clearly in one language, keep that language. If it could be in several, because it is short or spelled the same, write in Czech, the reader's interface language.",
     );
-    expect(interfaceLanguageFallbackSentence("en")).toContain("use English");
   });
 
-  test("returns null when no interface language is known", () => {
-    expect(interfaceLanguageFallbackSentence(null)).toBeNull();
-    expect(interfaceLanguageFallbackSentence(undefined)).toBeNull();
+  test("says nothing when the interface language is not known", () => {
+    for (const locale of [null, undefined]) {
+      expect(
+        interfaceLanguageFallback({ locale, subject: "column name" }),
+      ).toBeNull();
+    }
   });
 });
