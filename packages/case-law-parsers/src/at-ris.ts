@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
@@ -40,6 +40,7 @@ import {
   stripInlineLinePrefix,
 } from "@stll/legal-ast/inline-line";
 import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
+import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
 
 export type ParseRisDecisionInput = {
   sourceDocumentId: string;
@@ -379,144 +380,6 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
   return isApparatusRole(role) || role === "intro" || role === "case-number";
 };
 
-/**
- * Closed set of quotation marks guarded per text block:
- * `„ “ ” " « » ‹ › ‚ ‘ ’ '` and the typed forms `,,` and `''`.
- */
-const QUOTATION_TOKEN_RE = /,,|''|[„“”"«»‹›‚‘’']/gu;
-const LETTER_RE = /^\p{L}$/u;
-const WORD_CHAR_RE = /^[\p{L}\p{N}]$/u;
-/** A German genitive or plural of a word ending in these takes a bare apostrophe. */
-const GERMAN_APOSTROPHE_ENDING_RE = /^[sxz]$/iu;
-const OPENER_BEFORE_RE = /^[\s([{\p{Pd}]$/u;
-/** After a digit or a symbol, `"`, `”` and `''` may be an inch or a second. */
-const UNIT_LIKE_CLOSER_BEFORE_RE = /^[\p{L}.,;!?)…]$/u;
-
-/**
- * The openers each mark can close. `’` and `'` are missing: they are also the
- * apostrophe and the minute or foot sign, so they never prove a closed pair.
- */
-const CLOSES_OPENER: Readonly<Record<string, readonly string[]>> = {
-  "“": ["„"],
-  "”": ["„", "“"],
-  "‘": ["‚"],
-  "''": [",,"],
-  '"': ['"'],
-  "«": ["»"],
-  "»": ["«"],
-  "‹": ["›"],
-  "›": ["‹"],
-};
-
-const charBefore = (text: string, start: number): string =>
-  Array.from(text.slice(Math.max(0, start - 2), start)).at(-1) ?? "";
-
-const charAfter = (text: string, end: number): string =>
-  Array.from(text.slice(end, end + 2)).at(0) ?? "";
-
-const isApostrophe = (before: string, after: string): boolean =>
-  (LETTER_RE.test(before) && LETTER_RE.test(after)) ||
-  (GERMAN_APOSTROPHE_ENDING_RE.test(before) && !WORD_CHAR_RE.test(after));
-
-/**
- * Whether a text holds a quotation mark outside a properly nested pair. Only a
- * mark that cannot be read otherwise closes a quotation; every unclear mark
- * counts as open.
- */
-const hasOpenQuotationMark = (text: string): boolean => {
-  const openers: string[] = [];
-  let openSingles = 0;
-
-  for (const { 0: mark, index } of text.matchAll(QUOTATION_TOKEN_RE)) {
-    const before = charBefore(text, index);
-    const after = charAfter(text, index + mark.length);
-
-    switch (mark) {
-      case "’":
-      case "'": {
-        if (openSingles > 0 || !isApostrophe(before, after)) {
-          return true;
-        }
-        continue;
-      }
-      case "„":
-      case "‚":
-      case ",,": {
-        openers.push(mark);
-        openSingles += mark === "‚" ? 1 : 0;
-        continue;
-      }
-      case "”":
-      case "''": {
-        if (!UNIT_LIKE_CLOSER_BEFORE_RE.test(before)) {
-          return true;
-        }
-        break;
-      }
-      default: {
-        if (before === "" || OPENER_BEFORE_RE.test(before)) {
-          openers.push(mark);
-          continue;
-        }
-        if (mark === '"' && !UNIT_LIKE_CLOSER_BEFORE_RE.test(before)) {
-          return true;
-        }
-      }
-    }
-
-    const opener = openers.pop();
-    if (
-      opener === undefined ||
-      WORD_CHAR_RE.test(after) ||
-      CLOSES_OPENER[mark]?.includes(opener) !== true
-    ) {
-      return true;
-    }
-    openSingles -= opener === "‚" ? 1 : 0;
-  }
-  return openers.length > 0;
-};
-
-/**
- * First block in reading order (heading, paragraph, list item, note, image, or
- * any table cell) carrying an open quotation mark. Pure over AST blocks and
- * never modifies printed text.
- */
-export const findFirstOpenQuoteBlock = (
-  blocks: readonly Block[],
-): number | undefined => {
-  for (const [blockIndex, block] of blocks.entries()) {
-    switch (block.type) {
-      case "table": {
-        if (
-          block.rows.some((row) =>
-            // Each paragraph or line of a cell is a text of its own.
-            row.some((cell) =>
-              cell.plainText.split("\n").some(hasOpenQuotationMark),
-            ),
-          )
-        ) {
-          return blockIndex;
-        }
-        break;
-      }
-      case "heading":
-      case "paragraph":
-      case "image": {
-        if (hasOpenQuotationMark(block.plainText)) {
-          return blockIndex;
-        }
-        break;
-      }
-      default: {
-        block satisfies never;
-        return panic("Unhandled block type");
-      }
-    }
-  }
-  return undefined;
-};
-
 const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
 const LEADING_BRACKET_MARGIN_RE = /^\[(?<num>[1-9]\d{0,3})\]\s+/u;
 const REASONS_HEADING_RE = /^(?:entscheidungsgründe|begründung|gründe)\s*:?$/iu;
@@ -612,7 +475,7 @@ const applyMarginNumbering = ({
     };
   }
 
-  const firstOpen = findFirstOpenQuoteBlock(blocks);
+  const firstOpen = firstOpenQuotationBlock(blocks);
   const beforeOpen =
     firstOpen === undefined
       ? candidates

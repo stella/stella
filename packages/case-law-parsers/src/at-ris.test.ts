@@ -1,20 +1,12 @@
 import { Result } from "better-result";
 import { describe, expect, it } from "bun:test";
-import * as fc from "fast-check";
 
-import {
-  findFirstOpenQuoteBlock,
-  parseRisDecisionXml as uncheckedParseRisDecisionXml,
-} from "@stll/case-law-parsers/at-ris";
+import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
+import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
-import {
-  assertProperty,
-  propertyConfig,
-  propertySeed,
-} from "@stll/property-testing";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
@@ -1715,65 +1707,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       expect(numbersOf(body)).toEqual(expectedNumbers);
     });
 
-    // The true closing mark stands after the numbers, so every number below is
-    // quoted; the sign inside the opening block only looks like that mark.
-    const LOOKALIKE_CLOSERS = [
-      ["‚Das ist Hans’ Wagen:", "‘"],
-      ["‚Auszug: Hans’ Auto wurde verkauft.", "‘"],
-      ["'Auszug: Hans' Auto wurde verkauft.", "'"],
-      ["‘Auszug: Hans’ Auto wurde verkauft.", "’"],
-      ["'The parties' rights include:", "'"],
-      ["‚Es war der Müllers’ Haus.", "‘"],
-      ["‘Ich hab’ gesagt:", "’"],
-      ["‚Ich hab’ es gesehen:", "‘"],
-      ["‚O’Neil erklärt:", "‘"],
-      ["‚Der Ort liegt auf 48° 12’ Nord:", "‘"],
-      ["'Die Frist von 5' gilt:", "'"],
-      ['"Der 15" Bildschirm zeigt:', '"'],
-      ['"Das Rohr misst 5" im Durchmesser:', '"'],
-      ['"Der Winkel von 48°" gilt:', '"'],
-      ["„Das Rohr misst 5” im Durchmesser:", "“"],
-      ["“Das Rohr misst 5” im Durchmesser:", "”"],
-      [",,Die Pause dauerte 30'' lang:", "''"],
-      ['"Kosten 5€" laut Liste:', '"'],
-      ['"Kosten 5%" laut Liste:', '"'],
-      ['"Auszug –"Begriff: der Kläger', '"'],
-      ['"Auszug."Begriff: der Kläger', '"'],
-      ["„Auszug –“[...] Begriff: der Kläger", "“"],
-      ["„Auszug (“[...] Begriff: der Kläger", "“"],
-      ["»Auszug: « Begriff: der Kläger", "«"],
-      ["„Auszug.“Begriff: der Kläger", "“"],
-    ] as const;
-
-    it.each(LOOKALIKE_CLOSERS)(
-      "names no quoted number after the look-alike closer in %s",
-      (opening, closer) => {
-        for (const number of [
-          (n: number) => `${String(n)}<tab/>`,
-          (n: number) => `[${String(n)}] `,
-        ]) {
-          for (const open of [
-            p(opening),
-            `<ueberschrift>${opening}</ueberschrift>`,
-            borderedTable(opening),
-          ]) {
-            const numbers = numbersOf(
-              [
-                "<ueberschrift>Begründung</ueberschrift>",
-                p(`${number(1)}Eins.`),
-                p(`${number(2)}Zwei.`),
-                open,
-                p(`${number(3)}Fremd.`),
-                p(`${number(4)}Ende.`),
-                p(`Schluss.${closer}`),
-              ].join(""),
-            );
-            expect(numbers).toEqual([1, 2]);
-          }
-        }
-      },
-    );
-
     it.each([
       ["paragraphs", '„Erster</absatz><absatz ct="text">Zweiter.“'],
       ["lines", "„Erster<br/>Zweiter.“"],
@@ -1787,39 +1720,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         ].join(""),
       );
       expect(numbers).toEqual([1, 2]);
-    });
-
-    it.each([0, 1, 2, 3])("reads table cell %i for an open mark", (open) => {
-      const cells = ["A", "B", "C", "D"].map((text, index) =>
-        index === open ? `„${text}` : text,
-      );
-      const row = (from: number) =>
-        `<tr>${cells
-          .slice(from, from + 2)
-          .map((text) => `<td><absatz ct="text">${text}</absatz></td>`)
-          .join("")}</tr>`;
-      const numbers = numbersOf(
-        [
-          p("1<tab/>Eins."),
-          p("2<tab/>Zwei."),
-          `<table style="border: solid 1px black">${row(0)}${row(2)}</table>`,
-          p("3<tab/>Drei."),
-        ].join(""),
-      );
-      expect(numbers).toEqual([1, 2]);
-    });
-
-    it.each([
-      ["a pair that crosses another", "„A ‚B“ C‘ D"],
-      ["an apostrophe inside single marks", "mit ‚wie geht’s‘ und mehr"],
-      ["an inner opener that never closes", "„A «B“ C“ D"],
-      ["two stray closers after words", 'Rohr" und Wort" weiter'],
-    ])("treats %s as open", (_name, text) => {
-      expect(
-        numbersOf(
-          p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p(text) + p("3<tab/>Drei."),
-        ),
-      ).toEqual([1, 2]);
     });
 
     it.each([
@@ -1850,20 +1750,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         ).toEqual({ type: "found", anchorIds: ["n24"], firstAnchorId: "n24" });
       },
     );
-
-    it("reads the text of an image block for an open mark", () => {
-      expect(
-        findFirstOpenQuoteBlock([
-          {
-            id: "b1",
-            anchorId: "i-1",
-            type: "image",
-            src: "a.png",
-            plainText: "„Bild",
-          },
-        ]),
-      ).toBe(0);
-    });
 
     it.each([
       ["1", undefined],
@@ -1995,415 +1881,75 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ).toBe("holding");
     });
 
-    it("property: a number inside or after an open quotation never has a name", async () => {
-      const CLOSED_MARKS = [
-        "„",
-        "“",
-        "”",
-        '"',
-        "«",
-        "»",
-        "‹",
-        "›",
-        "‚",
-        "‘",
-        "’",
-        "'",
-        ",,",
-        "''",
-      ] as const;
+    const NUMBER_FORMS = {
+      tab: (n: number) => `${String(n)}<tab/>`,
+      bracket: (n: number) => `[${String(n)}] `,
+    } as const;
 
-      const CLEAN_INLINE_SNIPPETS = [
-        "ohne Zeichen",
-        "mit „Wort“",
-        "mit „Wort”",
-        "mit “Wort”",
-        'mit "Wort"',
-        'mit ("Wort")',
-        "mit «Wort»",
-        "mit »Wort«",
-        "mit ‹Wort›",
-        "mit ›Wort‹",
-        "mit ‚Wort‘",
-        'mit – "Wort."',
-        "mit ,,Wort''",
-        "mit „A ‚B‘ C“",
-        "mit geht’s und it's",
-        "mit Hans’ Auto und Max' Haus und Fritz’ Hund",
-        "mit „Hans’ Auto“ und ‚Wort‘",
-      ] as const;
+    const BLOCKS = {
+      paragraph: (text: string) => p(text),
+      heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
+      "bordered table": (text: string) => borderedTable("Wert", text),
+      "second paragraph of a cell": (text: string) =>
+        borderedTable(`Wert</absatz><absatz ct="text">${text}`),
+      "layout table": (text: string) =>
+        `<table><tr><td><absatz ct="text">${text}</absatz></td></tr></table>`,
+      "list item": (text: string) =>
+        `<liste><strichliste ebene="1"><listelem ct="begruendung"><symbol stellen="1">-</symbol>${text}</listelem></strichliste></liste>`,
+      note: (text: string) => p(text, "norm"),
+    } as const;
 
-      const CLOSING_PARTNER: Partial<
-        Record<(typeof CLOSED_MARKS)[number], string>
-      > = {
-        "„": "“",
-        "“": "”",
-        '"': '"',
-        "«": "»",
-        "»": "«",
-        "‹": "›",
-        "›": "‹",
-        "‚": "‘",
-        "‘": "’",
-        "'": "'",
-        ",,": "''",
-      };
+    const SHAPES = Object.entries(BLOCKS).flatMap(([block, render]) =>
+      Object.entries(NUMBER_FORMS).map(
+        ([form, number]) => [block, form, render, number] as const,
+      ),
+    );
 
-      // Signs that are no closing mark, inside a quotation still open. The
-      // generator puts the true closing mark after the numbers.
-      const LOOKALIKE_SNIPPETS = [
-        "Hans’ Auto",
-        "Hans' Auto",
-        "der Müllers’ Haus",
-        "ich hab’ es",
-        "ich hab' es",
-        "O’Neil und it's",
-        '5" Rohr',
-        "5” Rohr",
-        "5'' Rohr",
-        "12’ Nord",
-        "12' Nord",
-        '5€" laut Liste',
-        "5€” laut Liste",
-        "5€'' laut Liste",
-        '48°" Nord',
-        '–"Begriff',
-        "–“[...] Begriff",
-        '."Begriff',
-        ".“Begriff",
-        "„Wort“ und «Wort»",
-      ] as const;
-
-      const BLOCK_KINDS = [
-        "paragraph",
-        "heading",
-        "bordered-table-cell",
-        "two-paragraph-cell",
-        "layout-table-cell",
-        "list-item",
-        "note",
-      ] as const;
-
-      type BlockKind = (typeof BLOCK_KINDS)[number];
-
-      const BLOCK_RENDERERS = {
-        paragraph: (text: string) => p(text),
-        heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
-        "bordered-table-cell": (text: string) =>
-          '<table style="border: solid 1px black">' +
-          '<tr><td><absatz ct="text">Wert</absatz></td><td><absatz ct="text">Wert</absatz></td></tr>' +
-          `<tr><td><absatz ct="text">Wert</absatz></td><td><absatz ct="text">${text}</absatz></td></tr>` +
-          "</table>",
-        "two-paragraph-cell": (text: string) =>
-          borderedTable(`Wert</absatz><absatz ct="text">${text}`),
-        "layout-table-cell": (text: string) =>
-          `<table><tr><td><absatz ct="text">${text}</absatz></td></tr></table>`,
-        "list-item": (text: string) =>
-          `<liste><strichliste ebene="1"><listelem ct="begruendung"><symbol stellen="1">-</symbol>${text}</listelem></strichliste></liste>`,
-        note: (text: string) => p(text, "norm"),
-      } as const satisfies Record<BlockKind, (text: string) => string>;
-
-      const renderBlock = (kind: BlockKind, text: string): string =>
-        BLOCK_RENDERERS[kind](text);
-
-      const OPENING_MARKS = CLOSED_MARKS.filter(
-        (mark) => CLOSING_PARTNER[mark] !== undefined,
-      );
-
-      const openPayloadArb = fc.oneof(
-        {
-          weight: 5,
-          arbitrary: fc.record({
-            kind: fc.constant("single-mark" as const),
-            mark: fc.constantFrom(...CLOSED_MARKS),
-            closeInLaterBlock: fc.boolean(),
-          }),
-        },
-        {
-          weight: 8,
-          arbitrary: fc.record({
-            kind: fc.constant("lookalike-closers" as const),
-            mark: fc.constantFrom(...OPENING_MARKS),
-            lookalikes: fc.array(fc.constantFrom(...LOOKALIKE_SNIPPETS), {
-              minLength: 1,
-              maxLength: 3,
-            }),
-            closeInLaterBlock: fc.boolean(),
-          }),
-        },
-        {
-          weight: 2,
-          arbitrary: fc.record({
-            kind: fc.constant("split-in-cell" as const),
-            mark: fc.constantFrom(...OPENING_MARKS),
-          }),
-        },
-        {
-          weight: 2,
-          arbitrary: fc.record({
-            kind: fc.constant("two-straight-openers" as const),
-            straight: fc.constantFrom('"' as const, "'" as const),
-            closeInLaterBlock: fc.boolean(),
-          }),
-        },
-        {
-          weight: 2,
-          arbitrary: fc.record({
-            kind: fc.constant("closer-then-opener" as const),
-            text: fc.constantFrom(
-              'Ende." Und "Auszug:',
-              "Ende.' Und 'Auszug:",
-              "Ende.» Und «Auszug:",
-            ),
-          }),
-        },
-        {
-          weight: 2,
-          arbitrary: fc.record({
-            kind: fc.constant("bad-nesting-or-mix" as const),
-            text: fc.constantFrom(
-              "„A ‚B“ C‘",
-              "„A «B“ C“",
-              '„A"',
-              "‚A“",
-              "«A ›B» C‹",
-              'Rohr" und Wort" weiter',
-            ),
-          }),
-        },
-        {
-          weight: 2,
-          arbitrary: fc.record({
-            kind: fc.constant("non-apostrophe" as const),
-            text: fc.constantFrom("Auto’.", "’s geht.", "‚Hans’ Auto‘"),
-          }),
-        },
-      );
-
-      await assertProperty(
-        "at-ris-quotation-margin-safety",
-        fc.property(
-          fc.record({
-            mode: fc.constantFrom("tab" as const, "bracket" as const),
-            leadHost: fc.integer({ min: 2, max: 3 }),
-            cleanSnippets: fc.array(fc.constantFrom(...CLEAN_INLINE_SNIPPETS), {
-              minLength: 2,
-              maxLength: 3,
-            }),
-            blockKind: fc.constantFrom(...BLOCK_KINDS),
-            scenario: fc.oneof(
-              { weight: 6, arbitrary: fc.constant("open" as const) },
-              { weight: 3, arbitrary: fc.constant("clean" as const) },
-              { weight: 1, arbitrary: fc.constant("gap" as const) },
-            ),
-            placement: fc.constantFrom(
-              "same-block" as const,
-              "later-block" as const,
-            ),
-            openPayload: openPayloadArb,
-            extraAfter: fc.integer({ min: 0, max: 2 }),
-            continuesHost: fc.boolean(),
-          }),
-          ({
-            mode,
-            leadHost,
-            cleanSnippets,
-            blockKind,
-            scenario,
-            placement,
-            openPayload,
-            extraAfter,
-            continuesHost,
-          }) => {
-            const fmt = (n: number, text: string) =>
-              mode === "tab"
-                ? p(`${String(n)}<tab/>${text}`)
-                : p(`[${String(n)}] ${text}`);
-            const parts: string[] = [
-              "<ueberschrift>Spruch</ueberschrift>",
-              p("Der Antrag wird abgewiesen.", "spruch"),
+    it.each(SHAPES)(
+      "names no number from the block the quotation scope reports on: %s, %s",
+      (_block, _form, render, number) => {
+        const parse = (text: string, third: number) => {
+          const parsed = parseBody(
+            [
               "<ueberschrift>Begründung</ueberschrift>",
-            ];
+              p(`${number(1)}Eins.`),
+              p(`${number(2)}Zwei.`),
+              render(text),
+              p(`${number(third)}Drei.`),
+              p(`${number(third + 1)}Vier.`),
+            ].join(""),
+          );
+          expect(parsed.textFidelity).toBeUndefined();
+          const { blocks } = parsed.documentAst;
+          return {
+            numbers: blocks.flatMap((b) =>
+              b.type === "paragraph" && b.number !== undefined
+                ? [b.number]
+                : [],
+            ),
+            open: firstOpenQuotationBlock(blocks),
+            auszug: blocks.findIndex((b) => b.plainText.includes("Auszug")),
+            unnamed: parsed.unnamedMarginNumbers,
+          };
+        };
 
-            let printedCount = 0;
-            for (let i = 1; i <= leadHost; i += 1) {
-              const snippet =
-                cleanSnippets[(i - 1) % cleanSnippets.length] ?? "ohne Zeichen";
-              parts.push(fmt(i, `HOST_${String(i)} Satz ${snippet}.`));
-              printedCount += 1;
-            }
-            parts.push(
-              renderBlock(
-                blockKind,
-                `Vortext ${cleanSnippets[0] ?? "ohne Zeichen"}.`,
-              ),
-            );
+        const open = parse("„Auszug:", 3);
+        expect(open.open).toBe(open.auszug);
+        expect(open.numbers).toEqual([1, 2]);
+        expect(open.unnamed).toEqual({
+          reason: "open-quotation",
+          paragraphs: 2,
+        });
 
-            if (scenario === "clean") {
-              const tailCount = Math.max(1, extraAfter);
-              for (let j = 1; j <= tailCount; j += 1) {
-                const n = leadHost + j;
-                const snippet =
-                  cleanSnippets[j % cleanSnippets.length] ?? "ohne Zeichen";
-                parts.push(fmt(n, `HOST_${String(n)} Schluss ${snippet}.`));
-                printedCount += 1;
-              }
-              const parsed = parseBody(parts.join(""));
-              expect(parsed.textFidelity).toBeUndefined();
-              const plainBefore = parsed.documentAst.blocks.map(
-                (b) => b.plainText,
-              );
-              expect(
-                findFirstOpenQuoteBlock(parsed.documentAst.blocks),
-              ).toBeUndefined();
-              expect(parsed.documentAst.blocks.map((b) => b.plainText)).toEqual(
-                plainBefore,
-              );
-              const numbered = parsed.documentAst.blocks.filter(
-                (b) => b.type === "paragraph" && b.number !== undefined,
-              );
-              expect(
-                numbered.map((b) =>
-                  b.type === "paragraph" ? b.number : undefined,
-                ),
-              ).toEqual(Array.from({ length: printedCount }, (_, k) => k + 1));
-              expect(parsed.unnamedMarginNumbers).toBeUndefined();
-              return;
-            }
+        const closed = parse("„Auszug.“", 3);
+        expect(closed.open).toBeUndefined();
+        expect(closed.numbers).toEqual([1, 2, 3, 4]);
+        expect(closed.unnamed).toBeUndefined();
 
-            if (scenario === "gap") {
-              parts.push(fmt(leadHost + 2, "GAP_SKIPPED Satz."));
-              printedCount += 1;
-              const parsed = parseBody(parts.join(""));
-              expect(parsed.textFidelity).toBeUndefined();
-              expect(
-                findFirstOpenQuoteBlock(parsed.documentAst.blocks),
-              ).toBeUndefined();
-              const numbered = parsed.documentAst.blocks.filter(
-                (b) => b.type === "paragraph" && b.number !== undefined,
-              );
-              expect(numbered).toEqual([]);
-              expect(parsed.unnamedMarginNumbers).toEqual({
-                reason: "sequence",
-                paragraphs: printedCount,
-              });
-              return;
-            }
-
-            let openText: string;
-            let laterCloser: string | undefined;
-            if (openPayload.kind === "single-mark") {
-              openText = `${openPayload.mark}Auszug:`;
-              if (openPayload.closeInLaterBlock) {
-                laterCloser = CLOSING_PARTNER[openPayload.mark];
-              }
-            } else if (openPayload.kind === "lookalike-closers") {
-              openText = `${openPayload.mark}Auszug ${openPayload.lookalikes.join(" und ")}:`;
-              if (openPayload.closeInLaterBlock) {
-                laterCloser = CLOSING_PARTNER[openPayload.mark];
-              }
-            } else if (openPayload.kind === "split-in-cell") {
-              openText = `${openPayload.mark}Erster`;
-              if (blockKind === "two-paragraph-cell") {
-                openText += `</absatz><absatz ct="text">Zweiter.${CLOSING_PARTNER[openPayload.mark] ?? ""}`;
-              }
-            } else if (openPayload.kind === "two-straight-openers") {
-              openText = `${openPayload.straight}Aus dem Urteil ${openPayload.straight}X:`;
-              if (openPayload.closeInLaterBlock) {
-                laterCloser = `${openPayload.straight}${openPayload.straight}`;
-              }
-            } else {
-              openText = openPayload.text;
-            }
-
-            const forbiddenTags = new Set<string>();
-            if (placement === "same-block") {
-              const sameNum = leadHost + 1;
-              const tag = "OPEN_SAME";
-              forbiddenTags.add(tag);
-              if (blockKind === "paragraph") {
-                parts.push(fmt(sameNum, `${tag} ${openText}`));
-                printedCount += 1;
-              } else {
-                parts.push(
-                  renderBlock(
-                    blockKind,
-                    mode === "tab"
-                      ? `${String(sameNum)}<tab/>${tag} ${openText}`
-                      : `[${String(sameNum)}] ${tag} ${openText}`,
-                  ),
-                );
-              }
-              for (let q = 1; q <= extraAfter; q += 1) {
-                const qTag = `OPEN_AFTER_${String(q)}`;
-                forbiddenTags.add(qTag);
-                const num = continuesHost ? sameNum + q : q;
-                const suffix =
-                  q === extraAfter && laterCloser !== undefined
-                    ? laterCloser
-                    : "";
-                parts.push(fmt(num, `${qTag} Fremd.${suffix}`));
-                printedCount += 1;
-              }
-              if (extraAfter === 0 && laterCloser !== undefined) {
-                parts.push(p(`Ende.${laterCloser}`));
-              }
-            } else {
-              parts.push(renderBlock(blockKind, openText));
-              const laterCount = Math.max(1, extraAfter);
-              for (let q = 1; q <= laterCount; q += 1) {
-                const qTag = `OPEN_AFTER_${String(q)}`;
-                forbiddenTags.add(qTag);
-                const num = continuesHost ? leadHost + q : q;
-                const suffix =
-                  q === laterCount && laterCloser !== undefined
-                    ? laterCloser
-                    : "";
-                parts.push(fmt(num, `${qTag} Fremd.${suffix}`));
-                printedCount += 1;
-              }
-            }
-
-            const parsed = parseBody(parts.join(""));
-            expect(parsed.textFidelity).toBeUndefined();
-            const expectedOpenBlockIndex = 4 + leadHost;
-            const plainBefore = parsed.documentAst.blocks.map(
-              (b) => b.plainText,
-            );
-            expect(findFirstOpenQuoteBlock(parsed.documentAst.blocks)).toBe(
-              expectedOpenBlockIndex,
-            );
-            expect(parsed.documentAst.blocks.map((b) => b.plainText)).toEqual(
-              plainBefore,
-            );
-            const numbered = parsed.documentAst.blocks.filter(
-              (b) => b.type === "paragraph" && b.number !== undefined,
-            );
-            // Invariant 1 (Rules 1-5): no number at or after the open mark gets a name.
-            for (const block of numbered) {
-              for (const tag of forbiddenTags) {
-                expect(block.plainText).not.toContain(tag);
-              }
-            }
-            // Invariant 2 (Rule 5): clean host names before the open mark stay.
-            expect(
-              numbered.map((b) =>
-                b.type === "paragraph" ? b.number : undefined,
-              ),
-            ).toEqual(Array.from({ length: leadHost }, (_, k) => k + 1));
-            // Invariant 3 (Rule 6): every printed number left in text is counted.
-            expect(parsed.unnamedMarginNumbers).toEqual(
-              printedCount === leadHost
-                ? undefined
-                : {
-                    reason: "open-quotation",
-                    paragraphs: printedCount - leadHost,
-                  },
-            );
-          },
-        ),
-        propertyConfig({ numRuns: 1000, seed: propertySeed() }),
-      );
-    });
+        const gap = parse("„Auszug.“", 4);
+        expect(gap.numbers).toEqual([]);
+        expect(gap.unnamed).toEqual({ reason: "sequence", paragraphs: 4 });
+      },
+    );
   });
 });
