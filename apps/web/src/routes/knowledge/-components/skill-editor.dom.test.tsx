@@ -15,6 +15,7 @@ import { SKILL_ICONS } from "@stll/ui/skill-icon";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import type { SkillEditorTab } from "@/lib/knowledge/skill-view.logic";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -50,6 +51,13 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { createRealtimeRefreshScheduler } =
+  await import("@/lib/workspaces/realtime-refresh");
 const { roleOptions } = await import("@/lib/auth-queries");
 const {
   knowledgeKeys,
@@ -327,6 +335,8 @@ type MountOptions = {
   resourceConflict?: boolean;
   /** SKILL.md as a move saves it, with the links rewritten. */
   movedBody?: string;
+  holdTakeOver?: Promise<undefined>;
+  holdDelete?: Promise<undefined>;
   holdMove?: Promise<undefined>;
   body?: string;
   /** What the skill is bound to. */
@@ -411,6 +421,30 @@ const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
   return <router.RouterProvider router={app} />;
 };
 
+const sectionRead = (pathname: string) => {
+  if (pathname === "/v1/chat/threads") {
+    return Response.json({
+      global: [],
+      workspaces: [],
+      nextCursor: null,
+    } satisfies WebApiRoutes["chat"]["threads"]["get"]["response"][200]);
+  }
+  if (pathname === "/v1/workspaces") {
+    return Response.json({ workspaces: [], features: { timeBilling: false } });
+  }
+  if (pathname.startsWith("/v1/skill-blind-tests/")) {
+    return Response.json({ tests: [], truncated: false });
+  }
+  if (pathname === `/v1/skills/${SKILL_ID}/monitor`) {
+    return Response.json(UNUSED_SKILL);
+  }
+  return undefined;
+};
+
+const LocalEditor = () => {
+  const [view, setView] = useState<SkillEditorTab>("overview");
+  return <SkillEditor skillId={SKILL_ID} view={view} onViewChange={setView} />;
+};
 const mount = ({
   resourcePanel = false,
   panelBeside = false,
@@ -429,6 +463,8 @@ const mount = ({
   descriptionResponse,
   resourceConflict = false,
   movedBody,
+  holdTakeOver,
+  holdDelete,
   holdMove,
   body: storedBody = "Instructions",
   binding = UNBOUND,
@@ -630,6 +666,7 @@ const mount = ({
       },
     });
   };
+  let proposalDeleted = false;
   const accessOrHistory = async (request: Request, pathname: string) => {
     if (
       previewShare &&
@@ -656,6 +693,22 @@ const mount = ({
       }
       return Response.json({ ok: true });
     }
+    if (
+      proposal &&
+      pathname === `/v1/skills/${SKILL_ID}/proposals/${proposal.id}`
+    ) {
+      if (request.method === "DELETE") {
+        proposalDeleted = true;
+        await holdDelete;
+        return Response.json({ ok: true });
+      }
+      if (proposalDeleted) {
+        return Response.json(
+          { message: "Proposal not found", code: "not_found" },
+          { status: 404 },
+        );
+      }
+    }
     return historyAnswer(pathname, proposal);
   };
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
@@ -663,12 +716,9 @@ const mount = ({
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const pathname = new URL(request.url).pathname;
-        // The overview's own reads say nothing about the text under test.
-        if (pathname.startsWith("/v1/skill-blind-tests/")) {
-          return Response.json({ tests: [], truncated: false });
-        }
-        if (pathname === `/v1/skills/${SKILL_ID}/monitor`) {
-          return Response.json(UNUSED_SKILL);
+        const read = sectionRead(pathname);
+        if (read !== undefined) {
+          return read;
         }
         calls.push({
           method: request.method,
@@ -817,6 +867,7 @@ const mount = ({
             }
             const instructions = instructionsIn(body, proposal);
             if ("body" in instructions) {
+              await holdTakeOver;
               current = { ...written(current), ...instructions };
             }
             if (
@@ -868,11 +919,7 @@ const mount = ({
   );
   spies.push(boundary);
   const view =
-    history === undefined ? (
-      <SkillEditor skillId={SKILL_ID} />
-    ) : (
-      <SkillAt history={history} />
-    );
+    history === undefined ? <LocalEditor /> : <SkillAt history={history} />;
   const closer: { current: (() => void) | null } = { current: null };
   const panel = (
     <InRouter>
@@ -915,12 +962,15 @@ const mount = ({
     </IntlProvider>,
   );
   // These tests work in the text, which the page opens on request.
-  const openText = screen.queryByRole("button", {
-    expanded: false,
-    name: messages.knowledge.agentSkills.overview.text,
-  });
-  if (opensText && openText !== null) {
-    fireEvent.click(openText);
+  if (opensText && history === undefined && !resourcePanel) {
+    const tab =
+      screen.queryByRole("tab", { name: messages.common.edit }) ??
+      screen.queryByRole("tab", {
+        name: messages.workspaces.properties.chipText,
+      });
+    if (tab) {
+      fireEvent.click(tab);
+    }
   }
   const editRemotely = (edited: Partial<SkillDetail>) => {
     current = { ...current, ...edited };
@@ -940,28 +990,13 @@ const mount = ({
   };
 };
 
-const openViewSelect = async () => {
-  const trigger = screen.getByRole("combobox", {
-    name: messages.organization.aiConfig.configure,
-  });
-  await act(async () => {
-    fireEvent.mouseDown(trigger, { button: 0 });
-  });
-};
-
 const selectView = async (name: string) => {
-  await openViewSelect();
-  const option = await screen.findByRole("option", { name });
-  await act(async () => {
-    fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
-    fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
-    fireEvent.click(option, { button: 0, detail: 1 });
-  });
+  const tab = await screen.findByRole("tab", { name });
+  fireEvent.click(tab);
+  await screen.findByRole("tab", { name, selected: true });
 };
-
 const openSettings = async () => selectView(messages.common.settings);
-const openConfigure = async () =>
-  selectView(messages.organization.aiConfig.configure);
+const openConfigure = async () => selectView(messages.common.edit);
 
 const invocationControl = () =>
   screen.getByRole("combobox", {
@@ -986,8 +1021,11 @@ test("the invocation control shows the skill's current setting", async () => {
   expect(invocationControl().textContent).toContain(
     messages.knowledge.agentSkills.settingsPage.auto,
   );
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.whenToUse }),
+  );
   expect(
-    screen.getByText(messages.knowledge.agentSkills.invocationAutoHelp),
+    await screen.findByText(messages.knowledge.agentSkills.invocationAutoHelp),
   ).toBeTruthy();
   expect(isDisabledControl(invocationControl())).toBe(false);
 });
@@ -1013,8 +1051,13 @@ test("choosing only when invoked saves the manual invocation", async () => {
       messages.knowledge.agentSkills.settingsPage.manual,
     );
   });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.whenToUse }),
+  );
   expect(
-    screen.getByText(messages.knowledge.agentSkills.invocationManualHelp),
+    await screen.findByText(
+      messages.knowledge.agentSkills.invocationManualHelp,
+    ),
   ).toBeTruthy();
 });
 
@@ -1033,8 +1076,9 @@ test("a refused invocation change snaps back to the saved setting", async () => 
   });
 });
 
-test("the author can check one citation in context and undo it separately from stella", async () => {
-  const { client, requests } = mount({ opensText: false });
+const openCitationReview = async (
+  client: ReturnType<typeof mount>["client"],
+) => {
   const { citationReview } = messages.knowledge.agentSkills;
   client.setQueryData(
     skillCitationCheckOptions(user.activeOrganizationId, user.id, SKILL_ID)
@@ -1050,9 +1094,42 @@ test("the author can check one citation in context and undo it separately from s
   fireEvent.click(
     await screen.findByRole("button", { name: citationReview.title }),
   );
-  const panel = within(
-    await screen.findByRole("complementary", { name: citationReview.title }),
+  return await screen.findByRole("complementary", {
+    name: citationReview.title,
+  });
+};
+
+test("Rename closes citation review and restores the overview on Back", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  const { client } = mount({ history, opensText: false });
+  const review = await openCitationReview(client);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
   );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  await screen.findByRole("tab", {
+    name: messages.common.settings,
+    selected: true,
+  });
+  await screen.findByRole("textbox", { name: messages.common.name });
+  expect(review.isConnected).toBe(false);
+  await act(async () => history.back());
+  await screen.findByRole("tabpanel", { name: overviewName });
+  expect(
+    screen.queryByRole("complementary", {
+      name: messages.knowledge.agentSkills.citationReview.title,
+    }),
+  ).toBeNull();
+});
+
+test("the author can check one citation in context and undo it separately from stella", async () => {
+  const { client, requests } = mount({ opensText: false });
+  const { citationReview } = messages.knowledge.agentSkills;
+  const panel = within(await openCitationReview(client));
   await panel.findByText("See clause 2.4 for rates.");
   fireEvent.click(panel.getByRole("button", { name: messages.common.next }));
   expect(requests).toHaveLength(0);
@@ -1095,11 +1172,14 @@ test("a check shows its date and follows the copy on screen", async () => {
   expect(screen.queryByText(overview.citationsAtBuild)).toBeNull();
   const read = screen.getByRole("button", { name: overview.citationsRead });
   fireEvent.click(read);
-  await screen.findByRole("button", { expanded: true, name: overview.text });
+  await screen.findByRole("tab", {
+    selected: true,
+    name: messages.common.edit,
+  });
 });
 
 test("switching off a published skill replaces its availability claim", async () => {
-  const { client } = mount();
+  const { client } = mount({ opensText: false });
   const { overview, settingsPage } = messages.knowledge.agentSkills;
   await screen.findByText(overview.audiencePrivate);
   const key = skillDetailOptions(
@@ -1115,9 +1195,14 @@ test("switching off a published skill replaces its availability claim", async ()
   expect(screen.queryByText(overview.audiencePrivate)).toBeNull();
 });
 
-test("the icon beside the name opens the set, finds one by its name and saves it at once", async () => {
+test("Settings finds an icon by name and saves it at once", async () => {
   const { patches } = mount();
   const names = messages.knowledge.agentSkills.icons.names;
+  await screen.findByRole("heading", { level: 1 });
+  expect(
+    screen.queryByRole("button", { name: new RegExp(names.cap, "u") }),
+  ).toBeNull();
+  await openSettings();
   const trigger = await screen.findByRole("button", {
     name: new RegExp(names.cap, "u"),
   });
@@ -1159,6 +1244,12 @@ test("the icon beside the name opens the set, finds one by its name and saves it
 test("someone who cannot edit the skill reads its settings as text", async () => {
   const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
+  screen.getByText(messages.knowledge.agentSkills.settingsPage.icon);
+  expect(
+    screen.queryByRole("button", {
+      name: new RegExp(messages.knowledge.agentSkills.icons.names.cap, "u"),
+    }),
+  ).toBeNull();
   expect(patches).toEqual([]);
   expect(
     screen.getByText(messages.knowledge.agentSkills.settingsPage.auto),
@@ -1539,6 +1630,7 @@ test("skill sharing keeps Save disabled after a failed access list refresh", asy
 
 test("a shared skill of one matter says who can use it, not the whole firm", async () => {
   mount({
+    opensText: false,
     binding: { boundClientId: null, boundWorkspaceId: BOUND_MATTER_ID },
     scope: "team",
   });
@@ -1553,24 +1645,23 @@ test("a shared skill of one matter says who can use it, not the whole firm", asy
 });
 
 /** Opens the text on a page whose address starts at the overview. */
-const openTextOnPage = async () => {
-  fireEvent.click(
-    await screen.findByRole("button", {
-      expanded: false,
-      name: messages.knowledge.agentSkills.overview.text,
-    }),
-  );
-};
+const openTextOnPage = async () => selectView(messages.common.edit);
 
 const openReview = async () => {
+  expect(
+    screen.queryByRole("button", { name: messages.skillHistory.proposals }),
+  ).toBeNull();
   fireEvent.click(
-    await screen.findByRole("button", {
-      name: new RegExp(`^${messages.skillHistory.proposals}`, "u"),
+    await screen.findByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.skillHistory.proposals,
     }),
   );
 };
 
-test("shows inline Instructions, Context section, Preview button, Suggest improvements, and Monitor option for the skill owner", async () => {
+test("shows inline Instructions, Context section, chat action, Suggest improvements, and Monitor tab for the skill owner", async () => {
   mount();
   const instructions = document.querySelector(
     '[data-slot="skill-editor-instructions"]',
@@ -1582,7 +1673,7 @@ test("shows inline Instructions, Context section, Preview button, Suggest improv
   expect(screen.getByText(messages.chat.composerMenu.context)).toBeTruthy();
   expect(
     screen.getByRole("button", {
-      name: messages.common.preview,
+      name: messages.catalogue.useInChat,
     }),
   ).toBeTruthy();
   await openReview();
@@ -1592,9 +1683,8 @@ test("shows inline Instructions, Context section, Preview button, Suggest improv
     }),
   ).toBeTruthy();
   await press(document.body, "Escape");
-  await openViewSelect();
   expect(
-    await screen.findByRole("option", {
+    await screen.findByRole("tab", {
       name: messages.knowledge.agentSkills.tabMonitor,
     }),
   ).toBeTruthy();
@@ -1609,25 +1699,25 @@ test("the page starts with what the skill does and opens its text on request", (
   expect(
     screen.getByRole("heading", {
       level: 1,
-      name: "Checks clauses against the house rules.",
+      name: "Clause review",
     }),
   ).toBeTruthy();
+  expect(
+    screen.getAllByText("Checks clauses against the house rules."),
+  ).toHaveLength(1);
   expect(text?.closest("[hidden]")).toBeTruthy();
   expect(screen.queryByRole("button", preview)).toBeNull();
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: messages.knowledge.agentSkills.overview.text,
-    }),
-  );
+  fireEvent.click(screen.getByRole("tab", { name: messages.common.edit }));
   expect(text?.closest("[hidden]")).toBeNull();
-  expect(screen.getByRole("button", preview)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: messages.catalogue.useInChat }),
+  ).toBeTruthy();
 });
 
 test("hides the Monitor option for someone who cannot manage the skill", async () => {
   mount({ ownerUserId: "someone-else" });
-  await openViewSelect();
   expect(
-    screen.queryByRole("option", {
+    screen.queryByRole("tab", {
       name: messages.knowledge.agentSkills.tabMonitor,
     }),
   ).toBeNull();
@@ -2180,7 +2270,7 @@ test("text typed before leaving the instructions cannot replace links a move rew
     target: { value: draft },
   });
   await openSettings();
-  expect(screen.queryByDisplayValue(draft)).toBeNull();
+  expect(screen.getByDisplayValue(draft).closest("[hidden]")).not.toBeNull();
   move.resolve(undefined);
   await waitFor(() =>
     expect(patches).toMatchObject([
@@ -2410,9 +2500,7 @@ test("dropping a file in its own folder does not offer a move", () => {
 
 test("a refused edit can be reverted without resubmitting or pinning later reads", async () => {
   const { patches, client } = mount({ patchStatus: 400 });
-  const input = screen.getByRole("textbox", {
-    name: messages.common.description,
-  });
+  const input = editDescription();
   const original = skillDetail(user.id, "auto").description;
   fireEvent.change(input, { target: { value: "Refused edit" } });
   fireEvent.blur(input);
@@ -2444,9 +2532,7 @@ test.each([false, true])(
     const { client, patches, editRemotely } = mount({
       holdDescription: hold.promise,
     });
-    const input = screen.getByRole("textbox", {
-      name: messages.common.description,
-    });
+    const input = editDescription();
     const queryKey = skillDetailOptions(
       user.activeOrganizationId,
       user.id,
@@ -2494,9 +2580,7 @@ test("a read before a lost response cannot release a revert while another field 
     holdDescription: write.promise,
     holdDetailRead: read.promise,
   });
-  const input = screen.getByRole("textbox", {
-    name: messages.common.description,
-  });
+  const input = editDescription();
   const original = skillDetail(user.id, "auto").description;
   const key = skillDetailOptions(
     user.activeOrganizationId,
@@ -2511,7 +2595,7 @@ test("a read before a lost response cannot release a revert while another field 
     const name = screen.getByRole("textbox", { name: messages.common.name });
     fireEvent.change(name, { target: { value: "New title" } });
     fireEvent.blur(name);
-    await selectView(messages.organization.aiConfig.configure);
+    await selectView(messages.common.edit);
     await waitFor(() => expect(client.isMutating()).toBe(2));
     // A background read still has the old description. The first mutation
     // no longer receives the observer's updated callbacks.
@@ -2530,10 +2614,7 @@ test("a read before a lost response cannot release a revert while another field 
     await screen.findByRole("button", {
       name: messages.knowledge.agentSkills.enableSkill,
     });
-    fireEvent.change(
-      screen.getByRole("textbox", { name: messages.common.description }),
-      { target: { value: original } },
-    );
+    fireEvent.change(editDescription(), { target: { value: original } });
     editRemotely({
       body: "Another author's instructions",
       copyVersion: "copy-9",
@@ -2561,9 +2642,7 @@ test("a lost response rereads the applied edit without replacing a newer revert"
     holdDescription: hold.promise,
     descriptionResponse: "lost",
   });
-  const input = screen.getByRole("textbox", {
-    name: messages.common.description,
-  });
+  const input = editDescription();
   const original = skillDetail(user.id, "auto").description;
   const key = skillDetailOptions(
     user.activeOrganizationId,
@@ -2598,9 +2677,7 @@ test.each([true, false])(
   async (beforeAck) => {
     const hold = Promise.withResolvers<undefined>();
     const { patches, client } = mount({ holdDescription: hold.promise });
-    const input = screen.getByRole("textbox", {
-      name: messages.common.description,
-    });
+    const input = editDescription();
     const original = skillDetail(user.id, "auto").description;
     const changed = "Review the notice period.";
     const key = skillDetailOptions(
@@ -2661,9 +2738,7 @@ const loadLatest = async () => {
 
 test("a stale save leaves the typed description available for reconciliation", async () => {
   const { patches } = mount({ patchStatus: 409 });
-  const input = screen.getByRole("textbox", {
-    name: messages.common.description,
-  });
+  const input = editDescription();
   const text = "Apply the negotiated notice period.";
   fireEvent.change(input, { target: { value: text } });
   fireEvent.blur(input);
@@ -2687,9 +2762,7 @@ test("a colleague's description is read before it is written over", async () => 
     },
   });
   const { client, editRemotely, patches } = mount({ patchStatus: 409 });
-  const input = screen.getByRole("textbox", {
-    name: messages.common.description,
-  });
+  const input = editDescription();
   const typed = "Apply the negotiated notice period.";
   const theirs = "Apply the statutory notice period.";
   fireEvent.change(input, { target: { value: typed } });
@@ -2723,7 +2796,7 @@ test("a colleague's description is read before it is written over", async () => 
   await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
 });
 
-test("an autosave conflict keeps the local instructions through a remount", async () => {
+test("an autosave conflict keeps the local instructions across tab changes", async () => {
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
     ({ markdown: value, label, onMarkdownChange }) => (
       <textarea
@@ -2748,8 +2821,8 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
     });
     expect(screen.getByDisplayValue(text)).toBeTruthy();
     await openSettings();
-    expect(screen.queryByDisplayValue(text)).toBeNull();
-    await selectView(messages.organization.aiConfig.configure);
+    expect(screen.getByDisplayValue(text).closest("[hidden]")).not.toBeNull();
+    await selectView(messages.common.edit);
     expect(await screen.findByDisplayValue(text)).toBeTruthy();
   } finally {
     editor.mockRestore();
@@ -2823,10 +2896,12 @@ const instruct = async (options: MountOptions) => {
   const state = await mountWithInstructionBar(options);
   const path = options.resourcePanel ? resource.path : "SKILL.md";
   const input = await screen.findByPlaceholderText(
-    messages.knowledge.agentSkills.fileInstruction.replace(
-      "{name}",
-      () => path,
-    ),
+    options.resourcePanel
+      ? messages.knowledge.agentSkills.fileInstruction.replace(
+          "{name}",
+          () => path,
+        )
+      : messages.knowledge.agentSkills.skillInstruction,
   );
   fireEvent.change(input, { target: { value: "Merge notes" } });
   fireEvent.keyDown(input, { key: "Enter" });
@@ -3163,13 +3238,16 @@ test("full screen keeps the editor, and Escape or Back leaves it", async () => {
   fireEvent.click(screen.getByRole("button", fullScreenButton.enter));
   await screen.findByRole("button", fullScreenButton.leave);
   expect(history.location.search).toContain("fullScreen=true");
+  const crumb = screen.getByRole("navigation");
+  expect(crumb.textContent).toContain("Clause review");
+  expect(crumb.textContent).not.toContain("SKILL.md");
   expect(context.closest("[hidden]")).not.toBeNull();
   // The same field holds the text, the cursor and what can be undone.
   expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
 
   await press(editor, "Escape");
   const enter = await screen.findByRole("button", fullScreenButton.enter);
-  expect(history.location.search).toBe("");
+  expect(history.location.search).toBe("?view=text");
   expect(context.closest("[hidden]")).toBeNull();
   expect(document.activeElement).toBe(enter);
   expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
@@ -3202,7 +3280,7 @@ test("a reload stays in full screen, and Escape first closes an open menu", asyn
 
   await press(document.body, "Escape");
   await screen.findByRole("button", fullScreenButton.enter);
-  expect(history.location.search).toBe("");
+  expect(history.location.search).toBe("?view=text");
 });
 
 const fileAddress = (path: string) =>
@@ -3455,10 +3533,13 @@ test("a file that left the skill says so", async () => {
   ).toBeTruthy();
 });
 
-test("proposals and notes open from the header, and no comments mode is left", async () => {
+test("the empty proposal list has one message and no empty notes section", async () => {
   mountWithEditor({ changes: instructionsChanged });
   await openReview();
-  expect(await screen.findByText(messages.common.notes)).toBeTruthy();
+  expect(
+    await screen.findByText(messages.skillHistory.noProposals),
+  ).toBeTruthy();
+  expect(screen.queryByText(messages.common.notes)).toBeNull();
   await press(document.body, "Escape");
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.actions }),
@@ -3515,7 +3596,7 @@ test("renaming from full screen leaves it in the address too", async () => {
   fireEvent.click(
     await screen.findByRole("menuitem", { name: messages.common.rename }),
   );
-  await waitFor(() => expect(history.location.search).toBe(""));
+  await waitFor(() => expect(history.location.search).toBe("?view=settings"));
   expect(
     screen.getByRole("textbox", { name: messages.common.name }),
   ).toBeDefined();
@@ -3538,12 +3619,12 @@ test("the views give way to the button back while a file fills the page", async 
   });
   mountWithEditor({ history });
   await openTextOnPage();
-  const view = { name: messages.organization.aiConfig.configure };
-  await screen.findByRole("combobox", view);
+  const view = { name: messages.common.edit };
+  await screen.findByRole("tab", view);
   fireEvent.click(screen.getByRole("button", fullScreenButton.enter));
   const leave = await screen.findByRole("button", fullScreenButton.leave);
   expect(document.activeElement).toBe(leave);
-  expect(screen.queryByRole("combobox", view)).toBeNull();
+  expect(screen.queryByRole("tab", view)).toBeNull();
   expect(screen.queryByRole("button", fullScreenButton.enter)).toBeNull();
 });
 
@@ -3648,8 +3729,54 @@ const notSaved = (name: string) =>
     "{name}",
     () => name,
   );
-const descriptionField = async () =>
-  await screen.findByRole("textbox", { name: messages.common.description });
+const editDescription = () => {
+  const label = { name: messages.common.description };
+  const edit = screen.queryByRole("button", label);
+  if (edit) {
+    fireEvent.click(edit);
+  }
+  return screen.getByRole("textbox", label);
+};
+const descriptionField = async () => {
+  await screen.findByRole("tab", {
+    name: messages.common.edit,
+    selected: true,
+  });
+  return editDescription();
+};
+
+test("returning to Edit leaves the description closed until requested", async () => {
+  mount();
+  await openConfigure();
+  editDescription();
+  await openSettings();
+  await openConfigure();
+  expect(
+    screen.getByRole("button", { name: messages.common.description }),
+  ).toBeTruthy();
+});
+
+test("Back while typing keeps the description and leaving saves it without a blur", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  const { patches } = mountWithEditor({ history });
+  await openTextOnPage();
+  const field = await descriptionField();
+  field.focus();
+  const description = "Typed before Back";
+  fireEvent.change(field, { target: { value: description } });
+  await act(async () => history.back());
+  await screen.findByRole("tabpanel", { name: overviewName });
+  await screen.findByText(description);
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+  expect(patches.map(({ body }) => textIn(body, "description"))).toEqual([
+    description,
+  ]);
+});
 
 test("the page is not left with a description that cannot be saved, unless told to", async () => {
   const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
@@ -3737,7 +3864,10 @@ test.each([
       if (conflict === "command") {
         await openSettings();
       }
-      const input = await screen.findByRole("textbox", { name: field });
+      const input =
+        conflict === "command"
+          ? await screen.findByRole("textbox", { name: field })
+          : editDescription();
       fireEvent.change(input, { target: { value: "typed-text" } });
       fireEvent.blur(input);
       await waitFor(() => expect(patches).toHaveLength(1));
@@ -3916,10 +4046,7 @@ test("opening and closing a proposal keeps an unsent instruction in the bar", as
     initialEntries: [skillAddress],
   });
   await mountWithInstructionBar({ history, proposal: proposalFromNotes });
-  const label = messages.knowledge.agentSkills.fileInstruction.replace(
-    "{name}",
-    "SKILL.md",
-  );
+  const label = messages.knowledge.agentSkills.skillInstruction;
   const input = await screen.findByPlaceholderText(label);
   fireEvent.change(input, { target: { value: "Keep the dates unchanged" } });
   await act(async () => {
@@ -3933,6 +4060,243 @@ test("opening and closing a proposal keeps an unsent instruction in the bar", as
   expect(await screen.findByPlaceholderText(label)).toBe(
     screen.getByDisplayValue("Keep the dates unchanged"),
   );
+});
+
+test("only other authors’ submitted proposals count as waiting for the editor", async () => {
+  const { proposalGroups } =
+    await import("@/components/inspector/skill-history/skill-history.logic");
+  const colleague = toSafeId<"user">("019a0000-0000-7000-8000-000000000221");
+  const change = { ...proposalFromNotes, authorId: colleague };
+  const sent = { ...proposalFromNotes, status: "proposed" } as const;
+  const incoming = { ...sent, authorId: colleague };
+  const done = { ...change, status: "accepted" } as const;
+  const items = [proposalFromNotes, change, sent, incoming, done];
+  const groups = proposalGroups(items, user.id, true);
+  expect(groups.waiting).toEqual([incoming]);
+  expect(groups.mine).toEqual([proposalFromNotes]);
+  expect(groups.sent).toEqual([sent]);
+  expect(groups.others.get(colleague)).toEqual([change]);
+  expect(groups.finished).toEqual([done]);
+  expect(
+    proposalGroups([proposalFromNotes, sent], user.id, false).waiting,
+  ).toEqual([]);
+});
+
+const showWaitingProposal = (client: ReturnType<typeof mount>["client"]) => {
+  const incoming = {
+    ...proposalFromNotes,
+    authorId: toSafeId<"user">("019a0000-0000-7000-8000-000000000221"),
+    id: toSafeId<"agentSkillProposal">("019a0000-0000-7000-8000-000000000222"),
+    status: "proposed",
+    summary: "Check the dates.",
+  } as const;
+  act(() => {
+    client.setQueryData(
+      knowledgeKeys.skills.proposals(
+        user.activeOrganizationId,
+        user.id,
+        SKILL_ID,
+      ),
+      { items: [proposalFromNotes, incoming], nextCursor: null },
+    );
+  });
+  return incoming;
+};
+
+test.each([
+  {
+    origin: "authored",
+    publication: "unpublished",
+    proposalLabel: `${messages.skillHistory.proposals} · 1`,
+    historyLabel: `${messages.common.history} · ${publishing.notPublished}`,
+  },
+  {
+    origin: "bundled",
+    publication: "published",
+    proposalLabel: messages.skillHistory.proposals,
+    historyLabel: messages.common.history,
+  },
+] as const)(
+  "the phone menu starts with proposals then history for $origin skills",
+  async ({ origin, publication, proposalLabel, historyLabel }) => {
+    const matchMedia = window.matchMedia.bind(window);
+    const phone = spyOn(window, "matchMedia").mockImplementation(() =>
+      matchMedia("(max-width: 1px)"),
+    );
+    spies.push(phone);
+    const { client } = mount({
+      opensText: false,
+      scope: "team",
+      publication,
+    });
+    if (origin === "bundled") {
+      client.setQueryData(
+        skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+          .queryKey,
+        (current) => current && { ...current, origin },
+      );
+    } else {
+      showWaitingProposal(client);
+    }
+    await screen.findByRole("tab", { name: overviewName });
+    expect(
+      screen.queryByRole("button", {
+        name: `${messages.skillHistory.proposals} 1`,
+      }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.actions }),
+    );
+    const historyItem = await screen.findByRole("menuitem", {
+      name: historyLabel,
+    });
+    const items = screen.getAllByRole("menuitem");
+    expect(items.at(0)).toBe(
+      screen.getByRole("menuitem", { name: proposalLabel }),
+    );
+    expect(items.at(1)).toBe(historyItem);
+  },
+);
+
+test("the header shows only proposals waiting for this editor, also in full screen", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  const { client } = mountWithEditor({ history, scope: "team" });
+  await openTextOnPage();
+  const incoming = showWaitingProposal(client);
+  const label = { name: `${messages.skillHistory.proposals} 1` };
+  const button = await screen.findByRole("button", label);
+  expect(button.closest('[data-slot="skill-header-controls"]')).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", fullScreenButton.enter));
+  await screen.findByRole("button", fullScreenButton.leave);
+  fireEvent.click(screen.getByRole("button", label));
+  await screen.findByText(incoming.summary);
+});
+
+test("deleting a proposal refreshes the list and forgets the detail until its link opens again", async () => {
+  const link = `${skillAddress}?proposalId=${proposalFromNotes.id}`;
+  const history = router.createMemoryHistory({ initialEntries: [link] });
+  const reply = Promise.withResolvers<undefined>();
+  const { calls, client } = mountWithEditor({
+    holdDelete: reply.promise,
+    history,
+    proposal: proposalFromNotes,
+  });
+  client.setQueryData(sessionOptions.queryKey, {
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: user.id,
+      activeOrganizationId: user.activeOrganizationId,
+    },
+    user: { ...MEMBER_SESSION.user, id: user.id },
+  });
+  const list = `/v1/skills/${SKILL_ID}/proposals`;
+  const reads = (path: string) =>
+    calls.filter(
+      ({ method, pathname }) => method === "GET" && pathname === path,
+    );
+  const detail = `${list}/${proposalFromNotes.id}`;
+  const detailKey = knowledgeKeys.skills.proposal(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+    proposalFromNotes.id,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.delete }),
+  );
+  const question = await screen.findByRole("alertdialog");
+  expect(question.textContent).toContain('Delete "Asks for sources"?');
+  const before = reads(list).length;
+  fireEvent.click(
+    within(question).getByRole("button", {
+      name: messages.skillHistory.deleteProposal,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      calls.some(
+        ({ method, pathname }) => method === "DELETE" && pathname === detail,
+      ),
+    ).toBe(true),
+  );
+  // The live change can reach this tab before the HTTP response.
+  act(() => {
+    createRealtimeRefreshScheduler(client).refresh(detailKey, undefined, {
+      owner: captureSessionQueryOwner(client),
+    });
+  });
+  expect(client.getQueryState(detailKey)?.isInvalidated).toBe(true);
+  reply.resolve(undefined);
+  await waitFor(() => expect(history.location.search).toBe("?view=text"));
+  await waitFor(() => expect(reads(list)).toHaveLength(before + 1));
+  expect(reads(detail)).toHaveLength(1);
+  expect(client.getQueryState(detailKey)).toBeUndefined();
+  await act(async () => {
+    history.push(link);
+  });
+  await screen.findByText(messages.errors.apiCodes.skillProposalNotFound);
+  expect(reads(detail)).toHaveLength(2);
+  expect(screen.queryByDisplayValue(proposalFromNotes.body)).toBeNull();
+});
+
+test("taking over a proposal leaves a later tab selection alone", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?proposalId=${proposalFromNotes.id}`],
+  });
+  const reply = Promise.withResolvers<undefined>();
+  const { patches } = mountWithEditor({
+    history,
+    proposal: proposalFromNotes,
+    holdTakeOver: reply.promise,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+  await waitFor(() => expect(patches).toHaveLength(1));
+  await openSettings();
+  reply.resolve(undefined);
+  await waitFor(() => expect(history.location.search).toBe("?view=settings"));
+  expect(
+    screen.getByRole("tab", { name: messages.common.settings, selected: true }),
+  ).toBeTruthy();
+});
+
+test("Back from a proposal returns to the tab where it was opened", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?view=settings`],
+  });
+  const { client } = mountWithEditor({ history, proposal: proposalFromNotes });
+  await screen.findByRole("tab", {
+    name: messages.common.settings,
+    selected: true,
+  });
+  act(() => {
+    client.setQueryData(
+      knowledgeKeys.skills.proposals(
+        user.activeOrganizationId,
+        user.id,
+        SKILL_ID,
+      ),
+      { items: [proposalFromNotes], nextCursor: null },
+    );
+  });
+  await openReview();
+  fireEvent.click(await screen.findByText(proposalFromNotes.summary));
+  await screen.findByRole("button", { name: messages.skillHistory.takeOver });
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByRole("tab", {
+    name: messages.common.settings,
+    selected: true,
+  });
+});
+
+test("the skill name labels its tabs", async () => {
+  mount({ opensText: false });
+  await screen.findByRole("tablist", { name: "Clause review" });
 });
 
 test("taking a proposal over shows the draft with its text and publishes nothing", async () => {
@@ -3949,7 +4313,7 @@ test("taking a proposal over shows the draft with its text and publishes nothing
   );
 
   await screen.findByDisplayValue(proposalFromNotes.body);
-  expect(history.location.search).toBe("");
+  expect(history.location.search).toBe("?view=text");
   expect(patches.map(({ body }) => body)).toEqual([
     {
       expectedCopyVersion: "copy-1",
@@ -3985,7 +4349,7 @@ test("the last words typed into a proposal are saved before it is taken over", a
     await screen.findByRole("button", { name: messages.skillHistory.takeOver }),
   );
 
-  await waitFor(() => expect(history.location.search).toBe(""));
+  await waitFor(() => expect(history.location.search).toBe("?view=text"));
   const writes = calls.filter(({ method }) => method === "PATCH");
   expect(writes.map(({ pathname }) => pathname)).toEqual([
     `/v1/skills/${SKILL_ID}/proposals/${proposalFromNotes.id}`,
@@ -3993,3 +4357,158 @@ test("the last words typed into a proposal are saved before it is taken over", a
   ]);
   expect(writes.at(0)?.text).toContain(typed);
 });
+
+const overviewName = messages.workspaces.views.layouts.overview;
+test.each(["monitor", "tests", "invalid"])(
+  "a reader opening ?view=%s stays on the overview",
+  async (view) => {
+    const history = router.createMemoryHistory({
+      initialEntries: [`${skillAddress}?view=${view}`],
+    });
+    mountWithEditor({ history, ownerUserId: "other" });
+    await screen.findByRole("tab", { name: overviewName, selected: true });
+    expect(
+      screen.queryByRole("tab", {
+        name: messages.knowledge.agentSkills.tabMonitor,
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("tab", {
+        name: messages.knowledge.agentSkills.blindTests.title,
+      }),
+    ).toBeNull();
+    await selectView(messages.workspaces.properties.chipText);
+    expect(
+      screen.queryByRole("button", { name: messages.common.description }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("tab", { name: messages.common.edit }),
+    ).toBeNull();
+  },
+);
+
+test("overview rows open their named panels and history restores each selection", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history });
+  const { overview, blindTests } = messages.knowledge.agentSkills;
+  fireEvent.click(await screen.findByText(overview.testNone));
+  await screen.findByRole("tab", { name: blindTests.title, selected: true });
+  expect(history.location.search).toBe("?view=tests");
+  await selectView(overviewName);
+  expect(history.location.search).toBe("");
+  fireEvent.click(await screen.findByText(overview.audiencePrivate));
+  await screen.findByRole("tabpanel", { name: messages.common.settings });
+  expect(history.location.search).toBe("?view=settings");
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByRole("tabpanel", { name: overviewName });
+  await act(async () => {
+    history.forward();
+  });
+  await screen.findByRole("tabpanel", { name: messages.common.settings });
+});
+
+test("unsaved instructions survive navigation and a refused save until retry", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?view=text`],
+  });
+  const { answer, patches, posts } = mountWithEditor({
+    history,
+    patchStatus: 500,
+  });
+  const edit = await screen.findByRole("tab", {
+    name: messages.common.edit,
+    selected: true,
+  });
+  const field = await screen.findByDisplayValue("Instructions");
+  const body = "Preserve the rent review deadline.";
+  fireEvent.change(field, { target: { value: body } });
+  await openSettings();
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByRole("tab", {
+    name: messages.common.edit,
+    selected: true,
+  });
+  expect(screen.getByDisplayValue(body)).toBe(field);
+  await screen.findByText(notSaved("SKILL.md"));
+  await act(async () => {
+    history.forward();
+  });
+  await screen.findByRole("tab", {
+    name: messages.common.settings,
+    selected: true,
+  });
+  await selectView(messages.knowledge.agentSkills.tabMonitor);
+  await selectView(messages.knowledge.agentSkills.blindTests.title);
+  await selectView(overviewName);
+  fireEvent.click(edit);
+  await screen.findByRole("tab", {
+    name: messages.common.edit,
+    selected: true,
+  });
+  expect(screen.getByDisplayValue(body)).toBe(field);
+  answer.patchStatus = 200;
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.tryAgain }),
+  );
+  await waitFor(() =>
+    expect(Boolean(screen.queryByText(notSaved("SKILL.md")))).toBe(false),
+  );
+  expect(patches.map(({ body: patch }) => textIn(patch, "body"))).toEqual([
+    body,
+    body,
+  ]);
+  expect(posts).toEqual([]);
+});
+
+test("a direct monitoring link shows failed reads without an empty trend", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?view=monitor`],
+  });
+  const { client } = mount({ history });
+  const { monitor, tabMonitor } = messages.knowledge.agentSkills;
+  await screen.findByRole("tabpanel", { name: tabMonitor });
+  await screen.findByText(monitor.emptyActivity);
+  client.setQueryData(
+    skillMonitorOptions(user.activeOrganizationId, user.id, SKILL_ID, 7)
+      .queryKey,
+    { ...UNUSED_SKILL, windowDays: 7, errorReads: 2 },
+  );
+  await screen.findByText(monitor.contextUsage);
+  expect(screen.queryByText(monitor.engagement)).toBeNull();
+  expect(screen.queryByText(monitor.emptyActivity)).toBeNull();
+});
+
+test.each([
+  { uses: 0, users: 0, reads: 4 },
+  { uses: 2, users: 1, reads: 0 },
+])(
+  "the use chart follows $uses uses and $users users with $reads reads",
+  async ({ uses, users, reads }) => {
+    const history = router.createMemoryHistory({
+      initialEntries: [`${skillAddress}?view=monitor`],
+    });
+    const { client } = mount({ history });
+    const { monitor } = messages.knowledge.agentSkills;
+    await screen.findByText(monitor.emptyActivity);
+    client.setQueryData(
+      skillMonitorOptions(user.activeOrganizationId, user.id, SKILL_ID, 7)
+        .queryKey,
+      {
+        ...UNUSED_SKILL,
+        windowDays: 7,
+        totalReads: reads,
+        totalUses: uses,
+        uniqueUsers: users,
+        dailyTrend: [{ date: "2026-01-30", contextReads: 0, uses, users }],
+      },
+    );
+    await screen.findByText(monitor.contextUsage);
+    expect(Boolean(screen.queryByText(monitor.engagement))).toBe(uses > 0);
+  },
+);

@@ -4,7 +4,6 @@ import { useTranslations } from "use-intl";
 
 import type { SkillState } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
-import { DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
@@ -87,20 +86,16 @@ export const SkillExportMenu = ({ skillId, state }: SkillExportMenuProps) => {
         render={
           <Button
             aria-busy={pending}
-            aria-label={label}
+            aria-label={pending ? label : undefined}
             disabled={pending}
             disabledReason={t("common.preparing")}
-            size="icon-sm"
+            size="sm"
             title={label}
-            variant="ghost"
+            variant="outline"
           />
         }
       >
-        {pending ? (
-          <Loader label={label} size="sm" />
-        ) : (
-          <DownloadIcon className="size-4" />
-        )}
+        {pending ? <Loader label={label} size="sm" /> : t("common.download")}
       </MenuTrigger>
       <MenuPopup>
         {EXPORT_FORMATS.map(([format, itemLabel]) => (

@@ -1,5 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import * as v from "valibot";
 
+import { skillViewSchema } from "@/lib/knowledge/skill-view.logic";
 import { classifyToolEntry } from "@/lib/knowledge/tool-entry";
 import { pageTitle } from "@/lib/page-title";
 import {
@@ -24,6 +26,7 @@ export const Route = createFileRoute("/knowledge/tools_/skills/$skillId")({
     file: optionalSearchStringSchema(),
     fullScreen: optionalFlagSearchSchema,
     proposalId: optionalUuidSearchSchema,
+    view: v.optional(v.fallback(skillViewSchema, "overview")),
   }),
   staticData: {
     presentation: routePresentation(

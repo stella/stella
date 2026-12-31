@@ -105,7 +105,7 @@ type CommitFieldOptions = {
 const openSkillSettings = async (page: Page) => {
   await page
     .locator('[data-slot="skill-overview"]')
-    .getByRole("button", { exact: true, name: "Settings" })
+    .getByRole("tab", { exact: true, name: "Settings" })
     .click();
 };
 
@@ -198,16 +198,16 @@ test(
         name: "Publish",
         exact: true,
       });
-      const disableSkill = page.getByRole("button", {
-        exact: true,
-        name: "Switch off",
+      const enabledSkill = page.getByRole("switch", {
+        name: messages.knowledge.agentSkills.settingsPage.useInChat,
       });
       await openSkillText(page);
+      await page
+        .getByRole("button", { name: "Description", exact: true })
+        .click();
       await expect(description).toBeEditable({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      // The description sits in the instructions card, so it is committed
-      // before the settings view, which holds the name, replaces that card.
       await commitSkillField({
         field: description,
         page,
@@ -237,7 +237,7 @@ test(
       ).toBeVisible();
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(disableSkill).toBeVisible();
+      await expect(enabledSkill).toBeChecked();
 
       const expectedSkill = {
         id: createdTeamSkillId,
@@ -253,12 +253,15 @@ test(
 
       await page.reload({ waitUntil: "commit" });
       await openSkillText(page);
+      await page
+        .getByRole("button", { name: "Description", exact: true })
+        .click();
       await expect(description).toHaveValue(teamSkillDescription, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await openSkillSettings(page);
       await expect(name).toHaveValue(teamSkillName);
-      await expect(disableSkill).toBeVisible();
+      await expect(enabledSkill).toBeChecked();
 
       // 2. The owner picks the skill from the composer's slash menu. The sent
       //    message carries the skill chip, and the turn loads the skill's
@@ -368,10 +371,15 @@ test(
           name: "Description",
           exact: true,
         });
-        await expect(memberDescription).toHaveValue(teamSkillDescription, {
+        await expect(
+          memberPage.getByText(teamSkillDescription, { exact: true }),
+        ).toBeVisible({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
-        await expect(memberDescription).not.toBeEditable();
+        await expect(memberDescription).toHaveCount(0);
+        await expect(
+          memberPage.getByRole("tab", { name: "Text", selected: true }),
+        ).toBeVisible();
         expect(await apiGet<SkillPayload>(memberApi, skillPath)).toMatchObject(
           expectedSkill,
         );
@@ -399,7 +407,9 @@ test(
         ).toHaveText(teamSkillName);
         await expect(memberName).toHaveCount(0);
         await expect(
-          memberPage.getByRole("button", { name: /^Switch (?:on|off)$/u }),
+          memberPage.getByRole("switch", {
+            name: messages.knowledge.agentSkills.settingsPage.useInChat,
+          }),
         ).toHaveCount(0);
 
         // 4. The owner adds the member, lets them edit, and takes that back.
@@ -417,6 +427,9 @@ test(
         const openAccess = async () => {
           await page.goto(teamSkillPage, { waitUntil: "commit" });
           await openSkillText(page);
+          await page
+            .getByRole("button", { name: "Description", exact: true })
+            .click();
           await expect(description).toHaveValue(teamSkillDescription, {
             timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
           });
@@ -471,6 +484,9 @@ test(
           member: ["edit"],
         });
         await openTeamSkillAsMember();
+        await memberPage
+          .getByRole("button", { name: "Description", exact: true })
+          .click();
         await expect(memberDescription).toBeEditable({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
@@ -491,10 +507,15 @@ test(
           member: [],
         });
         await openTeamSkillAsMember();
-        await expect(memberDescription).toHaveValue(teamSkillDescription, {
+        await expect(
+          memberPage.getByText(teamSkillDescription, { exact: true }),
+        ).toBeVisible({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
-        await expect(memberDescription).not.toBeEditable();
+        await expect(memberDescription).toHaveCount(0);
+        await expect(
+          memberPage.getByRole("tab", { name: "Text", selected: true }),
+        ).toBeVisible();
         expect(await apiGet<SkillPayload>(memberApi, skillPath)).toMatchObject({
           ...expectedSkill,
           editAccess: "none",

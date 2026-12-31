@@ -1,9 +1,12 @@
 import { useRef } from "react";
 
-import { getRouteApi, useLocation, useRouter } from "@tanstack/react-router";
+import { getRouteApi, useRouter } from "@tanstack/react-router";
 
 import { detached } from "@/lib/detached";
-import { skillFileSearch } from "@/lib/knowledge/skill-file-address";
+import {
+  skillFileSearch,
+  skillPageView,
+} from "@/lib/knowledge/skill-file-address";
 import { SkillEditor } from "@/routes/knowledge/-components/skill-editor";
 import { SkillLawSuggestions } from "@/routes/knowledge/-member/skill-law-suggestions";
 
@@ -27,7 +30,7 @@ export function MemberSkillEditorPage({
   const fullScreen = skillRoute.useSearch({
     select: (search) => search.fullScreen === true,
   });
-  const place = useLocation({ select: ({ state }) => state.__TSR_key });
+  const view = skillRoute.useSearch({ select: (search) => search.view });
   const navigate = skillRoute.useNavigate();
   const { history } = useRouter();
   // The page that full screen was entered from, while Back still leads to it.
@@ -40,6 +43,24 @@ export function MemberSkillEditorPage({
       <SkillLawSuggestions organizationId={organizationId} skillId={skillId} />
       <SkillEditor
         key={`${organizationId}:${skillId}`}
+        view={view}
+        onViewChange={(next) =>
+          detached(
+            navigate({
+              search: ({ view: _previous, fullScreen: _full, ...search }) => {
+                if (
+                  next === "overview" &&
+                  search.file === undefined &&
+                  search.proposalId === undefined
+                ) {
+                  return search;
+                }
+                return { ...search, view: next };
+              },
+            }),
+            "skill-editor.select-view",
+          )
+        }
         draftView={{
           active: looksAtDraft,
           show: (shown) => {
@@ -81,7 +102,10 @@ export function MemberSkillEditorPage({
             detached(
               navigate({
                 replace: true,
-                search: ({ fullScreen: _left, ...search }) => search,
+                search: ({ fullScreen: _left, ...search }) => ({
+                  ...search,
+                  view: "text",
+                }),
               }),
               "skill-editor.leave-full-screen",
             );
@@ -89,7 +113,7 @@ export function MemberSkillEditorPage({
         }}
         fileNavigation={{
           path: file,
-          place,
+
           select: (path, { replace }) => {
             detached(
               navigate({
@@ -105,10 +129,22 @@ export function MemberSkillEditorPage({
           select: (id) => {
             detached(
               navigate({
-                replace: true,
-                // A proposal changes the instructions, so it opens over them.
-                search: ({ file: _file, proposalId: _previous, ...search }) =>
-                  id === undefined ? search : { ...search, proposalId: id },
+                replace:
+                  id === undefined ||
+                  skillPageView({ view, file, fullScreen, proposalId }) ===
+                    "text",
+                search: (current) => {
+                  if (id !== undefined) {
+                    const { file: _file, ...search } = current;
+                    return { ...search, view: "text", proposalId: id };
+                  }
+                  // A delayed decision may finish after another tab or proposal has opened.
+                  if (current.proposalId !== proposalId) {
+                    return current;
+                  }
+                  const { proposalId: _previous, ...search } = current;
+                  return { ...search, view: skillPageView(current) };
+                },
               }),
               "skill-history.select-proposal",
             );

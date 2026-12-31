@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { Heading } from "@stll/ui/heading";
 import {
   BanknoteIcon,
@@ -27,6 +25,7 @@ import {
   nativeToolLabelKey,
 } from "@/components/catalogue/native-tool-label";
 import Tooltip from "@/components/tooltip";
+import { ExpandableText } from "@/features/knowledge/expandable-text";
 import {
   ToolDetailPanelFrame,
   ToolDetailSection,
@@ -191,53 +190,6 @@ export const ToolDetailPanelView = ({
     >
       {children}
     </ToolDetailPanelFrame>
-  );
-};
-
-/**
- * About-text block that clamps long copy (e.g. server-reported MCP
- * `instructions`) to a few lines, with a Show more/less toggle. The
- * toggle only appears when the text actually overflows the clamp.
- */
-const ExpandableText = ({ text }: { text: string }) => {
-  const t = useTranslations();
-  const [expanded, setExpanded] = useState(false);
-  const [textElement, setTextElement] = useState<HTMLElement | null>(null);
-
-  // Measure only while clamped, so overflow is detected against the
-  // line-clamp height. The observer keeps it correct across font loads,
-  // panel animation, and width changes; new text is measured again.
-  const overflowing = useLayoutMeasurement(
-    expanded ? null : textElement,
-    (el) => el.scrollHeight > el.clientHeight + 1,
-    [text],
-    false,
-  );
-
-  return (
-    <div className="flex flex-col items-start gap-1.5">
-      {/* Show more is the way to the rest of the text, so no hint. */}
-      <TruncatedText
-        className="text-foreground text-sm leading-relaxed text-pretty"
-        hint={false}
-        lines={expanded ? "none" : 5}
-        ref={setTextElement}
-        render={<p />}
-      >
-        {text}
-      </TruncatedText>
-      {(overflowing || expanded) && (
-        <Button
-          className="text-muted-foreground h-auto p-0"
-          onClick={() => setExpanded((prev) => !prev)}
-          size="sm"
-          type="button"
-          variant="link"
-        >
-          {expanded ? t("common.showLess") : t("common.showMore")}
-        </Button>
-      )}
-    </div>
   );
 };
 

@@ -11,6 +11,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import messages from "@/i18n/langs/cs.json";
 import { toSafeId } from "@/lib/safe-id";
 
+import { proposalGroups } from "./skill-history.logic";
 import type { SkillCommentRow } from "./skill-history.logic";
 import type { SkillBodyReview } from "./use-skill-body-review";
 
@@ -291,14 +292,15 @@ const showPage = ({ top = 100 }: { top?: number } = {}) => {
       canPropose: false,
       noteActions,
       notes,
-      openCount: notes.length,
+      groups: proposalGroups([], "viewer", true),
+      openCount: 0,
       openNote: ({ id }: { id: string }) => setOpenId(id),
       openProposal: () => undefined,
       openProposalId: null,
       proposals: [],
       proposeFromNotes: async () => {},
       suggestImprovements: async () => {},
-      views: { comments },
+      views: { comments, proposals: { type: "empty" as const } },
     };
     const note = notes.find(
       ({ id, place }) => id === openId && place === "text",
