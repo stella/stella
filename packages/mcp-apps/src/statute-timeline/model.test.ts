@@ -222,6 +222,19 @@ describe("statute timeline model", () => {
     }
   });
 
+  test.each([
+    ["2027-01-01", "2026-12-31"],
+    ["2024-03-01", "2024-02-29"],
+    ["2025-03-01", "2025-02-28"],
+  ])("a claim that ends before %s is labelled by its last day", (on, last) => {
+    expect(
+      windowLabel(version({ windowEnd: { type: "stated-until", on } }), {
+        date: (value) => value,
+        t: createTranslator({ locale: "en", messages: MCP_APP_MESSAGES.en }),
+      }),
+    ).toBe(`from 2024-01-01, stated until ${last}`);
+  });
+
   test("a current window stops at the stated limit", () => {
     const on = "2024-06-01";
     const words = {
@@ -237,10 +250,10 @@ describe("statute timeline model", () => {
         history([item]),
       );
       expect(windowLabel(item, words)).toBe(
-        `from 2024-01-01, stated until ${on}`,
+        "from 2024-01-01, stated until 2024-05-31",
       );
       expect(windowLabel({ ...item, versionValidFrom: null }, words)).toBe(
-        `stated until ${on}`,
+        "stated until 2024-05-31",
       );
       for (const today of ["2024-01-01", on, "2024-08-01"]) {
         const { rows, domain } = timelineWindows([item], today);

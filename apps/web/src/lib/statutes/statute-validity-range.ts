@@ -5,7 +5,10 @@ import type {
   LegislationExpressionEligibility,
   LegislationWindowEnd,
 } from "@stll/api-contract/legislation-expression";
-import { closingDayOf } from "@stll/api-contract/statute-version";
+import {
+  closingDayOf,
+  lastDayBefore,
+} from "@stll/api-contract/statute-version";
 
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import { EM_DASH, formatValidityDate } from "@/lib/statutes/statute-format";
@@ -51,7 +54,9 @@ export const formatValidityRange = ({
       return `${from} – ${formatValidityDate(day, format) ?? endLabels["not-stated"]}`;
     }
     case "stated-until": {
-      const date = formatValidityDate(end.on, format) ?? EM_DASH;
+      const lastDay =
+        parseDeterministicDate(end.on) === null ? null : lastDayBefore(end.on);
+      const date = formatValidityDate(lastDay, format) ?? EM_DASH;
       return endLabels[end.type](date, validFrom === null ? null : from);
     }
     case "open":

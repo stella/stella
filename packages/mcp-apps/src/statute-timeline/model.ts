@@ -5,6 +5,7 @@ import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expres
 import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import {
   closingDayOf,
+  lastDayBefore,
   versionCoversDate,
 } from "@stll/api-contract/statute-version";
 import { maxOf, minOf } from "@stll/collections";
@@ -66,7 +67,7 @@ export const windowLabel = (
       return `${start} – ${end === null ? t("timelineEndNotStated") : date(end)}`;
     }
     case "stated-until": {
-      const until = date(windowEnd.on);
+      const until = date(lastDayBefore(windowEnd.on));
       return from === null
         ? t("timelineStatedUntil", { date: until })
         : t("timelineWordingStatedUntil", { from, date: until });

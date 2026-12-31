@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
+import { lastDayBefore } from "@stll/api-contract/statute-version";
 
 import type { ReaderMessages } from "./reader-adapters";
 import type { ProvisionPreviewData } from "./reader-types";
@@ -13,7 +14,7 @@ export const wordingFromLabel = (
 ) => {
   switch (end.type) {
     case "stated-until": {
-      const date = messages.formatValidityDate(end.on);
+      const date = messages.formatValidityDate(lastDayBefore(end.on));
       if (date === null) {
         return messages["statutes.wordingVersionUnknown"];
       }

@@ -7485,6 +7485,37 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(readPublicLegislationHandlerMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute names the last day of a claim beside inconsistent publisher dates", async () => {
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "publisher-data-inconsistent",
+      basis: missingBasis,
+      versions: [
+        {
+          basis: "reversed",
+          id: STATUTE_PRIOR_ID,
+          language: "cs",
+          versionValidFrom: "2017-01-01",
+          versionValidTo: null,
+          claimCutoff: "2027-01-01",
+        },
+      ],
+    });
+    const gap = await handleMcpToolCall({
+      args: { as_of: "2018-06-01", eli: STATUTE_ELI },
+      context: createContext(),
+      toolName: "read_statute",
+    });
+    expectErrorEnvelope(gap, {
+      code: "not_found",
+      message: "No in-force reading for this date: publisher data inconsistent",
+      legalAnswer: {
+        reason: "publisher_window_inconsistent",
+        basis: missingBasis,
+      },
+      hint: `Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated start 2017-01-01, stated until 2026-12-31, reversed). Check stored dates with read_provision_history or consult the publisher.`,
+    });
+  });
+
   test("read_statute_provisions tells a date whose publisher dates leave the version undecided from one no version covers", async () => {
     resolveStatuteExpressionMock.mockImplementation(
       async ({ asOf }: { asOf?: string }) =>

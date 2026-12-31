@@ -102,13 +102,39 @@ describe("an end the source does not state", () => {
   });
 });
 
-test("a stated limit is printed on its day", () => {
-  const end = legislationWindowEnd({
+test.each([
+  ["2027-01-01", "2026-12-31"],
+  ["2024-03-01", "2024-02-29"],
+  ["2025-03-01", "2025-02-28"],
+])(
+  "a claim that ends before %s is printed on its last day",
+  (claimCutoff, lastDay) => {
+    const end = legislationWindowEnd({
+      versionValidTo: null,
+      claimCutoff,
+      windowDispositionBasis: null,
+    });
+    expect(
+      formatValidityRange({ ...LABELS, validFrom: "2024-01-01", end }),
+    ).toBe(`od ${day("2024-01-01")}, uvedeno do ${day(lastDay)}`);
+    expect(formatValidityRange({ ...LABELS, validFrom: null, end })).toBe(
+      `uvedeno do ${day(lastDay)}`,
+    );
+    expect(range("2024-01-01", claimCutoff)).toBe(
+      `${day("2024-01-01")} – ${day(lastDay)}`,
+    );
+  },
+);
+
+test("a day that is no date is printed as a dash", () => {
+  const claimed = legislationWindowEnd({
     versionValidTo: null,
-    claimCutoff: "2024-03-01",
+    claimCutoff: "2024-02-30",
     windowDispositionBasis: null,
   });
-  expect(formatValidityRange({ ...LABELS, validFrom: "2024-01-01", end })).toBe(
-    `od ${day("2024-01-01")}, uvedeno do ${day("2024-03-01")}`,
-  );
+  for (const end of [endOn("2024-02-30"), claimed]) {
+    expect(
+      formatValidityRange({ ...LABELS, validFrom: "2024-01-01", end }),
+    ).toContain("—");
+  }
 });

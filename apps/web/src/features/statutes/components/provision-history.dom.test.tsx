@@ -250,7 +250,7 @@ test.each(
         );
         expect(view.getByRole("listitem").textContent).toBe(
           limited === newer
-            ? "from Jan 1, 2025, stated until Jan 1, 2030"
+            ? "from Jan 1, 2025, stated until Dec 31, 2029"
             : mainLabel(older),
         );
         view.unmount();

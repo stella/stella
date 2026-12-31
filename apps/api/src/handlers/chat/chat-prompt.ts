@@ -72,7 +72,10 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
-import { closingDayOf } from "@stll/api-contract/statute-version";
+import {
+  closingDayOf,
+  lastDayBefore,
+} from "@stll/api-contract/statute-version";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -3973,7 +3976,7 @@ const describeStatuteWindow = ({
   if (end.type === "stated-until") {
     return [
       ...(eligible ? [] : [INELIGIBLE_WINDOW_LINES[windowDisposition]]),
-      `From ${versionValidFrom ?? "unknown"}, stated until ${end.on}. Force unknown from then on.`,
+      `From ${versionValidFrom ?? "unknown"}, stated until ${lastDayBefore(end.on)}. Force unknown from ${end.on} on.`,
     ];
   }
   return eligible

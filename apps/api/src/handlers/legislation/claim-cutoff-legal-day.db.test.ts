@@ -17,6 +17,7 @@ import * as v from "valibot";
 
 import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
+import { lastDayBefore } from "@stll/api-contract/statute-version";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -208,6 +209,8 @@ describe("an undated act with a stated last day", () => {
         claimCutoff: limit,
       };
       setSystemTime(new Date(before));
+      // Readers print this day, the last one the version stands as current on.
+      expect(lastDayBefore(limit)).toBe(legalToday("AUT"));
       expect(legalToday("AUT")).toBe(lastDay);
       expect(versionStandingOn(version, legalToday("AUT"))).toBe("current");
       setSystemTime(new Date(after));

@@ -351,7 +351,7 @@ describe("provision wording below decision paragraphs", () => {
     expect(cards).toHaveLength(3);
     for (const card of cards) {
       expect(card.textContent).toContain(
-        "from Jan 1, 2026, stated until Jan 1, 2027",
+        "from Jan 1, 2026, stated until Dec 31, 2026",
       );
       expect(card.textContent).not.toContain(WORDING_VERSION_LABEL);
     }

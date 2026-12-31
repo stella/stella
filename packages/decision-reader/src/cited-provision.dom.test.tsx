@@ -390,10 +390,10 @@ describe("decision text and cited provisions", () => {
     );
     const card = await openCard(container);
     expect(card.textContent).toContain(
-      "from 2026-01-01, stated until 2027-01-01",
+      "from 2026-01-01, stated until 2026-12-31",
     );
     expect(wordingOf(card).textContent).toContain(
-      "from 2026-03-01, stated until 2027-01-01",
+      "from 2026-03-01, stated until 2026-12-31",
     );
     expect(card.textContent).not.toContain("in force since");
   });
