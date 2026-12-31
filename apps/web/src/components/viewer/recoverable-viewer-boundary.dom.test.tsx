@@ -39,6 +39,8 @@ const { APIError } = await import("@/lib/errors/api");
 const { RecoverableViewerBoundary } =
   await import("@/components/viewer/recoverable-viewer-boundary");
 
+const { framePart } = await import("@/components/frame-part");
+
 const NO_BACKOFF = [0, 0] as const;
 const RENDERED = "rendered file";
 /**
@@ -138,6 +140,43 @@ const expiredUrl = () =>
     message: "expired",
     details: { phase: "response", purpose: "display" },
   });
+
+test("a loaded viewer still hands its error and download choice to the viewer boundary", async () => {
+  const failed = new Error("Cannot display this file");
+  const Viewer = framePart(
+    async () => ({
+      default: () => {
+        throw failed;
+      },
+    }),
+    "inline",
+  );
+  const onError = mock((_error: Error) => undefined);
+  const onDownload = mock(() => undefined);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <RecoverableViewerBoundary
+          surface="document-pdf"
+          onDownload={onDownload}
+          onError={onError}
+          retryDelaysMs={[]}
+        >
+          <Viewer />
+        </RecoverableViewerBoundary>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await settleAttempts(2);
+  expect(screen.getByRole("alert").textContent).toContain(
+    messages.fileDetail.displayFailed,
+  );
+  expect(onError).toHaveBeenCalledWith(failed);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.download }),
+  );
+  expect(onDownload).toHaveBeenCalledTimes(1);
+});
 
 describe("RecoverableViewerBoundary", () => {
   test("heals transient failures by refetching, without showing a failure", async () => {

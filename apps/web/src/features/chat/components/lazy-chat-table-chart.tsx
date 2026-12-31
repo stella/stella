@@ -1,12 +1,11 @@
-import { lazy, Suspense } from "react";
-
 import { AnswerTable } from "@/components/ai-elements/answer-table";
 import type { ChatTableChartProps } from "@/components/chat/chat-table-chart";
+import { FramePart } from "@/components/frame-part";
 
-const TableChart = lazy(async () => {
+const loadChart = async () => {
   const { ChatTableChart } = await import("@/components/chat/chat-table-chart");
   return { default: ChatTableChart };
-});
+};
 
 // While the chart chunk loads, the table renders in the same answer table
 // shell `ChatTableChart` draws, so the answer does not reflow when the chunk
@@ -17,9 +16,20 @@ export const LazyChatTableChart = (props: ChatTableChartProps) => {
     requestPlan: _requestPlan,
     ...table
   } = props;
+  const answer = <AnswerTable {...table} />;
   return (
-    <Suspense fallback={<AnswerTable {...table} />}>
-      <TableChart {...props} />
-    </Suspense>
+    <FramePart
+      load={loadChart}
+      props={props}
+      pending={answer}
+      place={{
+        wrap: (notice) => (
+          <>
+            {notice}
+            {answer}
+          </>
+        ),
+      }}
+    />
   );
 };

@@ -1233,6 +1233,7 @@
         "title": "Di cosa vuole tenere traccia?"
       }
     },
+    "manualRedactionTitle": "Aree contrassegnate",
     "matterActions": "Azioni sulla pratica",
     "matterInfo": "Informazioni sulla pratica",
     "mattersCount": "{count, plural, one {# pratica} many {# pratiche} other {# pratiche}}",

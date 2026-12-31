@@ -5,7 +5,6 @@
     "pageArea": "Area a pagina {page}",
     "removeArea": "Rimuovi l’area contrassegnata a pagina {page}",
     "startMarking": "Contrassegna aree",
-    "stopMarking": "Contrassegno completato",
-    "title": "Aree contrassegnate"
+    "stopMarking": "Contrassegno completato"
   }
 }
