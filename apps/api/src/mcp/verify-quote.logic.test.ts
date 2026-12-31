@@ -94,7 +94,7 @@ describe("quotation verification", () => {
   });
   test("any text with letter gaps added or removed is exact or named as gaps only", async () => {
     await assertProperty(
-      "a quote with other letter gaps keeps its letters",
+      "any text with letter gaps added or removed is exact or named as gaps only",
       fc.property(
         fc.array(
           fc.constantFrom("soud", "je", "povinný", "ne", "splnil", "😀"),
