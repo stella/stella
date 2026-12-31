@@ -96,6 +96,22 @@ with native coverage; verify the guard fails when the fix is reverted. Keep
 automation hooks in test executables, never in ordinary debug or release
 builds that can access real clipboard data.
 
+### Disk image builder
+
+`dmg/requirements.in` pins dmgbuild. The release workflow installs the
+hash-locked `dmg/requirements.txt`. After changing the pin, run this from the
+repository root with the uv version in `tools/python/requirements.txt`, and
+commit both files:
+
+```bash
+uv pip compile apps/desktop/dmg/requirements.in --universal --generate-hashes --no-annotate -o apps/desktop/dmg/requirements.txt
+```
+
+The command keeps the other pins; add `--upgrade` to move them too. Dependabot
+proposes updates weekly, and `autofix.yml` runs the same command on its pull
+requests. `bun test scripts/dmg-requirements.test.ts` fails when the two files
+disagree.
+
 ### Configuration
 
 Packaged builds should set these environment variables before building:

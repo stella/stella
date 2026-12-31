@@ -320,6 +320,7 @@
     "scripts/dev-seeded-e2e-guard.test.ts": ["**"],
     "scripts/diff-scoped-steps.test.ts": ["**"],
     "scripts/disarm-auto-merge.test.ts": ["**"],
+    "scripts/dmg-requirements.test.ts": ["apps/desktop/dmg/**"],
     "scripts/docker-login-action.test.ts": [
       ".github/actions/docker-login/**",
       "scripts/docker-login-action.ts",
