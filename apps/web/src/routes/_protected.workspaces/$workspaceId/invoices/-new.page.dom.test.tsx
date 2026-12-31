@@ -2,12 +2,16 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import type { TimeEntryListPage } from "@stll/api-contract/time-entry-types";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
-import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
+import type {
+  InvoiceActivity,
+  InvoicePrefill,
+} from "@/lib/workspaces/queries/invoices";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
@@ -28,6 +32,8 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { rootKeys } = await import("@/lib/auth-query-options");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { INVOICE_PREFILL_PERMISSION } =
@@ -35,7 +41,7 @@ const { INVOICE_PREFILL_PERMISSION } =
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { toSafeId } = await import("@/lib/safe-id");
-const { invoicePrefillOptions } =
+const { invoiceActivityOptions, invoicePrefillOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { RouteErrorLifecycleProvider } =
   await import("@/lib/analytics/route-error-lifecycle-context");
@@ -62,7 +68,13 @@ const PREFILL = invoicePrefillOptions(ownerGrant(INVOICE_PREFILL_PERMISSION), {
   workspaceId: WORKSPACE_ID,
 });
 
-/** A matter with this many unbilled hours, one entry each. */
+let workKind: "time" | "expense" = "time";
+let activity: InvoiceActivity = [];
+let splitMonths = false;
+let activityReadFails = false;
+let holdActivity: Promise<null> | undefined;
+
+/** A matter with approved hours or an approved expense. */
 const prefillOf = (entryCount: number) =>
   ({
     currency: "EUR",
@@ -95,22 +107,41 @@ const prefillOf = (entryCount: number) =>
     vatRatePeriods: [],
     billingMode: "hourly",
     flatFeeAmount: null,
-    timeEntries: Array.from({ length: entryCount }, (_, index) => ({
-      id: toSafeId<"timeEntry">(`00000000-0000-4000-8000-00000000005${index}`),
-      userId: null,
-      dateWorked: "2026-10-28",
-      durationMinutes: 60,
-      billedMinutes: 60,
-      rateAtEntry: cents(20_000),
-      currency: "EUR",
-      narrative: "Review of the charter party",
-      invoiceNarrative: null,
-      noCharge: false,
-      taskCode: null,
-      activityCode: null,
-      timekeeperName: null,
-    })),
-    expenses: [],
+    timeEntries: Array.from(
+      { length: workKind === "time" ? entryCount : 0 },
+      (_, index) => ({
+        id: toSafeId<"timeEntry">(
+          `00000000-0000-4000-8000-00000000005${index}`,
+        ),
+        userId: null,
+        dateWorked: splitMonths && index === 1 ? "2026-09-28" : "2026-10-28",
+        durationMinutes: 60,
+        billedMinutes: 60,
+        rateAtEntry: cents(20_000),
+        currency: "EUR",
+        narrative: "Review of the charter party",
+        invoiceNarrative: null,
+        noCharge: false,
+        taskCode: null,
+        activityCode: null,
+        timekeeperName: null,
+      }),
+    ),
+    expenses:
+      workKind === "expense" && entryCount > 0
+        ? [
+            {
+              id: toSafeId<"expense">("00000000-0000-4000-8000-000000000057"),
+              dateIncurred: "2026-10-28",
+              amount: cents(5000),
+              markup: 0,
+              currency: "EUR",
+              category: "other",
+              description: "Court fee",
+              invoiceDescription: null,
+            },
+          ]
+        : [],
   }) satisfies InvoicePrefill;
 
 let served = 1;
@@ -119,7 +150,13 @@ let readFails = false;
 /** Holds the reply to a read until the test lets it go. */
 let holdRead: Promise<null> | undefined;
 /** How the next saves are answered, in order; each bills all the work. */
-const saveReplies: ("lost" | "refused" | "saved")[] = [];
+type WorkReply = {
+  code: "time_entry_invoiced" | "expense_invoiced" | "invoice_changed";
+  existingInvoice?: { workspaceId: string; invoiceId: string };
+  remaining?: number;
+  refresh?: "failed";
+};
+const saveReplies: ("lost" | "refused" | "saved" | WorkReply)[] = [];
 const saves: { key: string | null; body: unknown }[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
@@ -127,7 +164,25 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     if (pathname.endsWith(`/invoices/${WORKSPACE_ID}/ai-activity`)) {
-      return Response.json([]);
+      const body: unknown = await request.json();
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("months" in body) ||
+        !Array.isArray(body.months)
+      ) {
+        return panic("Expected selected invoice months");
+      }
+      const { months } = body;
+      if (months.length === 1) {
+        await holdActivity;
+      }
+      if (activityReadFails && months.length === 1) {
+        return Response.json({ message: "Unavailable" }, { status: 500 });
+      }
+      return Response.json(
+        activity.filter((row) => months.includes(row.month)),
+      );
     }
     if (pathname.endsWith(`/invoices/${WORKSPACE_ID}/prefill`)) {
       reads += 1;
@@ -146,6 +201,15 @@ globalThis.fetch = Object.assign(
       });
       served = 0;
       const reply = saveReplies.shift();
+      if (typeof reply === "object") {
+        const { remaining, refresh, ...problem } = reply;
+        served = remaining ?? 0;
+        readFails = refresh === "failed";
+        return Response.json(
+          { message: "Work changed", ...problem },
+          { status: 409 },
+        );
+      }
       switch (reply) {
         case "lost":
           throw new TypeError("Failed to fetch");
@@ -173,7 +237,11 @@ globalThis.fetch = Object.assign(
       pathname.includes("/time-entries/") ||
       pathname.includes("/expenses/")
     ) {
-      return Response.json({ items: [], nextCursor: null });
+      return Response.json({
+        items: [],
+        limit: 50,
+        nextCursor: null,
+      } satisfies TimeEntryListPage);
     }
     return panic("Unexpected new invoice request", {
       method: request.method,
@@ -190,6 +258,11 @@ afterEach(async () => {
     client.clear();
   }
   served = 1;
+  workKind = "time";
+  splitMonths = false;
+  activity = [];
+  activityReadFails = false;
+  holdActivity = undefined;
   reads = 0;
   readFails = false;
   holdRead = undefined;
@@ -212,6 +285,7 @@ const routeErrors = {
 } satisfies RouteErrorLifecycleController;
 
 const HOME = "matter home";
+const EXISTING_INVOICE = "Existing invoice";
 
 const openMatter = async () => {
   const client = new QueryClient({
@@ -219,6 +293,13 @@ const openMatter = async () => {
   });
   clients.push(client);
   client.setQueryData(rootKeys.role, "owner");
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: MEMBER.activeOrganizationId,
+      userId: MEMBER.id,
+    }),
+    { timeZone: "UTC" },
+  );
   const root = createRootRoute({ component: Outlet });
   const protectedRoute = createRoute({
     getParentRoute: () => root,
@@ -244,9 +325,14 @@ const openMatter = async () => {
     component: NewInvoicePage,
     pendingComponent: NewInvoicePending,
   });
+  const detail = createRoute({
+    getParentRoute: () => protectedRoute,
+    path: "/workspaces/$workspaceId/invoices/$invoiceId",
+    component: () => <p>{EXISTING_INVOICE}</p>,
+  });
   const router = createRouter({
     routeTree: root.addChildren([
-      protectedRoute.addChildren([home, newInvoice]),
+      protectedRoute.addChildren([home, newInvoice, detail]),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
     defaultErrorComponent: DefaultErrorComponent,
@@ -505,4 +591,410 @@ test("a refused invoice shows the work that is left", async () => {
   await press(client, messages.billing.invoiceComposer.saveDraft);
   expect(saves).toHaveLength(1);
   await screen.findByText(messages.billing.invoiceComposer.nothingToBill);
+});
+
+const copy = messages.billing.invoiceComposer;
+const existingInvoice = { workspaceId: WORKSPACE_ID, invoiceId: INVOICE_ID };
+
+test("a second draft explains which work was invoiced, even when the last item disappears", async () => {
+  saveReplies.push({ code: "time_entry_invoiced", existingInvoice });
+  const client = await openIssueStep();
+  const notice = spyOn(stellaToast, "add").mockReturnValue("notice");
+  await press(client, copy.saveDraft);
+  await screen.findByRole("link", { name: messages.billing.timeAndExpenses });
+  expect(screen.queryByText(copy.nothingToBill)).toBeNull();
+  expect(document.querySelector('[data-slot="empty-screen"]')).toBeNull();
+  const reason = screen
+    .getByRole("heading", { name: copy.timeEntryInvoiced })
+    .closest('[role="status"]');
+  expect(reason?.textContent).toContain(copy.notCreated);
+  expect(document.activeElement).toBe(reason);
+  expect(reason?.textContent).not.toContain(copy.selectionUpdated);
+  const link = screen.getByRole("link", { name: copy.openInvoice });
+  expect(link.getAttribute("href")).toBe(
+    `/workspaces/${WORKSPACE_ID}/invoices/${INVOICE_ID}`,
+  );
+  expect(notice).not.toHaveBeenCalled();
+  expect(saves).toHaveLength(1);
+  await act(async () => {
+    fireEvent.click(link);
+  });
+  await screen.findByText(EXISTING_INVOICE);
+});
+
+test.each([
+  { label: "no destination", destination: {} },
+  {
+    label: "an invalid destination",
+    destination: {
+      existingInvoice: { ...existingInvoice, invoiceId: "invalid" },
+    },
+  },
+])(
+  "an invoiced expense with $label keeps its reason without a link",
+  async ({ destination }) => {
+    workKind = "expense";
+    saveReplies.push({ code: "expense_invoiced", ...destination });
+    const client = await openIssueStep();
+    await press(client, copy.saveDraft);
+    const next = await screen.findByRole("link", {
+      name: messages.billing.timeAndExpenses,
+    });
+    expect(next.getAttribute("href")).toBe(
+      `/workspaces/${WORKSPACE_ID}/timesheets`,
+    );
+    expect(screen.queryByText(copy.nothingToBill)).toBeNull();
+    expect(
+      screen
+        .getByRole("heading", { name: copy.expenseInvoiced })
+        .closest('[role="status"]'),
+    ).toBe(document.activeElement);
+    expect(screen.getByText(copy.notCreated)).toBeDefined();
+    expect(screen.queryByRole("link", { name: copy.openInvoice })).toBeNull();
+    expect(saves.at(0)?.body).toMatchObject({
+      expenseIds: ["00000000-0000-4000-8000-000000000057"],
+    });
+  },
+);
+
+const expectOneAttempt = () => {
+  expect(
+    screen.queryByRole("button", { name: copy.continueToDetails }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: copy.saveDraft })).toBeNull();
+  expect(saves).toHaveLength(1);
+};
+
+test("a delayed refresh keeps focus on the invoice link through the empty state", async () => {
+  saveReplies.push({ code: "time_entry_invoiced", existingInvoice });
+  const client = await openIssueStep();
+  const reply = Promise.withResolvers<null>();
+  holdRead = reply.promise;
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: copy.saveDraft }));
+  });
+  const link = await screen.findByRole("link", { name: copy.openInvoice });
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(includeBoxes()).toEqual(["true"]);
+  await act(async () => link.focus());
+  const next = screen.queryByRole("button", { name: copy.continueToDetails });
+  await act(async () => reply.resolve(null));
+  await screen.findByRole("link", { name: messages.billing.timeAndExpenses });
+  expect(document.activeElement).toBe(link);
+  expect(next).toBeNull();
+  expectOneAttempt();
+});
+
+test("a failed refresh keeps the reason and does not claim the selection changed", async () => {
+  saveReplies.push({ code: "time_entry_invoiced", refresh: "failed" });
+  const client = await openIssueStep();
+  await press(client, copy.saveDraft);
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(screen.getByText(copy.timeEntryInvoiced)).toBeDefined();
+  expect(screen.queryByText(copy.selectionUpdated)).toBeNull();
+  expectOneAttempt();
+  readFails = false;
+  await press(client, messages.common.retry);
+  await screen.findByRole("link", { name: messages.billing.timeAndExpenses });
+  expect(screen.queryByText(copy.selectionUpdated)).toBeNull();
+  expect(screen.getByText(copy.notCreated)).toBeDefined();
+  expect(saves).toHaveLength(1);
+});
+
+test("an unchanged selection does not announce a change", async () => {
+  saveReplies.push({ code: "time_entry_invoiced", remaining: 1 });
+  const client = await openIssueStep();
+  await press(client, copy.saveDraft);
+  await screen.findByText(copy.timeEntryInvoiced);
+  expect(includeBoxes()).toEqual(["true"]);
+  expect(screen.queryByText(copy.selectionUpdated)).toBeNull();
+  await press(client, copy.continueToDetails);
+  await screen.findByRole("button", { name: copy.continueToIssue });
+});
+
+test("an unrelated conflict keeps the ordinary refusal", async () => {
+  saveReplies.push({ code: "invoice_changed", existingInvoice });
+  const client = await openIssueStep();
+  const notice = spyOn(stellaToast, "add").mockReturnValue("notice");
+  await press(client, copy.saveDraft);
+  await screen.findByText(copy.nothingToBill);
+  expect(notice).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(copy.notCreated)).toBeNull();
+  expect(screen.queryByRole("link", { name: copy.openInvoice })).toBeNull();
+});
+
+const noteName = copy.aiNote.title;
+const editedNote = "We used AI to review these documents.";
+const prepareWithNote = async (option: "edited" | "suggested") => {
+  served = 2;
+  saveReplies.push(
+    { code: "time_entry_invoiced", existingInvoice, remaining: 1 },
+    "saved",
+  );
+  const { client, openInvoice } = await openMatter();
+  await openInvoice();
+  const toggle = await screen.findByRole("switch", { name: noteName });
+  await act(async () => {
+    fireEvent.click(toggle);
+  });
+  if (option === "edited") {
+    await press(client, messages.common.edit);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("textbox", { name: noteName }), {
+        target: { value: editedNote },
+      });
+    });
+    await press(client, messages.common.save);
+  }
+  await press(client, copy.continueToDetails);
+  await press(client, copy.continueToIssue);
+  return client;
+};
+
+const sendWithNote = async (option: "edited" | "suggested") => {
+  const client = await prepareWithNote(option);
+  await press(client, copy.saveDraft);
+  await screen.findByText(copy.selectionUpdated);
+  expect(saves.at(0)?.body).toHaveProperty("notes");
+  return client;
+};
+
+const saveRemaining = async (client: InstanceType<typeof QueryClient>) => {
+  await press(client, copy.continueToDetails);
+  await press(client, copy.continueToIssue);
+  await press(client, copy.saveDraft);
+  expect(saves).toHaveLength(2);
+  return saves.at(1)?.body;
+};
+
+const twoMonths = [
+  { month: "2026-09", purpose: "doc_review", uses: 2 },
+  { month: "2026-10", purpose: "chat", uses: 1 },
+] satisfies InvoiceActivity;
+
+test.each([messages.common.save, messages.common.cancel])(
+  "a changed month keeps the edited note for review before %s",
+  async (action) => {
+    activity = twoMonths;
+    splitMonths = true;
+    const client = await sendWithNote("edited");
+    const field = await screen.findByRole("textbox", { name: noteName });
+    expect(field).toHaveProperty("value", editedNote);
+    expect(screen.getByText(copy.aiNote.reviewAgain)).toBeDefined();
+    expect(document.activeElement).toBe(field);
+    expect(
+      screen.queryByRole("button", { name: copy.continueToDetails }),
+    ).toBeNull();
+    await press(client, action);
+    expect(
+      screen
+        .getByRole("switch", { name: noteName })
+        .getAttribute("aria-checked"),
+    ).toBe(String(action === messages.common.save));
+    const body = await saveRemaining(client);
+    if (action === messages.common.save) {
+      expect(body).toHaveProperty("notes", editedNote);
+    } else {
+      expect(body).not.toHaveProperty("notes");
+    }
+  },
+);
+
+test("an unchanged month keeps the note the person edited", async () => {
+  activity = twoMonths;
+  const client = await sendWithNote("edited");
+  expect(screen.getByText(editedNote)).toBeDefined();
+  expect(await saveRemaining(client)).toHaveProperty("notes", editedNote);
+});
+
+test("a suggested note for other months is replaced with the current suggestion for approval", async () => {
+  activity = twoMonths;
+  splitMonths = true;
+  const client = await sendWithNote("suggested");
+  const next = "We used AI to help with work on this matter.";
+  expect(saves.at(0)?.body).toHaveProperty(
+    "notes",
+    "We used AI to help with document review on this matter.",
+  );
+  expect(await screen.findByRole("textbox", { name: noteName })).toHaveProperty(
+    "value",
+    next,
+  );
+  await press(client, messages.common.save);
+  expect(await saveRemaining(client)).toHaveProperty("notes", next);
+});
+
+test("no activity in the remaining month leaves no hidden note or blocker", async () => {
+  activity = [{ month: "2026-09", purpose: "doc_review", uses: 2 }];
+  splitMonths = true;
+  const client = await sendWithNote("edited");
+  expect(screen.queryByRole("switch", { name: noteName })).toBeNull();
+  expect(await saveRemaining(client)).not.toHaveProperty("notes");
+});
+
+test("a failed activity refresh on the details step offers a retry and keeps the accepted note", async () => {
+  activity = twoMonths;
+  const client = await sendWithNote("edited");
+  await press(client, copy.continueToDetails);
+  activityReadFails = true;
+  const options = invoiceActivityOptions(
+    ownerGrant(INVOICE_PREFILL_PERMISSION),
+    { workspaceId: WORKSPACE_ID, userId: MEMBER.id, months: "2026-10" },
+  );
+  await act(async () => {
+    await client.refetchQueries({ queryKey: options.queryKey, exact: true });
+  });
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(
+    screen.queryByRole("button", { name: copy.continueToIssue }),
+  ).toBeNull();
+  expect(saves).toHaveLength(1);
+  activityReadFails = false;
+  await press(client, messages.common.retry);
+  await press(client, copy.continueToIssue);
+  await press(client, copy.saveDraft);
+  expect(saves.at(1)?.body).toHaveProperty("notes", editedNote);
+});
+
+test("a failed refresh with cached activity keeps a note in progress until retry", async () => {
+  served = 1;
+  activity = twoMonths;
+  const { client, openInvoice } = await openMatter();
+  await openInvoice();
+  const toggle = await screen.findByRole("switch", { name: noteName });
+  await act(async () => {
+    fireEvent.click(toggle);
+  });
+  await press(client, messages.common.edit);
+  await act(async () => {
+    fireEvent.change(screen.getByRole("textbox", { name: noteName }), {
+      target: { value: editedNote },
+    });
+  });
+  activityReadFails = true;
+  const options = invoiceActivityOptions(
+    ownerGrant(INVOICE_PREFILL_PERMISSION),
+    { workspaceId: WORKSPACE_ID, userId: MEMBER.id, months: "2026-10" },
+  );
+  await act(async () => {
+    await client.refetchQueries({ queryKey: options.queryKey, exact: true });
+  });
+  await screen.findByRole("button", { name: messages.common.retry });
+  expect(screen.queryByRole("textbox", { name: noteName })).toBeNull();
+  activityReadFails = false;
+  await press(client, messages.common.retry);
+  expect(await screen.findByRole("textbox", { name: noteName })).toHaveProperty(
+    "value",
+    editedNote,
+  );
+  expect(saves).toHaveLength(0);
+});
+
+test("a delayed selection refresh offers note edits only after the remaining months are known", async () => {
+  activity = twoMonths;
+  splitMonths = true;
+  const client = await prepareWithNote("edited");
+  const reply = Promise.withResolvers<null>();
+  holdRead = reply.promise;
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: copy.saveDraft }));
+  });
+  await screen.findByRole("link", { name: copy.openInvoice });
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  const pendingSwitch = screen.queryByRole("switch", { name: noteName });
+  const pendingEdit = screen.queryByRole("button", {
+    name: messages.common.edit,
+  });
+  await act(async () => reply.resolve(null));
+  const field = await screen.findByRole("textbox", { name: noteName });
+  expect(pendingSwitch).toBeNull();
+  expect(pendingEdit).toBeNull();
+  expect(field).toHaveProperty("value", editedNote);
+  expectOneAttempt();
+  await press(client, messages.common.save);
+  expect(await saveRemaining(client)).toHaveProperty("notes", editedNote);
+});
+
+test("a pending activity read holds the edited note without moving focus from the invoice link", async () => {
+  activity = twoMonths;
+  splitMonths = true;
+  const client = await prepareWithNote("edited");
+  const reply = Promise.withResolvers<null>();
+  holdActivity = reply.promise;
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: copy.saveDraft }));
+  });
+  await screen.findByText(copy.selectionUpdated);
+  const link = screen.getByRole("link", { name: copy.openInvoice });
+  await act(async () => link.focus());
+  const next = screen.queryByRole("button", { name: copy.continueToDetails });
+  await act(async () => reply.resolve(null));
+  const field = await screen.findByRole("textbox", { name: noteName });
+  expect(next).toBeNull();
+  expect(document.activeElement).toBe(link);
+  expect(field).toHaveProperty("value", editedNote);
+  expectOneAttempt();
+  await press(client, messages.common.save);
+  expect(await saveRemaining(client)).toHaveProperty("notes", editedNote);
+});
+
+test("a failed note read only offers the edited words after a successful retry", async () => {
+  activity = twoMonths;
+  splitMonths = true;
+  activityReadFails = true;
+  const client = await sendWithNote("edited");
+  expect(screen.queryByText(editedNote)).toBeNull();
+  await screen.findByRole("button", { name: messages.common.retry });
+  expectOneAttempt();
+  activityReadFails = false;
+  await press(client, messages.common.retry);
+  expect(await screen.findByRole("textbox", { name: noteName })).toHaveProperty(
+    "value",
+    editedNote,
+  );
+  await press(client, messages.common.cancel);
+  expect(await saveRemaining(client)).not.toHaveProperty("notes");
+});
+
+test("the refreshed selection keeps the date and edits on the remaining work", async () => {
+  served = 2;
+  saveReplies.push({ code: "time_entry_invoiced", remaining: 1 }, "saved");
+  const { client, openInvoice } = await openMatter();
+  await openInvoice();
+  await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+  const hours =
+    screen.getAllByRole("textbox", { name: copy.billedHours }).at(0) ??
+    panic("Missing hours");
+  await act(async () => {
+    fireEvent.change(hours, { target: { value: "0.5" } });
+    fireEvent.blur(hours);
+  });
+  await press(client, copy.continueToDetails);
+  const field = screen.getByRole("textbox", {
+    name: messages.billing.invoices.invoiceDate,
+  });
+  await act(async () => {
+    fireEvent.change(field, { target: { value: "2026-10-29" } });
+  });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  await press(client, copy.continueToIssue);
+  await press(client, copy.saveDraft);
+  await screen.findByText(copy.selectionUpdated);
+  expect(includeBoxes()).toEqual(["true"]);
+  expect(
+    screen.getByRole("textbox", { name: copy.billedHours }),
+  ).toHaveProperty("value", "0.5");
+  await press(client, copy.continueToDetails);
+  await press(client, copy.continueToIssue);
+  await press(client, copy.saveDraft);
+  expect(saves).toHaveLength(2);
+  expect(saves.at(1)?.body).toMatchObject({
+    invoiceDate: "2026-10-29",
+    timeEntryIds: ["00000000-0000-4000-8000-000000000050"],
+    entryAdjustments: [{ billedMinutes: 30 }],
+    expectedTotalAmount: 10_000,
+  });
+  expect(screen.queryByText(copy.notCreated)).toBeNull();
 });

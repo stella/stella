@@ -861,19 +861,21 @@ const mountRefreshable = async (initial: InvoicePrefill) => {
     isServer: false,
   });
   await router.load();
-  render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <PendingTextIntlScope formattingLocale="en">
-            <AuthenticatedUserProvider user={MEMBER}>
-              <RouterProvider router={router} />
-            </AuthenticatedUserProvider>
-          </PendingTextIntlScope>
-        </FormattingProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <PendingTextIntlScope formattingLocale="en">
+              <AuthenticatedUserProvider user={MEMBER}>
+                <RouterProvider router={router} />
+              </AuthenticatedUserProvider>
+            </PendingTextIntlScope>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+  });
   await screen.findAllByRole("checkbox", {
     name: messages.billing.invoiceComposer.include,
   });
