@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { Heading } from "@stll/ui/heading";
-import { SearchIcon } from "@stll/ui/icons";
+import { GlobeIcon, SearchIcon } from "@stll/ui/icons";
 import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -94,11 +94,9 @@ export const ExternalSourceLogo = ({
   }
 
   return (
-    <span
-      className={cn("text-muted-foreground flex size-3.5 shrink-0", className)}
-    >
-      <LeavesAppMark className="size-full" />
-    </span>
+    <GlobeIcon
+      className={cn("text-muted-foreground size-3.5 shrink-0", className)}
+    />
   );
 };
 
@@ -271,9 +269,7 @@ const ExternalPreviewUnavailable = ({
   return (
     <div className="flex flex-1 items-center justify-center p-6">
       <div className="max-w-sm text-center">
-        <div className="text-muted-foreground flex justify-center">
-          <LeavesAppMark className="size-6" />
-        </div>
+        <GlobeIcon className="text-muted-foreground mx-auto size-6" />
         <p className="text-muted-foreground mt-3 text-sm">
           {t("inspector.external.unavailable")}
         </p>

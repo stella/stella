@@ -16,8 +16,7 @@ import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
-import { ArrowLeftIcon } from "@stll/ui/icons";
-import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
+import { ArrowLeftIcon, NewTabIcon } from "@stll/ui/icons";
 import { StepProgress } from "@stll/ui/step-progress";
 
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
@@ -416,8 +415,9 @@ const WizardStepBody = ({
               }
               variant="outline"
             >
-              <LeavesAppMark />
+              <NewTabIcon />
               {t("settings.organization.sso.wizard.testAction")}
+              <span className="sr-only"> {t("common.openInNewTab")}</span>
             </Button>
           </div>
         </WizardStep>
