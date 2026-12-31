@@ -422,7 +422,10 @@ const interruptsTracking = (
   // `Od ů v o d n ě n í`: joined alone it would spell no word.
   const before = wordKey(tokens[run.start - 1]?.text ?? "");
   const after = wordKey(tokens[run.end]?.text ?? "");
-  if (WHOLE_WORDS.has(before + key) || WHOLE_WORDS.has(key + after)) {
+  if (
+    (before !== "" && WHOLE_WORDS.has(before + key)) ||
+    (after !== "" && WHOLE_WORDS.has(key + after))
+  ) {
     return true;
   }
   // A pair between tracked fragments can interrupt one word (spá ch al).

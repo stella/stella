@@ -331,6 +331,8 @@ test.each([
   ],
   ["ŽALOBA SE Z A M Í T N E.", "ŽALOBA SE ZAMÍTNE."],
   ["S O U D rozhodl takto.", "SOUD rozhodl takto."],
+  ["ŽALOBA SE Ř Í Z E N Í", "ŽALOBA SE ŘÍZENÍ"],
+  ["Ř Í Z E N Í SE ZASTAVUJE", "ŘÍZENÍ SE ZASTAVUJE"],
   ["Nejvyšší  S O U D rozhodl", "Nejvyšší SOUD rozhodl"],
   ["Soud Z A M Í T L žalobu", "Soud ZAMÍTL žalobu"],
   ["Soud U S N E S E N Í M rozhodl", "Soud USNESENÍM rozhodl"],
