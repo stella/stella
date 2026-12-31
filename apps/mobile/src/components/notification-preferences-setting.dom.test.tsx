@@ -73,10 +73,21 @@ void mock.module("react-native", () => ({
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   Switch: () => <input type="checkbox" />,
   Pressable: ({
+    accessibilityRole,
+    accessibilityState,
     children,
     onPress,
-  }: PropsWithChildren<{ onPress: () => void }>) => (
-    <button type="button" onClick={onPress}>
+  }: PropsWithChildren<{
+    accessibilityRole?: "tab" | "button";
+    accessibilityState?: { selected?: boolean };
+    onPress: () => void;
+  }>) => (
+    <button
+      type="button"
+      role={accessibilityRole}
+      aria-selected={accessibilityState?.selected}
+      onClick={onPress}
+    >
       {children}
     </button>
   ),
@@ -155,6 +166,10 @@ test.each([1, 1.5])(
       const tab = screen.button(words.channel.email);
       tab.focus();
       await act(async () => tab.click());
+      expect(tab.getAttribute("aria-selected")).toBe("true");
+      expect(
+        screen.button(words.channel.inApp).getAttribute("aria-selected"),
+      ).toBe("false");
       expect(screen.button(words.channel.email)).toBe(tab);
       expect(document.activeElement).toBe(tab);
       expect(scrollTo).toHaveBeenCalledTimes(fontScale === 1 ? 1 : 0);
