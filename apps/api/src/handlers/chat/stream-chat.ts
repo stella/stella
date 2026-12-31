@@ -2743,6 +2743,12 @@ export const runConsultChatAttempt = async function* ({
     return;
   }
 
+  const synthesisSystem = guardedConsultSynthesisPrompt({
+    answers: consultOutcome.synthesisInstructions,
+    baseSystem: surfaces.system,
+    tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
+  });
+
   if (consultOutcome.synthesizer.kind === "local") {
     if (localDeps === undefined) {
       return;
@@ -2752,10 +2758,7 @@ export const runConsultChatAttempt = async function* ({
       stream: streamLocalConsultSynthesis({
         deps: localDeps,
         target: consultOutcome.synthesizer.target,
-        instructions: consultSynthesisInstructions(
-          surfaces.system,
-          consultOutcome.synthesisInstructions,
-        ),
+        instructions: synthesisSystem,
         evidence: buildConsultEvidenceSnapshot(surfaces.messages),
         runId,
         threadId,
@@ -2801,13 +2804,7 @@ export const runConsultChatAttempt = async function* ({
       state: synthesisState,
       surfaces: {
         ...surfaces,
-        system: guardModelSystemPrompt({
-          system: consultSynthesisInstructions(
-            surfaces.system,
-            consultOutcome.synthesisInstructions,
-          ),
-          workspaceIds: surfaces.tenantWorkspaceIds,
-        }),
+        system: synthesisSystem,
       },
       thirdPartyBoundary,
       threadId,
@@ -3345,6 +3342,25 @@ export const guardedLoopRecoveryPrompts = ({
     workspaceIds: tenantWorkspaceIds,
   }),
 ];
+
+/**
+ * A consult's synthesis prompt is the already-guarded base prompt plus the
+ * participants' answers. Those are model-written, so a hit is redacted, for a
+ * synthesizer in the cloud and for one on a computer.
+ */
+export const guardedConsultSynthesisPrompt = ({
+  answers,
+  baseSystem,
+  tenantWorkspaceIds,
+}: {
+  answers: string;
+  baseSystem: GuardedSystemPrompt;
+  tenantWorkspaceIds: readonly SafeId<"workspace">[];
+}): GuardedSystemPrompt =>
+  redactModelSystemPrompt({
+    system: consultSynthesisInstructions(baseSystem, answers),
+    workspaceIds: tenantWorkspaceIds,
+  });
 
 /**
  * Compaction replaces history with a model-written summary, text that never
