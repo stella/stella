@@ -31,7 +31,7 @@ use tauri::{AppHandle, Manager};
 use crate::{
   clipboard,
   dictation::{self, Command, Failed, Failure, Phase, SpeakerLanguage},
-  dictation_audio::{ChannelMixer, level_dbfs},
+  dictation_audio::{ChannelMixer, level_dbfs, level_dbfs_from},
   dictation_citations,
   dictation_cleanup::{self, CleanedUp},
   dictation_cloud::{self, CloudSession, Destination},
@@ -57,7 +57,10 @@ use crate::{
   dictation_stream_format::{
     self, Candidate, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
   },
-  dictation_trace::{self, Cleanup, InsertionTrace, Line, Method, Outcome, Trace},
+  dictation_trace::{
+    self, BluetoothOutcome, BluetoothStart, Cleanup, InsertionTrace, Line, Method,
+    Outcome, Trace,
+  },
   dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, LocalProcess, LocalWorkers, Response, Seat},
   dictation_worker_slot::{KeepsWorker, WorkerSlot},
@@ -157,29 +160,51 @@ impl Active {
   /// one time the opening gets there.
   fn open(&mut self, app: &AppHandle, event: OpeningEvent) {
     let before = self.capture.opening;
-    let audio = if self.capture.recorder.delivered() {
-      FirstAudio::Arrived
-    } else {
-      FirstAudio::Pending
-    };
-    let after = next_opening(before, event, audio, CUE_TIMING);
+    let rec = &self.capture.recorder;
+    let tape = lock(&rec.tape);
+    let ended = capture_end(&tape, rec.limit).is_some();
+    let elapsed = tape
+      .stream_started
+      .map_or(Duration::ZERO, |at| at.elapsed());
+    let (after, bt_start) = opening_from_tape(
+      before,
+      event,
+      &tape,
+      rec.limit,
+      self.capture.keying,
+      elapsed,
+      CUE_TIMING,
+    );
+    drop(tape);
     self.capture.opening = after;
-    if before != Opening::Begun && after == Opening::Begun {
-      self.sound_start(app);
+    if self.capture.bluetooth_start.is_none() {
+      self.capture.bluetooth_start = bt_start;
+    }
+    match start_action(
+      before,
+      after,
+      self.capture.keying,
+      ended,
+      self.capture.media_started,
+    ) {
+      StartAction::SoundAndMedia => self.sound_start(app, true),
+      StartAction::MediaOnly => self.sound_start(app, false),
+      StartAction::None => {}
     }
   }
 
-  /// Once the dictation began: the start sound when the speaker wants
-  /// sounds, then whatever the speaker chose for other sound, after the
-  /// start sound so it is heard in full.
-  fn sound_start(&mut self, app: &AppHandle) {
-    let delay = if dictation::sounds_enabled(app) {
+  /// Once the dictation began: the start sound when wanted (unless retired),
+  /// then whatever the speaker chose for other sound, after the start sound so
+  /// it is heard in full.
+  fn sound_start(&mut self, app: &AppHandle, with_cue: bool) {
+    let delay = if with_cue && dictation::sounds_enabled(app) {
       self.capture.sounded = true;
       dictation_sounds::play(Cue::Start);
       dictation_sounds::CUE_LENGTH
     } else {
       Duration::ZERO
     };
+    self.capture.media_started = true;
     let (choice, speakers_only) = dictation::while_dictating(app);
     self.capture.media = dictation_media::begin(choice, speakers_only, delay);
   }
@@ -206,6 +231,10 @@ const CUE_TIMING: CueTiming = if cfg!(target_os = "macos") {
 /// How often a dictation that waits for the microphone's first audio
 /// looks for it, so the start sound follows close behind.
 const FIRST_AUDIO_POLL: Duration = Duration::from_millis(10);
+/// Bluetooth chunks below this still count as profile-switch silence (~-86 dBFS).
+const BLUETOOTH_FIRST_AUDIO_DBFS: f32 = -70.0;
+/// Maximum wait for Bluetooth sound before playing the start cue anyway.
+const BLUETOOTH_FIRST_AUDIO_CAP: Duration = Duration::from_millis(2_500);
 
 /// How far a press came towards a dictation that began.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,6 +246,9 @@ enum Opening {
   /// The dictation began: the start sound played when wanted, and other
   /// sound was dealt with.
   Begun,
+  /// Retired before it could sound (paused, ended, or no-sound warning shown):
+  /// never plays a late or second start sound after resume.
+  Retired,
 }
 
 /// What moves an opening on.
@@ -246,6 +278,7 @@ const fn next_opening(
 ) -> Opening {
   match (opening, event) {
     (Opening::Begun, _) => Opening::Begun,
+    (Opening::Retired, _) => Opening::Retired,
     (Opening::Pressed, OpeningEvent::Listened) => Opening::Pressed,
     (Opening::Pressed, OpeningEvent::HoldReached) | (Opening::AwaitingAudio, _) => {
       match (timing, audio) {
@@ -258,11 +291,100 @@ const fn next_opening(
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartAction {
+  None,
+  SoundAndMedia,
+  MediaOnly,
+}
+
+const fn start_action(
+  before: Opening,
+  after: Opening,
+  keying: Keying,
+  ended: bool,
+  media_started: bool,
+) -> StartAction {
+  match (before, after) {
+    (Opening::Pressed | Opening::AwaitingAudio, Opening::Begun) => {
+      StartAction::SoundAndMedia
+    }
+    (_, Opening::Retired)
+      if !media_started
+        && !ended
+        && matches!(keying, Keying::Held | Keying::Locked) =>
+    {
+      StartAction::MediaOnly
+    }
+    _ => StartAction::None,
+  }
+}
+
+fn opening_from_tape(
+  opening: Opening,
+  event: OpeningEvent,
+  tape: &Tape,
+  limit: usize,
+  keying: Keying,
+  elapsed: Duration,
+  timing: CueTiming,
+) -> (Opening, Option<BluetoothStart>) {
+  let bt = tape.input.as_ref().is_some_and(|i| i.bluetooth);
+  let delivered = tape.taken + tape.samples.len() > 0;
+  if timing != CueTiming::AfterFirstAudio || !bt {
+    let audio = if delivered {
+      FirstAudio::Arrived
+    } else {
+      FirstAudio::Pending
+    };
+    return (next_opening(opening, event, audio, timing), None);
+  }
+  if matches!(opening, Opening::Begun | Opening::Retired) {
+    return (opening, None);
+  }
+  if opening == Opening::Pressed && event == OpeningEvent::Listened {
+    return (Opening::Pressed, None);
+  }
+  let record = |outcome| {
+    Some(BluetoothStart {
+      waited_ms: elapsed.as_millis(),
+      outcome,
+      silence_dbfs: tape.silence_dbfs.map(|db| db.round() as i32),
+    })
+  };
+  if !matches!(keying, Keying::Held | Keying::Locked)
+    || capture_end(tape, limit).is_some()
+    || tape.no_sound_warned
+  {
+    return (Opening::Retired, record(BluetoothOutcome::Retired));
+  }
+  let capped = tape.stream_signal && elapsed >= BLUETOOTH_FIRST_AUDIO_CAP;
+  let audio = if delivered && (tape.audible || capped) {
+    FirstAudio::Arrived
+  } else {
+    FirstAudio::Pending
+  };
+  let after = next_opening(opening, event, audio, timing);
+  let start = (after == Opening::Begun).then(|| {
+    let outcome = if !tape.audible && capped {
+      BluetoothOutcome::Cap
+    } else {
+      BluetoothOutcome::Sound
+    };
+    BluetoothStart {
+      waited_ms: elapsed.as_millis(),
+      outcome,
+      silence_dbfs: tape.silence_dbfs.map(|db| db.round() as i32),
+    }
+  });
+  (after, start)
+}
+
 /// How long the dictation thread waits for a command before it ticks.
 const fn listen_every(opening: Opening) -> Duration {
   match opening {
     Opening::AwaitingAudio => FIRST_AUDIO_POLL,
-    Opening::Pressed | Opening::Begun => LISTEN,
+    Opening::Pressed | Opening::Begun | Opening::Retired => LISTEN,
   }
 }
 
@@ -346,6 +468,63 @@ fn apply_pause_action(
     }
     _ => None,
   }
+}
+
+/// Retires a pending Bluetooth start-cue wait when a pause starts, whether
+/// directly in `act()` or from a queued `pending_pause` in `tick()`.
+fn retire_opening_on_pause(
+  signal: &CaptureSignal,
+  opening: &mut Opening,
+  bluetooth_start: &mut Option<BluetoothStart>,
+  tape: &Shared,
+  timing: CueTiming,
+) {
+  if matches!(signal, CaptureSignal::Pause)
+    && timing == CueTiming::AfterFirstAudio
+    && *opening == Opening::AwaitingAudio
+  {
+    let tape = lock(tape);
+    if tape.input.as_ref().is_some_and(|i| i.bluetooth) {
+      *opening = Opening::Retired;
+      bluetooth_start
+        .get_or_insert_with(|| tape.bluetooth_summary(BluetoothOutcome::Retired));
+    }
+  }
+}
+
+/// Summary of a Bluetooth recording that ended while still awaiting audio.
+fn bluetooth_ended_from_tape(
+  opening: Opening,
+  tape: &Tape,
+  timing: CueTiming,
+) -> Option<BluetoothStart> {
+  if timing != CueTiming::AfterFirstAudio || opening != Opening::AwaitingAudio {
+    return None;
+  }
+  tape
+    .input
+    .as_ref()
+    .is_some_and(|i| i.bluetooth)
+    .then(|| tape.bluetooth_summary(BluetoothOutcome::Ended))
+}
+
+/// Advances `keying` on a recording tick once the capture thread finishes a
+/// pause or resume, firing any queued request so the last click wins, and
+/// retires any pending Bluetooth start-cue wait when a queued pause begins.
+fn advance_pause_and_opening(
+  keying: &mut Keying,
+  pending: &mut Option<PauseRequest>,
+  tape_paused: bool,
+  opening: &mut Opening,
+  bluetooth_start: &mut Option<BluetoothStart>,
+  tape: &Shared,
+  timing: CueTiming,
+) -> (Option<CaptureSignal>, Option<bool>) {
+  let (signal, preview_paused) = advance_pause_state(keying, pending, tape_paused);
+  if let Some(signal) = signal.as_ref() {
+    retire_opening_on_pause(signal, opening, bluetooth_start, tape, timing);
+  }
+  (signal, preview_paused)
 }
 
 /// Advances `keying` on a recording tick once the capture thread finishes a
@@ -729,6 +908,14 @@ fn act(
       if capture.keying == Keying::Resuming {
         capture.on_resume();
         dictation_preview::paused(app, false);
+      } else {
+        retire_opening_on_pause(
+          &signal,
+          &mut capture.opening,
+          &mut capture.bluetooth_start,
+          &capture.recorder.tape,
+          CUE_TIMING,
+        );
       }
       if capture.recorder.stop.0.send(signal).is_err() {
         capture.keying = previous;
@@ -791,8 +978,15 @@ fn tick(
   }
   // Only announce a pause once the owner has dropped the microphone.
   let capture = &mut active.capture;
-  let (signal, preview_paused) =
-    advance_pause_state(&mut capture.keying, &mut capture.pending_pause, tape_paused);
+  let (signal, preview_paused) = advance_pause_and_opening(
+    &mut capture.keying,
+    &mut capture.pending_pause,
+    tape_paused,
+    &mut capture.opening,
+    &mut capture.bluetooth_start,
+    &capture.recorder.tape,
+    CUE_TIMING,
+  );
   if let Some(paused) = preview_paused {
     dictation_preview::paused(app, paused);
   }
@@ -916,12 +1110,16 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
         let device = capture.recorder.device_now();
         let channels = capture.recorder.channels;
         let rate = capture.recorder.rate;
+        let bluetooth_start = capture
+          .bluetooth_start
+          .or_else(|| capture.recorder.bluetooth_ended(capture.opening));
         let finished = capture.recorder.finish();
         let stopped = StoppedCapture {
           finished,
           channels,
           rate,
           recorded: capture.recorded,
+          bluetooth_start,
           mixer: capture.mixer,
           segmenter: capture.segmenter,
           live: capture.live,
@@ -1025,6 +1223,7 @@ fn log_hold(
   frames: usize,
   rate: u32,
   stretches: usize,
+  bluetooth_start: Option<BluetoothStart>,
 ) {
   let globe_key = (dictation::hold_key(app) == HoldChoice::Fn).then(GlobeKey::read);
   Line::Hold {
@@ -1032,6 +1231,7 @@ fn log_hold(
     audio: Duration::from_secs_f64(frames as f64 / f64::from(rate.max(1))),
     stretches,
     globe_key,
+    bluetooth_start,
   }
   .log();
 }
@@ -1046,12 +1246,16 @@ fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   } = active;
   let held = trace.release();
   let frames = capture.recorded + capture.recorder.waiting_frames();
+  let bluetooth_start = capture
+    .bluetooth_start
+    .or_else(|| capture.recorder.bluetooth_ended(capture.opening));
   log_hold(
     app,
     held,
     frames,
     capture.recorder.rate,
     capture.live.sent(),
+    bluetooth_start,
   );
   capture.cancel(app, worker);
   dictation::set_phase(app, Phase::Idle);
@@ -1221,6 +1425,8 @@ struct Capture {
   /// the start sound played then, so the stop sound plays too.
   opening: Opening,
   sounded: bool,
+  media_started: bool,
+  bluetooth_start: Option<BluetoothStart>,
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
   keying: Keying,
@@ -1386,6 +1592,8 @@ fn begin(
     recorded: 0,
     opening: Opening::Pressed,
     sounded: false,
+    media_started: false,
+    bluetooth_start: None,
     media: None,
     keying: Keying::Held,
     pending_pause: None,
@@ -1434,6 +1642,7 @@ struct StoppedCapture {
   channels: usize,
   rate: u32,
   recorded: usize,
+  bluetooth_start: Option<BluetoothStart>,
   mixer: ChannelMixer,
   segmenter: Segmenter,
   live: Live<Engines>,
@@ -1465,6 +1674,7 @@ fn finish(
     channels,
     rate,
     recorded,
+    bluetooth_start,
     mut mixer,
     mut segmenter,
     mut live,
@@ -1485,6 +1695,7 @@ fn finish(
     recorded + last.len() / channels.max(1),
     rate,
     stretches,
+    bluetooth_start,
   );
   for stretch in segmenter.push(&mixer.mix(&last)) {
     live.send(stretch);
@@ -2459,6 +2670,10 @@ struct Tape {
   /// Tape position and source format at the last stream change.
   source: Option<(usize, Format)>,
   stream_signal: bool,
+  stream_started: Option<Instant>,
+  audible: bool,
+  silence_dbfs: Option<f32>,
+  no_sound_warned: bool,
   /// Peak dBFS across audio callbacks since the last preview meter read.
   latest_dbfs: Option<f32>,
   /// The device went away or the stream stopped for good: nothing more
@@ -2484,6 +2699,20 @@ impl Tape {
   fn begin_format(&mut self, format: Format) {
     self.source = Some((self.taken + self.samples.len(), format));
     self.stream_signal = false;
+    self.stream_started = Some(Instant::now());
+    self.audible = false;
+    self.silence_dbfs = None;
+  }
+
+  fn bluetooth_summary(&self, outcome: BluetoothOutcome) -> BluetoothStart {
+    BluetoothStart {
+      waited_ms: self
+        .stream_started
+        .map_or(Duration::ZERO, |at| at.elapsed())
+        .as_millis(),
+      outcome,
+      silence_dbfs: self.silence_dbfs.map(|db| db.round() as i32),
+    }
   }
 
   fn observe<T: SizedSample>(&mut self, data: &[T], heard: &AtomicBool)
@@ -2500,6 +2729,17 @@ impl Tape {
       self.signal = true;
       self.stream_signal = true;
       heard.store(true, Ordering::Relaxed);
+    }
+    if CUE_TIMING == CueTiming::AfterFirstAudio
+      && !self.audible
+      && self.input.as_ref().is_some_and(|input| input.bluetooth)
+    {
+      let dbfs = level_dbfs_from(data, |s| s.to_sample::<f32>());
+      if dbfs >= BLUETOOTH_FIRST_AUDIO_DBFS {
+        self.audible = true;
+      } else {
+        self.silence_dbfs = Some(self.silence_dbfs.map_or(dbfs, |prev| prev.max(dbfs)));
+      }
     }
   }
 
@@ -2835,10 +3075,13 @@ impl Recorder {
     })
   }
 
-  /// Whether the stream delivered any audio yet, taken or not.
-  fn delivered(&self) -> bool {
+  /// The summary of a recording that ended while it still waited for sound.
+  fn bluetooth_ended(&self, opening: Opening) -> Option<BluetoothStart> {
+    if CUE_TIMING != CueTiming::AfterFirstAudio || opening != Opening::AwaitingAudio {
+      return None;
+    }
     let tape = lock(&self.tape);
-    tape.taken + tape.samples.len() > 0
+    bluetooth_ended_from_tape(opening, &tape, CUE_TIMING)
   }
 
   /// The name of the input device recorded now, as the OS shows it.
@@ -3136,6 +3379,7 @@ impl Startup {
           elapsed_ms = now.saturating_sub(*started).as_millis(),
           "dictation microphone sound returned after recovery"
         );
+        lock(&opened.tape).no_sound_warned = false;
         warn(false);
       }
       *phase = StartPhase::Heard(*generation);
@@ -3177,6 +3421,7 @@ impl Startup {
         elapsed_ms = now.saturating_sub(*started).as_millis(),
         "dictation microphone still silent after reopen"
       );
+      lock(&opened.tape).no_sound_warned = true;
       warn(true);
     }
     if let Some(id) = id
@@ -3224,6 +3469,7 @@ impl Startup {
     if !stream.is_open() || tried.is_empty() {
       warn(true);
     }
+    lock(&opened.tape).no_sound_warned = true;
     *phase = StartPhase::Warned { started: *started };
   }
 }
@@ -4254,6 +4500,7 @@ fn replace_input<S>(
     tape.input = Some(Arc::new(input));
     tape.latest_dbfs = None;
     tape.awaiting_input = false;
+    tape.no_sound_warned = false;
   }
   probe.committed.store(true, Ordering::Release);
   true
@@ -4636,6 +4883,391 @@ mod tests {
       openings(CueTiming::AtHold, &[(TICK, SILENT), (HOLD, SILENT)]),
       [Opening::Pressed, Opening::Begun],
     );
+  }
+
+  #[test]
+  fn bluetooth_start_cue_waits_for_audio_keeps_samples_and_respects_state() {
+    let chunk = |dbfs: f32| -> Vec<f32> {
+      let a = 10.0_f32.powf(dbfs / 20.0);
+      (0..1_600)
+        .map(|i| if i % 2 == 0 { a } else { -a })
+        .collect()
+    };
+    let mk = |bluetooth, data: &[f32]| {
+      let mut t = Tape {
+        input: Some(Arc::new(InputDevice {
+          name: "Mic".into(),
+          id: "mic".into(),
+          bluetooth,
+          built_in: false,
+        })),
+        ..Tape::default()
+      };
+      t.begin_format(Format {
+        channels: 1,
+        rate: 16_000,
+        sample: Sample::F32,
+      });
+      t.observe(data, &AtomicBool::new(false));
+      t.samples.extend_from_slice(data);
+      t
+    };
+    let go = |o, e, t: &Tape, k, at| {
+      opening_from_tape(o, e, t, 16_000 * 60, k, at, CueTiming::AfterFirstAudio)
+    };
+    let (cap, inj, room) = (BLUETOOTH_FIRST_AUDIO_CAP, chunk(-86.0), chunk(-55.0));
+    let (p, a, b, r) = (
+      Opening::Pressed,
+      Opening::AwaitingAudio,
+      Opening::Begun,
+      Opening::Retired,
+    );
+    let (h, l) = (Keying::Held, Keying::Locked);
+
+    assert_eq!(
+      level_dbfs_from(&[f32::NAN, f32::INFINITY], |&s| s),
+      crate::dictation_audio::SILENT_DBFS
+    );
+    assert!(level_dbfs_from(&[f32::NAN, 0.1, -0.1], |&s| s) > -30.0);
+
+    // Wired silent first chunk arrives at once with no level work or log.
+    let wired = mk(false, &[0.0_f32; 1_600]);
+    assert!(!wired.audible && wired.silence_dbfs.is_none());
+    assert_eq!(go(p, HOLD, &wired, h, Duration::ZERO), (b, None));
+
+    // Sound in the very first Bluetooth chunk -> outcome=sound, no silence_dbfs.
+    let imm = mk(true, &room);
+    assert_eq!(
+      go(p, HOLD, &imm, h, millis(50)),
+      (
+        b,
+        Some(BluetoothStart {
+          waited_ms: 50,
+          outcome: BluetoothOutcome::Sound,
+          silence_dbfs: None,
+        })
+      )
+    );
+
+    // Injected silence waits until room noise at 1 s; all pre-cue samples stay on tape.
+    let mut bt = mk(true, &inj);
+    assert_eq!(go(p, TICK, &bt, Keying::Pausing, cap), (p, None));
+    assert_eq!(go(p, HOLD, &bt, h, millis(100)), (a, None));
+    assert_eq!(go(a, TICK, &bt, h, millis(900)), (a, None));
+    bt.observe(&room, &AtomicBool::new(false));
+    bt.samples.extend_from_slice(&room);
+    assert_eq!(
+      go(a, TICK, &bt, h, millis(1_000)),
+      (
+        b,
+        Some(BluetoothStart {
+          waited_ms: 1_000,
+          outcome: BluetoothOutcome::Sound,
+          silence_dbfs: Some(-86),
+        })
+      )
+    );
+    assert_eq!(bt.samples, [inj.clone(), room.clone()].concat());
+
+    // Exact zeros never hit cap; switch from A to B while waiting resets wait and plays once.
+    let mut sw = mk(true, &[0.0_f32; 1_600]);
+    assert_eq!(go(a, TICK, &sw, h, cap), (a, None));
+    sw.begin_format(Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    });
+    sw.no_sound_warned = false;
+    sw.observe(&room, &AtomicBool::new(false));
+    assert_eq!(go(a, TICK, &sw, h, millis(50)).0, b);
+    assert_eq!(
+      start_action(a, b, h, false, false),
+      StartAction::SoundAndMedia
+    );
+
+    // Near-silence hits cap at 2.5 s.
+    let silent = mk(true, &inj);
+    assert_eq!(go(a, TICK, &silent, h, cap - millis(1)), (a, None));
+    assert_eq!(
+      go(a, TICK, &silent, h, cap),
+      (
+        b,
+        Some(BluetoothStart {
+          waited_ms: 2_500,
+          outcome: BluetoothOutcome::Cap,
+          silence_dbfs: Some(-86),
+        })
+      )
+    );
+
+    // "No sound" set without reopen retires opening; sound 10 s later clears banner, no late cue.
+    let mut warned = mk(true, &[0.0_f32; 1_600]);
+    warned.no_sound_warned = true;
+    assert_eq!(go(a, TICK, &warned, h, millis(2_000)).0, r);
+    warned.no_sound_warned = false;
+    warned.observe(&room, &AtomicBool::new(false));
+    assert_eq!(go(r, TICK, &warned, h, millis(12_000)), (r, None));
+
+    // Pause before cap retires opening; resume starts media only (no late/second cue).
+    let mut paused = mk(true, &inj);
+    assert_eq!(go(a, TICK, &paused, Keying::Pausing, cap).0, r);
+    assert_eq!(
+      start_action(a, r, Keying::Pausing, false, false),
+      StartAction::None
+    );
+    paused.observe(&room, &AtomicBool::new(false));
+    assert_eq!(go(r, TICK, &paused, l, cap), (r, None));
+    assert_eq!(start_action(r, r, l, false, false), StartAction::MediaOnly);
+    assert_eq!(start_action(r, r, l, false, true), StartAction::None);
+
+    let mut lost = mk(true, &inj);
+    lost.lost = true;
+    assert_eq!(go(a, TICK, &lost, h, cap).0, r);
+    assert_eq!(start_action(a, r, h, true, false), StartAction::None);
+  }
+
+  #[test]
+  fn queued_pause_in_tick_retires_bluetooth_start_cue_and_resume_does_not_play_late() {
+    let chunk = |dbfs: f32| -> Vec<f32> {
+      let a = 10.0_f32.powf(dbfs / 20.0);
+      (0..1_600)
+        .map(|i| if i % 2 == 0 { a } else { -a })
+        .collect()
+    };
+    let inj = chunk(-86.0);
+    let room = chunk(-55.0);
+    let mut t = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "BT Mic".into(),
+        id: "bt-mic".into(),
+        bluetooth: true,
+        built_in: false,
+      })),
+      ..Tape::default()
+    };
+    t.begin_format(Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    });
+    t.observe(&inj, &AtomicBool::new(false));
+    t.samples.extend_from_slice(&inj);
+    let tape: Shared = Arc::new(Mutex::new(t));
+
+    // A pause queued while resuming is carried out on tick() when !tape_paused.
+    let mut keying = Keying::Resuming;
+    let mut pending = Some(PauseRequest::Pause);
+    let mut opening = Opening::AwaitingAudio;
+    let mut bluetooth_start = None;
+
+    let (signal, preview) = advance_pause_and_opening(
+      &mut keying,
+      &mut pending,
+      false,
+      &mut opening,
+      &mut bluetooth_start,
+      &tape,
+      CueTiming::AfterFirstAudio,
+    );
+    assert!(matches!(signal, Some(CaptureSignal::Pause)));
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Pausing);
+    assert_eq!(pending, None);
+    assert_eq!(opening, Opening::Retired);
+    let recorded = bluetooth_start.expect("queued pause must record Retired summary");
+    assert_eq!(recorded.outcome, BluetoothOutcome::Retired);
+    assert_eq!(recorded.silence_dbfs, Some(-86));
+
+    // Settling in Paused, resuming to Locked, and receiving audio never plays a
+    // late start sound and never overwrites the logged Bluetooth summary.
+    let (signal, preview) = advance_pause_and_opening(
+      &mut keying,
+      &mut pending,
+      true,
+      &mut opening,
+      &mut bluetooth_start,
+      &tape,
+      CueTiming::AfterFirstAudio,
+    );
+    assert!(signal.is_none());
+    assert_eq!(preview, Some(true));
+    assert_eq!(keying, Keying::Paused);
+
+    assert!(matches!(
+      apply_pause_action(&mut keying, &mut pending, Action::Resume),
+      Some(CaptureSignal::Resume)
+    ));
+    let (signal, preview) = advance_pause_and_opening(
+      &mut keying,
+      &mut pending,
+      false,
+      &mut opening,
+      &mut bluetooth_start,
+      &tape,
+      CueTiming::AfterFirstAudio,
+    );
+    assert!(signal.is_none());
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Locked);
+
+    let (after, bt_after) = {
+      let mut guard = lock(&tape);
+      guard.observe(&room, &AtomicBool::new(false));
+      guard.samples.extend_from_slice(&room);
+      let result = opening_from_tape(
+        opening,
+        TICK,
+        &guard,
+        16_000 * 60,
+        keying,
+        BLUETOOTH_FIRST_AUDIO_CAP,
+        CueTiming::AfterFirstAudio,
+      );
+      drop(guard);
+      result
+    };
+    assert_eq!(after, Opening::Retired);
+    assert_eq!(bt_after, None);
+    assert_eq!(
+      start_action(opening, after, keying, false, false),
+      StartAction::MediaOnly
+    );
+    assert_eq!(
+      start_action(opening, after, keying, false, true),
+      StartAction::None
+    );
+    assert_eq!(bluetooth_start, Some(recorded));
+  }
+
+  #[test]
+  fn cloud_failed_while_bluetooth_start_waits_skips_stop_sound_and_logs_once() {
+    let a = 10.0_f32.powf(-86.0 / 20.0);
+    let inj: Vec<f32> = (0..1_600)
+      .map(|i| if i % 2 == 0 { a } else { -a })
+      .collect();
+    let mut tape = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "BT Mic".into(),
+        id: "bt-mic".into(),
+        bluetooth: true,
+        built_in: false,
+      })),
+      ..Tape::default()
+    };
+    tape.begin_format(Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    });
+    tape.observe(&inj, &AtomicBool::new(false));
+    tape.samples.extend_from_slice(&inj);
+
+    // Still awaiting Bluetooth audio: start sound never played (`sounded == false`).
+    let opening = Opening::AwaitingAudio;
+    let sounded = false;
+    let mut bluetooth_start: Option<BluetoothStart> = None;
+    let cue_seen = std::cell::Cell::new(None);
+    let logged = std::cell::RefCell::new(Vec::<Line>::new());
+
+    let taken = stop_recording_for_finish(
+      (opening, &tape),
+      Ending::CloudFailed,
+      Keying::Locked,
+      sounded,
+      StopRecordingHooks {
+        set_phase: |_| {},
+        release_trace: |_: &mut (Opening, &Tape)| {},
+        release_preview: || {},
+        run_tail: |_: &mut (Opening, &Tape)| {
+          panic!("CloudFailed must not run the key-release tail");
+        },
+        close_recorder: |(opening, tape)| {
+          bluetooth_start.take().or_else(|| {
+            bluetooth_ended_from_tape(opening, tape, CueTiming::AfterFirstAudio)
+          })
+        },
+        restore_media: |_: &mut Option<BluetoothStart>| {},
+        play_stop: |cue| cue_seen.set(Some(cue)),
+      },
+    );
+
+    assert_eq!(
+      cue_seen.get(),
+      None,
+      "no stop sound when start sound never played"
+    );
+    let bt = taken.expect("Bluetooth waiting summary must be recorded on CloudFailed");
+    assert_eq!(bt.outcome, BluetoothOutcome::Ended);
+    assert_eq!(bt.silence_dbfs, Some(-86));
+
+    // finish() logs Line::Hold once with the captured Bluetooth summary.
+    logged.borrow_mut().push(Line::Hold {
+      duration: millis(800),
+      audio: millis(800),
+      stretches: 0,
+      globe_key: None,
+      bluetooth_start: taken,
+    });
+    assert_eq!(logged.borrow().len(), 1);
+    let formatted = logged.borrow()[0].to_string();
+    assert!(formatted.contains("connection=Bluetooth"));
+    assert!(formatted.contains("outcome=ended"));
+    assert!(formatted.contains("silence_dbfs=-86"));
+  }
+
+  #[test]
+  fn non_bluetooth_and_at_hold_match_next_opening_for_every_state() {
+    for opening in [Opening::Pressed, Opening::AwaitingAudio, Opening::Begun] {
+      for event in [HOLD, TICK] {
+        for keying in [
+          Keying::Held,
+          Keying::Locked,
+          Keying::Pausing,
+          Keying::Paused,
+          Keying::Resuming,
+        ] {
+          for (bluetooth, timing) in [
+            (false, CueTiming::AtHold),
+            (false, CueTiming::AfterFirstAudio),
+            (true, CueTiming::AtHold),
+          ] {
+            for delivered in [false, true] {
+              for lost in [false, true] {
+                for no_sound_warned in [false, true] {
+                  let mut tape = Tape {
+                    input: Some(Arc::new(InputDevice {
+                      name: "Mic".into(),
+                      id: "mic".into(),
+                      bluetooth,
+                      built_in: !bluetooth,
+                    })),
+                    lost,
+                    no_sound_warned,
+                    ..Tape::default()
+                  };
+                  if delivered {
+                    tape.samples.push(0.0);
+                  }
+                  let audio = if delivered { AUDIO } else { SILENT };
+                  assert_eq!(
+                    opening_from_tape(
+                      opening,
+                      event,
+                      &tape,
+                      16_000,
+                      keying,
+                      Duration::ZERO,
+                      timing,
+                    ),
+                    (next_opening(opening, event, audio, timing), None)
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   /// Every sequence of up to `length` steps.

@@ -238,20 +238,38 @@ fn hann(position: f64) -> f64 {
 /// Level of a window in dBFS once its steady offset is removed: some built-in
 /// microphones deliver a constant offset that is not sound.
 pub fn level_dbfs(window: &[f32]) -> f32 {
-  if window.is_empty() {
+  level_dbfs_from(window, |&sample| sample)
+}
+
+/// Allocation-free DC-removed RMS level in dBFS over any sample slice,
+/// skipping non-finite samples.
+pub fn level_dbfs_from<T>(data: &[T], mut to_f32: impl FnMut(&T) -> f32) -> f32 {
+  let (mut count, mut sum) = (0_usize, 0.0_f64);
+  for sample in data {
+    let v = f64::from(to_f32(sample));
+    if v.is_finite() {
+      sum += v;
+      count += 1;
+    }
+  }
+  if count == 0 {
     return SILENT_DBFS;
   }
-  let count = window.len() as f64;
-  let offset = window.iter().map(|sample| f64::from(*sample)).sum::<f64>() / count;
-  let energy = window
-    .iter()
-    .map(|sample| (f64::from(*sample) - offset).powi(2))
-    .sum::<f64>();
-  let rms = (energy / count).sqrt();
+  let n = count as f64;
+  let offset = sum / n;
+  let mut energy = 0.0_f64;
+  for sample in data {
+    let v = f64::from(to_f32(sample));
+    if v.is_finite() {
+      energy += (v - offset).powi(2);
+    }
+  }
+  let rms = (energy / n).sqrt();
   if rms <= 0.0 {
-    return SILENT_DBFS;
+    SILENT_DBFS
+  } else {
+    ((20.0 * rms.log10()) as f32).max(SILENT_DBFS)
   }
-  ((20.0 * rms.log10()) as f32).max(SILENT_DBFS)
 }
 
 /// The level a window must reach to count as sound: the speech level, or on

@@ -143,6 +143,23 @@ pub struct InsertionTrace {
   pub paste_replaced_refused: bool,
 }
 
+/// How a Bluetooth start-cue wait ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BluetoothOutcome {
+  Sound,
+  Cap,
+  Retired,
+  Ended,
+}
+
+/// Bluetooth start-cue wait summary: numbers and connection kind only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BluetoothStart {
+  pub waited_ms: u128,
+  pub outcome: BluetoothOutcome,
+  pub silence_dbfs: Option<i32>,
+}
+
 /// One line of the local log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
@@ -155,6 +172,8 @@ pub enum Line {
     /// The system's own setting for the globe key, read raw, while the
     /// hold key is fn; `None` while another key is used.
     globe_key: Option<GlobeKey>,
+    /// Start-cue wait summary when recording started on Bluetooth.
+    bluetooth_start: Option<BluetoothStart>,
   },
   /// Release until the transcript was ready.
   Transcribe {
@@ -288,14 +307,32 @@ impl fmt::Display for Line {
         audio,
         stretches,
         globe_key,
+        bluetooth_start,
         ..
       } => {
         write!(f, " audio_ms={} stretches={stretches}", millis(*audio))?;
         match globe_key {
-          Some(GlobeKey::Unset) => write!(f, " globe_key=unset"),
-          Some(GlobeKey::Value(value)) => write!(f, " globe_key={value}"),
-          None => Ok(()),
+          Some(GlobeKey::Unset) => write!(f, " globe_key=unset")?,
+          Some(GlobeKey::Value(value)) => write!(f, " globe_key={value}")?,
+          None => {}
         }
+        if let Some(bt) = bluetooth_start {
+          let outcome = match bt.outcome {
+            BluetoothOutcome::Sound => "sound",
+            BluetoothOutcome::Cap => "cap",
+            BluetoothOutcome::Retired => "retired",
+            BluetoothOutcome::Ended => "ended",
+          };
+          write!(
+            f,
+            " connection=Bluetooth waited_ms={} outcome={outcome}",
+            bt.waited_ms
+          )?;
+          if let Some(dbfs) = bt.silence_dbfs {
+            write!(f, " silence_dbfs={dbfs}")?;
+          }
+        }
+        Ok(())
       }
       Self::Transcribe {
         destination: chosen,
@@ -442,6 +479,7 @@ mod tests {
       audio: ms(4_180),
       stretches: 2,
       globe_key: Some(GlobeKey::Value(2)),
+      bluetooth_start: None,
     };
     assert_eq!(
       hold.to_string(),
@@ -453,13 +491,38 @@ mod tests {
       audio: ms(880),
       stretches: 0,
       globe_key: None,
+      bluetooth_start: Some(BluetoothStart {
+        waited_ms: 1_120,
+        outcome: BluetoothOutcome::Sound,
+        silence_dbfs: Some(-86),
+      }),
     };
     assert!(!other_key.to_string().contains("globe_key"));
+    assert!(other_key.to_string().ends_with(
+      " connection=Bluetooth waited_ms=1120 outcome=sound silence_dbfs=-86"
+    ));
+    let ended = Line::Hold {
+      duration: ms(900),
+      audio: ms(880),
+      stretches: 0,
+      globe_key: None,
+      bluetooth_start: Some(BluetoothStart {
+        waited_ms: 900,
+        outcome: BluetoothOutcome::Ended,
+        silence_dbfs: None,
+      }),
+    };
+    assert!(
+      ended
+        .to_string()
+        .ends_with(" connection=Bluetooth waited_ms=900 outcome=ended")
+    );
     let unset = Line::Hold {
       duration: ms(900),
       audio: ms(880),
       stretches: 0,
       globe_key: Some(GlobeKey::Unset),
+      bluetooth_start: None,
     };
     assert!(unset.to_string().ends_with(" globe_key=unset"));
   }
