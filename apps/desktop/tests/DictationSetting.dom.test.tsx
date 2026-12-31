@@ -1629,7 +1629,13 @@ test("a model outside the organization's region is named with its provider and s
     "#dictation-cloud-model-description",
   );
   expect(tags?.textContent).toContain("Google");
-  expect(tags?.textContent).toContain(destination.outsideRegion);
+  const region = view.container.querySelector("#dictation-cloud-model-region");
+  expect(region?.textContent).toBe(destination.outsideRegion);
+  expect(
+    view
+      .getByRole("combobox", { name: destination.model })
+      .getAttribute("aria-describedby"),
+  ).toBe("dictation-cloud-model-description dictation-cloud-model-region");
   expect(view.queryByRole("alert")).toBeNull();
 
   const models = await openSelect(view, destination.model);
@@ -1684,9 +1690,56 @@ test("a model whose provider keeps the audio is labeled and warned about when ch
   fireEvent.click(within(warning).getByRole("button", { name: summary }));
   expect(
     await view.findByText(
-      destination.retainsDataWarning.replace("{provider}", "ElevenLabs"),
+      destination.retainsDataWarning.replaceAll("{provider}", "ElevenLabs"),
     ),
   ).toBeTruthy();
+});
+
+test("a model outside the region whose provider keeps audio groups both notes below the select", async () => {
+  const view = await renderTab(
+    "transcription",
+    {
+      ...ENABLED_SNAPSHOT,
+      cloudAccess: "available",
+      cloudModel: "elevenlabs-direct/scribe-v3",
+      destination: "cloud",
+    },
+    (command) =>
+      command === "dictation_get_cloud_models"
+        ? {
+            ...CLOUD_MODELS,
+            models: [
+              ...CLOUD_MODELS.models,
+              {
+                displayName: "Scribe v3",
+                id: "elevenlabs-direct/scribe-v3",
+                outsideRegion: true,
+                provider: "ElevenLabs",
+                retainsData: true,
+              },
+            ],
+          }
+        : undefined,
+  );
+  const { destination } = defaultMessages.dictation;
+  await waitFor(() => {
+    expect(
+      view.getByRole("combobox", { name: destination.model }).textContent,
+    ).toBe("Scribe v3");
+  });
+  expect(
+    view.container.querySelector("#dictation-cloud-model-description"),
+  ).toBeNull();
+  const region = view.container.querySelector("#dictation-cloud-model-region");
+  const warning = view.getByRole("alert");
+  expect(region?.textContent).toBe(destination.outsideRegion);
+  expect(region?.parentElement).toBe(warning.parentElement);
+  expect(region?.nextElementSibling).toBe(warning);
+  expect(
+    view
+      .getByRole("combobox", { name: destination.model })
+      .getAttribute("aria-describedby"),
+  ).toBe("dictation-cloud-model-region dictation-cloud-model-warning");
 });
 
 test("a model whose provider keeps the audio is never shown as the fallback", async () => {

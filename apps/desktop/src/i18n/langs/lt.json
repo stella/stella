@@ -164,26 +164,29 @@
         "titles": "įrašyti langų ir dokumentų pavadinimai"
       },
       "aiDraftProvider": "jūsų kontoros naudojamam DI teikėjui arba stella DI teikėjui",
-      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Bet kada galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
+      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
       "never": {
         "audio": "Mikrofono garsas",
-        "keystrokes": "Klavišų paspaudimai ar įvestas tekstas",
-        "screen": "Ekrano kopijos ar ekrano turinys",
-        "webAddresses": "Visi svetainių adresai"
+        "keystrokes": "Klavišų paspaudimai",
+        "screen": "Ekrano turinys",
+        "webAddresses": "Pilni žiniatinklio adresai"
       },
       "neverTitle": "Niekada neįrašoma",
       "recorded": {
-        "activeTime": "Tik aktyvus laikas; neveiklumas neįtraukiamas",
-        "app": "Kuri programa yra priekyje, kas kelias sekundes",
-        "browserTitles": "Kortelių pavadinimai ir svetainių domenai tik leistose naršyklėse",
-        "calls": "Pokalbiuose praleistas laikas, nebent tai išjungsite",
-        "detailsMac": "Langų pavadinimai ir visas kiekvieno atverto dokumento kelias su aplankais, tik jei juos pasirenkate",
-        "detailsPc": "Langų pavadinimai, tik jei juos pasirenkate"
+        "activeTime": "Aktyvus laikas, ne prastova",
+        "app": "Aktyvi programa priekyje",
+        "browserTitles": "Kortelių pavadinimai ir domenai leistose naršyklėse",
+        "calls": "Skambučių laikas, jei neišjungta",
+        "detailsMac": "Langų pavadinimai ir dokumentų keliai, jei pasirinksite",
+        "detailsPc": "Langų pavadinimai, jei pasirinksite"
       },
       "recordedTitle": "Kas įrašoma",
       "sent": {
-        "aiDrafts": "stella DI juodraščiai, kurių paprašote leidę. Kiekvienam stella DI naudoja: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti; stella nesaugo nei juodraščio, nei to, kas jam buvo išsiųsta.",
-        "timeEntries": "Jūsų sukurti laiko įrašai: byla, data, trukmė, aprašas (jame gali būti langų ir dokumentų pavadinimų), ar apmokamas ir galimi atsiskaitymo kodai"
+        "aiDrafts": "DI juodraščiai, kurių paprašote",
+        "aiDraftsDetail": "Leidus, kiekvienam juodraščiui išsiunčiama: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti; stella nesaugo nei juodraščio, nei to, kas jam buvo išsiųsta.",
+        "aiDraftsTitle": "DI juodraščiai",
+        "timeEntries": "Jūsų sukurti laiko įrašai",
+        "timeEntriesDetail": "Byla, data, trukmė, aprašas (jame gali būti langų ir dokumentų pavadinimų), ar apmokamas ir galimi atsiskaitymo kodai."
       },
       "sentTitle": "Kas palieka šį kompiuterį",
       "storedMac": "Užšifruota šiame „Mac“, tik jūsų paskyrai",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Už jūsų regiono ribų",
       "retainsData": "Saugo jūsų garsą",
       "retainsDataTitle": "{provider} saugo tai, ką diktuojate",
-      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Nediktuokite juo konfidencialios informacijos ar klientų duomenų.",
-      "retentionSummary": "{provider} saugo garsą. Nesiųskite klientų duomenų.",
+      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Patikrinkite {provider} paslaugų sąlygas.",
+      "retentionSummary": "{provider} saugo garsą. Patikrinkite paslaugų sąlygas.",
       "title": "Paversti naudojant",
       "unavailable": "Pavertimas naudojant stella DI šiuo metu nepasiekiamas. Bandykite vėliau.",
       "unavailableProvider": "Jūsų organizacijos DI paslaugų teikėjas nesiūlo kalbos pavertimo tekstu.",
@@ -1553,9 +1556,13 @@
     "tryAgain": "Bandyti dar kartą",
     "tryBody": "Nukopijuokite tekstą ir paspauskite {shortcut}. Ten galėsite vėl įklijuoti ir tai, ką kopijavote anksčiau.",
     "tryChange": "Keisti spartųjį klavišą",
+    "tryClipSelected": "Pasirinktas {index} iš {total} įrašų: {clip}",
     "tryExtraModifier": "Tai {pressed}. Naudokite {shortcut}.",
     "tryKeepGoing": "Tęskite…",
     "tryMissingModifiers": "Pirmiausia laikykite {modifiers}, tada paspauskite {key}.",
+    "tryPasted": "Įklijuota į dokumentą. Spauskite Tęsti arba dar kartą išbandykite sparčiąją klavišų kombinaciją.",
+    "tryPickClip": "Pasirinkite rodyklėmis ← →, tada paspauskite Enter.",
+    "trySampleClipboard": "Bandomoji iškarpinė",
     "tryTitle": "Viskas, ką kopijavote, po ranka",
     "tryUnfocused": "Pirmiausia spustelėkite čia. stella desktop mato klavišus tik tada, kai šis langas yra priekyje.",
     "tryWaiting": "Laukiama sparčiojo klavišo",
@@ -1790,7 +1797,7 @@
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",
       "localMissingCloud": "Atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas, arba transkribuokite naudodami stella DI.",
       "modelFailed": "Nepavyko nuskaityti stella DI modelio, todėl stella DI dabar negali transkribuoti. Bandykite dar kartą arba transkribuokite šiame kompiuteryje.",
-      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis. stella to nekontroliuoja. Nesiųskite konfidencialios informacijos ar klientų duomenų.",
+      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis, už stella kontrolės ribų. Patikrinkite {provider} paslaugų sąlygas.",
       "thisComputer": "Šį kompiuterį",
       "title": "Transkribuoti naudojant",
       "useLocal": "Pasirinkite šį kompiuterį įrašui transkribuoti."

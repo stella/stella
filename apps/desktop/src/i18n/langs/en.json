@@ -164,26 +164,29 @@
         "titles": "recorded window titles and document names"
       },
       "aiDraftProvider": "the AI provider your firm uses, or stella AI's",
-      "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day whenever you like.",
+      "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day.",
       "never": {
-        "audio": "Sound from the microphone",
-        "keystrokes": "Keystrokes or typed text",
-        "screen": "Screenshots or screen contents",
-        "webAddresses": "Full website addresses"
+        "audio": "Microphone sound",
+        "keystrokes": "Keystrokes",
+        "screen": "Screen contents",
+        "webAddresses": "Full web addresses"
       },
       "neverTitle": "Never recorded",
       "recorded": {
-        "activeTime": "Active time only; idle time is left out",
-        "app": "Which app is in front, every few seconds",
-        "browserTitles": "Tab titles and site domains, only in browsers you allow",
-        "calls": "Time on calls, unless you turn it off",
-        "detailsMac": "Window titles and the full path of each open document, folders included, only if you choose them",
-        "detailsPc": "Window titles, only if you choose them"
+        "activeTime": "Active time, not idle time",
+        "app": "The app in front",
+        "browserTitles": "Tab titles and site domains, in browsers you allow",
+        "calls": "Time on calls, unless turned off",
+        "detailsMac": "Window titles and document paths, if you choose",
+        "detailsPc": "Window titles, if you choose"
       },
       "recordedTitle": "What is recorded",
       "sent": {
-        "aiDrafts": "stella AI drafts you ask for, once allowed. For each, stella AI uses: {inputs}. All of it goes to {provider} only to write the draft; stella does not save the draft or what was sent for it.",
-        "timeEntries": "Time entries you create: matter, date, duration, description (which may name windows and documents), billable status and any billing codes"
+        "aiDrafts": "AI drafts you ask for",
+        "aiDraftsDetail": "Once allowed, each draft sends: {inputs}. Sent to {provider} only to write the draft; stella does not save the draft or what was sent for it.",
+        "aiDraftsTitle": "AI drafts",
+        "timeEntries": "Time entries you create",
+        "timeEntriesDetail": "Matter, date, duration, description (which may name windows and documents), billable status and any billing codes."
       },
       "sentTitle": "What leaves this computer",
       "storedMac": "Encrypted on this Mac, for your account only",
@@ -1024,8 +1027,8 @@
       "outsideRegion": "Outside your region",
       "retainsData": "Keeps your audio",
       "retainsDataTitle": "{provider} keeps what you dictate",
-      "retainsDataWarning": "This model runs on an account without zero data retention. {provider} stores the audio and transcript of everything you dictate under its own terms, outside stella’s control. Don’t dictate confidential or client information with it.",
-      "retentionSummary": "{provider} keeps audio. Don’t send client data.",
+      "retainsDataWarning": "This model runs on an account without zero data retention. {provider} stores the audio and transcript of everything you dictate under its own terms, outside stella’s control. Check {provider}’s terms of service.",
+      "retentionSummary": "{provider} keeps audio. Check its terms of service.",
       "title": "Transcribe with",
       "unavailable": "stella AI transcription is unavailable right now. Try again later.",
       "unavailableProvider": "Your organization’s AI provider does not offer transcription.",
@@ -1553,9 +1556,13 @@
     "tryAgain": "Try again",
     "tryBody": "Copy some text, then press {shortcut}. What you copied earlier is there to paste again.",
     "tryChange": "Change shortcut",
+    "tryClipSelected": "Clip {index} of {total} selected: {clip}",
     "tryExtraModifier": "That is {pressed}. Use {shortcut}.",
     "tryKeepGoing": "Keep going…",
     "tryMissingModifiers": "Hold {modifiers} first, then press {key}.",
+    "tryPasted": "Pasted into the document. Press Continue when ready, or try the shortcut again.",
+    "tryPickClip": "Choose with ← →, then press Enter.",
+    "trySampleClipboard": "Sample clipboard",
     "tryTitle": "Get back anything you copied",
     "tryUnfocused": "Click here first. stella desktop sees keys only while this window is in front.",
     "tryWaiting": "Waiting for the shortcut",
@@ -1790,7 +1797,7 @@
       "localMissing": "Download the speech model in Settings, under Dictation, to transcribe on this computer.",
       "localMissingCloud": "Download the speech model in Settings, under Dictation, or transcribe with stella AI.",
       "modelFailed": "The stella AI model could not be read, so stella AI cannot transcribe right now. Try again, or transcribe on this computer.",
-      "retainsData": "{provider} stores the recording and transcript under its own terms, outside stella’s control. Do not send confidential or client information.",
+      "retainsData": "{provider} stores the recording and transcript under its own terms, outside stella’s control. Check {provider}’s terms of service.",
       "thisComputer": "This computer",
       "title": "Transcribe with",
       "useLocal": "Choose this computer to transcribe the recording."

@@ -14,6 +14,9 @@ type SetupStageProps = ComponentProps<typeof FlutedGlass> & {
   children: ReactNode;
   /** The stage's size and place; it brings the glass and clips to itself. */
   className: string;
+  /** Allows pointer interaction on the stage (e.g. clipboard practice while
+   *  open) while keeping it out of the accessibility tree. Defaults to false. */
+  interactive?: boolean;
 };
 
 /**
@@ -27,13 +30,14 @@ type SetupStageProps = ComponentProps<typeof FlutedGlass> & {
 export const SetupStage = ({
   children,
   className,
+  interactive = false,
   ...glass
 }: SetupStageProps) => (
   <div
     aria-hidden="true"
     className={cn("bg-muted relative overflow-hidden", className)}
     data-slot="setup-stage"
-    inert
+    inert={interactive ? undefined : true}
   >
     <FlutedGlass {...glass} />
     <div className="@container absolute inset-0">{children}</div>
