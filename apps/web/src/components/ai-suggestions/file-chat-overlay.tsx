@@ -90,6 +90,7 @@ import {
 } from "@/components/ai-suggestions/suggest-changes-queue";
 import { useEditorReady } from "@/components/ai-suggestions/use-editor-ready";
 import { useRunDocumentCalls } from "@/components/ai-suggestions/use-run-document-calls";
+import { useThreadScroll } from "@/components/ai-suggestions/use-thread-scroll";
 import {
   CHAT_SEND_KEPT,
   CHAT_SEND_SENT,
@@ -1672,7 +1673,11 @@ const OpenFileChatOverlay = ({
     workAwaitedAtOpen,
   ]);
 
-  const threadScrollRef = useRef<HTMLDivElement>(null);
+  const { scrollBoxRef, setScrollBox } = useThreadScroll({
+    threadKey: getChatThreadKey(threadRef),
+    file: activeFile,
+    lastMessageId,
+  });
   // A draft handed over from another surface (a review finding's "Ask in
   // chat", a passage selected in the document): it lands in this file's
   // composer, opens the thread, and is acknowledged so a later mount does not
@@ -2116,60 +2121,6 @@ const OpenFileChatOverlay = ({
       });
     },
   );
-  // A new message (the user's send, or a fresh assistant turn) re-pins the
-  // transcript to the bottom and jumps there, regardless of where the user had
-  // scrolled.
-  const stickToBottomRef = useRef(true);
-  useLayoutSyncEffect(() => {
-    const el = threadScrollRef.current;
-    if (!el) {
-      return;
-    }
-    stickToBottomRef.current = true;
-    el.scrollTop = el.scrollHeight;
-  }, [lastMessageId, panelOpen]);
-  // While pinned to the bottom, follow every content growth — streaming tokens
-  // during "preparation" steps, the reasoning block expanding, and the async
-  // follow-up chips arriving after the answer — so the view tracks the content
-  // smoothly instead of doing nothing mid-stream and then jumping at the end
-  // (which left the late-loading chips stranded below the fold). Scrolling up
-  // unpins; returning near the bottom re-pins, so history reading isn't yanked.
-  useLayoutSyncEffect(() => {
-    const el = threadScrollRef.current;
-    if (!el || !panelOpen) {
-      return undefined;
-    }
-    const NEAR_BOTTOM_PX = 160;
-    let frame = 0;
-    const onScroll = () => {
-      stickToBottomRef.current =
-        el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
-    };
-    const stick = () => {
-      if (!stickToBottomRef.current || frame !== 0) {
-        return;
-      }
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        el.scrollTop = el.scrollHeight;
-      });
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    const observer = new MutationObserver(stick);
-    observer.observe(el, {
-      characterData: true,
-      childList: true,
-      subtree: true,
-    });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      observer.disconnect();
-      if (frame !== 0) {
-        cancelAnimationFrame(frame);
-      }
-    };
-  }, [panelOpen]);
-
   // One action for both new-chat entry points (the (+) menu row and the
   // dock button), so they can never disagree on when a new thread is offered.
   const newThreadAction =
@@ -2236,7 +2187,7 @@ const OpenFileChatOverlay = ({
               event.preventDefault();
               detached(moveToMain(activeFileFieldId), "file-chat.move-to-main");
             }}
-            scrollRef={threadScrollRef}
+            scrollRef={setScrollBox}
             titleSlot={
               <FileChatTitleSlot
                 activeOrganizationId={activeOrganizationId}
@@ -2254,6 +2205,7 @@ const OpenFileChatOverlay = ({
                 data.usedAnonymization ? "anonymized" : "available"
               }
               threadAnonymization={threadAnonymization}
+              activeFileFieldId={activeFileFieldId}
               activeFileName={activeFile?.fileName}
               textDensity="compact"
               error={error}
@@ -2316,7 +2268,7 @@ const OpenFileChatOverlay = ({
               onContinuePausedTurn={handleContinuePausedTurn}
               onResend={resendLatestMessage}
               queue={queue}
-              scrollContainerRef={threadScrollRef}
+              scrollContainerRef={scrollBoxRef}
               streamdownComponents={streamdownComponents}
               workspaceId={workspaceId}
             />

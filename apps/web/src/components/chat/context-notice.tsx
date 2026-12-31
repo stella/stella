@@ -70,24 +70,6 @@ export const AnsweredFromVersionNotice = ({
   );
 };
 
-/** Stands above the question from which the chat goes on with another version
- *  of the document; `undefined` where the version stays the same. */
-export const VersionChangeNotice = ({
-  version,
-}: {
-  version: number | undefined;
-}) => {
-  const t = useTranslations();
-  if (version === undefined) {
-    return null;
-  }
-  return (
-    <p className="text-muted-foreground py-1 text-center text-xs">
-      {t("chat.versionFromHere", { version: String(version) })}
-    </p>
-  );
-};
-
 /**
  * Names the files a local run could not share. The server stores them with the
  * answer and the live stream carries the same list, so it reads the same live

@@ -1356,6 +1356,7 @@
     "uploadFailed": "Spracovanie súboru zlyhalo",
     "usageFallbackNotice": "Denný prídel AI je vyčerpaný; odpovede pokračujú na štandardnom modeli.",
     "versionFromHere": "Verzia {version} dokumentu",
+    "versionOpen": "Otvoriť verziu {version} dokumentu",
     "videoContent": "Vygenerované video",
     "webSearch": {
       "answer": "Súhrn webového vyhľadávania",

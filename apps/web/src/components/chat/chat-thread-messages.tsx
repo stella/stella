@@ -223,7 +223,6 @@ import {
   ContextNotice,
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
-  VersionChangeNotice,
 } from "@/components/chat/context-notice";
 import { GeneratedFilesCard } from "@/components/chat/generated-files-card";
 import { LocalRunLimitReminder } from "@/components/chat/local-run-limit-reminder";
@@ -282,7 +281,8 @@ import {
   useUserMessageEdit,
 } from "@/components/chat/user-message-edit";
 import type { UserMessageEditActions } from "@/components/chat/user-message-edit";
-import { versionChanges } from "@/components/chat/version-change.logic";
+import { versionStarts } from "@/components/chat/version-change.logic";
+import { VersionStartLine } from "@/components/chat/version-start-line";
 import { WebSearchSources } from "@/components/chat/web-search-sources";
 import { ActionRowCopyControl } from "@/components/copy-control";
 import { DocumentIcon } from "@/components/document-icon";
@@ -958,6 +958,7 @@ const openingConsult = (
 export const ChatThreadMessages = ({
   activeSkill,
   activitySession,
+  activeFileFieldId,
   activeFileName,
   textDensity = "default",
   branchSource,
@@ -1026,7 +1027,7 @@ export const ChatThreadMessages = ({
   const continuePaused = generationActive ? undefined : onContinuePausedTurn;
   const shouldShowToolCalls = showToolCallDetails ?? showToolCalls ?? false;
   const turns = buildMessageTurns(messages);
-  const changedVersions = versionChanges(messages);
+  const startedVersions = versionStarts(messages);
   const activeTurnMessageIds = activeTurnMessageIdsOf(turns, generationActive);
   // Null when this list renders outside a `Conversation` (the file-chat
   // overlay uses its own scroll container and never wires load-older).
@@ -1211,42 +1212,40 @@ export const ChatThreadMessages = ({
               </ConsultDisclosureScope>
             );
           }
-          if (!stickyUserMessages) {
-            return (
-              <ConsultDisclosureScope key={turn.header.id}>
-                <VersionChangeNotice
-                  version={changedVersions.get(turn.header.id)}
-                />
-                {renderMessageNode(turn.header, turn.index)}
-                {body}
-                {live.afterTurn}
-              </ConsultDisclosureScope>
-            );
-          }
           const headerAuthor = authorOf(turn.header);
           return (
             <ConsultDisclosureScope key={turn.header.id}>
-              <VersionChangeNotice
-                version={changedVersions.get(turn.header.id)}
+              <VersionStartLine
+                openFileFieldId={activeFileFieldId}
+                version={startedVersions.get(turn.header.id)}
+                workspaceId={workspaceId}
               />
-              <StickyUserTurn
-                textDensity={textDensity}
-                authorName={rewrites.othersName(headerAuthor)}
-                headerMessage={turn.header}
-                isGenerating={generationActive}
-                restorationPairs={getFollowingAssistantRestorations(
-                  messages,
-                  turn.index,
-                )}
-                rewriteNote={rewrites.noteOf(turn.header)}
-                scrollRef={scrollRef}
-                sender={headerAuthor}
-                threadRef={threadRef}
-                userMessageEdit={rewriteAction(userMessageEdit)}
-              >
-                {body}
-                {live.afterTurn}
-              </StickyUserTurn>
+              {stickyUserMessages ? (
+                <StickyUserTurn
+                  textDensity={textDensity}
+                  authorName={rewrites.othersName(headerAuthor)}
+                  headerMessage={turn.header}
+                  isGenerating={generationActive}
+                  restorationPairs={getFollowingAssistantRestorations(
+                    messages,
+                    turn.index,
+                  )}
+                  rewriteNote={rewrites.noteOf(turn.header)}
+                  scrollRef={scrollRef}
+                  sender={headerAuthor}
+                  threadRef={threadRef}
+                  userMessageEdit={rewriteAction(userMessageEdit)}
+                >
+                  {body}
+                  {live.afterTurn}
+                </StickyUserTurn>
+              ) : (
+                <>
+                  {renderMessageNode(turn.header, turn.index)}
+                  {body}
+                  {live.afterTurn}
+                </>
+              )}
             </ConsultDisclosureScope>
           );
         })}
@@ -2556,6 +2555,8 @@ type ChatThreadMessagesProps = {
    * inspector) omit it and the card falls back to a generic summary.
    */
   activeFileName?: string | undefined;
+  /** The active file's own id: which version of its document is open. */
+  activeFileFieldId?: string | undefined;
   /** Compact prose is reserved for constrained overlays over a document. */
   textDensity?: "compact" | "default" | undefined;
   /**

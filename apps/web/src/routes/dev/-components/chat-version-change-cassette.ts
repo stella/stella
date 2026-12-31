@@ -8,6 +8,7 @@ const VERSION_2 = {
   fieldId: toSafeId<"field">("01a14063-8701-7101-8768-774f6e586c12"),
   versionId: toSafeId<"entityVersion">("01a14063-8701-7101-8768-774f6e586c22"),
   versionNumber: 2,
+  shownAs: "current" as const,
 };
 
 const VERSION_3 = {
@@ -15,6 +16,7 @@ const VERSION_3 = {
   fieldId: toSafeId<"field">("01a14063-8701-7101-8768-774f6e586c13"),
   versionId: toSafeId<"entityVersion">("01a14063-8701-7101-8768-774f6e586c23"),
   versionNumber: 3,
+  shownAs: "current" as const,
 };
 
 // A chat about a lease that goes on after a new version was saved.

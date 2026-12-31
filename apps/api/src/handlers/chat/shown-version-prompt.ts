@@ -14,6 +14,7 @@ export const askedOnVersionOf = (
         fieldId: shown.fieldId,
         versionId: shown.versionId,
         versionNumber: shown.versionNumber,
+        shownAs: shown.type,
       };
 
 /** Which version of the open file the turn's tools read. */

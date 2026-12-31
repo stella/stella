@@ -1356,6 +1356,7 @@
     "uploadFailed": "Impossibile elaborare il file",
     "usageFallbackNotice": "Quota AI giornaliera esaurita; le risposte continuano sul modello standard.",
     "versionFromHere": "Versione {version} del documento",
+    "versionOpen": "Apri la versione {version} del documento",
     "videoContent": "Video generato",
     "webSearch": {
       "answer": "Riepilogo della ricerca web",
