@@ -576,7 +576,7 @@ const KanbanCardFooter = ({
       {showAuthor && entity.createdBy && (
         <UserIdentity
           as="span"
-          avatarClassName="size-4 text-[9px]"
+          avatarClassName="size-4 text-(length:--avatar-initials-2xs)"
           className="gap-1"
           image={entity.createdByImage}
           name={entity.createdBy}

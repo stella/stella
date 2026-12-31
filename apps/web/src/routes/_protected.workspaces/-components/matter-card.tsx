@@ -286,7 +286,7 @@ export const MatterCard = ({
                     maxVisible={3}
                     members={workspace.members}
                     size="size-5"
-                    textSize="text-[0.5rem]"
+                    textSize="text-(length:--avatar-initials-xs)"
                   />
                 )}
                 <Tooltip

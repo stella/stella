@@ -169,7 +169,7 @@ export const VersionRow = ({
       <div className="flex items-center gap-1.5">
         {author && (
           <UserIdentityAvatar
-            className="size-4 shrink-0 text-[8px]"
+            className="size-4 shrink-0 text-(length:--avatar-initials-2xs)"
             image={author.image}
             name={author.name}
           />
