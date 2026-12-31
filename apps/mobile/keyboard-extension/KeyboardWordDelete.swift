@@ -11,15 +11,14 @@ extension KeyboardKeys {
     followCursor()
 
     stopDeleting()
-    deleteStartTimer = Timer.scheduledTimer(
-      withTimeInterval: Self.deleteRepeatDelay,
-      repeats: false
-    ) { [weak self, weak state] _ in
+    deleteStartTimer = KeyboardTouchTimer.schedule(
+      after: Self.deleteRepeatDelay
+    ) { [weak self, weak state] in
       guard let self, let state, !state.deleteSwipeActive else { return }
-      self.deleteTimer = Timer.scheduledTimer(
-        withTimeInterval: Self.deleteRepeatInterval,
+      self.deleteTimer = KeyboardTouchTimer.schedule(
+        after: Self.deleteRepeatInterval,
         repeats: true
-      ) { [weak self] _ in
+      ) { [weak self] in
         guard let self else { return }
         self.haptics?.keyTap()
         self.deleteBackward()

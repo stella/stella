@@ -445,7 +445,9 @@ const TranscriptionSetting = ({
               </View>
             ) : null}
             {current?.retention ? null : (
-              <Text variant="caption">{t("dictationAudioStorage")}</Text>
+              <Text className="mx-1" variant="caption">
+                {t("dictationAudioStorage")}
+              </Text>
             )}
           </>
         )}
