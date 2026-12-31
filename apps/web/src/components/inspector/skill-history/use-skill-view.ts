@@ -6,7 +6,7 @@ import { skillDetailOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-import { shownSkillState } from "./skill-history.logic";
+import { shownSkillState, skillReading } from "./skill-history.logic";
 
 type UseSkillViewOptions = {
   /** A reader asked to look at the unpublished changes. */
@@ -70,6 +70,11 @@ export const useSkillView = ({
      * read may still be in `detail`: nothing of it is shown.
      */
     missing,
+    /** The copy this person reads; undefined until the skill is read. */
+    reading:
+      skill === undefined
+        ? undefined
+        : skillReading({ access, hasChanges: changes !== null, lookAtDraft }),
     state,
   };
 };

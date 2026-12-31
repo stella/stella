@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import { getRouteApi, useRouter } from "@tanstack/react-router";
 
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import {
   skillFileSearch,
@@ -20,6 +21,7 @@ export function MemberSkillEditorPage({
   organizationId: string;
   skillId: string;
 }) {
+  const { id: userId } = useAuthenticatedUser();
   const proposalId = skillRoute.useSearch({
     select: (search) => search.proposalId,
   });
@@ -42,7 +44,7 @@ export function MemberSkillEditorPage({
     <>
       <SkillLawSuggestions organizationId={organizationId} skillId={skillId} />
       <SkillEditor
-        key={`${organizationId}:${skillId}`}
+        key={`${organizationId}:${userId}:${skillId}`}
         view={view}
         onViewChange={(next) =>
           detached(
