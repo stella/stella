@@ -6,6 +6,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { MalformedXmlReferenceError, XmlReadError } from "@stll/docx-core/xml";
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 import { ZipArchive, ZipError } from "@stll/docx-core/zip";
@@ -613,7 +614,7 @@ describe("docx-parser-host (binary light lane)", () => {
     }
   });
 
-  test("deep-equality: all 5 light operations return identical results in-process and through the binary worker", async () => {
+  test("deep-equality: all 6 light operations return identical results in-process and through the binary worker", async () => {
     const host = createDocxLightWorkerHost();
     try {
       const fixturePath = path.resolve(
@@ -672,6 +673,12 @@ describe("docx-parser-host (binary light lane)", () => {
         }),
       ]);
       expect(wStyle).toEqual(inStyle);
+
+      const [inCheck, wCheck] = await Promise.all([
+        canEditDocxShapes(ab),
+        host.execute({ op: "editCheck", bytes: ab }),
+      ]);
+      expect(wCheck).toEqual({ editable: inCheck });
     } finally {
       host.shutdown();
     }

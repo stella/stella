@@ -28,7 +28,8 @@ type EndEditsOptions = {
   workspaceId: SafeId<"workspace">;
   /** Which of the matter's open edits end. */
   where: SQL;
-  reason: Exclude<DesktopEditCloseReason, "access_removed">;
+  /** One the row has no value for stands in the audit log alone. */
+  reason: Exclude<DesktopEditCloseReason, "access_removed"> | "read_only_base";
   /** Who ends them; everybody else whose text is kept is told. */
   actorUserId: SafeId<"user">;
   now: Date;
@@ -74,7 +75,8 @@ export const endEditsKeepingText = async ({
         to: status,
         set: {
           closedAt: now,
-          closeReason: status === "revoked" ? reason : null,
+          closeReason:
+            status === "revoked" && reason !== "read_only_base" ? reason : null,
         },
       },
       recordTransitionAuditEvent: (_tx, rows) => {

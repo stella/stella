@@ -52,11 +52,17 @@ import {
 import { readHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
 import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
+  type DesktopEditableFileContent,
   giveOutDraftLink,
   presignDesktopEditFileDownload,
   readCurrentDesktopEditTarget,
   readVersionDesktopEditTarget,
 } from "@/api/lib/entity-versions/desktop-edit-session-utils";
+import {
+  READ_ONLY_DOCX_MESSAGE,
+  readStoredDocxUse,
+  type StoredDocxUse,
+} from "@/api/lib/entity-versions/docx-edit-check";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   decideFolioCollabRoomsOnReplace,
@@ -258,6 +264,14 @@ const lockEditTarget = async (
     : null;
 };
 
+const sourceChangedError = () =>
+  new HandlerError({
+    status: 409,
+    code: "entity_transfer_source_changed",
+    retryable: true,
+    message: "The source changed. Try opening it again.",
+  });
+
 const SHARED_EDIT_REFUSALS = {
   editing: SHARED_EDIT_REFUSAL_MESSAGES["edit-session-open"],
   unsaved: SHARED_EDIT_REFUSAL_MESSAGES["unsaved-shared-edit"],
@@ -405,7 +419,7 @@ const startsFromShown = (
 
 type OwnSession =
   | { type: "none" }
-  | { type: "superseded"; endedSessionId: SafeId<"desktopEditSession"> }
+  | { type: "superseded"; session: ExistingOpenDesktopEditSession }
   | {
       type: "open";
       session: ExistingOpenDesktopEditSession;
@@ -421,11 +435,11 @@ const versionsOfOwnEdit = ({
     ? [baseVersionId]
     : [baseVersionId, versions.currentVersionId];
 
-/** The person's own edit to continue, once those that cannot go on ended. */
+/** The person's own edit to continue, or the one a newer version replaces. */
 const takeUpOwnSession = async (
   params: Parameters<typeof expireStaleOwnDesktopEditSessions>[0],
 ): Promise<OwnSession> => {
-  const { entityId, now, propertyId, recordAuditEvent, tx } = params;
+  const { entityId, propertyId, tx } = params;
   await expireStaleOwnDesktopEditSessions(params);
   const session = await readExistingOpenDesktopEditSession({
     entityId,
@@ -443,8 +457,7 @@ const takeUpOwnSession = async (
   if (session.checkpointUpdatedAt !== null || newerVersionNumber === null) {
     return { type: "open", session, versions };
   }
-  await endSupersededSession({ tx, session, now, recordAuditEvent });
-  return { type: "superseded", endedSessionId: session.id };
+  return { type: "superseded", session };
 };
 
 const buildExistingOpenDesktopEditSessionResponse = async ({
@@ -695,9 +708,26 @@ export const openDesktopEditSessionHandler = async function* ({
     }),
   );
 
-  type RunOpenSessionResult = Result<
+  /** The file an editor would start from, while nobody checked it. */
+  type UncheckedBase = {
+    unchecked: {
+      versionId: SafeId<"entityVersion">;
+      fileContent: DesktopEditableFileContent;
+      /** The edit's own saved text, handed out instead of the file. */
+      hasSavedText: boolean;
+    };
+  };
+
+  type CheckedBase = {
+    versionId: SafeId<"entityVersion">;
+    fileId: string;
+    use: Exclude<StoredDocxUse, "read-only">;
+  };
+
+  type RunOpenSessionResult<TPending = never> = Result<
     | OpenDesktopEditSessionResponse
     | null
+    | TPending
     | {
         error: {
           code?:
@@ -708,14 +738,25 @@ export const openDesktopEditSessionHandler = async function* ({
           statusCode: 400 | 403 | 409;
         };
       },
-    SafeDbError | HandlerError<409>
+    SafeDbError | HandlerError<409 | 422 | 503>
   >;
 
-  const runOpenSession = async ({
+  type RunOpenSessionOptions = { allowInsert: boolean };
+
+  const runOpenSessionOn = async ({
     allowInsert,
-  }: {
-    allowInsert: boolean;
-  }): Promise<RunOpenSessionResult> => {
+    checked,
+  }: RunOpenSessionOptions & {
+    checked: CheckedBase | null;
+  }): Promise<RunOpenSessionResult<UncheckedBase>> => {
+    const mayStartFrom = ({
+      versionId,
+      fileContent,
+      hasSavedText,
+    }: UncheckedBase["unchecked"]) =>
+      checked?.versionId === versionId &&
+      checked.fileId === fileContent.id &&
+      (checked.use === "editable" || hasSavedText);
     const endedSessionIds: SafeId<"desktopEditSession">[] = [];
     const result = await safeDb(async (tx) => {
       const locked = await lockEditTarget(
@@ -748,9 +789,6 @@ export const openDesktopEditSessionHandler = async function* ({
         workspaceId,
       });
 
-      if (own.type === "superseded") {
-        endedSessionIds.push(own.endedSessionId);
-      }
       const shownFile = { shownFieldId, entityId, propertyId };
       const shown = await readShownVersion({ ...shownFile, tx, workspaceId });
       if (own.type === "open") {
@@ -770,6 +808,28 @@ export const openDesktopEditSessionHandler = async function* ({
               });
         if (refusal !== null) {
           return { value: refusal };
+        }
+        const { baseVersionId, fileType } = existingSession;
+        if (onExpiry === "finalize" && fileType === "docx") {
+          const base = await readVersionDesktopEditTarget({
+            entityVersionId: baseVersionId,
+            fileType,
+            propertyId,
+            tx,
+            workspaceId,
+          });
+          // Without its base file an edit still hands out its saved text, and
+          // can make no version.
+          if (base) {
+            const unchecked = {
+              versionId: baseVersionId,
+              fileContent: base.fileContent,
+              hasSavedText: existingSession.checkpointUpdatedAt !== null,
+            };
+            if (!mayStartFrom(unchecked)) {
+              return { value: { unchecked } };
+            }
+          }
         }
         return {
           value: await buildExistingOpenDesktopEditSessionResponse({
@@ -826,6 +886,21 @@ export const openDesktopEditSessionHandler = async function* ({
       });
       if (refusal !== null) {
         return { value: refusal };
+      }
+      const unchecked = {
+        versionId: currentTarget.baseVersionId,
+        fileContent: currentTarget.fileContent,
+        hasSavedText: false,
+      };
+      if (onExpiry === "finalize" && !mayStartFrom(unchecked)) {
+        return { value: { unchecked } };
+      }
+
+      // Nothing refuses this open any more, so the edit it replaces can end.
+      if (own.type === "superseded") {
+        const { session } = own;
+        await endSupersededSession({ tx, session, now, recordAuditEvent });
+        endedSessionIds.push(session.id);
       }
 
       const sessionId = createSafeId<"desktopEditSession">();
@@ -905,14 +980,7 @@ export const openDesktopEditSessionHandler = async function* ({
           return Result.err(currentTarget.error);
         }
         if (!currentTarget.value) {
-          return Result.err(
-            new HandlerError({
-              status: 409,
-              code: "entity_transfer_source_changed",
-              retryable: true,
-              message: "The source changed. Try opening it again.",
-            }),
-          );
+          return Result.err(sourceChangedError());
         }
       }
       return Result.err(result.error);
@@ -922,6 +990,61 @@ export const openDesktopEditSessionHandler = async function* ({
       closeSessionConnections(sessionId);
     }
     return Result.ok(result.value.value);
+  };
+
+  // The file is read between two transactions, so no lock waits for storage.
+  // The second one opens only on the file that was checked.
+  const runOpenSession = async (
+    options: RunOpenSessionOptions,
+  ): Promise<RunOpenSessionResult> => {
+    const first = await runOpenSessionOn({
+      ...options,
+      checked: null,
+    });
+    if (
+      Result.isError(first) ||
+      first.value === null ||
+      !("unchecked" in first.value)
+    ) {
+      return first.map((value) =>
+        value !== null && "unchecked" in value
+          ? panic("An unchecked document was opened")
+          : value,
+      );
+    }
+    const { versionId, fileContent, hasSavedText } = first.value.unchecked;
+    const checked = await readStoredDocxUse({
+      fileContent,
+      organizationId,
+      workspaceId,
+      priority: "interactive",
+    });
+    if (Result.isError(checked)) {
+      return Result.err(checked.error);
+    }
+    const use = checked.value;
+    if (
+      use === "read-only" ||
+      // Text already saved is handed out also where its file is gone.
+      (use === "unavailable" && !hasSavedText)
+    ) {
+      return Result.err(
+        new HandlerError({
+          status: 422,
+          code: "entity_read_only",
+          message: READ_ONLY_DOCX_MESSAGE,
+        }),
+      );
+    }
+    const second = await runOpenSessionOn({
+      ...options,
+      checked: { versionId, fileId: fileContent.id, use },
+    });
+    return second.andThen((value) =>
+      value !== null && "unchecked" in value
+        ? Result.err(sourceChangedError())
+        : Result.ok(value),
+    );
   };
 
   let firstAttempt = await runOpenSession({ allowInsert: true });

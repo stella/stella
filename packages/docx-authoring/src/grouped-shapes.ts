@@ -15,6 +15,25 @@ const DRAWINGS = new Set([
   "roundrect",
   "shape",
 ]);
+// Inline containers whose text box the editor does not write back.
+const CONTAINERS = new Set([
+  "bdo",
+  "customXml",
+  "dir",
+  "fldSimple",
+  "hyperlink",
+  "smartTag",
+]);
+// Of these, the ones that write back a content control right inside them, as
+// long as it holds no tracked change.
+const CONTROL_KEEPERS = new Set(["fldSimple", "hyperlink"]);
+const REVISIONS = new Set(["del", "ins", "moveFrom", "moveTo"]);
+const WORD_NAMESPACES: ReadonlySet<string | undefined> = new Set([
+  OOXML_NS.w,
+  "http://purl.oclc.org/ooxml/wordprocessingml/main",
+]);
+const localName = (element: XmlElement | null | undefined) =>
+  element?.name?.split(":").at(-1) ?? "";
 type Picture = { parts: number; box: boolean };
 
 const canEditStory = (xml: string): boolean => {
@@ -24,17 +43,43 @@ const canEditStory = (xml: string): boolean => {
   const pictures = new WeakMap<XmlElement, Picture>();
   const fallback = new WeakSet<XmlElement>();
   const groups: Picture[] = [];
+  const contained = new WeakMap<XmlElement, "unwritten" | "control">();
+  const containedBoxes: XmlElement[] = [];
   const scan = scanStreamingXmlElements(
     xml,
     ({ element, parent }) => {
       const ns = element.namespaceUri;
-      const name = element.name?.split(":").at(-1) ?? "";
+      const name = localName(element);
       if (
         (ns === OOXML_NS.mc && name === "Fallback") ||
         (parent && fallback.has(parent))
       ) {
         fallback.add(element);
         return;
+      }
+      const isWord = WORD_NAMESPACES.has(ns);
+      let place = parent && contained.get(parent);
+      if ((isWord && name === "p") || name === "wgp" || name === "wpc") {
+        // A paragraph and a drawing group each start anew.
+        place = undefined;
+      } else if (
+        isWord &&
+        (CONTAINERS.has(name) || (place === "control" && REVISIONS.has(name)))
+      ) {
+        place = "unwritten";
+      } else if (
+        isWord &&
+        name === "sdt" &&
+        place !== undefined &&
+        CONTROL_KEEPERS.has(localName(parent))
+      ) {
+        place = "control";
+      }
+      if (place !== undefined) {
+        contained.set(element, place);
+      }
+      if (place === "unwritten" && isWord && name === "txbxContent") {
+        containedBoxes.push(element);
       }
       if (ns === OOXML_NS.w && name === "pict") {
         const next = { parts: 0, box: false };
@@ -59,6 +104,7 @@ const canEditStory = (xml: string): boolean => {
   );
   return (
     scan.status === "scanned" &&
+    containedBoxes.length === 0 &&
     !groups.some((picture) => picture.box && picture.parts > 1)
   );
 };

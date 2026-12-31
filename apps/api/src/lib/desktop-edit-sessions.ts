@@ -772,6 +772,8 @@ type VersionConflictOptions = {
   /** What the document's shared edits hold against a new version. */
   sharedEdit: FolioCollabRoomsOnReplace["type"];
   onConflict: "discard" | undefined;
+  /** Whether the draft may become a version of the document it started from. */
+  publishable: boolean;
 };
 
 /**
@@ -784,12 +786,16 @@ export const resolveEditVersionConflict = ({
   currentVersionId,
   sharedEdit,
   onConflict,
+  publishable,
 }: VersionConflictOptions) => {
   const diverged =
     session.baseVersionId !== currentVersionId || sharedEdit !== "replaceable";
   const browser = isBrowserDraft(session);
   if (onConflict === "discard") {
     return diverged && browser ? "discard" : "stale";
+  }
+  if (!publishable) {
+    return "keep";
   }
   if (!diverged) {
     return "continue";
