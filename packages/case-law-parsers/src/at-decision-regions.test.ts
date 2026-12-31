@@ -148,7 +148,7 @@ const RIS_CASES: readonly RisCase[] = [
     expected: [
       ["Der Verwaltungsgerichtshof hat über den Antrag", "intro"],
       ["Gemäß § 30 Abs. 2 VwGG", "holding"],
-      ["7 Dem Antrag war daher", "argumentation"],
+      ["Dem Antrag war daher", "argumentation"],
       ["Wien, am 2. Jänner 2026", "closing"],
     ],
   },
