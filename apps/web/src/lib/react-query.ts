@@ -344,20 +344,17 @@ export const settlePageParts = async (
   onError: (error: unknown) => void,
 ): Promise<void> => {
   const drawn = new AbortController();
-  const settled = Result.tryPromise({ try: read, catch: (cause) => cause });
+  const attempt = async (run: () => Promise<unknown>) =>
+    await Result.tryPromise({ try: run, catch: (cause) => cause });
   await Promise.race([
-    settled.then((result) => {
+    attempt(read).then((result) => {
       if (Result.isError(result)) {
         onError(result.error);
       }
       return undefined;
     }),
-    // Whether the wait ran its full length: the parts' arrival ends it early.
-    Result.tryPromise({
-      try: async () =>
-        await sleep(PAGE_PARTS_WAIT_MS, { signal: drawn.signal }),
-      catch: (cause) => cause,
-    }).then((wait) => Result.isOk(wait)),
+    // The parts' arrival ends the wait early, which is no failure.
+    attempt(async () => await sleep(PAGE_PARTS_WAIT_MS, drawn)),
   ]);
   drawn.abort();
 };
