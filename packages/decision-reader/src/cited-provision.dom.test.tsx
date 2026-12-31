@@ -29,7 +29,8 @@ const { createRoot } = await import("react-dom/client");
 const { fakeReaderAdapters } = await import("../tests/reader-adapters");
 const { CitedProvisionExpansion, CitedProvisionPeek } =
   await import("./cited-provision");
-const { BlockRenderer } = await import("./document-ast-text");
+const { BlockRenderer, documentTargets, ReaderDocumentTargets } =
+  await import("./document-ast-text");
 const { DecisionReaderProvider } = await import("./reader-adapters");
 const { SourceLinkPolicyProvider } = await import("./source-link-policy");
 
@@ -220,16 +221,18 @@ describe("decision text and cited provisions", () => {
     }
     const reader = await mount(
       <article>
-        {edition.blocks.map((block) => (
-          <BlockRenderer
-            key={block.id}
-            variant="case-law"
-            block={block}
-            activeMatchIndex={-1}
-            rangesByPieceId={{}}
-            noteBackJumpTo={block.anchorId}
-          />
-        ))}
+        <ReaderDocumentTargets value={documentTargets(edition.blocks)}>
+          {edition.blocks.map((block) => (
+            <BlockRenderer
+              key={block.id}
+              variant="case-law"
+              block={block}
+              activeMatchIndex={-1}
+              rangesByPieceId={{}}
+              noteBackJumpTo={block.anchorId}
+            />
+          ))}
+        </ReaderDocumentTargets>
       </article>,
     );
     const call =

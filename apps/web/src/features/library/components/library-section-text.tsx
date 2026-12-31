@@ -5,6 +5,8 @@ import { useTranslations } from "use-intl";
 import { footnoteParts } from "@stll/decision-reader/decision-text.logic";
 import {
   BlockRenderer,
+  documentTargets,
+  ReaderDocumentTargets,
   ReaderNoteTargets,
 } from "@stll/decision-reader/document-ast-text";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -43,9 +45,10 @@ export const LibrarySectionText = ({
   }
   // PDF note bodies remain in printed order among page blocks. DOCX
   // supplies a separate list of note bodies for the section.
+  const noteBlocks = notes.flatMap((note) => note.blocks);
   const { headIds, backJumpAnchorByLastId } = footnoteParts([
     ...blocks,
-    ...notes.flatMap((note) => note.blocks),
+    ...noteBlocks,
   ]);
   const renderBlock = (block: Block) => (
     <BlockRenderer
@@ -58,7 +61,9 @@ export const LibrarySectionText = ({
     />
   );
   return (
-    <>
+    <ReaderDocumentTargets
+      value={documentTargets(blocks, { notes, marks: targets })}
+    >
       <ReaderNoteTargets value={targets}>
         {blocks.map(renderBlock)}
       </ReaderNoteTargets>
@@ -77,6 +82,6 @@ export const LibrarySectionText = ({
           </div>
         </section>
       ) : null}
-    </>
+    </ReaderDocumentTargets>
   );
 };

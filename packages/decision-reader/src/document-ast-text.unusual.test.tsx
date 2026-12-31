@@ -10,7 +10,11 @@ import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
 import { fakeReaderAdapters } from "../tests/reader-adapters";
-import { BlockRenderer } from "./document-ast-text";
+import {
+  BlockRenderer,
+  documentTargets,
+  ReaderDocumentTargets,
+} from "./document-ast-text";
 import { ReaderPresentationProvider } from "./reader-adapters";
 
 const { messages } = fakeReaderAdapters;
@@ -18,15 +22,17 @@ const { messages } = fakeReaderAdapters;
 const renderBlocks = (blocks: readonly Block[]): string =>
   renderToStaticMarkup(
     <ReaderPresentationProvider adapters={{ messages }}>
-      {blocks.map((block) => (
-        <BlockRenderer
-          activeMatchIndex={-1}
-          block={block}
-          key={block.id}
-          rangesByPieceId={{}}
-          variant="case-law"
-        />
-      ))}
+      <ReaderDocumentTargets value={documentTargets(blocks)}>
+        {blocks.map((block) => (
+          <BlockRenderer
+            activeMatchIndex={-1}
+            block={block}
+            key={block.id}
+            rangesByPieceId={{}}
+            variant="case-law"
+          />
+        ))}
+      </ReaderDocumentTargets>
     </ReaderPresentationProvider>,
   );
 
@@ -110,27 +116,100 @@ test("all supported list depths render without flattening their anchors", () => 
   }
 });
 
-test("a footnote reference to a missing anchor stays a static in-document link", () => {
-  const markup = renderBlocks([
-    {
-      anchorId: "reference",
-      id: "reference",
-      inlines: [
-        { text: "Text", type: "text" },
-        {
-          children: [{ text: "9", type: "text" }],
-          href: "#missing-note",
-          type: "link",
-        },
-      ],
-      plainText: "Text9",
-      type: "paragraph",
-    },
-  ]);
+test.each([undefined, { type: "footnote", label: "9" }] as const)(
+  "a reference to a missing anchor is text a reader can copy",
+  (note) => {
+    const markup = renderBlocks([
+      paragraph("reference", "Text9", {
+        inlines: [{ text: "Text", type: "text" }, linkTo("#missing-note", "9")],
+        note,
+      }),
+    ]);
+    expect(markup).toContain("Text9");
+    expect(markup).not.toContain("missing-note");
+    expect(markup).not.toContain("reader-note-ref");
+  },
+);
 
-  expect(markup).toContain('aria-label="9"');
-  expect(markup).toContain('href="#missing-note"');
-  expect(markup).toContain(">9</a>");
+const linkTo = (
+  href: string,
+  text: string,
+): ParagraphBlock["inlines"][number] => ({
+  children: [{ text, type: "text" }],
+  href,
+  type: "link",
+});
+
+test("a link in a note leads back only to the block that calls the note", () => {
+  const document = (noteInlines: ParagraphBlock["inlines"], noteId?: string) =>
+    renderBlocks([
+      paragraph("p-3", "Statement12", {
+        inlines: [
+          { text: "Statement", type: "text" },
+          { type: "superscript", children: [linkTo("#fn%2D12", "12")] },
+        ],
+      }),
+      paragraph("p-12", "The limitation period."),
+      paragraph("fn-12", "note", {
+        inlines: noteId === undefined ? noteInlines : [],
+        note: { type: "footnote", label: "12", noteId },
+      }),
+      ...(noteId === undefined
+        ? []
+        : [
+            paragraph("fn-12-more", "note", {
+              inlines: noteInlines,
+              note: { type: "footnote", label: "12", noteId },
+            }),
+          ]),
+    ]);
+  const marks = (markup: string) => markup.split("reader-note-ref").length - 1;
+  // The call itself is one mark; a way back is the second, whatever it shows.
+  for (const label of ["12", "[12]", "¹²", "↑", "Back"]) {
+    for (const noteId of [undefined, "n12"]) {
+      expect(marks(document([linkTo("#p-3", label)], noteId))).toBe(2);
+      expect(marks(document([linkTo("#p-12", label)], noteId))).toBe(1);
+      expect(marks(document([linkTo("#missing", label)], noteId))).toBe(1);
+    }
+  }
+  const words = document([
+    { text: "See ", type: "text" },
+    linkTo("#p-12", "[12]"),
+    { text: " and ", type: "text" },
+    linkTo("#missing", "[99]"),
+  ]);
+  expect(words).toContain('href="#p-12"');
+  expect(words).toContain(" and [99]");
+});
+
+test("a note whose anchor reads like another note's id is not that note", () => {
+  const markup = renderBlocks([
+    paragraph("p-12", "Text1", { inlines: [linkTo("#fn-a", "1")] }),
+    paragraph("fn-a", "First.", {
+      note: { type: "footnote", label: "1", noteId: "shared" },
+    }),
+    paragraph("shared", "see paragraph 12", {
+      inlines: [linkTo("#p-12", "paragraph 12")],
+      note: { type: "footnote", label: "2" },
+    }),
+  ]);
+  expect(markup.split("reader-note-ref").length - 1).toBe(1);
+});
+
+test("a percent-encoded link reaches the note it names", () => {
+  const call = (href: string) =>
+    renderBlocks([
+      paragraph("p-1", "Text1", { inlines: [linkTo(href, "1")] }),
+      paragraph("fn:12", "First footnote.", {
+        note: { type: "footnote", label: "1" },
+      }),
+    ]);
+  for (const href of ["#fn%3A12", "#fn:12"]) {
+    const markup = call(href);
+    expect(markup).toContain("reader-note-ref");
+    expect(markup).toContain('href="#fn:12"');
+  }
+  expect(call("#fn%E0%A4%A")).not.toContain("reader-note-ref");
 });
 
 test("anonymized names and mixed-direction text preserve the source wording", () => {
