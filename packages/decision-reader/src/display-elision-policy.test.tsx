@@ -36,8 +36,15 @@ const renderBlock = (text: string) => (
 
 describe("display elision policy", () => {
   test("a court document marks the publisher's letter spacing as elided", () => {
-    const markup = renderToStaticMarkup(renderBlock(SPACED_LETTERS));
+    const heading = "R O Z S U D E K";
+    const markup = renderToStaticMarkup(renderBlock(heading));
     expect(markup).toContain(ELIDED);
+    expect(renderedText(markup)).toBe(heading);
+  });
+
+  test("ordinary initials remain visible in a court document", () => {
+    const markup = renderToStaticMarkup(renderBlock(SPACED_LETTERS));
+    expect(markup).not.toContain(ELIDED);
     expect(renderedText(markup)).toBe(SPACED_LETTERS);
   });
 

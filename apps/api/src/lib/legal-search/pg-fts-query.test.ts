@@ -98,3 +98,19 @@ describe("buildPgFtsSearchSql", () => {
     ]);
   });
 });
+
+test("the full text predicate uses the same spacing as the indexed passage", () => {
+  const dialect = new PgDialect();
+  const compiled = dialect.sqlToQuery(
+    buildPgFtsSearchSql({
+      configs,
+      query: "Osoby A B C D oraz   p r á v a   stron",
+      refs,
+    }).predicate,
+  );
+  expect(compiled.params).toContain("Osoby A B C D oraz práva stron");
+  const phrase = dialect.sqlToQuery(
+    buildPgFtsSearchSql({ configs, query: '"D E C I S Ã O"', refs }).predicate,
+  );
+  expect(phrase.params).toContain('"DECISÃO"');
+});

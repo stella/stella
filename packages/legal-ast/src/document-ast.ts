@@ -1,3 +1,6 @@
+// parser-output-unchanged: Recorded outputs retain identical letter spacing for sources keeping their versions.
+// parser-output-unchanged: [case-law-citations] Replay preserves the derived citation stream across the spacing changes.
+// parser-output-unchanged: [case-law-reviews] Replay preserves the derived review stream across the spacing changes.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 import { panic } from "better-result";
 /**
@@ -644,7 +647,7 @@ export const plainTextOf = (inlines: readonly Inline[]): string =>
  * The lookbehind anchors the match at the run's first character.
  */
 const SPACE_BEFORE_NEWLINE = /(?<![ \t])[ \t]+\n/gu;
-const NO_BREAK_SPACE = /\u00a0/gu;
+const WORD_SPACES = /[ \u00a0]+/gu;
 
 /**
  * `inlines` reduced to the text that feeds search and AI reads: the raw
@@ -662,12 +665,11 @@ const NO_BREAK_SPACE = /\u00a0/gu;
  * stored beside it.
  */
 export const projectPlainText = (inlines: readonly Inline[]): string =>
-  collapseSpacedLetters(
-    flattenInlineText(inlines)
-      .replace(NO_BREAK_SPACE, " ")
-      .replace(SPACE_BEFORE_NEWLINE, "\n")
-      .trim(),
-  );
+  // A no-break space still distinguishes words while reading emphasis.
+  collapseSpacedLetters(flattenInlineText(inlines))
+    .replace(WORD_SPACES, " ")
+    .replace(SPACE_BEFORE_NEWLINE, "\n")
+    .trim();
 
 /**
  * A table cell on the wire, with the rebuildable `plainText` absent.

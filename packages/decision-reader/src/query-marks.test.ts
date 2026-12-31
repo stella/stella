@@ -246,3 +246,12 @@ describe("the folded text's map back to the original", () => {
     );
   });
 });
+
+test("a copied phrase marks the spaced word and leaves initials separate", () => {
+  const printed = "Osoby A B C D oraz   p r á v a   stron";
+  expect(foldMarkText(printed).text).toBe("osoby a b c d oraz prava stron");
+  expect(queryMarkRanges(printed, queryHighlightTokens("ABCD"))).toEqual([]);
+  expect(queryMarkRanges("práva", queryHighlightTokens(printed))).toEqual([
+    { start: 0, end: 5 },
+  ]);
+});

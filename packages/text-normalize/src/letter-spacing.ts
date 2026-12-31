@@ -1,3 +1,6 @@
+// parser-output-unchanged: Recorded outputs retain identical letter spacing for sources keeping their versions.
+// parser-output-unchanged: [case-law-citations] Replay preserves the derived citation stream across the spacing changes.
+// parser-output-unchanged: [case-law-reviews] Replay preserves the derived review stream across the spacing changes.
 /**
  * Letter-spaced emphasis read back as the words it spells.
  *
@@ -21,10 +24,11 @@
  *
  * The rules, each on evidence the text itself carries:
  *
- * - A run of single letters joined by single spaces is a spaced word when it
- *   is long enough that no sentence writes it, four letters at least.
+ * - Four letters qualify a run for inspection. It needs its own boundaries,
+ *   an intact witness or a recognized court word. A rejected long run
+ *   cannot lend evidence to a short one or inherit it from a neighbour.
  * - A shorter run (`s e`) is a spaced word beside one, across wide gaps, or
- *   set apart by a wide gap in a text that spaces a long word elsewhere,
+ *   when a reflexive particle is set apart from a spaced verb elsewhere,
  *   unless it is a row of words a sentence writes (`i o`, `a v`): the
  *   one-letter words are conjunctions and prepositions, and a preposition
  *   takes an object, so it never stands before another one-letter word
@@ -79,6 +83,8 @@ export type LetterSpacingOptions = {
    * guess.
    */
   readonly documentWords?: ReadonlyMap<string, number>;
+  /** Plain text can attest entire runs without licensing repair of split chunks. */
+  readonly chunks?: "uniform" | "uneven";
   /** Words independently recognized as section markers by the caller. */
   readonly spacedWords?: ReadonlySet<string>;
   /**
@@ -88,8 +94,8 @@ export type LetterSpacingOptions = {
   readonly setApart?: boolean;
   /**
    * The source sets this text apart as letter-spaced emphasis as a whole
-   * (one formatting node per letter): every run of single letters in it is
-   * a spaced word, however short. See {@link isLetterSpacedEmphasis}.
+   * (one formatting node per letter). This also admits short words.
+   * See {@link isLetterSpacedEmphasis}.
    */
   readonly emphasis?: boolean;
 };
@@ -199,20 +205,156 @@ const isSetApartRun = (tokens: readonly Token[], run: Run): boolean => {
   );
 };
 
-/**
- * A short run in a text that spaces a long word elsewhere: lowercase, no
- * mark on its last letter, a wide gap on at least one side, and not a row
- * of words. A file's text layer keeps the gaps only roughly (`Žalobcovi
- * s a náhrada …  n e p r i z n á v a.`), so one side is enough.
- */
-const isShortRunOfSpacedText = (tokens: readonly Token[], run: Run): boolean =>
-  !run.marked &&
-  (isWideGap(run.start === 0 ? undefined : tokens[run.start]?.gap) ||
-    isWideGap(tokens[run.end]?.gap)) &&
-  tokens
-    .slice(run.start, run.start + run.letters)
-    .every(({ text }) => LOWERCASE_LETTER_RE.test(text)) &&
-  !isRowOfWords(lettersOf(tokens, run));
+// These words also occur inside a sentence without any change of type.
+// Match the entire run: a further letter may start the following clause.
+const INLINE_WORDS = new Set([
+  "rozhodl",
+  "rozhodol",
+  "takto",
+  "zamítá",
+  "odmítá",
+  "zrušuje",
+  "odstavce",
+  "oddala",
+  "oddalił",
+  "postanawia",
+  "uchylił",
+  "teda",
+  "důvodů",
+  "odsudzuje",
+  "sprawa",
+  "práva",
+  "veci",
+  "zasada",
+]);
+
+const HEADING_WORDS = new Set(["decisão", "despacho", "usnesení", "rozsudek"]);
+
+const LATIN_POINT_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+// A continuous line of letters can be a whole passage with
+// its word gaps lost. Beyond this bound require independent evidence.
+const MAX_UNWITNESSED_LINE = 20;
+
+// Isolated queries can be excerpts from a list of parties or points.
+const PARTY_LETTERS =
+  /^(?:[wz]?\p{Lu}(?:[aix][wz]?\p{Lu})+[aiwz]?|\p{Lu}{2,}[ai][wz])$/u;
+const POINT_LETTERS = /^\p{Ll}i\p{Ll}[iwz]$/u;
+const TITLE_SEQUENCE = /^(?:\p{Lu}\p{Ll}{2,}){2,}$/u;
+const CLAUSE = /^(?:čím|tým)\p{Ll}{4,}|\p{Ll}{4,}saza\p{Ll}{3,}/u;
+
+// With the word gap lost, a preposition and adjective, two auxiliaries
+// or a court word and a conjunction can look like one spaced heading.
+const hasExtraWord = (key: string): boolean => {
+  const prefix = key.slice(0, -1);
+  return (
+    /^(?:zane.+[áéý]|nie(?:je|sú))$/u.test(key) ||
+    HEADING_WORDS.has(prefix) ||
+    HEADING_WORDS.has(key.slice(1)) ||
+    (INLINE_WORDS.has(prefix) && ONE_LETTER_WORDS.has(key.slice(-1)))
+  );
+};
+
+const isSingleHeading = (word: string): boolean =>
+  !LATIN_POINT_LABELS.includes(word) &&
+  !TITLE_SEQUENCE.test(word) &&
+  !PARTY_LETTERS.test(word) &&
+  !POINT_LETTERS.test(word) &&
+  !CLAUSE.test(word.toLowerCase());
+
+const hasInlineEmphasis = (
+  tokens: readonly Token[],
+  run: Run,
+  word: string,
+): boolean => {
+  const key = word.toLowerCase();
+  const after = tokens[run.end];
+  const left = isWideGap(tokens[run.start]?.gap);
+  const right = isWideGap(after?.gap);
+  // A comma or stop spaced as another letter closes emphasis. An
+  // attached stop alone is also common on initials and abbreviations.
+  const last = tokens[run.end - 1]?.text ?? "";
+  const spacedMark = /^[.,]$/u.test(last);
+  return (
+    (!left && spacedMark && !ONE_LETTER_WORDS.has(key.slice(-1))) ||
+    (right &&
+      last.endsWith(".") &&
+      /\p{M}$/u.test(normalizeUnicode(key, "NFD"))) ||
+    (/^\p{Lu}/u.test(word) && (right || run.marked)) ||
+    (left && (last.endsWith(":") || after?.text.startsWith(":") === true))
+  );
+};
+
+const hasPrintedGap = (gap: string | undefined): boolean =>
+  gap !== undefined && isWideGap(gap) && !gap.includes("\n");
+
+const isAttested = (
+  key: string,
+  { spacedWords, documentWords }: LetterSpacingOptions,
+): boolean =>
+  spacedWords?.has(key) === true || (documentWords?.get(key) ?? 0) > 0;
+
+const hasWordEvidence = (
+  tokens: readonly Token[],
+  run: Run,
+  options: LetterSpacingOptions,
+): boolean => {
+  if (run.letters > MAX_SPACED_WORD_LENGTH) {
+    return false;
+  }
+  const word = normalizeUnicode(
+    tokens
+      .slice(run.start, run.start + run.letters)
+      .map(({ text }) => text)
+      .join("")
+      .replaceAll(MARKS_RE, ""),
+    "NFC",
+  );
+  const key = word.toLowerCase();
+  const before = tokens[run.start]?.gap;
+  const after = tokens[run.end];
+  const left = isWideGap(before);
+  const right = isWideGap(after?.gap);
+  const separated =
+    (run.start > 0 && hasPrintedGap(before)) || hasPrintedGap(after?.gap);
+  // A quoted initial letter still belongs to this run. Joining only the
+  // tail would make a new word without its first letter.
+  if (
+    !left &&
+    /^[„“«"‘(]\p{L}\p{M}*$/u.test(tokens[run.start - 1]?.text ?? "")
+  ) {
+    return false;
+  }
+  if (hasExtraWord(key)) {
+    return false;
+  }
+  const witnessed = isAttested(key, options);
+  if (left && right) {
+    return (
+      separated ||
+      ((run.letters <= MAX_UNWITNESSED_LINE || witnessed) &&
+        isSingleHeading(word))
+    );
+  }
+  // An all-caps heading may run straight into the first sentence.
+  if (word === word.toUpperCase()) {
+    const next = after?.text ?? "";
+    return (
+      (HEADING_WORDS.has(key) && /^\p{Lu}/u.test(next)) ||
+      (left && /^[–—-]$/u.test(next))
+    );
+  }
+  // A capital inside the run is an initial or another word.
+  if (!/^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word)) {
+    return false;
+  }
+  return (
+    INLINE_WORDS.has(key) ||
+    witnessed ||
+    separated ||
+    hasInlineEmphasis(tokens, run, word)
+  );
+};
 
 /**
  * Most words a short run may sit from a long spaced word, every gap between
@@ -278,29 +420,44 @@ const spacedRunsOf = (
       !MARKED_LETTER_RE.test(text) &&
       !TRAILING_MARK_RE.test(text),
   );
-  // In a text that is all single letters there is no prose to protect.
-  const ordinaryRuns = new Set(
-    hasOrdinaryWords || options.setApart === true
-      ? runs.filter((run) => isRowOfWords(lettersOf(tokens, run)))
-      : [],
-  );
-  const strongRuns = runs.filter(
-    (run) => run.letters >= STRONG_RUN_LETTERS && !ordinaryRuns.has(run),
-  );
+  const ordinaryRuns = new Set<Run>();
+  const strongRuns = new Set<Run>();
+  for (const run of runs) {
+    if (
+      (hasOrdinaryWords || options.setApart === true) &&
+      isRowOfWords(lettersOf(tokens, run))
+    ) {
+      ordinaryRuns.add(run);
+    } else if (run.letters >= STRONG_RUN_LETTERS) {
+      if (hasWordEvidence(tokens, run, options)) {
+        strongRuns.add(run);
+      } else {
+        ordinaryRuns.add(run);
+      }
+    } else if (
+      tokens[run.end]?.gap === LETTER_GAP &&
+      !/^(?:se|sa|nie|je|sú)$/u.test(lettersOf(tokens, run).join(""))
+    ) {
+      // A neighbouring spaced word cannot supply the missing boundary
+      // between an arbitrary short run and the prose that follows.
+      ordinaryRuns.add(run);
+    }
+  }
   const strongTokens = new Set(
-    strongRuns.flatMap((run) =>
-      Array.from({ length: run.end - run.start }, (_, i) => run.start + i),
-    ),
+    [...strongRuns].flatMap((run) => [run.start, run.end - 1]),
   );
-  const spacesWords = strongRuns.length > 0;
   const spaced = runs.map(
     (run) =>
-      options.emphasis === true ||
-      (!ordinaryRuns.has(run) &&
-        (run.letters >= STRONG_RUN_LETTERS ||
-          inSpacedPhrase(run, tokens, strongTokens) ||
-          (spacesWords && isShortRunOfSpacedText(tokens, run)) ||
-          (options.setApart === true && isSetApartRun(tokens, run)))),
+      !ordinaryRuns.has(run) &&
+      (strongRuns.has(run) ||
+        options.emphasis === true ||
+        inSpacedPhrase(run, tokens, strongTokens) ||
+        // Reflexive particles can precede their spaced verb by a clause.
+        (strongRuns.size > 0 &&
+          !run.marked &&
+          isWideGap(tokens[run.start]?.gap) &&
+          /^s[ae]$/u.test(lettersOf(tokens, run).join(""))) ||
+        (options.setApart === true && isSetApartRun(tokens, run))),
   );
   // A run right beside a spaced word, across a wide gap, is part of the
   // spaced phrase. One pass each way reaches every chain.
@@ -491,6 +648,15 @@ const collapseUnevenChunks = (
   options: LetterSpacingOptions,
 ): string => {
   const { tokens, tail } = tokensOf(text);
+  // A rare piece next to a row of single letters is not evidence that
+  // the row belongs to it. Only an intact witness can bridge that edge.
+  const uniform = new Set(
+    runsOf(tokens)
+      .filter(({ letters }) => letters >= STRONG_RUN_LETTERS)
+      .flatMap(({ start, letters }) =>
+        Array.from({ length: letters }, (_, i) => start + i),
+      ),
+  );
   const counts = options.documentWords;
   let result = "";
   for (let start = 0; start < tokens.length; start += 1) {
@@ -509,8 +675,14 @@ const collapseUnevenChunks = (
       counts !== undefined &&
       closed &&
       (attestedEnd === start || attestedLetters < STRONG_RUN_LETTERS) &&
+      !(
+        first.gap === LETTER_GAP &&
+        LETTER_RE.test(first.text) &&
+        LETTER_RE.test(tokens[start - 1]?.text ?? "")
+      ) &&
       opensWord(tokens, start, counts) &&
-      isUnattestedSpacedWord(chunks, counts);
+      isUnattestedSpacedWord(chunks, counts) &&
+      !chunks.some((_, index) => uniform.has(start + index));
     let end = unattested ? start + chunks.length - 1 : attestedEnd;
     result += first.gap;
     result += tokens
@@ -547,7 +719,8 @@ export const collapseLetterSpacing = (
   options: LetterSpacingOptions = {},
 ): string => {
   const uneven =
-    options.documentWords === undefined && options.spacedWords === undefined
+    options.chunks === "uniform" ||
+    (options.documentWords === undefined && options.spacedWords === undefined)
       ? text
       : collapseUnevenChunks(text, options);
   if (!MAY_HOLD_RUN_RE.test(uneven)) {
@@ -672,8 +845,28 @@ const FIRST_WORD_RE = /^\p{L}[\p{L}\p{M}]{0,63}/u;
 export const joinWordSeams = (
   text: string,
   wholeWords: ReadonlySet<string>,
-): string =>
-  text.replaceAll(WORD_SEAM_RE, (seam: string, offset: number) => {
+): string => {
+  // Leave the interior and both edges of uniform runs to the run reader.
+  const protectedGaps = new Set<number>();
+  if (MAY_HOLD_RUN_RE.test(text)) {
+    const { tokens } = tokensOf(text);
+    const gaps = new Set(
+      runsOf(tokens).flatMap(({ start, letters }) =>
+        Array.from({ length: letters + 1 }, (_, index) => start + index),
+      ),
+    );
+    let offset = 0;
+    for (const [index, token] of tokens.entries()) {
+      if (gaps.has(index)) {
+        protectedGaps.add(offset);
+      }
+      offset += token.gap.length + token.text.length;
+    }
+  }
+  return text.replaceAll(WORD_SEAM_RE, (seam: string, offset: number) => {
+    if (protectedGaps.has(offset)) {
+      return seam;
+    }
     const before = LAST_WORD_RE.exec(
       text.slice(Math.max(0, offset - 64), offset),
     );
@@ -685,6 +878,7 @@ export const joinWordSeams = (
       ? seam
       : "";
   });
+};
 
 const SPACES_RE = / {2,}/gu;
 

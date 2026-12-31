@@ -3,7 +3,11 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { collapseLetterSpacing, documentWordCounts } from "./letter-spacing.js";
+import {
+  collapseLetterSpacing,
+  documentWordCounts,
+  joinWordSeams,
+} from "./letter-spacing.js";
 import { normalizeUnicode } from "./unicode.js";
 
 /** Spell words the way the court emphasises them: letters apart, words wider. */
@@ -386,4 +390,26 @@ describe("collapseLetterSpacing (properties)", () => {
       { numRuns: 300 },
     );
   });
+});
+
+test("uneven pieces cannot consume a row of point letters", () => {
+  const text = "Por. lit. b i d w zw. z art. 6.";
+  expect(
+    collapseLetterSpacing(text, { documentWords: documentWordCounts([text]) }),
+  ).toBe(text);
+});
+
+test("seam repair leaves single-letter runs for the spacing reader", () => {
+  const text = "X i Y w zakresie";
+  expect(joinWordSeams(text, new Set())).toBe(text);
+});
+
+test("an intact word can confirm an otherwise ambiguous run inside prose", () => {
+  const text = "Podle p ř e d p i s u platí.";
+  expect(collapseLetterSpacing(text)).toBe(text);
+  expect(
+    collapseLetterSpacing(text, {
+      documentWords: documentWordCounts(["předpisu"]),
+    }),
+  ).toBe("Podle předpisu platí.");
 });

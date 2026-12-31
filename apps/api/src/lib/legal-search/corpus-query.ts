@@ -15,6 +15,7 @@ import { functionWordKey } from "@stll/legal-morphology/function-words";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 import {
+  collapseSpacedLetters,
   foldToAscii,
   normalizeNumericIndices,
   normalizeUnicode,
@@ -101,18 +102,21 @@ export type CorpusQueryToken =
  *
  * A balanced quoted span becomes one phrase token. An unbalanced quote carries
  * no span, so its text degrades to ordinary terms rather than to an engine
- * parse error; an empty span yields no token at all. Text without quotes yields
- * exactly the terms it always did.
+ * parse error; an empty span yields no token at all. The whole-query predicate
+ * needs the same folded spans with their punctuation and quotes intact.
  */
-export const tokenizeCorpusFreeText = (raw: string): CorpusQueryToken[] => {
+export const readCorpusFreeText = (raw: string) => {
   // The indexed projection prints numeric superscripts with a caret. Read a
   // pasted superscript as the same two tokens before any compatibility fold.
   const text = normalizeNumericIndices(raw);
   const tokens: CorpusQueryToken[] = [];
   let plain = "";
+  let folded = "";
 
   const flushPlain = () => {
-    const terms = corpusTokens(plain);
+    const span = collapseSpacedLetters(plain);
+    folded += span;
+    const terms = corpusTokens(span);
     plain = "";
     for (const term of terms) {
       tokens.push({ type: "term", value: term });
@@ -137,7 +141,9 @@ export const tokenizeCorpusFreeText = (raw: string): CorpusQueryToken[] => {
     }
 
     flushPlain();
-    const words = corpusTokens(text.slice(index + 1, end));
+    const phrase = collapseSpacedLetters(text.slice(index + 1, end));
+    folded += char + phrase + text.charAt(end);
+    const words = corpusTokens(phrase);
     if (words.length > 0) {
       tokens.push({ type: "phrase", value: words.join(" ") });
     }
@@ -145,8 +151,11 @@ export const tokenizeCorpusFreeText = (raw: string): CorpusQueryToken[] => {
   }
   flushPlain();
 
-  return tokens;
+  return { tokens, folded };
 };
+
+export const tokenizeCorpusFreeText = (raw: string) =>
+  readCorpusFreeText(raw).tokens;
 
 /**
  * What a query requires and what it stopped requiring.

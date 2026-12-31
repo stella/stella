@@ -1,4 +1,5 @@
 // parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
+// parser-output-unchanged: Only the common-court legacy reader uses its own document vocabulary.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -122,7 +123,10 @@ import {
 } from "@stll/legal-ast/polish-document-roles";
 // parser-output-unchanged: the subheading outline number moved unchanged into the printed-label grammar.
 import { SUBHEADING_OUTLINE_NUMBER_RE } from "@stll/legal-ast/printed-paragraph-labels";
-import { collapseLetterSpacing } from "@stll/text-normalize";
+import {
+  collapseLetterSpacing,
+  documentWordCounts,
+} from "@stll/text-normalize";
 
 import { readCommonCourtInlines } from "./pl-common-court-inlines";
 
@@ -332,16 +336,22 @@ const normalizeWhitespace = (text: string): string =>
 
 // Each line is read through the letter-spacing owner while the wider gap
 // between two spaced words still marks the word boundary.
-const normalizeLegacyPlainText = (text: string): string =>
-  text
+const normalizeLegacyPlainText = (text: string): string => {
+  const documentWords = documentWordCounts([text]);
+  return text
     .replace(/\r\n/gu, "\n")
     .replace(/\u00a0/gu, " ")
     .replace(/\t+/gu, " ")
     .split("\n")
-    .map((line) => collapseLetterSpacing(line).replace(/ {2,}/gu, " ").trim())
+    .map((line) =>
+      collapseLetterSpacing(line, { documentWords, chunks: "uniform" })
+        .replace(/ {2,}/gu, " ")
+        .trim(),
+    )
     .join("\n")
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
+};
 
 const isDecisionTitleText = (text: string): boolean =>
   DECISION_TITLES.has(text.trim().toLocaleUpperCase("pl-PL"));

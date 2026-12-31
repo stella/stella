@@ -17,6 +17,7 @@ import {
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 import { caseLawCorpusQueryFields } from "@/api/lib/legal-search/corpus-index-read-contract";
 import {
   caseLawCorpusFilterClauses,
@@ -1457,5 +1458,34 @@ test("corpus-query/numeric-superscript-index-roundtrip", async () => {
         expect(tokenizeCorpusFreeText(concatenated)).not.toEqual(expected);
       },
     ),
+  );
+});
+
+test("a copied phrase queries the same words as its indexed projection", () => {
+  const printed = "Osoby A B C D oraz   p r á v a   stron";
+  const block = {
+    inlines: [{ type: "text", text: printed }],
+    plainText: printed,
+  } as const;
+  const indexed = corpusBlockTextProjection([block], "index")(block);
+  expect(indexed).toBe("Osoby A B C D oraz práva stron");
+  expect(tokenizeCorpusFreeText(printed)).toEqual(
+    tokenizeCorpusFreeText(indexed),
+  );
+  expect(tokenizeCorpusFreeText(`"${printed}"`)).toEqual([
+    { type: "phrase", value: indexed },
+  ]);
+});
+
+test("a nonbreaking word gap survives indexing and a pasted search", () => {
+  const printed = "N á v r h\u00a0s e\u00a0z a m í t á";
+  const block = {
+    inlines: [{ type: "text", text: printed }],
+    plainText: printed,
+  } as const;
+  const indexed = corpusBlockTextProjection([block], "index")(block);
+  expect(indexed).toBe("Návrh se zamítá");
+  expect(tokenizeCorpusFreeText(printed)).toEqual(
+    tokenizeCorpusFreeText(indexed),
   );
 });

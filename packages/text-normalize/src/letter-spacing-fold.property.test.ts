@@ -202,3 +202,35 @@ describe("collapseSpacedLetters (properties)", () => {
     );
   });
 });
+
+test("initials in ordinary prose keep their boundaries", async () => {
+  await assertProperty(
+    "initials in ordinary prose keep their boundaries",
+    fc.property(
+      fc.array(letter, { minLength: 2, maxLength: 32 }),
+      fc.constantFrom("", ".", ","),
+      (letters, mark) => {
+        const text = `Osoby ${letters.join(" ").toUpperCase()}${mark} podpisują umowę.`;
+        expect(collapseSpacedLetters(text)).toBe(text);
+      },
+    ),
+  );
+});
+
+test("wide gaps delimit a spaced word in prose", async () => {
+  await assertProperty(
+    "wide gaps delimit a spaced word in prose",
+    fc.property(
+      collapsibleWord,
+      fc.constantFrom(...Object.values(WORD_GAPS)),
+      (word, gap) => {
+        const printed = `Before${gap}${letterSpace(word, gap)}${gap}after`;
+        expect(words(collapseSpacedLetters(printed))).toEqual([
+          "Before",
+          word,
+          "after",
+        ]);
+      },
+    ),
+  );
+});

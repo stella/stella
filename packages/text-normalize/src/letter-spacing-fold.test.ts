@@ -65,3 +65,60 @@ describe("letterSpacingJoins", () => {
     expect(letterSpacingJoins("hello   world")).toEqual([]);
   });
 });
+
+test.each([
+  "Zobacz lit. a, c i e w związku.",
+  "Por. lit. b i d w zw. z ustępem.",
+  "Por. lit. a i f w zw. z ustępem.",
+  "Por. lit. a i f i art. 8.",
+  "Wynik z X i Y umowy.",
+  "Opis Danych X i Y i pozostawiania kopii.",
+  "Plan przez X i Y w zakresie prac.",
+  "Plan przez X i Y z Podmiotem.",
+  "Zmiany w X i w Y, przy odbiorze.",
+  "Test w X i Y programu.",
+  "Wzór RPN = R x Z x W.",
+  "Podział zysków z E i D do wypłaty.",
+  "Działa z polecenia R M i w ramach umowy.",
+  "Wskazano osoby A B C D.",
+  "A B C D",
+  "R M i w",
+  "z E i D",
+  "X i Y z",
+  "w X i w Y,",
+  "R x Z x W.",
+  "b i d w",
+  "a i f i",
+  "P l a n C o s t s",
+  "Návrh se z a m í t á a dále platí.",
+  "z a n e p l a t n é",
+  "D E C I S Ã O A parte",
+  "s e",
+  "n i e",
+  "j e",
+  "s ú",
+])("keeps ambiguous spacing in %p", (printed) => {
+  expect(collapseSpacedLetters(printed)).toBe(printed);
+  expect(letterSpacingJoins(printed)).toEqual([]);
+});
+
+test.each([
+  "sprawa",
+  "práva",
+  "veci",
+  "zasada",
+  "DESPACHO",
+  "DECISÃO",
+  "Entscheidungsgründe",
+])("reads the entire heading %p", (word) => {
+  expect(collapseSpacedLetters([...word].join(" "))).toBe(word);
+});
+
+test.each(["se", "nie", "je", "sú"])(
+  "reads %p beside spaced emphasis",
+  (word) => {
+    expect(
+      collapseSpacedLetters(`Text ${[...word].join(" ")}   v r a c í .`),
+    ).toBe(`Text ${word} vrací.`);
+  },
+);

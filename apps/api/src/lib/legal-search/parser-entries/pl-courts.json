@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_COURTS",
   "key": "pl-courts",
-  "parserVersion": 44,
+  "parserVersion": 45,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Printed angle brackets and HTML comments are distinguished from element tags. Stored rows do not index these shapes."
+    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."
   }
 }

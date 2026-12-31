@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { normalizeNumericIndices } from "@stll/text-normalize";
+import { letterSpacingJoins, normalizeNumericIndices } from "@stll/text-normalize";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -36,12 +36,16 @@ const normalizeChunk = (raw: string): string => {
  * index after a digit reads as the served text delimits it: "505⁹" is "505^9".
  */
 export const normalizeQuote = (source: string) => {
+  const joins = new Set(letterSpacingJoins(source));
   const characters: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   for (const match of source.matchAll(
     /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|(?<=\p{Nd})(?<index>[⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?![⁰¹²³⁴⁵⁶⁷⁸⁹\p{Nd}])|./gsu,
   )) {
+    if (joins.has(match.index)) {
+      continue;
+    }
     const raw = match[0];
     const { index: raisedIndex } = match.groups ?? {};
     const value =

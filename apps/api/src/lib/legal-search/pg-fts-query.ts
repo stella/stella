@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
+import { readCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
 import type { FtsSearchConfig } from "@/api/lib/legal-search/fts-config";
 import { buildPlainSearchTsQuery } from "@/api/lib/search/query";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -41,18 +41,20 @@ export const buildPgFtsSearchSql = ({
     ...new Set(configs.flatMap((config) => config.languages)),
   ];
 
+  const { folded, tokens } = readCorpusFreeText(query);
+  const terms = [...new Set(tokens.map(({ value }) => value))];
   const branches = configs.flatMap((config) => {
     const options = {
       regconfig: sql`${config.regconfig}::regconfig`,
       useUnaccent: config.useUnaccent,
     };
-    const termQueries = [
-      ...new Set(tokenizeCorpusFreeText(query).map(({ value }) => value)),
-    ].map((term) => buildPlainSearchTsQuery(term, options));
+    const termQueries = terms.map((term) =>
+      buildPlainSearchTsQuery(term, options),
+    );
     const tsQuery =
       match === "any" && termQueries.length > 0
         ? sql`(${sql.join(termQueries, sql` || `)})`
-        : buildPlainSearchTsQuery(query, options);
+        : buildPlainSearchTsQuery(folded, options);
     const coverage =
       termQueries.length === 0
         ? sql`0`

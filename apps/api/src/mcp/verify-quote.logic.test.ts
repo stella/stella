@@ -381,3 +381,20 @@ describe("quotation verification", () => {
     );
   });
 });
+
+test("a copied quotation keeps initials and locates spaced emphasis in either direction", () => {
+  const printed = "Osoby A B C D oraz   p r á v a   stron";
+  const projected = "Osoby A B C D oraz práva stron";
+  for (const [source, quote] of [
+    [printed, projected],
+    [projected, printed],
+  ] as const) {
+    expect(run(source, quote)).toMatchObject({
+      status: "exact",
+      segments: [{ occurrences: [{ start: 0, end: source.length }] }],
+    });
+    expect(run(source, projected.replace("A B C D", "ABCD")).verified).toBe(
+      false,
+    );
+  }
+});
