@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -83,6 +83,7 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { documentTypesOptions, playbookDetailOptions } =
   await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
+const { newGradedPosition } = await import("@/lib/knowledge/playbook-types");
 const { PlaybooksBreadcrumb } =
   await import("@/components/breadcrumbs/playbooks-breadcrumb");
 const {
@@ -98,12 +99,14 @@ const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { PlaybookEditor } = await import("./playbook-editor");
 
-const detail = (): PlaybookDetailData => ({
+const detail = (
+  positions: PlaybookDetailData["positions"]["items"] = [],
+): PlaybookDetailData => ({
   id: toSafeId<"playbookDefinition">(PLAYBOOK_ID),
   name: "Saved playbook",
   description: "Saved description",
   scope: null,
-  positions: { version: 3, items: [] },
+  positions: { version: 3, items: positions },
   status: "draft",
   approvedAt: null,
   createdAt: "2026-10-08T08:00:00.000Z",
@@ -118,14 +121,16 @@ const mountPage = async ({
   edited = true,
   creating = false,
   chat = true,
+  positions = [],
 }: {
   edited?: boolean;
   creating?: boolean;
   /** Whether a chat can start. */
   chat?: boolean | "unknown";
+  positions?: PlaybookDetailData["positions"]["items"];
 } = {}) => {
   const checked: string[] = [];
-  stored = detail();
+  stored = detail(positions);
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity, staleTime: Infinity },
@@ -134,7 +139,7 @@ const mountPage = async ({
   client.setQueryData(roleOptions.queryKey, "owner");
   client.setQueryData(
     playbookDetailOptions(ORGANIZATION_ID, PLAYBOOK_ID).queryKey,
-    detail(),
+    detail(positions),
   );
   client.setQueryData(documentTypesOptions(ORGANIZATION_ID).queryKey, {
     items: [],
@@ -354,6 +359,51 @@ test("saving an edited playbook goes back to the list without asking", async () 
   });
   await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
   expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
+  client.clear();
+});
+
+test("Save opens every invalid position and scrolls to the first", async () => {
+  const first = { ...newGradedPosition(), issue: "First position" };
+  const second = { ...newGradedPosition(), issue: "Second position" };
+  const { view, client } = await mountPage({
+    edited: false,
+    positions: [first, second],
+  });
+  await rename(view, "Edited playbook");
+  const scrollContainer =
+    view.container.querySelector<HTMLElement>(".overflow-y-auto");
+  if (!scrollContainer) {
+    throw new Error("expected the playbook scroll container");
+  }
+  const scrollTo = jest.fn();
+  scrollContainer.scrollTo = scrollTo;
+  const firstPosition = view.container.querySelector<HTMLElement>(
+    `[data-position-id="${first.sourceId}"]`,
+  );
+  if (!firstPosition) {
+    throw new Error("expected both positions");
+  }
+  const queryPosition = jest.spyOn(scrollContainer, "querySelector");
+  scrollContainer.getBoundingClientRect = () => new DOMRect(0, 100, 640, 700);
+
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+
+  await waitFor(() =>
+    expect(view.queryAllByRole("alert").length === 2).toBe(true),
+  );
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(queryPosition).toHaveBeenCalledWith(
+    `[data-position-id="${CSS.escape(first.sourceId)}"]`,
+  );
+  expect(scrollTo.mock.calls[0]?.[0]).toHaveProperty("top");
+  expect(firstPosition.textContent).toContain("First position");
+  expect(
+    view.container.querySelector(`[data-position-id="${second.sourceId}"]`)
+      ?.textContent,
+  ).toContain("Second position");
+  expect(stored?.positions.items).toHaveLength(2);
   client.clear();
 });
 

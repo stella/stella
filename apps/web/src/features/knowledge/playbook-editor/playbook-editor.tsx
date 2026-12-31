@@ -1424,8 +1424,7 @@ const PlaybookEditorForm = ({
     });
   };
 
-  const jumpToPosition = (sourceId: string) => {
-    setOpen(sourceId, true);
+  const scrollToPosition = (sourceId: string) => {
     requestAnimationFrame(() => {
       const container = scrollRef.current;
       const target = container?.querySelector<HTMLElement>(
@@ -1444,6 +1443,11 @@ const PlaybookEditorForm = ({
         }),
       });
     });
+  };
+
+  const jumpToPosition = (sourceId: string) => {
+    setOpen(sourceId, true);
+    scrollToPosition(sourceId);
   };
 
   // The pane rebases. The page keeps the refused draft and pins the
@@ -1623,7 +1627,7 @@ const PlaybookEditorForm = ({
     });
     const first = invalidIds.at(0);
     if (first !== undefined) {
-      jumpToPosition(first);
+      scrollToPosition(first);
     }
   };
 

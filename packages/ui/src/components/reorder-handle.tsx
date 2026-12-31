@@ -129,9 +129,9 @@ const Handle = ({
     if (!row || disabled) {
       return;
     }
-    row.dataset.reorderRow = "";
+    row.dataset["reorderRow"] = "";
     return () => {
-      delete row.dataset.reorderRow;
+      delete row.dataset["reorderRow"];
     };
   }, [rowRef, disabled]);
   useLayoutSyncEffect(() => {
@@ -366,7 +366,7 @@ const beginGesture = (
       clearTarget?.();
       state.destination = null;
       if (!restoreSurface) {
-        row.dataset.reordering = "";
+        row.dataset["reordering"] = "";
         restoreSurface = liftSurface(row);
       }
       Object.assign(row.style, {
@@ -405,7 +405,7 @@ const beginGesture = (
       view?.removeEventListener("blur", cancel);
       restoreSurface?.();
       clearTarget?.();
-      delete row.dataset.reordering;
+      delete row.dataset["reordering"];
       if (state.active) {
         Object.assign(row.style, { translate, zIndex, position, boxShadow });
       }

@@ -51,9 +51,9 @@ test("renders retained playbook edits and rejected-save recovery at stable ancho
     );
     await expect(section).toBeVisible();
     await waitForStableGeometry(page, section);
-    await expect(section.locator("input").first()).toHaveValue(
-      "Contract review",
-    );
+    await expect(
+      section.getByText("Contract review", { exact: true }),
+    ).toBeVisible();
     await expect(section.locator("textarea").first()).toHaveValue(
       `${state}: retain the negotiated liability cap`,
     );
