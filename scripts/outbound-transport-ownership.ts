@@ -1758,6 +1758,34 @@ export const repositoryTransportFreeSubpaths = (): ReadonlySet<string> => {
   return repositoryFreeSubpaths;
 };
 
+/** The problems one production source has with its own census entry. */
+export const outboundTransportFileProblems = (
+  file: string,
+  references: readonly string[],
+  entry: OutboundTransportCensusEntry | undefined,
+): string[] => {
+  const problems: string[] = [];
+  if (references.includes(INDIRECT_TRANSPORT)) {
+    problems.push(
+      `${file}: indirect acquisition belongs to the bounded local module owner`,
+    );
+  }
+  const transports = references.filter(
+    (reference) => reference !== "permit:grant",
+  );
+  const declared = entry?.transports.toSorted() ?? [];
+  if (JSON.stringify(transports) !== JSON.stringify(declared)) {
+    const disposition =
+      transports.length === 0 && entry !== undefined
+        ? "stale transport entry"
+        : "transport census differs";
+    problems.push(
+      `${file}: ${disposition} (observed ${transports.join(", ")}; declared ${declared.join(", ")})`,
+    );
+  }
+  return problems;
+};
+
 type ValidateOutboundTransportCensusOptions = {
   sources: ReadonlyMap<string, string>;
   census: readonly OutboundTransportCensusEntry[];
@@ -1818,24 +1846,10 @@ export const validateOutboundTransportCensus = ({
         );
       }
     }
-    if (references.includes(INDIRECT_TRANSPORT)) {
-      problems.push(
-        `${file}: indirect acquisition belongs to the bounded local module owner`,
-      );
-    }
-    const transports = references.filter(
-      (reference) => reference !== "permit:grant",
+    pushEach(
+      problems,
+      outboundTransportFileProblems(file, references, entries.get(file)),
     );
-    const declared = entries.get(file)?.transports.toSorted() ?? [];
-    if (JSON.stringify(transports) !== JSON.stringify(declared)) {
-      const disposition =
-        transports.length === 0 && entries.has(file)
-          ? "stale transport entry"
-          : "transport census differs";
-      problems.push(
-        `${file}: ${disposition} (observed ${transports.join(", ")}; declared ${declared.join(", ")})`,
-      );
-    }
   }
   for (const owner of grantPaths) {
     if (!grantsSeen.has(owner)) {
