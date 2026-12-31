@@ -432,7 +432,7 @@ describe("the collection's text", () => {
   });
 
   test("blocks at any depth inside inline elements separate cleanly while keeping inline runs and marks", () => {
-    // Review Input A: blocks nested below multiple inline wrappers.
+    // Blocks nested below multiple inline wrappers.
     const deepInline = parseCzNsSbirkaText(
       `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
         `<em><span><p>První odstavec.</p><p>Druhý odstavec.</p></span></em>`,
@@ -447,7 +447,7 @@ describe("the collection's text", () => {
         .map((block) => block.plainText),
     ).toEqual(["První odstavec.", "Druhý odstavec."]);
 
-    // Review Input B: mixed inline run before nested blocks stays one paragraph with marks.
+    // Mixed inline run before nested blocks stays one paragraph with marks.
     const mixedInline = parseCzNsSbirkaText(
       `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
         `<em>Úvod <strong>tučně</strong><p>První</p><p>Druhý</p></em>`,
@@ -485,8 +485,8 @@ describe("the collection's text", () => {
     ]);
   });
 
-  test("reportEdition keeps section edition when body chapter I has no prose before chapter II (review input A)", () => {
-    const inputA = parseCzNsSbirkaText(
+  test("reportEdition keeps section edition when body chapter I has no prose before chapter II", () => {
+    const noChapterOneProse = parseCzNsSbirkaText(
       `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
         `<p>Č. 36</p>` +
         `<p>Zpráva</p>` +
@@ -499,10 +499,10 @@ describe("the collection's text", () => {
         `<p>Závěr.</p>`,
       IDENTITY,
     );
-    if (Result.isError(inputA)) {
-      throw inputA.error;
+    if (Result.isError(noChapterOneProse)) {
+      throw noChapterOneProse.error;
     }
-    expect(inputA.value.reportEdition).toMatchObject({
+    expect(noChapterOneProse.value.reportEdition).toMatchObject({
       extent: "section",
       number: "36",
       sectionPart: {
@@ -510,21 +510,21 @@ describe("the collection's text", () => {
         collectionLabel: "Č. 36",
       },
     });
-    if (inputA.value.reportEdition?.extent !== "section") {
-      throw new Error("Expected section edition for Input A");
+    if (noChapterOneProse.value.reportEdition?.extent !== "section") {
+      throw new Error("Expected section edition without chapter I prose");
     }
     expect(
-      inputA.value.documentAst.blocks
+      noChapterOneProse.value.documentAst.blocks
         .slice(
-          inputA.value.reportEdition.sectionPart.firstBlock,
-          inputA.value.reportEdition.sectionPart.afterLastBlock,
+          noChapterOneProse.value.reportEdition.sectionPart.firstBlock,
+          noChapterOneProse.value.reportEdition.sectionPart.afterLastBlock,
         )
         .map((block) => block.plainText),
     ).toEqual(["1. Dokazování", "Obsah."]);
   });
 
-  test("reportEdition keeps section edition when OBSAH includes numbered sub-items (review input B)", () => {
-    const inputB = parseCzNsSbirkaText(
+  test("reportEdition keeps section edition when OBSAH includes numbered sub-items", () => {
+    const numberedObsah = parseCzNsSbirkaText(
       `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
         `<p>Č. 1</p>` +
         `<p>Zpráva</p>` +
@@ -538,10 +538,10 @@ describe("the collection's text", () => {
         `<p>Závěr.</p>`,
       IDENTITY,
     );
-    if (Result.isError(inputB)) {
-      throw inputB.error;
+    if (Result.isError(numberedObsah)) {
+      throw numberedObsah.error;
     }
-    expect(inputB.value.reportEdition).toMatchObject({
+    expect(numberedObsah.value.reportEdition).toMatchObject({
       extent: "section",
       number: "1",
       sectionPart: {
@@ -549,14 +549,14 @@ describe("the collection's text", () => {
         collectionLabel: "Č. 1",
       },
     });
-    if (inputB.value.reportEdition?.extent !== "section") {
-      throw new Error("Expected section edition for Input B");
+    if (numberedObsah.value.reportEdition?.extent !== "section") {
+      throw new Error("Expected section edition with numbered OBSAH sub-items");
     }
     expect(
-      inputB.value.documentAst.blocks
+      numberedObsah.value.documentAst.blocks
         .slice(
-          inputB.value.reportEdition.sectionPart.firstBlock,
-          inputB.value.reportEdition.sectionPart.afterLastBlock,
+          numberedObsah.value.reportEdition.sectionPart.firstBlock,
+          numberedObsah.value.reportEdition.sectionPart.afterLastBlock,
         )
         .map((block) => block.plainText),
     ).toEqual(["1. Podkapitola", "Obsah."]);
@@ -700,6 +700,266 @@ describe("the collection's text", () => {
       }
       expect(parsed.value.reportEdition).toBeUndefined();
     }
+  });
+
+  test("links keep only the Supreme Court's own hosts and relative targets while preserving all printed text 1:1", () => {
+    const html =
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+      `<p>Viz ` +
+      `<a href="https://sbirka.nsoud.cz/sbirka/10/">sbírka</a>, ` +
+      `<a href="https://nsoud.cz/uvod">nsoud</a>, ` +
+      `<a href="https://www.nsoud.cz/rozhodnuti">hlavní web</a>, ` +
+      `<a href="#bod-1">bod 1</a>, ` +
+      `<a href="/sbirka/20/">relativní</a>, ` +
+      `<a href="">prázdný</a>, ` +
+      `<a href="https://example.com/statute">cizí odkaz</a>, ` +
+      `<a href="https://sub.example.com/x">subdoména</a>, ` +
+      `<a href="https://nsoud.cz.example.com/x">podvržený</a>, ` +
+      `<a href="//example.com/proto">schéma</a>, ` +
+      `<a href="https://nalus.usoud.cz/Search/GetText.aspx?sz=1">jiný soud</a>, ` +
+      `<a href="mailto:podatelna@nsoud.cz">podatelna@nsoud.cz</a> a ` +
+      `<a href="https://example.com/tisk">https://example.com/tisk</a>.` +
+      `</p>` +
+      `<p><a href="https://sbirka.nsoud.cz/sbirka/10/">první</a><a href="https://sbirka.nsoud.cz/sbirka/20/">druhý</a></p>`;
+
+    const parsed = parseCzNsSbirkaText(html, IDENTITY);
+    if (Result.isError(parsed)) {
+      throw parsed.error;
+    }
+    const firstPara = parsed.value.documentAst.blocks[1];
+    const secondPara = parsed.value.documentAst.blocks[2];
+    expect(firstPara?.plainText).toBe(
+      "Viz sbírka, nsoud, hlavní web, bod 1, relativní, prázdný, cizí odkaz, subdoména, podvržený, schéma, jiný soud, podatelna@nsoud.cz a https://example.com/tisk.",
+    );
+    const collectLinks = (
+      inlines: readonly { type: string; href?: string; children?: unknown }[],
+    ): string[] =>
+      inlines.flatMap((inline) => {
+        const own =
+          inline.type === "link" && typeof inline.href === "string"
+            ? [inline.href]
+            : [];
+        const nested = Array.isArray(inline.children)
+          ? collectLinks(
+              inline.children as readonly {
+                type: string;
+                href?: string;
+                children?: unknown;
+              }[],
+            )
+          : [];
+        return [...own, ...nested];
+      });
+    expect(
+      firstPara?.type === "paragraph" ? collectLinks(firstPara.inlines) : [],
+    ).toEqual([
+      "https://sbirka.nsoud.cz/sbirka/10/",
+      "https://nsoud.cz/uvod",
+      "https://www.nsoud.cz/rozhodnuti",
+      "#bod-1",
+      "/sbirka/20/",
+    ]);
+    // Adjacent own links with different targets stay distinct link nodes.
+    expect(
+      secondPara?.type === "paragraph" ? secondPara.inlines : undefined,
+    ).toEqual([
+      {
+        type: "link",
+        href: "https://sbirka.nsoud.cz/sbirka/10/",
+        children: [{ type: "text", text: "první" }],
+      },
+      {
+        type: "link",
+        href: "https://sbirka.nsoud.cz/sbirka/20/",
+        children: [{ type: "text", text: "druhý" }],
+      },
+    ]);
+
+    // Export links in page metadata also enforce the own-host rule.
+    const page = readCzNsSbirkaPage(
+      `<h1>Rozsudek</h1><table class="content-table"></table>` +
+        `<a href="https://example.com/export/sbirky?collectionIds=1">PDF</a>` +
+        `<a href="https://sbirka.nsoud.cz/export/epub-sbirky?epubCollectionIds=1">ePUB</a>`,
+    );
+    expect(page.exports).toEqual({
+      pdf: undefined,
+      epub: "https://sbirka.nsoud.cz/export/epub-sbirky?epubCollectionIds=1",
+    });
+
+    // No recorded page leaves any foreign link target in parsed AST or exports.
+    for (const postId of CZ_NS_SBIRKA_RECORDINGS) {
+      const recorded = readCzNsSbirkaPage(czNsSbirkaRecordedPage(postId));
+      for (const href of [recorded.exports.pdf, recorded.exports.epub]) {
+        if (href !== undefined) {
+          const host = new URL(href, "https://sbirka.nsoud.cz").hostname;
+          expect(host === "nsoud.cz" || host.endsWith(".nsoud.cz")).toBe(true);
+        }
+      }
+      const doc = parseCzNsSbirkaText(recorded.textHtml ?? "", {
+        ...IDENTITY,
+        postId,
+      });
+      if (Result.isError(doc)) {
+        throw doc.error;
+      }
+      for (const block of doc.value.documentAst.blocks) {
+        const hrefs =
+          block.type === "table"
+            ? block.rows.flatMap((row) =>
+                row.flatMap((cell) => collectLinks(cell.inlines)),
+              )
+            : collectLinks(block.inlines);
+        for (const href of hrefs) {
+          if (!href.startsWith("#") && !href.startsWith("/")) {
+            const host = new URL(href).hostname;
+            expect(host === "nsoud.cz" || host.endsWith(".nsoud.cz")).toBe(
+              true,
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test("parser edge rules: hr, cell headings, block descendants, fractions, script/style, marks in cells, table body start, contents boundaries", () => {
+    // 1. <hr> splits inline runs even when styled inline.
+    const hrParsed = parseCzNsSbirkaText(
+      `První<hr style="display: inline">Druhý`,
+      IDENTITY,
+    );
+    if (Result.isError(hrParsed)) {
+      throw hrParsed.error;
+    }
+    expect(
+      hrParsed.value.documentAst.blocks.map((block) => block.plainText),
+    ).toEqual(["První", "Druhý"]);
+
+    // 2. Reasons heading inside a table cell stays cell text, not a section heading;
+    //    centred bold <p> with <br> in a cell splits cell lines cleanly.
+    const cellHeading = parseCzNsSbirkaText(
+      `<table><tr><td>Z odůvodnění:</td><td><p style="text-align: center"><strong>Řádek 1<br>Řádek 2</strong></p></td></tr></table>`,
+      IDENTITY,
+    );
+    if (Result.isError(cellHeading)) {
+      throw cellHeading.error;
+    }
+    expect(cellHeading.value.sections).toBeUndefined();
+    const cellTable = cellHeading.value.documentAst.blocks[0];
+    if (cellTable?.type !== "table") {
+      throw new Error("Expected TableBlock");
+    }
+    expect(cellTable.rows[0]?.[0]?.plainText).toBe("Z odůvodnění:");
+    expect(cellTable.rows[0]?.[1]?.inlines).toEqual([
+      { type: "bold", children: [{ type: "text", text: "Řádek 1" }] },
+      { type: "line-break" },
+      { type: "bold", children: [{ type: "text", text: "Řádek 2" }] },
+    ]);
+
+    // 3. Block-level descendant inside centred bold or italic <p> prevents heading/apparatus promotion.
+    const blockDescendant = parseCzNsSbirkaText(
+      `<p style="text-align: center"><strong><span style="display: block">První</span>Druhý</strong></p>` +
+        `<p><em><span style="display: block">Třetí</span>Čtvrtý</em></p>`,
+      IDENTITY,
+    );
+    if (Result.isError(blockDescendant)) {
+      throw blockDescendant.error;
+    }
+    expect(
+      blockDescendant.value.documentAst.blocks.map((block) => [
+        block.type,
+        "role" in block ? (block.role ?? null) : null,
+        block.plainText,
+      ]),
+    ).toEqual([
+      ["paragraph", null, "První"],
+      ["paragraph", null, "Druhý"],
+      ["paragraph", null, "Třetí"],
+      ["paragraph", null, "Čtvrtý"],
+    ]);
+
+    // 4. Mixed-fraction markup keeps a space between the whole number and the fraction.
+    const fraction = parseCzNsSbirkaText(
+      `<p>Doba činí 1<span class="fraction">1/2</span> roku.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(fraction)) {
+      throw fraction.error;
+    }
+    expect(fraction.value.documentAst.blocks[0]?.plainText).toBe(
+      "Doba činí 1 1/2 roku.",
+    );
+
+    // 5. <script> and <style> contents are excluded completely.
+    const scriptStyle = parseCzNsSbirkaText(
+      `<p>Text<script>alert(1)</script><style>.x{color:red}</style> dále.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(scriptStyle)) {
+      throw scriptStyle.error;
+    }
+    expect(scriptStyle.value.documentAst.blocks[0]?.plainText).toBe(
+      "Text dále.",
+    );
+
+    // 6. Inline formatting wrapping a <table> propagates into cell inlines.
+    const markedTable = parseCzNsSbirkaText(
+      `<em><table><tr><td>Kurzívou v buňce</td></tr></table></em>`,
+      IDENTITY,
+    );
+    if (Result.isError(markedTable)) {
+      throw markedTable.error;
+    }
+    const italicTable = markedTable.value.documentAst.blocks[0];
+    if (italicTable?.type !== "table") {
+      throw new Error("Expected TableBlock");
+    }
+    expect(italicTable.rows[0]?.[0]?.inlines).toEqual([
+      {
+        type: "italic",
+        children: [{ type: "text", text: "Kurzívou v buňce" }],
+      },
+    ]);
+
+    // 7. A top-level table starts the court's body so a following italic paragraph is not apparatus.
+    const tableStartsBody = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<table><tr><td>Údaj</td></tr></table>` +
+        `<p><em>Kurzívou po tabulce.</em></p>`,
+      IDENTITY,
+    );
+    if (Result.isError(tableStartsBody)) {
+      throw tableStartsBody.error;
+    }
+    const afterTable = tableStartsBody.value.documentAst.blocks[2];
+    expect(afterTable?.type === "paragraph" ? afterTable.role : "wrong").toBe(
+      undefined,
+    );
+
+    // 8. A table cell starting with OBSAH I. is skipped as a contents group.
+    const tableObsah = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<table><tr><td>OBSAH I. Úvod II. Rozhodnutí III. Závěr</td></tr></table>` +
+        `<p>I. ÚVOD</p><p>Úvod.</p><p>II. ROZHODNUTÍ</p><p>1. Podkapitola</p><p>Obsah.</p><p>III. ZÁVĚR</p><p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(tableObsah)) {
+      throw tableObsah.error;
+    }
+    expect(tableObsah.value.reportEdition).toBeUndefined();
+
+    // 9. Nested block elements bump source groups so OBSAH and a child <p> do not merge into one contents group.
+    const nestedBlockObsah = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<div>OBSAH<p>I. Úvod</p>II. Rozhodnutí<br>III. Závěr</div>` +
+        `<p>I. ÚVOD</p><p>Úvod.</p><p>II. ROZHODNUTÍ</p><p>1. Podkapitola</p><p>Obsah.</p><p>III. ZÁVĚR</p><p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(nestedBlockObsah)) {
+      throw nestedBlockObsah.error;
+    }
+    expect(nestedBlockObsah.value.reportEdition).toBeUndefined();
   });
 
   test("reportEdition agrees with v6 on every recorded page", () => {

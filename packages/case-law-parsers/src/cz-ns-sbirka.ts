@@ -49,6 +49,7 @@ import {
 import { createFractionSpacer } from "@stll/case-law-parsers/mixed-fraction";
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
+import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   appendTextInline,
   isExcludedHtmlTag,
@@ -90,6 +91,48 @@ export type CzNsReportEdition =
   | { extent: "complete" };
 
 const SOURCE_SYSTEM = "sbirka.nsoud.cz";
+const OWN_COURT_HOST = "nsoud.cz";
+
+/**
+ * Only addresses of the Supreme Court's own site (and in-page/same-site
+ * relative targets) survive as clickable links; every other host drops its
+ * href while keeping its printed words unchanged.
+ */
+const ownCollectionHref = (raw: string | undefined): string | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "" || /\p{Cc}/u.test(trimmed)) {
+    return undefined;
+  }
+  if (
+    trimmed.startsWith("#") ||
+    (trimmed.startsWith("/") && !trimmed.startsWith("//"))
+  ) {
+    return trimmed;
+  }
+  const safe = sanitizeUrl(trimmed);
+  if (safe === undefined) {
+    return undefined;
+  }
+  const host = new URL(safe).hostname.toLowerCase();
+  return host === OWN_COURT_HOST || host.endsWith(`.${OWN_COURT_HOST}`)
+    ? safe
+    : undefined;
+};
+
+const stripForeignLinks = (inlines: readonly Inline[]): Inline[] =>
+  inlines.flatMap((inline): Inline[] => {
+    if (inline.type === "link") {
+      const children = stripForeignLinks(inline.children);
+      const href = ownCollectionHref(inline.href);
+      return href === undefined ? children : [{ ...inline, href, children }];
+    }
+    return hasInlineChildren(inline)
+      ? [{ ...inline, children: stripForeignLinks(inline.children) }]
+      : [inline];
+  });
 
 /** A collection text this parser cannot turn into a document. */
 export class CzNsSbirkaParseError extends TaggedError("CzNsSbirkaParseError")<{
@@ -167,7 +210,7 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
     }
   }
   const linkOf = (pattern: string): string | undefined =>
-    $(`a[href*="${pattern}"]`).first().attr("href")?.trim();
+    ownCollectionHref($(`a[href*="${pattern}"]`).first().attr("href"));
   return {
     title: collapse(visibleHtmlText($("h1").first())) || undefined,
     breadcrumb: $(".breadcrumbs a")
@@ -300,6 +343,7 @@ const appendMarkedInline = (
 const inlineMarkOf = (
   tag: string,
   element: cheerio.Cheerio<AnyNode>,
+  legacyRead: boolean,
 ): InlineMark | undefined => {
   if (tag === "b" || tag === "strong") {
     return { type: "bold" };
@@ -311,7 +355,9 @@ const inlineMarkOf = (
     return { type: "superscript" };
   }
   if (tag === "a") {
-    const href = element.attr("href");
+    const href = legacyRead
+      ? element.attr("href")
+      : ownCollectionHref(element.attr("href"));
     return href ? { type: "link", href } : undefined;
   }
   return undefined;
@@ -660,7 +706,7 @@ const walkBlocks = (
         });
       }
     }
-    const addedMark = inlineMarkOf(tag, element);
+    const addedMark = inlineMarkOf(tag, element, state.legacyRead);
     visitChildren(
       node.children,
       addedMark === undefined
@@ -910,12 +956,16 @@ export const parseCzNsSbirkaText = (
   // The cell opens with the page's own heading over the text, kept as the
   // publisher's heading; a cell holding nothing else holds no text.
   const heading = body.children(TEXT_HEADING_SELECTOR).first();
-  const headingInlines = walkInlines($, heading, {
+  const rawHeadingInlines = walkInlines($, heading, {
     scripts: {
       sup: "unwrap-output-unchanged",
       sub: "unwrap-output-unchanged",
     },
   });
+  const headingInlines =
+    options?.legacyRead === true
+      ? rawHeadingInlines
+      : stripForeignLinks(rawHeadingInlines);
   heading.remove();
   const drafts = walkBlocks($, body, {
     inCell: false,
