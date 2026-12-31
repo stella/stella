@@ -41,7 +41,9 @@ import type { LocalRunEditorText } from "@/api/handlers/chat/local-run-prompt";
 import type { LocalRunSkillTool } from "@/api/handlers/chat/local-run-skills";
 import {
   FIXED_RULES_MAX_CHARS,
+  fixedPromptSection,
   PROMPT_SECTION_LEAST_CHARS,
+  redactAuthoredSections,
 } from "@/api/handlers/chat/prompt-sections";
 import type { PromptSectionName } from "@/api/handlers/chat/prompt-sections";
 import { systemPromptMaxChars } from "@/api/handlers/chat/run-instructions";
@@ -50,6 +52,7 @@ import { REQUESTED_SKILLS_PRELOAD_MAX } from "@/api/lib/agent-skills/requested-s
 import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { LoadedChatSkill } from "@/api/lib/agent-skills/skills";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { TENANT_ID_REDACTION_PLACEHOLDER } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -890,4 +893,31 @@ describe("saving a file the run delivered", () => {
       }),
     ).not.toContain("save_document");
   });
+});
+
+describe("redactAuthoredSections", () => {
+  const MATTER = toSafeId<"workspace">("0dc54d0c-10d7-501d-897e-e801dbd0998c");
+  const rendered = (section: PromptSectionName) =>
+    redactAuthoredSections(
+      [fixedPromptSection(section, `See ${MATTER}.`)],
+      [MATTER],
+    ).map((part) => part.fit(Number.POSITIVE_INFINITY));
+
+  test.each([
+    "organizationInstructions",
+    "activeSkill",
+    "openFile",
+    "requestedSkills",
+  ] as const)("redacts a matter id in %s", (section) => {
+    expect(rendered(section)).toEqual([
+      `See ${TENANT_ID_REDACTION_PLACEHOLDER}.`,
+    ]);
+  });
+
+  test.each(["browser", "connectedMatter", "matterScope"] as const)(
+    "leaves %s as it is for the prompt guard",
+    (section) => {
+      expect(rendered(section)).toEqual([`See ${MATTER}.`]);
+    },
+  );
 });
