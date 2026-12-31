@@ -43,8 +43,10 @@ export const DocxSuggestionsQueryStatus = ({
   const t = useTranslations();
   switch (view.type) {
     case "pending":
+      // Read out, not drawn: a line here would push the toolbar and the
+      // document down until the answer comes.
       return (
-        <p className="text-muted-foreground px-3 py-2 text-sm" role="status">
+        <p className="sr-only" role="status">
           {t("common.loading")}
         </p>
       );
