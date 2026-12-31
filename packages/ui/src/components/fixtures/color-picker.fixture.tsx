@@ -13,6 +13,7 @@ const PRESETS = [
 const ColorPickerFixture = () => {
   const [value, setValue] = useState("EF4444");
 
+  const [lastValue, setLastValue] = useState<string | null>(null);
   useEffect(() => {
     document.documentElement.dataset["colorPickerReady"] = "true";
     return () => {
@@ -33,6 +34,7 @@ const ColorPickerFixture = () => {
         presentation="inline"
         size="sm"
         custom={{
+          lastValue,
           area: "Saturation and brightness",
           areaValue: ({ brightness, saturation }) =>
             `Saturation ${saturation}%, brightness ${brightness}%`,
@@ -40,10 +42,36 @@ const ColorPickerFixture = () => {
           hue: "Hue",
           more: "Custom color",
         }}
-        onSelect={setValue}
+        onSelect={(next) => {
+          setValue(next);
+          if (!PRESETS.some((preset) => preset.value === next)) {
+            setLastValue(next);
+          }
+        }}
         presets={PRESETS}
         value={value}
       />
+      <fieldset aria-label="Variable colors">
+        <ColorPickerContent
+          presentation="inline"
+          size="sm"
+          presets={[
+            {
+              color: "var(--color-yellow-300)",
+              label: "Yellow",
+              value: "yellow",
+            },
+          ]}
+          value="yellow"
+        />
+      </fieldset>
+      <fieldset disabled>
+        <ColorPickerContent
+          presentation="inline"
+          size="sm"
+          presets={[{ label: "Disabled", value: "112233" }]}
+        />
+      </fieldset>
       <output aria-label="Selected color">{value}</output>
     </main>
   );

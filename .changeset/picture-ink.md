@@ -2,4 +2,4 @@
 "@stll/ui": minor
 ---
 
-Inline `ColorPickerContent` accepts `size="sm"` for compact swatches and an optional `custom` set of translated labels to enable the colour field and hex input for picture marks. Existing callers keep their preset choices.
+Inline `ColorPickerContent` accepts `size="sm"` for compact swatches. To enable the colour field and hex input, pass translated labels and the last custom colour (`lastValue`, initially `null`) in `custom`. Use `custom.finalFocus` to return focus to an active editor. Existing callers keep their preset choices.

@@ -122,8 +122,9 @@ type TextFocusProps = {
   textRef: React.RefObject<HTMLInputElement | null>;
 };
 
-type MarkupToolbarProps = {
-  paletteRef: React.RefObject<HTMLFieldSetElement | null>;
+type MarkupToolbarProps = TextFocusProps & {
+  palette: typeof MARK_COLORS | typeof HIGHLIGHT_COLORS;
+  lastValue: string | null;
   color: MarkColor;
   onColorChange: (color: MarkColor) => void;
   copyText: React.ReactNode;
@@ -139,6 +140,9 @@ type MarkupToolbarProps = {
 
 const MarkupToolbar = ({
   color,
+  lastValue,
+  palette,
+  textRef,
   paletteRef,
   onColorChange,
   copyText,
@@ -162,7 +166,6 @@ const MarkupToolbar = ({
     redact: t("markupRedact"),
     text: t("markupText"),
   } as const satisfies Record<MarkupTool, string>;
-  const palette = tool === "highlight" ? HIGHLIGHT_COLORS : MARK_COLORS;
   const toolbarDisabled = phase !== "ready";
   const savingReason = phase === "saving" ? t("savingChanges") : undefined;
 
@@ -210,9 +213,12 @@ const MarkupToolbar = ({
         ref={paletteRef}
       >
         <ColorPickerContent
+          key={phase}
           presentation="inline"
           size="sm"
           custom={{
+            lastValue,
+            finalFocus: textRef,
             area: t("colorArea"),
             areaValue: ({ brightness, saturation }) =>
               t("colorAreaValue", { brightness, saturation }),
@@ -315,13 +321,14 @@ const MarkupTextField = ({
 }: MarkupTextFieldProps) => {
   const t = useTranslations("clipboard");
   // The field and the portalled picker edit one draft. WebKit can blur
-  // both before focus returns to the swatch, so finish on the next target.
+  // both before focus returns to the text, so finish on the next target.
   const finishOutside = useLatestCallback(({ target }: Event) => {
     if (
       target instanceof Element &&
       target !== textRef.current &&
+      !document.querySelector(CUSTOM_COLOR_POPUP) &&
       !paletteRef.current?.contains(target) &&
-      !target.closest(`${CUSTOM_COLOR_POPUP}, [data-base-ui-focus-guard]`)
+      !target.closest("[data-base-ui-focus-guard]")
     ) {
       onDone();
     }
@@ -395,6 +402,29 @@ const MarkupTextField = ({
   );
 };
 
+const useMarkupColors = (tool: MarkupTool) => {
+  const [colors, setColors] = useState(DEFAULT_COLORS);
+  const [custom, setCustom] = useState<{
+    ink: string | null;
+    highlight: string | null;
+  }>({ ink: null, highlight: null });
+  const channel = tool === "highlight" ? "highlight" : "ink";
+  const palette = channel === "highlight" ? HIGHLIGHT_COLORS : MARK_COLORS;
+  const select = (next: MarkColor) => {
+    setColors({ ...colors, [channel]: next });
+    if (!palette.some(({ color }) => color === next)) {
+      setCustom({ ...custom, [channel]: next.slice(1).toUpperCase() });
+    }
+  };
+  return {
+    palette,
+    color: colors[channel],
+    ink: colors.ink,
+    lastValue: custom[channel],
+    select,
+  };
+};
+
 export const ClipImageEditor = ({
   disabled,
   history,
@@ -405,9 +435,7 @@ export const ClipImageEditor = ({
   const t = useTranslations("clipboard");
   const [image, setImage] = useState<ImageBitmap | null>(null);
   const [tool, setTool] = useState<MarkupTool>("arrow");
-  const [colors, setColors] = useState(DEFAULT_COLORS);
-  const channel = tool === "highlight" ? "highlight" : "ink";
-  const color = colors[channel];
+  const { color, ink, lastValue, palette, select } = useMarkupColors(tool);
   const paletteRef = useRef<HTMLFieldSetElement>(null);
   const textRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -554,9 +582,15 @@ export const ClipImageEditor = ({
     <>
       <MarkupToolbar
         color={color}
+        palette={palette}
+        lastValue={lastValue}
+        textRef={textRef}
         paletteRef={paletteRef}
         onColorChange={(next) => {
-          setColors({ ...colors, [channel]: next });
+          if (disabled) {
+            return;
+          }
+          select(next);
           if (typing !== null) {
             updateText(typing, next);
           }
@@ -676,7 +710,7 @@ export const ClipImageEditor = ({
               />
               {typing === null ? null : (
                 <MarkupTextField
-                  color={colors.ink}
+                  color={ink}
                   paletteRef={paletteRef}
                   textRef={textRef}
                   disabled={disabled}
@@ -687,7 +721,7 @@ export const ClipImageEditor = ({
                     setTyping(null);
                   }}
                   onChange={(text) => {
-                    updateText({ ...typing, text }, colors.ink);
+                    updateText({ ...typing, text }, ink);
                   }}
                   onDone={() => setTyping(null)}
                   top={(typing.at.y - frame.y) * displayScale}

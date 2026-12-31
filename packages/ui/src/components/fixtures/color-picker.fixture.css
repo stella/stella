@@ -4,3 +4,8 @@
 body {
   padding: 2rem;
 }
+
+@theme {
+  --color-foreground: #161616;
+  --color-foreground-muted: #666;
+}

@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 
 import type { ClipboardEditorContext } from "../../src/clipboard/clipboard-types";
 import ar from "../../src/i18n/langs/ar.json" with { type: "json" };
+import de from "../../src/i18n/langs/de.json" with { type: "json" };
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { measureGroupRow } from "./clipboard-group-row";
 import { DESKTOP_USER_AGENTS } from "./desktop-window-harness";
@@ -41,7 +42,7 @@ const imageContext = (byteSize: number) =>
   }) satisfies ClipboardEditorContext;
 
 type OpenImageClipOptions = {
-  language?: "en" | "ar";
+  language?: "en" | "ar" | "de";
   platform?: "mac" | "windows";
   holdImageText?: boolean;
   holdSave?: boolean;
@@ -599,7 +600,7 @@ test("custom ink edits the current word as one step and exports both colours", a
   await hex.fill("167A56");
   await expect(text).toHaveCSS("color", "rgb(22, 122, 86)");
   await hex.press("Escape");
-  await expect(custom).toBeFocused();
+  await expect(text).toBeFocused();
   await expect(custom).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(text).toHaveValue("TOTAL");
@@ -690,11 +691,11 @@ test("multiply highlights tint the paper and leave black lettering black", async
   expect(black).toBe(true);
 });
 
-for (const language of ["en", "ar"] as const) {
+for (const language of ["en", "ar", "de"] as const) {
   test(`at minimum size all picture controls fit in ${language}`, async ({
     page,
   }) => {
-    const messages = language === "ar" ? ar : en;
+    const messages = { en, ar, de }[language];
     await page.emulateMedia({
       reducedMotion: "reduce",
       colorScheme: language === "ar" ? "dark" : "light",
@@ -727,3 +728,121 @@ for (const language of ["en", "ar"] as const) {
     ).toBeVisible();
   });
 }
+
+const chooseCustom = async (page: Page, hex: string) => {
+  await page.getByRole("button", { name: "More colors" }).click();
+  const field = page.getByRole("textbox", { name: "Custom hex color" });
+  await field.fill(hex);
+  await field.press("Escape");
+  await expect(field).toBeHidden();
+};
+
+test("a remembered custom swatch applies its ink when opened", async ({
+  page,
+}) => {
+  const { pick, drag } = await openImageClip(page);
+  await chooseCustom(page, "112233");
+  await pick("Red");
+  await pick("More colors");
+  const field = page.getByRole("textbox", { name: "Custom hex color" });
+  await expect(field).toHaveValue("112233");
+  await field.press("Escape");
+  await expect(page.getByRole("button", { name: "More colors" })).toBeFocused();
+  await drag([100, 460], [300, 460]);
+  await pick("Save as new clip");
+  const { pixels } = await savedClip(page, [[294, 460]]);
+  expect(pixels).toEqual([[17, 34, 51, 255]]);
+});
+
+test("ink and highlighter recall only their own custom colours", async ({
+  page,
+}) => {
+  const { pick } = await openImageClip(page);
+  await chooseCustom(page, "112233");
+  await pick("Red");
+  await pick("Highlight");
+  await pick("More colors");
+  const field = page.getByRole("textbox", { name: "Custom hex color" });
+  expect(await field.inputValue()).toBe("FFE45C");
+  await field.fill("FFEEDD");
+  await field.press("Escape");
+  await pick("Yellow");
+  for (const [tool, color] of [
+    ["Box", "112233"],
+    ["Highlight", "FFEEDD"],
+  ] as const) {
+    await pick(tool);
+    await pick("More colors");
+    await expect(field).toHaveValue(color);
+    await field.press("Escape");
+  }
+});
+
+for (const close of ["Escape", "Enter", "outside"] as const) {
+  test(`closing custom ink with ${close} resumes the text at its caret`, async ({
+    page,
+  }) => {
+    const { pick, drag } = await openImageClip(page);
+    await pick("Text");
+    await drag([220, 450], [220, 450]);
+    const text = page.getByRole("textbox", { name: "Text", exact: true });
+    await text.fill("Te t");
+    await text.press("ArrowLeft");
+    await text.press("Backspace");
+    await pick("More colors");
+    const field = page.getByRole("textbox", { name: "Custom hex color" });
+    await field.fill("119966");
+    if (close === "outside") {
+      await page.locator("header h1").click();
+    } else {
+      await field.press(close);
+    }
+    await expect(field).toBeHidden();
+    await expect(text).toBeFocused();
+    await page.keyboard.type("x");
+    await expect(text).toHaveValue("Text");
+    await page.keyboard.press("Escape");
+    await expect(text).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save" })).toHaveText("Save");
+  });
+}
+
+test("saving freezes an open custom palette", async ({ page }) => {
+  const { pick, drag } = await openImageClip(page, { holdSave: true });
+  await drag([100, 460], [300, 460]);
+  await pick("More colors");
+  const field = page.getByRole("textbox", { name: "Custom hex color" });
+  await field.fill("112233");
+  await field.press("ControlOrMeta+Enter");
+  await savedClip(page, []);
+  await expect(field).toBeHidden();
+  const trigger = page.getByRole("button", { name: "More colors" });
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveCSS("opacity", "0.64");
+});
+
+test("custom ink and highlights leave redactions opaque even when saved mid-drag", async ({
+  page,
+}) => {
+  const { pick, drag } = await openImageClip(page);
+  await pick("Redact");
+  await drag([180, 430], [240, 480]);
+  await pick("Highlight");
+  await chooseCustom(page, "ABCDEF");
+  await drag([150, 430], [250, 480]);
+  await pick("Arrow");
+  await chooseCustom(page, "112233");
+  await drag([100, 460], [300, 460], { release: false });
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const { pixels } = await savedClip(page, [
+    [200, 460],
+    [160, 440],
+    [294, 460],
+  ]);
+  expect(pixels).toEqual([
+    [17, 17, 17, 255],
+    [171, 205, 239, 255],
+    [17, 34, 51, 255],
+  ]);
+});
