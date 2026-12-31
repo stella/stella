@@ -114,7 +114,7 @@ export const useMaximizeTabAction = (tab: InspectorTab | undefined) => {
   const { activeOrganizationId } = useAuthenticatedUser();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { mobile, openChat } = useOpenChatInMain();
+  const { mobile, moveToMain } = useOpenChatInMain();
   const fieldId = useRouterState({
     select: ({ matches }) => getCurrentWorkspaceDocument(matches)?.fieldId,
   });
@@ -134,7 +134,7 @@ export const useMaximizeTabAction = (tab: InspectorTab | undefined) => {
       : undefined;
   });
   const moveChat = async (thread: ChatThreadRef) => {
-    const opened = await openChat(
+    const opened = await moveToMain(
       thread,
       preview && { fieldId: preview.id, entityId: preview.entityId },
     );

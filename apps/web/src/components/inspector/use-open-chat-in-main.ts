@@ -10,7 +10,7 @@ type FilePreview = { fieldId: string; entityId: string };
 export const useOpenChatInMain = () => {
   const router = useRouter();
   const mobile = useIsMobile();
-  const openChat = async (thread: ChatThreadRef, preview?: FilePreview) => {
+  const moveToMain = async (thread: ChatThreadRef, preview?: FilePreview) => {
     const route = chatThreadRoute(thread);
     const path = router.buildLocation(route).pathname;
     await router.navigate(route);
@@ -34,5 +34,5 @@ export const useOpenChatInMain = () => {
     }
     return true;
   };
-  return { mobile, openChat };
+  return { mobile, moveToMain };
 };

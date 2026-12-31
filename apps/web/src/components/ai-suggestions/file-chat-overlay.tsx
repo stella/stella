@@ -1153,7 +1153,7 @@ const OpenFileChatOverlay = ({
   const sendMessage: typeof sendPreparedMessage = async (...args) =>
     await withCurrentFile(async () => await sendPreparedMessage(...args));
   const router = useRouter();
-  const { openChat: moveToMain } = useOpenChatInMain();
+  const { moveToMain } = useOpenChatInMain();
   const mainRoute = chatThreadRoute(threadRef);
   const mainPath = router.buildLocation(mainRoute).pathname;
   const inMain = useLocation({
