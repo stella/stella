@@ -612,6 +612,91 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   } satisfies OpenDesktopEditSessionResponse;
 };
 
+type StartEditSessionOptions = EditTarget & {
+  currentTarget: NonNullable<
+    Awaited<ReturnType<typeof readCurrentDesktopEditTarget>>
+  >;
+  onExpiry: ExistingOpenDesktopEditSession["onExpiry"];
+  recordAuditEvent: AuditRecorder;
+  sessionToken: string;
+  sessionTokenHash: string;
+  source: OpenDesktopEditSessionHandlerProps["source"];
+  tx: Transaction;
+};
+
+/** Writes the new edit on the current version, and answers with its file. */
+const startEditSession = async ({
+  currentTarget,
+  entityId,
+  onExpiry,
+  organizationId,
+  propertyId,
+  recordAuditEvent,
+  sessionToken,
+  sessionTokenHash,
+  source,
+  tx,
+  userId,
+  workspaceId,
+}: StartEditSessionOptions) => {
+  const sessionId = createSafeId<"desktopEditSession">();
+  const checkpointFileId = createSafeId<"userFile">();
+
+  await tx.insert(desktopEditSessions).values({
+    baseVersionId: currentTarget.baseVersionId,
+    checkpointFileId,
+    createdBy: userId,
+    entityId,
+    fileName: currentTarget.fileContent.fileName,
+    fileType: currentTarget.fileType,
+    id: sessionId,
+    onExpiry,
+    propertyId,
+    sessionTokenHash,
+    tokenExpiresAt: computeTokenExpiresAt(onExpiry),
+    workspaceId,
+  });
+
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.CREATE,
+    resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+    resourceId: sessionId,
+    changes: {
+      created: {
+        old: null,
+        new: {
+          entityId,
+          propertyId,
+          baseVersionId: currentTarget.baseVersionId,
+          fileName: currentTarget.fileContent.fileName,
+          fileType: currentTarget.fileType,
+        },
+      },
+    },
+  });
+
+  return {
+    baseVersionNumber: currentTarget.baseVersionNumber,
+    newerVersionNumber: null,
+    downloadUrl: await presignDesktopEditFileDownload({
+      readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+      userId,
+      fileTarget: currentTarget,
+      organizationId,
+      source,
+      workspaceId,
+    }),
+    fileName: currentTarget.fileContent.fileName,
+    fileType: currentTarget.fileType,
+    lastCheckpointAt: null,
+    resumedFromCheckpoint: false,
+    heldSuggestions: [],
+    sessionId,
+    sessionToken,
+    tookOverExistingSession: false,
+  } satisfies OpenDesktopEditSessionResponse;
+};
+
 export const openDesktopEditSessionHandler = async function* ({
   body: {
     entityId,
@@ -903,63 +988,17 @@ export const openDesktopEditSessionHandler = async function* ({
         endedSessionIds.push(session.id);
       }
 
-      const sessionId = createSafeId<"desktopEditSession">();
-      const checkpointFileId = createSafeId<"userFile">();
-
-      await tx.insert(desktopEditSessions).values({
-        baseVersionId: currentTarget.baseVersionId,
-        checkpointFileId,
-        createdBy: userId,
-        entityId,
-        fileName: currentTarget.fileContent.fileName,
-        fileType: currentTarget.fileType,
-        id: sessionId,
-        onExpiry,
-        propertyId,
-        sessionTokenHash,
-        tokenExpiresAt: computeTokenExpiresAt(onExpiry),
-        workspaceId,
-      });
-
-      await recordAuditEvent(tx, {
-        action: AUDIT_ACTION.CREATE,
-        resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-        resourceId: sessionId,
-        changes: {
-          created: {
-            old: null,
-            new: {
-              entityId,
-              propertyId,
-              baseVersionId: currentTarget.baseVersionId,
-              fileName: currentTarget.fileContent.fileName,
-              fileType: currentTarget.fileType,
-            },
-          },
-        },
-      });
-
       return {
-        value: {
-          baseVersionNumber: currentTarget.baseVersionNumber,
-          newerVersionNumber: null,
-          downloadUrl: await presignDesktopEditFileDownload({
-            readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-            userId,
-            fileTarget: currentTarget,
-            organizationId,
-            source,
-            workspaceId,
-          }),
-          fileName: currentTarget.fileContent.fileName,
-          fileType: currentTarget.fileType,
-          lastCheckpointAt: null,
-          resumedFromCheckpoint: false,
-          heldSuggestions: [],
-          sessionId,
+        value: await startEditSession({
+          ...target,
+          currentTarget,
+          onExpiry,
+          recordAuditEvent,
           sessionToken,
-          tookOverExistingSession: false,
-        } satisfies OpenDesktopEditSessionResponse,
+          sessionTokenHash,
+          source,
+          tx,
+        }),
       };
     });
 
