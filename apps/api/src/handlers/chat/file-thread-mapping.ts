@@ -16,6 +16,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { StoredChatRunTarget } from "@/api/lib/chat/run-target";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 export type FileThreadLookupInput = {
   entityId: SafeId<"entity">;
@@ -107,6 +108,27 @@ export const readFilePropertyId = async (
     )
     .limit(1);
   return rows.at(0)?.propertyId ?? null;
+};
+
+/**
+ * Lets one first message at a time give a member's file its chat. The unique
+ * index holds one link for each stored file only, so two first messages on two
+ * versions would each start a chat. An advisory lock, not a row's: a member who
+ * may only read has a chat too, and no save of the document waits for it.
+ */
+export const lockFileChatStart = async (
+  tx: Transaction,
+  input: Omit<FileThreadLookupInput, "organizationId">,
+): Promise<void> => {
+  const propertyId = await readFilePropertyId(tx, input);
+  // Without the file there is no chat to start; the caller's own check says so.
+  if (propertyId !== null) {
+    await withAggregateLock({
+      aggregate: "fileChatStart",
+      id: { userId: input.userId, entityId: input.entityId, propertyId },
+      tx,
+    });
+  }
 };
 
 /** Newest message first; a chat nobody has written in comes last. */

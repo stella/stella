@@ -820,11 +820,15 @@ const heldFileThreadDrafts = ({
     .getQueriesData<FileChatThreadBinding>({
       queryKey: chatKeys.documentFileThreads(activeOrganizationId, key),
     })
-    .flatMap(([queryKey, binding]) =>
-      binding === undefined || binding.threadExists
-        ? []
-        : [{ binding, queryKey }],
-    );
+    .flatMap(([queryKey, binding]) => {
+      if (binding === undefined || binding.threadExists) {
+        return [];
+      }
+      const fieldId = queryKey.at(-1);
+      return typeof fieldId === "string"
+        ? [{ binding, fieldId }]
+        : panic("A file chat's query key ends with its file");
+    });
 
 /** Seed `chatThreadOptions`' pure-data cache with a message page the
  *  file-thread lookup already loaded server-side, so the overlay's own
@@ -1047,7 +1051,14 @@ export const materializeFileChatThread = async ({
     key,
   })) {
     if (held.binding.threadId === draftThreadId) {
-      client.setQueryData(held.queryKey, binding);
+      client.setQueryData(
+        fileChatThreadOptions({
+          activeOrganizationId,
+          key: { ...key, fieldId: held.fieldId },
+          hasDocxEditSurface,
+        }).queryKey,
+        binding,
+      );
     }
   }
   client.setQueryData(

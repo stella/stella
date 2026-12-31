@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   detachFileChats,
   type FileThreadLookupInput,
+  lockFileChatStart,
   lockFileChatThreadMapping,
 } from "@/api/handlers/chat/file-thread-mapping";
 import {
@@ -13,7 +14,6 @@ import {
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { lockFileChatStart } from "@/api/lib/db/aggregate-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { loadWebResearchMode } from "@/api/lib/web-search/load-org-keys";
