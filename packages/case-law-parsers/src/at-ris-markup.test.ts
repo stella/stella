@@ -439,4 +439,64 @@ describe("RIS text fidelity", () => {
   test("a document with no text is refused", () => {
     expect(parseXml(wrapped("   ")).isErr()).toBe(true);
   });
+
+  test("bordered table inside a cell keeps inner words in reading order", () => {
+    const parsed = parseXml(
+      wrapped(
+        `<table style="border: solid 1px black">
+          <tr>
+            <td><absatz ct="text">Außen</absatz>
+              <table style="border: solid 1px black">
+                <tr><td><absatz>Innen A</absatz></td><td><absatz>Innen B</absatz></td></tr>
+                <tr><td><absatz>Innen C</absatz></td><td><absatz>Innen D</absatz></td></tr>
+              </table>
+            </td>
+            <td><absatz>Rechts 1</absatz></td>
+          </tr>
+          <tr><td><absatz>Unten L</absatz></td><td><absatz>Unten R</absatz></td></tr>
+        </table>`,
+      ),
+    ).unwrap();
+    expect(parsed.textFidelity).toBeUndefined();
+    const table = parsed.documentAst.blocks.find((b) => b.type === "table");
+    expect(table).toBeDefined();
+    expect(table?.plainText).toContain("Außen");
+    expect(table?.plainText).toContain("Innen A");
+    expect(table?.plainText).toContain("Innen D");
+  });
+
+  test("caption directly in a bordered table becomes its own paragraph before the table", () => {
+    const parsed = parseXml(
+      wrapped(
+        `<table style="border: solid 1px black">
+          <caption>Tabellenüberschrift</caption>
+          <tr><td><absatz ct="text">A1</absatz></td><td><absatz>B1</absatz></td></tr>
+          <tr><td><absatz>A2</absatz></td><td><absatz>B2</absatz></td></tr>
+        </table>`,
+      ),
+    ).unwrap();
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.documentAst.blocks.map((b) => b.type)).toEqual([
+      "paragraph",
+      "table",
+    ]);
+    expect(parsed.documentAst.blocks[0]?.plainText).toBe("Tabellenüberschrift");
+  });
+
+  test("loose text or absatz directly in a bordered table is never lost", () => {
+    const parsed = parseXml(
+      wrapped(
+        `<table style="border: solid 1px black">
+          <absatz ct="text">Vortext</absatz>
+          <tr><td><absatz>A1</absatz></td><td><absatz>B1</absatz></td></tr>
+          Loses Wort dazwischen
+          <tr><td><absatz>A2</absatz></td><td><absatz>B2</absatz></td></tr>
+        </table>`,
+      ),
+    ).unwrap();
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.fulltext).toContain("Vortext");
+    expect(parsed.fulltext).toContain("Loses Wort dazwischen");
+    expect(parsed.fulltext).toContain("A2");
+  });
 });

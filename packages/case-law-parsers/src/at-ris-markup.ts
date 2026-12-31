@@ -83,6 +83,7 @@ export const RIS_ELEMENTS = {
   sup: { type: "mark", mark: "superscript" },
   sub: { type: "mark", mark: "subscript" },
   table: { type: "table" },
+  caption: { type: "paragraph" },
   thead: { type: "container" },
   tbody: { type: "container" },
   tfoot: { type: "container" },
@@ -460,12 +461,37 @@ const parsePositiveSpan = (raw: string | undefined): number | undefined => {
   return Number(raw.trim());
 };
 
+const flattenTableIntoInlines = (
+  rows: readonly (readonly TableCell[])[],
+  target: Inline[],
+): void => {
+  for (const row of rows) {
+    let rowStarted = false;
+    for (const cell of row) {
+      if (cell.inlines.length === 0) {
+        continue;
+      }
+      if (target.length > 0) {
+        target.push(
+          rowStarted ? { type: "text", text: " " } : { type: "line-break" },
+        );
+      }
+      pushEach(target, cell.inlines);
+      rowStarted = true;
+    }
+  }
+};
+
 const readCellInlines = (cell: Element, reader: Reader): Inline[] => {
   const cellItems: RisItem[] = [];
   readRisBlocks(cell.children, reader, cellItems, 0);
   const combined: Inline[] = [];
   for (const item of cellItems) {
-    if (item.type === "break" || item.type === "table") {
+    if (item.type === "break") {
+      continue;
+    }
+    if (item.type === "table") {
+      flattenTableIntoInlines(item.rows, combined);
       continue;
     }
     if (combined.length > 0) {
@@ -518,10 +544,61 @@ const hasVisibleTableBorder = (
   return false;
 };
 
+const isTableRowContainer = (name: string): boolean =>
+  name === "thead" || name === "tbody" || name === "tfoot";
+
+const collectLeadingCaptionsAndCheckTable = (
+  table: Element,
+): { captions: Element[]; hasLooseContent: boolean } => {
+  const captions: Element[] = [];
+  let sawRowOrSection = false;
+  for (const child of table.children) {
+    if (isWhitespaceText(child)) {
+      continue;
+    }
+    if (!isTag(child)) {
+      return { captions, hasLooseContent: true };
+    }
+    if (child.name === "colgroup" || child.name === "col") {
+      continue;
+    }
+    if (child.name === "caption" && !sawRowOrSection) {
+      captions.push(child);
+      continue;
+    }
+    if (child.name === "tr" || isTableRowContainer(child.name)) {
+      sawRowOrSection = true;
+      if (isTableRowContainer(child.name)) {
+        for (const grand of child.children) {
+          if (isWhitespaceText(grand)) {
+            continue;
+          }
+          if (!isTag(grand) || grand.name !== "tr") {
+            return { captions, hasLooseContent: true };
+          }
+        }
+      }
+      continue;
+    }
+    return { captions, hasLooseContent: true };
+  }
+  return { captions, hasLooseContent: false };
+};
+
 const readDataTable = (
   table: Element,
   reader: Reader,
-): Extract<RisItem, { type: "table" }> | undefined => {
+):
+  | {
+      captions: Element[];
+      table: Extract<RisItem, { type: "table" }>;
+    }
+  | undefined => {
+  const { captions, hasLooseContent } =
+    collectLeadingCaptionsAndCheckTable(table);
+  if (hasLooseContent) {
+    return undefined;
+  }
   const rowEls = collectTableRows(table);
   if (rowEls.length < 2 || !hasVisibleTableBorder(table, rowEls)) {
     return undefined;
@@ -531,8 +608,11 @@ const readDataTable = (
   for (const rowEl of rowEls) {
     const cells: TableCell[] = [];
     for (const child of rowEl.children) {
-      if (!isTag(child) || (child.name !== "td" && child.name !== "th")) {
+      if (isWhitespaceText(child)) {
         continue;
+      }
+      if (!isTag(child) || (child.name !== "td" && child.name !== "th")) {
+        return undefined;
       }
       const inlines = readCellInlines(child, reader);
       const colSpan = parsePositiveSpan(attr(child, "colspan"));
@@ -554,9 +634,12 @@ const readDataTable = (
     return undefined;
   }
   return {
-    type: "table",
-    contentType: firstContentTypeIn(table),
-    rows,
+    captions,
+    table: {
+      type: "table",
+      contentType: firstContentTypeIn(table),
+      rows,
+    },
   };
 };
 
@@ -657,12 +740,21 @@ const readRisBlocks = (
       }
       case "table": {
         flushRun();
-        const tableItem = readDataTable(node, reader);
-        if (tableItem === undefined) {
+        const tableResult = readDataTable(node, reader);
+        if (tableResult === undefined) {
           reader.layoutTables += 1;
           readRisBlocks(node.children, reader, items, listDepth);
         } else {
-          pushBlock(items, tableItem);
+          for (const caption of tableResult.captions) {
+            pushBlock(items, {
+              type: "paragraph",
+              element: "absatz",
+              contentType: tableResult.table.contentType,
+              layout: undefined,
+              inlines: readInlineNodes(caption.children, reader),
+            });
+          }
+          pushBlock(items, tableResult.table);
         }
         break;
       }

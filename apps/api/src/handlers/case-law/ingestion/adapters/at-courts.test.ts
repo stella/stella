@@ -1108,6 +1108,19 @@ describe("Austrian RIS detail identity verification", () => {
     }
   });
 
+  it("refuses a decision by name when textFidelity finds a word difference", () => {
+    const mismatchedXml = xmlFor({}).replace(
+      "</absatz></abschnitt>",
+      "</absatz><abstand>verloren</abstand></abschnitt>",
+    );
+    const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: mismatchedXml,
+    });
+    expect(decision.isListingOnly).toBe(true);
+    expect(decision.metadata["detailStatus"]).toBe("text-fidelity-mismatch");
+    expect(decision.fulltext).toBeUndefined();
+  });
+
   it("refuses conflicts on day, docket, ECLI (even when court, day, and docket agree), and court without a confirming pair", () => {
     const cases = [
       {

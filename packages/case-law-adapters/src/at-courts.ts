@@ -1961,6 +1961,14 @@ export const assembleAtRisDecision = (
       extraChars: parsed.textFidelity.extraChars,
       firstDifferenceAt: parsed.textFidelity.firstDifferenceAt,
     });
+    return buildListingOnly({
+      identity,
+      item,
+      reason: "text-fidelity-mismatch",
+      source,
+      rawDetail: documentXml,
+      headnoteListing,
+    });
   }
 
   const raw = storedRaw({ item, documentXml, headnoteListing });
