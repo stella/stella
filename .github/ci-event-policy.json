@@ -217,6 +217,7 @@
     "deploy-outlook-addin.yml/deploy-staging": "main",
     "deploy-outlook-addin.yml/deploy-production": "main",
     "safe-chain-cache.yml/warm": "main",
+    "checkout-store.yml/store": "main",
     "ci.yml/ci-plan": "pr-fast",
     "ci.yml/generated-sources": "pr-fast",
     "ci.yml/docker-checks": "queue",

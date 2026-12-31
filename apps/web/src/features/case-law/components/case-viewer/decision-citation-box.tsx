@@ -84,7 +84,7 @@ export const DecisionCitationBox = ({
       return null;
     }
     return (
-      <section className="reader-chrome border-border/60 mb-5 border-b pb-3 print:hidden">
+      <section className="reader-chrome border-border-subtle mb-5 border-b pb-3 print:hidden">
         <div className="flex items-center gap-2">
           <p className="text-muted-foreground text-xs">
             {t("errors.actionFailed")}
@@ -123,7 +123,7 @@ export const DecisionCitationBox = ({
   };
 
   return (
-    <section className="reader-chrome border-border/60 @container mb-5 border-b pb-3 print:hidden">
+    <section className="reader-chrome border-border-subtle @container mb-5 border-b pb-3 print:hidden">
       <Tabs
         onValueChange={(value) => {
           setActiveTab(isCitationBoxTab(value) ? value : null);

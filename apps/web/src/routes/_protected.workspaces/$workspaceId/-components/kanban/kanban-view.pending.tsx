@@ -35,7 +35,7 @@ export const KANBAN_COLUMN_CLASS =
 export const KANBAN_COLUMN_BODY_CLASS = "flex-1 overflow-y-auto p-2";
 
 /** The neutral resting surface for loaded and pending columns. */
-export const KANBAN_COLUMN_PLAIN_CLASS = "bg-muted/20";
+export const KANBAN_COLUMN_PLAIN_CLASS = "bg-muted-subtle";
 
 /**
  * Drops write one column value per card, so a board needs fixed

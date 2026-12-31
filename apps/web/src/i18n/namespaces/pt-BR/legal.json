@@ -1489,8 +1489,8 @@
           "loadFailed": "Não foi possível carregar as cláusulas."
         },
         "playbooks": {
-          "description": "Posições com as quais a revisão de contratos compara",
-          "empty": "Escreva suas posições sobre um tipo de contrato para criar um playbook",
+          "description": "Posições usadas para verificar os documentos",
+          "empty": "Escreva suas posições sobre um tipo de documento para criar um playbook",
           "emptyAction": "Novo playbook",
           "item": "Playbook",
           "loadFailed": "Não foi possível carregar os playbooks."
@@ -1577,7 +1577,6 @@
     },
     "playbooks": {
       "addCheck": "Adicionar uma regra exata",
-      "addExtractPosition": "Somente extração",
       "addExtractPositionHint": "Captura um valor, sem avaliação",
       "addGradedPosition": "Posição avaliada",
       "addGradedPositionHint": "Regras escalonadas com um veredito",
@@ -1586,7 +1585,7 @@
       "addRule": "Regra",
       "adoptAsIdeal": "Adotar como redação ideal",
       "all": "Todos os playbooks",
-      "allDescription": "Suas próprias regras para analisar um contrato. A stella revisa um documento de acordo com elas e marca o que precisa mudar.",
+      "allDescription": "Suas próprias regras para analisar documentos. A stella verifica o documento de acordo com elas e marca em que ele difere delas.",
       "approval": {
         "approve": "Aprovar",
         "approveFailed": "Não foi possível aprovar o playbook",
@@ -1610,8 +1609,8 @@
         "title": "Escrever o seu em um chat"
       },
       "check": "Usar uma regra exata em vez de IA",
-      "checkContract": "Revisar um contrato",
-      "checkFirstWords": "Revise o contrato anexado de acordo com o playbook “{name}”.",
+      "checkDocument": "Verificar um documento",
+      "checkFirstWords": "Verifique o documento anexado de acordo com o playbook “{name}”.",
       "checkHint": "Para condições mensuráveis, por exemplo: prazo de pagamento ≤ 30 dias.",
       "checkKind": {
         "constraint": "Testar a resposta com uma condição",
@@ -1626,16 +1625,16 @@
         "singleSelect": "Seleção única",
         "text": "Texto"
       },
-      "convertToExtract": "Extrair apenas uma resposta",
       "convertToExtractDescription": "Isso remove a escala de níveis e a avaliação desta posição. Esta ação não pode ser desfeita.",
-      "convertToExtractTitle": "Converter para somente extração?",
+      "convertToExtractTitle": "Obter o dado sem avaliar?",
       "convertToGraded": "Adicionar regras de avaliação",
       "convertToRules": "Converter em regras",
       "createPlaybook": "Novo playbook",
       "created": "Playbook criado",
       "creatingFromStarter": "Criando um playbook a partir do modelo selecionado…",
-      "customizeAnswer": "Alterar a resposta extraída",
+      "customizeAnswer": "Alterar o dado procurado",
       "customizeAnswerHint": "Editar a pergunta ou o formato da resposta.",
+      "customizePosition": "Personalizar posição",
       "decisionLine": "{runs, plural, one {aceito {accepted, number} · descartado {dismissed, number} · em # revisão} other {aceito {accepted, number} · descartado {dismissed, number} · em # revisões} many {aceito {accepted, number} · descartado {dismissed, number} · em # revisões}}",
       "deleteFailed": "Não foi possível excluir o playbook",
       "deletePlaybook": "Excluir playbook",
@@ -1643,7 +1642,7 @@
       "deleted": "Playbook excluído",
       "deletedElsewhere": "Este playbook foi excluído.",
       "derivedAutomatically": "A pergunta de extração e o formato de resposta são gerados com base nesta posição. Nenhuma configuração é necessária.",
-      "derivedQuestion": "Pergunta de extração",
+      "derivedQuestion": "Pergunta para obter o dado",
       "derivedType": "Formato da resposta",
       "descriptionPlaceholder": "O que este playbook verifica?",
       "disabledBadge": "Desligado: ignorado nas revisões",
@@ -1652,7 +1651,6 @@
       "empty": "Ainda não há playbooks",
       "emptyDescription": "Crie um playbook para revisar documentos de acordo com seus padrões.",
       "enablePosition": "Ativar posição",
-      "entryLabelPlaceholder": "Rótulo (opcional)",
       "entryPlaceholder": "Redação alternativa aceitável",
       "entryRank": "#{index}",
       "expandPosition": "Expandir posição",
@@ -1660,7 +1658,7 @@
         "required": "A resposta deve estar presente",
         "restricted": "A resposta deve estar ausente"
       },
-      "extractOnlyBadge": "Somente extração",
+      "extractOnlyBadge": "Só obter o dado",
       "extractOnlyDescription": "Sem avaliação; captura o valor na tabela.",
       "extraction": "Extração",
       "extractionAuto": "Automático",
@@ -1683,10 +1681,10 @@
       "nameRequired": "Adicione um nome.",
       "negotiation": {
         "addTalkingPoint": "Adicionar argumento de negociação",
-        "escalationLabel": "Escalonamento",
-        "escalationPlaceholder": "Quando e para quem escalar (opcional)",
+        "escalationLabel": "Encaminhamento",
+        "escalationPlaceholder": "Quando e a quem encaminhar a questão",
         "rationaleLabel": "Justificativa",
-        "rationalePlaceholder": "Por que queremos isso (opcional)",
+        "rationalePlaceholder": "Por que queremos isso",
         "talkingPointPlaceholder": "O que dizer",
         "talkingPointsLabel": "Argumentos de negociação",
         "title": "Negociação"
@@ -1703,6 +1701,7 @@
       },
       "positionOfTotal": "Posição {index} de {total}",
       "positionRemoved": "Posição removida",
+      "positionSettings": "Configurações da posição",
       "positions": "Posições",
       "recent": "Usados recentemente",
       "recommended": "Começar com um playbook pronto",

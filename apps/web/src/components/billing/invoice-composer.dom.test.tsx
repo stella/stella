@@ -15,7 +15,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { PAYMENT_XML_RESTRICTIONS } from "@/features/billing/invoice-export-formats";
 import messages from "@/i18n/langs/en.json";
-import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
+import type {
+  InvoiceActivity,
+  InvoicePrefill,
+} from "@/lib/workspaces/queries/invoices";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/invoices/new" });
 
@@ -28,7 +31,7 @@ const {
   screen,
   waitFor,
 } = await import("@testing-library/react");
-const { notifyManager, QueryClient, QueryClientProvider } =
+const { notifyManager, onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
   await import("@tanstack/react-router");
@@ -49,7 +52,7 @@ const { INVOICE_PREFILL_PERMISSION } =
   await import("@/lib/organization/permissions/permission-grant");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
-const { invoiceByIdOptions } =
+const { invoiceActivityOptions, invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 
 const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
@@ -172,7 +175,8 @@ const loseReply = (): Response => {
   );
 };
 
-let activity: { month: string; purpose: string; uses: number }[] = [];
+let activity: InvoiceActivity = [];
+const activityReplies: Promise<Response>[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -189,6 +193,10 @@ globalThis.fetch = Object.assign(
         return panic("Expected selected invoice months");
       }
       const { months } = body;
+      const reply = activityReplies.shift();
+      if (reply) {
+        return await reply;
+      }
       return Response.json(
         activity.filter((row) => months.includes(row.month)),
       );
@@ -264,6 +272,7 @@ const { InvoiceComposer } = await import("./invoice-composer");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {
   activity = [];
+  activityReplies.length = 0;
   notifyManager.setNotifyFunction((notify) => notify());
   await act(async () => {
     stellaToast.dismiss();
@@ -1363,6 +1372,385 @@ test("chat gives a general sentence which can be removed before saving", async (
   expect(await savedDraft()).not.toHaveProperty("notes");
 });
 
+const noteCopy = messages.billing.invoiceComposer;
+const noteLabel = { name: noteCopy.aiNote.title };
+const savedNote = "We used AI to review the documents.";
+const openEdit = "We used AI to check the charter party.";
+const twoMonths = [
+  { month: "2026-09", purpose: "doc_review", uses: 2 },
+  { month: "2026-10", purpose: "chat", uses: 1 },
+] satisfies InvoiceActivity;
+
+const editNote = async (value: string) => {
+  await click(messages.common.edit);
+  await act(async () => {
+    fireEvent.change(screen.getByRole("textbox", noteLabel), {
+      target: { value },
+    });
+  });
+};
+
+const openMonthlyNote = async (
+  state: "saved" | "editing" | "suggested",
+  expenseDate?: string,
+) => {
+  await mountRefreshable({
+    ...opened(),
+    timeEntries: [
+      openedEntry(),
+      { ...openedEntry(), id: ADDED_ENTRY_ID, dateWorked: "2026-09-28" },
+    ],
+    expenses: expenseDate
+      ? [{ ...addedExpense("EUR"), dateIncurred: expenseDate }]
+      : [],
+  });
+  await screen.findByRole("switch", noteLabel);
+  await toggleAi();
+  if (state !== "suggested") {
+    await editNote(savedNote);
+    await click(messages.common.save);
+  }
+  if (state === "editing") {
+    await editNote(openEdit);
+  }
+};
+
+const toggleItem = async (index: number) => {
+  const item =
+    screen.getAllByRole("checkbox", { name: noteCopy.include }).at(index) ??
+    panic("Missing invoice item");
+  await act(async () => {
+    fireEvent.click(item);
+  });
+};
+
+const expectNoteHeld = () => {
+  for (const name of [noteCopy.continueToDetails, noteCopy.saveDraft]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
+  expect(drafts).toHaveLength(0);
+};
+
+const expectNoteReview = async (text: string, months = ["October 2026"]) => {
+  const editor = await screen.findByRole("textbox", noteLabel);
+  expect(editor).toHaveProperty("value", text);
+  expect(screen.getByText(noteCopy.aiNote.reviewAgain)).toBeDefined();
+  const period = screen.getByText(messages.billing.timeReport.period);
+  const dates = period.closest("dl")?.querySelector("dd")?.textContent;
+  expect(period.tagName).toBe("DT");
+  for (const month of months) {
+    expect(dates).toContain(month);
+  }
+  expect(dates).not.toContain("August 2026");
+  if (months.length === 1) {
+    expect(dates).not.toContain("September 2026");
+  }
+  expectNoteHeld();
+};
+
+const typedNotes = [
+  { state: "saved", expected: savedNote, decision: messages.common.save },
+  { state: "editing", expected: openEdit, decision: messages.common.cancel },
+] as const;
+
+test.each(typedNotes)(
+  "a manually removed month keeps the $state note for an explicit decision",
+  async ({ state, expected, decision }) => {
+    activity = twoMonths;
+    await openMonthlyNote(state, "2026-09-29");
+    await toggleItem(state === "saved" ? 1 : 2);
+    expect(screen.queryByText(noteCopy.aiNote.reviewAgain)).toBeNull();
+    await toggleItem(state === "saved" ? 2 : 1);
+    await screen.findByText("Only you see this: chat 1 time in October");
+    await expectNoteReview(expected);
+    await click(decision);
+    const draft = await savedDraft();
+    expect(draft).toMatchObject({
+      timeEntryIds: [ENTRY_ID],
+      expenseIds: [],
+      expectedTotalAmount: 20_000,
+    });
+    if (state === "saved") {
+      expect(draft).toHaveProperty("notes", savedNote);
+    } else {
+      expect(draft).not.toHaveProperty("notes");
+    }
+  },
+);
+
+test("a manual selection shows every remaining month beside the new suggestion", async () => {
+  activity = [
+    { month: "2026-08", purpose: "doc_review", uses: 2 },
+    { month: "2026-10", purpose: "chat", uses: 1 },
+  ];
+  await openMonthlyNote("suggested", "2026-08-29");
+  await toggleItem(2);
+  const updated = "We used AI to help with work on this matter.";
+  await expectNoteReview(updated, ["September 2026", "October 2026"]);
+  await click(messages.common.save);
+  expect(await savedDraft()).toMatchObject({
+    notes: updated,
+    timeEntryIds: [ENTRY_ID, ADDED_ENTRY_ID],
+    expenseIds: [],
+    expectedTotalAmount: 40_000,
+  });
+});
+
+test("a manual selection without activity can be saved without a hidden note", async () => {
+  activity = [{ month: "2026-09", purpose: "doc_review", uses: 2 }];
+  await openMonthlyNote("saved");
+  await toggleItem(1);
+  await screen.findByRole("button", { name: noteCopy.continueToDetails });
+  expect(screen.queryByRole("switch", noteLabel)).toBeNull();
+  expect(await savedDraft()).not.toHaveProperty("notes");
+});
+
+test("a failed activity read after a manual selection retains the edit through retry", async () => {
+  activity = twoMonths;
+  await openMonthlyNote("editing");
+  activityReplies.push(
+    Promise.resolve(Response.json({ message: "Unavailable" }, { status: 500 })),
+  );
+  await toggleItem(1);
+  await screen.findByRole("button", { name: messages.common.retry });
+  expectNoteHeld();
+  expect(screen.queryByRole("textbox", noteLabel)).toBeNull();
+  await click(messages.common.retry);
+  await expectNoteReview(openEdit);
+  await click(messages.common.save);
+  expect(await savedDraft()).toHaveProperty("notes", openEdit);
+});
+
+test.each(typedNotes)(
+  "reselecting the same item restores the $state state without another question",
+  async ({ state }) => {
+    activity = twoMonths;
+    await openMonthlyNote(state);
+    await toggleItem(1);
+    await screen.findByText("Only you see this: chat 1 time in October");
+    await toggleItem(1);
+    await screen.findByRole("switch", noteLabel);
+    expect(screen.queryByText(noteCopy.aiNote.reviewAgain)).toBeNull();
+    if (state === "editing") {
+      expect(screen.getByRole("textbox", noteLabel)).toHaveProperty(
+        "value",
+        openEdit,
+      );
+      await click(messages.common.cancel);
+    }
+    expect(screen.getByText(savedNote)).toBeDefined();
+    expect(await savedDraft()).toHaveProperty("notes", savedNote);
+  },
+);
+
+test("a double click keeps the typed note despite a late reply for the other month", async () => {
+  activity = twoMonths;
+  await openMonthlyNote("editing");
+  const reply = Promise.withResolvers<Response>();
+  activityReplies.push(reply.promise);
+  try {
+    await toggleItem(1);
+    await waitFor(() => expect(activityReplies).toHaveLength(0));
+    expectNoteHeld();
+    expect(
+      screen.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+    await toggleItem(1);
+    expect(await screen.findByRole("textbox", noteLabel)).toHaveProperty(
+      "value",
+      openEdit,
+    );
+  } finally {
+    await act(async () => {
+      reply.resolve(Response.json([]));
+      await reply.promise;
+    });
+  }
+  expect(screen.queryByText(noteCopy.aiNote.reviewAgain)).toBeNull();
+  expect(screen.getByRole("textbox", noteLabel)).toHaveProperty(
+    "value",
+    openEdit,
+  );
+  await click(messages.common.save);
+  expect(await savedDraft()).toMatchObject({
+    notes: openEdit,
+    timeEntryIds: [ENTRY_ID, ADDED_ENTRY_ID],
+    expectedTotalAmount: 40_000,
+  });
+});
+
+test("undoing a selection with no activity restores the saved note for its own months", async () => {
+  activity = [{ month: "2026-09", purpose: "doc_review", uses: 2 }];
+  await openMonthlyNote("saved");
+  await toggleItem(1);
+  await screen.findByRole("button", { name: noteCopy.continueToDetails });
+  await waitFor(() => expect(clients.at(-1)?.isFetching()).toBe(0));
+  expect(screen.queryByRole("switch", noteLabel)).toBeNull();
+  await toggleItem(1);
+  await screen.findByRole("switch", noteLabel);
+  expect(screen.queryByText(noteCopy.aiNote.reviewAgain)).toBeNull();
+  expect(screen.getByText(savedNote)).toBeDefined();
+  expect(await savedDraft()).toMatchObject({
+    notes: savedNote,
+    timeEntryIds: [ENTRY_ID, ADDED_ENTRY_ID],
+    expectedTotalAmount: 40_000,
+  });
+});
+
+test("unticking the only item and ticking it again preserves the open edit", async () => {
+  await withActivity();
+  await toggleAi();
+  await editNote(openEdit);
+  await toggleItem(0);
+  expect(includeBoxes()).toEqual(["false"]);
+  expect(screen.queryByRole("textbox", noteLabel)).toBeNull();
+  await toggleItem(0);
+  await screen.findByRole("switch", noteLabel);
+  expect(screen.queryByText(noteCopy.aiNote.reviewAgain)).toBeNull();
+  expect(screen.getByRole("textbox", noteLabel)).toHaveProperty(
+    "value",
+    openEdit,
+  );
+  await click(messages.common.save);
+  expect(await savedDraft()).toHaveProperty("notes", openEdit);
+});
+
+test("a pending manual selection holds Save until the current activity arrives", async () => {
+  activity = twoMonths;
+  await openMonthlyNote("saved");
+  const reply = Promise.withResolvers<Response>();
+  activityReplies.push(reply.promise);
+  try {
+    await toggleItem(1);
+    await waitFor(() => expect(activityReplies).toHaveLength(0));
+    expectNoteHeld();
+    expect(screen.queryByRole("textbox", noteLabel)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+  } finally {
+    await act(async () => {
+      reply.resolve(
+        Response.json(twoMonths.filter((row) => row.month === "2026-10")),
+      );
+      await reply.promise;
+    });
+  }
+  await expectNoteReview(savedNote);
+  await click(messages.common.save);
+  expect(await savedDraft()).toMatchObject({
+    notes: savedNote,
+    timeEntryIds: [ENTRY_ID],
+    expectedTotalAmount: 20_000,
+  });
+});
+
+test("a late empty activity reply cannot erase a newer edit on a different selection", async () => {
+  activity = twoMonths;
+  await openMonthlyNote("saved", "2026-08-29");
+  const reply = Promise.withResolvers<Response>();
+  activityReplies.push(reply.promise);
+  try {
+    await toggleItem(1);
+    await waitFor(() => expect(activityReplies).toHaveLength(0));
+    await toggleItem(2);
+    await expectNoteReview(savedNote);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("textbox", noteLabel), {
+        target: { value: openEdit },
+      });
+    });
+  } finally {
+    await act(async () => {
+      reply.resolve(Response.json([]));
+      await reply.promise;
+    });
+  }
+  await expectNoteReview(openEdit);
+  await click(messages.common.save);
+  expect(await savedDraft()).toMatchObject({
+    notes: openEdit,
+    timeEntryIds: [ENTRY_ID],
+    expenseIds: [],
+    expectedTotalAmount: 20_000,
+  });
+});
+
+test.each(typedNotes)(
+  "a refresh adding an unchecked expense preserves the $state note for the selected month",
+  async ({ state }) => {
+    activity = twoMonths;
+    const refresh = await mountRefreshable(opened());
+    await screen.findByRole("switch", noteLabel);
+    await toggleAi();
+    await editNote(savedNote);
+    await click(messages.common.save);
+    if (state === "editing") {
+      await editNote(openEdit);
+    }
+    await refresh({
+      ...opened(),
+      expenses: [{ ...addedExpense("EUR"), dateIncurred: "2026-09-29" }],
+    });
+    expect(includeBoxes()).toEqual(["true", "false"]);
+    expect(screen.queryByText(noteCopy.aiNote.reviewAgain)).toBeNull();
+    if (state === "editing") {
+      expect(screen.getByRole("textbox", noteLabel)).toHaveProperty(
+        "value",
+        openEdit,
+      );
+      expectNoteHeld();
+      await click(messages.common.cancel);
+    }
+    expect(screen.getByText(savedNote)).toBeDefined();
+    expect(await savedDraft()).toMatchObject({
+      notes: savedNote,
+      timeEntryIds: [ENTRY_ID],
+      expenseIds: [],
+      expectedTotalAmount: 20_000,
+    });
+  },
+);
+
+test.each(["omit", "recover"])(
+  "an offline activity read lets the person %s the note on reconnect",
+  async (action) => {
+    activity = twoMonths;
+    await openMonthlyNote("editing");
+    onlineManager.setOnline(false);
+    try {
+      await toggleItem(1);
+      expect(screen.getByText(messages.common.networkError)).toBeDefined();
+      expectNoteHeld();
+      expect(screen.queryByRole("textbox", noteLabel)).toBeNull();
+      expect(aiSwitch().getAttribute("aria-checked")).toBe("true");
+      if (action === "omit") {
+        await toggleAi();
+      }
+    } finally {
+      await act(async () => onlineManager.setOnline(true));
+    }
+    await screen.findByText("Only you see this: chat 1 time in October");
+    if (action === "recover") {
+      await expectNoteReview(openEdit);
+      await click(messages.common.save);
+    } else {
+      expect(aiSwitch().getAttribute("aria-checked")).toBe("false");
+    }
+    const draft = await savedDraft();
+    expect(draft).toMatchObject({
+      timeEntryIds: [ENTRY_ID],
+      expenseIds: [],
+      expectedTotalAmount: 20_000,
+    });
+    if (action === "recover") {
+      expect(draft).toHaveProperty("notes", openEdit);
+    } else {
+      expect(draft).not.toHaveProperty("notes");
+    }
+  },
+);
+
 test("returning to an earlier month does not restore an opted-in note", async () => {
   activity = [{ month: "2026-10", purpose: "chat", uses: 1 }];
   const refresh = await mountRefreshable(opened());
@@ -1393,6 +1781,36 @@ test("the selected note cannot change while the draft is being saved", async () 
     expect(drafts.at(0)).toMatchObject({
       notes: "We used AI to help with document review on this matter.",
     });
+    const pendingSave = screen.getByRole("button", {
+      name: messages.billing.invoiceComposer.saveDraft,
+    });
+    const client = clients.at(0) ?? panic("The composer mounts with a client");
+    const options = invoiceActivityOptions(
+      ownerGrant(INVOICE_PREFILL_PERMISSION),
+      { workspaceId: WORKSPACE_ID, userId: MEMBER.id, months: "2026-10" },
+    );
+    activityReplies.push(
+      Promise.resolve(
+        Response.json({ message: "Unavailable" }, { status: 500 }),
+      ),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: options.queryKey, exact: true });
+      await new Promise<void>((resolve) => {
+        notifyManager.schedule(resolve);
+      });
+    });
+    expect(client.getQueryState(options.queryKey)?.status).toBe("error");
+    expect(screen.queryByRole("switch", { name: "Note about AI" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: messages.billing.invoiceComposer.saveDraft,
+      }),
+    ).toBe(pendingSave);
+    expect(drafts).toHaveLength(1);
   } finally {
     gate.resolve(undefined);
     await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));

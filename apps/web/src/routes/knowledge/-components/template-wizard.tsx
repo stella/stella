@@ -165,7 +165,7 @@ const OptionsTagInput = ({
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- wrapper extends click target to focus the nested input; the input is natively keyboard-focusable
     <div
-      className="border-input bg-background ring-ring/24 focus-within:border-ring flex min-h-9 w-full flex-wrap gap-1 rounded-lg border p-[calc(--spacing(1)-1px)] text-base shadow-xs/5 outline-none focus-within:ring-[3px] sm:min-h-8 sm:text-sm"
+      className="border-input bg-background ring-ring-soft focus-within:border-ring flex min-h-9 w-full flex-wrap gap-1 rounded-lg border p-[calc(--spacing(1)-1px)] text-base shadow-xs/5 outline-none focus-within:ring-[3px] sm:min-h-8 sm:text-sm"
       onClick={() => inputRef.current?.focus()}
     >
       {options.map((option, i) => (
@@ -1117,12 +1117,12 @@ export const FieldConfigEditor = ({
   return (
     <div
       className={cn(
-        "bg-muted/30 flex flex-col gap-4 border-t px-4 py-4",
+        "bg-muted-subtle flex flex-col gap-4 border-t px-4 py-4",
         !embedded && "ps-11",
       )}
     >
       {!embedded && (
-        <p className="bg-muted/60 text-muted-foreground rounded-sm px-3 py-2 text-xs leading-relaxed">
+        <p className="bg-muted text-muted-foreground rounded-sm px-3 py-2 text-xs leading-relaxed">
           <code>{field.path}</code>
         </p>
       )}

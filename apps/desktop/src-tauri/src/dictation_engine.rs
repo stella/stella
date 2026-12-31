@@ -2459,7 +2459,13 @@ impl Transcribe for Engines {
   }
 
   fn cloud_waiting(&mut self, waiting: bool) {
-    dictation_preview::cloud_waiting(&self.preview.app, waiting, &self.cancelled);
+    if self.cancelled.load(Ordering::SeqCst) {
+      return;
+    }
+    // Waiting may open the card, so it asks about the focus as text does.
+    let PreviewFeed { app, focus } = &self.preview;
+    let on_password = waiting && focused_on_password(app, focus.as_ref());
+    dictation_preview::cloud_waiting(app, waiting, on_password, &self.cancelled);
   }
 }
 

@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Ten fragment jest za długi, aby go oznaczyć. Zaznacz krótszy."
       },
       "backToPeek": "Wróć do podglądu",
+      "contentEditor": {
+        "arrow": "Narysuj strzałkę",
+        "edit": "Edytuj PDF",
+        "editText": "Edytuj tekst",
+        "ellipse": "Narysuj elipsę",
+        "failed": "Nie udało się zastosować zmiany. Spróbuj zaznaczyć inny fragment lub wpisać krótszy tekst.",
+        "image": "Wstaw obraz",
+        "images": "Przeciągnij obraz, aby go przenieść, lub kliknij, aby go zastąpić",
+        "ink": "Rysuj odręcznie",
+        "line": "Narysuj linię",
+        "rectangle": "Narysuj prostokąt",
+        "text": "Dodaj tekst"
+      },
       "evidence": "Uzasadnienie",
       "hiddenText": {
         "heading": "Ukryty tekst",

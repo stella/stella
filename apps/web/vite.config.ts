@@ -362,6 +362,24 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     logCapPlugin(),
     versionManifestPlugin(),
     stellaLogoPlugin(),
+    {
+      name: "pdf-font-notices",
+      generateBundle() {
+        const fonts = new URL(
+          "../../packages/pdf-engine/fonts/",
+          import.meta.url,
+        );
+        for (const name of readdirSync(fonts)) {
+          if (name.endsWith("-LICENSE.txt")) {
+            this.emitFile({
+              type: "asset",
+              fileName: `fonts/${name}`,
+              source: readFileSync(new URL(name, fonts)),
+            });
+          }
+        }
+      },
+    },
     devRouteBuildGuard(),
     chatRuntimeBuildGuard(),
     serverOnlyBuildGuard(),
@@ -652,6 +670,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         "@atlaskit/pragmatic-drag-and-drop/utils/center-under-pointer",
         "@atlaskit/pragmatic-drag-and-drop/utils/combine",
         "@atlaskit/pragmatic-drag-and-drop/utils/contains-files",
+        "@atlaskit/pragmatic-drag-and-drop/utils/disable-native-drag-preview",
         "@atlaskit/pragmatic-drag-and-drop/utils/get-files",
         "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source",
         "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview",

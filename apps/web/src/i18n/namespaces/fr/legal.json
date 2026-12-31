@@ -1489,8 +1489,8 @@
           "loadFailed": "Les clauses n’ont pas pu être chargées."
         },
         "playbooks": {
-          "description": "Positions auxquelles une revue de contrat se réfère",
-          "empty": "Rédigez vos positions sur un type de contrat pour créer un playbook",
+          "description": "Critères de vérification des documents",
+          "empty": "Précisez vos critères pour un type de document afin de créer un playbook",
           "emptyAction": "Nouveau playbook",
           "item": "Playbook",
           "loadFailed": "Les playbooks n’ont pas pu être chargés."
@@ -1577,7 +1577,6 @@
     },
     "playbooks": {
       "addCheck": "Ajouter une règle exacte",
-      "addExtractPosition": "Extraction seule",
       "addExtractPositionHint": "Capture une valeur, sans évaluation",
       "addGradedPosition": "Critère évalué",
       "addGradedPositionHint": "Règles à paliers avec un verdict",
@@ -1586,7 +1585,7 @@
       "addRule": "Règle",
       "adoptAsIdeal": "Adopter comme formulation idéale",
       "all": "Tous les playbooks",
-      "allDescription": "Vos propres règles pour relire un contrat. stella vérifie un document selon ces règles et signale ce qu’il faut modifier.",
+      "allDescription": "Vos propres règles de relecture des documents. stella vérifie le document selon ces règles et signale en quoi il s’en écarte.",
       "approval": {
         "approve": "Approuver",
         "approveFailed": "Échec de l’approbation du playbook",
@@ -1610,8 +1609,8 @@
         "title": "Rédiger le vôtre dans une conversation"
       },
       "check": "Utiliser une règle exacte plutôt que l’IA",
-      "checkContract": "Vérifier un contrat",
-      "checkFirstWords": "Vérifie le contrat joint au regard du playbook « {name} ».",
+      "checkDocument": "Vérifier un document",
+      "checkFirstWords": "Vérifie le document joint au regard du playbook « {name} ».",
       "checkHint": "Pour des conditions mesurables, par exemple : délai de paiement ≤ 30 jours.",
       "checkKind": {
         "constraint": "Tester la réponse selon une condition",
@@ -1626,16 +1625,16 @@
         "singleSelect": "Sélection unique",
         "text": "Texte"
       },
-      "convertToExtract": "Extraire uniquement une réponse",
       "convertToExtractDescription": "Cela supprime l'échelle de paliers et l'évaluation de ce critère. Cette action est irréversible.",
-      "convertToExtractTitle": "Convertir en extraction seule ?",
+      "convertToExtractTitle": "Relever le fait sans l’évaluer ?",
       "convertToGraded": "Ajouter des règles d’évaluation",
       "convertToRules": "Convertir en règles",
       "createPlaybook": "Nouveau playbook",
       "created": "Playbook créé",
       "creatingFromStarter": "Création d’un playbook à partir du modèle sélectionné…",
-      "customizeAnswer": "Modifier la réponse extraite",
+      "customizeAnswer": "Modifier le fait recherché",
       "customizeAnswerHint": "Modifier la question ou le format de réponse.",
+      "customizePosition": "Personnaliser le critère",
       "decisionLine": "{runs, plural, one {accepté {accepted, number} · écarté {dismissed, number} · sur # révision} other {accepté {accepted, number} · écarté {dismissed, number} · sur # révisions} many {accepté {accepted, number} · écarté {dismissed, number} · sur # révisions}}",
       "deleteFailed": "Échec de la suppression du playbook",
       "deletePlaybook": "Supprimer le playbook",
@@ -1643,7 +1642,7 @@
       "deleted": "Playbook supprimé",
       "deletedElsewhere": "Ce playbook a été supprimé.",
       "derivedAutomatically": "La question d’extraction et le format de réponse sont générés à partir de ce critère. Aucun réglage n’est nécessaire.",
-      "derivedQuestion": "Question d’extraction",
+      "derivedQuestion": "Question sur le fait recherché",
       "derivedType": "Format de réponse",
       "descriptionPlaceholder": "Que vérifie ce playbook ?",
       "disabledBadge": "Désactivé : ignoré lors des examens",
@@ -1652,7 +1651,6 @@
       "empty": "Aucun playbook pour le moment",
       "emptyDescription": "Créez un playbook pour examiner les documents au regard de vos référentiels.",
       "enablePosition": "Activer le critère",
-      "entryLabelPlaceholder": "Libellé (facultatif)",
       "entryPlaceholder": "Formulation alternative acceptable",
       "entryRank": "#{index}",
       "expandPosition": "Développer le critère",
@@ -1660,7 +1658,7 @@
         "required": "La réponse doit être présente",
         "restricted": "La réponse doit être absente"
       },
-      "extractOnlyBadge": "Extraction seule",
+      "extractOnlyBadge": "Relever le fait seul",
       "extractOnlyDescription": "Aucune évaluation ; capture la valeur dans le tableau.",
       "extraction": "Extraction",
       "extractionAuto": "Automatique",
@@ -1683,10 +1681,10 @@
       "nameRequired": "Ajoutez un nom.",
       "negotiation": {
         "addTalkingPoint": "Ajouter un argument de négociation",
-        "escalationLabel": "Escalade",
-        "escalationPlaceholder": "Quand et à qui transmettre pour arbitrage (facultatif)",
+        "escalationLabel": "Transmission",
+        "escalationPlaceholder": "Quand et à qui transmettre la question",
         "rationaleLabel": "Justification",
-        "rationalePlaceholder": "Pourquoi nous le souhaitons (facultatif)",
+        "rationalePlaceholder": "Pourquoi nous le souhaitons",
         "talkingPointPlaceholder": "Ce qu’il faut dire",
         "talkingPointsLabel": "Arguments de négociation",
         "title": "Négociation"
@@ -1703,6 +1701,7 @@
       },
       "positionOfTotal": "Critère {index} sur {total}",
       "positionRemoved": "Critère supprimé",
+      "positionSettings": "Paramètres du critère",
       "positions": "Critères",
       "recent": "Utilisés récemment",
       "recommended": "Partir d’un playbook tout prêt",
@@ -1753,7 +1752,7 @@
         "addedToast": "Playbook ajouté",
         "browseButton": "Parcourir les playbooks de démarrage",
         "checksCount": "{count, plural, one {Vérifie # point} many {Vérifie # points} other {Vérifie # points}}",
-        "positionCount": "{count, plural, one {# position de négociation} other {# positions de négociation} many {# positions de négociation}}",
+        "positionCount": "{count, plural, one {# critère} other {# critères} many {# critères}}",
         "title": "Playbooks de démarrage"
       },
       "switchToAuto": "Générer automatiquement la question et le format",

@@ -30,24 +30,29 @@
     "reason": "Reviewed census of every row policy, compared with a migrated database by role-privilege-census.db.test.ts. It grows with the schema, so the ceiling leaves headroom for new tables."
   },
   {
-    "path": "apps/api/src/lib/files/pdf-signing/fonts/NotoSansSC-Subset.ttf",
-    "maxBytes": 3715724,
-    "reason": "CJK font subset embedded in signature stamps at runtime; produced by apps/api/src/scripts/subset-stamp-fonts.ts."
-  },
-  {
     "path": "packages/deadlines/data/holidays/holidays.tsv",
     "maxBytes": 2500000,
     "reason": "Pinned global national and subnational public holiday snapshot exported from vacanza/holidays (247 countries, 651 subdivisions, 2020-2030 plus CZ/SK history); source for packages/deadlines/src/holidays.generated.ts."
   },
   {
+    "path": "packages/pdf-engine/editor/generated/content_bg.wasm",
+    "maxBytes": 22086000,
+    "reason": "Darkline content editing includes the renderer and fonts for verifying text replacements. Loaded only by the PDF content worker and rebuilt by the pinned editor build."
+  },
+  {
     "path": "packages/pdf-engine/editor/generated/editor_bg.wasm",
-    "maxBytes": 3843000,
-    "reason": "Darkline 1.8.4 editor with signature reservations, validation data, form appearance generation and printed form inspection. The 3,842,234-byte module is shared by web editing and API workers."
+    "maxBytes": 3848000,
+    "reason": "Darkline 1.9.17 editor with signature reservations, validation data, form appearance generation and printed form inspection. The 3,847,518-byte module is shared by web editing and API workers."
+  },
+  {
+    "path": "packages/pdf-engine/fonts/NotoSansSC-Subset.ttf",
+    "maxBytes": 3715724,
+    "reason": "CJK font subset loaded on demand for signature stamps and PDF content editing; produced by apps/api/src/scripts/subset-stamp-fonts.ts."
   },
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",
-    "maxBytes": 9632000,
-    "reason": "Darkline 1.8.4 reader with supplementary font support, offline fonts, CMaps, styled glyphs with their corners and a render without text. The 9,630,720-byte module is shared by web, mobile and Bun."
+    "maxBytes": 9702000,
+    "reason": "Darkline 1.9.17 reader with supplementary font support, offline fonts, CMaps, styled glyphs with their corners and a render without text. The 9,701,613-byte module is shared by web, mobile and Bun."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",

@@ -144,7 +144,7 @@ export const ChatAttachmentChip = ({
       {chip}
       {item.type === "pasted_text" && behavior.type === "sent" && (
         <pre
-          className="bg-muted/50 mt-1 max-h-80 overflow-auto rounded-md border p-3 text-sm wrap-break-word whitespace-pre-wrap"
+          className="bg-muted-subtle mt-1 max-h-80 overflow-auto rounded-md border p-3 text-sm wrap-break-word whitespace-pre-wrap"
           dir="auto"
           hidden={!expanded}
           id={contentId}

@@ -911,7 +911,7 @@ const TimelineDateMarker = ({ activityAt }: { activityAt: string }) => {
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
     <time
-      className="bg-muted/50 text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
+      className="bg-muted-subtle text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
       dateTime={activityAt}
     >
       {format.dateTime(timestamp, { dateStyle: "long" })}
@@ -958,7 +958,7 @@ const RunActivityItem = ({
     onClick={() => onSelectGroup(toSingleActivityGroup(item))}
     variant="plain"
   >
-    <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md px-2">
+    <span className="hover:bg-muted-subtle flex min-h-11 w-full items-center rounded-md px-2">
       <ActivityTriplet group={toSingleActivityGroup(item)} />
     </span>
   </Button>
@@ -985,7 +985,7 @@ const ActivityItemRow = ({
         onClick={() => onSelectGroup(group)}
         variant="plain"
       >
-        <span className="hover:bg-muted/40 -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
+        <span className="hover:bg-muted-subtle -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
           <ActivityTriplet detail="provenance" group={group} />
         </span>
       </Button>

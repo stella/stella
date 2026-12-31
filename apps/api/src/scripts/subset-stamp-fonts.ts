@@ -1,6 +1,6 @@
 /**
  * Regenerate the signature stamp's fallback fonts in
- * `src/lib/files/pdf-signing/fonts/` from pinned Noto sources.
+ * `packages/pdf-engine/fonts/` from pinned Noto sources.
  *
  * The source fonts are 10 to 18 MB each; the committed files are subsets
  * built here, so the API image carries only what a stamp can draw:
@@ -79,7 +79,10 @@ const SOURCES = {
 
 type SourceKey = keyof typeof SOURCES;
 
-const FONTS_DIR = path.join(import.meta.dir, "../lib/files/pdf-signing/fonts");
+const FONTS_DIR = path.join(
+  import.meta.dir,
+  "../../../../packages/pdf-engine/fonts",
+);
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
 

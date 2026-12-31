@@ -1080,7 +1080,7 @@
     },
     {
       "id": "escalation",
-      "en": "Escalation",
+      "en": "Referral",
       "note": "Routing a negotiation exception or unresolved issue to a designated person or higher approval level. Official approval, risk, procurement, and legal-tech sources support these terms; do not translate it as a promotion, upgrade, or team selection.",
       "forbidden": {
         "ar": ["الترقية", "ترقية", "للترقية", "بالترقية"],
@@ -1091,19 +1091,19 @@
         "it": ["escalazione", "escalazioni"]
       },
       "translations": {
-        "ar": "التصعيد",
-        "cs": "Eskalace",
-        "sk": "Eskalácia",
-        "pl": "Eskalacja",
-        "de": "Eskalation",
-        "et": "Eskaleerimine",
-        "hu": "Eszkaláció",
-        "lt": "Eskalavimas",
-        "lv": "Eskalācija",
-        "es": "Escalado",
-        "fr": "Escalade",
-        "it": "Escalation",
-        "pt-BR": "Escalonamento"
+        "ar": "الإحالة",
+        "cs": "Předání dál",
+        "sk": "Odovzdanie ďalej",
+        "pl": "Przekazanie dalej",
+        "de": "Weitergabe",
+        "et": "Edastamine",
+        "hu": "Továbbítás",
+        "lt": "Perdavimas",
+        "lv": "Nodošana tālāk",
+        "es": "Derivación",
+        "fr": "Transmission",
+        "it": "Inoltro",
+        "pt-BR": "Encaminhamento"
       }
     },
     {

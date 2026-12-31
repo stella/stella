@@ -73,7 +73,7 @@ const renderCellCheckbox = ({
     {...props}
     checked={checked}
     aria-label={props["aria-label"] ?? rowLabel}
-    className="group/selection ring-ring hover:bg-muted/50 data-disabled:text-foreground-disabled absolute inset-0 min-w-12 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset data-disabled:cursor-not-allowed data-disabled:hover:bg-transparent"
+    className="group/selection ring-ring hover:bg-muted-subtle data-disabled:text-foreground-disabled absolute inset-0 min-w-12 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset data-disabled:cursor-not-allowed data-disabled:hover:bg-transparent"
     data-appearance={appearance}
     nativeButton
     render={<button type="button" />}

@@ -57,7 +57,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Bun with install cache
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           bun-version-file: package.json
           executable-cache: warm

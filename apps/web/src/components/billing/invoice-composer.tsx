@@ -591,6 +591,32 @@ export const PrefillReadProblem = ({ query }: PrefillReadProblemProps) => {
   );
 };
 
+const useExpenseSelection = (expenses: readonly PrefillExpense[]) => {
+  const [includedExpenseIds, setIncludedExpenseIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set(expenses.map((expense) => expense.id)));
+  const toggleExpenses = (
+    items: readonly PrefillExpense[],
+    included: boolean,
+  ) => {
+    if (!items.length) {
+      return;
+    }
+    setIncludedExpenseIds((current) => {
+      const next = new Set(current);
+      for (const expense of items) {
+        if (included) {
+          next.add(expense.id);
+        } else {
+          next.delete(expense.id);
+        }
+      }
+      return next;
+    });
+  };
+  return { includedExpenseIds, toggleExpenses };
+};
+
 const useInvoiceWork = (prefill: InvoicePrefill) => {
   const flatFee = prefill.billingMode === "flat_fee";
   const [openedCurrency] = useState(prefill.currency);
@@ -640,9 +666,7 @@ export const InvoiceComposer = ({
   const [choices, setChoices] = useState<EntryChoices>(() =>
     openingEntryChoices(entries),
   );
-  const [includedExpenseIds, setIncludedExpenseIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set(expenses.map((expense) => expense.id)));
+  const { includedExpenseIds, toggleExpenses } = useExpenseSelection(expenses);
   const [invoiceDate, setInvoiceDate] = useState(prefill.invoiceDate);
   const [dueDays, setDueDays] = useState(prefill.dueDays);
   const [language, setLanguage] = useState(prefill.language);
@@ -685,6 +709,7 @@ export const InvoiceComposer = ({
   ];
   const waitingForWork = awaitingWork(refusal);
   const note = useInvoiceNote({
+    placement: step === "items" && !refusal ? "inline" : "notice",
     reason,
     waitingForWork,
     workspaceId,
@@ -727,7 +752,7 @@ export const InvoiceComposer = ({
     },
     onSettled: (outcome) => {
       if (typeof outcome !== "string") {
-        note.holdForRefresh();
+        note.remember();
         setStep("items");
       }
       onSaveProgress?.(outcome);
@@ -795,13 +820,14 @@ export const InvoiceComposer = ({
     });
   };
 
+  const showReview = reviewing && !submit.isPending;
   return (
     <>
       {notice}
       <ComposerFrame
         lead={<TotalSoFar currency={currency} totals={totals} />}
         navigation={
-          reviewing ? null : (
+          showReview ? null : (
             <StepNav
               hasItems={hasItems}
               onStep={goTo}
@@ -811,7 +837,7 @@ export const InvoiceComposer = ({
           )
         }
         footer={
-          reviewing ? null : (
+          showReview ? null : (
             <ComposerFooter
               canSave={hasItems && vat.reason !== "no_vat_rate"}
               reviewDraft={payment.reviewDraft}
@@ -826,7 +852,7 @@ export const InvoiceComposer = ({
           )
         }
       >
-        {note.review}
+        {showReview && note.review}
         {step === "items" && (
           <ItemsStep
             choices={choices}
@@ -835,39 +861,25 @@ export const InvoiceComposer = ({
             entries={entries}
             expenses={expenses}
             includedExpenseIds={includedExpenseIds}
-            onChoice={(entry, change) =>
-              setChoices((current) => withEntryChoice(current, [entry], change))
-            }
-            onExpense={(expense, included) =>
-              setIncludedExpenseIds((current) => {
-                const next = new Set(current);
-                if (included) {
-                  next.add(expense.id);
-                } else {
-                  next.delete(expense.id);
-                }
-                return next;
-              })
-            }
+            onChoice={(entry, change) => {
+              if (change.included !== undefined) {
+                note.remember();
+              }
+              setChoices((current) =>
+                withEntryChoice(current, [entry], change),
+              );
+            }}
+            onExpense={(expense, included) => {
+              note.remember();
+              toggleExpenses([expense], included);
+            }}
             onToggleMatter={(matterEntries, matterExpenses, included) => {
               if (matterEntries.length > 0) {
                 setChoices((current) =>
                   withEntryChoice(current, matterEntries, { included }),
                 );
               }
-              if (matterExpenses.length > 0) {
-                setIncludedExpenseIds((current) => {
-                  const next = new Set(current);
-                  for (const expense of matterExpenses) {
-                    if (included) {
-                      next.add(expense.id);
-                    } else {
-                      next.delete(expense.id);
-                    }
-                  }
-                  return next;
-                });
-              }
+              toggleExpenses(matterExpenses, included);
             }}
             prefill={{ ...prefill, vat }}
           />
@@ -891,33 +903,40 @@ export const InvoiceComposer = ({
             language={language}
             onDueDays={setDueDays}
             invoiceDateField={invoiceDateField}
-            onInvoiceDate={setInvoiceDate}
+            onInvoiceDate={(date) => {
+              if (flatFee && !dates.length) {
+                note.remember();
+              }
+              setInvoiceDate(date);
+            }}
             onLanguage={setLanguage}
             prefill={prefill}
             supplyDate={supplyDate}
           />
         )}
         {step === "issue" && (
-          <InvoiceIssueStep
-            reviewDraft={payment.reviewDraft}
-            blockers={prefill.issueBlockers}
-            clientId={prefill.clientId}
-            onDetails={
-              note.editing || submit.isPending
-                ? undefined
-                : () => goTo("details")
-            }
-            buyerName={prefill.buyer.buyerName}
-            dueDate={dueDate}
-            lineCount={includedEntryIds.length + includedExpenses.length}
-          >
-            {payment.control({
-              pending: submit.isPending,
-              editing: note.editing,
-            })}
-          </InvoiceIssueStep>
+          <>
+            <InvoiceIssueStep
+              reviewDraft={payment.reviewDraft}
+              blockers={prefill.issueBlockers}
+              clientId={prefill.clientId}
+              onDetails={
+                note.editing || submit.isPending
+                  ? undefined
+                  : () => goTo("details")
+              }
+              buyerName={prefill.buyer.buyerName}
+              dueDate={dueDate}
+              lineCount={includedEntryIds.length + includedExpenses.length}
+            >
+              {payment.control({
+                pending: submit.isPending,
+                editing: note.editing,
+              })}
+            </InvoiceIssueStep>
+            {!submit.isPending && note.editor}
+          </>
         )}
-        {step === "issue" && !submit.isPending && note.editor}
       </ComposerFrame>
     </>
   );

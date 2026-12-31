@@ -21,14 +21,16 @@ import { runScriptProcess } from "@/api/handlers/chat/tools/execute/sandbox/scri
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
 import { createDocxLightWorkerHost } from "@/api/lib/file-scan/docx-parser-host";
-import { readDarklinePages } from "@/api/lib/files/darkline";
 import {
   blankPagePdf,
   labelPdfForModel,
 } from "@/api/lib/files/darkline-page-editor";
 import { extractOfficeEvidence } from "@/api/lib/files/extract-office-evidence";
 import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
-import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
+import {
+  readIsolatedPdfTextPages,
+  readPdfTextLines,
+} from "@/api/lib/files/pdf-text-lines";
 import {
   PDF_WORKER_OPERATION,
   pdfWorkerPath,
@@ -118,26 +120,22 @@ const checkLocalOcrWorker = async () => {
   }
 };
 
-/** The CLI is a published build: page text is what the page draws. */
-const checkNativePdfText = async () => {
+const checkDrawnPdfText = async () => {
   const drawn = "Drawn text";
   for (const marking of PDF_MARKINGS) {
     const pdf = markedPdf({ drawn, property: "Property", marking });
-    const pages = await readDarklinePages({
-      stdin: new Blob([pdf]),
-      timeoutMs: 30_000,
-    });
+    const pages = await readIsolatedPdfTextPages(pdf, 30_000);
     if (pages.isErr()) {
-      panic("The native PDF reader did not read the sample", pages.error);
+      panic("The PDF text worker did not read the sample", pages.error);
     }
     if (pages.value.join("\n").trim() !== drawn) {
-      panic("The native PDF reader's text differs from the drawn page");
+      panic("The PDF text worker's text differs from the drawn page");
     }
   }
 };
 
 const checkPdfWorker = async () => {
-  await checkNativePdfText();
+  await checkDrawnPdfText();
   const result = await spawnWorker({
     workerPath: pdfWorkerPath(),
     args: [PDF_WORKER_OPERATION.encryption],

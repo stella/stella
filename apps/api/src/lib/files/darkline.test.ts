@@ -1,34 +1,43 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  ocrRenderEdge,
-  parseDarklineInfo,
-  parseDarklinePages,
-} from "./darkline";
+  markedPdf,
+  PDF_MARKINGS,
+  PdfFixture,
+} from "@stll/pdf-engine/test-fixture";
 
-const record = (page: number, text: string) =>
-  JSON.stringify({ schema: "reader.text/1", file: "-", page, text });
-const parse = (input: string) =>
-  parseDarklinePages(new TextEncoder().encode(input));
+import { ocrRenderEdge, parseDarklineInfo } from "./darkline";
+import { readIsolatedPdfTextPages } from "./pdf-text-lines";
 
-describe("native PDF text protocol", () => {
-  test("preserves a scan between two text pages and Unicode line offsets", () => {
-    const pages = ["Příloha\n§ 3", "", "výrok"];
-    expect(
-      parse(
-        [...pages.map((text, index) => record(index + 1, text)), ""].join("\n"),
-      ).unwrap(),
-    ).toEqual(pages);
+describe("isolated PDF text", () => {
+  test("preserves empty pages and Unicode text", async () => {
+    const pdf = new PdfFixture();
+    pdf
+      .addPage({ width: 200, height: 300 })
+      .drawText("§ 3", { x: 10, y: 100, size: 12 });
+    pdf.addPage({ width: 200, height: 300 });
+    pdf
+      .addPage({ width: 200, height: 300 })
+      .drawText("Filed", { x: 10, y: 100, size: 12 });
+    const pages = await readIsolatedPdfTextPages(pdf.bytes(), 30_000);
+    expect(pages.unwrap().map((page) => page.trim())).toEqual([
+      "§ 3",
+      "",
+      "Filed",
+    ]);
   });
-  test.each([
-    "",
-    "{",
-    record(2, "late"),
-    [record(1, "a"), record(1, "b")].join("\n"),
-    JSON.stringify({ page: 1, text: "missing schema" }),
-  ])("rejects incomplete or reordered data %s", (input) => {
-    expect(parse(input).isErr()).toBe(true);
-  });
+  test.each(PDF_MARKINGS)(
+    "reads drawn text with a %s marking",
+    async (marking) => {
+      const pdf = markedPdf({
+        drawn: "Drawn text",
+        property: "Property",
+        marking,
+      });
+      const pages = await readIsolatedPdfTextPages(pdf, 30_000);
+      expect(pages.unwrap().map((page) => page.trim())).toEqual(["Drawn text"]);
+    },
+  );
 });
 
 describe("PDF render dimensions", () => {

@@ -9,6 +9,10 @@ import { useTranslations } from "use-intl";
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import {
+  documentTargets,
+  ReaderDocumentTargets,
+} from "@stll/decision-reader/document-ast-text";
 import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
@@ -773,7 +777,17 @@ const TwoSidedComparison = ({
   }
 
   return (
-    <VirtualCompareGroups frame={frame} groups={groups} masthead={masthead} />
+    <VirtualCompareGroups
+      frame={{
+        ...frame,
+        targets: {
+          older: documentTargets(sides.older),
+          newer: documentTargets(sides.newer),
+        },
+      }}
+      groups={groups}
+      masthead={masthead}
+    />
   );
 };
 
@@ -783,8 +797,12 @@ type FlashedRow = {
   nonce: number;
 };
 
+type ComparisonFrame = CompareFrame & {
+  targets: Record<"older" | "newer", ReturnType<typeof documentTargets>>;
+};
+
 type VirtualCompareGroupsProps = {
-  frame: CompareFrame;
+  frame: ComparisonFrame;
   groups: readonly StatuteCompareGroup[];
   masthead: StatuteMastheadData | null;
 };
@@ -976,7 +994,7 @@ const GROUP_LAYOUT = {
 type CompareRowProps = {
   /** Set while this row is the one a move jumped to. */
   flashNonce: number | null;
-  frame: CompareFrame;
+  frame: ComparisonFrame;
   layout: CompareRowLayout;
   locations: ReadonlyMap<string, CompareRowLocation>;
   onJump: (rowKey: string) => void;
@@ -1063,7 +1081,7 @@ const RowCells = ({
 };
 
 type CompareCellProps = {
-  frame: CompareFrame;
+  frame: ComparisonFrame;
   locations: ReadonlyMap<string, CompareRowLocation>;
   onJump: (rowKey: string) => void;
   row: StatuteCompareRow;
@@ -1091,11 +1109,13 @@ const CompareCell = ({
               {t("statutes.compareMoved")}
             </span>
           )}
-          <ReaderBlocks
-            language={frame.language}
-            side={wording}
-            statuteAnchors={frame.statuteAnchors}
-          />
+          <ReaderDocumentTargets value={frame.targets[side]}>
+            <ReaderBlocks
+              language={frame.language}
+              side={wording}
+              statuteAnchors={frame.statuteAnchors}
+            />
+          </ReaderDocumentTargets>
         </div>
       </div>
     );
@@ -1124,7 +1144,7 @@ const CompareCell = ({
   }
 
   return (
-    <div className="bg-muted/40 min-h-6 rounded-md">
+    <div className="bg-muted-subtle min-h-6 rounded-md">
       <VersionName version={version} />
       <span className="sr-only">{t("statutes.compareAbsent")}</span>
     </div>
@@ -1233,21 +1253,23 @@ type OneSidedComparisonProps = {
 const OneSidedComparison = ({ frame, sides }: OneSidedComparisonProps) => {
   const t = useTranslations();
   const notice = (
-    <p className="text-muted-foreground bg-muted/40 rounded-md p-3 text-sm">
+    <p className="text-muted-foreground bg-muted-subtle rounded-md p-3 text-sm">
       {sides.type === "newerOnly"
         ? t("statutes.compareAddedLater")
         : t("statutes.compareNoLongerPresent")}
     </p>
   );
   const wording = (
-    <ReaderBlocks
-      language={frame.language}
-      statuteAnchors={frame.statuteAnchors}
-      side={{
-        blocks: sides.blocks,
-        segments: [{ type: "equal", text: compareText(sides.blocks) }],
-      }}
-    />
+    <ReaderDocumentTargets value={documentTargets(sides.blocks)}>
+      <ReaderBlocks
+        language={frame.language}
+        statuteAnchors={frame.statuteAnchors}
+        side={{
+          blocks: sides.blocks,
+          segments: [{ type: "equal", text: compareText(sides.blocks) }],
+        }}
+      />
+    </ReaderDocumentTargets>
   );
 
   return (

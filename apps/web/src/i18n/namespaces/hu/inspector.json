@@ -868,7 +868,7 @@
         "otherPoints": "További pontok",
         "partiesFailed": "A feleket nem sikerült kiolvasni a dokumentumból.",
         "place": "{at, number} / {total, number}",
-        "playbookHint": "Azok a pontok, amelyeket minden szerződésben látni szeretne",
+        "playbookHint": "Azok a pontok, amelyeket minden dokumentumban látni szeretne",
         "points": "{count, plural, one {# pont} other {# pont}}",
         "pointsFirst": "Először a pontok megjelenítése",
         "pointsLabel": "Amit a playbook elvár",

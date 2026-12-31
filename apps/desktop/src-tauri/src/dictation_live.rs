@@ -1274,10 +1274,12 @@ impl<T: Transcribe> Transcription<T> {
       self
         .cloud_gate
         .on_outcome(&outcome, started, self.cloud_budget.now());
-    self.sync_cloud_waiting();
     match outcome {
       CloudOutcome::Text(text) => {
+        // The words first: a card open only to say that it waits would
+        // otherwise close and open again.
         self.record_chunk_key(w.key, &w.samples, &text, w.gated_only);
+        self.sync_cloud_waiting();
         if self.local_installed {
           self.kept.push(Kept {
             key: w.key,
@@ -1288,6 +1290,7 @@ impl<T: Transcribe> Transcription<T> {
         true
       }
       CloudOutcome::Busy | CloudOutcome::Away | CloudOutcome::No => {
+        self.sync_cloud_waiting();
         if give_up {
           self.fall_back(w.key, w.samples, w.gated_only);
         } else {
@@ -7350,6 +7353,65 @@ mod tests {
       tr.waiting_events,
       vec![true, false],
       "cloud_waiting must flip true on first BUSY and false on OK"
+    );
+  }
+
+  #[test]
+  fn the_first_words_show_before_the_wait_ends() {
+    #[derive(Debug, PartialEq)]
+    enum Shown {
+      Waiting(bool),
+      Text(String),
+    }
+    struct BusyOnce {
+      answers: VecDeque<CloudOutcome>,
+      shown: Vec<Shown>,
+    }
+    impl Transcribe for BusyOnce {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.answers.pop_front().unwrap_or(CloudOutcome::No)
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        None
+      }
+      fn preview(&mut self, text: &str) {
+        self.shown.push(Shown::Text(text.to_string()));
+      }
+      fn cloud_waiting(&mut self, waiting: bool) {
+        self.shown.push(Shown::Waiting(waiting));
+      }
+    }
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let mut t = Transcription::new(
+      BusyOnce {
+        answers: [
+          CloudOutcome::Busy,
+          CloudOutcome::Text("Good morning".into()),
+        ]
+        .into(),
+        shown: Vec::new(),
+      },
+      Destination::Cloud,
+      false,
+    )
+    .with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    })
+    .with_sleep({
+      let now = Arc::clone(&now);
+      move |step| *now.lock().unwrap() += step
+    });
+    t.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, t, _) = t.finish_tallied();
+    assert_eq!(result, Ok("Good morning".to_string()));
+    assert_eq!(
+      t.shown,
+      vec![
+        Shown::Waiting(true),
+        Shown::Text("Good morning".into()),
+        Shown::Waiting(false),
+      ]
     );
   }
 

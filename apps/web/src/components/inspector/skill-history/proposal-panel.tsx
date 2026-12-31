@@ -284,7 +284,7 @@ export const ProposalActionBar = ({
     : t("common.accept");
 
   return (
-    <div className="bg-muted/40 flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div className="bg-muted-subtle flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <ProposalStatusBadge proposal={proposal} />
       {blocked && isReviewableProposalStatus(status) && (
         <span className="text-warning-foreground text-xs">

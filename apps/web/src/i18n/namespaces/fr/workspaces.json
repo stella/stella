@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Ce passage est trop long pour être marqué. Sélectionnez-en un plus court."
       },
       "backToPeek": "Revenir à l'aperçu",
+      "contentEditor": {
+        "arrow": "Tracer une flèche",
+        "edit": "Modifier le PDF",
+        "editText": "Modifier le texte",
+        "ellipse": "Tracer une ellipse",
+        "failed": "Impossible d’appliquer la modification. Essayez une autre sélection ou un texte plus court.",
+        "image": "Insérer une image",
+        "images": "Faites glisser une image pour la déplacer ou cliquez dessus pour la remplacer",
+        "ink": "Dessiner à main levée",
+        "line": "Tracer une ligne",
+        "rectangle": "Tracer un rectangle",
+        "text": "Ajouter du texte"
+      },
       "evidence": "Justification",
       "hiddenText": {
         "heading": "Texte masqué",

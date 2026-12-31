@@ -8,8 +8,11 @@ export default {
     "apps/api/src/lib/files/darkline-page-editor.ts",
     "apps/mobile/src/components/document-viewer/pdf-pages.tsx",
     "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts",
+    "apps/web/src/lib/pdf/page-editor/content-edit.ts",
     "apps/web/src/lib/pdf/parse-attachments.ts",
     "apps/web/src/lib/pdf/pdf-search.ts",
+    "apps/web/src/lib/pdf/view-lines.ts",
+    "apps/web/src/workers/pdf-content-worker.ts",
     "apps/web/src/workers/pdf-page-editor-worker.ts",
     "apps/web/src/workers/pdf-page-text-worker.ts",
     "apps/web/src/workers/pdf-preview-worker.ts",
@@ -29,9 +32,18 @@ export default {
       "@stll/pdf-engine/image-header",
       "@stll/pdf-engine/image-pdf",
       "@stll/pdf-engine/png-pixels",
+      "@stll/pdf-engine/signatures",
       "@stll/pdf-engine/test-fixture",
     ],
     allowed: [
+      {
+        path: "apps/api/src/lib/billing/invoice-pdf/typst/worker.ts",
+        reason: "The invoice renderer uses the shared DejaVu font.",
+      },
+      {
+        path: "apps/api/src/lib/files/pdf-signing/stamp-font.ts",
+        reason: "Signature stamps use the shared font files and notices.",
+      },
       {
         path: "apps/web/e2e/anonymized-export/main.ts",
         reason:

@@ -1469,6 +1469,19 @@
         "refusedTooLong": "This passage is too long to mark. Select a shorter one."
       },
       "backToPeek": "Back to peek",
+      "contentEditor": {
+        "arrow": "Draw an arrow",
+        "edit": "Edit PDF",
+        "editText": "Edit text",
+        "ellipse": "Draw an ellipse",
+        "failed": "Couldn’t apply this edit. Try a different selection or shorter text.",
+        "image": "Insert image",
+        "images": "Drag an image to move it or click to replace it",
+        "ink": "Draw freehand",
+        "line": "Draw a line",
+        "rectangle": "Draw a rectangle",
+        "text": "Add text"
+      },
       "evidence": "Justification",
       "hiddenText": {
         "heading": "Hidden text",

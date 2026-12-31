@@ -1,7 +1,6 @@
 import { memo, useRef, useState } from "react";
 import type React from "react";
 
-import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { flexRender } from "@tanstack/react-table";
 import { row_getIsSelected } from "@tanstack/react-table/static-functions";
 import { panic } from "better-result";
@@ -17,7 +16,6 @@ import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { withDragAnnouncementData } from "@/components/drag-and-drop-live-region.logic";
-import { renderDragPreview } from "@/components/drag-preview";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -416,16 +414,12 @@ export const DraggableRow = memo(
             },
             name,
           ),
-        onGenerateDragPreview: ({ nativeSetDragImage }) => {
-          setCustomNativeDragPreview({
-            nativeSetDragImage,
-            render: ({ container }) =>
-              renderDragPreview(container, {
-                name,
-                kind: entity.kind,
-                mimeType: file?.mimeType ?? null,
-              }),
-          });
+        // Preserve the entire row and the original grab point, even when
+        // dragging to a destination outside the grid.
+        onGenerateDragPreview: ({ nativeSetDragImage, location }) => {
+          const { clientX, clientY } = location.initial.input;
+          const rect = el.getBoundingClientRect();
+          nativeSetDragImage?.(el, clientX - rect.left, clientY - rect.top);
         },
       });
     }, [entity.entityId, entity.kind, entity.parentId, name, file?.mimeType]);
@@ -803,7 +797,7 @@ const getEntityCellContentClasses = (
     case "expanded":
       return {
         frame:
-          "border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-40 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
+          "border-border bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-40 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
         items: "flex min-w-0 flex-1 items-start gap-1.5",
       };
     default:

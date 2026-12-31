@@ -48,7 +48,7 @@ export const Route = createFileRoute(
     justification: v.optional(v.string()),
     justificationPage: optionalIntegerSearchSchema({ min: 1 }),
     pdfPage: optionalIntegerSearchSchema({ min: 1 }),
-    pdfMode: v.optional(v.picklist(["organize"])),
+    pdfMode: v.optional(v.picklist(["organize", "edit"])),
     pdfColorMode: v.optional(v.picklist(PDF_COLOR_MODES)),
     // Folio block to land on in a DOCX (report citation links). Consumed once
     // on mount through the inspector's pending block scroll.

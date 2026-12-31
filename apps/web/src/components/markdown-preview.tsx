@@ -26,7 +26,7 @@ export const MarkdownPreview = ({
       "[&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold",
       "[&_h3]:mb-2 [&_h3]:text-base [&_h3]:font-semibold",
       "[&_pre]:my-3 [&_pre]:max-w-full [&_pre]:overflow-x-auto",
-      "[&_pre]:bg-muted/40 [&_pre]:rounded-md [&_pre]:border",
+      "[&_pre]:bg-muted-subtle [&_pre]:rounded-md [&_pre]:border",
       "[&_pre]:p-3 [&_pre]:text-xs [&_pre]:leading-relaxed",
       "[&_code]:font-mono",
       "[&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:rounded-sm",

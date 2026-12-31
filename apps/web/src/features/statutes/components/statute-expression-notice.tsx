@@ -31,7 +31,7 @@ const StatedWindowText = ({ versionValidFrom, ...end }: StatedWindow) => {
 };
 
 const NOTICE_CLASS =
-  "bg-muted/60 text-foreground mx-auto w-full max-w-prose rounded-md px-4 py-3 text-sm";
+  "bg-muted text-foreground mx-auto w-full max-w-prose rounded-md px-4 py-3 text-sm";
 
 /**
  * Shown over a version that cannot apply: what it is, and the dates its

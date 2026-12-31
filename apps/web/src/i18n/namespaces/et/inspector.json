@@ -868,7 +868,7 @@
         "otherPoints": "Muud punktid",
         "partiesFailed": "Pooli ei õnnestunud dokumendist lugeda.",
         "place": "{at, number} / {total, number}",
-        "playbookHint": "Punktid, mida soovite lepingus alati näha",
+        "playbookHint": "Punktid, mida soovite dokumendis alati näha",
         "points": "{count, plural, one {# punkt} other {# punkti}}",
         "pointsFirst": "Näita enne punkte",
         "pointsLabel": "Mida teie playbook nõuab",

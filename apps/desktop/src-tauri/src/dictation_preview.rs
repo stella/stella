@@ -287,6 +287,14 @@ impl Preview {
     true
   }
 
+  /// `cloud_waiting`, blocked first when a password field has focus: waiting
+  /// may open the card, and one never opens beside such a field. The floating
+  /// bar is open already and says only that it waits.
+  fn wait_for_cloud(&mut self, waiting: bool, on_password: bool) -> bool {
+    let blocked = waiting && on_password && !self.snapshot.floating && self.block();
+    self.cloud_waiting(waiting) || blocked
+  }
+
   fn no_sound(&mut self, device: Option<String>) -> bool {
     if device.is_some() && (self.snapshot.paused || !self.can_warn_about_sound()) {
       return false;
@@ -507,7 +515,9 @@ impl Preview {
       Stage::Hidden => false,
       Stage::TapHint | Stage::Locked | Stage::CleaningUp => true,
       Stage::Listening | Stage::Finishing => {
-        self.snapshot.floating || !self.snapshot.text.is_empty()
+        self.snapshot.floating
+          || self.snapshot.cloud_waiting
+          || !self.snapshot.text.is_empty()
       }
     }
   }
@@ -792,9 +802,14 @@ pub fn text(app: &AppHandle, text: &str, cancelled: &AtomicBool) {
   });
 }
 
-pub(crate) fn cloud_waiting(app: &AppHandle, waiting: bool, cancelled: &AtomicBool) {
+pub(crate) fn cloud_waiting(
+  app: &AppHandle,
+  waiting: bool,
+  on_password: bool,
+  cancelled: &AtomicBool,
+) {
   apply(app, |preview| {
-    !cancelled.load(Ordering::SeqCst) && preview.cloud_waiting(waiting)
+    !cancelled.load(Ordering::SeqCst) && preview.wait_for_cloud(waiting, on_password)
   });
 }
 
@@ -2422,5 +2437,63 @@ mod tests {
     assert!(preview.cloud_waiting(true));
     assert!(preview.end());
     assert!(!preview.snapshot().cloud_waiting);
+  }
+
+  #[test]
+  fn waiting_before_the_first_words_opens_the_card() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(!preview.visible());
+
+    assert!(preview.cloud_waiting(true));
+    assert!(preview.visible());
+    preview.release();
+    assert!(preview.visible());
+
+    assert!(preview.cloud_waiting(false));
+    assert!(!preview.visible());
+  }
+
+  #[test]
+  fn waiting_keeps_the_floating_bar_beside_a_password_field() {
+    for released in [false, true] {
+      let mut preview = Preview::default();
+      preview.start();
+      preview.snapshot.floating = true;
+      preview.block();
+      if released {
+        preview.release();
+      }
+      let stage = preview.snapshot.stage;
+      assert!(preview.visible(), "released: {released}");
+      assert!(preview.wait_for_cloud(true, true));
+      assert!(preview.visible(), "released: {released}");
+      assert_eq!(preview.snapshot.stage, stage);
+      assert!(preview.snapshot.text.is_empty());
+    }
+  }
+
+  #[test]
+  fn waiting_never_opens_the_card_beside_a_password_field() {
+    // Focus is on the field when the wait starts, while speaking or after.
+    for released in [false, true] {
+      let mut preview = Preview::default();
+      preview.start();
+      if released {
+        preview.release();
+      }
+      preview.wait_for_cloud(true, true);
+      assert!(!preview.visible(), "released: {released}");
+      assert!(!preview.wait_for_cloud(true, false));
+      assert!(!preview.visible(), "released: {released}");
+    }
+
+    // Focus reaches the field during the wait.
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(preview.wait_for_cloud(true, false));
+    assert!(preview.visible());
+    assert!(preview.block());
+    assert!(!preview.visible());
   }
 }

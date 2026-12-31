@@ -119,6 +119,10 @@
     "kind": "ordinary",
     "qualifier": "Selects those journeys with a read-only repository token; no publication or deployment."
   },
+  "candidate:.github/workflows/checkout-store.yml/store": {
+    "kind": "ordinary",
+    "qualifier": "Saves a copy of main for CI checkouts; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/ci-runner-loss-retry.yml/retry": {
     "kind": "ordinary",
     "qualifier": "Retries jobs after verified runner loss and reconciles pull-request metadata mirrors after completed CI attempts; no publication or deployment."

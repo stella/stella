@@ -358,7 +358,7 @@ const ClauseRow = ({
     <li>
       <Button className="w-full" onClick={onSelect} variant="plain">
         <ClauseRowBody
-          className="hover:bg-muted/50"
+          className="hover:bg-muted-subtle"
           meta={
             <>
               {categoryName ?? t("common.uncategorized")}
