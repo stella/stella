@@ -59,6 +59,7 @@ type RowConfirmation = {
   describeFailure: DescribeFailure;
   /** The word the person types to confirm. */
   confirmation: string;
+  /** Holds `confirmation`: the dialog shows the word nowhere else. */
   inputLabel: string;
 };
 

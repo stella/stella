@@ -152,6 +152,10 @@ const buildReplay = async (replay: Replay): Promise<DocumentAst> => {
     }
     case "html": {
       return buildHtmlDocumentAst({
+        scripts: {
+          sup: "unwrap-output-unchanged",
+          sub: "unwrap-output-unchanged",
+        },
         html: new TextDecoder().decode(bytes),
         contentRoot: replay.contentRoot,
         baseUrl: provenance.sourceUrl,

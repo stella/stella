@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { MAX_NEW_LAW_SUGGESTIONS_PER_DAY } from "@stll/api-contract/organization-ai-config";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
@@ -100,7 +101,9 @@ export const AvailableSettingControl = ({
   return (
     <AIFirmRule
       title={t(copy.title)}
-      detail={t("settings.organization.lawSuggestions.description")}
+      detail={t("settings.organization.lawSuggestions.description", {
+        limit: MAX_NEW_LAW_SUGGESTIONS_PER_DAY,
+      })}
       status={value(view.checked)}
       notice={
         showWhileClosed ? <div className="px-4 pb-3">{reason}</div> : undefined

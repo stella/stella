@@ -21,12 +21,13 @@
     "deleteConsequence": "All its data is deleted too. This cannot be undone.",
     "deleteDescription": "Permanently delete this organization and its data. This cannot be undone.",
     "deleteOrganization": "Delete organization",
+    "deleteOrganizationTitle": "Delete organization “{name}”?",
     "deleteRefusedSubscription": "This organization has a subscription that renews. Cancel it in Plan and usage first, then delete the organization.",
-    "deleteTypeToConfirm": "Type {name} to confirm.",
     "deleteWithoutAuditArchive": "Its activity log is deleted too. Download the archive first (recommended).",
     "general": "General",
     "leaveDescription": "You will lose access to this organization's matters and data. Your open tasks there will no longer be assigned to you.",
     "leaveOrganization": "Leave organization",
+    "leaveOrganizationTitle": "Leave organization “{name}”?",
     "leaveRefusedLastAssigned": "You are the last team member assigned to a matter that only assigned people can see. Assign another team member to it before you leave.",
     "leaveRefusedLockedMonth": "You have a running timer in a locked month. Ask an administrator to unlock that month before you leave.",
     "leaveRefusedOnlyOwner": "You are the only owner. Make another member an owner before you leave.",
@@ -443,11 +444,13 @@
       "billingAccessIncludedInRole": "Included in role",
       "changeRole": "Change role",
       "confirmRoleChangeDescription": "{email}'s role will change from {oldRole, select, owner {owner} admin {admin} member {member} intern {intern} external {external collaborator} other {}} to {newRole, select, owner {owner} admin {admin} member {member} intern {intern} external {external collaborator} other {}}.",
-      "confirmRoleChangeTitle": "Change role",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Change the role of {member}?",
       "joined": "Joined",
       "moreActions": "More actions",
       "noMembersFound": "No members found",
-      "typeEmailToConfirm": "Type {email} to confirm"
+      "removeTitle": "Remove {member} from the organization?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "New organization",
     "newOrganizationDescription": "Create an organization that you will own.",
@@ -1206,16 +1209,17 @@
         "title": "Document types"
       },
       "handleAndId": "Handle and ID",
+      "knowhowGroupDeleteTitle": "Delete group “{name}”?",
       "knowhowGroupNameTaken": "A group with this name already exists.",
       "knowhowGroups": "Knowhow groups",
       "knowhowGroupsEmpty": "No groups yet.",
       "lawSuggestions": {
-        "description": "When a provision cited in a skill changes, stella suggests new wording, at most 5 times a day. Nothing changes until someone approves it. It is written on the computer of a member who agreed, otherwise with your organization's own AI key.",
+        "description": "When a provision cited in a skill changes, stella suggests new wording. Your organization gets at most {limit, plural, one {# new suggestion} other {# new suggestions}} a day. Nothing changes until someone approves it. Each suggestion is written on the computer of a member who agreed, otherwise with your organization's own AI key.",
         "nobodyAgreed": "No suggestions are being written: your organization has no AI key of its own and no member has agreed to use their computer.",
         "summary": "When a provision cited in a skill changes, stella suggests new wording. Nothing changes until someone approves it.",
         "title": "Suggest edits when the law changes",
         "unavailable": "Add your firm's AI key or allow AI actions on members' computers.",
-        "usedUpToday": "Today's {limit} suggestions have been used. The next ones will follow tomorrow."
+        "usedUpToday": "stella can draft more new wording tomorrow."
       },
       "leaveOnly": "Leave the organization",
       "leaveOrDelete": "Leave or delete the organization",
@@ -1258,7 +1262,6 @@
       "removeLogoTitle": "Remove the organization logo?",
       "renameDescription": "Members will see the new name immediately.",
       "renameTitle": "Rename organization",
-      "renameTypeToConfirm": "Type the new name to confirm: {name}",
       "slug": {
         "title": "Handle"
       },
@@ -1288,6 +1291,7 @@
           "provisioningDescription": "What happens when someone who is not yet a member signs in through SSO for the first time.",
           "provisioningTitle": "New people from your domain",
           "provisioningUpdated": "Settings for new people updated",
+          "removeProviderTitle": "Remove identity provider “{name}”?",
           "requireConfirm": "Require SSO",
           "requireConfirmBody": "Members will be able to access the organization only after signing in through the identity provider. SSO can be required once every member has signed in through SSO at least once.",
           "requireConfirmTitle": "Require SSO?",
@@ -1371,6 +1375,8 @@
           "lastChecked": "Last checked {checkedAt}. The record has not been found yet.",
           "pending": "Waiting for DNS record",
           "recordNotFound": "DNS TXT record not found yet. Propagation can take a few minutes.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeTitle": "Remove domain {domain}?",
           "title": "Domains",
           "verified": "Domain verified"
         },

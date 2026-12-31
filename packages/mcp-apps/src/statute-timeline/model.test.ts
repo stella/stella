@@ -172,6 +172,38 @@ describe("statute timeline model", () => {
     expect(current).toEqual([...LEGISLATION_WINDOW_STATUSES]);
   });
 
+  test("an ended window is labelled by its last day, one that never applied as stated", () => {
+    const words = {
+      date: (value: string) => value,
+      t: (key: string) => key,
+    };
+    for (const [end, lastDay] of [
+      ["2025-01-01", "2024-12-31"],
+      ["2024-03-01", "2024-02-29"],
+      ["2025-03-01", "2025-02-28"],
+    ] as const) {
+      const ended = version({
+        versionValidTo: end,
+        windowEnd: { type: "ended", on: end },
+        documentStatus: "historical",
+      });
+      expect(windowLabel(ended, words)).toBe(`2024-01-01 – ${lastDay}`);
+      expect(timelineWindows([ended], end).rows.at(0)?.end).toEqual(
+        new Date(end),
+      );
+    }
+    expect(
+      windowLabel(
+        version({
+          versionValidTo: "2024-01-01",
+          windowEnd: { type: "ended", on: "2024-01-01" },
+          windowDisposition: "invalid-window",
+        }),
+        words,
+      ),
+    ).toBe("2024-01-01 – 2024-01-01");
+  });
+
   test("a current window stops at the stated limit", () => {
     const on = "2024-06-01";
     const words = {

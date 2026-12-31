@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
@@ -550,7 +551,7 @@ const readDecision = (
     const inlines = normalizeInlineLayout(
       walkInlines(document, document(node), {
         sanitizeHref: sanitizeUrl,
-        superscripts: true,
+        scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
       }),
     );
     return inlines;

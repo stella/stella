@@ -290,9 +290,17 @@ test("without changes only the general sentence stands there", async () => {
       "Delete matter “Harbor lease”?",
       messages.common.cannotBeUndone,
       words.typeName,
+      // What to type, in the empty field: for eyes only.
+      "Harbor lease",
       messages.matterInfo.cancel,
       DELETE,
     ].join(""),
+  );
+  expect(sheet.isOff()).toBe(true);
+
+  await sheet.type("H");
+  expect(sheet.shown()).toContain(
+    `${words.typeName}${messages.matterInfo.cancel}`,
   );
   expect(sheet.isOff()).toBe(true);
 

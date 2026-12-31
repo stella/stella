@@ -20,6 +20,7 @@ import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { nameSignedInUser } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
@@ -331,17 +332,15 @@ test(
         .poll(groups, ready)
         .toEqual([untouched, { name: RENAMED_GROUP, userIds: [] }]);
       await chooseAction(RENAMED_GROUP, "Delete");
-      const question = page.getByRole("alertdialog", {
-        name: "Delete",
-        exact: true,
+      const question = typedConfirmation({
+        action: "Delete",
+        field: "name",
+        page,
+        text: RENAMED_GROUP,
       });
-      await question
-        .getByRole("textbox", { name: "Type the name to confirm" })
-        .fill(RENAMED_GROUP, ready);
-      await question
-        .getByRole("button", { name: "Delete", exact: true })
-        .click(ready);
-      await expect(question).toHaveCount(0, ready);
+      await question.field.fill(RENAMED_GROUP, ready);
+      await question.confirm.click(ready);
+      await expect(question.dialog).toHaveCount(0, ready);
       expect(await groups()).toEqual([untouched]);
       await page.reload({ waitUntil: "commit" });
       await expect(groupTitle(TAKEN_GROUP)).toBeVisible(ready);

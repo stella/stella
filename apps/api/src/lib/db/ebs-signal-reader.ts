@@ -132,7 +132,8 @@ export const createEbsReaderCache = ({
       inFlight = (async () => {
         const attempted = await Result.tryPromise({
           try: async () => {
-            raw ??= createReader(options);
+            // Shared across tasks. The first caller's clock may end with its run.
+            raw ??= createReader({ ...options, clock });
             return await raw();
           },
           catch: (cause) =>

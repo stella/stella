@@ -454,7 +454,7 @@ const kio11522Blocks = async (): Promise<Block[]> => {
     keywords: [],
     statutes: [],
     documentId: "16389",
-    superscripts: true,
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
   });
   return documentAst.blocks;
 };

@@ -226,6 +226,10 @@ const plSnFulltext = (): string => {
     indented,
   });
   return parsePlDecisionContent({
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
     caseNumber: "III ARN 36/94",
     ecli: undefined,
     court: "Sąd Najwyższy",

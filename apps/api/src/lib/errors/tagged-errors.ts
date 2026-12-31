@@ -130,12 +130,15 @@ type HandlerErrorBaseProps<
   unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   /** The task links a move would remove (`HandlerErrorTaskLinks`). */
   taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  /** What a move has no place for (`HandlerErrorDroppedColumns`). */
+  droppedColumns?: SafeErrorBody["droppedColumns"] | undefined;
   /** The saved text a deletion would end (`EndingText`). */
   endingText?: SafeErrorBody["endingText"] | undefined;
   /** Why AI providers turned down a save (`SafeErrorBody`). */
   providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   /** What a credit note could still credit (`HandlerErrorCreditLimit`). */
   creditLimit?: SafeErrorBody["creditLimit"] | undefined;
+  existingInvoice?: SafeErrorBody["existingInvoice"] | undefined;
   blockedInvoiceDocuments?:
     SafeErrorBody["blockedInvoiceDocuments"] | undefined;
   blockedInvoiceNumbers?: SafeErrorBody["blockedInvoiceNumbers"] | undefined;
@@ -180,9 +183,11 @@ export class HandlerError<
   declare attachments?: HandlerErrorAttachment[] | undefined;
   declare unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   declare taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  declare droppedColumns?: SafeErrorBody["droppedColumns"] | undefined;
   declare endingText?: SafeErrorBody["endingText"] | undefined;
   declare providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   declare creditLimit?: SafeErrorBody["creditLimit"] | undefined;
+  declare existingInvoice?: SafeErrorBody["existingInvoice"] | undefined;
   declare blockedInvoiceDocuments?:
     SafeErrorBody["blockedInvoiceDocuments"] | undefined;
   declare blockedInvoiceNumbers?:
@@ -210,9 +215,13 @@ export class HandlerError<
     this.attachments = props.attachments;
     this.unsavedText = props.unsavedText;
     this.taskLinks = props.taskLinks;
+    this.droppedColumns = props.droppedColumns;
     this.endingText = props.endingText;
     this.providerRefusals = props.providerRefusals;
     this.creditLimit = props.creditLimit;
+    if (props.existingInvoice !== undefined) {
+      this.existingInvoice = props.existingInvoice;
+    }
     if (props.blockedInvoiceDocuments !== undefined) {
       this.blockedInvoiceDocuments = props.blockedInvoiceDocuments;
     }

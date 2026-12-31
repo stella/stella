@@ -29,6 +29,10 @@ const baseInput = (
   content: string,
   overrides?: Partial<Parameters<typeof parsePlDecisionContent>[0]>,
 ): Parameters<typeof parsePlDecisionContent>[0] => ({
+  scripts: {
+    sup: "unwrap-output-unchanged",
+    sub: "unwrap-output-unchanged",
+  },
   caseNumber: "I ACa 772/13",
   ecli: "ECLI:PL:SAOS:2013:1",
   court: "Sąd Apelacyjny w Łodzi",

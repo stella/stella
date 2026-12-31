@@ -2271,6 +2271,7 @@
     "@tanstack/ai-mcp@1.5.2": "patches/@tanstack%2Fai-mcp@1.5.2.patch",
     "@tanstack/ai-openrouter@1.4.1": "patches/@tanstack%2Fai-openrouter@1.4.1.patch",
     "@better-auth/cimd@1.7.31": "patches/@better-auth%2Fcimd@1.7.31.patch",
+    "@cfworker/json-schema@4.1.4": "patches/@cfworker%2Fjson-schema@4.1.4.patch",
     "@tanstack/openai-base@1.4.0": "patches/@tanstack%2Fopenai-base@1.4.0.patch",
     "valibot@1.6.0": "patches/valibot@1.6.0.patch",
     "@emnapi/runtime@1.11.3": "patches/@emnapi%2Fruntime@1.11.3.patch",

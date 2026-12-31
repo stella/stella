@@ -289,12 +289,12 @@
       "notConnected": "A Chrome bővítmény telepítve van, de még nincs csatlakoztatva.",
       "notInstalled": "A Chrome bővítmény még nincs telepítve.",
       "page": "§ 2000 Bármelyik fél elállhat a teljesítés előtt. <passage>§ 2001 Az elálláshoz írásbeli értesítés szükséges a másik félnek.</passage>",
-      "prompt": "Mit ír a portálom az elállásról?",
+      "prompt": "Mit ír ez a webhely az elállásról?",
       "reload": "A Chrome bővítmény frissült: töltse újra ezt a lapot.",
       "steps": {
         "ask": "Kérdez",
         "cited": "A stella válaszol",
-        "read": "A stella olvassa a portálját"
+        "read": "A stella elolvassa a webhelyet"
       },
       "updating": "Chrome bővítmény frissítés függőben."
     },

@@ -385,8 +385,9 @@
     "letterhead": {
       "description": "Scegli un file DOCX con intestazioni o piè di pagina, inclusi quelli della prima pagina. I documenti esistenti non cambieranno.",
       "name": "Carta intestata",
-      "remove": "Rimuovere la carta intestata per i nuovi documenti e modelli?",
+      "remove": "I nuovi documenti saranno creati senza carta intestata. Quelli esistenti restano invariati.",
       "removeFailed": "Impossibile rimuovere la carta intestata",
+      "removeTitle": "Rimuovere la carta intestata dell’organizzazione?",
       "replace": "Sostituisci DOCX",
       "saveFailed": "Impossibile salvare la carta intestata",
       "template": "Aggiungi la carta intestata se il modello non ha intestazioni né piè di pagina",
@@ -565,6 +566,7 @@
     "turnOn": "Attiva",
     "type": "Tipo",
     "typeNameToConfirm": "Digita il nome per confermare",
+    "typeWordsToConfirm": "Digita «{words}» per confermare",
     "unassigned": "Non assegnato",
     "unavailable": "Non disponibile",
     "uncategorized": "Senza categoria",

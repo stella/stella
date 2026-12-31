@@ -5348,7 +5348,7 @@ mod tests {
       let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
 
       mgr.set_account_owner(None).await.unwrap();
-      // The test keychain may refuse; only the copy is under test.
+      // Only the copy is under test.
       let finish = |mgr: &mut SessionManager| {
         let record = &mut mgr.retired_sessions[0];
         record.editor_state = EditorState::Closed;

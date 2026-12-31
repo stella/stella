@@ -166,6 +166,13 @@ const report = (title: string, value: string) => {
   process.stdout.write(`::notice title=${title}::${value}\n`);
 };
 
+const tail = (file: string) => {
+  const name = path.basename(file);
+  return existsSync(file)
+    ? `${name}:\n${readFileSync(file, "utf-8").split("\n").slice(-40).join("\n")}`
+    : `no ${name}`;
+};
+
 const read = async (leg: HostLeg) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-hosts-"));
   register(() => {
@@ -215,6 +222,19 @@ const read = async (leg: HostLeg) => {
   register(async () => {
     holder.kill();
     await holder.exited;
+  });
+  // The holder's log and the browser's own output say why a run failed or
+  // timed out. Cleanups run in reverse: this one comes before the holder is
+  // stopped, which a stuck browser can hold up, and before the logs go.
+  const holderLog = path.join(dir, "holder.log");
+  const fakeLog = path.join(root, "fake.log");
+  let completed = false;
+  register(() => {
+    if (!completed) {
+      process.stdout.write(
+        `${[holderLog, path.join(root, "browser.log"), fakeLog].map(tail).join("\n")}\n`,
+      );
+    }
   });
   const secretFile = path.join(dir, "holder.secret");
   await waitFor(() => (existsSync(secretFile) ? true : undefined), {
@@ -297,14 +317,18 @@ const read = async (leg: HostLeg) => {
     },
   });
   const { chunks, finished } = await runChat("read");
-  const harnessLog = () => readFakeHarnessLog(path.join(root, "fake.log"));
+  const harnessLog = () => readFakeHarnessLog(fakeLog);
   return {
     api,
     chunks,
+    complete: () => {
+      completed = true;
+    },
     desktop,
     finished,
     harnessLog,
     holder,
+    holderLog,
     root,
     runChat,
     site,
@@ -318,23 +342,8 @@ describe.each(HOSTS)("reading the fixture library in $name", (leg) => {
       const read1 = await read(leg);
       const { api, chunks, desktop, finished, holder, root, runChat, site } =
         read1;
+      const { holderLog } = read1;
       const harnessLog = read1.harnessLog();
-      // The holder's log and the browser's own output say why a run
-      // failed or was slow.
-      const holderLog = path.join(root, "agent-holder", "1.4.0", "holder.log");
-      const browserLog = path.join(root, "browser.log");
-      const tail = (file: string) =>
-        existsSync(file)
-          ? readFileSync(file, "utf-8").split("\n").slice(-40).join("\n")
-          : `no ${path.basename(file)}`;
-      if (
-        finished.type === "run.finished" &&
-        finished.outcome !== "completed"
-      ) {
-        process.stdout.write(
-          `${tail(holderLog)}\n${tail(browserLog)}\n${JSON.stringify(harnessLog)}\n`,
-        );
-      }
       expect(finished).toMatchObject({ outcome: "completed" });
 
       const notes = harnessLog.flatMap((entry) => {
@@ -438,6 +447,7 @@ describe.each(HOSTS)("reading the fixture library in $name", (leg) => {
         expect(ALLOWED).toContain(method);
       }
       expect(methods.toSorted()).toEqual(READ_SCENARIO_METHODS);
+      read1.complete();
     },
   );
 });

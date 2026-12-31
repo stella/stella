@@ -6,6 +6,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { normalizeCountry } from "@stll/agent-input/country";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
@@ -575,7 +576,7 @@ export function ContactDetailPage() {
         cancelLabel={t("common.cancel")}
         confirmLabel={t("common.delete")}
         confirmation={contact.displayName}
-        description={t("contacts.deleteContactConfirmDescription")}
+        description={t("common.cannotBeUndone")}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
@@ -584,7 +585,10 @@ export function ContactDetailPage() {
         onConfirm={handleDelete}
         onOpenChange={setIsDeleteOpen}
         open={isDeleteOpen}
-        title={t("contacts.deleteContact")}
+        phrase="in-title"
+        title={t("contacts.deleteContactTitle", {
+          name: isolatedText(contact.displayName),
+        })}
       />
     </>
   );

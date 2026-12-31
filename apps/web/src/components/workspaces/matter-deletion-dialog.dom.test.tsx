@@ -20,6 +20,7 @@ const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { DialogTranslations } = await import("@/i18n/provider");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -149,7 +150,9 @@ const mount = ({ questions, accepts, answersAfter }: Server) => {
               wordEditShortcut: null,
             }}
           >
-            <Surface />
+            <DialogTranslations>
+              <Surface />
+            </DialogTranslations>
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -242,9 +245,7 @@ test("the name is copied and pasted, and copying alone deletes nothing", async (
     name: words.deleteMatter.typeName,
   });
 
-  fireEvent.click(
-    screen.getByRole("button", { name: words.deleteMatter.copyName }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: messages.common.copy }));
   await waitFor(() => expect(document.activeElement === field).toBe(true));
   expect(clipboard).toBe(MATTER.name);
   expect(
@@ -268,9 +269,7 @@ test("when the browser refuses to copy it says so, and the name can be typed", a
   mount({ questions: [null] });
   await openDialog();
 
-  fireEvent.click(
-    screen.getByRole("button", { name: words.deleteMatter.copyName }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: messages.common.copy }));
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
   await canDelete();
 });

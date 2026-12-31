@@ -579,6 +579,7 @@ const DestructiveAction = ({
         }
         onOpenChange={setOpen}
         open={open}
+        phrase="in-label"
         title={action.confirm.title}
       />
     </>

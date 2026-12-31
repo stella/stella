@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { normalizeNumericIndices } from "@stll/text-normalize";
+
 import { LIMITS } from "@/api/lib/limits";
 
 import { decisionBlockDeepLink } from "./case-law-decision-link";
@@ -29,16 +31,23 @@ const normalizeChunk = (raw: string): string => {
   return raw;
 };
 
-/** Offsets address UTF-16 code units in the original served text. */
+/**
+ * Offsets address UTF-16 code units in the original served text. A raised
+ * index after a digit reads as the served text delimits it: "505⁹" is "505^9".
+ */
 export const normalizeQuote = (source: string) => {
   const characters: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   for (const match of source.matchAll(
-    /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|./gsu,
+    /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|(?<=\p{Nd})(?<index>[⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?![⁰¹²³⁴⁵⁶⁷⁸⁹\p{Nd}])|./gsu,
   )) {
     const raw = match[0];
-    const value = normalizeChunk(raw);
+    const { index: raisedIndex } = match.groups ?? {};
+    const value =
+      raisedIndex === undefined
+        ? normalizeChunk(raw)
+        : normalizeNumericIndices(`0${raw}`).slice(1);
     const docketSpacing = /^č\.\s*j\.$/u.test(raw);
     if (value === " " && characters.at(-1) === " ") {
       ends[ends.length - 1] = match.index + raw.length;
@@ -74,7 +83,11 @@ const quoteSegments = (text: string) =>
   rawQuoteSegments(text).map((segment) => normalizeQuote(segment).text.trim());
 
 const tokensOf = (text: string) =>
-  [...text.matchAll(/[\p{L}\p{N}\p{M}]+|[^\s]/gu)].map((match) => ({
+  [
+    ...text.matchAll(
+      /[\p{L}\p{N}\p{M}]+(?:(?<=\p{Nd})\^\p{Nd}[\p{L}\p{N}\p{M}]*)?|[^\s]/gu,
+    ),
+  ].map((match) => ({
     text: match[0],
     start: match.index,
     end: match.index + match[0].length,
@@ -97,18 +110,34 @@ export const quoteInputWithinBudget = (text: string) => {
 
 type Span = { start: number; end: number };
 
-// Two code units: the neighbour may be a surrogate pair.
-const WORD_AT_END = /[\p{L}\p{N}\p{M}]$/u;
-const WORD_AT_START = /^[\p{L}\p{N}\p{M}]/u;
+// A neighbour may be a surrogate pair, beside the caret that ties a raised
+// index to its number: "505^9" is one word, not "505".
+const NEIGHBOUR_UNITS = 3;
+const ENDS_IN_WORD = /[\p{L}\p{N}\p{M}]$/u;
+const STARTS_IN_WORD = /^[\p{L}\p{N}\p{M}]/u;
+const ENDS_IN_NUMBER = /\p{Nd}$/u;
+const STARTS_IN_NUMBER = /^\p{Nd}/u;
+const ENDS_IN_OPEN_INDEX = /\p{Nd}\^$/u;
+const STARTS_IN_INDEX = /^\^\p{Nd}/u;
+
+/** Whether the border between `left` and `right` lies inside one word. */
+const cutsWord = (left: string, right: string) =>
+  (ENDS_IN_WORD.test(left) && STARTS_IN_WORD.test(right)) ||
+  (ENDS_IN_NUMBER.test(left) && STARTS_IN_INDEX.test(right)) ||
+  (ENDS_IN_OPEN_INDEX.test(left) && STARTS_IN_NUMBER.test(right));
+
+const isWordEdge = (text: string, border: number) =>
+  !cutsWord(
+    text.slice(Math.max(0, border - NEIGHBOUR_UNITS), border),
+    text.slice(border, border + NEIGHBOUR_UNITS),
+  );
 
 /**
  * Whether a match stops at the edges of the words it quotes. Without this, `ne`
  * would verify inside `nesplnil`, confirming a word the decision does not use.
  */
-const endsOnWordEdges = (text: string, query: string, { start, end }: Span) =>
-  (!WORD_AT_START.test(query) ||
-    !WORD_AT_END.test(text.slice(Math.max(0, start - 2), start))) &&
-  (!WORD_AT_END.test(query) || !WORD_AT_START.test(text.slice(end, end + 2)));
+const endsOnWordEdges = (text: string, { start, end }: Span) =>
+  isWordEdge(text, start) && isWordEdge(text, end);
 
 const exactSpans = (text: string, query: string): Span[] => {
   const spans: Span[] = [];
@@ -119,10 +148,80 @@ const exactSpans = (text: string, query: string): Span[] => {
       break;
     }
     const span = { start, end: start + query.length };
-    if (endsOnWordEdges(text, query, span)) {
+    if (endsOnWordEdges(text, span)) {
       spans.push(span);
     }
     offset = start + 1;
+  }
+  return spans;
+};
+
+const BLANK = /\s/u;
+/**
+ * The text without the gaps between its words, with the place of every kept
+ * code unit. A gap between a digit and a digit or letter stays: "12 3" and
+ * "1 23" are different numbers, and "5 a" is not "5a". Beside a sign ("§ 5",
+ * "§5") it is a gap like any other.
+ */
+const withoutWordGaps = (text: string) => {
+  const kept: string[] = [];
+  const places: number[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (BLANK.test(character)) {
+      const before = text.slice(Math.max(0, index - 2), index);
+      const after = text.slice(index + 1, index + 3);
+      const partsNumber =
+        (ENDS_IN_NUMBER.test(before) && STARTS_IN_WORD.test(after)) ||
+        (ENDS_IN_WORD.test(before) && STARTS_IN_NUMBER.test(after));
+      if (!partsNumber) {
+        continue;
+      }
+    }
+    kept.push(character);
+    places.push(index);
+  }
+  return { text: kept.join(""), places };
+};
+
+/**
+ * The first place, for every query in order, where the text holds its letters
+ * with other gaps between them; null when one of them has none.
+ */
+const gapOnlySpans = (
+  text: string,
+  queries: readonly string[],
+): Span[] | null => {
+  const squeezed = withoutWordGaps(text);
+  const startOf = (at: number) =>
+    squeezed.places[at] ?? panic("Gap match lies in the text");
+  const spans: Span[] = [];
+  let from = 0;
+  for (const query of queries) {
+    const letters = withoutWordGaps(query).text;
+    let found: Span | null = null;
+    let at = squeezed.text.indexOf(letters, from);
+    while (at !== -1) {
+      const span = {
+        start: startOf(at),
+        end: startOf(at + letters.length - 1) + 1,
+      };
+      if (endsOnWordEdges(text, span)) {
+        found = span;
+        break;
+      }
+      // Only the start of a word can open a match: skip the rest of this one.
+      at += 1;
+      while (at < squeezed.text.length && !isWordEdge(text, startOf(at))) {
+        at += 1;
+      }
+      at = squeezed.text.indexOf(letters, at);
+    }
+    if (found === null) {
+      return null;
+    }
+    spans.push(found);
+    from = at + letters.length;
   }
   return spans;
 };
@@ -153,6 +252,18 @@ const orderedSpans = (segments: Span[][]): Span[][] | null => {
   }
   return backward.toReversed();
 };
+
+// Direction is stored passage -> supplied quote: removed means dropped by the quote.
+const wordDifferences = (passage: string[], quote: string[]) =>
+  Bun.diff.arrays(passage, quote).map((change) => {
+    if (change.added) {
+      return { type: "added" as const, words: change.value };
+    }
+    if (change.removed) {
+      return { type: "dropped" as const, words: change.value };
+    }
+    return { type: "equal" as const, words: change.value };
+  });
 
 /** Semiglobal token edit distance: free document prefix, bounded query width. */
 const closestSpan = (text: string, query: string) => {
@@ -204,18 +315,12 @@ const closestSpan = (text: string, query: string) => {
       0,
       1 - best.distance / Math.max(width, passageWords.length),
     ),
-    // Direction is stored passage -> supplied quote: removed means dropped by the quote.
-    differences: Bun.diff.arrays(passageWords, quote).map((change) => {
-      if (change.added) {
-        return { type: "added" as const, words: change.value };
-      }
-      if (change.removed) {
-        return { type: "dropped" as const, words: change.value };
-      }
-      return { type: "equal" as const, words: change.value };
-    }),
+    differences: wordDifferences(passageWords, quote),
   };
 };
+
+const ONLY_GAPS_DIFFER_NOTE =
+  "The stored text has the same letters; only the gaps between words differ. This does not verify the quote: compare both texts with the publisher's page.";
 
 type VerifyQuoteOptions = {
   text: string;
@@ -321,6 +426,29 @@ export const verifyQuote = ({
       }),
     };
   }
+  const sameLetters = gapOnlySpans(normalized.text, queries);
+  if (sameLetters !== null) {
+    const answer = {
+      verified: false as const,
+      status: "fuzzy" as const,
+      onlyGapsDiffer: true as const,
+      note: ONLY_GAPS_DIFFER_NOTE,
+      segments: queries.map((query, index) => {
+        const span = sameLetters[index] ?? panic("Segment occurrences exist");
+        const letters = withoutWordGaps(query).text.length;
+        return {
+          text: query,
+          closest: {
+            ...locate(originalSpan(span)),
+            // No word is missing or changed: only the gaps lower the ratio.
+            similarity: letters / Math.max(span.end - span.start, query.length),
+            differences: [],
+          },
+        };
+      }),
+    };
+    return answer;
+  }
   let after = 0;
   const segments = queries.map((query) => {
     const closest = closestSpan(normalized.text.slice(after), query);
@@ -348,4 +476,21 @@ export const verifyQuote = ({
       : ("not_found" as const),
     segments,
   };
+};
+
+/** How much an answer says for the quote: exact, same letters, near, none. */
+export const quoteAnswerRank = (
+  answer: ReturnType<typeof verifyQuote>,
+): number => {
+  switch (answer.status) {
+    case "exact":
+      return 3;
+    case "fuzzy":
+      return "onlyGapsDiffer" in answer ? 2 : 1;
+    case "not_found":
+      return 0;
+    default:
+      answer satisfies never;
+      return panic("Unhandled quote answer");
+  }
 };

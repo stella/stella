@@ -6,6 +6,7 @@ import {
   quotePieces,
 } from "./answer-quote";
 import type { Block } from "./document-ast";
+import type { Inline } from "./inline";
 
 // Paragraphs of the Constitutional Court's III. ÚS 2429/24 (public court
 // data, verbatim), and the quotations a recorded answer made from them. The
@@ -125,6 +126,62 @@ describe("a quotation located in the decision", () => {
     expect(
       locateQuoteInBlocks(`„${later} […] ${opening}“`, DECISION_BLOCKS),
     ).toBeNull();
+  });
+
+  const raised = (index: Inline) =>
+    [
+      {
+        ...paragraph("p-1", 1, ""),
+        inlines: [
+          { type: "text", text: "Zgodnie z art. 505" },
+          index,
+          { type: "text", text: " k.p.c. apelację można oprzeć na zarzutach." },
+        ],
+      },
+    ] satisfies Block[];
+  const RAISED = [
+    { type: "superscript", children: [{ type: "text", text: "9" }] },
+    { type: "text", text: "⁹" },
+  ] satisfies Inline[];
+
+  test("a raised index is quoted with a caret or a raised sign, never as plain digits", () => {
+    const quoteOf = (index: string) =>
+      `„art. 505${index} k.p.c. apelację można oprzeć“`;
+    for (const index of RAISED) {
+      const blocks = raised(index);
+      for (const sign of ["^9", "⁹"]) {
+        expect(locateQuoteInBlocks(quoteOf(sign), blocks)).toEqual({
+          anchorId: "p-1",
+          paragraph: 1,
+        });
+      }
+      for (const wrong of ["9", "", "^8", "⁸", "^99"]) {
+        expect(locateQuoteInBlocks(quoteOf(wrong), blocks)).toBeNull();
+      }
+    }
+    for (const quote of ["^9", "⁹", "", "^", "⁹9"]) {
+      expect(
+        locateQuoteInBlocks(`Zgodnie z przepisem art. 505${quote}`, [
+          paragraph("p-1", 1, "Zgodnie z przepisem art. 505⁹⁹ k.p.c."),
+        ]),
+      ).toBeNull();
+    }
+    const plain = [
+      paragraph("p-1", 1, "art. 5059 k.p.c. apelację można oprzeć"),
+    ];
+    expect(locateQuoteInBlocks(quoteOf("9"), plain)).not.toBeNull();
+    expect(locateQuoteInBlocks(quoteOf("^9"), plain)).toBeNull();
+  });
+
+  test("a letter-spaced word is quoted as printed or as the joined word", () => {
+    const blocks = [
+      paragraph("p-1", 1, "Súd konanie z a s t a v u j e podľa zákona."),
+    ];
+    for (const word of ["z a s t a v u j e", "zastavuje"]) {
+      expect(
+        locateQuoteInBlocks(`Súd konanie ${word} podľa zákona.`, blocks),
+      ).toEqual({ anchorId: "p-1", paragraph: 1 });
+    }
   });
 
   test("a short quotation proves nothing and stays unverified", () => {

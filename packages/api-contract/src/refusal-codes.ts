@@ -25,7 +25,7 @@ import type {
 } from "./ai-client-access-codes";
 import type { AIFailureCode } from "./ai-errors";
 import type { AutoConnectSettingsRefusalCode } from "./auto-connect-codes";
-import type { InvoiceIssueBlockerCode } from "./billing";
+import type { InvoicedWorkCode, InvoiceIssueBlockerCode } from "./billing";
 import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money-codes";
 import type { BrowserControlErrorCode } from "./browser-control-codes";
 import type { BROWSER_DOWNLOAD_REFUSAL_CODE } from "./browser-downloads-codes";
@@ -215,6 +215,7 @@ export type DomainApiRefusalCode =
   | DesktopRunnerFolderRestoreRefusal
   | DocumentTranslationRunErrorCode
   | InvoiceIssueBlockerCode
+  | InvoicedWorkCode
   | MatterDocumentAnnotationRefusal
   | ModelRunCapCode
   | OAuthCallbackErrorCode
@@ -728,7 +729,6 @@ export type StructuralApiRefusalCode =
   | "template_clause_link_not_found"
   | "template_lookup_format_not_found"
   | "template_not_found"
-  | "time_entry_invoiced"
   | "time_entry_not_found"
   | "time_timer_not_found"
   | "time_entry_limit"

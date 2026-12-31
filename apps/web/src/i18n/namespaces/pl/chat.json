@@ -289,12 +289,12 @@
       "notConnected": "Wtyczka Chrome jest zainstalowana, ale jeszcze niepołączona.",
       "notInstalled": "Wtyczka Chrome nie jest jeszcze zainstalowana.",
       "page": "§ 2000 Każda strona może odstąpić przed spełnieniem świadczenia. <passage>§ 2001 Odstąpienie wymaga pisemnego zawiadomienia drugiej strony.</passage>",
-      "prompt": "Co mój portal mówi o odstąpieniu?",
+      "prompt": "Co jest napisane na tej stronie o odstąpieniu?",
       "reload": "Wtyczka Chrome została zaktualizowana: odśwież tę kartę.",
       "steps": {
         "ask": "Pytasz",
         "cited": "stella odpowiada",
-        "read": "stella czyta Twój portal"
+        "read": "stella czyta stronę"
       },
       "updating": "Oczekuje na aktualizację wtyczki Chrome."
     },

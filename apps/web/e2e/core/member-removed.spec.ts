@@ -23,6 +23,7 @@ import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { nameSignedInUser, signInWithEmailOtp } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
 
@@ -141,16 +142,16 @@ test(
       await page
         .getByRole("menuitem", { name: "Remove member", exact: true })
         .click(ready);
-      const dialog = page.getByRole("alertdialog", { name: "Remove member" });
-      const confirm = dialog.getByRole("button", {
-        name: "Remove member",
-        exact: true,
+      const question = typedConfirmation({
+        action: "Remove member",
+        field: "member",
+        page,
+        text: COLLEAGUE,
       });
-      await expect(confirm).toBeDisabled(ready);
-      await dialog
-        .getByRole("textbox", { name: `Type ${email} to confirm` })
-        .fill(email);
-      await confirm.click(ready);
+      await expect(question.dialog).toContainText(email, ready);
+      await expect(question.confirm).toBeDisabled(ready);
+      await question.field.fill(COLLEAGUE);
+      await question.confirm.click(ready);
       await expect(page.getByText("Member removed").first()).toBeVisible(ready);
       await expect(memberRow).toHaveCount(0, ready);
       const remaining = await readOrganizationMembers(request);

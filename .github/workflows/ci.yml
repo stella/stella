@@ -7393,6 +7393,11 @@ jobs:
         if: matrix.os == 'macos'
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests,dev-runner-stand-in --target ${{ matrix.target }} --frozen
 
+      # These list the identities in the keychain of the Mac they run on.
+      - name: Test signer against the keychain
+        if: matrix.os == 'macos'
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -p stella-desktop-macos-signing --target ${{ matrix.target }} --frozen -- --include-ignored
+
       - name: Build test binaries
         if: matrix.os == 'windows'
         shell: pwsh

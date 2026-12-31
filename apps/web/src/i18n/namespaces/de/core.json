@@ -385,8 +385,9 @@
     "letterhead": {
       "description": "Wählen Sie eine DOCX-Datei mit Kopf- oder Fußzeilen, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
       "name": "Briefpapier",
-      "remove": "Briefpapier für zukünftige Dokumente und Vorlagen entfernen?",
+      "remove": "Neue Dokumente werden ohne das Briefpapier erstellt. Bestehende Dokumente bleiben unverändert.",
       "removeFailed": "Das Briefpapier konnte nicht entfernt werden",
+      "removeTitle": "Briefpapier der Organisation entfernen?",
       "replace": "DOCX ersetzen",
       "saveFailed": "Das Briefpapier konnte nicht gespeichert werden",
       "template": "Briefpapier hinzufügen, wenn die Vorlage keine Kopf- oder Fußzeilen hat",
@@ -565,6 +566,7 @@
     "turnOn": "Aktivieren",
     "type": "Typ",
     "typeNameToConfirm": "Geben Sie zur Bestätigung den Namen ein",
+    "typeWordsToConfirm": "Geben Sie zur Bestätigung „{words}“ ein",
     "unassigned": "Nicht zugewiesen",
     "unavailable": "Nicht verfügbar",
     "uncategorized": "Nicht kategorisiert",
