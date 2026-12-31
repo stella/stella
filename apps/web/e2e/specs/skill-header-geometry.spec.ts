@@ -130,6 +130,36 @@ for (const width of WIDTHS) {
           await header.evaluate(misplacedControls),
           `top bar at ${width} px`,
         ).toEqual([]);
+        if (width <= 390) {
+          await expect(
+            header.getByRole("button", { name: "Publish", exact: true }),
+          ).toBeVisible();
+          expect(
+            await header.evaluate((node) => node.closest("header") !== null),
+          ).toBe(true);
+          const more = header.getByRole("button", { name: "Actions" });
+          await more.click();
+          const items = page.getByRole("menuitem");
+          await expect(items.first()).toHaveAccessibleName("Proposals");
+          await expect(items.nth(1)).toHaveAccessibleName(
+            "History · Not published",
+          );
+          await page
+            .getByRole("menuitem", { name: "History · Not published" })
+            .click();
+          await expect(
+            page.getByRole("menu").getByText("History", { exact: true }),
+          ).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(more).toBeFocused();
+          await more.click();
+          await page.getByRole("menuitem", { name: "Proposals" }).click();
+          await expect(
+            page.getByRole("dialog", { name: "Proposals" }),
+          ).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+        }
         const row = page
           .locator('[data-slot="skill-page-tools"]')
           .getByRole("tablist");

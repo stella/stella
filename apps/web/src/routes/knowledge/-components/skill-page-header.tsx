@@ -58,10 +58,7 @@ import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 
-import {
-  SKILL_HEADER_CONTROLS_CLASS,
-  SkillPhoneHeader,
-} from "./skill-page-shape";
+import { SKILL_HEADER_CONTROLS_CLASS } from "./skill-page-shape";
 
 /** How much of the header's row there is to stand in. */
 type HeaderRoom = "wide" | "medium" | "narrow";
@@ -242,6 +239,7 @@ export const SkillPageHeader = ({
   const more = useRef<HTMLButtonElement>(null);
   const waiting = review.openCount > 0;
   const [reviewing, setReviewing] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const { pending, run, settleTyped } = useSkillPublishing({
     copyVersion: detail.copyVersion,
     decidedOn: "current-text",
@@ -286,8 +284,28 @@ export const SkillPageHeader = ({
   });
   // A list of its own: what a hook returned is not this render's to change.
   const actions: EntityAction[] = [];
-  pushEach(actions, ownActions);
+  if (!isPhone) {
+    pushEach(actions, ownActions);
+  }
   pushEach(actions, reviewActions);
+  const visibleChanges = shown === "published" ? null : changes;
+  if (isPhone && review.canManage) {
+    const state = skillStateLabel({
+      changes: visibleChanges,
+      publication: detail.publication,
+      updatedAt: detail.updatedAt,
+    });
+    actions.push({
+      icon: <HistoryIcon />,
+      label: review.isProposable
+        ? [t("common.history"), t(state.label)].join(" · ")
+        : t("common.history"),
+      onClick: () => setHistoryOpen(true),
+    });
+  }
+  if (isPhone) {
+    pushEach(actions, ownActions);
+  }
   if (draft !== null && !firstPublication) {
     actions.push({
       disabled: saving || pending,
@@ -307,13 +325,24 @@ export const SkillPageHeader = ({
         data-slot="skill-header-controls"
         {...FULL_SCREEN_ROOT}
       >
-        <SkillStateButton
-          changes={shown === "published" ? null : changes}
-          detail={detail}
-          iconOnly={isPhone ? publishes : waiting && room !== "wide"}
-          review={review}
-          room={room}
-        />
+        {isPhone ? (
+          <RevisionMenu
+            review={review}
+            menu={{
+              anchor: more,
+              open: historyOpen,
+              onOpenChange: setHistoryOpen,
+            }}
+          />
+        ) : (
+          <SkillStateButton
+            changes={visibleChanges}
+            detail={detail}
+            iconOnly={waiting && room !== "wide"}
+            review={review}
+            room={room}
+          />
+        )}
         {draftSwitch !== null && room !== "narrow" && (
           <Button
             onClick={() => onShow(draftSwitch.next)}
@@ -333,6 +362,7 @@ export const SkillPageHeader = ({
         {onEnable !== null && !isPhone && (
           <EnableSkillButton onEnable={onEnable} saving={saving} />
         )}
+        {fullScreen !== null && <FullScreenToggle {...fullScreen} />}
         {publishes && (
           <Button
             disabled={saving}
@@ -349,7 +379,6 @@ export const SkillPageHeader = ({
           </Button>
         )}
         <EntityActionsButton ref={more} size="sm" />
-        {fullScreen !== null && <FullScreenToggle {...fullScreen} />}
       </div>
       {isPhone && (
         <SkillReviewSheet
@@ -408,11 +437,7 @@ export const SkillPageHeader = ({
       </AlertDialog>
     </EntityActions>
   );
-  return isPhone ? (
-    <SkillPhoneHeader>{controls}</SkillPhoneHeader>
-  ) : (
-    <ChromeHeaderActions>{controls}</ChromeHeaderActions>
-  );
+  return <ChromeHeaderActions>{controls}</ChromeHeaderActions>;
 };
 
 type SkillStateButtonProps = {

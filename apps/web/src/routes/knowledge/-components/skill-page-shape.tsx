@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@stll/ui/utils";
-
 /*
  * The boxes a skill's page is made of, shared by the page and its loading view,
  * so what is read lands where its place was held. Nothing here reads a
@@ -39,22 +37,6 @@ export const SKILL_TEXT_INSET_CLASS =
 /** The skill's controls, on one line as high as its small buttons. */
 export const SKILL_HEADER_CONTROLS_CLASS =
   "flex min-h-8 min-w-0 items-center gap-1 sm:min-h-7";
-
-/** A phone's top bar has no room for the skill's controls beside its name. */
-export const SkillPhoneHeader = ({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) => (
-  <div
-    className={cn("flex shrink-0 justify-end border-b px-4 py-1.5", className)}
-    data-slot="skill-editor-identity"
-  >
-    {children}
-  </div>
-);
 
 /** Marks what the skill does, the page's first title. */
 export const SKILL_TITLE_SLOT = "skill-title";

@@ -4068,12 +4068,7 @@ test("only other authors’ submitted proposals count as waiting for the editor"
   ).toEqual([]);
 });
 
-test("the header shows only proposals waiting for this editor, also in full screen", async () => {
-  const history = router.createMemoryHistory({
-    initialEntries: [skillAddress],
-  });
-  const { client } = mountWithEditor({ history, scope: "team" });
-  await openTextOnPage();
+const showWaitingProposal = (client: ReturnType<typeof mount>["client"]) => {
   const incoming = {
     ...proposalFromNotes,
     authorId: toSafeId<"user">("019a0000-0000-7000-8000-000000000221"),
@@ -4091,6 +4086,71 @@ test("the header shows only proposals waiting for this editor, also in full scre
       { items: [proposalFromNotes, incoming], nextCursor: null },
     );
   });
+  return incoming;
+};
+
+test.each([
+  {
+    origin: "authored",
+    publication: "unpublished",
+    proposalLabel: `${messages.skillHistory.proposals} · 1`,
+    historyLabel: `${messages.common.history} · ${publishing.notPublished}`,
+  },
+  {
+    origin: "bundled",
+    publication: "published",
+    proposalLabel: messages.skillHistory.proposals,
+    historyLabel: messages.common.history,
+  },
+] as const)(
+  "the phone menu starts with proposals then history for $origin skills",
+  async ({ origin, publication, proposalLabel, historyLabel }) => {
+    const matchMedia = window.matchMedia.bind(window);
+    const phone = spyOn(window, "matchMedia").mockImplementation(() =>
+      matchMedia("(max-width: 1px)"),
+    );
+    spies.push(phone);
+    const { client } = mount({
+      opensText: false,
+      scope: "team",
+      publication,
+    });
+    if (origin === "bundled") {
+      client.setQueryData(
+        skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+          .queryKey,
+        (current) => current && { ...current, origin },
+      );
+    } else {
+      showWaitingProposal(client);
+    }
+    await screen.findByRole("tab", { name: overviewName });
+    expect(
+      screen.queryByRole("button", {
+        name: `${messages.skillHistory.proposals} 1`,
+      }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.actions }),
+    );
+    const historyItem = await screen.findByRole("menuitem", {
+      name: historyLabel,
+    });
+    const items = screen.getAllByRole("menuitem");
+    expect(items.at(0)).toBe(
+      screen.getByRole("menuitem", { name: proposalLabel }),
+    );
+    expect(items.at(1)).toBe(historyItem);
+  },
+);
+
+test("the header shows only proposals waiting for this editor, also in full screen", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  const { client } = mountWithEditor({ history, scope: "team" });
+  await openTextOnPage();
+  const incoming = showWaitingProposal(client);
   const label = { name: `${messages.skillHistory.proposals} 1` };
   const button = await screen.findByRole("button", label);
   expect(button.closest('[data-slot="skill-header-controls"]')).toBeTruthy();
