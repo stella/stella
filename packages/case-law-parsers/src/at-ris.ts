@@ -393,6 +393,7 @@ type DirectedQuoteState = {
   germanSingle: number;
   guillemet: number;
   guillemetOpener: "»" | "«" | undefined;
+  guillemetOrientation: "»" | "«" | undefined;
 };
 
 const totalDirectedDepth = (state: DirectedQuoteState): number =>
@@ -440,14 +441,31 @@ const scanDirectedQuotes = (
       }
     } else if (ch === "»" || ch === "«") {
       if (state.guillemet === 0) {
-        state.guillemetOpener = ch;
-        state.guillemet = 1;
+        if (
+          state.guillemetOrientation !== undefined &&
+          state.guillemetOrientation !== ch
+        ) {
+          strayCloser = true;
+        } else {
+          state.guillemetOrientation = ch;
+          state.guillemetOpener = ch;
+          state.guillemet = 1;
+        }
       } else if (ch === state.guillemetOpener) {
-        state.guillemet += 1;
+        // Nested guillemets have ambiguous orientation across French/German styles.
+        strayCloser = true;
       } else {
-        state.guillemet -= 1;
-        if (state.guillemet === 0) {
-          state.guillemetOpener = undefined;
+        const prev = chars[i - 1] ?? "";
+        const next = chars[i + 1] ?? "";
+        const openerPosition =
+          (prev === "" || /\s/u.test(prev)) && LETTER_RE.test(next);
+        if (openerPosition) {
+          strayCloser = true;
+        } else {
+          state.guillemet -= 1;
+          if (state.guillemet === 0) {
+            state.guillemetOpener = undefined;
+          }
         }
       }
     }
@@ -476,6 +494,7 @@ const analyzeQuotations = (
     germanSingle: 0,
     guillemet: 0,
     guillemetOpener: undefined,
+    guillemetOrientation: undefined,
   };
   let unbalancedSeen = false;
   let openSpan: number[] = [];
