@@ -5,6 +5,7 @@
 
 import type { Context, Plugin, Rule, VisitorWithHooks } from "@oxlint/plugins";
 
+import type { GuardRollout } from "../guard-rollout-policy.ts";
 import { guardEnforcesLine } from "../guard-rollouts.ts";
 
 type ReportDescriptor = Parameters<Context["report"]>[0];
@@ -40,17 +41,20 @@ export const shouldReportUnderRollout = ({
   file,
   line,
   changedLines,
+  rollouts,
 }: {
   rollout: string;
   file: string;
   line: number;
   changedLines?: ReadonlyMap<string, ReadonlySet<number>>;
+  rollouts?: readonly GuardRollout[];
 }): boolean =>
   guardEnforcesLine({
     guard: rollout,
     file,
     line,
     ...(changedLines === undefined ? {} : { changedLines }),
+    ...(rollouts === undefined ? {} : { rollouts }),
   });
 
 const wrapContext = (

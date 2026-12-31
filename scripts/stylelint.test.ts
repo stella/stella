@@ -1,13 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import stylelint from "stylelint";
 
+import { createTestState } from "@stll/test-state";
+
 import stylelintConfig from "../stylelint.config.mjs";
 import {
   buildStylelintBaselineRows,
+  evaluateStylelintFindings,
   filterStylelintFindingsForRollout,
 } from "./lint-css.ts";
+
+const testState = createTestState({ file: import.meta.path, config: {} });
 
 const configFile = fileURLToPath(
   new URL("../stylelint.config.mjs", import.meta.url),
@@ -365,7 +372,23 @@ describe("CSS correctness guard", () => {
   });
 
   test("during the changed-lines rollout, stll/* hits fail only on changed lines while old CSS rules stay strict", () => {
+    testState.setEnv("STELLA_GUARD_SCOPE", "");
     const file = "apps/web/src/sample.css";
+    const changedLinesRollout = [
+      {
+        id: "ui-style-css",
+        type: "changed-lines" as const,
+        expiresAt: "2027-01-07T00:00:00.000Z",
+        check: ["bun", "scripts/lint-css.ts"],
+      },
+    ];
+    const fullRollout = [
+      {
+        id: "ui-style-css",
+        type: "full" as const,
+        check: ["bun", "scripts/lint-css.ts"],
+      },
+    ];
     const findings = [
       {
         file,
@@ -383,18 +406,93 @@ describe("CSS correctness guard", () => {
       },
       {
         file,
+        line: 1,
+        rule: "stll/no-raw-shadow",
+        text: "stale baseline row",
+        kind: "stale-baseline" as const,
+      },
+      {
+        file,
         line: 5,
         rule: "stylelint/color-no-hex",
         text: "raw hex colour on untouched line",
         kind: "violation" as const,
       },
     ];
-    const filtered = filterStylelintFindingsForRollout(findings, {
+    const changed = filterStylelintFindingsForRollout(findings, {
       changedLines: new Map([[file, new Set([10])]]),
+      rollouts: changedLinesRollout,
     });
-    expect(filtered.map(({ line, rule }) => ({ line, rule }))).toEqual([
-      { line: 10, rule: "stll/no-raw-shadow" },
-      { line: 5, rule: "stylelint/color-no-hex" },
+    expect(
+      changed.map(({ line, rule, kind }) => ({ line, rule, kind })),
+    ).toEqual([
+      { line: 10, rule: "stll/no-raw-shadow", kind: "violation" },
+      { line: 1, rule: "stll/no-raw-shadow", kind: "stale-baseline" },
+      { line: 5, rule: "stylelint/color-no-hex", kind: "violation" },
     ]);
+
+    const full = filterStylelintFindingsForRollout(findings, {
+      changedLines: new Map([[file, new Set([10])]]),
+      rollouts: fullRollout,
+    });
+    expect(full).toHaveLength(4);
+
+    testState.setEnv("STELLA_GUARD_SCOPE", "all");
+    const widened = filterStylelintFindingsForRollout(findings, {
+      changedLines: new Map([[file, new Set([10])]]),
+      rollouts: changedLinesRollout,
+    });
+    expect(widened).toHaveLength(4);
+  });
+
+  test("during the changed-lines rollout, a new CSS hit above a baselined hit still fails", () => {
+    testState.setEnv("STELLA_GUARD_SCOPE", "");
+    const root = mkdtempSync(path.join(tmpdir(), "stylelint-rollout-"));
+    try {
+      const file = "apps/web/src/sample.css";
+      const baselineFile = "stylelint-baseline.json";
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), ".sample {}\n");
+      writeFileSync(
+        path.join(root, baselineFile),
+        JSON.stringify([
+          {
+            rule: "stll/no-raw-shadow",
+            file,
+            count: 1,
+            reason: "legacy shadow",
+          },
+        ]),
+      );
+      const changedLinesRollout = [
+        {
+          id: "ui-style-css",
+          type: "changed-lines" as const,
+          expiresAt: "2027-01-07T00:00:00.000Z",
+          check: ["bun", "scripts/lint-css.ts"],
+        },
+      ];
+      // New hit on changed line 4 above old baselined hit on untouched line 10.
+      const findings = evaluateStylelintFindings({
+        rootDir: root,
+        baselineFile,
+        changedLines: new Map([[file, new Set([4])]]),
+        rollouts: changedLinesRollout,
+        results: [
+          {
+            source: path.join(root, file),
+            warnings: [
+              { line: 4, rule: "stll/no-raw-shadow", text: "new shadow" },
+              { line: 10, rule: "stll/no-raw-shadow", text: "old shadow" },
+            ],
+          },
+        ],
+      });
+      expect(
+        findings.map(({ line, rule, kind }) => ({ line, rule, kind })),
+      ).toEqual([{ line: 4, rule: "stll/no-raw-shadow", kind: "violation" }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

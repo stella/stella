@@ -4,8 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { scanAstroFiles } from "@stll/oxlint-plugin/template-classes/astro";
+import { createTestState } from "@stll/test-state";
 
-import { filterAstroFindingsForRollout } from "./lint-astro-templates.ts";
+import {
+  buildAstroBaselineRows,
+  evaluateAstroFindings,
+  filterAstroFindingsForRollout,
+} from "./lint-astro-templates.ts";
+
+const testState = createTestState({ file: import.meta.path, config: {} });
 
 describe("Astro template UI style ownership guard", () => {
   test.each([
@@ -46,8 +53,24 @@ describe("Astro template UI style ownership guard", () => {
     }
   });
 
-  test("during the changed-lines rollout, Astro style hits fail only on changed lines", () => {
+  test("during the changed-lines rollout, Astro style hits fail only on changed lines while non-violations stay strict", () => {
+    testState.setEnv("STELLA_GUARD_SCOPE", "");
     const file = "apps/landing/src/components/HomePage.astro";
+    const changedLinesRollout = [
+      {
+        id: "ui-style-astro-templates",
+        type: "changed-lines" as const,
+        expiresAt: "2027-01-07T00:00:00.000Z",
+        check: ["bun", "scripts/lint-astro-templates.ts"],
+      },
+    ];
+    const fullRollout = [
+      {
+        id: "ui-style-astro-templates",
+        type: "full" as const,
+        check: ["bun", "scripts/lint-astro-templates.ts"],
+      },
+    ];
     const findings = [
       {
         file,
@@ -63,12 +86,99 @@ describe("Astro template UI style ownership guard", () => {
         text: "new hit on changed line",
         kind: "violation" as const,
       },
+      {
+        file,
+        line: 1,
+        rule: "template-classes/text-scale",
+        text: "stale baseline row",
+        kind: "stale-baseline" as const,
+      },
     ];
-    const filtered = filterAstroFindingsForRollout(findings, {
+    const changed = filterAstroFindingsForRollout(findings, {
       changedLines: new Map([[file, new Set([200])]]),
+      rollouts: changedLinesRollout,
     });
-    expect(filtered.map(({ line, rule }) => ({ line, rule }))).toEqual([
-      { line: 200, rule: "template-classes/no-raw-shadow" },
+    expect(
+      changed.map(({ line, rule, kind }) => ({ line, rule, kind })),
+    ).toEqual([
+      { line: 200, rule: "template-classes/no-raw-shadow", kind: "violation" },
+      { line: 1, rule: "template-classes/text-scale", kind: "stale-baseline" },
     ]);
+
+    const full = filterAstroFindingsForRollout(findings, {
+      changedLines: new Map([[file, new Set([200])]]),
+      rollouts: fullRollout,
+    });
+    expect(full).toHaveLength(3);
+
+    testState.setEnv("STELLA_GUARD_SCOPE", "all");
+    const widened = filterAstroFindingsForRollout(findings, {
+      changedLines: new Map([[file, new Set([200])]]),
+      rollouts: changedLinesRollout,
+    });
+    expect(widened).toHaveLength(3);
+  });
+
+  test("during the changed-lines rollout, a new Astro hit above a baselined hit still fails", () => {
+    testState.setEnv("STELLA_GUARD_SCOPE", "");
+    const file = "apps/landing/src/components/HomePage.astro";
+    const changedLinesRollout = [
+      {
+        id: "ui-style-astro-templates",
+        type: "changed-lines" as const,
+        expiresAt: "2027-01-07T00:00:00.000Z",
+        check: ["bun", "scripts/lint-astro-templates.ts"],
+      },
+    ];
+    // Raw scan finds new hit on changed line 10 + old baselined hit on line 145;
+    // baseline scan spends the 1 exception on line 10 and reports line 145.
+    const findings = evaluateAstroFindings({
+      changedLines: new Map([[file, new Set([10])]]),
+      rollouts: changedLinesRollout,
+      rawFindings: [
+        {
+          file,
+          line: 10,
+          rule: "template-classes/text-scale",
+          text: "new hit",
+          kind: "violation",
+        },
+        {
+          file,
+          line: 145,
+          rule: "template-classes/text-scale",
+          text: "old hit",
+          kind: "violation",
+        },
+      ],
+      baselineFindings: [
+        {
+          file,
+          line: 145,
+          rule: "template-classes/text-scale",
+          text: "old hit",
+          kind: "violation",
+        },
+      ],
+    });
+    expect(
+      findings.map(({ line, rule, kind }) => ({ line, rule, kind })),
+    ).toEqual([
+      { line: 10, rule: "template-classes/text-scale", kind: "violation" },
+    ]);
+  });
+
+  test("lint-astro-templates --write refuses non-violation findings such as parse errors", () => {
+    expect(() =>
+      buildAstroBaselineRows([
+        {
+          file: "apps/landing/src/components/Broken.astro",
+          line: 1,
+          rule: "template-classes/parse-error",
+          text: 'Unsupported <style lang="scss">',
+          kind: "parse-error",
+        },
+      ]),
+    ).toThrow(/non-violation Astro finding/u);
   });
 });

@@ -3,11 +3,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { createTestState } from "@stll/test-state";
+
+import {
+  backlogFromDiagnostics,
+  diffDesignBacklog,
+  emptyBacklog,
+} from "./design-lint-baseline.ts";
 import {
   UI_STYLE_OWNERSHIP_JS_PLUGINS,
   UI_STYLE_OWNERSHIP_RULES,
 } from "./design-lint-policy.ts";
 import { shouldReportUnderRollout } from "./oxlint-presets/with-guard-rollout.ts";
+
+const testState = createTestState({ file: import.meta.path, config: {} });
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -106,6 +115,7 @@ describe("UI style ownership Oxlint rules", () => {
   });
 
   test("during the changed-lines rollout, wrapped Oxlint rules fail on changed lines and stay quiet on untouched lines", () => {
+    testState.setEnv("STELLA_GUARD_SCOPE", "");
     const file = "apps/web/src/sample.tsx";
     const changedLines = new Map([[file, new Set([10])]]);
     for (const rollout of [
@@ -115,12 +125,28 @@ describe("UI style ownership Oxlint rules", () => {
       "no-raw-easing",
       "no-thinned-neutral",
     ]) {
+      const changedLinesRollout = [
+        {
+          id: rollout,
+          type: "changed-lines" as const,
+          expiresAt: "2027-01-07T00:00:00.000Z",
+          check: ["bun", "scripts/lint.ts"],
+        },
+      ];
+      const fullRollout = [
+        {
+          id: rollout,
+          type: "full" as const,
+          check: ["bun", "scripts/lint.ts"],
+        },
+      ];
       expect(
         shouldReportUnderRollout({
           rollout,
           file: path.join(REPO_ROOT, file),
           line: 3,
           changedLines,
+          rollouts: changedLinesRollout,
         }),
       ).toBe(false);
       expect(
@@ -129,8 +155,48 @@ describe("UI style ownership Oxlint rules", () => {
           file: path.join(REPO_ROOT, file),
           line: 10,
           changedLines,
+          rollouts: changedLinesRollout,
         }),
       ).toBe(true);
+      expect(
+        shouldReportUnderRollout({
+          rollout,
+          file: path.join(REPO_ROOT, file),
+          line: 3,
+          changedLines,
+          rollouts: fullRollout,
+        }),
+      ).toBe(true);
+
+      testState.setEnv("STELLA_GUARD_SCOPE", "all");
+      expect(
+        shouldReportUnderRollout({
+          rollout,
+          file: path.join(REPO_ROOT, file),
+          line: 3,
+          changedLines,
+          rollouts: changedLinesRollout,
+        }),
+      ).toBe(true);
+      testState.setEnv("STELLA_GUARD_SCOPE", "");
     }
+  });
+
+  test("Oxlint design-lint-baseline flags a new hit above an old baselined hit in the same file", () => {
+    const file = "apps/web/src/components/sample.tsx";
+    const baseline = emptyBacklog();
+    baseline["no-raw-shadow/no-raw-shadow"][file] = 1;
+    // File has 1 old hit + 1 new hit above it -> count 2 > baseline 1 -> regressed.
+    const current = backlogFromDiagnostics(
+      [
+        { code: "no-raw-shadow(no-raw-shadow)", filename: file },
+        { code: "no-raw-shadow(no-raw-shadow)", filename: file },
+      ],
+      new Set([file]),
+    );
+    const diff = diffDesignBacklog(current, baseline);
+    expect(diff.regressed).toEqual([
+      `no-raw-shadow/no-raw-shadow ${file} (2, baseline 1)`,
+    ]);
   });
 });

@@ -371,6 +371,10 @@ const rootChecksForPath = (
     file === "scripts/lint-astro-templates.ts" ||
     file === "scripts/lint-astro-templates.test.ts" ||
     file === "scripts/astro-template-baseline.json" ||
+    file === "scripts/guard-rollouts/ui-style-css.json" ||
+    file === "scripts/guard-rollouts/ui-style-astro-templates.json" ||
+    file === "scripts/guard-rollouts.ts" ||
+    file === "scripts/guard-rollout-policy.ts" ||
     DEPENDENCY_CACHE_INPUTS.some((input) => matchesTurboInput(file, input))
   ) {
     rootChecks.push(ROOT_CHECKS.css);

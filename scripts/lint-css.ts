@@ -26,6 +26,7 @@ const CONFIG_FILE = path.join(REPO_ROOT, "stylelint.config.mjs");
 const BASELINE_FILE = path.join(REPO_ROOT, BASELINE_PATHS.stylelint);
 const CSS_GLOBS = ["apps/**/*.css", "packages/**/*.css"];
 const BASELINABLE_RULE_PREFIX = "stll/";
+const CSS_ROLLOUT_ID = "ui-style-css";
 
 export type StylelintBaselineRow = {
   rule: string;
@@ -99,10 +100,20 @@ type StylelintRolloutFilterOptions = {
   rollouts?: readonly GuardRollout[];
 };
 
+const isCssFullScope = (rollouts?: readonly GuardRollout[]): boolean =>
+  guardEnforcesLine({
+    guard: CSS_ROLLOUT_ID,
+    file: "__probe__.css",
+    line: 0,
+    changedLines: new Map(),
+    ...(rollouts === undefined ? {} : { rollouts }),
+  });
+
 /**
- * During the `ui-style-css` first-week rollout, `stll/*` findings are enforced
- * only on lines changed against the merge base. All existing CSS rules
- * (colours, `vh`, transitions, syntax/option errors) stay strict on every line.
+ * During the `ui-style-css` first-week rollout, `stll/*` violation findings are
+ * enforced only on lines changed against the merge base. Baseline maintenance
+ * findings (`stale-baseline`, `unscanned-baseline`), syntax/option errors, and
+ * all existing CSS rules (colours, `vh`, transitions) stay strict on every line.
  */
 export const filterStylelintFindingsForRollout = (
   findings: readonly StylelintBaselineFinding[],
@@ -110,14 +121,81 @@ export const filterStylelintFindingsForRollout = (
 ): StylelintBaselineFinding[] =>
   findings.filter(
     (finding) =>
+      finding.kind !== "violation" ||
       !finding.rule.startsWith(BASELINABLE_RULE_PREFIX) ||
       guardEnforcesLine({
-        guard: "ui-style-css",
+        guard: CSS_ROLLOUT_ID,
         file: finding.file,
         line: finding.line,
         ...options,
       }),
   );
+
+type EvaluateStylelintFindingsOptions = StylelintRolloutFilterOptions & {
+  results: readonly StylelintJsonFileResult[];
+  rootDir?: string;
+  baselineFile?: string;
+};
+
+/**
+ * Evaluate Stylelint results against the baseline and rollout policy. During a
+ * changed-lines rollout, any `stll/*` violation on a changed line is reported
+ * before any baseline exception is spent, so a new violation above an old one
+ * cannot consume the old hit's allowance and pass.
+ */
+export const evaluateStylelintFindings = ({
+  results,
+  rootDir = REPO_ROOT,
+  baselineFile = BASELINE_PATHS.stylelint,
+  changedLines,
+  rollouts,
+}: EvaluateStylelintFindingsOptions): StylelintBaselineFinding[] => {
+  const baselineFindings = checkStylelintBaseline({
+    rootDir,
+    baselineFile,
+    results,
+  });
+  if (isCssFullScope(rollouts)) {
+    return baselineFindings;
+  }
+
+  const enforced: StylelintBaselineFinding[] = baselineFindings.filter(
+    (finding) =>
+      finding.kind !== "violation" ||
+      !finding.rule.startsWith(BASELINABLE_RULE_PREFIX),
+  );
+
+  for (const fileResult of results) {
+    if (fileResult.source === undefined) {
+      continue;
+    }
+    const rel = repoRelativePath(rootDir, fileResult.source);
+    for (const warning of fileResult.warnings) {
+      if (!warning.rule.startsWith(BASELINABLE_RULE_PREFIX)) {
+        continue;
+      }
+      if (
+        guardEnforcesLine({
+          guard: CSS_ROLLOUT_ID,
+          file: rel,
+          line: warning.line,
+          ...(changedLines === undefined ? {} : { changedLines }),
+          ...(rollouts === undefined ? {} : { rollouts }),
+        })
+      ) {
+        enforced.push({
+          file: rel,
+          line: warning.line,
+          rule: warning.rule,
+          text: warning.text,
+          kind: "violation",
+        });
+      }
+    }
+  }
+
+  return enforced;
+};
 
 if (import.meta.main) {
   const writeMode = process.argv.includes("--write");
@@ -138,13 +216,11 @@ if (import.meta.main) {
     process.exit(0);
   }
 
-  const findings = filterStylelintFindingsForRollout(
-    checkStylelintBaseline({
-      rootDir: REPO_ROOT,
-      baselineFile: BASELINE_PATHS.stylelint,
-      results: result.results,
-    }),
-  );
+  const findings = evaluateStylelintFindings({
+    results: result.results,
+    rootDir: REPO_ROOT,
+    baselineFile: BASELINE_PATHS.stylelint,
+  });
 
   if (findings.length > 0) {
     for (const finding of findings) {
