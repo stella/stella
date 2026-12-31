@@ -5,6 +5,8 @@ import path from "node:path";
 
 import { scanAstroFiles } from "@stll/oxlint-plugin/template-classes/astro";
 
+import { filterAstroFindingsForRollout } from "./lint-astro-templates.ts";
+
 describe("Astro template UI style ownership guard", () => {
   test.each([
     [
@@ -42,5 +44,31 @@ describe("Astro template UI style ownership guard", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("during the changed-lines rollout, Astro style hits fail only on changed lines", () => {
+    const file = "apps/landing/src/components/HomePage.astro";
+    const findings = [
+      {
+        file,
+        line: 145,
+        rule: "template-classes/text-scale",
+        text: "old hit on untouched line",
+        kind: "violation" as const,
+      },
+      {
+        file,
+        line: 200,
+        rule: "template-classes/no-raw-shadow",
+        text: "new hit on changed line",
+        kind: "violation" as const,
+      },
+    ];
+    const filtered = filterAstroFindingsForRollout(findings, {
+      changedLines: new Map([[file, new Set([200])]]),
+    });
+    expect(filtered.map(({ line, rule }) => ({ line, rule }))).toEqual([
+      { line: 200, rule: "template-classes/no-raw-shadow" },
+    ]);
   });
 });

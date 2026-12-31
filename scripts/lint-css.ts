@@ -12,11 +12,14 @@ import stylelint from "stylelint";
 import { compareCodeUnit } from "@stll/collation";
 import {
   checkStylelintBaseline,
+  type StylelintBaselineFinding,
   type StylelintJsonFileResult,
 } from "@stll/oxlint-plugin/stylelint-ui-styles";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { BASELINE_PATHS } from "./baseline-paths.ts";
+import type { GuardRollout } from "./guard-rollout-policy.ts";
+import { guardEnforcesLine } from "./guard-rollouts.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const CONFIG_FILE = path.join(REPO_ROOT, "stylelint.config.mjs");
@@ -91,6 +94,31 @@ export const buildStylelintBaselineRows = (
     );
 };
 
+type StylelintRolloutFilterOptions = {
+  changedLines?: ReadonlyMap<string, ReadonlySet<number>>;
+  rollouts?: readonly GuardRollout[];
+};
+
+/**
+ * During the `ui-style-css` first-week rollout, `stll/*` findings are enforced
+ * only on lines changed against the merge base. All existing CSS rules
+ * (colours, `vh`, transitions, syntax/option errors) stay strict on every line.
+ */
+export const filterStylelintFindingsForRollout = (
+  findings: readonly StylelintBaselineFinding[],
+  options: StylelintRolloutFilterOptions = {},
+): StylelintBaselineFinding[] =>
+  findings.filter(
+    (finding) =>
+      !finding.rule.startsWith(BASELINABLE_RULE_PREFIX) ||
+      guardEnforcesLine({
+        guard: "ui-style-css",
+        file: finding.file,
+        line: finding.line,
+        ...options,
+      }),
+  );
+
 if (import.meta.main) {
   const writeMode = process.argv.includes("--write");
 
@@ -110,11 +138,13 @@ if (import.meta.main) {
     process.exit(0);
   }
 
-  const findings = checkStylelintBaseline({
-    rootDir: REPO_ROOT,
-    baselineFile: BASELINE_PATHS.stylelint,
-    results: result.results,
-  });
+  const findings = filterStylelintFindingsForRollout(
+    checkStylelintBaseline({
+      rootDir: REPO_ROOT,
+      baselineFile: BASELINE_PATHS.stylelint,
+      results: result.results,
+    }),
+  );
 
   if (findings.length > 0) {
     for (const finding of findings) {

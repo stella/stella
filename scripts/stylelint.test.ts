@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import stylelint from "stylelint";
 
 import stylelintConfig from "../stylelint.config.mjs";
-import { buildStylelintBaselineRows } from "./lint-css.ts";
+import {
+  buildStylelintBaselineRows,
+  filterStylelintFindingsForRollout,
+} from "./lint-css.ts";
 
 const configFile = fileURLToPath(
   new URL("../stylelint.config.mjs", import.meta.url),
@@ -359,5 +362,39 @@ describe("CSS correctness guard", () => {
         repositoryRoot,
       ),
     ).toThrow(/non-stll\/\*.*color-no-hex/su);
+  });
+
+  test("during the changed-lines rollout, stll/* hits fail only on changed lines while old CSS rules stay strict", () => {
+    const file = "apps/web/src/sample.css";
+    const findings = [
+      {
+        file,
+        line: 3,
+        rule: "stll/no-raw-shadow",
+        text: "old shadow on untouched line",
+        kind: "violation" as const,
+      },
+      {
+        file,
+        line: 10,
+        rule: "stll/no-raw-shadow",
+        text: "new shadow on changed line",
+        kind: "violation" as const,
+      },
+      {
+        file,
+        line: 5,
+        rule: "stylelint/color-no-hex",
+        text: "raw hex colour on untouched line",
+        kind: "violation" as const,
+      },
+    ];
+    const filtered = filterStylelintFindingsForRollout(findings, {
+      changedLines: new Map([[file, new Set([10])]]),
+    });
+    expect(filtered.map(({ line, rule }) => ({ line, rule }))).toEqual([
+      { line: 10, rule: "stll/no-raw-shadow" },
+      { line: 5, rule: "stylelint/color-no-hex" },
+    ]);
   });
 });

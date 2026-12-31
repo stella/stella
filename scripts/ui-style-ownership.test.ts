@@ -7,6 +7,7 @@ import {
   UI_STYLE_OWNERSHIP_JS_PLUGINS,
   UI_STYLE_OWNERSHIP_RULES,
 } from "./design-lint-policy.ts";
+import { shouldReportUnderRollout } from "./oxlint-presets/with-guard-rollout.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -102,5 +103,34 @@ describe("UI style ownership Oxlint rules", () => {
       'export const cls = "active:bg-secondary/80";\n',
     );
     expect(button.status).toBe(0);
+  });
+
+  test("during the changed-lines rollout, wrapped Oxlint rules fail on changed lines and stay quiet on untouched lines", () => {
+    const file = "apps/web/src/sample.tsx";
+    const changedLines = new Map([[file, new Set([10])]]);
+    for (const rollout of [
+      "no-raw-backdrop-filter",
+      "no-raw-shadow",
+      "text-scale",
+      "no-raw-easing",
+      "no-thinned-neutral",
+    ]) {
+      expect(
+        shouldReportUnderRollout({
+          rollout,
+          file: path.join(REPO_ROOT, file),
+          line: 3,
+          changedLines,
+        }),
+      ).toBe(false);
+      expect(
+        shouldReportUnderRollout({
+          rollout,
+          file: path.join(REPO_ROOT, file),
+          line: 10,
+          changedLines,
+        }),
+      ).toBe(true);
+    }
   });
 });

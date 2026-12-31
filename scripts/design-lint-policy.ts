@@ -35,16 +35,16 @@ export const SHADCN_LINT_JS_PLUGINS = [
  * local `.mjs` re-exports for the reason `stella-lowercase-plugin.mjs` gives.
  */
 export const UI_STYLE_OWNERSHIP_BACKLOG_JS_PLUGINS = [
-  "./scripts/oxlint-presets/no-raw-backdrop-filter-plugin.mjs",
-  "./scripts/oxlint-presets/no-raw-shadow-plugin.mjs",
-  "./scripts/oxlint-presets/text-scale-plugin.mjs",
+  "./scripts/oxlint-presets/no-raw-backdrop-filter-plugin.ts",
+  "./scripts/oxlint-presets/no-raw-shadow-plugin.ts",
+  "./scripts/oxlint-presets/text-scale-plugin.ts",
 ] as const;
 
 export const UI_STYLE_OWNERSHIP_JS_PLUGINS = [
   ...UI_STYLE_OWNERSHIP_BACKLOG_JS_PLUGINS,
-  "./scripts/oxlint-presets/no-raw-easing-plugin.mjs",
+  "./scripts/oxlint-presets/no-raw-easing-plugin.ts",
   "./scripts/oxlint-presets/no-adhoc-loader-plugin.mjs",
-  "./scripts/oxlint-presets/no-thinned-neutral-plugin.mjs",
+  "./scripts/oxlint-presets/no-thinned-neutral-plugin.ts",
 ] as const;
 
 export const UI_STYLE_OWNERSHIP_BACKLOG_RULES = {
