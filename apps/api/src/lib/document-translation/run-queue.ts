@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { DelayedError } from "bullmq";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -113,6 +114,7 @@ import {
   detectFileEncryption,
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
+import { WorkRefusal } from "@/api/lib/load/work-admission";
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
@@ -130,8 +132,8 @@ const QUEUE_NAME = "document-translation-runs";
 const JOB_NAME = "run-document-translation";
 const WORKER_CONCURRENCY = 2;
 const JOB_ATTEMPTS = 1;
-export const MAX_DOCX_PARSER_RETRIES = 3;
-const DOCX_PARSER_RETRY_DELAY_MS = 15_000;
+const BUSY_RETRY_DELAYS_MS = [15_000, 60_000, 300_000] as const;
+const TIMEOUT_RETRY_DELAYS_MS = [15_000, 15_000, 15_000] as const;
 const QUEUE_OPERATION_TIMEOUT_MS = 2000;
 const RUN_TIMEOUT_MS = 45 * 60 * 1000;
 const ORPHAN_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
@@ -1430,31 +1432,12 @@ const executeRun = async ({
 
 export type ProcessDocumentTranslationRunOptions = {
   readonly parserRetries?: number | undefined;
-  readonly scheduleRetry?: ((nextAttempt: number) => Promise<void>) | undefined;
-};
-
-const enqueueDelayedParserRetry = async (
-  actor: RunActor,
-  nextAttempt: number,
-): Promise<void> => {
-  const queue = getQueue();
-  await queue.add(
-    JOB_NAME,
-    {
-      runId: actor.runId,
-      workspaceId: actor.workspaceId,
-      organizationId: actor.organizationId,
-      userId: actor.userId,
-      parserRetries: nextAttempt,
-    },
-    {
-      jobId: createBullMqJobId(
-        actor.workspaceId,
-        `${actor.runId}:retry:${String(nextAttempt)}`,
-      ),
-      delay: DOCX_PARSER_RETRY_DELAY_MS,
-    },
-  );
+  readonly delayJob?:
+    | ((params: {
+        readonly nextAttempt: number;
+        readonly delayMs: number;
+      }) => Promise<never>)
+    | undefined;
 };
 
 export const processDocumentTranslationRun = async (
@@ -1482,9 +1465,11 @@ export const processDocumentTranslationRun = async (
   });
   if (Result.isError(result)) {
     if (isTransientDocxParserError(result.error)) {
+      const isBusy = WorkRefusal.is(result.error);
+      const delays = isBusy ? BUSY_RETRY_DELAYS_MS : TIMEOUT_RETRY_DELAYS_MS;
       const currentAttempt = options?.parserRetries ?? 0;
-      if (currentAttempt < MAX_DOCX_PARSER_RETRIES) {
-        const nextAttempt = currentAttempt + 1;
+      const delayMs = delays[currentAttempt];
+      if (delayMs !== undefined && options?.delayJob !== undefined) {
         await actor.writeDb(async (tx) => {
           // audit: skip — lifecycle bookkeeping on the run audited at create.
           await tx
@@ -1499,15 +1484,16 @@ export const processDocumentTranslationRun = async (
               ),
             );
         });
-        // Schedule a delayed retry under a distinct jobId and return normally
-        // so BullMQ does not fire worker.on("failed") and mark the run failed.
-        await (
-          options?.scheduleRetry ??
-          (async (attempt) => await enqueueDelayedParserRetry(actor, attempt))
-        )(nextAttempt);
+        // Move THIS SAME job (keeping the single deterministic jobId) to
+        // delayed via BullMQ moveToDelayed + DelayedError so worker.on("failed")
+        // does not fire and the reconciler sees a queue-owned delayed job.
+        await options.delayJob({
+          nextAttempt: currentAttempt + 1,
+          delayMs,
+        });
         return;
       }
-      await setRunFailed(actor, "unsupported_format");
+      await setRunFailed(actor, isBusy ? "internal" : "unsupported_format");
       return;
     }
     captureError(
@@ -1600,7 +1586,7 @@ export const initDocumentTranslationRunWorker = ({
 }: BullMqWorkerContext) => {
   const worker = new BullMqWorker<DocumentTranslationRunJobData>(
     QUEUE_NAME,
-    async (job) => {
+    async (job, token) => {
       const actor = brandActor(job.data);
       // The run's period action was drawn when it was queued; the job takes
       // a background slot. The run bounds its own time.
@@ -1614,6 +1600,17 @@ export const initDocumentTranslationRunWorker = ({
         run: async (_signal, admission) =>
           await processDocumentTranslationRun(actor, admission, {
             parserRetries: job.data.parserRetries,
+            delayJob: async ({ nextAttempt, delayMs }) => {
+              await job.updateData({
+                ...job.data,
+                parserRetries: nextAttempt,
+              });
+              await job.moveToDelayed(
+                Temporal.Now.instant().epochMilliseconds + delayMs,
+                token,
+              );
+              throw new DelayedError();
+            },
           }),
       });
     },

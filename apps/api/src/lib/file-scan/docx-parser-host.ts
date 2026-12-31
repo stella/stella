@@ -261,6 +261,14 @@ const classifyWorkerFailure = ({
       op,
     });
   }
+  if (WorkRefusal.is(error)) {
+    recordOutcome(
+      op,
+      error.reason === "aborted" ? "cancelled" : "busy",
+      durationMs,
+    );
+    return error;
+  }
   if (
     SubprocessError.is(error) &&
     error.termination?.reason === SUBPROCESS_TERMINATION_REASON.timeout
@@ -642,19 +650,6 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
           },
         });
       }
-      if (WorkRefusal.is(workerResult.error)) {
-        recordOutcome(
-          op,
-          workerResult.error.reason === "aborted" ? "cancelled" : "busy",
-          performance.now() - startedAt,
-        );
-        throw workerResult.error;
-      }
-      recordOutcome(op, "crashed", performance.now() - startedAt);
-      observeFailure(workerResult.error, {
-        sink: DOCX_PARSER_CRASH_SINK,
-        ctx: { operation: op },
-      });
       throw workerResult.error;
     }
     const acquired = workerResult.value;

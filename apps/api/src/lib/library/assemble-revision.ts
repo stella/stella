@@ -22,9 +22,10 @@ import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
 import { isTransientDocxParserError } from "@/api/lib/file-scan/docx-parser-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
-import type {
-  IngestedLibraryBook,
-  IngestedLibrarySection,
+import {
+  IngestDocxError,
+  type IngestedLibraryBook,
+  type IngestedLibrarySection,
 } from "@/api/lib/library/ingest-docx";
 import {
   extractAndPersistCitations,
@@ -437,7 +438,8 @@ export const assembleMultiPartLibraryRevision = async ({
         errorCode = WorkRefusal.is(failure.error.cause)
           ? "service_busy"
           : "document_parser_timeout";
-        errorMessage = "Service is busy; please retry shortly.";
+        errorMessage =
+          "Could not be read just now. Try reading this edition again shortly.";
       }
       await markRevisionParseFailed({
         safeDb,
@@ -446,6 +448,14 @@ export const assembleMultiPartLibraryRevision = async ({
         errorCode,
         errorMessage,
       });
+      if (transient) {
+        return Result.err(
+          new IngestDocxError({
+            message: errorMessage,
+            cause: failure.error.cause,
+          }),
+        );
+      }
     }
     return Result.err(failure.error);
   }
