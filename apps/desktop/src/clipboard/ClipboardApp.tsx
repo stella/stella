@@ -3715,6 +3715,7 @@ const ClipboardApp = () => {
               <div className="flex shrink-0 items-center gap-0.5 justify-self-end">
                 {dictationKey === null ? null : (
                   <ClipboardDictateButton
+                    crowded={selectionLabel !== null || deletionShown}
                     dictationKey={dictationKey}
                     onDictate={() => leaveWindow("clipboard_dictate")}
                   />

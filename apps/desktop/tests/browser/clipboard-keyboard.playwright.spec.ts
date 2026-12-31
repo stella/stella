@@ -519,6 +519,7 @@ test("the bar shows the dictation key and starts a dictation under the window", 
     name: enMessages.tray.dictationStart,
   });
   await expect(dictate.locator("kbd")).toHaveText(["fn"]);
+  await expect(dictate).toHaveAccessibleDescription("Hold fn to dictate");
   await dictate.hover();
   await expect(page.getByText("Hold fn to dictate")).toBeVisible();
 
@@ -535,6 +536,7 @@ for (const [state, change] of [
   ["waiting for access to its key", { holdKeyWaiting: true }],
   ["without its shortcut", { shortcutTaken: true }],
   ["without a speech model", { model: { status: "missing" } }],
+  ["already recording", { phase: "recording" }],
 ] as const) {
   test(`the bar offers no dictation while it is ${state}`, async ({ page }) => {
     await openClipboard(page, {
@@ -563,6 +565,33 @@ test("stella AI needs no speech model for the bar to offer dictation", async ({
     language: "en",
   });
   await expect(page.locator("[data-clipboard-dictate]")).toBeVisible();
+});
+
+test("on a narrow window the dictation button gives way to the selection", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 326 });
+  const cards = await openClipboard(page, {
+    dictation: "available",
+    dictationSetup: { ...DICTATION_SET_UP, holdKey: "combination" },
+    language: "de",
+  });
+  const dictate = page.locator("[data-clipboard-dictate]");
+  await expect(dictate).toBeVisible();
+  await cards.nth(1).click({ modifiers: ["Meta"] });
+  const selection = page.locator("[data-clipboard-selection-bar]");
+  await expect(selection).toBeVisible();
+  await expect(dictate).toBeHidden();
+
+  await page.setViewportSize({ width: 1280, height: 326 });
+  await expect(dictate).toBeVisible();
+  const [selectionBox, dictateBox] = await Promise.all([
+    selection.boundingBox(),
+    dictate.boundingBox(),
+  ]);
+  expect(
+    (selectionBox?.x ?? Infinity) + (selectionBox?.width ?? 0),
+  ).toBeLessThanOrEqual(dictateBox?.x ?? 0);
 });
 
 for (const language of ["ar", "de"] as const) {

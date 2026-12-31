@@ -17,18 +17,19 @@ import { isDictationAccess } from "./dictation-access";
 import type { DictationAccess } from "./dictation-access";
 import { isHoldKey } from "./hold-key";
 import type { HoldKey } from "./hold-key";
-import { isShortcutKeys } from "./shortcut-keys";
+import { isShortcutKeys, sameShortcut } from "./shortcut-keys";
 import type { ShortcutKeys } from "./shortcut-keys";
 
 type DictationAvailability = "loading" | DictationAccess;
 
-/** The key that starts a dictation now. */
+/** The key that starts a dictation. */
 export type DictationKey = { holdKey: HoldKey; keys: ShortcutKeys };
 
 type DictationOffer = {
   availability: DictationAvailability;
-  /** Null until dictation is set up: on, its key heard, and either the speech
-   *  model on this computer or stella AI to write the text. */
+  /** Null while no dictation can start: until dictation is on, its key is
+   *  heard and the speech model or stella AI can write the text, and while one
+   *  records. */
   key: DictationKey | null;
 };
 
@@ -44,12 +45,25 @@ const dictationKey = (
   return snapshot["enabled"] === true &&
     snapshot["holdKeyWaiting"] === false &&
     snapshot["shortcutTaken"] === false &&
+    snapshot["phase"] !== "recording" &&
     canTranscribe &&
     isHoldKey(holdKey) &&
     isShortcutKeys(keys)
     ? { holdKey, keys }
     : null;
 };
+
+const sameKey = (left: DictationKey | null, right: DictationKey | null) =>
+  left === null || right === null
+    ? left === right
+    : left.holdKey === right.holdKey && sameShortcut(left.keys, right.keys);
+
+/** Keeps the previous offer when nothing in it changed: the event comes with
+ *  every step of a download and of a dictation. */
+const nextOffer = (previous: DictationOffer, next: DictationOffer) =>
+  previous.availability === next.availability && sameKey(previous.key, next.key)
+    ? previous
+    : next;
 
 const dictationOffer = (snapshot: unknown): DictationOffer => {
   if (!isRecord(snapshot) || !isDictationAccess(snapshot["access"])) {
@@ -92,7 +106,8 @@ export const useDictationOffer = (telemetryWindow: DesktopTelemetryWindow) => {
       if (disposed || current !== request) {
         return;
       }
-      setOffer(dictationOffer(Result.isOk(result) ? result.value : null));
+      const next = dictationOffer(Result.isOk(result) ? result.value : null);
+      setOffer((previous) => nextOffer(previous, next));
     };
     const stopListening = subscribeDesktopEvent({
       event: "dictation-changed",

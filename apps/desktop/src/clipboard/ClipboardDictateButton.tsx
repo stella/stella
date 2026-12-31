@@ -1,7 +1,10 @@
+import { useId } from "react";
+
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { DictateIcon } from "@stll/ui/icons";
+import { cn } from "@stll/ui/utils";
 
 import {
   KEY_SENTINEL,
@@ -16,6 +19,9 @@ import {
 import type { DictationKey } from "../shared/use-dictation-availability";
 
 type ClipboardDictateButtonProps = {
+  /** Something else in the bar needs the room: on a narrow window the button
+   *  gives way to it. */
+  crowded: boolean;
   dictationKey: DictationKey;
   onDictate: () => void;
 };
@@ -23,6 +29,7 @@ type ClipboardDictateButtonProps = {
 /** Starts a dictation in the app under the window, and shows the key that
  *  does it without the window. */
 export const ClipboardDictateButton = ({
+  crowded,
   dictationKey,
   onDictate,
 }: ClipboardDictateButtonProps) => {
@@ -35,20 +42,29 @@ export const ClipboardDictateButton = ({
     platform: DESKTOP_PLATFORM,
     right: (key: string) => t("dictation.holdKey.right", { key }),
   };
+  const hintId = useId();
+  const keyLabel = formatHoldKey(options);
   return (
     <Button
+      aria-describedby={hintId}
       aria-label={t("tray.dictationStart")}
-      className="h-8 shrink-0 gap-1.5 rounded-full px-2"
+      className={cn(
+        "h-8 shrink-0 gap-1.5 rounded-full px-2",
+        crowded && "max-xl:hidden",
+      )}
       data-clipboard-dictate=""
       onClick={onDictate}
       tooltip={renderKeyPlaceholder(
         t("tray.dictationHint", { key: KEY_SENTINEL }),
-        formatHoldKey(options),
+        keyLabel,
       )}
       variant="ghost"
     >
       <DictateIcon aria-hidden="true" className="size-4" />
       <Keycaps caps={holdKeyCaps(options)} />
+      <span className="sr-only" id={hintId}>
+        {t("tray.dictationHint", { key: keyLabel })}
+      </span>
     </Button>
   );
 };

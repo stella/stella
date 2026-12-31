@@ -756,9 +756,8 @@ pub fn clipboard_dictate(
   app: AppHandle,
   window: WebviewWindow,
 ) -> Result<(), String> {
-  let start = dictation::from_tray(&app, MenuCommand::Start);
   clipboard_window::hide(&window)?;
-  if start == FromTray::NotListening {
+  if dictation::from_tray(&app, MenuCommand::Start) == FromTray::NotListening {
     // Settings says why nothing listens.
     crate::ensure_main_window(&app, crate::PreferencesTab::Dictation);
   }
