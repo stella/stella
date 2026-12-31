@@ -19,8 +19,9 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 /** Less than this shows no more than the first word or two of a name. */
 const MIN_CUT_NAME_WIDTH_PX = 120;
-/** Half the screen: what a name too long for its row keeps at least. */
-const MIN_LONG_NAME_WIDTH_PX = 195;
+/** What a name too long for its row keeps at least, beside a state and a
+ *  button: three or four words. */
+const MIN_LONG_NAME_WIDTH_PX = 160;
 const MIN_HINT_ROOM_PX = 24;
 
 const misfits = async (page: Page) =>
