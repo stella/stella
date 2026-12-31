@@ -469,6 +469,49 @@ describe("Austrian RIS marked lists (D2)", () => {
       [1, "2. die Verurteilung nicht getilgt ist."],
     ]);
   });
+
+  const depthOfLevel = (
+    level: string,
+    nested: boolean,
+  ): (number | undefined)[] => {
+    const list =
+      `<literaliste ebene="${level}">` +
+      '<listelem ct="text"><symbol stellen="1">a)</symbol>Punkt</listelem>' +
+      "</literaliste>";
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "LVwG",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml: `<risdok><nutzdaten><abschnitt><liste>${
+        nested ? `<ziffernliste ebene="1">${list}</ziffernliste>` : list
+      }</liste></abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+    return parsed.documentAst.blocks.map((b) =>
+      b.type === "paragraph" ? b.listDepth : undefined,
+    );
+  };
+
+  it.each([
+    ["1", 1, 1],
+    ["2", 2, 2],
+    ["5", 4, 4],
+    // No level: one deeper than the list around it.
+    ["0", 1, 2],
+    ["02", 1, 2],
+    ["001", 1, 2],
+    ["-1", 1, 2],
+    [" 2", 1, 2],
+    // Too large for a safe integer: as deep as a list goes.
+    ["9007199254740993", 4, 4],
+    ["9".repeat(360), 4, 4],
+  ])("reads the printed list level %j", (level, atRoot, inList) => {
+    expect(depthOfLevel(level, false)).toEqual([atRoot]);
+    expect(depthOfLevel(level, true)).toEqual([inList]);
+  });
 });
 
 describe("Austrian RIS tables and emphasis (D3)", () => {
@@ -1820,6 +1863,37 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           },
         ]),
       ).toBe(0);
+    });
+
+    it.each([
+      ["1", undefined],
+      ["2", 2],
+      ["02", 2],
+      ["0", undefined],
+      ["9007199254740993", undefined],
+      ["9".repeat(360), undefined],
+    ])("reads the printed cell span %j", (span, expected) => {
+      const parsed = parseBody(
+        '<table style="border: solid 1px black">' +
+          `<tr><td colspan="${span}" rowspan="${span}"><absatz ct="text">A</absatz></td><td><absatz ct="text">B</absatz></td></tr>` +
+          '<tr><td><absatz ct="text">C</absatz></td><td><absatz ct="text">D</absatz></td></tr>' +
+          "</table>",
+      );
+      const table = parsed.documentAst.blocks.find((b) => b.type === "table");
+      const cell = table?.type === "table" ? table.rows[0]?.[0] : undefined;
+      expect(cell?.plainText).toBe("A");
+      expect(cell?.colSpan).toBe(expected);
+      expect(cell?.rowSpan).toBe(expected);
+    });
+
+    it("reads a printed number of at most four digits as a margin number", () => {
+      expect(parseBody(p("9999<tab/>Satz.")).unnamedMarginNumbers).toEqual({
+        reason: "sequence",
+        paragraphs: 1,
+      });
+      expect(
+        parseBody(p("10000<tab/>Satz.")).unnamedMarginNumbers,
+      ).toBeUndefined();
     });
 
     it("keeps picture count at 1 on layout-table fallback after reading cell", () => {

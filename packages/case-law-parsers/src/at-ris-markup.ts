@@ -694,6 +694,8 @@ const TYPED_LIST_CONTAINERS = new Set([
   "strichliste",
 ]);
 
+const MAX_LIST_DEPTH = 4 satisfies ParagraphListDepth;
+
 const clampListDepth = (depth: number): ParagraphListDepth => {
   if (depth <= 1) {
     return 1;
@@ -704,17 +706,24 @@ const clampListDepth = (depth: number): ParagraphListDepth => {
   if (depth === 3) {
     return 3;
   }
-  return 4;
+  return MAX_LIST_DEPTH;
 };
+
+/** A printed list level; `0` and a leading zero state none. */
+const LIST_LEVEL_RE = /^[1-9]\d*$/u;
 
 const childListDepth = (node: Element, currentDepth: number): number => {
   if (!TYPED_LIST_CONTAINERS.has(node.name)) {
     return currentDepth;
   }
-  return parseIntegerToken(attr(node, "ebene"), {
-    sign: "unsigned",
-    min: 1,
-  }).unwrapOr(currentDepth + 1);
+  const level = attr(node, "ebene");
+  if (level === undefined || !LIST_LEVEL_RE.test(level)) {
+    return currentDepth + 1;
+  }
+  // A level too large to count is as deep as a list goes.
+  return parseIntegerToken(level, { sign: "unsigned" }).unwrapOr(
+    MAX_LIST_DEPTH,
+  );
 };
 
 type ReadBlockContext = {
