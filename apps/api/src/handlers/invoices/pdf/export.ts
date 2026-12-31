@@ -104,6 +104,7 @@ export const createInvoicePdfExport = (
       if (unavailable !== null) {
         return Result.err(unavailable);
       }
+      const delivery = { ...access, workspaceIds: loaded.requiredWorkspaceIds };
       const body = yield* Result.await(
         renderInvoiceDocumentPdf({
           loaded,
@@ -132,7 +133,7 @@ export const createInvoicePdfExport = (
       );
       const downloadUrl = yield* Result.await(
         safeDb(async (tx) => {
-          if (!(await holdInvoiceExportAccess(tx, access, "deliver"))) {
+          if (!(await holdInvoiceExportAccess(tx, delivery, "deliver"))) {
             return null;
           }
           return await auditedPresignDownload({
@@ -167,7 +168,7 @@ export const createInvoicePdfExport = (
               source: {
                 type: "stored",
                 workspaceId,
-                requiredWorkspaceIds: [],
+                requiredWorkspaceIds: delivery.workspaceIds,
                 key,
                 keyspace: "exports",
               },

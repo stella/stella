@@ -120,10 +120,11 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
           });
         }),
       );
-      if (loaded === null) {
+      if (!loaded?.requiredWorkspaceIds) {
         return Result.err(invoiceExportUnavailable("invoice"));
       }
       const selected = yield* validateInvoiceSelection(loaded, body.invoiceIds);
+      const delivery = { ...access, workspaceIds: loaded.requiredWorkspaceIds };
       const conflicts = invoiceXmlConflicts(
         body.format,
         selected.invoices,
@@ -137,10 +138,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
                 conflicts,
                 sellers: loaded.sellers,
                 request,
-                ...access,
-                workspaceIds: [
-                  ...new Set([workspaceId, ...loaded.matters.keys()]),
-                ],
+                ...delivery,
               }),
           ),
         );
@@ -199,7 +197,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       );
       const downloadUrl = yield* Result.await(
         safeDb(async (tx) => {
-          if (!(await holdInvoiceExportAccess(tx, access, "deliver"))) {
+          if (!(await holdInvoiceExportAccess(tx, delivery, "deliver"))) {
             return null;
           }
           return await auditedPresignDownload({
@@ -236,7 +234,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
               source: {
                 type: "stored",
                 workspaceId,
-                requiredWorkspaceIds: [],
+                requiredWorkspaceIds: delivery.workspaceIds,
                 key,
                 keyspace: "exports",
               },

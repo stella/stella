@@ -124,7 +124,10 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
     );
     const { report, loaded, documents } = yield* result;
     yield* validatePreview(report, body.revision);
-    const matters = [...loaded.matters.keys()];
+    const matters = loaded.requiredWorkspaceIds;
+    if (matters === null) {
+      return Result.err(invoiceExportUnavailable("report"));
+    }
     const access = {
       organizationId,
       userId: user.id,
