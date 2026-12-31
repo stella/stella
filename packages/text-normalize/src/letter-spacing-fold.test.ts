@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { collapseSpacedLetters, letterSpacingJoins } from "./letter-spacing.js";
+import { COURT_WORDS } from "./court-words.js";
+import {
+  collapseLetterSpacing,
+  collapsePrintedSpacing,
+  collapseSpacedLetters,
+  letterSpacingJoins,
+} from "./letter-spacing.js";
 
 // Real letter-spaced court headings collapse; short single-letter word
 // lists (Czech/Slovak prepositions) must stay untouched.
@@ -166,4 +172,72 @@ test("an opening quote leaves no detached initial on a recognized ruling word", 
   expect(collapseSpacedLetters("„P o z a s t a v u j e  účinnosť")).toBe(
     "„Pozastavuje účinnosť",
   );
+});
+
+test("the court vocabulary excludes every sampled multiword run", () => {
+  const fused = new Map([
+    ["azaväzuje", 1],
+    ["boloprípustné", 1],
+    ["jepovinná", 5],
+    ["jepovinný", 11],
+    ["jevinná", 1],
+    ["jevinný", 7],
+    ["kzmene", 1],
+    ["nechvaľujesa", 1],
+    ["nemánárok", 1],
+    ["nemáprávo", 6],
+    ["neprípustnúa", 1],
+    ["nieje", 4],
+    ["niejeprípustné", 1],
+    ["odkladáa", 2],
+    ["oprávnenýapovinný", 1],
+    ["podmienečneodkladá", 1],
+    ["podmienečnezastavuje", 1],
+    ["sauznávajúzavinných", 1],
+    ["sauznávazavinného", 3],
+    ["sauznávazavinnú", 1],
+    ["savracia", 1],
+    ["sazamieta", 2],
+    ["sazastavuje", 3],
+    ["sazrušuje", 1],
+    ["súvinní", 1],
+    ["týmspá", 2],
+    ["týmspáchal", 3],
+    ["týmspáchala", 2],
+    ["ustanovujee", 1],
+    ["uznávasazavinného", 4],
+    ["zastavu", 1],
+    ["zatomusúdukladá", 4],
+    ["zatosaodsudzuje", 8],
+    ["zrušujev", 1],
+    ["úhrnnýasúhrnný", 1],
+    ["čímspáchal", 7],
+    ["čímspáchali", 2],
+  ]);
+  expect([...fused.values()].reduce((sum, count) => sum + count, 0)).toBe(95);
+  for (const word of Object.values(COURT_WORDS).flat()) {
+    expect(fused.has(word)).toBe(false);
+  }
+});
+
+test("whole words preserve only existing joins, never a printed boundary", () => {
+  for (const word of Object.values(COURT_WORDS).flat()) {
+    const letters = Array.from(word);
+    const printed = letters.join(" ");
+    const line = `Text ${printed} text`;
+    expect(collapseLetterSpacing(line, { reading: "cz-us-v53" })).toBe(
+      `Text ${word} text`,
+    );
+    expect(collapseSpacedLetters(line)).toBe(`Text ${word} text`);
+    for (let split = 1; split < letters.length; split++) {
+      const separated = `${letters.slice(0, split).join(" ")}   ${letters.slice(split).join(" ")}`;
+      expect(collapsePrintedSpacing(`Text ${separated} text`)).not.toContain(
+        word,
+      );
+    }
+  }
+  expect(collapseSpacedLetters("Text P O U Č E N I E: text")).toBe(
+    "Text POUČENIE: text",
+  );
+  expect(collapseSpacedLetters("Text B U D E text")).toBe("Text B U D E text");
 });

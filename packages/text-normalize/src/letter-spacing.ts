@@ -44,6 +44,7 @@
  *   to the gap or mark that ends the word.
  */
 
+import { COURT_WORDS } from "./court-words.js";
 import { normalizeUnicode } from "./unicode.js";
 
 type Token = {
@@ -280,6 +281,8 @@ const INLINE_WORDS = new Set([
   "zasada",
 ]);
 
+const WHOLE_WORDS = new Set<string>(Object.values(COURT_WORDS).flat());
+
 const HEADING_WORDS = new Set(["decisão", "despacho", "usnesení", "rozsudek"]);
 
 const LATIN_POINT_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -352,13 +355,34 @@ const isAttested = (
 ): boolean =>
   spacedWords?.has(key) === true || (documentWords?.get(key) ?? 0) > 0;
 
-const hasWordEvidence = (
+type WordEvidence = "strong" | "retained" | "none";
+
+// A heading may run straight into the first sentence. In prose a colon
+// distinguishes an attested heading from a row of initials.
+const headingEvidence = (
+  tokens: readonly Token[],
+  run: Run,
+  key: string,
+): WordEvidence => {
+  const next = tokens[run.end]?.text ?? "";
+  if (
+    (HEADING_WORDS.has(key) && /^\p{Lu}/u.test(next)) ||
+    (isWideGap(tokens[run.start]?.gap) && /^[–—-]$/u.test(next))
+  ) {
+    return "strong";
+  }
+  return WHOLE_WORDS.has(key) && tokens[run.end - 1]?.text.endsWith(":")
+    ? "retained"
+    : "none";
+};
+
+const wordEvidence = (
   tokens: readonly Token[],
   run: Run,
   options: LetterSpacingOptions,
-): boolean => {
+): WordEvidence => {
   if (run.letters > MAX_SPACED_WORD_LENGTH) {
-    return false;
+    return "none";
   }
   const word = normalizeUnicode(
     tokens
@@ -381,37 +405,35 @@ const hasWordEvidence = (
     !left &&
     /^[„“«"‘(]\p{L}\p{M}*$/u.test(tokens[run.start - 1]?.text ?? "")
   ) {
-    return false;
+    return "none";
   }
   if (hasExtraWord(key)) {
-    return false;
+    return "none";
   }
   const witnessed = isAttested(key, options);
   if (left && right) {
-    return (
-      separated ||
+    return separated ||
       ((run.letters <= MAX_UNWITNESSED_LINE || witnessed) &&
         isSingleHeading(word))
-    );
+      ? "strong"
+      : "none";
   }
-  // An all-caps heading may run straight into the first sentence.
   if (word === word.toUpperCase()) {
-    const next = after?.text ?? "";
-    return (
-      (HEADING_WORDS.has(key) && /^\p{Lu}/u.test(next)) ||
-      (left && /^[–—-]$/u.test(next))
-    );
+    return headingEvidence(tokens, run, key);
   }
   // A capital inside the run is an initial or another word.
   if (!/^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word)) {
-    return false;
+    return "none";
   }
-  return (
+  if (
     INLINE_WORDS.has(key) ||
     witnessed ||
     separated ||
     hasInlineEmphasis(tokens, run, word)
-  );
+  ) {
+    return "strong";
+  }
+  return WHOLE_WORDS.has(key) ? "retained" : "none";
 };
 
 /**
@@ -562,6 +584,9 @@ const spacedRunsOf = (
   const hasOrdinaryWords = containsOrdinaryWords(tokens);
   const ordinaryRuns = new Set<Run>();
   const strongRuns = new Set<Run>();
+  // Typography already joined every non-list run of four or more letters.
+  // Restore only the run itself, after its neighbours have been decided.
+  const retained: Run[] = [];
   for (const run of runs) {
     if (
       (hasOrdinaryWords || options.setApart === true) &&
@@ -569,10 +594,18 @@ const spacedRunsOf = (
     ) {
       ordinaryRuns.add(run);
     } else if (run.letters >= STRONG_RUN_LETTERS) {
-      if (hasWordEvidence(tokens, run, options)) {
-        strongRuns.add(run);
-      } else {
-        ordinaryRuns.add(run);
+      const evidence = wordEvidence(tokens, run, options);
+      switch (evidence) {
+        case "strong":
+          strongRuns.add(run);
+          break;
+        case "retained":
+          retained.push(run);
+          ordinaryRuns.add(run);
+          break;
+        case "none":
+          ordinaryRuns.add(run);
+          break;
       }
     } else if (
       tokens[run.end]?.gap === LETTER_GAP &&
@@ -601,7 +634,8 @@ const spacedRunsOf = (
           /^s[ae]$/u.test(lettersOf(tokens, run).join(""))) ||
         (options.setApart === true && isSetApartRun(tokens, run))),
   );
-  return includeNeighbours({ runs, tokens, spaced, ordinaryRuns });
+  const selected = includeNeighbours({ runs, tokens, spaced, ordinaryRuns });
+  return retained.length === 0 ? selected : selected.concat(retained);
 };
 
 const CHUNK_RE = /^(?<letters>\p{L}[\p{L}\p{M}]*)(?<mark>[.,:;!?]*)$/u;
@@ -1046,10 +1080,19 @@ const squeezedGap = (gap: string, offset: number, text: string) => {
     return gap;
   }
   const end = offset + gap.length;
-  return printedWordGap(
-    text.slice(Math.max(0, offset - 12), offset),
-    text.slice(end, end + 12),
-  );
+  const left = text.slice(Math.max(0, offset - 12), offset);
+  const right = text.slice(end, end + 12);
+  // A single-letter word can border a tracked one. Keep that boundary
+  // through the next fold pass, even when only one side has tracking.
+  if (
+    (/(?:^|\s)\p{L}\p{M}*$/u.test(left) &&
+      /^\p{L}\p{M}* \p{L}\p{M}*(?:[.,:;!?]|\s|$)/u.test(right)) ||
+    (/(?:^|\s)\p{L}\p{M}* \p{L}\p{M}*$/u.test(left) &&
+      /^\p{L}\p{M}*(?:[.,:;!?]|\s|$)/u.test(right))
+  ) {
+    return "  ";
+  }
+  return " ";
 };
 
 const foldPass = (text: string): string => {
