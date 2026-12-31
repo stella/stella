@@ -2,6 +2,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 
 import type { FileFacet } from "@stll/api-contract/inspector-file-facet";
 
+import { isEntityActiveInMainRoute } from "@/components/chat/entity-route-detect";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { EntityVersion } from "@/lib/workspaces/queries/entity-versions";
 import {
@@ -39,12 +40,13 @@ export const useShowVersionFile = ({
     file: VersionFile,
     { sidePanelFacet }: ShowVersionFileOptions = {},
   ) => {
-    // On the document route the URL follows, so a reload and back/forward keep
-    // the version. Anywhere else the person picked it in the side panel and
-    // stays where they are.
-    const onDocumentRoute =
-      getCurrentWorkspaceDocument(router.state.matches)?.workspaceId ===
-      workspaceId;
+    // On the document's own page the URL follows, so a reload and back/forward
+    // keep the version. Anywhere else, another document's page included, the
+    // person picked it in the side panel and stays where they are.
+    const onDocumentRoute = isEntityActiveInMainRoute(
+      { entityId, workspaceId },
+      getCurrentWorkspaceDocument(router.state.matches),
+    );
     openFileForEntity({
       id: file.fieldId,
       entityId,

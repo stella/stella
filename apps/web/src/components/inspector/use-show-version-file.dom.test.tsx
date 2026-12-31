@@ -132,22 +132,32 @@ test("on the document page the panel keeps what it shows and never draws the ver
   }
 });
 
-test("in the side panel the version is drawn there and the page stays", async () => {
-  readHistory();
-  const address = `/workspaces/${WORKSPACE_ID}/view`;
-  const { router, screen } = openAt(address);
+test.each([
+  ["a matter's view", `/workspaces/${WORKSPACE_ID}/view`],
+  [
+    "another document's page",
+    `/workspaces/${WORKSPACE_ID}/view/document?entity=annex&field=annex-file`,
+  ],
+])(
+  "beside %s the panel draws the version and the page stays",
+  async (_page, address) => {
+    readHistory();
+    const { router, screen } = openAt(address);
 
-  fireEvent.click(await screen.findByRole("button", { name: SHOW_VERSION_1 }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: SHOW_VERSION_1 }),
+    );
 
-  await waitFor(() =>
-    expect(useInspectorTabsStore.getState().activeId).toBe(VERSION_1.fieldId),
-  );
-  expect(router.state.location.href).toBe(address);
-  expect(useInspectorTabsStore.getState().tabs).toMatchObject([
-    { id: VERSION_1.fieldId, facet: "preview" },
-  ]);
-  expect(useInspectorTabsStore.getState().tabs.at(0)).not.toHaveProperty(
-    "metadataLane",
-    "expanded",
-  );
-});
+    await waitFor(() =>
+      expect(useInspectorTabsStore.getState().activeId).toBe(VERSION_1.fieldId),
+    );
+    expect(router.state.location.href).toBe(address);
+    expect(useInspectorTabsStore.getState().tabs).toMatchObject([
+      { id: VERSION_1.fieldId, facet: "preview" },
+    ]);
+    expect(useInspectorTabsStore.getState().tabs.at(0)).not.toHaveProperty(
+      "metadataLane",
+      "expanded",
+    );
+  },
+);
