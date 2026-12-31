@@ -4,7 +4,7 @@ import path from "node:path";
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { apiDelete } from "../helpers/api";
+import { apiDelete, apiGet } from "../helpers/api";
 import { openedThread } from "../helpers/chat-page";
 import {
   createDockedChatWorld,
@@ -20,7 +20,12 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 type ApprovalFixtures = {
   /** Chats to delete after the test; the others go with their document. */
   chatIds: Set<string>;
+  /** Without it, an "always" left by another run answers the question. */
+  asksFirst: undefined;
 };
+
+/** The step `MOCK_CHAT_PROMPT.askApproval` asks for. */
+const ASKED_TOOL = "counterparty_check";
 
 const test = base.extend<ApprovalFixtures, { world: DockedChatWorld }>({
   chatIds: async ({ request }, runFixture) => {
@@ -30,6 +35,20 @@ const test = base.extend<ApprovalFixtures, { world: DockedChatWorld }>({
       await apiDelete(request, `/chat/threads/${id}`);
     }
   },
+  asksFirst: [
+    async ({ request }, runFixture) => {
+      const { grants } = await apiGet<{
+        grants: { id: string; toolName: string | null }[];
+      }>(request, "/chat/tool-grants");
+      for (const { id, toolName } of grants) {
+        if (toolName === ASKED_TOOL) {
+          await apiDelete(request, `/chat/tool-grants/${id}`);
+        }
+      }
+      await runFixture(undefined);
+    },
+    { auto: true },
+  ],
   world: [
     async ({ playwright }, runFixture) => {
       const request = await playwright.request.newContext({

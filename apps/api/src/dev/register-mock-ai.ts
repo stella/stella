@@ -45,7 +45,7 @@ import {
   mockAiStreamKindOf,
 } from "@/api/dev/mock-ai-stream-kinds";
 import { env } from "@/api/env";
-import { BUSINESS_REGISTRY_LOOKUP_TOOL_NAME } from "@/api/handlers/chat/tools/business-registry-tools";
+import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { logger } from "@/api/lib/observability/logger";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
@@ -908,15 +908,22 @@ const documentToolCall = (
     };
   }
   if (latestUserText.includes(MOCK_CHAT_PROMPT.askApproval)) {
-    // Every chat offers this tool, and a person may allow it once, for the
-    // chat or for good.
+    // Offered whatever the organization has set up, and a person may allow it
+    // once, for the chat or for good.
+    if (
+      !options.tools?.some(({ name }) => name === COUNTERPARTY_CHECK_TOOL_NAME)
+    ) {
+      return panic(
+        `The mock approval needs ${COUNTERPARTY_CHECK_TOOL_NAME}, which this chat does not offer`,
+      );
+    }
     return {
       streamedArguments: false,
       toolCallId: `mock-ask-approval-${options.runId ?? "call"}`,
-      toolCallName: BUSINESS_REGISTRY_LOOKUP_TOOL_NAME,
+      toolCallName: COUNTERPARTY_CHECK_TOOL_NAME,
       serialized: JSON.stringify({
-        jurisdiction: "CZ",
-        query: "Example s.r.o.",
+        check: "sanctions",
+        subject: { type: "organization", name: "Example s.r.o." },
       }),
     };
   }

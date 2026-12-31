@@ -34,9 +34,14 @@ import {
 } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import {
+  COUNTERPARTY_CHECK_TOOL_NAME,
+  createCounterpartyCheckTools,
+} from "@/api/handlers/chat/tools/counterparty-check-tools";
+import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   buildResearchAnswersSchema,
   buildResearchUserMessage,
@@ -48,6 +53,7 @@ import { providerSafeJsonSchemaOptionsForTanStackProvider } from "@/api/lib/prov
 import { createTanStackTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { CHECK_COUNTERPARTY_ARGS_SCHEMA } from "@/api/mcp/matter-tools";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -633,6 +639,39 @@ test.each([
     ).toContain("version-pinned suggest_changes");
   },
 );
+
+test("the approval fixture asks for a step the chat offers, or fails", async () => {
+  const adapter = createMockTextAdapter("mock-approval");
+  const tool = createCounterpartyCheckTools({
+    organizationId: toSafeId<"organization">("org_1"),
+    scopedDb: async () => panic("The fixture runs no step"),
+  })[COUNTERPARTY_CHECK_TOOL_NAME];
+  const run = async (tools: (typeof tool)[]) =>
+    await Array.fromAsync(
+      adapter.chatStream({
+        threadId: "test-thread",
+        runId: Bun.randomUUIDv7(),
+        logger: resolveDebugOption(false),
+        messages: [{ role: "user", content: MOCK_CHAT_PROMPT.askApproval }],
+        model: adapter.model,
+        tools,
+      }),
+    );
+  const chunks = await run([tool]);
+  expect(
+    chunks.find(({ type }) => type === EventType.TOOL_CALL_START),
+  ).toMatchObject({ toolCallName: COUNTERPARTY_CHECK_TOOL_NAME });
+  const sent = chunks.find((chunk) => chunk.type === EventType.TOOL_CALL_ARGS);
+  expect(
+    v.safeParse(
+      CHECK_COUNTERPARTY_ARGS_SCHEMA,
+      JSON.parse(sent?.delta ?? panic("Missing arguments")),
+    ).success,
+  ).toBe(true);
+  expect(await rejectionOf(run([]))).toMatchObject({
+    message: expect.stringContaining(COUNTERPARTY_CHECK_TOOL_NAME),
+  });
+});
 
 test("the matter fixture asks two distinct questions and then stops", async () => {
   const adapter = createMockTextAdapter("mock-questions");
