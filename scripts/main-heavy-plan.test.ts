@@ -492,6 +492,7 @@ test("no upload of the web build carries its source maps", async () => {
     ".github/workflows/ci.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/network-baseline-record.yml",
+    ".github/workflows/repeat-changed-specs.yml",
     ".github/workflows/route-scale-nightly.yml",
   ]);
   for (const { file, paths } of uploads) {
