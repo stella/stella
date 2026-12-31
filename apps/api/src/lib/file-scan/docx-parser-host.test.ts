@@ -1008,13 +1008,13 @@ describe("docx-parser-host (binary light lane)", () => {
     }
   });
 
-  test("shared interactive deadline ends with busy in queue, timeout in reading, and bounds two reads in one request", async () => {
+  test("shared interactive deadline ends with busy in queue or when shortened, and limit only when full base time expires", async () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
     const host = createDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 2000,
+      timeoutMs: 120,
       interactiveMaxWaitMs: 2000,
-      interactiveTotalDeadlineMs: 120,
+      interactiveTotalDeadlineMs: 180,
       maxRssBytes: 256 * 1024 * 1024,
     });
     try {
@@ -1030,6 +1030,7 @@ describe("docx-parser-host (binary light lane)", () => {
         op: "parseDocx",
         bytes: toAb("SLOW_220MS"),
         priority: "background",
+        callTimeoutMs: 500,
       });
       let queueErr: unknown;
       try {
@@ -1044,8 +1045,8 @@ describe("docx-parser-host (binary light lane)", () => {
       await blocker;
       expect(WorkRefusal.is(queueErr)).toBe(true);
 
-      // (b) Deadline expires during reading (min(timeoutMs=2000, remaining=120)) -> DocumentParserLimitError(timeout)
-      let readErr: unknown;
+      // (b) Reading gets its FULL base time (120 ms <= 180 ms deadline) and times out -> DocumentParserLimitError(timeout)
+      let fullReadErr: unknown;
       try {
         await host.execute({
           op: "parseDocx",
@@ -1053,14 +1054,43 @@ describe("docx-parser-host (binary light lane)", () => {
           priority: "interactive",
         });
       } catch (error) {
-        readErr = error;
+        fullReadErr = error;
       }
-      expect(DocumentParserLimitError.is(readErr)).toBe(true);
-      if (DocumentParserLimitError.is(readErr)) {
-        expect(readErr.reason).toBe("timeout");
+      expect(DocumentParserLimitError.is(fullReadErr)).toBe(true);
+      if (DocumentParserLimitError.is(fullReadErr)) {
+        expect(fullReadErr.reason).toBe("timeout");
       }
 
-      // (c) Two reads in one request share a single deadlineAtMs: first takes ~80 ms, second only gets remaining ~70 ms and times out.
+      // (c) Long queue wait (~80 ms) shortens remaining time (~100 ms < 120 ms base time) -> timeout at shortened limit gives service_busy (WorkRefusal)
+      const queueWaitBlocker = host.execute({
+        op: "parseDocx",
+        bytes: toAb("SLOW_80MS"),
+        priority: "background",
+        callTimeoutMs: 500,
+      });
+      let shortenedErr: unknown;
+      try {
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("SLOW_220MS"),
+          priority: "interactive",
+        });
+      } catch (error) {
+        shortenedErr = error;
+      }
+      await queueWaitBlocker;
+      expect(WorkRefusal.is(shortenedErr)).toBe(true);
+      if (WorkRefusal.is(shortenedErr)) {
+        expect(shortenedErr.reason).toBe("busy");
+        expect(shortenedErr.pool).toBe("docx-light");
+        expect(httpFailureAnswer(shortenedErr)).toMatchObject({
+          status: 503,
+          code: "service_busy",
+          retryable: true,
+        });
+      }
+
+      // (d) Two reads in one request share a single deadlineAtMs: first takes ~80 ms, second gets shortened remaining ~70 ms and answers service_busy.
       const sharedDeadlineAtMs = host.nowMonotonicMs() + 150;
       const first = await host.execute({
         op: "parseDocx",
@@ -1081,9 +1111,10 @@ describe("docx-parser-host (binary light lane)", () => {
       } catch (error) {
         secondErr = error;
       }
-      expect(DocumentParserLimitError.is(secondErr)).toBe(true);
-      if (DocumentParserLimitError.is(secondErr)) {
-        expect(secondErr.reason).toBe("timeout");
+      expect(WorkRefusal.is(secondErr)).toBe(true);
+      if (WorkRefusal.is(secondErr)) {
+        expect(secondErr.reason).toBe("busy");
+        expect(secondErr.pool).toBe("docx-light");
       }
     } finally {
       host.shutdown();

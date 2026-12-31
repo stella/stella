@@ -213,6 +213,7 @@ const classifyWorkerFailure = ({
   error,
   op,
   timedOut,
+  deadlineShortened,
   callerCancelled,
   durationMs,
   recordOutcome,
@@ -220,6 +221,7 @@ const classifyWorkerFailure = ({
   error: unknown;
   op: string;
   timedOut: boolean;
+  deadlineShortened: boolean;
   callerCancelled: boolean;
   durationMs: number;
   recordOutcome: (
@@ -233,6 +235,15 @@ const classifyWorkerFailure = ({
     return error;
   }
   if (timedOut) {
+    if (deadlineShortened) {
+      recordOutcome(op, "busy", durationMs);
+      return new WorkRefusal({
+        message: "Work capacity is unavailable",
+        reason: "busy",
+        retryAfterMs: 1000,
+        pool: "docx-light",
+      });
+    }
     recordOutcome(op, "timeout", durationMs);
     return new DocumentParserLimitError({
       message: DOCUMENT_PARSER_LIMIT_MESSAGE,
@@ -610,6 +621,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   options,
   signal,
   effectiveTimeoutMs,
+  deadlineShortened,
   startedAt,
 }: {
   readonly state: WorkerSlotState;
@@ -625,6 +637,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   readonly options?: unknown;
   readonly signal?: AbortSignal | undefined;
   readonly effectiveTimeoutMs: number;
+  readonly deadlineShortened: boolean;
   readonly startedAt: number;
 }): Promise<DocxLightOpResultMap[TOp]> => {
   const callState = { timedOut: false, callerCancelled: false };
@@ -765,6 +778,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
       error,
       op,
       timedOut: callState.timedOut,
+      deadlineShortened,
       callerCancelled: callState.callerCancelled,
       durationMs: performance.now() - startedAt,
       recordOutcome,
@@ -791,20 +805,24 @@ const remainingInteractiveWorkTimeoutMs = ({
     outcome: DocxParserOutcome,
     durationMs: number,
   ) => void;
-}): number => {
+}): { effectiveTimeoutMs: number; deadlineShortened: boolean } => {
   if (interactiveDeadlineAt === undefined) {
-    return baseTimeoutMs;
+    return { effectiveTimeoutMs: baseTimeoutMs, deadlineShortened: false };
   }
   const remainingMs = Math.floor(interactiveDeadlineAt - performance.now());
   if (remainingMs <= 0) {
-    recordOutcome(op, "timeout", performance.now() - startedAt);
-    throw new DocumentParserLimitError({
-      message: DOCUMENT_PARSER_LIMIT_MESSAGE,
-      reason: "timeout",
-      op,
+    recordOutcome(op, "busy", performance.now() - startedAt);
+    throw new WorkRefusal({
+      message: "Work capacity is unavailable",
+      reason: "busy",
+      retryAfterMs: 1000,
+      pool: "docx-light",
     });
   }
-  return Math.min(baseTimeoutMs, remainingMs);
+  return {
+    effectiveTimeoutMs: Math.min(baseTimeoutMs, remainingMs),
+    deadlineShortened: remainingMs < baseTimeoutMs,
+  };
 };
 
 const createOpenCheckVerifier =
@@ -1021,13 +1039,14 @@ export const createDocxLightWorkerHost = ({
     const releaseTurn = turn.value;
 
     try {
-      const effectiveTimeoutMs = remainingInteractiveWorkTimeoutMs({
-        baseTimeoutMs,
-        interactiveDeadlineAt,
-        op,
-        startedAt,
-        recordOutcome,
-      });
+      const { effectiveTimeoutMs, deadlineShortened } =
+        remainingInteractiveWorkTimeoutMs({
+          baseTimeoutMs,
+          interactiveDeadlineAt,
+          op,
+          startedAt,
+          recordOutcome,
+        });
       return await executeOnWorker({
         state,
         lifecycle,
@@ -1038,6 +1057,7 @@ export const createDocxLightWorkerHost = ({
         options,
         signal,
         effectiveTimeoutMs,
+        deadlineShortened,
         startedAt,
       });
     } finally {
