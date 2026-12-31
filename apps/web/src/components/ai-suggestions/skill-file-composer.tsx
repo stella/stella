@@ -54,6 +54,7 @@ export type SkillFileContext = {
   skillId: string;
   path: string;
   content: string;
+  instruction?: readonly [string, (value: string) => void];
   /** The copy of the skill `content` comes from. */
   state: SkillState;
 };
@@ -96,7 +97,8 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const { owner } = useSkillText(skillId);
   const readAgain = useReadSkillAgain(skillId);
   const editable = useSkillEditAccess(skillId) === "content";
-  const [prompt, setPrompt] = useState("");
+  const localInstruction = useState("");
+  const [prompt, setPrompt] = file.instruction ?? localInstruction;
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [conflict, setConflict] = useState(false);

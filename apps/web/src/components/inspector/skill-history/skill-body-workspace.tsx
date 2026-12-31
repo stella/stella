@@ -73,6 +73,8 @@ export const SkillBodyWorkspace = ({
 }: SkillBodyWorkspaceProps) => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
+  // Opening a proposal temporarily removes the bar, not its unsent instruction.
+  const instruction = useState("");
   const [editorStands, setEditorStands] = useState(false);
   const {
     actions,
@@ -170,6 +172,7 @@ export const SkillBodyWorkspace = ({
         activeSkillFile={{
           skillId,
           path: SKILL_FILE_NAME,
+          instruction,
           content: liveMarkdown,
           state,
         }}

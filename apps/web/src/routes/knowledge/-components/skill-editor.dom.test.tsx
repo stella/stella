@@ -2807,7 +2807,7 @@ const giveElementsRoom = () => {
   };
 };
 
-const instruct = async (options: MountOptions) => {
+const mountWithInstructionBar = async (options: MountOptions) => {
   // Load the real lazy chat host before the DOM wait starts on a cold process.
   await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
@@ -2816,7 +2816,11 @@ const instruct = async (options: MountOptions) => {
     ),
   );
   spies.push(editor, giveElementsRoom());
-  const state = mount({ ...options, withFile: true });
+  return mount({ ...options, withFile: true });
+};
+
+const instruct = async (options: MountOptions) => {
+  const state = await mountWithInstructionBar(options);
   const path = options.resourcePanel ? resource.path : "SKILL.md";
   const input = await screen.findByPlaceholderText(
     messages.knowledge.agentSkills.fileInstruction.replace(
@@ -3906,6 +3910,30 @@ const proposalFromNotes = {
   updatedAt: SAVED_AT,
   writtenOn: null,
 } satisfies ProposalDetail;
+
+test("opening and closing a proposal keeps an unsent instruction in the bar", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  await mountWithInstructionBar({ history, proposal: proposalFromNotes });
+  const label = messages.knowledge.agentSkills.fileInstruction.replace(
+    "{name}",
+    "SKILL.md",
+  );
+  const input = await screen.findByPlaceholderText(label);
+  fireEvent.change(input, { target: { value: "Keep the dates unchanged" } });
+  await act(async () => {
+    history.push(`${skillAddress}?proposalId=${proposalFromNotes.id}`);
+  });
+  const back = await screen.findByRole("button", {
+    name: messages.skillHistory.backToCurrent,
+  });
+  expect(screen.queryByPlaceholderText(label)).toBeNull();
+  fireEvent.click(back);
+  expect(await screen.findByPlaceholderText(label)).toBe(
+    screen.queryByDisplayValue("Keep the dates unchanged"),
+  );
+});
 
 test("taking a proposal over shows the draft with its text and publishes nothing", async () => {
   const history = router.createMemoryHistory({
