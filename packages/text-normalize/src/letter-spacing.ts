@@ -340,7 +340,8 @@ export const readsAsSeveralWords = (
           split,
           piece: key.slice(start, end),
           start,
-          afterStem: /(?:u|va)$/u.test(key.slice(0, start)),
+          // A noun in `-áva` before `je` is a sentence (`práva je`).
+          afterStem: /(?:u|(?<!r[aá])va)$/u.test(key.slice(0, start)),
         });
         if (next !== null) {
           splits[end] = (splits[end] ?? new Set()).add(next);
@@ -423,7 +424,7 @@ const interruptsTracking = (
   }
   // Only a letter gap leaves the run and its neighbour one word.
   const closeBefore = tokens[run.start]?.gap === LETTER_GAP;
-  const closeAfter = tokens[run.end]?.gap === LETTER_GAP;
+  const closeAfter = !run.marked && tokens[run.end]?.gap === LETTER_GAP;
   // The run is the rest of a court word its neighbour begins or ends, as in
   // `Od ů v o d n ě n í`: joined alone it would spell no word.
   const before = wordKey(tokens[run.start - 1]?.text ?? "");
@@ -434,25 +435,30 @@ const interruptsTracking = (
   ) {
     return true;
   }
-  // A pair between tracked fragments can interrupt one word (spá ch al). A
-  // one-letter word behind it is prose, not a fragment (`smlouvy čl a text`).
-  for (const [close, pair, next, beyond] of [
-    [closeAfter, run.end, run.end + 1, run.end + 2],
-    [closeBefore, run.start - 1, run.start - 2, run.start - 3],
-  ] as const) {
-    const letter = tokens[next]?.text ?? "";
-    const chunk = tokens[pair]?.text ?? "";
-    if (
-      close &&
-      CONSONANT_PAIR.test(chunk) &&
+  // A pair between tracked fragments can interrupt one word (spá ch al). The
+  // letters behind it are its fragment unless they are words of their own
+  // (`smlouvy čl a text`, `smlouvy čl a v Praze`).
+  const isFragment = (index: number) => {
+    const letter = tokens[index]?.text ?? "";
+    return (
       LETTER_RE.test(letter) &&
-      (!ONE_LETTER_WORDS.has(letter.toLowerCase()) ||
-        LETTER_RE.test(tokens[beyond]?.text ?? ""))
-    ) {
-      return true;
-    }
-  }
-  return false;
+      letter === letter.toLowerCase() &&
+      !ONE_LETTER_WORDS.has(letter)
+    );
+  };
+  return (
+    [
+      [closeAfter, run.end, run.end + 1, run.end + 2, run.end + 1],
+      [closeBefore, run.start - 1, run.start - 2, run.start - 3, run.start - 1],
+    ] as const
+  ).some(
+    ([close, pair, next, beyond, farGap]) =>
+      close &&
+      tokens[farGap]?.gap === LETTER_GAP &&
+      CONSONANT_PAIR.test(tokens[pair]?.text ?? "") &&
+      (isFragment(next) ||
+        (LETTER_RE.test(tokens[next]?.text ?? "") && isFragment(beyond))),
+  );
 };
 
 const VOWEL = /[aeiouy]/iu;
@@ -460,12 +466,15 @@ const VOWEL = /[aeiouy]/iu;
 const SYLLABIC = /[^aeiouy][rl][^aeiouy]/iu;
 
 /**
- * Points of a list in order, also with gaps or a conjunction between them
- * (`a b d e`, `a i b c`): no word of four letters or more rises so from a to h.
+ * Points of a list in order: with gaps (`a b d e`), or without one round a
+ * conjunction (`a i b c`). `bieg` rises too, but leaves letters out.
  */
 const isRisingPoints = (word: string): boolean => {
-  const points = Array.from(word.toLowerCase().replaceAll("i", ""));
+  const lower = word.toLowerCase();
+  const letters = lower.replaceAll("i", "");
+  const points = Array.from(letters);
   return (
+    (letters === lower || LATIN_POINT_LABELS.includes(letters.toUpperCase())) &&
     points.length >= 3 &&
     points.every(
       (point, index) =>
@@ -505,14 +514,17 @@ const MIN_CAPITAL_WORD = 6;
  * stays joined.
  */
 const spellsWord = (word: string): boolean => {
-  const letters = normalizeUnicode(word, "NFD");
+  const letters = normalizeUnicode(word, "NFD").replaceAll(/\p{M}/gu, "");
   const voweled = VOWEL.test(letters);
   // Four letters are as often variables (`x y z q`); only the longer runs
   // join on their length.
   const plausible =
     word.length > STRONG_RUN_LETTERS
       ? voweled || SYLLABIC.test(letters) || word !== word.toUpperCase()
-      : voweled && !/q/iu.test(word) && !FUNCTION_PAIR.test(word);
+      : voweled &&
+        !/q/iu.test(word) &&
+        !LATIN_POINT_LABELS.includes(word.toUpperCase()) &&
+        !FUNCTION_PAIR.test(word);
   return (
     plausible &&
     !isRisingPoints(word) &&
