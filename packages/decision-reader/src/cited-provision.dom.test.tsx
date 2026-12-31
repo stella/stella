@@ -359,44 +359,64 @@ describe("decision text and cited provisions", () => {
     });
   }
 
-  test("the cited act and its printed wording each name the same stated limit", async () => {
-    const target = {
-      ...citation,
-      windowEnd: { type: "stated-until", on: "2027-01-01" },
-    } satisfies CitedProvisionTarget;
-    const preview = {
-      ...wording,
-      wordingOnDay: {
-        status: "undetermined",
-        reason: "wording_date_unknown",
-        printed: [
-          {
-            anchorId: wording.anchorId,
-            type: "from",
-            date: "2026-03-01",
-            blockId: wording.blocks[0].id,
-          },
-        ],
-      },
-    } satisfies ProvisionPreviewData;
-    const container = await mount(
-      <CitedProvisionExpansion
-        citations={[target]}
-        full={{ isPending: false, whole: null }}
-        onToggleFull={() => undefined}
-        showsFull={false}
-        wordings={[{ target, wording: preview }]}
-      />,
-    );
-    const card = await openCard(container);
-    expect(card.textContent).toContain(
+  test.each([
+    [
+      "2027-01-01",
       "from 2026-01-01, stated until 2026-12-31",
-    );
-    expect(wordingOf(card).textContent).toContain(
       "from 2026-03-01, stated until 2026-12-31",
-    );
-    expect(card.textContent).not.toContain("in force since");
-  });
+    ],
+    [
+      "2026-03-01",
+      "from 2026-01-01, stated until 2026-02-28",
+      "force unknown from 2026-03-01",
+    ],
+    [
+      "2026-01-01",
+      "force unknown from 2026-01-01",
+      "force unknown from 2026-03-01",
+    ],
+    [
+      "2025-12-31",
+      "force unknown from 2026-01-01",
+      "force unknown from 2026-03-01",
+    ],
+  ])(
+    "the cited act and its printed wording each read a limit before %s from their own start",
+    async (on, actLabel, wordingLabel) => {
+      const target = {
+        ...citation,
+        windowEnd: { type: "stated-until", on },
+      } satisfies CitedProvisionTarget;
+      const preview = {
+        ...wording,
+        wordingOnDay: {
+          status: "undetermined",
+          reason: "wording_date_unknown",
+          printed: [
+            {
+              anchorId: wording.anchorId,
+              type: "from",
+              date: "2026-03-01",
+              blockId: wording.blocks[0].id,
+            },
+          ],
+        },
+      } satisfies ProvisionPreviewData;
+      const container = await mount(
+        <CitedProvisionExpansion
+          citations={[target]}
+          full={{ isPending: false, whole: null }}
+          onToggleFull={() => undefined}
+          showsFull={false}
+          wordings={[{ target, wording: preview }]}
+        />,
+      );
+      const card = await openCard(container);
+      expect(card.textContent).toContain(actLabel);
+      expect(wordingOf(card).textContent).toContain(wordingLabel);
+      expect(card.textContent).not.toContain("in force since");
+    },
+  );
 
   test("the hover preview quotes a paragraph and its letters as one unit", async () => {
     const container = await mount(

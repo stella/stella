@@ -235,6 +235,24 @@ describe("statute timeline model", () => {
     ).toBe(`from 2024-01-01, stated until ${last}`);
   });
 
+  test.each(["2024-01-01", "2023-12-31", "2020-01-01"])(
+    "a claim that ends before %s leaves force unknown from the start",
+    (on) => {
+      const item = version({ windowEnd: { type: "stated-until", on } });
+      const words = {
+        date: (value: string) => value,
+        t: createTranslator({ locale: "en", messages: MCP_APP_MESSAGES.en }),
+      };
+      expect(windowLabel(item, words)).toBe("force unknown from 2024-01-01");
+      const row = timelineWindows([item], "2024-06-01").rows.at(0);
+      expect(row?.current).toBe(false);
+      // The bar never runs back over days before the start.
+      expect(row?.end.getTime()).toBeGreaterThan(
+        new Date("2024-01-01").getTime(),
+      );
+    },
+  );
+
   test("a current window stops at the stated limit", () => {
     const on = "2024-06-01";
     const words = {

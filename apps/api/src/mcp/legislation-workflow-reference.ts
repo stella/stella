@@ -96,7 +96,9 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "`versionValidFrom` and exclusive `versionValidTo`. " +
       "When `windowEnd.type` is `stated-until`, `windowEnd.on` is the first day " +
       "without a claim: the source vouches for the wording only before it, and " +
-      "its last stated day is the day before. The date does not establish repeal. " +
+      "its last stated day is the day before. On or before `versionValidFrom` it " +
+      "leaves no such day: force is unknown from the start. The date does not " +
+      "establish repeal. " +
       "No facets come back and `total` is not " +
       "counted, so page with the returned `nextCursor` rather than " +
       "reasoning about how many results exist. The `eli` is the handle " +

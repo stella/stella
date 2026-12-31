@@ -7,7 +7,7 @@ import type {
 } from "@stll/api-contract/legislation-expression";
 import {
   closingDayOf,
-  lastDayBefore,
+  lastCoveredDay,
 } from "@stll/api-contract/statute-version";
 
 import { parseDeterministicDate } from "@/lib/deterministic-date";
@@ -21,6 +21,8 @@ type FormatWindowOptions = {
     open: string;
     "not-stated": string;
     "stated-until": (date: string, from: string | null) => string;
+    /** A stated limit on or before the start, which leaves no day to name. */
+    "force-unknown": (from: string) => string;
   };
   expression: LegislationExpressionEligibility;
   validFrom: string | null;
@@ -54,10 +56,16 @@ export const formatValidityRange = ({
       return `${from} – ${formatValidityDate(day, format) ?? endLabels["not-stated"]}`;
     }
     case "stated-until": {
-      const lastDay =
-        parseDeterministicDate(end.on) === null ? null : lastDayBefore(end.on);
-      const date = formatValidityDate(lastDay, format) ?? EM_DASH;
-      return endLabels[end.type](date, validFrom === null ? null : from);
+      const isDay = parseDeterministicDate(end.on) !== null;
+      const lastDay = isDay
+        ? lastCoveredDay({ versionValidFrom: validFrom, on: end.on })
+        : null;
+      return isDay && lastDay === null
+        ? endLabels["force-unknown"](from)
+        : endLabels[end.type](
+            formatValidityDate(lastDay, format) ?? EM_DASH,
+            validFrom === null ? null : from,
+          );
     }
     case "open":
     case "not-stated":

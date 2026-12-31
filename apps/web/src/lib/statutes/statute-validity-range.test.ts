@@ -15,6 +15,7 @@ const endLabels = {
   "not-stated": NOT_STATED,
   "stated-until": (date: string, from: string | null) =>
     from === null ? `uvedeno do ${date}` : `od ${from}, uvedeno do ${date}`,
+  "force-unknown": (from: string) => `účinnost od ${from} není známa`,
 };
 
 const endOn = (versionValidTo: string | null) =>
@@ -125,6 +126,28 @@ test.each([
     );
   },
 );
+
+test("a claim that ends on or before the start leaves force unknown from the start", () => {
+  const claimUntil = (claimCutoff: string) =>
+    legislationWindowEnd({
+      versionValidTo: null,
+      claimCutoff,
+      windowDispositionBasis: null,
+    });
+  for (const claimCutoff of ["2017-01-01", "2016-12-31", "2010-05-05"]) {
+    const end = claimUntil(claimCutoff);
+    expect(
+      formatValidityRange({ ...LABELS, validFrom: "2017-01-01", end }),
+    ).toBe(`účinnost od ${day("2017-01-01")} není známa`);
+  }
+  expect(
+    formatValidityRange({
+      ...LABELS,
+      validFrom: "2017-01-01",
+      end: claimUntil("2017-01-02"),
+    }),
+  ).toBe(`od ${day("2017-01-01")}, uvedeno do ${day("2017-01-01")}`);
+});
 
 test("a day that is no date is printed as a dash", () => {
   const claimed = legislationWindowEnd({

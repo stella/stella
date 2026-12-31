@@ -2119,6 +2119,7 @@
       "promulgatedNotice": "Pradinis tekstas, koks buvo paskelbtas. Šiame tekste neatsispindi vėlesni pakeitimai ar pripažinimas netekusiu galios, todėl jis gali skirtis nuo galiojančios teisės.",
       "withdrawn": "Leidėjas jo nebeskelbia"
     },
+    "forceUnknownFrom": "galiojimas nuo {from} nežinomas",
     "inForceSince": "Galioja nuo {date}",
     "inForceSinceAtLeast": "Galioja ne vėliau kaip nuo {date}",
     "ineligibleVersion": "{range} ({label})",

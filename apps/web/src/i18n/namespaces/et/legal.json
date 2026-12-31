@@ -2119,6 +2119,7 @@
       "promulgatedNotice": "Algtekst, nagu see avaldati. Tekst ei kajasta hilisemaid muudatusi ega kehtetuks tunnistamist ning võib erineda kehtivast õigusest.",
       "withdrawn": "Väljaandja seda enam ei avalda"
     },
+    "forceUnknownFrom": "kehtivus alates {from} teadmata",
     "inForceSince": "Kehtib alates {date}",
     "inForceSinceAtLeast": "Kehtib hiljemalt alates {date}",
     "ineligibleVersion": "{range} ({label})",

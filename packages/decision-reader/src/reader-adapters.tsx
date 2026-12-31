@@ -46,6 +46,8 @@ export type ReaderMessages = Record<ReaderMessageKey, string> & {
   provisionEffectiveFrom: (date: string) => string;
   wordingStatedUntil: (dates: { from: string; date: string }) => string;
   statedUntil: (date: string) => string;
+  /** A wording whose stated limit leaves it no day, by its start. */
+  forceUnknownFrom: (from: string) => string;
   /** The page of the official PDF on which missing words stand. */
   textGapPage: (page: number) => string;
   /** An annotation's control named with the words it sits on, e.g.

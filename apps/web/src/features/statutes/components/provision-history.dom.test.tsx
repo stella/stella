@@ -173,6 +173,8 @@ const MainHistoryLabel = ({ item }: { item: ProvisionHistoryItem }) => {
         open: t("statutes.openEnded"),
         "not-stated": t("statutes.endNotStated"),
         "stated-until": (date: string) => t("statutes.statedUntil", { date }),
+        "force-unknown": (from: string) =>
+          t("statutes.forceUnknownFrom", { from }),
       },
     });
   const versionLabel = (

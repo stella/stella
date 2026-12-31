@@ -654,6 +654,27 @@ describe("active statute prompt", () => {
     },
   );
 
+  test.each(["2024-01-01", "2023-12-31"])(
+    "names no last day for a statement from 2024-01-01 that ends before %s",
+    (claimCutoff) => {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        fulltext: "",
+        selection: selectStatuteProvisions({
+          annotatedAnchorIds: [],
+          blocks: provision("par_1", 40),
+          maxChars: 5000,
+        }),
+        claimCutoff,
+      });
+      expect(prompt).toContain(
+        "Force unknown from 2024-01-01 on; no last day is stated.",
+      );
+      expect(prompt).not.toContain("stated until");
+      expect(prompt).not.toContain("2023-12");
+    },
+  );
+
   test("never presents the dates of a wording that cannot apply as a period it applied in", () => {
     const selection = selectStatuteProvisions({
       annotatedAnchorIds: [],

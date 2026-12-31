@@ -2119,6 +2119,7 @@
       "promulgatedNotice": "النص الأصلي كما نُشر. لا يُظهر هذا النص التعديلات اللاحقة أو الإلغاء، وقد يختلف عن القانون النافذ.",
       "withdrawn": "لم يعد الناشر يدرجه"
     },
+    "forceUnknownFrom": "السريان غير معروف من {from}",
     "inForceSince": "نافذ منذ {date}",
     "inForceSinceAtLeast": "نافذ منذ {date} على الأقل",
     "ineligibleVersion": "{range} ({label})",

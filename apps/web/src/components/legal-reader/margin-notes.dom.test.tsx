@@ -236,6 +236,7 @@ const readerAdapters = {
     wordingStatedUntil: ({ from, date }) =>
       `from ${from}, stated until ${date}`,
     statedUntil: (date) => `stated until ${date}`,
+    forceUnknownFrom: (from) => `force unknown from ${from}`,
     textGapPage: (page) => `See page ${page} of the official PDF.`,
     openWithQuote: (label, quote) => `${label}: “${quote}”`,
     formatValidityDate: (date) => date,
