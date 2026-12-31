@@ -14,7 +14,9 @@ import type { Transaction } from "@/api/db/types";
 import {
   INVOICE_DETAIL_RELATIONS,
   INVOICE_DOCUMENT_COLUMNS,
+  INVOICE_ORIGINAL_SCOPE,
   INVOICE_SELLER_COLUMNS,
+  invoiceExportMatterIds,
 } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceDocumentLines } from "@/api/lib/billing/invoice-lines";
 import {
@@ -89,7 +91,7 @@ export const loadInvoiceDocument = async (
             RAW: (table) => invoiceInMatter(table, workspaceId),
             organizationId: { eq: organizationId },
           },
-          columns: { invoiceNumber: true },
+          ...INVOICE_ORIGINAL_SCOPE,
         });
   const matter = await tx.query.workspaces.findFirst({
     where: { id: { eq: workspaceId } },
@@ -98,6 +100,11 @@ export const loadInvoiceDocument = async (
   return {
     matterName: matter?.name ?? panic("Authorized invoice matter disappeared"),
     workspaceId,
+    requiredWorkspaceIds: invoiceExportMatterIds({
+      workspaceId,
+      invoices: [invoice],
+      originals: original ? [original] : [],
+    }),
     invoice,
     seller: seller ?? null,
     originalNumber: original?.invoiceNumber ?? null,
@@ -109,7 +116,10 @@ type LoadedInvoiceDocument = NonNullable<
 >;
 
 /** A document needs billed source amounts, not internal time-entry state or identity. */
-export type InvoiceDocumentSource = Omit<LoadedInvoiceDocument, "invoice"> & {
+export type InvoiceDocumentSource = Omit<
+  LoadedInvoiceDocument,
+  "invoice" | "requiredWorkspaceIds"
+> & {
   invoice: Omit<
     LoadedInvoiceDocument["invoice"],
     "timeEntries" | "expenses" | "payments" | "creditedAmount"

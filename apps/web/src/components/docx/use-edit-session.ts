@@ -6,6 +6,7 @@
  */
 
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
@@ -71,6 +72,7 @@ import { createUnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import type { HeldUnsavedCopy, UnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import {
   documentSaveAccess,
+  finishNoticeId,
   isSameUpload,
   notifyReturningOwner,
   resolveCheckpointFailure,
@@ -953,14 +955,23 @@ export const useEditSession = ({
       async () => await finishWithConflictDecision(session),
     );
     finishing.current = false;
+    // Shown before this finish answers: a finish begun in between would restore
+    // the "saving" it found.
     const restore = () =>
-      setState(
-        state.status === "editing"
-          ? { ...state, sessionToken: session.sessionToken }
-          : state,
+      flushSync(() =>
+        setState(
+          state.status === "editing"
+            ? { ...state, sessionToken: session.sessionToken }
+            : state,
+        ),
       );
+    const noticeId = finishNoticeId(fieldId);
     if (Result.isError(sent)) {
-      notifyUserError(sent.error, getTranslator()("folio.editSaveFailedTitle"));
+      notifyUserError(
+        sent.error,
+        getTranslator()("folio.editSaveFailedTitle"),
+        { id: noticeId },
+      );
       restore();
       return false;
     }
@@ -985,15 +996,19 @@ export const useEditSession = ({
         if (error.code === STORAGE_FULL_CODE) {
           onStorageFull();
           notifyUserError(error, t("folio.notSavedStorageFull"), {
+            id: noticeId,
             description: t("folio.storageFullVersionDescription"),
           });
         } else {
-          notifyUserError(error, t("folio.editSaveFailedTitle"));
+          notifyUserError(error, t("folio.editSaveFailedTitle"), {
+            id: noticeId,
+          });
         }
         restore();
       }
       return false;
     }
+    stellaToast.close(noticeId);
     sessionRef.current = null;
     endDraft(session, response.data.outcome);
     record.end();

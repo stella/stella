@@ -4,13 +4,17 @@ import * as v from "valibot";
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { INVOICE_EXPORT_FORMATS } from "@stll/api-contract/invoice-report";
 import { InvoiceExportUnsupportedError } from "@stll/invoicing";
-import { withBillingRead } from "@stll/permissions";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
+import {
+  holdInvoiceExportAccess,
+  invoiceExportUnavailable,
+} from "@/api/lib/billing/invoice-export-access";
 import { buildInvoiceExportFile } from "@/api/lib/billing/invoice-export-file";
 import {
   invoiceAccountingRecords,
@@ -23,7 +27,6 @@ import {
   invoiceXmlRefusal,
 } from "@/api/lib/billing/invoice-xml-review";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   deliverFile,
@@ -68,7 +71,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       contentDelivery: { type: "audited" },
       description:
         "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns file metadata and a short-lived download URL.",
-      permissions: withBillingRead({ workspace: ["read"] }),
+      permissions: BILLING_MATTER_READ_PERMISSION,
       accountAccess: ACCOUNT_ACCESS.sandbox,
       featureAccess: { featureId: "time-billing", type: "required" },
       access: "write",
@@ -99,17 +102,29 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       memberRole,
     }) {
       const organizationId = session.activeOrganizationId;
+      const access = {
+        organizationId,
+        userId: user.id,
+        memberRole,
+        workspaceIds: [workspaceId],
+      };
       const loaded = yield* Result.await(
-        safeDb(
-          async (tx) =>
-            await loadInvoiceExport(tx, {
-              organizationId,
-              workspaceId,
-              invoiceIds: body.invoiceIds,
-            }),
-        ),
+        safeDb(async (tx) => {
+          if (!(await holdInvoiceExportAccess(tx, access, "prepare"))) {
+            return null;
+          }
+          return await loadInvoiceExport(tx, {
+            organizationId,
+            workspaceId,
+            invoiceIds: body.invoiceIds,
+          });
+        }),
       );
+      if (!loaded?.requiredWorkspaceIds) {
+        return Result.err(invoiceExportUnavailable("invoice"));
+      }
       const selected = yield* validateInvoiceSelection(loaded, body.invoiceIds);
+      const delivery = { ...access, workspaceIds: loaded.requiredWorkspaceIds };
       const conflicts = invoiceXmlConflicts(
         body.format,
         selected.invoices,
@@ -123,12 +138,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
                 conflicts,
                 sellers: loaded.sellers,
                 request,
-                organizationId,
-                userId: user.id,
-                memberRole,
-                workspaceIds: [
-                  ...new Set([workspaceId, ...loaded.matters.keys()]),
-                ],
+                ...delivery,
               }),
           ),
         );
@@ -187,15 +197,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       );
       const downloadUrl = yield* Result.await(
         safeDb(async (tx) => {
-          const access = await holdMemberAccessOnTx(tx, {
-            organizationId,
-            userId: user.id,
-            workspaceIds: [workspaceId],
-          });
-          if (
-            access.type !== "held" ||
-            !access.workspaceIds.includes(workspaceId)
-          ) {
+          if (!(await holdInvoiceExportAccess(tx, delivery, "deliver"))) {
             return null;
           }
           return await auditedPresignDownload({
@@ -219,13 +221,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
         }),
       );
       if (downloadUrl === null) {
-        return Result.err(
-          new HandlerError({
-            status: 404,
-            code: "not_found",
-            message: "Invoice not found",
-          }),
-        );
+        return Result.err(invoiceExportUnavailable("invoice"));
       }
       return Result.ok(
         yield* Result.await(
@@ -238,7 +234,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
               source: {
                 type: "stored",
                 workspaceId,
-                requiredWorkspaceIds: [],
+                requiredWorkspaceIds: delivery.workspaceIds,
                 key,
                 keyspace: "exports",
               },

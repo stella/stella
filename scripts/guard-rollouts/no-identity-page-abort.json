@@ -1,8 +1,7 @@
 {
   "id": "no-identity-page-abort",
   "rules": ["no-identity-page-abort/no-identity-page-abort"],
-  "type": "changed-lines",
-  "expiresAt": "2027-01-06T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

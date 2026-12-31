@@ -1,4 +1,4 @@
-import { type Ref, useImperativeHandle, useRef } from "react";
+import { type Ref, type RefObject, useImperativeHandle, useRef } from "react";
 
 import { panic } from "better-result";
 import {
@@ -30,11 +30,18 @@ import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import {
+  DOCX_EDITOR_RELEASE_GRACE_MS,
+  DOCX_EDITOR_SLOT,
+  docxEditorHostKey,
+  EMPTY_DOCX_EDITOR_REGISTRY,
+} from "./docx-editor-host.logic";
 import type { SnapshotEditor } from "./editor-snapshot";
 import {
   changedEditor,
   createTypingEditor,
 } from "./editor-snapshot.test-fixtures";
+import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import { isStorageFull } from "./use-edit-session.logic";
 
 registerDomEnvironment({
@@ -65,6 +72,13 @@ const { useSharepointPushAfterPublish } =
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { detached } = await import("@/lib/detached");
 const { stellaToast } = await import("@stll/ui/toast");
+const {
+  finishReleasedDocxEditors,
+  retryDocxEditorRelease,
+  useDocxEditorHostStore,
+} = await import("./docx-editor-host-store");
+const { useDocxBrowserEditorActions } =
+  await import("./use-docx-browser-editor-actions");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useReviewStore } =
@@ -119,7 +133,7 @@ type EditSession = ReturnType<typeof useDocxEditSession> &
   Pick<ReturnType<typeof useDocxEditOpening>, "handleLockedEditAttempt"> &
   Pick<
     ReturnType<typeof useDocxCheckpointAutosave>,
-    "flushPendingChanges" | "handleChange"
+    "flushPendingChanges" | "handleChange" | "isClosing"
   > &
   ReturnType<typeof useDocxSessionFinish>;
 
@@ -139,6 +153,7 @@ const DocumentEditor = ({
  *  beside the edit session. */
 const Editor = ({
   editor,
+  hostActionsRef,
   leave,
   onClose,
   onSaved,
@@ -146,6 +161,7 @@ const Editor = ({
   setAutosaveStatus,
 }: {
   editor: SnapshotEditor | null;
+  hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   leave: () => Promise<boolean>;
   onClose: () => void;
   onSaved: ((fieldId: string) => void) | undefined;
@@ -201,27 +217,31 @@ const Editor = ({
     setAutosaveStatus,
   });
   const hasSessionChangesRef = useRef(false);
-  const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
-    useDocxCheckpointAutosave({
-      editorRef,
-      hasSessionChangesRef,
-      isCollaborativeEditing: false,
-      isUnlocked,
-      watchMember: editSession.watchMember,
-      keepUnwritten: async (buffer) =>
-        await editSession.keepUnwritten(
-          {
-            ...createCopiedEditor(TYPED),
-            ...editorRef.current,
-          },
-          buffer,
-        ),
-      record: editSession.record,
-      saveCheckpoint: editSession.saveCheckpoint,
-      draft: activeDraft(editSession.state),
-      setAutosaveStatus,
-      timingSurface: "inspector",
-    });
+  const {
+    finishAfterCheckpoints,
+    flushPendingChanges,
+    handleChange,
+    isClosing,
+  } = useDocxCheckpointAutosave({
+    editorRef,
+    hasSessionChangesRef,
+    isCollaborativeEditing: false,
+    isUnlocked,
+    watchMember: editSession.watchMember,
+    keepUnwritten: async (buffer) =>
+      await editSession.keepUnwritten(
+        {
+          ...createCopiedEditor(TYPED),
+          ...editorRef.current,
+        },
+        buffer,
+      ),
+    record: editSession.record,
+    saveCheckpoint: editSession.saveCheckpoint,
+    draft: activeDraft(editSession.state),
+    setAutosaveStatus,
+    timingSurface: "inspector",
+  });
   const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
     finishAfterCheckpoints,
     collaboration: {
@@ -242,10 +262,23 @@ const Editor = ({
     previewFile: null,
     setAutosaveStatus,
   });
+  useDocxBrowserEditorActions({
+    actionsKey: undefined,
+    actionsMapRef: undefined,
+    actionsRef: undefined,
+    hostActionsRef,
+    editSession,
+    editorRef: useRef(null),
+    flushPendingChanges,
+    handleFinalize,
+    isCollaborativeEditing: false,
+    requestEditMode: async () => panic("Unexpected edit request"),
+  });
   useImperativeHandle(sessionRef, () => ({
     ...editSession,
     flushPendingChanges,
     handleChange,
+    isClosing,
     leaveWithCopy,
     handleFinalize,
     handleLockedEditAttempt,
@@ -433,6 +466,9 @@ const mount = (
   const router = createRouter({ history, routeTree: createRootRoute() });
   const leave = mock(async () => false);
   const sessionRef: { current: EditSession | null } = { current: null };
+  const hostActionsRef: { current: DocxBrowserEditorActions | null } = {
+    current: null,
+  };
   const page = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -449,6 +485,7 @@ const mount = (
             <RouterContextProvider router={router}>
               <Editor
                 editor={editor}
+                hostActionsRef={hostActionsRef}
                 leave={leave}
                 onClose={onClose}
                 onSaved={onSaved}
@@ -501,6 +538,7 @@ const mount = (
     autosaveStatuses,
     finalizeFailures,
     finalizedRequests,
+    hostActionsRef,
     releases,
     pushes,
     leave,
@@ -1680,6 +1718,229 @@ test("a save that fails as a leave waits is sent again before the document close
 
 const serverError = () =>
   Response.json({ message: "Unexpected" }, { status: 500 });
+
+describe("a document whose finish is still on its way when the page lets go of it", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    useDocxEditorHostStore.setState({ registry: EMPTY_DOCX_EDITOR_REGISTRY });
+  });
+
+  const DOCUMENT = {
+    workspaceId: WORKSPACE_ID,
+    entityId: ENTITY_ID,
+    fileFieldId: "019a0000-0000-7000-8000-000000000006",
+    propertyId: "019a0000-0000-7000-8000-000000000007",
+  };
+  const HOST_KEY = docxEditorHostKey(DOCUMENT);
+  const hosted = () => useDocxEditorHostStore.getState().registry[HOST_KEY];
+
+  /** The editor in the side panel, its finish sent and not answered. */
+  const finishOnItsWay = async () => {
+    const opened = await openLateEditor();
+    const { server, session, type } = opened;
+    useDocxEditorHostStore.getState().claimSlot(HOST_KEY, {
+      bindings: { onClose: () => undefined },
+      canUnlock: true,
+      document: DOCUMENT,
+      initialPosition: undefined,
+      isEditing: true,
+      scaleOffset: undefined,
+      sequence: 1,
+      slot: DOCX_EDITOR_SLOT.inspector,
+      surface: "inspector",
+    });
+    const entry = hosted() ?? panic("The host does not hold the editor");
+    useDocxEditorHostStore.setState({
+      registry: {
+        [HOST_KEY]: { ...entry, hostActionsRef: server.hostActionsRef },
+      },
+    });
+    const addToast = jest.spyOn(stellaToast, "add");
+    const closeToast = jest.spyOn(stellaToast, "close");
+    type(EARLIER);
+    const held = server.holdFinalizeAnswer();
+    const { finished } = await startLeave(session);
+    await act(async () => await held.sent());
+    expect(session().state.status).toBe("saving");
+    /**
+     * The panel moves on to another version, the person's own or somebody
+     * else's, and the time a slot may take to come back runs out.
+     */
+    const letGo = async () => {
+      useDocxEditorHostStore.getState().releaseSlot({
+        hostKey: HOST_KEY,
+        sequence: 1,
+        slot: DOCX_EDITOR_SLOT.inspector,
+      });
+      const releasedAt = hosted()?.releasedAt;
+      if (typeof releasedAt !== "number") {
+        return panic("The host did not note the release");
+      }
+      let left = Promise.resolve();
+      await act(async () => {
+        left = finishReleasedDocxEditors(
+          releasedAt + DOCX_EDITOR_RELEASE_GRACE_MS,
+        );
+        await Promise.resolve();
+      });
+      return { left };
+    };
+    const errors = () =>
+      addToast.mock.calls.filter(([toast]) => toast.type === "error");
+    return { ...opened, closeToast, errors, finished, held, letGo };
+  };
+
+  test.each([
+    { name: "that comes late", failures: () => [], sent: 1 },
+    {
+      name: "that only the second request brings",
+      failures: () => [lostReply()],
+      sent: 2,
+    },
+  ])("closes without a message on a good answer $name", async (given) => {
+    const { errors, finished, held, letGo, sentTexts, server } =
+      await finishOnItsWay();
+    server.finalizeFailures.push(...given.failures());
+
+    const { left } = await letGo();
+    expect(hosted()?.releasedAt).toBe("finishing");
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(true);
+      await left;
+    });
+
+    expect(hosted()).toBeUndefined();
+    expect(errors()).toEqual([]);
+    expect(await sentTexts()).toEqual([EARLIER]);
+    expect(server.finalizedRequests).toHaveLength(given.sent);
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    {
+      name: "is refused",
+      failures: () => [
+        Response.json({ message: "Not allowed." }, { status: 403 }),
+      ],
+      sent: 1,
+    },
+    {
+      name: "gets no answer, both times",
+      failures: () => [lostReply(), lostReply()],
+      sent: 2,
+    },
+  ])("says once that a finish failed that $name", async (given) => {
+    const {
+      closeToast,
+      errors,
+      finished,
+      held,
+      letGo,
+      sentTexts,
+      server,
+      session,
+      type,
+    } = await finishOnItsWay();
+    server.finalizeFailures.push(...given.failures());
+    // The last snapshot is taken with the input locked, so a finish that is
+    // joined covers all the person could type.
+    expect(session().isClosing).toBe(true);
+
+    const { left } = await letGo();
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(false);
+      await left;
+    });
+    expect(hosted()?.releasedAt).toBe("failed");
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(server.finalizedRequests).toHaveLength(given.sent);
+    expect(errors()).toHaveLength(1);
+    expect(session().state.status).toBe("editing");
+
+    // The document is open again, and "Try again" takes what was typed since.
+    type(LATE);
+    await act(async () => await retryDocxEditorRelease(HOST_KEY));
+    expect(hosted()).toBeUndefined();
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+    expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+    expect(errors()).toHaveLength(1);
+    // The message about the failure does not outlast it.
+    expect(closeToast.mock.calls).toContainEqual([errors().at(0)?.[0].id]);
+    expect(errors().at(0)?.[0].id).toBeString();
+  });
+
+  test("what is typed after the leave was asked for is in the finish the others join", async () => {
+    const { sentTexts, server, session, type } = await openLateEditor();
+    type(EARLIER);
+    const { decide } = sendDecision();
+    const { finished } = await startLeave(session);
+    type(LATE);
+    const joined =
+      server.hostActionsRef.current?.leave() ??
+      panic("The editor registered no actions");
+    await decide();
+    await act(async () => {
+      expect(await Promise.all([finished, joined])).toEqual([true, true]);
+    });
+    expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+    expect(server.finalizedRequests).toHaveLength(1);
+  });
+
+  test("a last save that failed says so until the finish succeeds", async () => {
+    const { server, session, type } = await openLateEditor();
+    const addToast = jest.spyOn(stellaToast, "add");
+    const closeToast = jest.spyOn(stellaToast, "close");
+    type(EARLIER);
+    server.checkpointAnswers.push(lostReply(), lostReply());
+    const refused = await startLeave(session);
+    await act(async () => {
+      expect(await refused.finished).toBe(false);
+    });
+    const id = addToast.mock.calls.at(-1)?.[0].id;
+    expect(id).toBeString();
+    expect(closeToast.mock.calls).not.toContainEqual([id]);
+
+    const again = await startLeave(session);
+    await act(async () => {
+      expect(await again.finished).toBe(true);
+    });
+    expect(closeToast.mock.calls).toContainEqual([id]);
+  });
+
+  test("a leave asked for right at a refusal finds the document open again", async () => {
+    const { finished, held, server, session } = await finishOnItsWay();
+    const refusal = () =>
+      Response.json({ message: "Not allowed." }, { status: 403 });
+    server.finalizeFailures.push(refusal(), refusal());
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(false);
+      expect(await server.hostActionsRef.current?.leave()).toBe(false);
+    });
+    expect(session().state.status).toBe("editing");
+  });
+
+  test("everyone who asks to leave meanwhile waits for that one finish", async () => {
+    const { finished, held, server } = await finishOnItsWay();
+    const leave = async () =>
+      await (server.hostActionsRef.current?.leave() ??
+        panic("The editor registered no actions"));
+    await act(async () => {
+      // A link pressed twice, or a sign-out given up and asked for again.
+      const asked = [leave(), leave()];
+      held.answer();
+      expect(await Promise.all([finished, ...asked])).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+  });
+});
 
 const CLOCK_STEP_MS = 1000;
 

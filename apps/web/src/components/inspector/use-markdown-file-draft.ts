@@ -33,6 +33,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { nativeFilePreviewKind } from "@/lib/files/preview-kind";
 import { filesKeys, textFileOptions } from "@/lib/files/queries";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
@@ -86,10 +87,13 @@ const carryRefusedDraft = async ({
 }: CarryRefusedDraftOptions): Promise<boolean> => {
   const entity = await Result.tryPromise(
     async () =>
-      await queryClient.query({
-        ...entityOptions(draft.workspaceId, draft.entityId),
-        staleTime: 0,
-      }),
+      await readUnlessOffline(
+        async () =>
+          await queryClient.query({
+            ...entityOptions(draft.workspaceId, draft.entityId),
+            staleTime: 0,
+          }),
+      ),
   );
   if (Result.isError(entity)) {
     return false;

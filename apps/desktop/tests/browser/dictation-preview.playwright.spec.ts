@@ -819,9 +819,10 @@ test("stays empty and quiet while mounted idle ahead of a dictation", async ({
       (await tauriInvocations(page)).filter(
         ({ command }) => command === "dictation_preview_get_snapshot",
       ).length;
-    const initialSnapshots = await snapshotCount();
-    expect(initialSnapshots).toBeGreaterThanOrEqual(1);
-    expect(initialSnapshots).toBeLessThanOrEqual(2);
+    // One read when the panel mounts, one when its listener is live. An idle
+    // panel looks the same before them, so nothing above waits for either.
+    const initialSnapshots = 2;
+    await expect.poll(snapshotCount).toBe(initialSnapshots);
     await page.evaluate(
       async () =>
         await new Promise<void>((resolve) => {

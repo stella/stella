@@ -23,7 +23,9 @@ import { deductionAmountsOf } from "@/api/lib/billing/invoice-advance-deductions
 import {
   INVOICE_DETAIL_RELATIONS,
   INVOICE_DOCUMENT_COLUMNS,
+  INVOICE_ORIGINAL_SCOPE,
   INVOICE_SELLER_COLUMNS,
+  invoiceExportMatterIds,
   PAYMENT_EVIDENCE_RELATION,
 } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceDocumentLines } from "@/api/lib/billing/invoice-lines";
@@ -227,30 +229,6 @@ export const loadInvoiceExport = async (
     extras: INVOICE_CREDITED_AMOUNT_EXTRA,
     with: EXPORT_RELATIONS,
   });
-  const matterIds = [
-    ...new Set(
-      invoices.flatMap((invoice) => [
-        ...(invoice.workspaceId === null ? [] : [invoice.workspaceId]),
-        ...invoice.lines.map((line) => line.workspaceId),
-        ...invoice.timeEntries.map(
-          (entry) =>
-            entry.workspaceId ?? panic("Invoiced time entry has no matter"),
-        ),
-        ...invoice.expenses.map((expense) => expense.workspaceId),
-      ]),
-    ),
-  ];
-  const matterRows =
-    matterIds.length === 0
-      ? []
-      : await tx.query.workspaces.findMany({
-          where: {
-            id: { in: matterIds },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true, name: true, reference: true },
-          limit: matterIds.length,
-        });
   const sellerIds = [
     ...new Set(invoices.flatMap((invoice) => invoice.sellerProfileId ?? [])),
   ];
@@ -280,8 +258,29 @@ export const loadInvoiceExport = async (
                 : invoiceWithinMatterAllowlist(table, scope.workspaceIds),
             organizationId: { eq: organizationId },
           },
-          columns: { id: true, invoiceNumber: true, invoiceDate: true },
+          ...INVOICE_ORIGINAL_SCOPE,
+          columns: {
+            ...INVOICE_ORIGINAL_SCOPE.columns,
+            id: true,
+            invoiceDate: true,
+          },
           limit: originalIds.length,
+        });
+  const matterIds = invoiceExportMatterIds({
+    workspaceId,
+    invoices,
+    originals,
+  });
+  const matterRows =
+    matterIds.length === 0
+      ? []
+      : await tx.query.workspaces.findMany({
+          where: {
+            id: { in: matterIds },
+            organizationId: { eq: organizationId },
+          },
+          columns: { id: true, name: true, reference: true },
+          limit: matterIds.length,
         });
   const userIds = new Set(
     invoices.flatMap((invoice) =>
@@ -295,6 +294,12 @@ export const loadInvoiceExport = async (
   const timeZone = await readOrganizationTimeZone(tx, organizationId);
   return {
     matter,
+    // A changed scope between reads must never shrink the set checked at delivery.
+    requiredWorkspaceIds:
+      originals.length === originalIds.length &&
+      matterRows.length === matterIds.length
+        ? matterIds
+        : null,
     ledger: new Map(
       invoices.map(({ id, payments, creditedAmount }) => [
         id,
@@ -350,7 +355,7 @@ type LoadedInvoice = Omit<AuthenticatedInvoice, "timeEntries" | "expenses"> & {
 };
 export type LoadedExport = Omit<
   AuthenticatedExport,
-  "invoices" | "timekeepers" | "ledger"
+  "invoices" | "timekeepers" | "ledger" | "requiredWorkspaceIds"
 > & {
   invoices: readonly LoadedInvoice[];
   timekeepers?: AuthenticatedExport["timekeepers"];

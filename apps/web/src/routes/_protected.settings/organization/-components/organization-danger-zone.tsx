@@ -32,6 +32,7 @@ import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
@@ -181,10 +182,13 @@ export const OrganizationDangerZone = ({
   const readMembership = async () => {
     // Also replaces the cached session cookie the lost answer would have set.
     await fetchSession({ bypassCookieCache: true });
-    const organizations = await queryClient.query({
-      ...organizationListOptions(userId),
-      staleTime: 0,
-    });
+    const organizations = await readUnlessOffline(
+      async () =>
+        await queryClient.query({
+          ...organizationListOptions(userId),
+          staleTime: 0,
+        }),
+    );
     return organizations.some(({ id }) => id === organizationId)
       ? "member"
       : "left";

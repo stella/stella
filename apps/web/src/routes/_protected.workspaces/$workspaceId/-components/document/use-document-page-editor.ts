@@ -5,6 +5,7 @@ import { panic, Result } from "better-result";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { useIsDocxFinishingOnPage } from "@/components/docx/docx-document-status-store";
 import {
   DOCX_EDITOR_SLOT,
   docxEditorSlotForPane,
@@ -20,6 +21,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 
 type UseDocumentPageEditorOptions = {
   fieldId: string;
+  hostKey: string;
   /** The editor closed on the page: the address stops asking for the edit,
    *  in place of the entry a navigation has just made for it. */
   onClosed: (address: { replace: boolean }) => void;
@@ -70,12 +72,15 @@ const leavesEditor = (move: DocumentMove): boolean =>
  *  before a navigation takes it off the page. */
 export const useDocumentPageEditor = ({
   fieldId,
+  hostKey,
   onClosed,
   onSaved,
   onSavedField,
 }: UseDocumentPageEditorOptions) => {
   const router = useRouter();
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const isFinishing = useIsDocxFinishingOnPage(hostKey);
+  const isHeldOpen = isUnlocked || isFinishing;
   const actionsRef = useRef<DocxBrowserEditorActions | null>(null);
   const isSettlingRef = useRef(false);
   const endedEditRef = useRef<EndedEdit | null>(null);
@@ -95,7 +100,7 @@ export const useDocumentPageEditor = ({
   });
 
   const leaveBeforeNavigation = useLatestCallback(async () => {
-    if (!isUnlocked) {
+    if (!isHeldOpen) {
       return false;
     }
 
@@ -134,7 +139,7 @@ export const useDocumentPageEditor = ({
   useUnsavedWork({
     surface: "document-docx-editor",
     guard: "decide-navigation",
-    isDirty: isUnlocked,
+    isDirty: isHeldOpen,
     leavesWork: leavesEditor,
     // The side panel goes with the session too, so the editor is not handed
     // over to it. The page itself stays until the session has changed.

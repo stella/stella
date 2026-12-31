@@ -1,8 +1,7 @@
 {
   "id": "mobile-bar-insets-owner",
   "rules": ["mobile-bar-insets-owner/mobile-bar-insets-owner"],
-  "type": "changed-lines",
-  "expiresAt": "2027-01-05T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

@@ -1,4 +1,4 @@
-// parser-output-unchanged: [it-constitutional] Carry typed publisher failures through period loading without changing archive parsing.
+// parser-output-unchanged: [it-constitutional] Only a test reset clears the cached annual reader. Archive parsing is unchanged.
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
@@ -61,6 +61,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
 
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import { isLocalTestRun } from "@/api/runtime-mode";
 
 import { METADATA_URL_SCHEMAS } from "../metadata-url-schemas";
 
@@ -843,6 +844,14 @@ const pageFor = async ({
 };
 
 let readAnnual: ReturnType<typeof archiveReader> | undefined;
+
+export const resetItalianArchiveForTests = (): void => {
+  if (!isLocalTestRun()) {
+    panic("Resetting the Italian archive requires a local test run");
+  }
+  readAnnual = undefined;
+};
+
 const fetchPage = async (
   cursor: string | null,
   _config: Record<string, unknown>,

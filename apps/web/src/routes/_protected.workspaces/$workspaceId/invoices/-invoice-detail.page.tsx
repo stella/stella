@@ -288,10 +288,6 @@ const useDirtyLineTracker = () => {
   };
 };
 
-const showErrorToast = (error: unknown, title: string) => {
-  notifyUserError(error, title);
-};
-
 /** The page's sections, whose actions all wait while the status is unknown. */
 const GatedDetailBody = ({
   transition,
@@ -1261,9 +1257,10 @@ const EditInvoiceForm = ({
             })
             .patch(changes, request);
           if (response.error) {
-            showErrorToast(
+            notifyUserError(
               toAPIError(response.error),
               t("billing.failedToSave"),
+              { unconfirmedWriteMessage: t("common.networkError") },
             );
             return;
           }

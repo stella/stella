@@ -24,6 +24,10 @@ export const createPublicCorpusAddressRateLimitOptions = (
     ...(routeClass === STORED_BODY_BUDGET
       ? getPublicCorpusClassPolicy().storedBody.address
       : getPublicCorpusClassPolicy().classes[routeClass].address),
+    budget: {
+      name: `api.public_corpus.${routeClass}.address`,
+      keyKind: "address",
+    },
     ...createRedisBinding({
       failurePolicy: "fail_open_local",
       scope: `public-corpus-${routeClass}`,

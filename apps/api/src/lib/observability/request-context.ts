@@ -11,12 +11,14 @@ import type { UiLocale } from "@stll/locales";
 
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { ClientAddress, ClientAddressSource } from "@/api/lib/client-ip";
+import type { PAGE_BUILD_ADDRESS_SOURCE } from "@/api/lib/client-ip-config";
 
 type RequestContext = {
   startTime: number;
   requestId: string;
   clientIp?: string | null;
-  clientAddressSource?: ClientAddressSource | null;
+  clientAddressSource?:
+    ClientAddressSource | typeof PAGE_BUILD_ADDRESS_SOURCE | null;
   signupRateLimitIp?: string | null;
   posthogDistinctId?: string;
   organizationId?: string;
@@ -87,6 +89,11 @@ type AmbientRequestState = {
    * request keeps it, because it lives in the scope, not on the request.
    */
   clientAddress?: ClientAddress | null;
+  /**
+   * The reader of the page this public corpus read is made for. Budgets alone
+   * read it; the request's own address stays the web server's.
+   */
+  pageReader?: string | null;
 };
 
 const requestStore = contextStore<AmbientRequestState>(
@@ -137,15 +144,21 @@ export const markMountedRequestRoute = (template: string): void => {
 export const getMountedRequestRoute = (): string | undefined =>
   requestStore.getStore()?.mountedRoute;
 
-/** Record the request's client address for every later reader in its scope. */
+/** Record the request's addresses for every later lookup in its scope. */
 export const sealRequestClientAddress = (
   clientAddress: ClientAddress | null,
+  pageReader: string | null,
 ): void => {
   const ambient = requestStore.getStore();
   if (ambient) {
     ambient.clientAddress = clientAddress;
+    ambient.pageReader = pageReader;
   }
 };
+
+/** The reader a public corpus read is made for; `null` for every other one. */
+export const requestPageReader = (): string | null =>
+  requestStore.getStore()?.pageReader ?? null;
 
 /** The sealed client address; `undefined` outside a request or before sealing. */
 export const sealedRequestClientAddress = ():

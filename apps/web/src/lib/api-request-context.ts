@@ -1,7 +1,10 @@
 import { sleep } from "@stll/concurrency/sleep";
 
 import { getFormattingLocale, getMessageLocale } from "@/i18n/i18n-store";
-import { ssrApiHeaders } from "@/lib/account/ssr-api-headers";
+import {
+  ssrApiHeaders,
+  ssrPageReaderHeaders,
+} from "@/lib/account/ssr-api-headers";
 import { getAnalyticsSessionId } from "@/lib/analytics/provider";
 import { getSimulateSlowLoadDelayMs } from "@/lib/dev-store";
 
@@ -19,6 +22,7 @@ export const getApiRequestHeaders = (): Record<string, string> => {
   if (typeof window === "undefined") {
     return {
       ...ssrApiHeaders(),
+      ...ssrPageReaderHeaders(),
       "Accept-Language": getMessageLocale(),
       [FORMATTING_LOCALE_HEADER]: getFormattingLocale(),
     };
