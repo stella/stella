@@ -438,6 +438,7 @@ export const ActivitySuggestionCard = ({
   onCopy,
 }: ActivitySuggestionCardProps) => {
   const t = useTranslations("activity");
+  const billableId = useId();
   const editable = editingDisabledReason === undefined;
   const locale = useLocale();
   const card = useRef<HTMLElement>(null);
@@ -601,17 +602,17 @@ export const ActivitySuggestionCard = ({
               onEdit={onEdit}
               suggestion={suggestion}
             />
-            <Label
-              className="col-span-full grid grid-cols-subgrid gap-x-3 font-normal"
-              variant="muted"
-            >
+            {/* Beside the switch, not around it: a click on the empty rest of
+                the row must not change what is billed. */}
+            <Label className="font-normal" htmlFor={billableId} variant="muted">
               {t("entryBillable")}
-              <Switch
-                checked={edit.billable === true}
-                disabled={!editable || typeof edit.billable !== "boolean"}
-                onCheckedChange={(billable) => onEdit({ billable })}
-              />
             </Label>
+            <Switch
+              checked={edit.billable === true}
+              disabled={!editable || typeof edit.billable !== "boolean"}
+              id={billableId}
+              onCheckedChange={(billable) => onEdit({ billable })}
+            />
           </div>
           {edit.matter === null ? (
             <RangeMatterNote suggestion={suggestion} />

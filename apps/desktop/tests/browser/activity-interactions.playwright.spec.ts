@@ -3753,9 +3753,23 @@ test("a range a matter holds only a minority of starts on no matter, billable an
   ).not.toBeChecked();
   // Only a billable entry says what it bills.
   await expect(chosen).not.toContainText(/\bbills\b/u);
+  const billable = chosen.getByRole("switch", {
+    name: enMessages.activity.entryBillable,
+  });
+  // The empty rest of the row is not part of the switch; its label is.
+  const track = await billable.boundingBox();
+  expect(track).not.toBeNull();
+  if (track !== null) {
+    await page.mouse.click(
+      track.x + track.width + 80,
+      track.y + track.height / 2,
+    );
+  }
+  await expect(billable).not.toBeChecked();
   await chosen
-    .getByRole("switch", { name: enMessages.activity.entryBillable })
+    .getByText(enMessages.activity.entryBillable, { exact: true })
     .click();
+  await expect(billable).toBeChecked();
   await expect(chosen).toContainText(/\bbills\b/u);
   await expect(
     chosen.getByText(enMessages.activity.rangeMostlyUnmatched),

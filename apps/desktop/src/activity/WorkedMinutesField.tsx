@@ -43,7 +43,7 @@ export const WorkedMinutesField = ({
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
       <DurationField
         aria-label={t("entryWorked")}
-        className="w-44"
+        className="w-full max-w-44"
         disabled={disabled}
         labels={{
           hint: t("durationField.hint"),
