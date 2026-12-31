@@ -6,10 +6,16 @@ import type {
   RefObject,
 } from "react";
 
+import { Result } from "better-result";
 import type { Element } from "hast";
-import { StreamdownContext } from "streamdown";
+import { extractTableDataFromElement, StreamdownContext } from "streamdown";
 import { useTranslations } from "use-intl";
 
+import {
+  CSV_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { Dialog, DIALOG_MOBILE_LAYOUT, DialogPopup } from "@stll/ui/dialog";
 import { useLatestCallback } from "@stll/ui/effects";
@@ -18,9 +24,11 @@ import {
   CopyFromMenuIcon,
   DownloadIcon,
   EllipsisIcon,
+  FileTextIcon,
   Maximize2Icon,
   WrapTextIcon,
 } from "@stll/ui/icons";
+import { Loader } from "@stll/ui/loader";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { SegmentedIconToggle } from "@stll/ui/segmented-icon-toggle";
 import { Separator } from "@stll/ui/separator";
@@ -41,6 +49,7 @@ import {
   useAnswerTableTextModeStore,
 } from "@/components/ai-elements/answer-table-text-mode-store";
 import {
+  answerSpreadsheet,
   answerTableEdges,
   answerTableShape,
   answerTableText,
@@ -56,8 +65,13 @@ import {
   useCopyControl,
   useCopyControlLabel,
 } from "@/components/copy-control";
+import {
+  ExportFormatIcon,
+  SPREADSHEET_EXPORT_FORMATS,
+} from "@/components/table-export-formats";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadFile } from "@/lib/utils";
 
 /** What the markdown renderer hands an element: its props and parsed node. */
@@ -286,13 +300,11 @@ const COPY_FORMATS = [
 ] as const satisfies readonly { format: AnswerTableTextFormat; name: string }[];
 
 const DOWNLOAD_FORMATS = [
-  { format: "csv", name: "CSV", type: "text/csv" },
-  { format: "md", name: "Markdown", type: "text/markdown" },
-] as const satisfies readonly {
-  format: AnswerTableTextFormat;
-  name: string;
-  type: string;
-}[];
+  ...SPREADSHEET_EXPORT_FORMATS,
+  { format: "md", name: "Markdown", icon: FileTextIcon },
+] as const;
+
+type DownloadFormat = (typeof DOWNLOAD_FORMATS)[number]["format"];
 
 const TEXT_MODE_OPTIONS = [
   { mode: "wrap", icon: WrapTextIcon, labelKey: "chat.answerTable.wrap" },
@@ -335,6 +347,38 @@ const AnswerTableHeader = ({
 }: AnswerTableHeaderProps) => {
   const t = useTranslations();
   const setMode = useAnswerTableTextModeStore((state) => state.setMode);
+  const [exporting, setExporting] = useState<DownloadFormat | null>(null);
+  const download = async (format: DownloadFormat) => {
+    const table = tableRef.current;
+    if (table === null) {
+      return;
+    }
+    if (format !== "xlsx") {
+      const type = format === "csv" ? CSV_MIME_TYPE : MARKDOWN_MIME_TYPE;
+      downloadFile(
+        new Blob([answerTableText(table, format)], { type }),
+        `table.${format}`,
+        "non-word",
+      );
+      return;
+    }
+    const data = answerSpreadsheet(extractTableDataFromElement(table));
+    setExporting(format);
+    const workbook = await Result.tryPromise(async () => {
+      const { tableToXlsx } = await import("@stll/spreadsheet/xlsx");
+      return tableToXlsx(data, { worksheetName: "Table" });
+    }).then(Result.flatten);
+    setExporting(null);
+    if (workbook.isErr()) {
+      notifyUserError(workbook.error, t("workspaces.views.exportFailed"));
+      return;
+    }
+    downloadFile(
+      new Blob([workbook.value], { type: XLSX_MIME_TYPE }),
+      "table.xlsx",
+      "non-word",
+    );
+  };
   // Each format writes a different text, so only a chosen one confirms.
   const copy = useCopyControl({ confirmation: "in-place" });
   const copyLabel = useCopyControlLabel(copy, t("chat.answerTable.copy"));
@@ -414,7 +458,7 @@ const AnswerTableHeader = ({
         </Menu>
         <Menu>
           <MenuTrigger
-            disabled={disabled}
+            disabled={disabled || exporting !== null}
             id={answerTableControlId(idBase, "download")}
             render={
               <Button
@@ -425,24 +469,22 @@ const AnswerTableHeader = ({
             }
             tooltip={t("chat.answerTable.download")}
           >
-            <DownloadIcon aria-hidden="true" />
+            {exporting === null ? (
+              <DownloadIcon aria-hidden="true" />
+            ) : (
+              <Loader size="sm" label={t("common.loading")} />
+            )}
           </MenuTrigger>
           <MenuPopup align="end">
-            {DOWNLOAD_FORMATS.map(({ format, name, type }) => (
+            {DOWNLOAD_FORMATS.map(({ format, name, icon }) => (
               <MenuItem
                 key={format}
-                onClick={() => {
-                  const table = tableRef.current;
-                  if (table === null) {
-                    return;
-                  }
-                  downloadFile(
-                    new Blob([answerTableText(table, format)], { type }),
-                    `table.${format}`,
-                    "non-word",
-                  );
-                }}
+                disabled={exporting !== null}
+                onClick={() =>
+                  detached(download(format), "answer-table.download")
+                }
               >
+                <ExportFormatIcon Icon={icon} pending={exporting === format} />
                 {t("chat.answerTable.downloadAs", { format: name })}
               </MenuItem>
             ))}

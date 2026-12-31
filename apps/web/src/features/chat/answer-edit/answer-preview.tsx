@@ -22,13 +22,33 @@ const reviewParts = {
   ),
 };
 
+type AnswerPreviewProps = {
+  original: string;
+  replacement: string;
+};
+
+export const AnswerPreviewBlocks = ({
+  original,
+  replacement,
+}: AnswerPreviewProps) => (
+  <div className="space-y-2">
+    <ReviewDiffDeletion className="block">
+      <MessageResponse mode="static" className="h-auto">
+        {original}
+      </MessageResponse>
+    </ReviewDiffDeletion>
+    <ReviewDiffInsertion className="block">
+      <MessageResponse mode="static" className="h-auto">
+        {replacement}
+      </MessageResponse>
+    </ReviewDiffInsertion>
+  </div>
+);
+
 export const AnswerPreview = ({
   original,
   replacement,
-}: {
-  original: string;
-  replacement: string;
-}) => {
+}: AnswerPreviewProps) => {
   const t = useTranslations();
   const locale = useMessageLocale();
   const preview = answerPreview(original, replacement);
@@ -46,18 +66,7 @@ export const AnswerPreview = ({
   };
   if (preview.kind === "blocks") {
     return (
-      <div className="space-y-2">
-        <ReviewDiffDeletion className="block">
-          <MessageResponse mode="static" className="h-auto">
-            {original}
-          </MessageResponse>
-        </ReviewDiffDeletion>
-        <ReviewDiffInsertion className="block">
-          <MessageResponse mode="static" className="h-auto">
-            {replacement}
-          </MessageResponse>
-        </ReviewDiffInsertion>
-      </div>
+      <AnswerPreviewBlocks original={original} replacement={replacement} />
     );
   }
   if (preview.kind === "inline") {

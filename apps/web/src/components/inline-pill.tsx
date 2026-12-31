@@ -55,6 +55,7 @@ type InlinePillProps = {
   size?: ChipScale;
   leadingIcon?: ReactNode;
   tooltip?: ReactNode;
+  renderPreview?: ((trigger: ReactElement) => ReactElement) | undefined;
   /**
    * Clamp the pill to its scale's line bound (14rem in a row, 16em in
    * running text) or its line, whichever is narrower, and ellipsis the
@@ -107,6 +108,7 @@ export const InlinePill = ({
   size = "text",
   leadingIcon,
   tooltip,
+  renderPreview,
   truncate = false,
   labelKind,
   href,
@@ -119,13 +121,7 @@ export const InlinePill = ({
   ...dataAttrs
 }: InlinePillProps): ReactElement => {
   const clickable = href !== undefined || onActivate !== undefined;
-  const hint =
-    tooltip === undefined ||
-    tooltip === null ||
-    tooltip === "" ||
-    tooltip === false
-      ? title
-      : tooltip;
+  const hint = tooltip === false || tooltip === "" ? title : (tooltip ?? title);
   const hasHint = hint !== undefined && hint !== "";
   const wrapsInText = size === "text" && !truncate;
   const alignClass = size === "text" ? "align-baseline" : "align-middle";
@@ -146,7 +142,9 @@ export const InlinePill = ({
     <>
       {leadingIcon}
       {truncate ? (
-        <TruncatedText hint={!hasHint}>{children}</TruncatedText>
+        <TruncatedText hint={!hasHint && !renderPreview}>
+          {children}
+        </TruncatedText>
       ) : (
         <span>{children}</span>
       )}
@@ -252,6 +250,9 @@ export const InlinePill = ({
     );
   }
 
+  if (renderPreview) {
+    return renderPreview(element);
+  }
   if (!hasHint) {
     return element;
   }

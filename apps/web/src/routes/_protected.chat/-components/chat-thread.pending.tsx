@@ -9,7 +9,7 @@ import {
   HistoryIcon,
   MoveToSideIcon,
   NewChatIcon,
-  UsersIcon,
+  UserPlusIcon,
 } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -136,7 +136,7 @@ const ChatThreadHeaderActionsPending = () => (
       <HistoryIcon className="size-4" />
     </ButtonFace>
     <ButtonFace size="icon-sm" variant="ghost">
-      <UsersIcon className="size-4" />
+      <UserPlusIcon className="size-4" />
     </ButtonFace>
     <ButtonFace size="sm" variant="ghost">
       <NewChatIcon />

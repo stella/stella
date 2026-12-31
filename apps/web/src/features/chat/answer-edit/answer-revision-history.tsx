@@ -10,7 +10,6 @@ import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import { ReviewDiffText } from "@stll/ui/review-diff-text";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { useFormatter } from "@/i18n/formatting-context";
@@ -25,6 +24,7 @@ import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { answerRevisionHistoryOptions } from "./answer-edit-queries";
+import { AnswerPreviewBlocks } from "./answer-preview";
 
 export const AnswerRevisionHistory = ({
   threadId,
@@ -303,12 +303,9 @@ export const AnswerRevisionHistoryContent = ({
                         </p>
                         {selectedRevision === row.revision && (
                           <>
-                            <ReviewDiffText
-                              className="wrap-break-word whitespace-pre-wrap"
-                              segments={[
-                                { type: "delete", text: row.beforeText },
-                                { type: "insert", text: row.afterText },
-                              ]}
+                            <AnswerPreviewBlocks
+                              original={row.beforeText}
+                              replacement={row.afterText}
                             />
                             <Button
                               size="sm"

@@ -6,8 +6,7 @@ import { useTranslations } from "use-intl";
 import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import { DialogTrigger } from "@stll/ui/dialog";
-import { UsersIcon } from "@stll/ui/icons";
-import { cn } from "@stll/ui/utils";
+import { UserPlusIcon, UsersIcon } from "@stll/ui/icons";
 
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatThreadShareDialog } from "@/features/chat/thread-shares/chat-thread-share-dialog";
@@ -59,21 +58,20 @@ export const ChatThreadShareButton = ({
         render={
           <Button
             aria-label={label}
-            className="relative"
             data-thread-share={entry}
-            size="icon-sm"
+            size={isShared ? "sm" : "icon-sm"}
             tooltip={label}
             variant="ghost"
           />
         }
       >
-        <UsersIcon className={cn("size-4", isShared && "text-primary")} />
-        {isShared && (
-          <span
-            aria-hidden="true"
-            className="bg-primary absolute end-1 top-1 size-1.5 rounded-full"
-            data-thread-share-indicator=""
-          />
+        {isShared ? (
+          <>
+            <UsersIcon className="size-4" />
+            <span className="sr-only md:not-sr-only">{label}</span>
+          </>
+        ) : (
+          <UserPlusIcon className="size-4" />
         )}
       </DialogTrigger>
     </ChatThreadShareDialog>

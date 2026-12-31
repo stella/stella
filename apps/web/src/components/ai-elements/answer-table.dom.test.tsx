@@ -1,7 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 
+import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { readXlsxRows } from "@stll/spreadsheet/read-xlsx";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import english from "@/i18n/langs/en.json";
@@ -284,4 +286,30 @@ test("full screen shows the same table, with its own copy and download", async (
   const file = downloads.singleBlob("table.csv");
   expect(file.type).toBe("text/csv");
   expect(await file.text()).toBe(provisionsCsv);
+});
+
+test("Excel preserves the rendered headers and cell text without interpreting values", async () => {
+  using downloads = observeDownloads();
+  const view = mount(
+    "| Krok | Výsledek |\n| --- | --- |\n| **Cena** | 1,60 USD |\n| Kód | 007 |\n| Výpočet | =1+2 |",
+  );
+  await clickTableControl(view.getByRole("button", { name: "Download table" }));
+  await clickTableControl(
+    await view.findByRole("menuitem", { name: "Download as Excel (.xlsx)" }),
+  );
+  await waitFor(() => expect(downloads.clicks).toHaveLength(1));
+  const file = downloads.singleBlob("table.xlsx");
+  expect(file.type).toBe(XLSX_MIME_TYPE);
+  const rows = await readXlsxRows(await file.arrayBuffer(), {
+    maxRows: 4,
+    maxColumns: 2,
+  });
+  expect(
+    rows.unwrap().map(({ cells }) => cells.map((cell) => cell?.value)),
+  ).toEqual([
+    ["Krok", "Výsledek"],
+    ["Cena", "1,60 USD"],
+    ["Kód", "007"],
+    ["Výpočet", "=1+2"],
+  ]);
 });
