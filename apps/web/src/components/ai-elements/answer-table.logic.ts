@@ -2,10 +2,11 @@ import { panic } from "better-result";
 import type { Element } from "hast";
 import {
   extractTableDataFromElement,
-  tableDataToCSV,
   tableDataToMarkdown,
   tableDataToTSV,
 } from "streamdown";
+
+import { type SpreadsheetTable, tableToCsv } from "@stll/spreadsheet/table";
 
 export type AnswerTableShape = { rows: number; columns: number };
 
@@ -48,10 +49,16 @@ export const answerTableEdges = (box: ScrollBox): AnswerTableEdges => {
 /** The text formats a table copies or downloads as. */
 export type AnswerTableTextFormat = "md" | "csv" | "tsv";
 
-/**
- * The rendered table as text in `format`, by the markdown renderer's own
- * rules, so a copy reads exactly as the renderer's own controls would write it.
- */
+// Markdown has no typed cells. Preserve the displayed text, including
+// leading zeroes, local decimal separators and formula-like strings.
+export const answerSpreadsheet = ({
+  headers,
+  rows,
+}: ReturnType<typeof extractTableDataFromElement>): SpreadsheetTable => ({
+  columns: headers.map((header) => ({ header })),
+  rows: rows.map((row) => row.map((text) => ({ type: "text", text }))),
+});
+
 export const answerTableText = (
   table: HTMLTableElement,
   format: AnswerTableTextFormat,
@@ -61,7 +68,7 @@ export const answerTableText = (
     case "md":
       return tableDataToMarkdown(data);
     case "csv":
-      return tableDataToCSV(data);
+      return tableToCsv(answerSpreadsheet(data));
     case "tsv":
       return tableDataToTSV(data);
     default:

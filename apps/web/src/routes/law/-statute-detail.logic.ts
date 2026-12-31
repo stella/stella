@@ -390,6 +390,9 @@ export const createPublicStatuteHead = ({
   const label = statuteDisplayLabel(header).text;
 
   return createPublicLawHead({
+    // A withdrawn version stays readable at its own address, but a search
+    // engine must not offer it as the act.
+    indexing: header.windowDisposition === "withdrawn" ? "noindex" : "default",
     description: label,
     jsonLd: createStatuteJsonLd({
       canonicalUrl,

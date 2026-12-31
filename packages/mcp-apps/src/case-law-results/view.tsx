@@ -455,7 +455,7 @@ const ResultsTable = ({
       case SEARCH_PAGE_END.COMPLETE:
         return (
           <div
-            className="bg-muted/40 flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
+            className="bg-muted-subtle flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
             role="status"
           >
             <SearchIcon className="text-muted-foreground size-6" />

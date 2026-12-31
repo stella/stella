@@ -702,7 +702,7 @@ const DateQuickChips = ({ onPick }: { onPick: (iso: string) => void }) => {
           onClick={() => onPick(chip.iso())}
           variant="plain"
         >
-          <span className="bg-accent text-accent-foreground hover:bg-accent/80 block rounded-md px-1.5 py-0.5 text-xs font-medium">
+          <span className="bg-accent text-accent-foreground hover:bg-muted-subtle block rounded-md px-1.5 py-0.5 text-xs font-medium">
             {chip.label}
           </span>
         </Button>

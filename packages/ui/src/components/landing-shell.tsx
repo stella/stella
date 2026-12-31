@@ -166,13 +166,13 @@ export const LandingGreeting = ({ icon, children }: LandingGreetingProps) => (
 
 /** A column's heading: an icon and a sentence-case label, as a link or a trigger. */
 export const LANDING_SECTION_HEADING_CLASS =
-  "text-foreground hover:bg-accent/50 focus-visible:ring-ring [&>svg]:text-muted-foreground flex items-center gap-2 rounded-md px-2 py-0.5 text-sm font-semibold outline-none focus-visible:ring-2";
+  "text-foreground hover:bg-muted-subtle focus-visible:ring-ring [&>svg]:text-muted-foreground flex items-center gap-2 rounded-md px-2 py-0.5 text-sm font-semibold outline-none focus-visible:ring-2";
 
 /** A row of a column, as a link or a button. Its text lines up with the
  *  heading's label; the icon slot under the heading icon stays empty unless
  *  the icon identifies the row (a matter's colour). */
 export const LANDING_ROW_CLASS =
-  "group hover:bg-accent/50 focus-visible:ring-ring rounded-md px-2 py-1.5 text-start outline-none focus-visible:ring-2";
+  "group hover:bg-muted-subtle focus-visible:ring-ring rounded-md px-2 py-1.5 text-start outline-none focus-visible:ring-2";
 
 /** A row's box without its interaction: the inset `LANDING_ROW_CLASS` gives. */
 const LANDING_ROW_BOX_CLASS = "rounded-md px-2 py-1.5";

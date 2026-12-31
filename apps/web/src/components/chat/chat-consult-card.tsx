@@ -242,7 +242,7 @@ export const ChatConsultCard = ({
         status={<ConsultOverallStatusIcon status={consult.status} />}
         title={t("chat.consult.title")}
       />
-      <ul className="border-border/50 border-t px-3">
+      <ul className="border-border-subtle border-t px-3">
         {consult.workers.map((worker) => {
           const provider = providerForWorker(worker);
           const hasExpandableBody =

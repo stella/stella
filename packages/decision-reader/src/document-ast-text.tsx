@@ -473,7 +473,7 @@ const renderTextSegment = ({
     // would stay tinted inside a selected passage and break it at every
     // placeholder. The brackets give the token its room.
     return (
-      <span className="bg-muted/60 text-muted-foreground rounded-sm">
+      <span className="bg-muted text-muted-foreground rounded-sm">
         [{content}]
       </span>
     );
@@ -2166,7 +2166,7 @@ const renderTableBlock = ({
                 return (
                   <Cell
                     className={cn(
-                      "border-border/55 border-b px-3 py-1 align-top last:border-b-0",
+                      "border-border-subtle border-b px-3 py-1 align-top last:border-b-0",
                       cell.header && "text-start font-semibold",
                     )}
                     colSpan={cell.colSpan}

@@ -282,7 +282,7 @@ const ImportReview = ({
   return (
     <div
       aria-live="polite"
-      className="bg-muted/40 flex flex-col gap-1 rounded-md border p-3 text-sm"
+      className="bg-muted-subtle flex flex-col gap-1 rounded-md border p-3 text-sm"
     >
       <ul className="flex flex-col gap-0.5">
         {lines.map((line) => (

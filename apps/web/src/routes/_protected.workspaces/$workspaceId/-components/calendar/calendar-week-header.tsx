@@ -21,7 +21,7 @@ export const CalendarWeekHeader = ({
       const isWeekend = weekend.has(dayOfWeek);
       return (
         <CalendarHeaderCell
-          className={cn("border-e-0 py-1", isWeekend && "bg-muted/20")}
+          className={cn("border-e-0 py-1", isWeekend && "bg-muted-subtle")}
           key={label}
         >
           {label}

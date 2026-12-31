@@ -74,7 +74,7 @@ type PreviewPaneProps = React.ComponentProps<"div"> & {
   size?: "default" | "thumbnail";
 };
 
-const PREVIEW_BOX_CLASS = "bg-muted/40 rounded-md border";
+const PREVIEW_BOX_CLASS = "bg-muted-subtle rounded-md border";
 
 const PreviewPane = ({
   children,

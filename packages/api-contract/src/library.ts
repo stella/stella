@@ -208,6 +208,27 @@ export const LIBRARY_SOURCE_EMPTY_CODE = "library_source_empty" as const;
 export const LIBRARY_TITLE_PAGE_UNREADABLE_CODE =
   "library_title_page_unreadable" as const;
 
+/**
+ * Closed union of structured parse-failure codes a library import or
+ * "read again" response may return in optional `parseErrorCode`.
+ */
+export const LIBRARY_PARSE_ERROR_CODES = [
+  "service_busy",
+  "document_parser_timeout",
+  "document_processing_limit_exceeded",
+] as const;
+
+export type LibraryParseErrorCode = (typeof LIBRARY_PARSE_ERROR_CODES)[number];
+
+const LIBRARY_PARSE_ERROR_CODE_SET: ReadonlySet<string> = new Set(
+  LIBRARY_PARSE_ERROR_CODES,
+);
+
+export const isLibraryParseErrorCode = (
+  value: unknown,
+): value is LibraryParseErrorCode =>
+  typeof value === "string" && LIBRARY_PARSE_ERROR_CODE_SET.has(value);
+
 /** Refusal code returned when a library collection does not exist in the org. */
 export const LIBRARY_COLLECTION_NOT_FOUND_CODE =
   "library_collection_not_found" as const;

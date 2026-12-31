@@ -8,6 +8,7 @@ import {
   SubprocessError,
   type SubprocessTerminationReason,
 } from "@/api/lib/errors/tagged-errors";
+import { createBinaryFrameReader } from "@/api/lib/file-scan/binary-frame-reader";
 import {
   ZIP_NAME_CODE_PAGE_ENV,
   zipNameCodePageFromEnv,
@@ -344,14 +345,14 @@ const watchWorkerMemory = ({
         if (rss.bytes > maxRssBytes) {
           onExceeded();
         }
-        return;
+        break;
       }
       case "exited": {
-        return;
+        break;
       }
       case "unreadable": {
         onExceeded();
-        return;
+        break;
       }
       default: {
         rss satisfies never;
@@ -573,18 +574,34 @@ export type MessageWorker = {
   readToExit: () => Promise<Result<void, SubprocessError>>;
 };
 
-/**
- * Starts a worker that exchanges lines with its caller for as long as it
- * runs. The caller owns its lifetime: it must `readToExit` and `kill` it on
- * every path; the worker also ends when this process does.
- */
-export const openMessageWorker = ({
+type OpenStreamingWorkerOptions = {
+  readonly workerPath: string;
+  readonly maxRssBytes: number;
+  readonly overflowMessage: string;
+  readonly readStdout: (
+    stream: ReadableStream<Uint8Array>,
+    isKilled: () => boolean,
+  ) => Promise<"eof" | "ended" | "overflow">;
+};
+
+type StreamingWorkerCore = {
+  readonly pid: number;
+  readonly isKilled: () => boolean;
+  readonly readInput: () => ReadableStreamDefaultController<Uint8Array> | null;
+  readonly clearInput: () => void;
+  readonly kill: () => void;
+  readonly readToExit: () => Promise<Result<void, SubprocessError>>;
+};
+
+const openStreamingWorker = ({
   workerPath,
   maxRssBytes,
-  maxLineBytes,
-  onLine,
-}: OpenMessageWorkerOptions): Result<MessageWorker, SubprocessError> => {
-  const encoder = new TextEncoder();
+  overflowMessage,
+  readStdout,
+}: OpenStreamingWorkerOptions): Result<
+  StreamingWorkerCore,
+  SubprocessError
+> => {
   // Null once the worker reads no more: its exit is then the answer.
   let input: ReadableStreamDefaultController<Uint8Array> | null = null;
   const spawned = spawn({
@@ -623,15 +640,7 @@ export const openMessageWorker = ({
   const readToExit = async (): Promise<Result<void, SubprocessError>> => {
     const output = await Result.tryPromise(async () => {
       const [read] = await Promise.all([
-        readBoundedLines({
-          stream: subprocess.stdout,
-          maxLineBytes,
-          onLine: (line) => {
-            if (!killed) {
-              onLine(line);
-            }
-          },
-        }).finally(() => {
+        readStdout(subprocess.stdout, () => killed).finally(() => {
           // Nobody reads the worker any more, so it must not go on.
           subprocess.kill("SIGKILL");
         }),
@@ -644,13 +653,22 @@ export const openMessageWorker = ({
     const exitCode = await subprocess.exited;
     input = null;
     stopMemoryWatch();
-    if (Result.isError(output) || output.value === "overflow") {
+    if (Result.isOk(output) && output.value === "overflow") {
+      return Result.err(
+        new SubprocessError({
+          message: overflowMessage,
+          exitCode: null,
+          termination: null,
+        }),
+      );
+    }
+    if (Result.isError(output)) {
       return Result.err(
         new SubprocessError({
           message: "Worker output could not be read",
           exitCode: null,
           termination: null,
-          ...(Result.isError(output) ? { cause: output.error } : {}),
+          cause: output.error,
         }),
       );
     }
@@ -670,17 +688,153 @@ export const openMessageWorker = ({
 
   return Result.ok({
     pid: subprocess.pid,
-    send: (line) => {
-      const queued = Result.try(() => {
-        input?.enqueue(encoder.encode(`${line}\n`));
-      });
-      if (Result.isError(queued)) {
-        // The pipe closed first; the worker's exit says how it ended.
-        input = null;
-      }
+    isKilled: () => killed,
+    readInput: () => input,
+    clearInput: () => {
+      input = null;
     },
     kill,
     readToExit,
+  });
+};
+
+/**
+ * Starts a worker that exchanges lines with its caller for as long as it
+ * runs. The caller owns its lifetime: it must `readToExit` and `kill` it on
+ * every path; the worker also ends when this process does.
+ */
+export const openMessageWorker = ({
+  workerPath,
+  maxRssBytes,
+  maxLineBytes,
+  onLine,
+}: OpenMessageWorkerOptions): Result<MessageWorker, SubprocessError> => {
+  const encoder = new TextEncoder();
+  const opened = openStreamingWorker({
+    workerPath,
+    maxRssBytes,
+    overflowMessage: "Worker output could not be read",
+    readStdout: async (stream, isKilled) =>
+      await readBoundedLines({
+        stream,
+        maxLineBytes,
+        onLine: (line) => {
+          if (!isKilled()) {
+            onLine(line);
+          }
+        },
+      }),
+  });
+  if (Result.isError(opened)) {
+    return opened;
+  }
+  const core = opened.value;
+
+  return Result.ok({
+    pid: core.pid,
+    send: (line) => {
+      const queued = Result.try(() => {
+        core.readInput()?.enqueue(encoder.encode(`${line}\n`));
+      });
+      if (Result.isError(queued)) {
+        // The pipe closed first; the worker's exit says how it ended.
+        core.clearInput();
+      }
+    },
+    kill: core.kill,
+    readToExit: core.readToExit,
+  });
+};
+
+export const WORKER_FRAME_OVERFLOW_MESSAGE =
+  "Worker frame exceeded the allowed size";
+
+export type BinaryMessageWorker = {
+  readonly pid: number;
+  readonly sendFrame: (payload: Uint8Array) => boolean;
+  readonly kill: () => void;
+  readonly readToExit: () => Promise<Result<void, SubprocessError>>;
+};
+
+type OpenBinaryMessageWorkerOptions = {
+  readonly workerPath: string;
+  readonly maxRssBytes: number;
+  readonly maxFrameBytes: number;
+  readonly onFrame: (payload: Uint8Array) => void;
+};
+
+const readBoundedFrames = async ({
+  stream,
+  maxFrameBytes,
+  onFrame,
+}: {
+  stream: ReadableStream<Uint8Array>;
+  maxFrameBytes: number;
+  onFrame: (payload: Uint8Array) => void;
+}): Promise<"eof" | "overflow"> => {
+  const reader = createBinaryFrameReader({ maxFrameBytes, onFrame });
+  for await (const chunk of stream) {
+    if (reader.push(chunk) === "overflow") {
+      return "overflow";
+    }
+  }
+  return "eof";
+};
+
+/**
+ * Starts a long-lived worker exchanging 4-byte big-endian length-prefixed
+ * binary frames over stdin/stdout (no base64 inflation, no newline scans).
+ */
+export const openBinaryMessageWorker = ({
+  workerPath,
+  maxRssBytes,
+  maxFrameBytes,
+  onFrame,
+}: OpenBinaryMessageWorkerOptions): Result<
+  BinaryMessageWorker,
+  SubprocessError
+> => {
+  const opened = openStreamingWorker({
+    workerPath,
+    maxRssBytes,
+    overflowMessage: WORKER_FRAME_OVERFLOW_MESSAGE,
+    readStdout: async (stream, isKilled) =>
+      await readBoundedFrames({
+        stream,
+        maxFrameBytes,
+        onFrame: (frame) => {
+          if (!isKilled()) {
+            onFrame(frame);
+          }
+        },
+      }),
+  });
+  if (Result.isError(opened)) {
+    return opened;
+  }
+  const core = opened.value;
+
+  return Result.ok({
+    pid: core.pid,
+    sendFrame: (payload): boolean => {
+      const controller = core.readInput();
+      if (controller === null || core.isKilled()) {
+        return false;
+      }
+      const header = new Uint8Array(4);
+      new DataView(header.buffer).setUint32(0, payload.byteLength, false);
+      const queued = Result.try(() => {
+        controller.enqueue(header);
+        controller.enqueue(payload);
+      });
+      if (Result.isError(queued)) {
+        core.clearInput();
+        return false;
+      }
+      return true;
+    },
+    kill: core.kill,
+    readToExit: core.readToExit,
   });
 };
 

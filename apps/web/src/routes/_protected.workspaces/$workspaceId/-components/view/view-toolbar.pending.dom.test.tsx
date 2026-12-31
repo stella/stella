@@ -1107,6 +1107,27 @@ test("a playbook whose type has another name says so once, with both names and w
   ]);
 });
 
+test("a playbook that would drop an option in use names the option and the column", async () => {
+  const notices = await runFromMenu("Lease review", () =>
+    Response.json(
+      {
+        code: "property_option_in_use",
+        message: "Server wording",
+        optionsInUse: [{ option: "Lease", columns: ["Rent"] }],
+      },
+      { status: 409 },
+    ),
+  );
+  expect(notices).toEqual([
+    {
+      type: "error",
+      title: messages.workspaces.playbooks.runFailed,
+      description:
+        "The option “Lease” can't be renamed or removed. The condition of the column “Rent” uses it.",
+    },
+  ]);
+});
+
 test("a playbook whose type no longer exists does not repeat its title", async () => {
   const notices = await runFromMenu("Lease review", () =>
     Response.json(

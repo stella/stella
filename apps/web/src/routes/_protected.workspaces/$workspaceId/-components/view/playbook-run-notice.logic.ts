@@ -1,18 +1,20 @@
+import { PROPERTY_OPTION_IN_USE_CODE } from "@stll/api-contract/property-policy";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { APIError } from "@/lib/errors/api";
 
-const TYPE_REFUSAL_CODES: ReadonlySet<string> = new Set([
+const MATTER_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "playbook_document_type_renamed",
   "playbook_scope_unresolved",
+  PROPERTY_OPTION_IN_USE_CODE,
 ] as const satisfies readonly ApiRefusalCode[]);
 
-/** The run was refused because of the playbook's document type; the matter is
- *  unchanged, and the refusal's text says what the person can do. */
-export const isPlaybookTypeRefusal = (error: unknown): error is APIError =>
+/** The playbook does not go with the matter's columns or document types; the
+ *  matter is unchanged, and the refusal's text says what the person can do. */
+export const isPlaybookMatterRefusal = (error: unknown): error is APIError =>
   APIError.is(error) &&
   typeof error.code === "string" &&
-  TYPE_REFUSAL_CODES.has(error.code);
+  MATTER_REFUSAL_CODES.has(error.code);
 
 type AutoRunNotice =
   | { type: "started"; count: number }

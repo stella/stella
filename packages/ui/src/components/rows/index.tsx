@@ -148,7 +148,7 @@ const RowsSummary = ({ items, label }: RowsSummaryProps) => (
               <a
                 className={cn(
                   cell,
-                  "hover:bg-muted/50 focus-visible:ring-ring w-full outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                  "hover:bg-muted-subtle focus-visible:ring-ring w-full outline-none focus-visible:ring-2 focus-visible:ring-inset",
                 )}
                 href={item.href}
               >
@@ -876,7 +876,7 @@ const LinkRow = ({
         ),
         className: cn(
           ROW_BOX_CLASS,
-          "hover:bg-muted/50 focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent",
+          "hover:bg-muted-subtle focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent",
         ),
       },
       link === undefined

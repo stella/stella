@@ -129,7 +129,10 @@ import {
   contributorsOfRows,
   rowsOf,
 } from "@/features/library/contributors.logic";
-import { importFailureMessage } from "@/features/library/import-failure";
+import {
+  importFailureMessage,
+  libraryParseFailureKey,
+} from "@/features/library/import-failure";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -720,7 +723,7 @@ const LibraryWorkRow = ({
     <li
       className={cn(
         "group flex items-center gap-2 px-4 py-3",
-        isSelected ? "bg-muted/70" : "hover:bg-muted/35",
+        isSelected ? "bg-muted" : "hover:bg-muted-subtle",
       )}
     >
       <Button
@@ -750,7 +753,7 @@ const LibraryWorkRow = ({
                 {work.title}
               </TruncatedText>
               {statuteChip ? (
-                <span className="bg-muted/70 text-muted-foreground text-2xs inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+                <span className="bg-muted text-muted-foreground text-2xs inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
                   <BookTextIcon className="size-3" />
                   {statuteChip}
                 </span>
@@ -1630,15 +1633,15 @@ const useLibraryCatalogMutations = ({
               .readings.post(undefined, request),
           ),
       ),
-    onSuccess: ({ parseStatus }) => {
-      if (parseStatus === "ready") {
+    onSuccess: (result) => {
+      if (result.parseStatus === "ready") {
         stellaToast.success(t("internalLibrary.readAgainDone"));
         return;
       }
-      notifyUserError(
-        new Error(t("internalLibrary.statusReadAgainFailed")),
-        t("internalLibrary.statusReadAgainFailed"),
+      const message = t(
+        libraryParseFailureKey(result, "internalLibrary.statusReadAgainFailed"),
       );
+      notifyUserError(new Error(message), message);
     },
     onError: (error) => {
       notifyUserError(error, t(importFailureMessage(error)));

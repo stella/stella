@@ -209,15 +209,6 @@ export const fetchOlderVersions = async ({
 // version whose field is outside the paginated newest page (switch to an old
 // version, then reload). Kept off the versions cache key so it never refetches
 // the page; fired only when the active field isn't already loaded.
-type FieldFileData = {
-  versionNumber: number;
-  file: {
-    propertyId: string;
-    fileName: string;
-    mimeType: string;
-  } | null;
-};
-
 export const fieldFileOptions = ({
   workspaceId,
   entityId,
@@ -233,26 +224,14 @@ export const fieldFileOptions = ({
       ],
       enabled,
       retry: shouldRetryAPIRequest,
-      queryFn: async ({ signal }): Promise<FieldFileData> => {
+      queryFn: async ({ signal }) => {
         const response = await api
           .entities({ workspaceId })
           .entity({ entityId })
           .field({ fieldId })
           .file.get({ fetch: { signal } });
 
-        const { file, versionNumber } = unwrapApiResponse(response);
-        if (file === null) {
-          return { versionNumber, file: null };
-        }
-
-        return {
-          versionNumber,
-          file: {
-            propertyId: file.propertyId,
-            fileName: file.fileName,
-            mimeType: file.mimeType,
-          },
-        };
+        return unwrapApiResponse(response);
       },
     }),
     {

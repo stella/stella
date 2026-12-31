@@ -4891,7 +4891,7 @@ type PrepareChatContextResult = Result<
     /** What the latest user message links, as the caller can read it. */
     mentionedEntities: readonly MentionedEntity[];
   },
-  HandlerError<403 | 404 | 422 | 500> | SafeDbError
+  HandlerError<403 | 404 | 422 | 500 | 503> | SafeDbError
 >;
 
 /**

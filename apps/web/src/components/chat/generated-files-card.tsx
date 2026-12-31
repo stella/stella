@@ -377,10 +377,10 @@ const GeneratedFiles = ({
 
   return (
     <div
-      className="border-border bg-muted/30 my-1.5 overflow-hidden rounded-xl border"
+      className="border-border bg-muted-subtle my-1.5 overflow-hidden rounded-xl border"
       data-generated-files-card=""
     >
-      <div className="border-border/60 flex items-center justify-between gap-2 border-b px-3 py-2">
+      <div className="border-border-subtle flex items-center justify-between gap-2 border-b px-3 py-2">
         <span className="text-muted-foreground text-xs font-medium tabular-nums">
           {t("chat.generatedFiles.count", { count: items.length })}
         </span>
@@ -413,7 +413,7 @@ const GeneratedFiles = ({
         )}
       </div>
 
-      <ul className="divide-border/50 divide-y">
+      <ul className="divide-border-subtle divide-y">
         <CappedItems
           className="mx-2.5 my-1.5"
           items={items}
@@ -444,7 +444,7 @@ const GeneratedFiles = ({
 
             const rowContent = (
               <>
-                <span className="bg-background border-border/60 flex size-8 shrink-0 items-center justify-center rounded-lg border">
+                <span className="bg-background border-border-subtle flex size-8 shrink-0 items-center justify-center rounded-lg border">
                   <DocumentIcon
                     className="size-4 shrink-0"
                     fileName={item.title}
@@ -477,7 +477,7 @@ const GeneratedFiles = ({
                   "group/row flex items-center gap-2 px-2.5 py-2",
                   isUnavailable
                     ? "opacity-50"
-                    : "hover:bg-muted/60 focus-within:bg-muted/60",
+                    : "hover:bg-muted focus-within:bg-muted",
                 )}
                 key={item.key}
               >

@@ -42,7 +42,7 @@ export const CitationTreatmentBar = ({
         )
         .join(", ")}
       className={cn(
-        "bg-muted/40 flex h-1 w-full gap-px overflow-hidden rounded-full",
+        "bg-muted-subtle flex h-1 w-full gap-px overflow-hidden rounded-full",
         className,
       )}
       role="img"

@@ -14,7 +14,7 @@ export const LibraryRailFrame = ({
 }) => (
   <aside
     aria-label={label}
-    className="bg-muted/20 hidden w-56 shrink-0 flex-col border-e md:flex"
+    className="bg-muted-subtle hidden w-56 shrink-0 flex-col border-e md:flex"
   >
     {children}
   </aside>

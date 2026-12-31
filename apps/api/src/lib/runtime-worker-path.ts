@@ -12,6 +12,7 @@ const WORKER_DIR_ENV = "STELLA_WORKER_DIR";
 export const RUNTIME_WORKER_FILES = {
   chatScript: "chat-script-worker.js",
   documentMask: "document-mask-worker.js",
+  docxParser: "docx-parser-worker.js",
   extraction: "extraction-worker.js",
   officeEvidence: "office-evidence-worker.js",
   ocrLocal: "ocr-local-worker.js",
@@ -81,6 +82,14 @@ const physicalRuntimePath = (value: string | undefined): string | undefined => {
 
 export const runtimeWorkerDir = (): string | undefined =>
   physicalRuntimePath(process.env[WORKER_DIR_ENV]);
+
+/**
+ * Temporary emergency rollback switch (`STELLA_DOCX_PARSER_IN_PROCESS=1`) to
+ * bypass the light-lane DOCX worker subprocess without a release. Scheduled
+ * for removal after two weeks of production soak.
+ */
+export const isDocxParserInProcessFallback = (): boolean =>
+  process.env["STELLA_DOCX_PARSER_IN_PROCESS"] === "1";
 
 /**
  * Where a runtime path lives in a source checkout: the caller's

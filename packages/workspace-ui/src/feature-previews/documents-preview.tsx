@@ -64,7 +64,7 @@ export const DocumentsPreview = ({
     title={data.fileName}
   >
     <div className="flex h-full min-h-0">
-      <div className="bg-muted/50 flex min-w-0 flex-1 justify-center overflow-hidden px-4 pt-4">
+      <div className="bg-muted-subtle flex min-w-0 flex-1 justify-center overflow-hidden px-4 pt-4">
         {/* Document surfaces keep an LTR base even under an RTL interface. */}
         <article
           className="bg-card text-foreground text-2xs flex w-full max-w-md flex-col gap-2.5 rounded-t-sm border border-b-0 px-6 pt-6 font-serif leading-relaxed shadow-sm"

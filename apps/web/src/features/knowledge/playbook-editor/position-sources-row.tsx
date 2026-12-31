@@ -46,7 +46,7 @@ export const PositionSourcesRow = ({
         <ul className="flex min-w-0 flex-wrap items-center gap-1">
           {sources.map((source) => (
             <li
-              className="bg-muted/50 flex max-w-full min-w-0 items-center rounded-md ps-2 text-xs"
+              className="bg-muted-subtle flex max-w-full min-w-0 items-center rounded-md ps-2 text-xs"
               key={`${source.workspaceId}:${source.entityId}`}
             >
               <Button

@@ -131,7 +131,7 @@ export const EntryDayShell = ({
   headingId?: string;
 }) => (
   <section aria-labelledby={headingId}>
-    <div className="bg-muted/50 flex min-h-10 items-center gap-3 border-b px-4 py-1.5">
+    <div className="bg-muted-subtle flex min-h-10 items-center gap-3 border-b px-4 py-1.5">
       <Heading
         className="min-w-0 flex-1"
         id={headingId}

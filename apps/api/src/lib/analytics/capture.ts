@@ -494,7 +494,12 @@ export const captureObservedError = (
   });
 };
 
-const captureDetachedRejection = createDetached((error, context) => {
+/**
+ * Attach rejection capture to an already-started Promise without deferring
+ * via `afterTransactionsEnd()`. Use only for long-lived process/stream readers
+ * that must start immediately even inside a DB transaction scope.
+ */
+export const captureDetachedRejection = createDetached((error, context) => {
   captureError(error, {
     fingerprintKey: `detached.${context}`,
     scope: { type: "handler", handlerId: `detached.${context}` },

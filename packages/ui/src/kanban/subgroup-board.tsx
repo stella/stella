@@ -684,7 +684,7 @@ export const KanbanSubgroupBoard = <TRow,>({
                     <FoldedBandSlot
                       band={band}
                       className={cn(
-                        "border-border/60 border-b",
+                        "border-border-subtle border-b",
                         KANBAN_COLLAPSED_BAND_WIDTH_CLASS,
                       )}
                       key={spanKey(span)}
@@ -696,7 +696,7 @@ export const KanbanSubgroupBoard = <TRow,>({
                 }
                 return (
                   <div
-                    className="border-border/60 shrink-0 border-b"
+                    className="border-border-subtle shrink-0 border-b"
                     data-kanban-band={band.id}
                     key={spanKey(span)}
                     style={{ width: `${String(spanWidth(span))}px` }}
@@ -803,7 +803,7 @@ export const KanbanSubgroupBoard = <TRow,>({
 
           return (
             <section
-              className="border-border/60 border-b py-1 first:pt-0 last:border-b-0"
+              className="border-border-subtle border-b py-1 first:pt-0 last:border-b-0"
               key={groupValueKey(group.value)}
             >
               {/* The lane identity stays at the visible edge on both axes. */}
@@ -833,7 +833,7 @@ export const KanbanSubgroupBoard = <TRow,>({
                       laneReference !== null ? group.label : undefined
                     }
                     className={cn(
-                      "hover:bg-muted/60 flex items-center gap-2 rounded-lg px-2 text-start text-sm font-medium",
+                      "hover:bg-muted flex items-center gap-2 rounded-lg px-2 text-start text-sm font-medium",
                       KANBAN_CHROME_ROW_HEIGHT,
                       KANBAN_CHROME_TOGGLE_COARSE_TARGET_CLASS,
                     )}

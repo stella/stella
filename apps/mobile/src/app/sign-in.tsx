@@ -312,7 +312,7 @@ const SignInNoticeBanner = ({ notice }: { readonly notice: SignInNotice }) => {
   switch (notice.kind) {
     case "info":
       return (
-        <View className="border-border/60 bg-background/75 flex-row items-center gap-2.5 rounded-xl border px-3.5 py-2.5">
+        <View className="border-border-subtle bg-background/75 flex-row items-center gap-2.5 rounded-xl border px-3.5 py-2.5">
           <InfoIcon color={ui.mutedForeground} size={16} />
           <Text
             accessibilityLiveRegion="polite"

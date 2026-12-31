@@ -227,7 +227,7 @@ const PreviewParagraph = ({
           className={cn(
             "rounded-sm py-1.5 ps-3 pe-2",
             isConditional
-              ? "bg-accent/50 dark:bg-accent/30"
+              ? "bg-muted-subtle"
               : "bg-success/10 dark:bg-success/10",
           )}
           style={{ marginInlineStart: depth * LINE_OFFSET }}

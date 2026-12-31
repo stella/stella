@@ -88,5 +88,5 @@ export const ReviewOutOfDateNotice = ({
 
 const TONE_CLASS = {
   warning: "border-warning/30 bg-warning/10 text-warning-foreground",
-  muted: "border-border bg-muted/50 text-muted-foreground",
+  muted: "border-border bg-muted-subtle text-muted-foreground",
 } as const satisfies Record<ReviewOutOfDateTone, string>;

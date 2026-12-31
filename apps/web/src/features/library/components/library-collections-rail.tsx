@@ -535,7 +535,7 @@ const CollectionTreeRow = ({
           "group flex h-8 items-center gap-0.5 rounded-md pe-1 text-xs",
           isSelected
             ? "bg-accent text-foreground font-medium"
-            : "text-foreground hover:bg-muted/70",
+            : "text-foreground hover:bg-muted-subtle",
           isDropTarget ? "ring-primary bg-accent ring-1" : undefined,
         )}
         onDragLeave={() => onDragLeaveCollection(node.id)}

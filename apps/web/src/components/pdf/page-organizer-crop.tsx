@@ -421,7 +421,7 @@ const CropPreview = ({
   });
 
   return (
-    <div className="bg-muted/50 flex shrink-0 justify-center rounded-md p-6">
+    <div className="bg-muted-subtle flex shrink-0 justify-center rounded-md p-6">
       <div
         className="relative isolate w-full shadow-sm"
         dir="ltr"

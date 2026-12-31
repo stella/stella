@@ -144,7 +144,7 @@ export const AICellSourceCard = ({
             {statement.text}
             {statement.pages.map((page) => (
               <span
-                className="border-border bg-muted/64 text-foreground-strong-muted text-3xs ms-1 inline-flex shrink-0 items-center rounded-md border px-1 py-0 align-middle font-medium tracking-tight whitespace-nowrap"
+                className="border-border bg-muted text-foreground-strong-muted text-3xs ms-1 inline-flex shrink-0 items-center rounded-md border px-1 py-0 align-middle font-medium tracking-tight whitespace-nowrap"
                 key={page.key}
               >
                 {t("workspaces.pdf.selection.pageLocator", {
@@ -241,7 +241,7 @@ export const AICellSourceCard = ({
             onClick={onOpen}
             variant="plain"
           >
-            <span className="hover:bg-accent/40 flex w-full flex-col gap-2 rounded-lg p-3">
+            <span className="hover:bg-muted-subtle flex w-full flex-col gap-2 rounded-lg p-3">
               {cardContent}
             </span>
           </Button>
