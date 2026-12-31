@@ -723,7 +723,7 @@ where
       return Err(STOPPED.to_string());
     }
     let transcript = send(piece).await?;
-    if detected_language.is_none() {
+    if detected_language.is_none() && !transcript.text.trim().is_empty() {
       detected_language = transcript.detected_language;
     }
     texts.push(transcript.text.trim().to_string());

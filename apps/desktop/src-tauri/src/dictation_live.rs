@@ -1474,13 +1474,22 @@ impl<T: Transcribe> Transcription<T> {
       return text;
     }
     if !is_short_piece(samples, &text) {
+      // Only words enough to trust, in the script in question, show that the
+      // speaker really uses it; noise or a wrong label must not end the check.
       if let Some(lang) = detected_language
-        && !self.own_languages.contains(&lang)
+        && text.split_whitespace().count() > SHORT_PIECE_LANGUAGE_LIMIT.max_words
+        && !is_silence_hallucination(strip_trailing_subtitle_credit(&text))
+        && crate::dictation_language::text_mostly_foreign_script(
+          &text,
+          &self.own_languages,
+        )
       {
         self.own_languages.push(lang);
       }
       return text;
     }
+    // Optional, so it leaves a slot for every piece still queued.
+    let reserve = reserve.saturating_add(self.waiting.len());
     let Some(retry_language) = crate::dictation_language::language_to_ask_again(
       &text,
       detected_language,
@@ -1575,7 +1584,7 @@ impl<T: Transcribe> Transcription<T> {
         }
         if crate::dictation_language::text_mostly_foreign_script(
           cleaned,
-          &[retry_language],
+          &self.own_languages,
         ) {
           log_language_retry(
             &self.own_languages,
@@ -7922,6 +7931,88 @@ mod tests {
       assert_eq!(mock.calls.len(), 1, "{text}");
       assert_eq!(tally.requests, 1, "{text}");
     }
+  }
+
+  #[test]
+  fn a_long_piece_without_real_foreign_words_keeps_the_check_on() {
+    for (text, detected) in [
+      ("", "ru"),
+      ("Агов агов", "uk"),
+      ("Kupující zaplatí zálohu do deseti dnů od podpisu", "uk"),
+    ] {
+      let mock = LanguageMock::new([
+        CloudAnswer::Text {
+          text: text.into(),
+          detected_language: Some(detected),
+        },
+        CloudAnswer::Text {
+          text: "Привіт".into(),
+          detected_language: Some("uk"),
+        },
+        CloudAnswer::Text {
+          text: "Ahoj".into(),
+          detected_language: Some("cs"),
+        },
+      ]);
+      let mut tr = Transcription::new(mock, Destination::Cloud, false)
+        .with_own_languages(vec!["cs", "en"], None);
+      tr.add(0, speech(1, 6 * SECOND), Speech::Sustained);
+      tr.upload_due();
+      tr.add(1, speech(2, 2 * SECOND), Speech::Sustained);
+      let (result, mock, _) = tr.finish_tallied();
+      assert_eq!(result, Ok(format!("{text} Ahoj").trim().to_string()));
+      assert_eq!(mock.calls.len(), 3, "{text}");
+      assert_eq!(mock.calls[2].1, Some("cs"), "{text}");
+    }
+  }
+
+  #[test]
+  fn the_second_request_leaves_the_last_slot_to_a_queued_piece() {
+    let budget = CloudBudget::with_clock(|| Duration::ZERO);
+    for _ in 0..CLOUD_REQUESTS_PER_MINUTE - 2 {
+      assert!(budget.try_take(0));
+    }
+    let long = 58 * SECOND;
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Привіт".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::Text {
+        text: "druhá část".into(),
+        detected_language: Some("cs"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_budget(budget)
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 3 * SECOND), Speech::Sustained);
+    tr.add(1, speech(2, long), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("Привіт druhá část".to_string()));
+    assert_eq!(mock.calls.len(), 2);
+    assert_eq!(mock.calls[1].1, None);
+    assert_eq!(tally.cut_short, None);
+  }
+
+  #[test]
+  fn the_second_answer_may_be_in_any_script_of_the_speaker() {
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Γεια σου".into(),
+        detected_language: Some("el"),
+      },
+      CloudAnswer::Text {
+        text: "Good day".into(),
+        detected_language: Some("en"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["uk", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, _) = tr.finish_tallied();
+    assert_eq!(result, Ok("Good day".to_string()));
+    assert_eq!(mock.calls.len(), 2);
   }
 
   #[test]
