@@ -1,6 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { act, cleanup, render, waitFor } =
@@ -18,14 +23,13 @@ const nextMacrotask = async () =>
   });
 
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const CLEANING_UP = defaultMessages.transcribe.cleaned.running;
@@ -36,7 +40,11 @@ const CHANGED_EVENT = "dictation-preview-changed";
 type Snapshot = {
   stage: string;
   text: string;
+  floating?: boolean;
+  id?: number | null;
   skipKey?: string;
+  noSoundDevice?: string;
+  switchFailure?: "lidClosed" | "microphone" | null;
   finishKey?: string;
 };
 
@@ -51,6 +59,14 @@ const openPanel = (first: Snapshot) => {
             anchor: "top",
             cancel: "hidden",
             finishKey: null,
+            floating: false,
+            paused: false,
+            menuOpen: false,
+            switchFailure: null,
+            activeChoice: null,
+            icon: null,
+            id: null,
+            noSoundDevice: null,
             skipKey: "notTaken",
             ...snapshot,
           }
@@ -125,6 +141,32 @@ test("the first stage shown changes a live region that was there before", async 
   expect(container.querySelector("[aria-live=polite]")).toBe(region);
 });
 
+test.each(["listening", "hidden"])(
+  "the microphone warning appears and clears without a transcript in the %s stage",
+  async (stage) => {
+    const { container, change } = openPanel({ stage, text: "" });
+    await act(nextMacrotask);
+    const region = container.querySelector("[aria-live=polite]");
+    expect(region?.textContent).toBe("");
+
+    await change({
+      stage,
+      text: "",
+      noSoundDevice: "Built-in Microphone",
+    });
+    await waitFor(() => {
+      expect(region?.textContent.replaceAll(/[\u2068\u2069]/gu, "")).toContain(
+        "No sound from Built-in Microphone.",
+      );
+    });
+
+    await change({ stage, text: "" });
+    await waitFor(() => {
+      expect(region?.textContent).toBe("");
+    });
+  },
+);
+
 test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
   "a tap announces both ways to dictate with %s and yields to recording",
   async (finishKey) => {
@@ -152,6 +194,40 @@ test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
         defaultMessages.dictation.preview.locked,
       );
     });
+    expect(region?.textContent).toContain(`Finish: ${finishKey} · Cancel: Esc`);
     expect(region?.textContent).not.toContain("twice");
   },
 );
+
+test("refusing the built-in microphone while the lid is closed shows the lid-closed sentence", async () => {
+  const { container, change } = openPanel({
+    floating: true,
+    id: 7,
+    noSoundDevice: "AirPods Pro 3",
+    stage: "listening",
+    switchFailure: "lidClosed",
+    text: "",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(
+      defaultMessages.dictation.notice.lidClosedBody,
+    );
+  });
+  expect(container.textContent).not.toContain("Couldn’t switch");
+  expect(container.querySelector("[data-microphone-trigger]")).not.toBeNull();
+
+  await change({
+    floating: true,
+    id: 7,
+    noSoundDevice: "AirPods Pro 3",
+    stage: "listening",
+    switchFailure: "microphone",
+    text: "",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain("Couldn’t switch");
+  });
+  expect(container.textContent).not.toContain(
+    defaultMessages.dictation.notice.lidClosedBody,
+  );
+});

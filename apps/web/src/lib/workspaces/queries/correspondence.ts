@@ -5,6 +5,7 @@ import type {
   CorrespondenceAddress,
   CorrespondenceAddressResponse,
   CorrespondenceAuthResult,
+  CorrespondenceCoverings,
   CorrespondenceDetailResponse,
   CorrespondenceHandlingState,
   CorrespondenceListResponse,
@@ -59,6 +60,19 @@ export const uniqueCorrespondenceAddresses = (
  *  the same first page. */
 export const CORRESPONDENCE_PAGE_SIZE = 50;
 
+const NO_COVERINGS: CorrespondenceCoverings = { total: 0, items: [] };
+
+/**
+ * A record whose answer says nothing of coverings has none. They are optional
+ * while API and web revisions overlap during a rolling deploy; remove once
+ * `coverings` is part of the minimum supported API contract.
+ */
+const withStatedCoverings = <
+  TRecord extends { coverings?: CorrespondenceCoverings },
+>(
+  record: TRecord,
+) => ({ coverings: NO_COVERINGS, ...record });
+
 export const correspondenceInfiniteOptions = (
   workspaceId: string,
   limit: number,
@@ -79,7 +93,8 @@ export const correspondenceInfiniteOptions = (
             },
             fetch: { signal },
           });
-        return unwrapApiResponse(response);
+        const page = unwrapApiResponse(response);
+        return { ...page, items: page.items.map(withStatedCoverings) };
       },
       initialPageParam: getInitialCorrespondencePageParam(),
       getNextPageParam: (page) => page.nextCursor ?? undefined,
@@ -103,7 +118,8 @@ export const correspondenceByIdOptions = (
           .workspaces({ workspaceId })
           .correspondence({ correspondenceId })
           .get({ fetch: { signal } });
-        return unwrapApiResponse(response);
+        const message = unwrapApiResponse(response);
+        return { ...message, record: withStatedCoverings(message.record) };
       },
     }),
     {

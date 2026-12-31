@@ -10,6 +10,11 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { extractStyleSetFile } from "@/api/lib/style-sets";
 
@@ -64,26 +69,42 @@ const config = {
   },
   params: paramsSchema,
   body: bodySchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
+  async function* ({
+    request,
+    safeDb,
+    session,
+    user,
+    params,
+    body,
+    recordAuditEvent,
+  }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const existing = yield* Result.await(
-      safeDb(async (tx) => {
-        const [styleSet] = await tx
-          .select({ name: styleSets.name })
-          .from(styleSets)
-          .where(
-            and(
-              eq(styleSets.id, params.styleSetId),
-              eq(styleSets.organizationId, session.activeOrganizationId),
-              isNull(styleSets.deletedAt),
-            ),
-          )
-          .limit(1);
-        return styleSet;
-      }),
+      budget.read(
+        async () =>
+          await safeDb(async (tx) => {
+            const [styleSet] = await tx
+              .select({ name: styleSets.name })
+              .from(styleSets)
+              .where(
+                and(
+                  eq(styleSets.id, params.styleSetId),
+                  eq(styleSets.organizationId, session.activeOrganizationId),
+                  isNull(styleSets.deletedAt),
+                ),
+              )
+              .limit(1);
+            return styleSet;
+          }),
+      ),
     );
     if (!existing) {
       return Result.err(
@@ -92,19 +113,22 @@ export default createSafeRootHandler(
     }
 
     const file = yield* Result.await(
-      extractStyleSetFile(body.styleSource, existing.name),
+      extractStyleSetFile(body.styleSource, existing.name, budget),
     );
     const row = yield* Result.await(
-      replaceStoredStyleSet({
-        safeDb,
-        organizationId: session.activeOrganizationId,
-        styleSetId: params.styleSetId,
-        replacementName: { type: "preserve" },
-        file,
-        expectedUpdatedAt: body.expectedUpdatedAt,
-        editorId: user.id,
-        recordAuditEvent,
-      }),
+      budget.store(
+        async () =>
+          await replaceStoredStyleSet({
+            safeDb,
+            organizationId: session.activeOrganizationId,
+            styleSetId: params.styleSetId,
+            replacementName: { type: "preserve" },
+            file,
+            expectedUpdatedAt: body.expectedUpdatedAt,
+            editorId: user.id,
+            recordAuditEvent,
+          }),
+      ),
     );
     return Result.ok({ id: row.id, name: row.name, updatedAt: row.updatedAt });
   },

@@ -11,19 +11,35 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 });
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { isFolioBlockId } = await import("@stll/folio-react");
 const { CHAT_DOCUMENT_PASSAGE_MAX_CHARS, toChatSourceCitationHref } =
   await import("@stll/api-contract");
 const { toSafeId } = await import("@/lib/safe-id");
 const { DocumentIcon } = await import("@/components/document-icon");
-const { documentFormat } = await import("@stll/api-contract/document-format");
+const { CHIP_ICON_CLASS } = await import("@/components/chip-scale");
 const { DOCX_MIME_TYPE, PDF_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } =
   await import("@stll/api-contract/mime-types");
 const { sourceCitationMimeType } = await import("./citation-file-type.logic");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
+const { memoryAttributionOptions } =
+  await import("@/components/chat/chat-memory-attribution");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
+
+const USER = {
+  activeOrganizationId: "org_1",
+  email: "member@example.com",
+  id: "user_1",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 
 afterEach(async () => {
   await act(async () => {
@@ -68,6 +84,11 @@ const TARGETS = {
   "docx-folio": docxTarget,
   "pdf-bates": pdfTarget,
   "pdf-passage": pdfPassageTarget,
+  "document-version": {
+    ...identity,
+    type: "document-version",
+    mimeType: XLSX_MIME_TYPE,
+  },
 } satisfies {
   [K in ChatSourceCitationTarget["type"]]: Extract<
     ChatSourceCitationTarget,
@@ -100,7 +121,7 @@ const renderChip = (href: string, workspaceId?: string) =>
 
 const sharedGlyph = (mimeType: string): string => {
   const view = render(
-    <DocumentIcon className="size-3 shrink-0" mimeType={mimeType} />,
+    <DocumentIcon className={CHIP_ICON_CLASS.text} mimeType={mimeType} />,
   );
   const html = view.container.innerHTML;
   view.unmount();
@@ -121,13 +142,14 @@ describe("inline citation chips draw the cited file's type", () => {
       Object.fromEntries(
         Object.values(TARGETS).map((target) => [
           target.type,
-          documentFormat(sourceCitationMimeType(target.type)).kind,
+          sourceCitationMimeType(target),
         ]),
       ),
     ).toEqual({
-      "docx-folio": "word",
-      "pdf-bates": "pdf",
-      "pdf-passage": "pdf",
+      "docx-folio": DOCX_MIME_TYPE,
+      "pdf-bates": PDF_MIME_TYPE,
+      "pdf-passage": PDF_MIME_TYPE,
+      "document-version": XLSX_MIME_TYPE,
     });
   });
 
@@ -141,6 +163,16 @@ describe("inline citation chips draw the cited file's type", () => {
   test("a Bates citation draws the shared PDF glyph", () => {
     const view = renderChip(toChatSourceCitationHref(TARGETS["pdf-bates"]));
     expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
+  });
+
+  test("a cited version draws the glyph of its own file type", () => {
+    const view = renderChip(
+      toChatSourceCitationHref(TARGETS["document-version"]),
+    );
+    expect(chipGlyph(view.container)).toBe(sharedGlyph(XLSX_MIME_TYPE));
+    expect(view.container.querySelector("button")?.textContent).toBe(
+      CHIP_LABEL,
+    );
   });
 
   test("a #folio block citation draws the shared Word glyph", () => {
@@ -178,24 +210,78 @@ describe("inline citation chips draw the cited file's type", () => {
 });
 
 describe("a document passage citation", () => {
-  test("renders a PDF chip that says on hover it opens the passage", async () => {
-    const view = renderChip(toChatSourceCitationHref(pdfPassageTarget));
-    const chip = view.container.querySelector("button");
+  test.each(["matching", "stale"])(
+    "focus previews only the cited PDF version (%s)",
+    async (version) => {
+      const requests: string[] = [];
+      const previousFetch = globalThis.fetch;
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL) => {
+          const url = new Request(input).url;
+          requests.push(url);
+          if (url === "https://example.test/lease.pdf") {
+            return new Response(
+              await Bun.file(
+                new URL(
+                  "../../routes/dev/-components/fit-width.pdf",
+                  import.meta.url,
+                ),
+              ).arrayBuffer(),
+            );
+          }
+          if (url.includes("/files/")) {
+            return Response.json({
+              kind: "file",
+              fileName: "Lease.pdf",
+              mimeType: PDF_MIME_TYPE,
+              presignedUrl: "https://example.test/lease.pdf",
+            });
+          }
+          return Response.json({
+            entityVersionId:
+              version === "matching"
+                ? identity.entityVersionId
+                : "another-version",
+            file: { mimeType: PDF_MIME_TYPE },
+          });
+        },
+        { preconnect: () => undefined },
+      );
+      try {
+        const view = renderChip(toChatSourceCitationHref(pdfPassageTarget));
+        expect(requests).toEqual([]);
+        const chip = view.container.querySelector("button");
 
-    expect(chip?.textContent).toBe(CHIP_LABEL);
-    expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
-    // One hint trigger: a second one on the label inside would take the
-    // hover over the label, and the chip's own tooltip would never open.
-    expect(chip?.dataset["baseUiTooltipTrigger"]).toBeDefined();
-    expect(chip?.querySelector("[data-base-ui-tooltip-trigger]")).toBeNull();
-    await act(async () => {
-      chip?.focus();
-      await Promise.resolve();
-    });
-    expect(
-      await view.findByText(messages.chat.documentPassageCitation),
-    ).toBeTruthy();
-  });
+        expect(chip?.textContent).toBe(CHIP_LABEL);
+        expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
+        // One hint trigger: a second one on the label inside would take the
+        // hover over the label, and the chip's own tooltip would never open.
+        expect(chip?.dataset["slot"]).toBe("preview-card-trigger");
+        expect(
+          chip?.querySelector("[data-base-ui-tooltip-trigger]"),
+        ).toBeNull();
+        await act(async () => {
+          chip?.focus();
+          await Promise.resolve();
+        });
+        expect(
+          await view.findByText(messages.chat.documentPassageCitation),
+        ).toBeTruthy();
+        if (version === "matching") {
+          expect(await view.findByText("Lease.pdf")).toBeTruthy();
+          expect(requests.at(-1)).toBe("https://example.test/lease.pdf");
+        } else {
+          await waitFor(() => expect(requests).toHaveLength(1));
+          expect(view.getByText(pdfPassageTarget.text)).toBeTruthy();
+        }
+        expect(requests.at(0)).toContain(
+          `/entity/${identity.entityId}/field/${identity.fieldId}/file`,
+        );
+      } finally {
+        globalThis.fetch = previousFetch;
+      }
+    },
+  );
 
   test("a quote the server could not verify renders as plain text", () => {
     const view = renderChip("#stella-unresolved-ref");
@@ -338,4 +424,95 @@ test("a cell citation renders as a chip carrying its label", async () => {
   expect(view.container.textContent).toBe(CHIP_LABEL);
   expect(view.container.querySelector("a")).toBeNull();
   expect(view.container.querySelector("svg")).not.toBeNull();
+});
+
+describe("a memory citation", () => {
+  const MEMORY_ID = "55555555-5555-4555-8555-555555555555";
+  const memory = {
+    id: MEMORY_ID,
+    content: "Northstar is being sold in Q4.",
+    kind: "fact",
+    pinned: false,
+    scope: "user",
+    status: "active",
+    workspaceId: null,
+  };
+  const renderCitation = (href: string, answer: () => Response) => {
+    globalThis.fetch = Object.assign(async () => answer(), {
+      preconnect: () => undefined,
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <AuthenticatedUserProvider user={USER}>
+            <StreamdownMentionLink href={href} interactive>
+              {CHIP_LABEL}
+            </StreamdownMentionLink>
+          </AuthenticatedUserProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    /** How the read of a memory went; undefined when none was made. */
+    const read = () =>
+      client
+        .getQueryCache()
+        .findAll({
+          queryKey: memoryAttributionOptions(USER.id, MEMORY_ID).queryKey.slice(
+            0,
+            2,
+          ),
+        })
+        .at(0)?.state.status;
+    return { read, view };
+  };
+  const chip = (view: ReturnType<typeof render>) =>
+    view.container.querySelector('[data-chip-kind="reference"]');
+
+  test("a memory the viewer can read is a chip that opens it", async () => {
+    const { view } = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
+      Response.json(memory),
+    );
+    await waitFor(() => expect(chip(view)).not.toBeNull());
+    const trigger = view.getByRole("button", { name: CHIP_LABEL });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(trigger);
+    expect(await view.findByText(memory.content)).toBeDefined();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(trigger);
+    await waitFor(() =>
+      expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+    );
+  });
+
+  test("an archived memory is its plain words", async () => {
+    const { read, view } = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
+      Response.json({ ...memory, status: "archived" }),
+    );
+    await waitFor(() => expect(read()).toBe("success"));
+    expect(chip(view)).toBeNull();
+    expect(view.container.textContent).toBe(CHIP_LABEL);
+  });
+
+  test("an invented, forgotten or walled memory is its plain words", async () => {
+    const { read, view } = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
+      Response.json({ message: "Memory not found" }, { status: 404 }),
+    );
+    await waitFor(() => expect(read()).toBe("error"));
+    expect(chip(view)).toBeNull();
+    expect(view.container.textContent).toBe(CHIP_LABEL);
+    expect(view.container.querySelector("a")).toBeNull();
+  });
+
+  test("a link that names no memory is its plain words", () => {
+    const { read, view } = renderCitation("#stella-memory=mem_1", () =>
+      Response.json(memory),
+    );
+    expect(read()).toBeUndefined();
+    expect(chip(view)).toBeNull();
+    expect(view.container.querySelector("a")).toBeNull();
+    expect(view.container.textContent).toBe(CHIP_LABEL);
+  });
 });

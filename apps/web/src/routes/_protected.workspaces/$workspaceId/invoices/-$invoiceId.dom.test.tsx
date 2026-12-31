@@ -2,12 +2,14 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   afterAll,
   afterEach,
+  describe,
   expect,
   setSystemTime,
   spyOn,
   test,
 } from "bun:test";
 
+import type { BlockedInvoiceDocument } from "@stll/api-contract/invoice-report";
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -33,8 +35,9 @@ const bootstrapFetch = Object.assign(async () => Response.json(null), {
 
 globalThis.fetch = bootstrapFetch;
 
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const { cleanup, render, waitFor, fireEvent, act, within } =
   await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
@@ -192,16 +195,23 @@ class InvoiceStatusServer {
   readable = true;
   /** Whether opening the page first reads the invoice, as the route does. */
   routeReads = false;
+  readonly original: Invoice;
   status: InvoiceStatus;
-  updatedAt = invoice.updatedAt;
-  buyerName: string = invoice.buyerName;
+  updatedAt: Invoice["updatedAt"];
+  buyerName: Invoice["buyerName"];
+  totalAmount: Invoice["totalAmount"];
   /** Holds back the answer to every read until it settles. */
   held: Promise<undefined> | undefined;
   /** The version each transition was decided on. */
   readonly versions: unknown[] = [];
+  readonly requests: unknown[] = [];
 
-  constructor(status: InvoiceStatus) {
-    this.status = status;
+  constructor(original: Invoice) {
+    this.original = original;
+    this.status = original.status;
+    this.updatedAt = original.updatedAt;
+    this.buyerName = original.buyerName;
+    this.totalAmount = original.totalAmount;
   }
 
   async answer(request: Request): Promise<Response> {
@@ -211,9 +221,10 @@ class InvoiceStatusServer {
       }
       await this.held;
       return Response.json({
-        ...invoice,
+        ...this.original,
         status: this.status,
         buyerName: this.buyerName,
+        totalAmount: this.totalAmount,
         updatedAt: this.updatedAt,
       });
     }
@@ -223,6 +234,7 @@ class InvoiceStatusServer {
         ? String(body.action)
         : panic("A transition names its action");
     this.actions.push(action);
+    this.requests.push(body);
     const version =
       typeof body === "object" && body !== null && "expectedUpdatedAt" in body
         ? body.expectedUpdatedAt
@@ -234,7 +246,9 @@ class InvoiceStatusServer {
       return loseReply(this.lostAs);
     }
     const move =
-      API_TRANSITIONS[action] ?? panic("Unknown invoice action", action);
+      API_TRANSITIONS[
+        action === "finalize_with_payment_instruction" ? "finalize" : action
+      ] ?? panic("Unknown invoice action", action);
     if (!move.from.includes(this.status)) {
       return Response.json(
         {
@@ -316,7 +330,11 @@ const mountInvoice = async (
     { preconnect: () => undefined },
   );
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    defaultOptions: {
+      // Without a connection a write fails at once, as in the app.
+      ...createAppQueryClient().getDefaultOptions(),
+      queries: { retry: false, staleTime: Infinity },
+    },
   });
   client.setQueryData(roleOptions.queryKey, role);
   client.setQueryData(activeMemberOptions.queryKey, {
@@ -628,6 +646,39 @@ test("editing an invoice saves only the edited fields and keeps a colleague's ne
   client.clear();
 });
 
+test("an edit whose answer is lost names the connection and keeps what was typed", async () => {
+  const { client, view } = await openEditForm();
+  const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
+  const answer = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "PATCH") {
+        throw new TypeError("Failed to fetch");
+      }
+      return await answer(request);
+    },
+    { preconnect: () => undefined },
+  );
+  try {
+    const reference = view.getByLabelText(messages.common.reference);
+    fireEvent.change(reference, { target: { value: "PO-42" } });
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+    });
+
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(toast.mock.calls.at(0)?.[0]).toMatchObject({
+      title: messages.common.networkError,
+    });
+    expect(view.getByDisplayValue("PO-42")).toBe(reference);
+  } finally {
+    toast.mockRestore();
+    view.unmount();
+    client.clear();
+  }
+});
+
 test("a field put back to its opening value keeps a colleague's newer one", async () => {
   const { client, view } = await openEditForm();
   const notes = view.getByLabelText(messages.common.notes);
@@ -786,14 +837,14 @@ const mountStatusActions = async (
   status: InvoiceStatus,
   { shown = {}, sending = false }: StatusPageOptions = {},
 ) => {
-  const server = new InvoiceStatusServer(status);
+  const server = new InvoiceStatusServer({ ...invoice, ...shown, status });
   const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
   const { client, view, history } = await mountInvoice(
     "member",
     sending,
     sending,
     sending ? [PAST_SEND] : [],
-    { ...invoice, ...shown, status },
+    server.original,
     server,
   );
   const findButton = async (name: string) =>
@@ -822,6 +873,74 @@ const mountStatusActions = async (
     },
   };
 };
+
+test.each([
+  ["vat_mix", messages.billing.invoiceComposer.xmlVatMix],
+  [
+    "seller_registration",
+    messages.billing.invoiceComposer.xmlSellerRegistration,
+  ],
+] as const)(
+  "a member requesting UBL sees the affected invoice and a translated %s reason",
+  async (reason, explanation) => {
+    const page = await mountStatusActions("sent");
+    const original = globalThis.fetch;
+    const exports: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (
+          !new URL(request.url).pathname.endsWith(
+            `/invoices/${WORKSPACE_ID}/export`,
+          )
+        ) {
+          return await original(request);
+        }
+        exports.push(await request.json());
+        const blocked = {
+          invoiceId: INVOICE_ID,
+          workspaceId: WORKSPACE_ID,
+          documentType: "invoice",
+          number: invoice.invoiceNumber,
+          sellerName: "Example Law Office",
+          reason,
+        } satisfies BlockedInvoiceDocument;
+        return Response.json(
+          {
+            code: "invoice_report_import_unsupported",
+            message: "Unsupported format",
+            blockedInvoiceNumbers: [blocked.number],
+            blockedInvoiceDocuments: [blocked],
+          },
+          { status: 409 },
+        );
+      },
+      { preconnect: original.preconnect },
+    );
+    try {
+      await page.press(messages.clauses.export);
+      const item = await page.view.findByRole("menuitem", { name: /^UBL /u });
+      await act(async () => {
+        fireEvent.click(item);
+      });
+      const dialog = await page.view.findByRole("dialog", {
+        name: messages.billing.invoiceComposer.xmlBlocked,
+      });
+      expect(exports).toEqual([{ format: "ubl", invoiceIds: [INVOICE_ID] }]);
+      expect(dialog.textContent).toContain(explanation);
+      expect(dialog.textContent).toContain(
+        messages.billing.invoiceComposer.xmlLimits,
+      );
+      expect(within(dialog).getByRole("link").getAttribute("href")).toBe(
+        `/workspaces/${WORKSPACE_ID}/invoices/${INVOICE_ID}`,
+      );
+      expect(page.toast).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = original;
+      page.close();
+    }
+  },
+);
 
 const STATUS = "[data-slot=list-item-status]";
 const STATUS_LABELS = messages.billing.invoices.statuses;
@@ -1082,6 +1201,134 @@ test("an unconfirmed transition that a later read finds undone reports it once",
   }
 });
 
+describe("finalising while the connection goes", () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  /** Drops the connection at one moment of the finalising. */
+  const finaliseLosing = async (
+    page: Awaited<ReturnType<typeof mountStatusActions>>,
+    moment: "click" | "write" | "read",
+  ) => {
+    const answer = page.server.answer.bind(page.server);
+    const back = Promise.withResolvers<undefined>();
+    const reads: ("online" | "offline")[] = [];
+    if (moment === "read") {
+      page.server.held = back.promise;
+    }
+    spyOn(page.server, "answer").mockImplementation(async (request) => {
+      if (request.method === "GET") {
+        reads.push(onlineManager.isOnline() ? "online" : "offline");
+      }
+      if ((request.method === "GET") === (moment === "read")) {
+        onlineManager.setOnline(false);
+      }
+      return await answer(request);
+    });
+    if (moment === "click") {
+      onlineManager.setOnline(false);
+    }
+    await page.press(messages.billing.invoices.finalize);
+    return {
+      reads,
+      reconnect: async () =>
+        await act(async () => {
+          back.resolve(undefined);
+          onlineManager.setOnline(true);
+        }),
+    };
+  };
+
+  test("without one at the click says so at once, then that it did not happen", async () => {
+    const page = await mountStatusActions("draft");
+    page.server.lostReply = "before_commit";
+    try {
+      const { reads, reconnect } = await finaliseLosing(page, "click");
+      await page.view.findByRole("alert");
+      await page.settled();
+      expect(reads).toEqual([]);
+      expect(page.toast).not.toHaveBeenCalled();
+
+      await reconnect();
+      await waitFor(() => expect(page.toast).toHaveBeenCalledTimes(1));
+      expect(page.view.queryByRole("alert")).toBeNull();
+      expect(page.server.actions).toEqual(["finalize"]);
+      expect(page.server.status).toBe("draft");
+    } finally {
+      page.close();
+    }
+  });
+
+  test.each([
+    { lostReply: "after_commit", shown: "finalized", notices: 0 },
+    { lostReply: "before_commit", shown: "draft", notices: 1 },
+  ] as const)(
+    "lost just as the $shown invoice arrives still counts that answer",
+    async ({ lostReply, shown, notices }) => {
+      const page = await mountStatusActions("draft");
+      page.server.lostReply = lostReply;
+      const { queryKey } = invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      });
+      const cache = page.client.getQueryCache();
+      const unsubscribe = cache.subscribe((event) => {
+        if (
+          event.type === "updated" &&
+          event.action.type === "success" &&
+          event.query === cache.find({ queryKey })
+        ) {
+          onlineManager.setOnline(false);
+        }
+      });
+      try {
+        await page.press(messages.billing.invoices.finalize);
+        await page.settled();
+
+        expect(
+          await page.view.findByText(STATUS_LABELS[shown], {
+            selector: STATUS,
+          }),
+        ).toBeDefined();
+        await waitFor(() =>
+          expect(page.view.queryAllByRole("alert").length).toBe(0),
+        );
+        expect(onlineManager.isOnline()).toBe(false);
+        expect(page.toast).toHaveBeenCalledTimes(notices);
+      } finally {
+        unsubscribe();
+        page.close();
+      }
+    },
+  );
+
+  test.each([{ moment: "write" }, { moment: "read" }] as const)(
+    "lost during the $moment says so at once, then shows the new status",
+    async ({ moment }) => {
+      const page = await mountStatusActions("draft");
+      page.server.lostReply = "after_commit";
+      try {
+        const { reconnect } = await finaliseLosing(page, moment);
+        await page.view.findByRole("alert");
+        await page.settled();
+
+        await reconnect();
+        expect(
+          await page.view.findByText(STATUS_LABELS.finalized, {
+            selector: STATUS,
+          }),
+        ).toBeDefined();
+        expect(page.view.queryByRole("alert")).toBeNull();
+        expect(page.server.actions).toEqual(["finalize"]);
+        expect(page.toast).not.toHaveBeenCalled();
+      } finally {
+        page.close();
+      }
+    },
+  );
+});
+
 test("a transition the automatic refresh finds undone is reported too", async () => {
   const page = await mountStatusActions("draft");
   page.server.lostReply = "before_commit";
@@ -1195,6 +1442,180 @@ test("an action someone else already took shows the new status without a failure
 });
 
 const EDITED_AT = "2026-01-16T09:00:00.000Z";
+
+test("review the buyer, amount and requested method before issuing", async () => {
+  const page = await mountStatusActions("draft", {
+    shown: {
+      paymentInstruction: "card",
+      currency: "CZK",
+      totalAmount: cents(435_600),
+      finalizedAt: null,
+    },
+  });
+  try {
+    expect(
+      await page.view.findByText(
+        messages.billing.invoices.payments.methods.card,
+      ),
+    ).toBeDefined();
+    await page.press(messages.billing.invoiceComposer.issueInvoice);
+    const review = within(await page.view.findByRole("alertdialog"));
+    expect(
+      review.getByText(messages.billing.invoices.payments.methods.card),
+    ).toBeDefined();
+    const { formatCurrencyAmount } =
+      await import("@/components/billing/format-currency");
+    expect(review.getByText("Kovář Legal")).toBeDefined();
+    expect(
+      review.getByText(formatCurrencyAmount(435_600, "CZK"), {
+        normalizer: (value) => value,
+      }),
+    ).toBeDefined();
+    expect(
+      review.queryByText(messages.billing.invoiceComposer.instructionNotice),
+    ).toBeNull();
+    const copy = messages.billing.invoiceComposer;
+    expect(review.getByText(copy.instructionReview)).toBeDefined();
+    const limits = review.getByRole("button", { name: copy.xmlPaymentLimits });
+    await act(async () => {
+      fireEvent.click(limits);
+    });
+    const details = within(
+      await page.view.findByRole("dialog", {
+        name: copy.xmlFormats,
+      }),
+    );
+    expect(details.getByText(copy.xmlCompanyMethod)).toBeDefined();
+    expect(details.getByText(copy.xmlSlovakInvoice)).toBeDefined();
+    await act(async () => {
+      fireEvent.click(limits);
+    });
+    await waitFor(() =>
+      expect(
+        page.view.queryByRole("dialog", { name: copy.xmlFormats }) === null,
+      ).toBe(true),
+    );
+    expect(page.server.requests).toEqual([]);
+    await act(async () => {
+      fireEvent.click(
+        review.getByRole("button", {
+          name: messages.billing.invoiceComposer.issueInvoice,
+        }),
+      );
+    });
+    await page.findButton(messages.billing.invoices.markSent);
+    expect(page.server.requests).toEqual([
+      {
+        action: "finalize_with_payment_instruction",
+        expectedUpdatedAt: invoice.updatedAt,
+        confirmPaymentInstruction: { method: "card", xml: "unavailable" },
+      },
+    ]);
+  } finally {
+    page.close();
+  }
+});
+
+test.each([true, false])(
+  "an edited cash draft needs a fresh review (refreshed before confirmation: %s)",
+  async (refreshedBeforeConfirmation) => {
+    const page = await mountStatusActions("draft", {
+      shown: {
+        paymentInstruction: "cash",
+        currency: "CZK",
+        totalAmount: cents(435_600),
+        finalizedAt: null,
+      },
+    });
+    try {
+      const { formatCurrencyAmount } =
+        await import("@/components/billing/format-currency");
+      await page.press(messages.billing.invoiceComposer.issueInvoice);
+      const review = within(await page.view.findByRole("alertdialog"));
+      expect(
+        review.getByText(messages.billing.invoices.payments.methods.cash),
+      ).toBeDefined();
+      expect(
+        review.getByText(messages.billing.invoiceComposer.instructionReview),
+      ).toBeDefined();
+      const answer = async (label: string) => {
+        const dialog = within(await page.view.findByRole("alertdialog"));
+        await act(async () => {
+          fireEvent.click(dialog.getByRole("button", { name: label }));
+        });
+      };
+      page.server.updatedAt = EDITED_AT;
+      page.server.buyerName = "Edited buyer";
+      page.server.totalAmount = cents(512_900);
+      if (refreshedBeforeConfirmation) {
+        await act(async () => {
+          await page.client.invalidateQueries();
+        });
+        await waitFor(() =>
+          expect(document.body.textContent).toContain("Edited buyer"),
+        );
+        expect(review.getByText("Kovář Legal")).toBeDefined();
+      }
+      await answer(messages.billing.invoiceComposer.issueInvoice);
+      await page.view.findByText(messages.billing.invoices.changedMeanwhile);
+      const changed = within(await page.view.findByRole("alertdialog"));
+      expect(
+        changed.queryByRole("button", {
+          name: messages.billing.invoiceComposer.issueInvoice,
+        }),
+      ).toBeNull();
+      expect(
+        changed.queryByText(messages.billing.invoiceComposer.instructionReview),
+      ).toBeNull();
+      expect(
+        changed.queryByText(messages.billing.invoiceComposer.xmlPaymentLimits),
+      ).toBeNull();
+      expect(page.server.status).toBe("draft");
+      await waitFor(() =>
+        expect(document.body.textContent).toContain("Edited buyer"),
+      );
+      expect(changed.getByText("Kovář Legal")).toBeDefined();
+      expect(changed.queryByText("Edited buyer")).toBeNull();
+      expect(
+        changed.getByText(formatCurrencyAmount(435_600, "CZK"), {
+          normalizer: (value) => value,
+        }),
+      ).toBeDefined();
+      const request = {
+        action: "finalize_with_payment_instruction",
+        expectedUpdatedAt: invoice.updatedAt,
+        confirmPaymentInstruction: { method: "cash", xml: "unavailable" },
+      };
+      const staleRequests = refreshedBeforeConfirmation ? [] : [request];
+      expect(page.server.requests).toEqual(staleRequests);
+      expect(page.toast).not.toHaveBeenCalled();
+      await answer(messages.common.back);
+      await waitFor(() =>
+        expect(page.view.queryByRole("alertdialog") === null).toBe(true),
+      );
+      await page.press(messages.billing.invoiceComposer.issueInvoice);
+      const reopened = within(await page.view.findByRole("alertdialog"));
+      expect(reopened.getByText("Edited buyer")).toBeDefined();
+      expect(
+        reopened.getByText(formatCurrencyAmount(512_900, "CZK"), {
+          normalizer: (value) => value,
+        }),
+      ).toBeDefined();
+      expect(
+        reopened.getByText(messages.billing.invoices.payments.methods.cash),
+      ).toBeDefined();
+      await answer(messages.billing.invoiceComposer.issueInvoice);
+      await page.findButton(messages.billing.invoices.markSent);
+      expect(page.server.status).toBe("finalized");
+      expect(page.server.requests).toEqual([
+        ...staleRequests,
+        { ...request, expectedUpdatedAt: EDITED_AT },
+      ]);
+    } finally {
+      page.close();
+    }
+  },
+);
 
 test("finalizing an invoice someone edited meanwhile issues nothing until the edit was shown", async () => {
   const page = await mountStatusActions("draft");
@@ -1357,6 +1778,7 @@ const BILLED_LINE = {
   releasedAt: null,
   creditedLineId: null,
   creditedById: null,
+  unreservedLineNet: null,
   workspace: {
     id: toSafeId<"workspace">(WORKSPACE_ID),
     name: "Lease",
@@ -1921,6 +2343,18 @@ test.each([
     },
   },
   {
+    waits: "a credit note whose VAT is final for the replacement's deletion",
+    text: removalMessages.replacementVatFinal,
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "vat_is_final",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
+    },
+  },
+  {
     waits: "an issued credit note for the replacement",
     text: removalMessages.replacementNext,
     shown: {
@@ -1956,6 +2390,19 @@ test.each([
   expect(view.getByRole("link", { name: text }).getAttribute("href")).toBe(
     `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
   );
+  expect(
+    view.queryByRole("button", { name: messages.billing.invoices.finalize }),
+  ).toBeNull();
+});
+
+test("a replacement whose credit notes keep other VAT says how the work is billed", async () => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    status: "draft",
+    finalizedAt: null,
+    replacementIssue: { type: "vat_is_final", invoiceId: FOLLOW_UP_ID },
+  });
+  expect(view.getByText(removalMessages.replacementVatFinal)).toBeTruthy();
   expect(
     view.queryByRole("button", { name: messages.billing.invoices.finalize }),
   ).toBeNull();

@@ -1,6 +1,5 @@
 import { Result } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import * as v from "valibot";
 
 import {
   registerDomEnvironment,
@@ -8,14 +7,20 @@ import {
 } from "@stll/property-testing/dom-environment";
 
 import { SignedOutError } from "@/connection/errors";
+import {
+  createAccessTokenSource,
+  createSessionStore,
+} from "@/connection/session";
+import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { ApiRequestError } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import type { CommentPerson } from "@/state/comments";
 import { device } from "@/test-support/device-modules";
+import { press } from "@/test-support/press";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 
-device.session = {
+const SESSION: StoredSession = {
   signInId: "sign-in-1",
   serverUrl: "https://stella.example.test",
   issuer: "https://stella.example.test",
@@ -24,6 +29,26 @@ device.session = {
   resource: "https://stella.example.test/v1",
   refreshToken: "refresh-1",
   userId: "user-1",
+};
+device.session = SESSION;
+
+/** A source of a test's own. The app's session is one per process, so once a
+ *  test ends it, every later one finds it ended. */
+const ownSource = () => {
+  const store = createSessionStore({
+    read: async () => SESSION,
+    write: async () => {},
+    prepareClear: async () => {},
+    clear: async () => {},
+  });
+  return createAccessTokenSource({
+    fetch: async () => new Response(null, { status: 500 }),
+    initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
+    now: () => 0,
+    session: SESSION,
+    store,
+    generation: store.generation(),
+  });
 };
 
 const { act, useState } = await import("react");
@@ -48,14 +73,23 @@ const DRAFT = "Please check this, @Ev";
 type Read = Result<CommentPerson[], ApiError>;
 
 /** The box with a mention being typed, over reads that answer in turn. */
-const Form = ({ reads }: { reads: Promise<Read>[] }) => {
+const Form = ({
+  own,
+  reads,
+}: {
+  /** Leave out to read with the app's session. */
+  own?: AccessTokenSource | undefined;
+  reads: Promise<Read>[];
+}) => {
   const { state } = useSession();
   const [asked, setAsked] = useState(0);
   const load = reads[asked];
   if (load === undefined) {
     throw new TypeError("The people were read once too often");
   }
-  if (state.status === "signed-out") {
+  const appSource = state.status === "signed-in" ? state.source : undefined;
+  const source = own ?? appSource;
+  if (source === undefined) {
     return SIGNED_OUT;
   }
   return (
@@ -70,18 +104,10 @@ const Form = ({ reads }: { reads: Promise<Read>[] }) => {
         },
       }}
       save={async () => Result.ok(undefined)}
-      source={state.source}
+      source={source}
       submitLabel="Send"
     />
   );
-};
-
-/** The web button drawn here knows no `onPress`; React still holds it. */
-const press = (button: Element | undefined) => {
-  const props: unknown = Object.entries(button ?? {}).find(([key]) =>
-    key.startsWith("__reactProps$"),
-  )?.[1];
-  v.parse(v.object({ onPress: v.function() }), props).onPress();
 };
 
 let unmount: () => Promise<void> = async () => undefined;
@@ -93,7 +119,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const show = async (reads: Promise<Read>[]) => {
+const show = async (reads: Promise<Read>[], own?: AccessTokenSource) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -107,7 +133,7 @@ const show = async (reads: Promise<Read>[]) => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <SessionProvider>
-          <Form reads={reads} />
+          <Form own={own} reads={reads} />
         </SessionProvider>
       </IntlProvider>,
     );
@@ -117,10 +143,13 @@ const show = async (reads: Promise<Read>[]) => {
 
 test("people who did not load are read again in place, and the draft stays", async () => {
   const second = Promise.withResolvers<Read>();
-  const container = await show([
-    Promise.resolve(Result.err(new ApiRequestError({ message: "offline" }))),
-    second.promise,
-  ]);
+  const container = await show(
+    [
+      Promise.resolve(Result.err(new ApiRequestError({ message: "offline" }))),
+      second.promise,
+    ],
+    ownSource(),
+  );
   const box = container.querySelector("textarea");
   expect(container.textContent).toContain(messages.tasks.comments.peopleFailed);
 

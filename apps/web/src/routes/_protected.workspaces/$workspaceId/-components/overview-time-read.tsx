@@ -4,19 +4,26 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import type { QueryView } from "@/lib/query-view.logic";
 
+import {
+  type OverviewTimeKind,
+  OverviewTimeListPending,
+} from "./overview-view.pending";
+
 type OverviewTimeReadProps<TData> = {
+  /** Whose hours: the card keeps their room while they load. */
+  kind: Exclude<OverviewTimeKind, "none">;
   view: QueryView<TData, unknown>;
   children: (data: TData) => ReactNode;
 };
 
 export const OverviewTimeRead = <TData,>({
+  kind,
   view,
   children,
 }: OverviewTimeReadProps<TData>) => {
@@ -40,9 +47,13 @@ export const OverviewTimeRead = <TData,>({
   switch (view.type) {
     case "pending":
       return (
-        <span aria-label={t("common.loading")} role="status">
-          <Skeleton className="h-5 w-16" />
-        </span>
+        <div
+          aria-label={t("common.loading")}
+          className="flex flex-1 flex-col"
+          role="status"
+        >
+          <OverviewTimeListPending kind={kind} />
+        </div>
       );
     case "error":
       return readError(view.error, () =>

@@ -5,6 +5,7 @@ import {
   APPARATUS_ROLES,
   documentParts,
   getDocumentAstMetadata,
+  hasReadableAst,
   hasUsableAst,
   HEADING_ROLES,
   headMatterOrderDegradations,
@@ -1271,6 +1272,41 @@ describe("head matter ordering", () => {
     role,
     plainText: id,
     inlines: [{ type: "text" as const, text: id }],
+  });
+
+  describe("stored document validation", () => {
+    const body = paragraph("holding", "body");
+    const late = paragraph("apparatus", "late");
+    test.each([
+      ["wrong field type", [{ ...body, plainText: 42 }, late]],
+      [
+        "missing required field",
+        [
+          {
+            id: "body",
+            type: "paragraph",
+            anchorId: "body",
+            plainText: "body",
+          },
+          late,
+        ],
+      ],
+      ["duplicate anchor", [body, { ...late, anchorId: body.anchorId }]],
+      [
+        "inconsistent footnote labels",
+        [
+          body,
+          late,
+          ...["1", "2"].map((label) => ({
+            ...paragraph("unknown", label),
+            note: { type: "footnote", label, noteId: "shared" },
+          })),
+        ],
+      ],
+      ["no content", []],
+    ] as const)("a stored tree rejects %s", (_, blocks) => {
+      expect(hasReadableAst({ ...documentAst, blocks })).toBe(false);
+    });
   });
 
   test("nested editions round-trip and restart head matter order", () => {

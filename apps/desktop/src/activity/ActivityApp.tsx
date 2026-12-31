@@ -73,7 +73,7 @@ import {
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import type { DayLine } from "./day-review-logic";
 import "./welcome-preview.css";
-import type { CaptureModeCommand } from "./capture-modes";
+import type { TitleChoiceCommand } from "./capture-modes";
 import previewApps from "./preview-apps.json" with { type: "json" };
 import { titlesNeedAccessibility } from "./title-capture-logic";
 import { useDurationLabel } from "./use-duration-label";
@@ -85,7 +85,7 @@ type ActivityView =
 
 type ActivityCommand =
   | CaptureDetailsCommand
-  | CaptureModeCommand["command"]
+  | TitleChoiceCommand["command"]
   | "activity_copy_text"
   | "activity_open_settings"
   | "activity_set_recording_status"
@@ -211,11 +211,7 @@ const ActivityWelcomePreview = ({
                     </TruncatedText>
                   </span>
                 ),
-                tone: {
-                  color: matter.color,
-                  matterId: matter.id,
-                  type: "matter",
-                },
+                tone: { matter, type: "matter" },
               })),
               id: "activity",
               label: t("title"),
@@ -225,7 +221,7 @@ const ActivityWelcomePreview = ({
             {
               blocks: [
                 {
-                  accessibleLabel: matter.name,
+                  accessibleLabel: `${matter.name}, ${t("dayLine.left")}`,
                   endMs: cursor,
                   id: "entry",
                   kind: "entry",
@@ -234,11 +230,7 @@ const ActivityWelcomePreview = ({
                   onActivate: () =>
                     panic("Static activity previews cannot open suggestions"),
                   title: matter.name,
-                  tone: {
-                    color: matter.color,
-                    matterId: matter.id,
-                    type: "matter",
-                  },
+                  tone: { matter, type: "matter" },
                 },
               ],
               id: "entries",

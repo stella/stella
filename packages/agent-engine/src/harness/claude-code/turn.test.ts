@@ -1,12 +1,22 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import * as v from "valibot";
 
+import {
+  type ChatAgentPermissionLimit,
+  runAgentPermissionsOf,
+} from "@stll/api-contract/chat-agent-permissions";
 import { createDetached } from "@stll/errors";
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
-import { type HarnessEvent, harnessSessionId } from "../events";
+import { type HarnessRunPolicy, webSearchStandingPermission } from "../adapter";
+import {
+  harnessBoundary,
+  type HarnessEvent,
+  harnessSessionId,
+} from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import type { Detached } from "../turn-lifecycle";
 import { signInEndingNotice } from "./errors";
@@ -649,6 +659,65 @@ describe("calls the CLI takes back", () => {
 });
 
 describe("how a Claude Code result ends the turn", () => {
+  test("ignores non-error <synthetic> assistant frames without overwriting the turn boundary, while still classifying error <synthetic> frames", async () => {
+    const completed = await eventsOf([
+      {
+        type: "assistant",
+        uuid: "entry-real",
+        message: {
+          id: "msg-real",
+          model: "claude-sonnet-4-5",
+          content: [{ type: "text", text: "Real answer." }],
+        },
+      },
+      {
+        type: "assistant",
+        uuid: "entry-synthetic",
+        message: {
+          id: "msg-synthetic",
+          model: "<synthetic>",
+          content: [{ type: "text", text: "No response requested." }],
+        },
+      },
+    ]);
+    expect(
+      completed.flatMap((event) =>
+        event.type === "text.completed" ? [event.text] : [],
+      ),
+    ).toEqual(["Real answer."]);
+    expect(completed.at(-1)).toMatchObject({
+      type: "turn.completed",
+      boundary: harnessBoundary("entry-real"),
+    });
+
+    const message = "Invalid API key.";
+    const failed = await eventsOf(
+      [
+        {
+          type: "assistant",
+          error: "authentication_failed",
+          uuid: "entry-synthetic-error",
+          message: {
+            id: "msg-synthetic-error",
+            model: "<synthetic>",
+            content: [{ type: "text", text: message }],
+          },
+        },
+      ],
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        result: message,
+        api_error_status: 401,
+      },
+    );
+    expect(failed.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: { type: "auth_required", message },
+    });
+  });
+
   test.each([
     { status: 401, failure: { type: "auth_required" } },
     {
@@ -1017,6 +1086,108 @@ describe("a Claude Code sign-in that ends soon", () => {
     expect(signInNotices(events)).toHaveLength(1);
     expect(events.at(-1)?.type).toBe("turn.failed");
   });
+});
+
+describe("what an approval may be stored as", () => {
+  const permissionsAt = (
+    limit: ChatAgentPermissionLimit,
+    understood: readonly "web_search"[],
+  ) =>
+    runAgentPermissionsOf({
+      harness: "claude-code",
+      limit,
+      permissions: [],
+      understood,
+    });
+
+  /** The request the CLI's question about `toolName` puts to the member. */
+  const askedAt = async (
+    { approvals, agentPermissions }: Partial<HarnessRunPolicy>,
+    toolName: string,
+  ) => {
+    const session = new ClaudeCodeTurnSession({
+      workspaceDir: "/tmp/chat",
+      gracePeriodMs: 50,
+      detached: () => undefined,
+      stellaServer: "stella",
+      sandboxNetworkHosts: new Set(),
+      network: "open",
+      skillPluginDir: null,
+      approvedPlanMode: null,
+      webSearchStanding: webSearchStandingPermission({
+        fs: "workspace",
+        network: "open",
+        approvals: approvals ?? "ask",
+        ...(agentPermissions === undefined ? {} : { agentPermissions }),
+      }),
+      background: {
+        keep: async () => await Promise.resolve(null),
+        stopBackground: async () => {
+          await Promise.resolve();
+        },
+      },
+    });
+    session.begin({
+      sessionId: harnessSessionId("session-1"),
+      continuation: { type: "fresh" },
+      unavailable: [],
+      unaskedStellaTools: new Set(),
+    });
+    session.handlers.controlRequest("ctrl-1", "can_use_tool", {
+      subtype: "can_use_tool",
+      tool_name: toolName,
+      input: { query: "weather" },
+      tool_use_id: "tool-1",
+    });
+    session.handlers.message("result", SUCCESS);
+    const events: HarnessEvent[] = [];
+    for await (const event of session.turn().events) {
+      events.push(event);
+    }
+    const asked = events.find((event) => event.type === "approval.requested");
+    return asked?.type === "approval.requested"
+      ? asked.request
+      : panic("Nothing was asked");
+  };
+  const OFFERED = permissionsAt("none", ["web_search"]);
+
+  test("the CLI's own web search names it at Ask where the run is offered it", async () => {
+    expect(
+      await askedAt({ agentPermissions: OFFERED }, "WebSearch"),
+    ).toMatchObject({ standingPermission: { type: "web_search" } });
+  });
+
+  test.each([
+    ["under the approvals limit", permissionsAt("approvals", ["web_search"])],
+    ["under the network limit", permissionsAt("network", ["web_search"])],
+    ["on a computer that does not list it", permissionsAt("none", [])],
+    ["in a run sent no permissions", undefined],
+  ])("none is named %s", async (_, agentPermissions) => {
+    expect(
+      await askedAt(
+        agentPermissions === undefined ? {} : { agentPermissions },
+        "WebSearch",
+      ),
+    ).not.toHaveProperty("standingPermission");
+  });
+
+  test("Plan, where a stored one changes nothing, names none", async () => {
+    expect(
+      await askedAt(
+        { approvals: "plan", agentPermissions: OFFERED },
+        "WebSearch",
+      ),
+    ).not.toHaveProperty("standingPermission");
+  });
+
+  test.each(["WebFetch", "Bash", "mcp__acme__WebSearch", "mcp__web_search"])(
+    "%s names none",
+    async (toolName) => {
+      expect(
+        await askedAt({ agentPermissions: OFFERED }, toolName),
+      ).not.toHaveProperty("standingPermission");
+    },
+  );
 });
 
 describe("auto mode unchecked tool approvals", () => {

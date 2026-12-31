@@ -23,7 +23,11 @@ import {
   CHAT_TURN_STEERING,
   type ChatMemberSendAction,
 } from "@stll/api-contract/chat-send-intent";
-import type { ThreadPageAuthorship } from "@stll/api-contract/chat-thread-seat";
+import {
+  canSendInThread,
+  type ChatThreadSeat,
+  type ThreadPageAuthorship,
+} from "@stll/api-contract/chat-thread-seat";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { sleep } from "@stll/concurrency/sleep";
 import type { HandlerExceptionScope } from "@stll/errors";
@@ -249,6 +253,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
+import { prepareDownload } from "@/lib/files/word-download";
 import {
   isPlaybookDraftViewPayload,
   PLAYBOOK_DRAFT_VIEW,
@@ -256,10 +261,10 @@ import {
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import {
   workspacesKeys,
@@ -287,6 +292,7 @@ type UseChatSessionOptions = {
    * someone in the chat cannot open.
    */
   sendRefusalAction?: ChatSendRefusalAction | undefined;
+  seat?: ChatThreadSeat;
   /**
    * In a shared chat, whether the turn a message belongs to is the member's
    * own to answer; every turn of any other chat is. Keep it stable.
@@ -483,6 +489,7 @@ const downloadCreateDocumentDraft = async (
   letterhead: DraftLetterhead,
 ) =>
   Result.tryPromise(async () => {
+    const offer = prepareDownload({ kind: "chat", id: toolCallId });
     const draft = await prepareCreateDocumentDraft(
       toolCallId,
       input,
@@ -491,10 +498,14 @@ const downloadCreateDocumentDraft = async (
     if (draft === null) {
       return { status: "invalid-source" } as const;
     }
-    downloadFile(
-      new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME_TYPE }),
-      draft.fileName,
-    );
+    if (
+      !(await offer(
+        new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME_TYPE }),
+        draft.fileName,
+      ))
+    ) {
+      return { status: "cancelled" } as const;
+    }
     return { status: "downloaded", fileName: draft.fileName } as const;
   });
 
@@ -555,6 +566,7 @@ export const useChatSession = ({
   timingSurface,
   workspaceId,
   sendRefusalAction,
+  seat = { type: "owner" },
   actsOnTurnOf = actsOnEveryTurn,
 }: UseChatSessionOptions) => {
   const t = useTranslations();
@@ -994,15 +1006,19 @@ export const useChatSession = ({
     }),
     [organizationId, threadRef.threadId, userId],
   );
+  const readsQueue =
+    canSendInThread(seat) && (threadExists || messages.length > 0);
   const chatQueueView = queryView(
     useQuery({
       ...chatQueueOptions(queueThread),
-      enabled: threadExists || messages.length > 0,
+      enabled: readsQueue,
     }),
   );
   useQueryViewError(chatQueueView, "useChatSession:queue");
   const chatQueue: ChatQueue =
-    chatQueueView.type === "items" ? chatQueueView.items : EMPTY_CHAT_QUEUE;
+    readsQueue && chatQueueView.type === "items"
+      ? chatQueueView.items
+      : EMPTY_CHAT_QUEUE;
   /** Whether the chat holds a message that was sent: something to read, name
    *  the chat after or learn from. */
   const hasSentMessages = messages.length > 0;
@@ -1028,10 +1044,13 @@ export const useChatSession = ({
   const readQueueAgain = useCallback(async () => {
     const read = await Result.tryPromise(
       async () =>
-        await queryClient.query({
-          ...chatQueueOptions(queueThread),
-          staleTime: 0,
-        }),
+        await readUnlessOffline(
+          async () =>
+            await queryClient.query({
+              ...chatQueueOptions(queueThread),
+              staleTime: 0,
+            }),
+        ),
     );
     if (Result.isError(read)) {
       notifyUserError(read.error, t("common.loadFailed"));
@@ -1978,6 +1997,16 @@ export const useChatSession = ({
           if (Result.isError(stored)) {
             notifyError(stored.error);
           }
+          // Settings and the cards that link to it list what is always
+          // allowed; the answer does not wait for that list.
+          if (scope === "always") {
+            detached(
+              queryClient.invalidateQueries({
+                queryKey: chatKeys.standingToolGrants(organizationId, userId),
+              }),
+              "use-chat-session.invalidate-standing-tool-grants",
+            );
+          }
           await queryClient.invalidateQueries({
             queryKey: chatKeys.toolGrants(
               organizationId,
@@ -2032,13 +2061,12 @@ export const useChatSession = ({
    * of that run: a browser step's website is then always allowed there.
    */
   const handleApproveForRun = useCallback(
-    async (id: string) => {
+    async (id: string) =>
       await liveChat().resolveToolApproval({
         id,
         approved: true,
         scope: "session",
-      });
-    },
+      }),
     [liveChat],
   );
   const handleAskUserSubmit = useCallback(
@@ -2978,7 +3006,7 @@ export const useChatSession = ({
     /** Nothing was sent here yet; false while the queue is still read. */
     isEmptyChat:
       !hasSentOrQueuedMessages &&
-      !(threadExists && chatQueueView.type === "pending"),
+      !(readsQueue && chatQueueView.type === "pending"),
     loadOlder,
     olderPages,
     olderCursor,

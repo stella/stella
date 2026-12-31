@@ -1,14 +1,16 @@
 import { useState } from "react";
 
 import { useQueries } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
-import { useLatestCallback } from "@stll/ui/effects";
+import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
 
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 import type { ResolvedRateOptions } from "@/lib/workspaces/queries/rates";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
@@ -45,6 +47,7 @@ type TimeEntryRateOptions = {
   activityCode: string | null;
   date: string;
   billable: boolean;
+  keepRecordedPrice?: boolean;
 };
 
 export type TimeEntryRateStatus = "ready" | "loading" | "failed" | "missing";
@@ -65,10 +68,30 @@ export const useTimeEntryRate = ({
   activityCode,
   date,
   billable,
+  keepRecordedPrice = false,
 }: TimeEntryRateOptions) => {
   const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const [refusal, setRefusal] = useState<TimeEntryRateOptions | null>(null);
-  const needed = billable && workspaceId !== null;
+  // A rate read before, during or just after the refused save says nothing
+  // about it, so only the person ends a refusal: with a retry, or by changing
+  // what the entry says.
+  const refused =
+    refusal !== null &&
+    refusal.workspaceId === workspaceId &&
+    refusal.userId === userId &&
+    refusal.date === date &&
+    refusal.activityCode === activityCode &&
+    refusal.billable === billable;
+  const target = { workspaceId, userId, date, activityCode, billable };
+  const [competing, setCompeting] = useKeyedState<{
+    hourlyRate: number;
+    currency: string;
+  } | null>(JSON.stringify(target), null);
+  // Keep the competing price visible after an unpriced edit's refusal clears.
+  const needed =
+    billable &&
+    workspaceId !== null &&
+    (!keepRecordedPrice || refused || competing !== null);
   const query = useResolvedRate(
     needed && date.length > 0 && access.type === "granted"
       ? {
@@ -80,16 +103,6 @@ export const useTimeEntryRate = ({
         }
       : null,
   );
-  // A rate read before, during or just after the refused save says nothing
-  // about it, so only the person ends a refusal: with a retry, or by changing
-  // what the entry says.
-  const refused =
-    refusal !== null &&
-    refusal.workspaceId === workspaceId &&
-    refusal.userId === userId &&
-    refusal.date === date &&
-    refusal.activityCode === activityCode &&
-    refusal.billable === billable;
   // The refusal may arrive renders after the save began. Recorded for what the
   // form holds then, it is always shown.
   const recordRefusal = useLatestCallback(() =>
@@ -113,8 +126,46 @@ export const useTimeEntryRate = ({
     return query?.isError === true ? "failed" : "loading";
   })();
 
+  // Without a connection the refusal stays, also where nothing can be read and
+  // only the server can decide again.
+  const refresh = async () => {
+    const isRead = await readUnlessOffline(
+      async () => query === undefined || (await query.refetch()).isSuccess,
+    );
+    if (isRead) {
+      setRefusal(null);
+    }
+  };
   return {
+    refresh,
+    competing,
+    setCompeting,
     status,
+    refused,
+    target,
+    verify: async (saved: { hourlyRate: number; currency: string }) => {
+      if (query === undefined) {
+        return false;
+      }
+      // The rate is saved. Without a connection it stays unverified.
+      const read = await Result.tryPromise(
+        async () => await readUnlessOffline(async () => await query.refetch()),
+      );
+      if (Result.isError(read)) {
+        return false;
+      }
+      const result = read.value;
+      if (
+        !result.isSuccess ||
+        result.data.hourlyRate !== saved.hourlyRate ||
+        result.data.currency !== saved.currency ||
+        result.data.source !== "matter"
+      ) {
+        return false;
+      }
+      setRefusal(null);
+      return true;
+    },
     resolvedRate:
       query?.data !== undefined && query.data.hourlyRate !== null
         ? { hourlyRate: query.data.hourlyRate, currency: query.data.currency }
@@ -132,14 +183,6 @@ export const useTimeEntryRate = ({
     /** Ends a refusal that no read explains: reads the rate again or, where
      * the person may not read it, lets the server decide again. Null for a
      * rate read as missing, which is read again whenever they come back. */
-    retry:
-      refused && !readsAsMissing
-        ? async () => {
-            if (query !== undefined && !(await query.refetch()).isSuccess) {
-              return;
-            }
-            setRefusal(null);
-          }
-        : null,
+    retry: refused && !readsAsMissing ? refresh : null,
   };
 };

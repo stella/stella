@@ -1,5 +1,12 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -166,6 +173,9 @@ beforeAll(async () => {
     total: 2,
     lastModifiedAt: new Date("2026-03-31T00:00:00Z"),
   });
+}, DB_TEST_TIMEOUT_MS);
+
+beforeEach(async () => {
   await db.insert(caseLawDecisions).values([
     seedDecision({
       id: publishedId,
@@ -217,7 +227,13 @@ beforeAll(async () => {
       }),
     ),
   ]);
-}, DB_TEST_TIMEOUT_MS);
+});
+
+afterEach(async () => {
+  await db
+    .delete(caseLawDecisions)
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+});
 
 afterAll(async () => {
   await client.close();

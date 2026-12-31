@@ -4,12 +4,14 @@ import {
   afterEach,
   beforeEach,
   expect,
+  jest,
   mock,
   spyOn,
   test,
 } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 const ORIGIN = "http://localhost:3000";
 const SHOWN = `${ORIGIN}/chat/example?tab=notes`;
@@ -18,20 +20,26 @@ GlobalRegistrator.register({ url: SHOWN });
 
 const { setLeavePhase } = await import("@/hooks/open-work");
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
-const { openDocument, startDocument } =
+const { openDocument, reloadDocument, startDocument } =
   await import("@/lib/account/document-load");
 const { endSessionPage } = await import("@/lib/account/session-document");
+const { pageStays } = await import("@/lib/account/page-stays");
 
 let loads: string[] = [];
+/** Whether the person was asked, for each load. */
+let asked: boolean[] = [];
 let releaseWork: (() => void) | undefined;
 
 /** What the browser does first: it asks the page whether it may go. */
 const askPage = () => {
-  window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  asked.push(
+    !window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+  );
 };
 
 beforeEach(() => {
   loads = [];
+  asked = [];
   window.history.replaceState(null, "", SHOWN);
   spyOn(window.location, "replace").mockImplementation((href) => {
     loads.push(`replace ${new URL(href, SHOWN).href}`);
@@ -43,6 +51,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  restoreRealTimers();
   mock.restore();
   releaseWork?.();
   releaseWork = undefined;
@@ -151,6 +160,52 @@ test("a page whose session is over is not gone back to", async () => {
   releaseWork = holdUnsavedWork("file-upload");
   endSessionPage();
   expect(await settles(openDocument("/auth"))).toBe("waits");
+});
+
+test.each([
+  ["in place", () => reloadDocument("another-person")],
+  [
+    "at another address",
+    () =>
+      startDocument("/workspaces", {
+        onStay: () => undefined,
+        nextFor: "another-person",
+      }),
+  ],
+])(
+  "another person's document asks nothing and leaves nothing to see: %s",
+  (_name, load) => {
+    releaseWork = holdUnsavedWork("template-studio");
+    load();
+    expect(loads).toHaveLength(1);
+    expect(asked).toEqual([false]);
+    expect(document.documentElement.hidden).toBe(true);
+  },
+);
+
+test("the same person's document is asked about first", () => {
+  releaseWork = holdUnsavedWork("template-studio");
+  reloadDocument();
+  expect(asked).toEqual([true]);
+  expect(document.documentElement.hidden).toBe(false);
+});
+
+test("an editor asks before a download, whose error page would replace it", () => {
+  jest.useFakeTimers();
+  releaseWork = holdUnsavedWork("knowledge-field");
+  pageStays("download");
+  askPage();
+  expect(asked).toEqual([true]);
+});
+
+test("another app asks nothing, and the next departure asks again", async () => {
+  releaseWork = holdUnsavedWork("knowledge-field");
+  pageStays("other-app");
+  askPage();
+  expect(asked).toEqual([false]);
+  await settles(Promise.withResolvers<undefined>().promise);
+  expect(await settles(openDocument("/workspaces"))).toBe("stays");
+  expect(asked).toEqual([false, true]);
 });
 
 test("a page nobody keeps waits for the next document", async () => {

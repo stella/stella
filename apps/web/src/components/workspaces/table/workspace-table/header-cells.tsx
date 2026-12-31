@@ -173,7 +173,8 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
       aria-colindex={index + 1}
       className={cn(
         "relative",
-        isAddPropertyColumn && "border-s-2 border-e-2",
+        canReorderColumn && "ps-8",
+        isAddPropertyColumn && "border-x-2",
         isAddPropertyColumn && "hover:bg-transparent",
         isPinnedBoundaryColumn(header.column) && "border-e-0",
         collapseEndBorder && "border-e-0",
@@ -206,7 +207,7 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
       {canReorderColumn && (
         <div
           aria-hidden="true"
-          className="text-muted-foreground hover:text-foreground border-border/70 bg-background absolute top-1/2 left-2 z-40 flex size-5 -translate-y-1/2 cursor-grab items-center justify-center rounded-sm border opacity-0 shadow-sm transition-opacity group-hover/table-head:opacity-100 active:cursor-grabbing"
+          className="text-muted-foreground hover:text-foreground border-border/70 bg-background absolute start-2 top-1/2 z-40 flex size-5 -translate-y-1/2 cursor-grab items-center justify-center rounded-sm border opacity-0 shadow-sm transition-opacity group-hover/table-head:opacity-100 active:cursor-grabbing"
           data-row-expansion-ignore
           ref={dragHandleRef}
         >

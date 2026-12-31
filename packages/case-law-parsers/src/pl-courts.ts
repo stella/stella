@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -58,9 +59,10 @@ import {
   inlinesToPlainText,
   isExcludedHtmlTag,
   ownTableRows,
+  type ScriptPolicy,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
-import { stripHtml } from "@stll/case-law-parsers/strip-html";
+import { readPlainText, stripHtml } from "@stll/case-law-parsers/strip-html";
 import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
@@ -74,6 +76,8 @@ import {
   isTag,
   isText,
 } from "@stll/html/nodes";
+// parser-output-unchanged: Recorded documents retain their HTML or plain text classification.
+import { hasHtmlTags } from "@stll/html/stray-marks";
 import { isTableOfContentsEntry } from "@stll/legal-ast/contents-entry";
 // parser-output-unchanged: imports the document AST from its package owner
 // parser-output-unchanged: imports byte-identical HTML stripping from its pure parser module instead of adapter I/O utilities.
@@ -159,7 +163,7 @@ type ParsePlDecisionInput = {
    * editor marks an article index with one; other publishers' markup keeps
    * the unwrapped reading their stored documents were made with.
    */
-  superscripts?: boolean | undefined;
+  scripts: ScriptPolicy;
   /**
    * Read a short line set wholly in bold between paragraphs of the reasons
    * as a subheading. A PDF's text layer prints its subheadings so; a
@@ -298,7 +302,7 @@ type ParserState = {
   declaredType: string | undefined;
   normalizedCaseNumber: string;
   panelNames: string[];
-  superscripts: boolean;
+  scripts: ScriptPolicy;
   boldSubheadings: boolean;
   markup: PlDecisionMarkup | undefined;
   layout: PlDecisionLayout | undefined;
@@ -317,8 +321,8 @@ type ParserState = {
   inInstructionHeading: boolean;
 };
 
-const hasHtmlTags = (content: string): boolean =>
-  /<[a-z][\s\S]*>/iu.test(content);
+export const plDecisionText = (content: string): string =>
+  hasHtmlTags(content) ? stripHtml({ html: content }) : readPlainText(content);
 
 const normalizeWhitespace = (text: string): string =>
   text
@@ -383,7 +387,7 @@ const normalizeDecisionTitle = (
 };
 
 type CreateStateOptions = {
-  superscripts: boolean;
+  scripts: ScriptPolicy;
   boldSubheadings: boolean;
   markup: PlDecisionMarkup | undefined;
   layout: PlDecisionLayout | undefined;
@@ -395,7 +399,7 @@ type CreateStateOptions = {
 
 const createState = ({
   footnoteIds,
-  superscripts,
+  scripts,
   boldSubheadings,
   markup,
   layout,
@@ -417,7 +421,7 @@ const createState = ({
   normalizedCaseNumber: caseNumber.replace(/\s+/gu, " ").trim(),
   panelNames: [],
   footnoteHrefs: new Set(footnoteIds?.map((noteId) => `#${noteId}`)),
-  superscripts,
+  scripts,
   boldSubheadings,
   markup,
   layout,
@@ -581,7 +585,7 @@ const walkInlines = (
             sanitizeHref: (href) =>
               state.footnoteHrefs.has(href) ? href : sanitizeUrl(href),
             anonymized: false,
-            superscripts: state.superscripts,
+            scripts: state.scripts,
           }),
         ),
       ),
@@ -2407,7 +2411,7 @@ const parsePlDecision = (
   const loadHtml = input.loadHtml ?? load;
   const state = createState({
     footnoteIds: input.footnoteIds,
-    superscripts: input.superscripts === true,
+    scripts: input.scripts,
     boldSubheadings: input.boldSubheadings === true,
     markup: input.markup,
     layout: input.layout,
@@ -2431,7 +2435,7 @@ const parsePlDecision = (
     parseChildren($, state, root);
   } else {
     enforcePlainTextExpansionBudget(input.content, input.htmlExpansionBudget);
-    const content = stripHtml(input.content);
+    const content = readPlainText(input.content);
     const normalized = normalizeLegacyPlainText(content);
     const paragraphs = plainTextParagraphs(normalized);
     // Check expansion before allocating paragraph ASTs for bounded sources:

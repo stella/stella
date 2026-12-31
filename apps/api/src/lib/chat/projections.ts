@@ -343,6 +343,8 @@ export const SEARCH_ACROSS_MATTERS_PROJECTION = v.strictObject({
       name: contentText(),
       kind: v.picklist(ENTITY_KINDS),
       headline: v.nullable(contentText()),
+      /** Names the pages of the file no search finds; null when none. */
+      missingText: v.nullable(v.string()),
     }),
   ),
 });
@@ -368,6 +370,8 @@ export const READ_CONTENT_ACROSS_MATTERS_PROJECTION = v.strictObject({
   // declaration, kept verbatim) only backs a non-echo payload.
   documentId: chatEntityRef({ from: "sibling", key: "matterId" }),
   kind: v.picklist(ENTITY_KINDS),
+  /** Names the pages of the file `text` has nothing of; null when whole. */
+  missingText: v.nullable(v.string()),
   name: contentText(),
   text: contentText(),
   truncated: v.boolean(),
@@ -615,6 +619,34 @@ const documentContentStateProjection = v.variant("status", [
       source: v.picklist(["direct_docx", "extracted_text"]),
       sourceVersionId: passthroughId(),
       updatedAt: v.string(),
+      /** Pages recognition found no text on, such as "7, 9-11". */
+      pagesWithoutText: v.optional(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      status: v.literal("partial"),
+      source: v.literal("extracted_text"),
+      sourceVersionId: passthroughId(),
+      updatedAt: v.string(),
+      /** Pages the text lacks, such as "2, 5-9". */
+      unreadPages: v.string(),
+      recognition: v.variant("status", [
+        projectionBranch(v.strictObject({ status: v.literal("pending") })),
+        projectionBranch(
+          v.strictObject({
+            status: v.literal("failed"),
+            retryable: v.boolean(),
+            remediation: documentProcessingRemediationProjection,
+          }),
+        ),
+        projectionBranch(
+          v.strictObject({
+            status: v.literal("not_started"),
+            remediation: documentProcessingRemediationProjection,
+          }),
+        ),
+      ]),
     }),
   ),
   projectionBranch(
@@ -1723,10 +1755,18 @@ const {
   v.pipe(v.string(), v.maxLength(maxBytes)),
 );
 
+const caseLawStoredCountProjection = v.strictObject({
+  decisions: v.number(),
+  asOf: v.nullable(v.string()),
+});
+
 /** Coverage keeps grouped court rows explicit when the public data has no names. */
 const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
   v.strictObject({
     asOf: v.string(),
+    totals: v.strictObject({
+      stored: caseLawStoredCountProjection,
+    }),
     // refresh_pending: the figures are the last permitted answer, not a fresh one.
     freshness: v.strictObject({
       status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
@@ -1747,6 +1787,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
         latestSourceSyncAt: v.nullable(v.string()),
         sourcesBehind: v.pipe(v.number(), v.integer(), v.minValue(0)),
         censusVerdict: v.picklist(CENSUS_VERDICTS),
+        stored: caseLawStoredCountProjection,
         decisions: v.number(),
         decisionYearFrom: v.nullable(v.number()),
         decisionYearTo: v.nullable(v.number()),
@@ -1766,6 +1807,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               ),
             ]),
             lastSyncAt: v.nullable(v.string()),
+            storedAsOf: v.nullable(v.string()),
             health: caseLawSourceHealthProjection,
             healthSentence: v.string(),
             completeness: caseLawSourceCompletenessProjection,

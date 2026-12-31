@@ -709,6 +709,7 @@ const MemoryListBody = ({
           }
         }}
         open={canManage && deleteIds.length > 0}
+        phrase="in-label"
         title={t("deleteTitle")}
       />
     </>

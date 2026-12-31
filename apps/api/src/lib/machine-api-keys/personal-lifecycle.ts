@@ -166,6 +166,7 @@ const mutatePersonalKeys = async <T>(
         const fence =
           options.authority.type === "issue"
             ? await CredentialIssuanceFence.hold(tx, {
+                organizationId: options.organizationId,
                 userId: options.userId,
                 sessionId: options.authority.sessionId,
               })

@@ -26,10 +26,11 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import {
-  ChevronDownIcon,
   DuplicateIcon,
   Link2Icon,
   MessageSquareIcon,
@@ -311,7 +312,7 @@ export const PositionEditor = ({
               type="button"
               variant="ghost"
             >
-              <ChevronDownIcon className={cn("size-4", open && "rotate-180")} />
+              <DisclosureChevron className="size-4" open={open} />
             </Button>
           </span>
         }
@@ -860,12 +861,19 @@ const RemoveWording = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button variant="destructive" onClick={onRemove}>
-            {t("common.remove")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            main={
+              <Button variant="destructive" onClick={onRemove}>
+                {t("common.remove")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

@@ -34,6 +34,7 @@ import {
 import { useGuideRunner } from "@/features/guides/use-guide-runner";
 import { useOnboardingProgress } from "@/features/guides/use-onboarding-progress";
 import { usePermissions } from "@/hooks/use-permissions";
+import { pageStays } from "@/lib/account/page-stays";
 import { roleOptions } from "@/lib/auth-queries";
 import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -57,6 +58,8 @@ export type GuideWorkspaceListState =
   | { status: "failed"; isRetrying: boolean; retry: () => void };
 
 type GuideHelpDrawerProps = {
+  finalFocus?: () => HTMLElement | null | false;
+  popupRef?: (node: HTMLDivElement | null) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   workspaceList: GuideWorkspaceListState;
@@ -64,6 +67,8 @@ type GuideHelpDrawerProps = {
 };
 
 export const GuideHelpDrawer = ({
+  finalFocus,
+  popupRef,
   onOpenChange,
   open,
   workspaceList,
@@ -164,7 +169,12 @@ export const GuideHelpDrawer = ({
 
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup side="inline-start" closeLabel={t("common.close")}>
+      <SheetPopup
+        finalFocus={finalFocus}
+        ref={popupRef}
+        side="inline-start"
+        closeLabel={t("common.close")}
+      >
         <SheetHeader>
           <SheetTitle>{t("guides.help.title")}</SheetTitle>
         </SheetHeader>
@@ -302,6 +312,7 @@ const GuideSupportLinks = ({ onLeave }: GuideSupportFooterProps) => {
             <a
               aria-label={t("guides.community.personalSupport")}
               href={`mailto:${CONTACT_EMAIL}`}
+              onClick={() => pageStays("other-app")}
             />
           }
           size="sm"

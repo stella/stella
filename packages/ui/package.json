@@ -1,6 +1,6 @@
 {
   "name": "@stll/ui",
-  "version": "0.140.0",
+  "version": "0.143.0",
   "description": "Stella's design system: bidi-aware React primitives built on Base UI, the dockable inspector pane, and the Tailwind v4 theme they are styled with.",
   "keywords": [
     "base-ui",
@@ -33,6 +33,7 @@
     ".": "./src/index.ts",
     "./browser-clock": "./src/testing/browser-clock.ts",
     "./disabled-control": "./src/testing/disabled-control.ts",
+    "./speech-level": "./src/lib/speech-level.ts",
     "./setup-arrival": {
       "react-native": "./src/components/setup-arrival.native.tsx",
       "default": "./src/components/setup-arrival.tsx"
@@ -126,7 +127,12 @@
     "./dialog": "./src/components/dialog.tsx",
     "./dialog-context": "./src/components/dialog-context.tsx",
     "./directional-icon": "./src/components/directional-icon.tsx",
-    "./dotted-detail": "./src/components/dotted-detail.tsx",
+    "./disclosure": "./src/components/disclosure.tsx",
+    "./disclosure-chevron": "./src/components/disclosure-chevron.tsx",
+    "./dotted-detail": {
+      "react-native": "./src/components/dotted-detail.native.tsx",
+      "default": "./src/components/dotted-detail.tsx"
+    },
     "./field": "./src/components/field.tsx",
     "./form": "./src/components/form.tsx",
     "./frame": "./src/components/frame.tsx",
@@ -294,6 +300,11 @@
     "./kanban-card-shell": "./src/kanban/card-shell.tsx",
     "./kanban-column-header-shell": "./src/kanban/column-header-shell.tsx",
     "./kanban-grouping": "./src/kanban/grouping.ts",
+    "./shadows-theme.css": "./src/styles/shadows-theme.css",
+    "./text-scale-theme.css": "./src/styles/text-scale-theme.css",
+    "./motion": "./src/lib/motion.ts",
+    "./motion-theme.css": "./src/styles/motion-theme.css",
+    "./soft-surface.css": "./src/styles/soft-surface.css",
     "./theme.css": "./src/styles/theme.css",
     "./components/accordion": "./src/components/accordion.tsx",
     "./components/application-rail": "./src/components/application-rail.tsx",
@@ -322,6 +333,8 @@
     "./components/destructive-confirm-dialog": "./src/components/destructive-confirm-dialog.tsx",
     "./components/dialog": "./src/components/dialog.tsx",
     "./components/directional-icon": "./src/components/directional-icon.tsx",
+    "./components/disclosure": "./src/components/disclosure.tsx",
+    "./components/disclosure-chevron": "./src/components/disclosure-chevron.tsx",
     "./components/field": "./src/components/field.tsx",
     "./components/form": "./src/components/form.tsx",
     "./components/frame": "./src/components/frame.tsx",
@@ -421,7 +434,7 @@
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
-    "@tailwindcss/postcss": "catalog:",
+    "@tailwindcss/cli": "4.3.5",
     "@tanstack/react-virtual": "^3.15.4",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
@@ -429,7 +442,6 @@
     "@types/react-dom": "catalog:react19",
     "bun-types": "catalog:",
     "fast-check": "catalog:",
-    "postcss": "catalog:",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
     "tailwindcss": "catalog:",

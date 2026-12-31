@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import type { DocxEditorRef } from "@stll/folio-react";
 
 import type { CopiedEditor } from "./unsaved-copy-file";
@@ -20,12 +22,85 @@ export const holdsUnwrittenChanges = (
  * nowhere, so it changes nothing about what the server lacks.
  */
 export const writeDocumentCopy = async (
-  editor: Pick<SnapshotEditor, "save"> | null,
-): Promise<ArrayBuffer | null> => (await editor?.save()) ?? null;
+  editor: Pick<SnapshotEditor, "save" | "hasPendingChanges"> | null,
+  source?: {
+    buffer: ArrayBuffer | undefined;
+    shapesAllowed: boolean | undefined;
+    changed: boolean;
+  },
+): Promise<ArrayBuffer | null> => {
+  if (
+    source &&
+    (source.shapesAllowed === false ||
+      (source.shapesAllowed === undefined &&
+        !source.changed &&
+        !holdsUnwrittenChanges(editor)))
+  ) {
+    return source.buffer ?? null;
+  }
+  return (await editor?.save({ selective: false })) ?? null;
+};
 
 type WatchedEditor = Pick<SnapshotEditor, "hasPendingChanges">;
 
+type DocumentReader = Pick<SnapshotEditor, "getDocument">;
+
+const containsTextBox = (value: unknown): boolean => {
+  if (typeof value === "string") {
+    return value.includes("txbxContent");
+  }
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    ArrayBuffer.isView(value)
+  ) {
+    return false;
+  }
+  if (
+    "type" in value &&
+    (value.type === "textBox" ||
+      (value.type === "shape" &&
+        "textBody" in value &&
+        value.textBody !== undefined &&
+        value.textBody !== null))
+  ) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.some(containsTextBox);
+  }
+  const children: Iterable<unknown> =
+    value instanceof Map || value instanceof Set
+      ? value.values()
+      : Object.values(value);
+  for (const child of children) {
+    if (containsTextBox(child)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const hasBoxFreeStories = (editor: DocumentReader): boolean =>
+  Result.try(() => {
+    const pkg = editor.getDocument?.()?.package;
+    if (!pkg || !Array.isArray(pkg.document.content)) {
+      return false;
+    }
+    const { document, headers, footers, footnotes, endnotes } = pkg;
+    if (
+      (headers !== undefined && !(headers instanceof Map)) ||
+      (footers !== undefined && !(footers instanceof Map)) ||
+      (footnotes !== undefined && !Array.isArray(footnotes)) ||
+      (endnotes !== undefined && !Array.isArray(endnotes))
+    ) {
+      return false;
+    }
+    return !containsTextBox([document, headers, footers, footnotes, endnotes]);
+  }).unwrapOr(false);
+
 export type DocumentRecord = {
+  canSaveSelectively: (editor: DocumentReader) => boolean;
   revision: () => number;
   /** The ref callback of the editor that shows the document. */
   attachEditor: (editor: WatchedEditor | null) => (() => void) | undefined;
@@ -45,6 +120,7 @@ export const createDocumentRecord = (
   onChange: (isUnsaved: boolean) => void,
 ): DocumentRecord => {
   let attached: WatchedEditor | null = null;
+  let requiresFullWrite = false;
   let isOpen = false;
   let revision = 0;
   let isUnsaved = false;
@@ -77,7 +153,14 @@ export const createDocumentRecord = (
         mark(false);
       }
     },
+    canSaveSelectively: (editor) => {
+      // Paste can introduce a box. A later selective write can reuse the
+      // original box XML even after a full write, so only reset on open.
+      requiresFullWrite ||= !hasBoxFreeStories(editor);
+      return !requiresFullWrite;
+    },
     begin: () => {
+      requiresFullWrite = false;
       isOpen = true;
       mark(false);
     },
@@ -115,8 +198,15 @@ export type SnapshotResult =
       checkpoint: CheckpointOutcome;
       unsaved: UnsavedPart;
     }
-  /** The editor could not write the document. */
-  | { type: "unwritten"; text: UnwrittenText }
+  /**
+   * The document was not stored: the editor could not write it, or the server
+   * refused it, as `checkpoint` then says.
+   */
+  | {
+      type: "unwritten";
+      text: UnwrittenText;
+      checkpoint: CheckpointOutcome | null;
+    }
   /** It was stored, and the editor holds newer changes by now, or left. */
   | { type: "superseded" }
   /** The session or the document moved on: it says nothing of either now. */
@@ -125,7 +215,7 @@ export type SnapshotResult =
 /** What storing a document tells of it and asks about it. */
 export type SnapshotRecord = Pick<
   DocumentRecord,
-  "holdsUnsavedWork" | "markStored" | "markUnsaved"
+  "canSaveSelectively" | "holdsUnsavedWork" | "markStored" | "markUnsaved"
 >;
 
 type StoreEditorDocumentOptions<TContent> = {
@@ -164,7 +254,7 @@ export const storeEditorDocument = async <TContent>({
   }
   // The editor takes the document when it is asked and writes it afterwards, so
   // what goes with the bytes is read in this same step.
-  const writing = editor.save({ selective: true });
+  const writing = editor.save({ selective: record.canSaveSelectively(editor) });
   const content = captureContent();
   const buffer = await writing;
   if (!buffer) {
@@ -181,7 +271,7 @@ export const storeEditorDocument = async <TContent>({
       record.markUnsaved();
       return { type: "superseded" };
     }
-    return { type: "unwritten", text };
+    return { type: "unwritten", text, checkpoint: null };
   }
   const checkpoint = await upload(buffer, content);
   if (checkpoint === null) {
@@ -208,7 +298,7 @@ export const storeEditorDocument = async <TContent>({
       record.markUnsaved();
       return { type: "superseded" };
     }
-    return { type: "unwritten", text };
+    return { type: "unwritten", text, checkpoint };
   }
   const isUnsaved = isNewer || record.holdsUnsavedWork();
   if (checkpoint.type === "saved" && isUnsaved) {

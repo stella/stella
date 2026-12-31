@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
@@ -44,6 +45,35 @@ const auditResourceKindsByLocale = {
   "pt-BR": ptBR.settings.organization.auditResourceKinds,
   sk: sk.settings.organization.auditResourceKinds,
 } as const satisfies Record<UiLocale, unknown>;
+
+const catalogues = {
+  ar,
+  cs,
+  de,
+  en,
+  es,
+  et,
+  fr,
+  hu,
+  it,
+  lt,
+  lv,
+  pl,
+  "pt-BR": ptBR,
+  sk,
+} as const satisfies Record<UiLocale, unknown>;
+
+/** The text at a dotted message key. */
+const labelAt = (catalogue: unknown, key: string): string => {
+  let found = catalogue;
+  for (const part of key.split(".")) {
+    found =
+      typeof found === "object" && found !== null
+        ? Reflect.get(found, part)
+        : undefined;
+  }
+  return typeof found === "string" ? found : panic(`No label at ${key}`);
+};
 
 const unknownItemPrefixes =
   /^(?:unknown item|عنصر غير معروف|neznámá položka|unbekanntes Element|elemento desconocido|tundmatu üksus|élément inconnu|ismeretlen elem|elemento sconosciuto|nežinomas elementas|nezināms vienums|nieznany element|item desconhecido|neznáma položka)(?::|$)/iu;
@@ -98,6 +128,19 @@ test("every audit action and resource kind has a display projection", () => {
   expect(Object.keys(AUDIT_RESOURCE_PROJECTIONS).toSorted()).toEqual(
     Object.values(AUDIT_RESOURCE_TYPE).toSorted(),
   );
+});
+
+test("no two audit resource types share a label, so the filter finds each by its name", () => {
+  for (const [locale, catalogue] of Object.entries(catalogues)) {
+    const typesByLabel = Map.groupBy(
+      Object.entries(AUDIT_RESOURCE_PROJECTIONS),
+      ([, key]) => labelAt(catalogue, key).trim().toLocaleLowerCase(),
+    );
+    const shared = [...typesByLabel.values()]
+      .filter((types) => types.length > 1)
+      .map((types) => types.map(([type]) => type));
+    expect(shared, locale).toEqual([]);
+  }
 });
 
 test("status-only matter rows retain their distinct current names", () => {

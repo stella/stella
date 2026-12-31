@@ -12,6 +12,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { InvoiceStatus } from "@stll/api-contract";
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { api } from "@/lib/api";
@@ -30,7 +31,7 @@ import {
 } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
-import { subscribeQueryCacheKey } from "@/lib/react-query";
+import { readUnlessOffline, subscribeQueryCacheKey } from "@/lib/react-query";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -42,9 +43,10 @@ import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 type InvoiceEndpoint = ReturnType<ReturnType<typeof api.invoices>>;
 
-export type InvoiceTransitionAction = Parameters<
-  InvoiceEndpoint["transition"]["post"]
->[0]["action"];
+export type InvoiceTransitionAction = Exclude<
+  Parameters<InvoiceEndpoint["transition"]["post"]>[0]["action"],
+  "finalize_with_payment_instruction"
+>;
 
 /**
  * The statuses that show an action took effect. Issuing is the only way out of
@@ -63,6 +65,7 @@ type InvoiceTransitionTarget = {
   action: InvoiceTransitionAction;
   /** The `updatedAt` of the invoice the person decided on, once it was read. */
   seenVersion?: string | undefined;
+  confirmPaymentInstruction?: InvoicePaymentInstruction | undefined;
 };
 
 export type InvoiceDetail = Awaited<
@@ -165,10 +168,13 @@ export const readCurrentInvoice = async ({
   invoiceId,
 }: ReadCurrentInvoiceOptions): Promise<InvoiceDetail> => {
   await settleInvoiceReads(queryClient, workspaceId, invoiceId);
-  return await queryClient.query({
-    ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
-    staleTime: 0,
-  });
+  return await readUnlessOffline(
+    async () =>
+      await queryClient.query({
+        ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
+        staleTime: 0,
+      }),
+  );
 };
 
 /** When the cached invoice was last read; 0 when it never was. */
@@ -247,7 +253,21 @@ export const transitionInvoice = async ({
               invoiceId: toSafeId<"invoice">(invoiceId),
             })
             .transition.post(
-              { action, expectedUpdatedAt: seenVersion },
+              {
+                action:
+                  target.confirmPaymentInstruction === undefined
+                    ? action
+                    : "finalize_with_payment_instruction",
+                expectedUpdatedAt: seenVersion,
+                ...(target.confirmPaymentInstruction === undefined
+                  ? {}
+                  : {
+                      confirmPaymentInstruction: {
+                        method: target.confirmPaymentInstruction,
+                        xml: "unavailable",
+                      },
+                    }),
+              },
               request,
             ),
         ),
@@ -265,6 +285,10 @@ export const transitionInvoice = async ({
     };
   }
   const { error } = reply;
+  await settleInvoiceReads(queryClient, workspaceId, invoiceId);
+  const { queryKey } = invoiceByIdOptions(grant, { workspaceId, invoiceId });
+  const answers = () => queryClient.getQueryState(queryKey)?.dataUpdateCount;
+  const answersBefore = answers();
   const read = await Result.tryPromise({
     try: async () =>
       await readCurrentInvoice({
@@ -275,8 +299,17 @@ export const transitionInvoice = async ({
       }),
     catch: (cause) => cause,
   });
-  if (Result.isError(read)) {
-    reportUserVisibleError(read.error, undefined, undefined);
+  // The answer can arrive just as the connection goes: it counts, and
+  // `reportWhenUndone` would wait for another.
+  const arrived =
+    answers() === answersBefore
+      ? undefined
+      : queryClient.getQueryData(queryKey);
+  const invoice = Result.isOk(read) ? read.value : arrived;
+  if (invoice === undefined) {
+    if (Result.isError(read)) {
+      reportUserVisibleError(read.error, undefined, undefined);
+    }
     reportWhenUndone({
       queryClient,
       grant,
@@ -288,8 +321,8 @@ export const transitionInvoice = async ({
       lastReadAt: invoiceLastReadAt(queryClient, workspaceId, invoiceId),
     };
   }
-  return hasReached(action, read.value)
-    ? { type: "applied", invoice: read.value }
+  return hasReached(action, invoice)
+    ? { type: "applied", invoice }
     : { type: "not_applied", error };
 };
 
@@ -325,7 +358,16 @@ const unreadStateOf = (
 
 /** The invoice's own query, which the caller already observes. */
 type InvoiceRead = {
-  data: Pick<InvoiceDetail, "updatedAt"> | undefined;
+  data:
+    | Pick<
+        InvoiceDetail,
+        | "updatedAt"
+        | "paymentInstruction"
+        | "buyerName"
+        | "totalAmount"
+        | "currency"
+      >
+    | undefined;
   dataUpdatedAt: number;
   error: unknown;
   isFetching: boolean;
@@ -363,9 +405,18 @@ type InvoiceTransitionRunOptions = {
   errorOwner: "toast" | "dialog";
   /** The version the person decided on, where it was shown earlier. */
   seenVersion?: string | undefined;
+  confirmPaymentInstruction?: InvoicePaymentInstruction | undefined;
 };
 
 export type InvoiceTransition = {
+  paymentReview:
+    | (Pick<
+        InvoiceDetail,
+        "buyerName" | "totalAmount" | "currency" | "updatedAt"
+      > & {
+        method: InvoicePaymentInstruction;
+      })
+    | null;
   state: InvoiceTransitionState;
   /** The version of the shown invoice; undefined before it was read. */
   version: string | undefined;
@@ -488,8 +539,20 @@ export const useInvoiceTransition = ({
   return {
     state,
     version,
+    paymentReview: read.data?.paymentInstruction
+      ? {
+          method: read.data.paymentInstruction,
+          updatedAt: read.data.updatedAt,
+          buyerName: read.data.buyerName,
+          totalAmount: read.data.totalAmount,
+          currency: read.data.currency,
+        }
+      : null,
     isOutdated: isInvalidated && read.isFetching,
-    run: async (action, { errorOwner, seenVersion = version }) => {
+    run: async (
+      action,
+      { errorOwner, seenVersion = version, confirmPaymentInstruction },
+    ) => {
       // The rendered state trails a second press; the cache does not.
       if (
         unread !== null ||
@@ -506,6 +569,7 @@ export const useInvoiceTransition = ({
             action,
             errorOwner,
             seenVersion,
+            confirmPaymentInstruction,
           }),
         catch: (cause) => cause,
       });

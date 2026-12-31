@@ -34,7 +34,10 @@ import type {
   OnboardingSnapshot,
   OnboardingStep,
 } from "./onboarding-types";
-import { SetupStageProvider } from "./SetupStage";
+import {
+  SetupStageInteractiveProvider,
+  SetupStageProvider,
+} from "./SetupStage";
 import "./setup-stage.css";
 import { TourProgress } from "./TourProgress";
 import { TryItStep } from "./TryItStep";
@@ -105,6 +108,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   // This window showed the opening, which then slides off the first step.
   const [opened, setOpened] = useState(false);
   const [stage, setStage] = useState<HTMLElement | null>(null);
+  const [stageInteractive, setStageInteractive] = useState(false);
   // Where the window was asked to close and stayed open.
   const [refusedAt, setRefusedAt] = useState<string | null>(null);
   const operations = useRef(Promise.resolve());
@@ -207,47 +211,53 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   }
   return (
     <SetupStageProvider value={stage}>
-      <div
-        className="bg-background text-foreground relative flex h-dvh overflow-hidden"
-        data-after-opening={
-          opened && shown !== null && isFirstStep(shown) ? "" : undefined
-        }
-      >
-        <WindowDragRegion />
-        {opened && shown !== null ? (
-          <BrandOpening
-            locale={language}
-            claim={BRAND_CLAIM[language]}
-            leaving={!isOpening(shown)}
-            onOpened={() => {
-              void advance("welcome", "continue");
-            }}
-          />
-        ) : null}
-        <main
-          className={cn(
-            "flex h-dvh w-1/2 min-w-0 flex-col px-12 pb-8",
-            DESKTOP_PLATFORM === "mac" ? "pt-16" : "pt-12",
-          )}
-          // Any next choice drops the message: it answers the last one alone.
-          onClickCapture={() => {
-            setRefusedAt(null);
-          }}
+      <SetupStageInteractiveProvider value={setStageInteractive}>
+        <div
+          className="bg-background text-foreground relative flex h-dvh overflow-hidden"
+          data-after-opening={
+            opened && shown !== null && isFirstStep(shown) ? "" : undefined
+          }
         >
-          {flowContent()}
-          {shown !== null && refusedAt === placeOf(shown) ? (
-            <p
-              className="text-destructive-foreground motion-safe:animate-swap-in mt-3 text-sm text-pretty"
-              role="alert"
-            >
-              {t("errorClose")}
-            </p>
+          <WindowDragRegion />
+          {opened && shown !== null ? (
+            <BrandOpening
+              locale={language}
+              claim={BRAND_CLAIM[language]}
+              leaving={!isOpening(shown)}
+              onOpened={() => {
+                void advance("welcome", "continue");
+              }}
+            />
           ) : null}
-        </main>
-        <SetupStage className="w-1/2" {...glassOf(flow)}>
-          <div className="absolute inset-0" ref={setStage} />
-        </SetupStage>
-      </div>
+          <main
+            className={cn(
+              "flex h-dvh w-1/2 min-w-0 flex-col px-12 pb-8",
+              DESKTOP_PLATFORM === "mac" ? "pt-16" : "pt-12",
+            )}
+            // Any next choice drops the message: it answers the last one alone.
+            onClickCapture={() => {
+              setRefusedAt(null);
+            }}
+          >
+            {flowContent()}
+            {shown !== null && refusedAt === placeOf(shown) ? (
+              <p
+                className="text-destructive-foreground motion-safe:animate-swap-in mt-3 text-sm text-pretty"
+                role="alert"
+              >
+                {t("errorClose")}
+              </p>
+            ) : null}
+          </main>
+          <SetupStage
+            className="w-1/2"
+            interactive={stageInteractive}
+            {...glassOf(flow)}
+          >
+            <div className="absolute inset-0" ref={setStage} />
+          </SetupStage>
+        </div>
+      </SetupStageInteractiveProvider>
     </SetupStageProvider>
   );
 

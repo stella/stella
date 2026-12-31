@@ -20,6 +20,7 @@ import {
   folioCollabRooms,
   workspaces,
 } from "@/api/db/schema";
+import { onMatter } from "@/api/db/scoped";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -39,6 +40,10 @@ import {
   detachKeptDraftsOnTx,
   endEditsKeepingText,
 } from "@/api/lib/entities/end-edits";
+import {
+  confirmedUnsavedTextSchema,
+  refuseEndingText,
+} from "@/api/lib/entities/ending-text";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
 import { unsavedCopyObjectKeys } from "@/api/lib/entities/unsaved-document-copies";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
@@ -74,6 +79,7 @@ import {
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 import { selectCanonicalFileContents } from "./delete-file-snapshot";
+import { withContents } from "./deletion-tree";
 
 const deleteEntitiesBodySchema = v.object({
   entityIds: v.pipe(
@@ -92,6 +98,7 @@ const deleteEntitiesBodySchema = v.object({
       ),
     ),
   ),
+  confirmedUnsavedText: confirmedUnsavedTextSchema,
 });
 
 type DeleteEntitiesBodySchema = v.InferOutput<typeof deleteEntitiesBodySchema>;
@@ -120,7 +127,10 @@ export const deleteEntitiesHandler = async function* ({
   body,
 }: DeleteEntitiesHandlerProps) {
   const txOutcome = yield* Result.await(
-    safeDb(async (tx) => {
+    onMatter(
+      safeDb,
+      workspaceId,
+    )(async (tx) => {
       await lockLegalHoldOrganization({
         tx,
         organizationId,
@@ -134,18 +144,7 @@ export const deleteEntitiesHandler = async function* ({
       const selected =
         body.mode === ENTITY_DELETE_MODE.onlyIfEmpty
           ? named
-          : sql`${entities.id} IN (
-              WITH RECURSIVE deletion_tree AS (
-                SELECT id FROM ${entities}
-                WHERE ${entities.workspaceId} = ${workspaceId}
-                  AND ${named}
-                UNION
-                SELECT child.id FROM ${entities} child
-                INNER JOIN deletion_tree parent ON child.parent_id = parent.id
-                WHERE child.workspace_id = ${workspaceId}
-              )
-              SELECT id FROM deletion_tree
-            )`;
+          : withContents(workspaceId, body.entityIds);
       const deletionEntities = await tx
         .select({ id: entities.id })
         .from(entities)
@@ -283,6 +282,19 @@ export const deleteEntitiesHandler = async function* ({
           status: "rejected" as const,
           error: removalState.error,
         };
+      }
+      // Under the locks of the edits and the documents: text saved since the
+      // person was asked is read here, and none can follow.
+      const endingText = await refuseEndingText({
+        tx,
+        organizationId,
+        workspaceId,
+        userId: deletedByUserId,
+        ending: { type: "documents", entityIds: deletionEntityIds },
+        confirmedUnsavedText: body.confirmedUnsavedText,
+      });
+      if (endingText !== null) {
+        return { status: "rejected" as const, error: endingText };
       }
 
       const entityVersionIds = tx

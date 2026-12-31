@@ -38,6 +38,7 @@ import {
   provenanceEdgeKey,
 } from "@/features/avt/graph/graph-model.logic";
 import { RECORD_CONFLICT_VAR, stateHue } from "@/features/avt/state-chip";
+import { STATE_META } from "@/features/avt/types";
 import { isSettledStatus } from "@/features/avt/verdict";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -351,10 +352,6 @@ export const GraphCanvas = ({
             key={key}
             nodeKey={key}
             onClick={() => onNode(ref)}
-            surfaceStyle={{
-              borderInlineStartWidth: 3,
-              borderInlineStartColor: stateHue(claim.state),
-            }}
           >
             <TruncatedText
               className="leading-snug"
@@ -362,6 +359,9 @@ export const GraphCanvas = ({
               render={<BidiText as="span" />}
             >
               {claim.text}
+            </TruncatedText>
+            <TruncatedText className="text-muted-foreground text-2xs pe-4">
+              {t(STATE_META[claim.state].chipKey)}
             </TruncatedText>
             {settled && (
               <CheckIcon
@@ -519,7 +519,6 @@ type GraphNodeProps = {
   focused: boolean;
   onClick: () => void;
   surfaceClassName?: string;
-  surfaceStyle?: React.CSSProperties;
   children: React.ReactNode;
 };
 
@@ -532,7 +531,6 @@ const GraphNode = ({
   focused,
   onClick,
   surfaceClassName,
-  surfaceStyle,
   children,
 }: GraphNodeProps) => (
   <Button
@@ -557,7 +555,6 @@ const GraphNode = ({
         focused && "border-ring ring-ring/40 ring-2",
         surfaceClassName,
       )}
-      style={surfaceStyle}
     >
       {children}
     </span>

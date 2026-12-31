@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { portablePath } from "@stll/portable-path";
 
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
 
@@ -68,7 +69,8 @@ export const collectFailureTags = async (root: string): Promise<string[]> => {
     "packages/*/src/**/*.{ts,tsx}",
   ]) {
     const files = new Bun.Glob(pattern);
-    for await (const file of files.scan({ cwd: root, onlyFiles: true })) {
+    for await (const found of files.scan({ cwd: root, onlyFiles: true })) {
+      const file = portablePath(found);
       if (
         /(?:\.(?:test|spec)\.|\/(?:tests|__tests__|fixtures)\/)/u.test(file)
       ) {

@@ -329,6 +329,39 @@ describe("a challenge the desktop app just opened", () => {
     ).toBeDefined();
   });
 
+  test("a failed link shows one notice and can be retried", async () => {
+    const failed: Awaited<ReturnType<typeof desktopBridge.linkDesktopAccount>> =
+      Result.err(new Error("link failed"));
+    const approvalRequired = Result.ok({
+      status: "approval-required",
+    } as const);
+    const link = spyOn(desktopBridge, "linkDesktopAccount")
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValue(approvalRequired);
+    const problem = spyOn(userToast, "notifyUserProblem");
+    arriveFromDesktop();
+    const view = mountCard(PRESENCE_FIXTURES.none);
+
+    expect(
+      await view.findByText(messages.settings.account.desktopConnectFailed),
+    ).toBeDefined();
+    expect(problem.mock.calls).toEqual([
+      ["reported", messages.errors.actionFailed],
+    ]);
+
+    // Retrying also returns the shared connection store to idle, so later
+    // tests start without this failure.
+    await act(async () => {
+      fireEvent.click(
+        view.getByRole("button", { name: messages.common.retry }),
+      );
+    });
+    expect(link).toHaveBeenCalledTimes(2);
+    expect(
+      view.queryByText(messages.settings.account.desktopConnectFailed),
+    ).toBeNull();
+  });
+
   test("an app linked to another account says so and offers to switch it", async () => {
     const conflict = Result.ok({
       status: "refused",

@@ -22,10 +22,7 @@ export function LawSummary({
 }) {
   return (
     <span className="flex min-w-0 flex-col gap-1">
-      <TruncatedText
-        lines={2}
-        className="text-sm leading-5 font-medium wrap-anywhere"
-      >
+      <TruncatedText lines={2} className="text-sm leading-5 wrap-anywhere">
         {title}
       </TruncatedText>
       <span className="text-muted-foreground flex flex-wrap items-baseline gap-x-1 text-xs leading-5 wrap-anywhere">

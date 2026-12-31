@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { SIGN_IN_ATTEMPT_HEADER } from "@stll/api-contract/email-delivery";
 import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
@@ -263,6 +263,104 @@ test("OTP verification refreshes the existing session before the two-factor rout
   }
 });
 
+test.each([
+  { zone: "UTC", firm: "org_1", writes: [] },
+  { zone: "Europe/Prague", firm: null, writes: [] },
+  { zone: "Europe/Prague", firm: "org_1", writes: ["Europe/Prague"] },
+  { zone: "Unknown/Zone", firm: "org_1", writes: [] },
+])(
+  "email code in $zone with firm $firm writes only a changed zone for an open firm",
+  async ({ zone, firm, writes }) => {
+    const { QueryClient, QueryClientProvider } =
+      await import("@tanstack/react-query");
+    const router = await import("@tanstack/react-router");
+    const { MEMBER_SESSION } =
+      await import("@/lib/account/auth-session.test-fixtures");
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const session = {
+      ...MEMBER_SESSION,
+      session: { ...MEMBER_SESSION.session, activeOrganizationId: firm },
+    };
+    const saved: unknown[] = [];
+    const verified = Promise.withResolvers<boolean>();
+    const resolve = Intl.DateTimeFormat.prototype.resolvedOptions;
+    const clock = spyOn(
+      Intl.DateTimeFormat.prototype,
+      "resolvedOptions",
+    ).mockImplementation(function (this: Intl.DateTimeFormat) {
+      return { ...resolve.call(this), timeZone: zone };
+    });
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const req = new Request(input, init);
+        if (req.url.includes("auth/capabilities")) {
+          return Response.json(codeOnlyCapabilities);
+        }
+        if (req.url.includes("email-otp/sign-in-delivery")) {
+          return Response.json({ status: "none" });
+        }
+        switch (new URL(req.url).pathname) {
+          case "/api/auth/sign-in/email-otp":
+            return Response.json({ user: session.user });
+          case "/api/auth/get-session":
+            return Response.json(session);
+          case "/api/auth/update-user": {
+            saved.push(await req.json());
+            return Response.json({ status: true });
+          }
+          default:
+            return Response.json(null);
+        }
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const root = router.createRootRoute({ component: router.Outlet });
+    const otp = router.createRoute({
+      getParentRoute: () => root,
+      path: "/auth/otp",
+      component: () => (
+        <OTPPanelBody
+          passwordStep="offered"
+          email={session.user.email}
+          initialOtp={EMAIL_CODE}
+          redirectTo="/account"
+          onVerified={() => verified.resolve(true)}
+        />
+      ),
+    });
+    const appRouter = router.createRouter({
+      routeTree: root.addChildren([otp]),
+      history: router.createMemoryHistory({ initialEntries: ["/auth/otp"] }),
+      isServer: false,
+    });
+    try {
+      await appRouter.load();
+      const ui = render(
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages}>
+            <router.RouterProvider router={appRouter} />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      fireEvent.click(ui.getByRole("button", { name: messages.common.verify }));
+      await verified.promise;
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      if (writes.length) {
+        await waitFor(() =>
+          expect(saved).toEqual(writes.map((timezoneId) => ({ timezoneId }))),
+        );
+      }
+      ui.unmount();
+      expect(saved).toEqual(writes.map((timezoneId) => ({ timezoneId })));
+    } finally {
+      clock.mockRestore();
+      client.clear();
+      globalThis.fetch = originalFetch;
+    }
+  },
+);
 const codeOnlyCapabilities = {
   emailOtp: true,
   localPassword: false,

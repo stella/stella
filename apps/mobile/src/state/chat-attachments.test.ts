@@ -24,6 +24,7 @@ import {
   base64Bytes,
   CHAT_FILE_MAX_BYTES,
   readAttachment,
+  readBoundedDataUrl,
   readyFiles,
   sendRefusal,
   sendsAnonymized,
@@ -124,6 +125,104 @@ describe("which picked files chat takes", () => {
         picked: [{ uri: "file:///a.md", name: "a.md" }],
       }).refused,
     ).toBeUndefined();
+  });
+
+  test("checks disk size when the picker omits file.size", () => {
+    const sizes = new Map<string, number>([
+      ["file:///big.pdf", CHAT_FILE_MAX_BYTES + 1],
+      ["file:///ok.pdf", CHAT_FILE_MAX_BYTES],
+    ]);
+    const { added, refused } = admitPickedFiles({
+      current: [],
+      fileSize: (uri) => sizes.get(uri),
+      newId: counter(),
+      picked: [
+        {
+          uri: "file:///big.pdf",
+          name: "big.pdf",
+          mimeType: "application/pdf",
+        },
+        { uri: "file:///ok.pdf", name: "ok.pdf", mimeType: "application/pdf" },
+      ],
+    });
+    expect(refused).toBe("too-large");
+    expect(added).toEqual([
+      {
+        id: "file-1",
+        uri: "file:///ok.pdf",
+        name: "ok.pdf",
+        mimeType: "application/pdf",
+        size: CHAT_FILE_MAX_BYTES,
+        state: { status: "reading" },
+      },
+    ]);
+  });
+});
+
+describe("bounded data URL reading", () => {
+  test("fails fast on disk size without fetching or base64-encoding", async () => {
+    let fetched = false;
+    let encoded = false;
+    const outcome = await readBoundedDataUrl("file:///huge.pdf", {
+      fileSize: () => CHAT_FILE_MAX_BYTES + 1,
+      fetchUri: async () => {
+        fetched = true;
+        return await Promise.resolve(new Response("ok"));
+      },
+      readBlob: async () => {
+        encoded = true;
+        return await Promise.resolve("data:application/pdf;base64,b2s=");
+      },
+    });
+    expect(outcome).toEqual({ status: "too-large" });
+    expect(fetched).toBe(false);
+    expect(encoded).toBe(false);
+  });
+
+  test("fails fast on content-length or blob size before base64-encoding", async () => {
+    let encodedFromHeader = false;
+    const fromHeader = await readBoundedDataUrl("content://huge-header.pdf", {
+      fileSize: () => undefined,
+      fetchUri: async () =>
+        await Promise.resolve(
+          new Response("x", {
+            headers: { "content-length": String(CHAT_FILE_MAX_BYTES + 1) },
+          }),
+        ),
+      readBlob: async () => {
+        encodedFromHeader = true;
+        return await Promise.resolve("data:application/pdf;base64,eA==");
+      },
+    });
+    expect(fromHeader).toEqual({ status: "too-large" });
+    expect(encodedFromHeader).toBe(false);
+
+    let encodedFromBlob = false;
+    const fromBlob = await readBoundedDataUrl("content://huge-blob.pdf", {
+      fileSize: () => undefined,
+      maxBytes: 4,
+      fetchUri: async () => await Promise.resolve(new Response("12345")),
+      readBlob: async () => {
+        encodedFromBlob = true;
+        return await Promise.resolve("data:application/pdf;base64,MTIzNDU=");
+      },
+    });
+    expect(fromBlob).toEqual({ status: "too-large" });
+    expect(encodedFromBlob).toBe(false);
+  });
+
+  test("reads unknown-size attachments within the byte limit", async () => {
+    const outcome = await readBoundedDataUrl("content://small.pdf", {
+      fileSize: () => undefined,
+      maxBytes: 4,
+      fetchUri: async () => await Promise.resolve(new Response("1234")),
+      readBlob: async () =>
+        await Promise.resolve("data:application/pdf;base64,MTIzNA=="),
+    });
+    expect(outcome).toEqual({
+      status: "ok",
+      dataUrl: "data:application/pdf;base64,MTIzNA==",
+    });
   });
 });
 

@@ -5,7 +5,6 @@
     "pageArea": "Bereich auf Seite {page}",
     "removeArea": "Markierten Bereich auf Seite {page} entfernen",
     "startMarking": "Bereiche markieren",
-    "stopMarking": "Markieren beenden",
-    "title": "Markierte Bereiche"
+    "stopMarking": "Markieren beenden"
   }
 }

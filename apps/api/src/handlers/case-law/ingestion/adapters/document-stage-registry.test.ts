@@ -4,12 +4,12 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import {
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   encodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PUBLISHER_FIELD_COVERAGE_EVENT } from "@stll/case-law-ingestion-core/publisher-field-coverage";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import {
   DOCUMENT_FETCH_EVENT,
   type DocumentStageObservation,

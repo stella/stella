@@ -15,14 +15,11 @@ import type {
 import { HostAiLabel } from "@stll/decision-reader/reader-ai-label";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
 import { CopyButton } from "@stll/ui/copy-button";
 import type { DayCalendarRange } from "@stll/ui/day-calendar.logic";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
@@ -301,6 +298,15 @@ const shouldHandleSuggestionShortcut = ({
   if (!inCard) {
     return false;
   }
+  // Hover opens a detail without moving focus out of the card.
+  if (
+    shortcut === "close" &&
+    cardElement?.querySelector(
+      ":is([data-slot=dotted-detail], [data-slot=ai-label])[data-popup-open]",
+    )
+  ) {
+    return false;
+  }
   // In text, ⌘/Ctrl+Backspace deletes words, never the suggestion.
   const editingText =
     target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement;
@@ -330,18 +336,19 @@ const CardWorkedMinutes = ({
 }) => {
   const t = useTranslations("activity");
   return suggestion.type === "matched" ? (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-muted-foreground text-xs">
+    <>
+      <span className="text-muted-foreground flex h-7 items-center self-start text-xs">
         {t("review.duration")}
       </span>
       <WorkedMinutesField
         disabled={disabled}
         onChange={onEdit}
+        readingSpace="released"
         recordedMinutes={suggestion.workedMinutes}
         workedMinutes={edit.workedMinutes}
         workedText={edit.workedText}
       />
-    </div>
+    </>
   ) : null;
 };
 
@@ -432,7 +439,7 @@ export const ActivitySuggestionCard = ({
   onCopy,
 }: ActivitySuggestionCardProps) => {
   const t = useTranslations("activity");
-  const tOnboarding = useTranslations("onboarding");
+  const billableId = useId();
   const editable = editingDisabledReason === undefined;
   const locale = useLocale();
   const card = useRef<HTMLElement>(null);
@@ -578,23 +585,36 @@ export const ActivitySuggestionCard = ({
           {suggestion.segments.length === 0 ? (
             <p className="text-muted-foreground text-xs">{t("rangeEmpty")}</p>
           ) : null}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
             <span className="text-muted-foreground text-xs">
               {t("entryMatter")}
             </span>
-            <MatterPicker
-              candidates={candidates}
-              disabledReason={editingDisabledReason}
-              label={edit.matter?.name ?? t("chooseMatter")}
-              onChoose={onChooseMatter}
+            <div className="min-w-0">
+              <MatterPicker
+                candidates={candidates}
+                disabledReason={editingDisabledReason}
+                label={edit.matter?.name ?? t("chooseMatter")}
+                onChoose={onChooseMatter}
+              />
+            </div>
+            <CardWorkedMinutes
+              disabled={!editable}
+              edit={edit}
+              onEdit={onEdit}
+              suggestion={suggestion}
+            />
+            {/* Beside the switch, not around it: a click on the empty rest of
+                the row must not change what is billed. */}
+            <Label className="font-normal" htmlFor={billableId} variant="muted">
+              {t("entryBillable")}
+            </Label>
+            <Switch
+              checked={edit.billable === true}
+              disabled={!editable || typeof edit.billable !== "boolean"}
+              id={billableId}
+              onCheckedChange={(billable) => onEdit({ billable })}
             />
           </div>
-          <CardWorkedMinutes
-            disabled={!editable}
-            edit={edit}
-            onEdit={onEdit}
-            suggestion={suggestion}
-          />
           {edit.matter === null ? (
             <RangeMatterNote suggestion={suggestion} />
           ) : null}
@@ -617,16 +637,27 @@ export const ActivitySuggestionCard = ({
               {titlesNotice}
             </div>
           ) : null}
-          <Textarea
-            aria-label={t("entryNarrative")}
-            className="min-h-16 shrink-0 resize-none"
-            data-activity-narrative={writtenPhase(edit.written)}
-            disabled={!editable}
-            maxLength={DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH}
-            onChange={(event) => onEdit({ narrative: event.target.value })}
-            rows={2}
-            value={edit.narrative}
-          />
+          <div className="flex flex-col gap-1">
+            <Textarea
+              aria-label={t("entryNarrative")}
+              className="min-h-16 shrink-0 resize-none"
+              data-activity-narrative={writtenPhase(edit.written)}
+              disabled={!editable}
+              maxLength={DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH}
+              onChange={(event) => onEdit({ narrative: event.target.value })}
+              rows={2}
+              value={edit.narrative}
+            />
+            <CopyButton
+              className="self-end"
+              copiedLabel={t("copied")}
+              disabled={edit.narrative.trim().length === 0}
+              label={t("copySummary")}
+              onCopy={onCopy}
+              size="xs"
+              variant="muted"
+            />
+          </div>
           {/* Under the description, so it stays the first thing under the
               matter however much stella AI offers. */}
           <DraftAssistStrip
@@ -671,52 +702,62 @@ export const ActivitySuggestionCard = ({
         </div>
       </ScrollArea>
       <footer
-        className="border-border flex flex-col gap-2 border-t px-3.5 pt-2.5 pb-3"
+        className="border-border border-t px-3.5 py-3"
         data-activity-card-actions=""
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Label className="gap-2 text-xs">
-            <Switch
-              checked={edit.billable === true}
-              disabled={!editable || typeof edit.billable !== "boolean"}
-              onCheckedChange={(billable) => onEdit({ billable })}
-            />
-            {t("entryBillable")}
-          </Label>
-          <CopyButton
-            className="ms-auto"
-            copiedLabel={t("copied")}
-            disabled={edit.narrative.trim().length === 0}
-            iconClassName="size-4"
-            label={t("copySummary")}
-            onCopy={onCopy}
-            size="sm"
-            variant="ghost"
-          />
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button
-            disabled={!editable}
-            disabledReason={editingDisabledReason}
-            onClick={onReject}
-            size="sm"
-            variant="ghost"
-          >
-            {tOnboarding("skip")}
-            <ShortcutHint label={shortcutLabel(REJECT_KEYS)} />
-          </Button>
-          <Button
-            disabled={!acceptable}
-            disabledReason={acceptDisabledReason}
-            onClick={onAccept}
-            size="sm"
-          >
-            {t("review.createEntry")}
-            <ShortcutHint label={shortcutLabel(ACCEPT_KEYS)} />
-          </Button>
-        </div>
+        <SuggestionAnswers
+          acceptBlockedReason={acceptDisabledReason}
+          onAccept={onAccept}
+          onReject={onReject}
+          shortcutLabel={shortcutLabel}
+          skipBlockedReason={editingDisabledReason}
+        />
       </footer>
     </section>
+  );
+};
+
+const SuggestionAnswers = ({
+  acceptBlockedReason,
+  onAccept,
+  onReject,
+  shortcutLabel,
+  skipBlockedReason,
+}: {
+  acceptBlockedReason: string | undefined;
+  onAccept: () => void;
+  onReject: () => void;
+  shortcutLabel: (keys: ShortcutKeys) => string;
+  skipBlockedReason: string | undefined;
+}) => {
+  const t = useTranslations("activity");
+  const tOnboarding = useTranslations("onboarding");
+  return (
+    <DecisionBar
+      cancel={
+        <Button
+          disabled={skipBlockedReason !== undefined}
+          disabledReason={skipBlockedReason}
+          onClick={onReject}
+          size="sm"
+          variant="ghost"
+        >
+          {tOnboarding("skip")}
+          <ShortcutHint label={shortcutLabel(REJECT_KEYS)} />
+        </Button>
+      }
+      main={
+        <Button
+          disabled={acceptBlockedReason !== undefined}
+          disabledReason={acceptBlockedReason}
+          onClick={onAccept}
+          size="sm"
+        >
+          {t("review.createEntry")}
+          <ShortcutHint label={shortcutLabel(ACCEPT_KEYS)} />
+        </Button>
+      }
+    />
   );
 };
 
@@ -1092,14 +1133,18 @@ export const DraftAssistStrip = ({
               }),
             )}
           />
-          <div className="flex gap-1.5">
-            <Button onClick={onAcceptProposal} size="xs">
-              {t("aiApplyChange")}
-            </Button>
-            <Button onClick={onDismissProposal} size="xs" variant="ghost">
-              {t("aiDismiss")}
-            </Button>
-          </div>
+          <DecisionBar
+            cancel={
+              <Button onClick={onDismissProposal} size="xs" variant="ghost">
+                {t("aiDismiss")}
+              </Button>
+            }
+            main={
+              <Button onClick={onAcceptProposal} size="xs">
+                {t("aiApplyChange")}
+              </Button>
+            }
+          />
         </section>
       );
     case "consent":
@@ -1134,7 +1179,7 @@ const DraftSendsList = ({
   const lines = DRAFT_SENDS_LINES.filter(([kind]) => sends[kind].length > 0);
   // A range with nothing recorded sends no names at all, and says so.
   const list = (
-    <div className="text-muted-foreground flex flex-col gap-0.5 text-pretty">
+    <div className="text-muted-foreground flex flex-col gap-0.5 text-pretty wrap-anywhere">
       {lines.length === 0 ? (
         <p>{t("aiDraftSendsNothingRecorded")}</p>
       ) : (
@@ -1156,15 +1201,17 @@ const DraftSendsList = ({
   return (
     <div data-activity-draft-sends="">
       {drafted ? (
-        <Collapsible className="flex flex-col gap-1">
-          <CollapsibleTrigger
-            className="self-start"
-            render={<Button size="inline" variant="link" />}
-          >
-            {t("aiDraftWhatIsSent")}
-          </CollapsibleTrigger>
-          <CollapsiblePanel>{list}</CollapsiblePanel>
-        </Collapsible>
+        <DottedDetail
+          structured
+          title={t("aiDraftWhatIsSent")}
+          detail={
+            <ScrollArea className="max-h-[min(16rem,calc(var(--available-height)-5rem))]">
+              {list}
+            </ScrollArea>
+          }
+        >
+          {t("aiDraftWhatIsSent")}
+        </DottedDetail>
       ) : (
         list
       )}
@@ -1539,30 +1586,36 @@ const EarlierEntries = ({
   if (entries.length === 0) {
     return null;
   }
+  const label = t("aiDraftEarlierEntries", { count: entries.length });
   return (
-    <Collapsible>
-      <CollapsibleTrigger
-        render={<Button className="self-start" size="xs" variant="ghost" />}
+    <div className="text-muted-foreground text-xs">
+      <DottedDetail
+        structured
+        title={label}
+        detail={
+          <ScrollArea className="max-h-[min(16rem,calc(var(--available-height)-5rem))]">
+            <ul className="flex list-disc flex-col gap-1.5 ps-4 text-xs">
+              {entries.map((entry) => (
+                <li key={entry.id}>
+                  <span className="text-muted-foreground tabular-nums">
+                    {format.dateTime(calendarDate(entry.dateWorked), {
+                      dateStyle: "medium",
+                    })}
+                    {" · "}
+                    {durationLabel(entry.durationMinutes * 60_000)}
+                  </span>
+                  <bdi className="mt-0.5 block text-pretty wrap-anywhere">
+                    {entry.narrative}
+                  </bdi>
+                </li>
+              ))}
+            </ul>
+          </ScrollArea>
+        }
       >
-        {t("aiDraftEarlierEntries", { count: entries.length })}
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <ul className="flex flex-col gap-1.5 text-xs">
-          {entries.map((entry) => (
-            <li className="flex flex-col gap-0.5" key={entry.id}>
-              <span className="text-muted-foreground tabular-nums">
-                {format.dateTime(calendarDate(entry.dateWorked), {
-                  dateStyle: "medium",
-                })}
-                {" · "}
-                {durationLabel(entry.durationMinutes * 60_000)}
-              </span>
-              <bdi className="text-pretty">{entry.narrative}</bdi>
-            </li>
-          ))}
-        </ul>
-      </CollapsiblePanel>
-    </Collapsible>
+        {label}
+      </DottedDetail>
+    </div>
   );
 };
 

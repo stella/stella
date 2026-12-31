@@ -133,6 +133,24 @@ describe("run playbook handler", () => {
       message: "The document-type scope cannot be resolved.",
       hint: "Configure a matching Document Type classifier before running it.",
     },
+    playbook_document_type_renamed: {
+      ok: false,
+      status: 409,
+      code: "playbook_document_type_renamed",
+      playbookType: { current: "Tenancy", columns: "Lease" },
+      retryable: false,
+      message: "The columns in this matter use another name of the type.",
+      hint: "Give the document type its former name back.",
+    },
+    property_option_in_use: {
+      ok: false,
+      status: 409,
+      code: "property_option_in_use",
+      optionsInUse: [{ option: "Lease", columns: ["Rent"] }],
+      retryable: false,
+      message: "The condition of a column uses the option.",
+      hint: "Add the new option beside the old one first.",
+    },
     properties_limit_reached: {
       ok: false,
       status: 400,
@@ -163,8 +181,12 @@ describe("run playbook handler", () => {
         status: "error",
         error: {
           type: "structured",
-          ...details,
-          code: "validation_error",
+          message: refusal.message,
+          ...("hint" in refusal && {
+            hint: refusal.hint,
+            retryable: refusal.retryable,
+          }),
+          code: status === 409 ? "conflict" : "validation_error",
           issues: [{ path: "", code: refusal.code, message: refusal.message }],
         },
       });

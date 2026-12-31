@@ -283,7 +283,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--document-id` — Document ID (string)
 - `stella document delete`
   - `--document-id` — Document ID to delete (string)
-  - optional: --version-id
+  - optional: --version-id, --confirmed-unsaved-text
 - `stella document field set`
   - `--document-id` — Document ID whose cell to set (string)
   - `--property-id` — Property ID, as returned by list_properties (string)
@@ -354,6 +354,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--user-id` — Existing organization member ID (string)
 - `stella matter delete`
   - `--matter-id` — Matter ID to delete (string)
+  - optional: --confirmed-unsaved-text
 - `stella matter link-contact`
   - `--matter-id` — Matter ID (string)
   - optional: --contact-id, --role (opposing_party|opposing_counsel|co_counsel|witness|expert_witness|third_party|judge|mediator|other), --matter-contact-id

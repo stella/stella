@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   AiActionIcon,
@@ -254,19 +255,26 @@ export const UnlinkButton = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            disabled={unlinking}
-            disabledReason={t("common.removing")}
-            onClick={() => {
-              detached(handleUnlink(), "template-clauses-tab.unlink");
-            }}
-            variant="destructive"
-          >
-            {t("clauses.unlinkClause")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            main={
+              <Button
+                disabled={unlinking}
+                disabledReason={t("common.removing")}
+                onClick={() => {
+                  detached(handleUnlink(), "template-clauses-tab.unlink");
+                }}
+                variant="destructive"
+              >
+                {t("clauses.unlinkClause")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

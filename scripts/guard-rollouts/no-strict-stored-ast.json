@@ -1,0 +1,19 @@
+{
+  "id": "no-strict-stored-ast",
+  "rules": ["no-strict-stored-ast/no-strict-stored-ast"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-strict-stored-ast/no-strict-stored-ast",
+    "apps",
+    "packages"
+  ]
+}

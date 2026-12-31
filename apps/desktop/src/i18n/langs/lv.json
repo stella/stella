@@ -164,26 +164,29 @@
         "titles": "ierakstītie logu virsraksti un dokumentu nosaukumi"
       },
       "aiDraftProvider": "jūsu biroja izmantotajam AI pakalpojumu sniedzējam vai stella AI pakalpojumu sniedzējam",
-      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Jebkurā laikā varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
+      "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
       "never": {
-        "audio": "Skaņa no mikrofona",
-        "keystrokes": "Taustiņu nospiešana vai ievadītais teksts",
-        "screen": "Ekrānuzņēmumi vai ekrāna saturs",
-        "webAddresses": "Pilnas vietņu adreses"
+        "audio": "Mikrofona skaņa",
+        "keystrokes": "Taustiņsitieni",
+        "screen": "Ekrāna saturs",
+        "webAddresses": "Pilnas tīmekļa adreses"
       },
       "neverTitle": "Nekad netiek ierakstīts",
       "recorded": {
-        "activeTime": "Tikai aktīvais laiks; dīkstāve netiek iekļauta",
-        "app": "Kura lietotne ir priekšplānā, ik pēc dažām sekundēm",
-        "browserTitles": "Ciļņu nosaukumi un domēni tikai atļautajās pārlūkprogrammās",
-        "calls": "Zvanos pavadītais laiks, ja vien to neizslēdzat",
-        "detailsMac": "Logu virsraksti un katra atvērtā dokumenta pilns ceļš ar mapēm, tikai ja tos izvēlaties",
-        "detailsPc": "Logu virsraksti, tikai ja tos izvēlaties"
+        "activeTime": "Aktīvais laiks, ne dīkstāve",
+        "app": "Lietotne priekšplānā",
+        "browserTitles": "Ciļņu nosaukumi un domēni atļautajās pārlūkprogrammās",
+        "calls": "Zvanu laiks, ja nav izslēgts",
+        "detailsMac": "Logu nosaukumi un dokumentu ceļi, ja izvēlaties",
+        "detailsPc": "Logu nosaukumi, ja izvēlaties"
       },
       "recordedTitle": "Kas tiek ierakstīts",
       "sent": {
-        "aiDrafts": "stella AI melnraksti, ko pieprasāt pēc atļaujas. Katram stella AI izmanto: {inputs}. Tas viss tiek nosūtīts {provider} tikai melnraksta uzrakstīšanai; stella nesaglabā ne melnrakstu, ne tam nosūtīto.",
-        "timeEntries": "Jūsu izveidotie laika ieraksti: lieta, datums, ilgums, apraksts (tajā var būt logu un dokumentu nosaukumi), vai tas ir apmaksājams, un iespējamie norēķinu kodi"
+        "aiDrafts": "AI melnraksti, ko pieprasāt",
+        "aiDraftsDetail": "Pēc atļaujas katrs melnraksts nosūta: {inputs}. Tas viss tiek nosūtīts {provider} tikai melnraksta uzrakstīšanai; stella nesaglabā ne melnrakstu, ne tam nosūtīto.",
+        "aiDraftsTitle": "AI melnraksti",
+        "timeEntries": "Jūsu izveidotie laika ieraksti",
+        "timeEntriesDetail": "Lieta, datums, ilgums, apraksts (tajā var būt logu un dokumentu nosaukumi), vai tas ir apmaksājams, un iespējamie norēķinu kodi."
       },
       "sentTitle": "Kas atstāj šo datoru",
       "storedMac": "Šifrēts šajā Mac datorā, tikai jūsu kontam",
@@ -479,6 +482,10 @@
     },
     "continueAs": "Turpināt kā {email}",
     "enterCallbackAddress": "Ielīmējiet pilnu adresi no pārlūka pierakstīšanās cilnes.",
+    "expiredNotice": {
+      "body": "Kad pierakstīsieties, stella to atkal varēs izmantot.",
+      "title": "Pierakstieties {tool} vēlreiz"
+    },
     "failure": {
       "browserUnavailable": "Pārlūkprogrammu neizdevās atvērt. Mēģiniet vēlreiz.",
       "callbackUnavailable": "Pierakstīšanos šajā datorā neizdevās sagatavot. Mēģiniet vēlreiz.",
@@ -519,7 +526,7 @@
     },
     "pasteDescription": "Ja pēc pierakstīšanās pārlūkprogramma parāda kļūdas lapu, nokopējiet tās adresi un ielīmējiet to šeit.",
     "pasteSubmit": "Pabeigt pierakstīšanos",
-    "sectionDescription": "Lokālie aģenti izmanto jūsu AI plānus. Lietojums tiek ieskaitīts attiecīgajā plānā, nevis stella abonementā.",
+    "sectionDescription": "Pievienojiet esošos abonementus. Lietojums tiek ieskaitīts tajos, nevis lietotnes stella abonementā.",
     "signIn": "Pierakstīties",
     "signOut": "Izrakstīties",
     "signedIn": "Pierakstījies",
@@ -528,10 +535,10 @@
     "useDifferentAccount": "Izmantot citu kontu"
   },
   "agentsEnding": {
-    "ending": "Šajā datorā tiek apturēti aģenti…",
+    "ending": "Tiek apturēti AI uzdevumi šajā datorā…",
     "notEndedBody": "Lietotne stella nevarēja to apturēt un turpina mēģināt. Lai to apturētu tūlīt, restartējiet datoru.",
-    "severalStillWorking": "Šajā datorā joprojām strādā aģenti.",
-    "stillWorking": "Šajā datorā joprojām strādā aģents.",
+    "severalStillWorking": "Šajā datorā joprojām tiek veikti AI uzdevumi.",
+    "stillWorking": "Šajā datorā joprojām tiek veikts AI uzdevums.",
     "stopAllAndQuit": "Apturēt tos un iziet",
     "stopAndQuit": "Apturēt to un iziet"
   },
@@ -859,9 +866,10 @@
     "selfHostSubtitle": "Atļaut šai stella vietnei atvērt dokumentus lietotnē stella desktop.",
     "selfHostTitle": "Vai savienot šo pašmitināto stella?",
     "selfHostWindowTitle": "Savienot pašmitināto stella",
-    "switchConfirm": "Atvienot un savienot",
-    "switchSubtitle": "stella desktop ir savienots ar kontu {currentEmail}. Atvienot to un tā vietā savienot {email}?",
-    "switchTitle": "Pārslēgties uz citu kontu?",
+    "switchConfirm": "Mainīt",
+    "switchPrivacy": "<detail>Transkripcijas</detail> no konta <owner>{account}</owner> paliks privātas.",
+    "switchRetention": "Šajā datorā tās glabājas {days} dienas pēc izveides. Tās var atvērt tikai ar šo kontu.",
+    "switchTitle": "Vai mainīt kontu?",
     "switchWindowTitle": "Mainīt kontu",
     "takeoverFile": "Office fails",
     "takeoverRequester": "Kāds",
@@ -874,6 +882,12 @@
     "webOrigin": "Tīmekļa vietne"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Peldoša",
+      "statusIconMac": "Zem ikonas izvēļņu joslā",
+      "statusIconPc": "Pie ikonas uzdevumjoslā",
+      "title": "Diktēšanas josla"
+    },
     "citations": {
       "description": "Diktētas atsauces tiek rakstītas kā tiesību aktos: “divdesmit piektā panta otrās daļas pirmais punkts” kļūst par “25. panta otrās daļas 1. punkts”.",
       "title": "Formatēt atsauces uz tiesību aktiem"
@@ -1002,8 +1016,6 @@
         "unwritable": "Sarakstu neizdevās saglabāt šajā failā. Izvēlieties citu vietu un mēģiniet vēlreiz."
       }
     },
-    "description": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runa tiek pārveidota šajā datorā un netiek saglabāta.",
-    "descriptionCloud": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runu tekstā pārvērš stella AI, un stella to nesaglabā.",
     "destination": {
       "audioLeaves": "Audio tiek nosūtīts ārpus šī datora.",
       "chooseModel": "Izvēlieties modeli",
@@ -1015,10 +1027,10 @@
       "model": "Pārvēršanas modelis",
       "modelWithdrawn": "Izvēlētais modelis vairs netiek piedāvāts. Izvēlieties citu; līdz tam diktāts tiek pārrakstīts šajā datorā.",
       "outsideRegion": "Ārpus jūsu reģiona",
-      "retainsData": "Saglabā jūsu audio",
+      "retainsData": "Glabā audio un transkripciju",
       "retainsDataTitle": "{provider} saglabā to, ko diktējat",
-      "retainsDataWarning": "Šis modelis darbojas kontā bez nulles datu glabāšanas. {provider} saskaņā ar saviem noteikumiem, ārpus stella kontroles, glabā visa diktētā audio un transkripciju. Nediktējiet ar to konfidenciālu informāciju vai klientu datus.",
-      "retentionSummary": "{provider} glabā audio. Nesūtiet klientu datus.",
+      "retainsDataWarning": "Šis modelis darbojas kontā bez nulles datu glabāšanas. {provider} saskaņā ar saviem noteikumiem, ārpus stella kontroles, glabā visa diktētā audio un transkripciju. Pārbaudiet {provider} pakalpojumu noteikumus.",
+      "retentionSummary": "{provider} glabā audio un transkripciju. Pārbaudiet tā pakalpojumu noteikumus.",
       "title": "Pārvērst ar",
       "unavailable": "Pārvēršana ar stella AI pašlaik nav pieejama. Mēģiniet vēlāk.",
       "unavailableProvider": "Jūsu organizācijas AI pakalpojumu sniedzējs nepiedāvā runas pārvēršanu tekstā.",
@@ -1034,6 +1046,7 @@
       "cloudTranscription": "stella AI neizdevās pārvērst šo diktātu tekstā, un runas modeļa šajā datorā nav. Mēģiniet vēlreiz vai pie “Pārvērst ar” izvēlieties “Šo datoru” un lejupielādējiet modeli.",
       "focusChanged": "Jūs pārslēdzāties uz citu lietotni, pirms teksts bija gatavs, tāpēc nekas netika ievadīts. Mēģiniet vēlreiz.",
       "focusUnconfirmed": "stella nevarēja pārliecināties, kurā lietotnē ir fokuss, tāpēc nekas netika ievadīts. Mēģiniet vēlreiz.",
+      "lidClosed": "Iebūvētais mikrofons neko nedzird, kamēr vāks ir aizvērts. Izvēlieties citu mikrofonu.",
       "microphoneMac": "stella nedzird jūsu mikrofonu. Pārbaudiet piekļuvi mikrofonam sistēmas iestatījumos.",
       "microphonePc": "stella nedzird jūsu mikrofonu. Pārbaudiet piekļuvi mikrofonam Windows iestatījumos.",
       "modelMissing": "Vispirms lejupielādējiet runas modeli.",
@@ -1087,6 +1100,12 @@
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
     "holdToSpeak": "Turiet <key>{shortcut}</key> un runājiet.",
+    "insertText": {
+      "description": "Pēc ielīmēšanas starpliktuves iepriekšējais saturs atgriežas.",
+      "paste": "Ielīmēt",
+      "title": "Teksta ievietošana",
+      "type": "Ierakstīt"
+    },
     "instructionPhrases": {
       "description": "Diktēšanas beigās sakiet vienu no šīm frāzēm un pēc tam, kā rakstīt tekstu, piemēram, “formālāk”. Labošana to ievēro tikai šajā diktēšanā. Norādījums nekad netiek ierakstīts, un, ja labošana ir izslēgta, tas tiek izlaists.",
       "phrases": "Frāzes, ar kurām sākas norādījums",
@@ -1133,6 +1152,7 @@
       "checkAccess": "Pārbaudīt piekļuvi mikrofonam",
       "hearing": "Mēs jūs dzirdam.",
       "hint": "Bluetooth austiņām vajag brīdi, lai pārslēgtos uz mikrofonu, un tās ieraksta zemākā kvalitātē. Iebūvētais mikrofons parasti ir skaidrāks.",
+      "interrupted": "Tests beidzās priekšlaicīgi. Mēģiniet vēlreiz.",
       "level": "Ievades līmenis",
       "noSound": "No ierīces {device} nenāk skaņa.",
       "notConnected": "{name} (nav pievienota)",
@@ -1153,10 +1173,14 @@
       "checkBodyPc": "Pārbaudiet piekļuvi mikrofonam Windows iestatījumos un mēģiniet vēlreiz.",
       "chooseMicrophone": "Izvēlēties mikrofonu…",
       "chooseModel": "Izvēlēties modeli…",
+      "cloudPartialBody": "stella AI neatbildēja. Jau transkribētā daļa tika ievietota.",
+      "cloudPartialTitle": "Trūkst diktāta beigu",
       "dismiss": "Aizvērt",
       "inputDevice": "Ievade: {device}",
       "instructionBody": "Teksts tika ierakstīts bez tā: labošana ar AI bija izslēgta, nebija pieejama vai to nepieņēma.",
       "instructionTitle": "Jūsu izrunātais norādījums netika izmantots",
+      "lidClosedBody": "Iebūvētais mikrofons neko nedzird, kamēr vāks ir aizvērts. Izvēlieties citu mikrofonu.",
+      "lidClosedTitle": "Vāks ir aizvērts",
       "limitBody": "Viss, ko līdz tam teicāt, tika transkribēts. Lai turpinātu, sāciet jaunu diktēšanu.",
       "limitTitle": "Diktēšana sasniedza maksimālo garumu",
       "missingBody": "Diktēšana tā vietā izmanto {device}.",
@@ -1169,6 +1193,10 @@
       "openSettingsPc": "Atvērt iestatījumus",
       "openSoundMac": "Atvērt skaņas iestatījumus",
       "openSoundPc": "Atvērt skaņas iestatījumus",
+      "pasteReplacedBody": "Ielīmēšanas laikā mainījās starpliktuves saturs. Pirms turpināt diktēt, pārbaudiet, kas tika ielīmēts.",
+      "pasteTitle": "Pārbaudiet diktēto tekstu",
+      "pasteUnreadBody": "Teksts ir starpliktuvē. Ja tas nav parādījies, nospiediet {shortcut}, lai to ielīmētu.",
+      "silentBody": "Izvēlieties citu mikrofonu un mēģiniet vēlreiz.",
       "title": "stella nedzird jūsu mikrofonu"
     },
     "perApp": {
@@ -1203,11 +1231,20 @@
     "preview": {
       "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
       "cleaningUpHint": "Nospiediet Esc, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
+      "discard": "Atmest",
+      "discardAgain": "Lai atmestu, nospiediet vēlreiz",
+      "finish": "Pabeigt diktēšanu",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
+      "listFailed": "Neizdevās ielādēt mikrofonu sarakstu",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu.",
+      "lockedHint": "Pabeigt: {key} · Atcelt: Esc",
+      "noSound": "No ierīces <device></device> nenāk skaņa",
+      "pause": "Apturēt diktēšanu",
+      "paused": "Diktēšana apturēta",
+      "resume": "Turpināt diktēšanu",
+      "switchFailed": "Neizdevās pārslēgt · <device></device>",
       "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet {key}"
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
@@ -1269,21 +1306,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kamēr šajā datorā strādā aģents, dators dīkstāvē neiemieg, tāpēc ilgi uzdevumi turpinās. Displejs joprojām var izslēgties. Klēpjdators tomēr var iemigt, kad aizverat tā vāku.",
-    "enabled": "Neļaut šim datoram iemigt, kamēr strādā aģenti",
+    "description": "Kamēr šajā datorā strādā AI, dators dīkstāvē neiemieg, tāpēc ilgi uzdevumi turpinās. Displejs joprojām var izslēgties. Klēpjdators tomēr var iemigt, kad aizverat tā vāku.",
+    "enabled": "Neļaut šim datoram iemigt, kamēr strādā AI",
     "errorSave": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
     "onBattery": "Arī no akumulatora",
-    "onBatteryDescription": "Ja šī opcija ir izslēgta, dators, darbojoties no akumulatora, iemieg kā parasti, arī tad, kad strādā aģents.",
+    "onBatteryDescription": "Ja šī opcija ir izslēgta, dators, darbojoties no akumulatora, iemieg kā parasti, arī tad, kad strādā AI.",
     "title": "Neļaut iemigt"
   },
   "localLinkedFolders": {
     "add": "Saistīt mapi",
-    "description": "Šī datora mapes, kurās var strādāt tērzēšanas aģents. Tērzēšana redz tikai mapes nosaukumu; tās ceļš paliek šajā datorā.",
+    "description": "Šī datora mapes, kurās var strādāt tērzēšanas AI. Tērzēšana redz tikai mapes nosaukumu; tās ceļš paliek šajā datorā.",
     "notice": {
       "action_failed": "Neizdevās. Mēģiniet vēlreiz.",
       "network_folder": "Šī mape atrodas tīkla koplietojumā. Saistiet mapi šī datora diskā.",
       "not_a_folder": "Izvēlieties mapi.",
-      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc aģents tajā nevar strādāt.",
+      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc AI tajā nevar strādāt.",
       "too_many": "Šajā datorā jau ir tik daudz saistīto mapju, cik tas var glabāt. Vispirms atsaistiet vienu.",
       "unreadable": "Šo mapi neizdevās nolasīt. Pārbaudiet, vai tā joprojām pastāv un vai varat to atvērt."
     },
@@ -1292,7 +1329,7 @@
     "state": {
       "moved": "Šī mape ir pārvietota, pārdēvēta vai izdzēsta. Atsaistiet to un saistiet vēlreiz.",
       "offline": "Disks, kurā atrodas šī mape, nav pievienots.",
-      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc aģents tajā nevar strādāt.",
+      "protected": "Šajā mapē ir pašas stella dati vai prasmju mape, tāpēc AI tajā nevar strādāt.",
       "unreadable": "Šo mapi neizdevās nolasīt. Pārbaudiet, vai tā joprojām pastāv un vai varat to atvērt."
     },
     "title": "Saistītās mapes"
@@ -1301,7 +1338,7 @@
     "activityDescription": "Jūsu pievienotās lietotnes var lasīt ierakstītās dienas, logu nosaukumus un lietas. Nosaukumos var būt klientu vārdi.",
     "activityTitle": "Kopīgot Aktivitātes laika joslu",
     "configCopied": "Konfigurācija nokopēta",
-    "configDescription": "Pievienojiet to Claude Desktop, Claude Code, Codex vai Cursor, lai lietotne varētu lasīt datus, ko šeit kopīgojat.",
+    "configDescription": "Pievienojiet to Claude Desktop, Claude Code vai Codex, lai lietotne varētu lasīt datus, ko šeit kopīgojat.",
     "configTitle": "Lietotnes konfigurācija",
     "copyConfig": "Kopēt konfigurāciju",
     "description": "Ļauj AI lietotnēm, ko iestatāt šajā datorā, lasīt datus, kurus šeit ieslēdzat. Izlasītais var tikt nosūtīts to AI pakalpojumu sniedzējam.",
@@ -1521,9 +1558,13 @@
     "tryAgain": "Mēģināt vēlreiz",
     "tryBody": "Nokopējiet kādu tekstu un nospiediet {shortcut}. Tur varēsiet atkal ielīmēt arī iepriekš nokopēto.",
     "tryChange": "Mainīt īsinājumtaustiņu",
+    "tryClipSelected": "Atlasīts {index}. no {total} ierakstiem: {clip}",
     "tryExtraModifier": "Tas ir {pressed}. Izmantojiet {shortcut}.",
     "tryKeepGoing": "Turpiniet…",
     "tryMissingModifiers": "Vispirms turiet {modifiers}, tad nospiediet {key}.",
+    "tryPasted": "Ielīmēts dokumentā. Nospiediet Turpināt vai mēģiniet īsinājumtaustiņu vēlreiz.",
+    "tryPickClip": "Izvēlieties ar ← → un nospiediet Enter.",
+    "trySampleClipboard": "Parauga starpliktuve",
     "tryTitle": "Viss nokopētais pa rokai",
     "tryUnfocused": "Vispirms noklikšķiniet šeit. stella desktop redz taustiņus tikai tad, kad šis logs ir priekšplānā.",
     "tryWaiting": "Gaida īsinājumtaustiņu",
@@ -1593,7 +1634,7 @@
     "pages": {
       "about": "Par",
       "activity": "Darbība",
-      "agents": "AI un aģenti",
+      "agents": "AI",
       "clipboard": "Starpliktuve",
       "dictation": "Diktēšana",
       "general": "Vispārīgi",
@@ -1644,7 +1685,7 @@
     "updates": {
       "available": "Pieejama versija {version}.",
       "checkFailed": "Atjauninājumu pārbaude neizdevās. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
-      "deferredAgents": "Versija {version} tiks instalēta, kad šajā datorā vairs nestrādās neviens aģents.",
+      "deferredAgents": "Versija {version} tiks instalēta, kad šajā datorā vairs nestrādās AI.",
       "deferredEdits": "Versija {version} tiks instalēta, kad aizvērsiet rediģēšanai atvērtos dokumentus.",
       "downloadProgress": "Lejupielādēti {percent}%",
       "downloading": "Notiek versijas {version} lejupielāde. Pēc instalēšanas stella desktop tiks restartēta.",
@@ -1758,7 +1799,7 @@
       "localMissing": "Lai transkribētu šajā datorā, lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana.",
       "localMissingCloud": "Lejupielādējiet runas modeli sadaļā Iestatījumi, Diktēšana, vai transkribējiet ar stella AI.",
       "modelFailed": "stella AI modeli neizdevās nolasīt, tāpēc stella AI pašlaik nevar transkribēt. Mēģiniet vēlreiz vai transkribējiet šajā datorā.",
-      "retainsData": "{provider} glabā ierakstu un atšifrējumu saskaņā ar saviem noteikumiem ārpus stella kontroles. Nesūtiet konfidenciālu informāciju vai klientu datus.",
+      "retainsData": "{provider} glabā ierakstu un transkripciju saskaņā ar saviem noteikumiem ārpus stella kontroles. Pārbaudiet {provider} pakalpojumu noteikumus.",
       "thisComputer": "Šo datoru",
       "title": "Transkribēt ar",
       "useLocal": "Izvēlieties šo datoru, lai transkribētu ierakstu."
@@ -1795,10 +1836,9 @@
       "deleteTitle": "Vai dzēst šo transkripciju?",
       "discardChanges": "Atmest izmaiņas",
       "empty": "Izvēlieties ierakstu, lai izveidotu pirmo transkripciju.",
-      "gone": "Šis atšifrējums vairs netiek glabāts. Nokopējiet tekstu, lai saglabātu izmaiņas.",
-      "goneDescription": "Šis atšifrējums šajā datorā vairs netiek glabāts, tāpēc pēdējās izmaiņas nevar saglabāt. Vispirms nokopējiet tekstu vai atmetiet izmaiņas un turpiniet.",
+      "gone": "Šī transkripcija vairs netiek glabāta. Nokopējiet tekstu, lai saglabātu izmaiņas.",
+      "goneDescription": "Šī transkripcija šajā datorā vairs netiek glabāta, tāpēc pēdējās izmaiņas nevar saglabāt. Vispirms nokopējiet tekstu vai atmetiet izmaiņas un turpiniet.",
       "keepFailed": "Jūsu izmaiņas neizdevās saglabāt šajā datorā.",
-      "keepOpen": "Atstāt atvērtu",
       "loadFailed": "Transkripcijas neizdevās ielādēt.",
       "new": "Jauna transkribēšana",
       "notCleaned": "Šī transkripcija netika sakārtota.",

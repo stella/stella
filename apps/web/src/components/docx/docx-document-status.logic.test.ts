@@ -17,11 +17,13 @@ import {
 
 const STATUSES = keysOf({
   copyKept: true,
+  finishing: true,
   loading: true,
   reconnecting: true,
   saved: true,
   saveFailed: true,
   saving: true,
+  storageFull: true,
   synced: true,
   viewOnly: true,
 } satisfies Record<DocxDocumentStatus, true>);
@@ -52,21 +54,26 @@ describe("where the status of a document stands", () => {
   );
 
   test.each(STATUSES)(
-    "a phone says %s only when it asks for something",
+    "a phone's headers say %s only when it asks for something",
     (status) => {
+      // A finish is said above the menu the person leaves by.
+      const isInHeaders =
+        docxStatusNeedsAttention(status) && status !== "finishing";
       for (const surface of SURFACES) {
         expect(headersShowing(status, surface, true)).toEqual(
-          docxStatusNeedsAttention(status) ? HEADERS : [],
+          isInHeaders ? HEADERS : [],
         );
       }
     },
   );
 
-  test("a failed save, a kept copy and a lost connection ask for something", () => {
+  test("a failed save, a kept copy, a lost connection and a finish ask for something", () => {
     expect(STATUSES.filter(docxStatusNeedsAttention)).toEqual([
       "copyKept",
+      "finishing",
       "reconnecting",
       "saveFailed",
+      "storageFull",
     ]);
   });
 });
@@ -75,6 +82,7 @@ describe("what the document says", () => {
   const solo = {
     autosaveStatus: "synced",
     collaborationState: ROOM_CONNECTING,
+    isFinishing: false,
     isLoadingDraft: false,
     isUnlocked: true,
   } as const;
@@ -93,9 +101,23 @@ describe("what the document says", () => {
     expect(
       resolveDocxDocumentStatus({ ...solo, autosaveStatus: "failed" }),
     ).toBe("saveFailed");
+    expect(
+      resolveDocxDocumentStatus({ ...solo, autosaveStatus: "storageFull" }),
+    ).toBe("storageFull");
     expect(resolveDocxDocumentStatus({ ...solo, autosaveStatus: "kept" })).toBe(
       "copyKept",
     );
+  });
+
+  test("a document whose edit is ending says it until the answer is there", () => {
+    // The editor is locked by then, and its last checkpoint is stored.
+    expect(
+      resolveDocxDocumentStatus({
+        ...solo,
+        isFinishing: true,
+        isUnlocked: false,
+      }),
+    ).toBe("finishing");
   });
 
   test("a draft that is still opening says so", () => {

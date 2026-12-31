@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { UNSAVED_COPY_FORMATS, UNSAVED_COPY_MIME_TYPES } from "@/api/db/schema";
 import type { UnsavedCopyFormat } from "@/api/db/schema";
 import {
@@ -15,6 +15,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   cleanupObjectAfterWriter,
+  isBufferIntentWorkspaceUnavailableError,
   reserveObjectCleanupIntent,
 } from "@/api/lib/buffer-intent-reconciliation";
 import {
@@ -224,6 +225,19 @@ const writeCopyObject = async ({
   );
 };
 
+/**
+ * The matter can close before the upload or during it. Either way the answer
+ * is a clear no, and the editor offers the text as a download.
+ */
+const refusalOfClosedMatter = (error: SafeDbError) =>
+  isBufferIntentWorkspaceUnavailableError(error)
+    ? new HandlerError({
+        status: 409,
+        code: "workspace_not_active",
+        message: "Workspace is not active",
+      })
+    : error;
+
 const keepUnsavedCopyHandler = createSafeHandler(
   config,
   async function* ({
@@ -250,14 +264,13 @@ const keepUnsavedCopyHandler = createSafeHandler(
       fileId,
       format,
     });
-    const intentId = yield* Result.await(
-      reserveObjectCleanupIntent({
-        objectKey: key,
-        organizationId,
-        safeDb,
-        workspaceId,
-      }),
-    );
+    const reserved = await reserveObjectCleanupIntent({
+      objectKey: key,
+      organizationId,
+      safeDb,
+      workspaceId,
+    });
+    const intentId = yield* reserved.mapError(refusalOfClosedMatter);
     const object = { safeDb, organizationId, key, intentId };
     const written = await writeCopyObject({
       ...object,
@@ -295,7 +308,7 @@ const keepUnsavedCopyHandler = createSafeHandler(
     );
     if (Result.isError(stored)) {
       await discardCopyObject(object, written.value);
-      return Result.err(stored.error);
+      return Result.err(refusalOfClosedMatter(stored.error));
     }
     if (stored.value !== KEEP_COPY_OUTCOME.kept) {
       await discardCopyObject(object, written.value);

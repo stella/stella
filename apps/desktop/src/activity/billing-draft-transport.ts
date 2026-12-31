@@ -196,16 +196,28 @@ export class BillingDraftConsent {
     this.#settleUnconfirmed();
     this.refresh("unavailable");
   }
-  async request(request: DesktopBillingDraftRequest) {
+  /** What a draft request needs; none while consent is not granted. */
+  proof(): CurrentDraftConsent | null {
     if (this.#state.status !== "granted") {
-      return { type: "blocked" } as const;
+      return null;
     }
     const generation = this.#generation;
-    const proof = {
+    return {
       [CONSENT_PROOF]: true,
       current: () =>
         this.#state.status === "granted" && generation === this.#generation,
     } as const satisfies CurrentDraftConsent;
-    return await sendDraft(proof, request);
   }
 }
+
+/** Beside the consent, not on it: Settings keeps the consent and never asks
+ * for a draft. */
+export const requestDraft = async (
+  consent: BillingDraftConsent,
+  request: DesktopBillingDraftRequest,
+) => {
+  const proof = consent.proof();
+  return proof === null
+    ? ({ type: "blocked" } as const)
+    : await sendDraft(proof, request);
+};

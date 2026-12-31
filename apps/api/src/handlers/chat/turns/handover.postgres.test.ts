@@ -1,5 +1,5 @@
 import { EventType } from "@tanstack/ai";
-import type { StreamChunk } from "@tanstack/ai";
+import type { StreamChunk, UIMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -463,6 +463,7 @@ const startOwner = async ({
       {
         type: "start",
         browserSiteGrants: [],
+        agentPermissions: { limit: "none", stored: [] },
         target: {
           kind: "local",
           harness: "codex",
@@ -511,6 +512,8 @@ const startOwner = async ({
     visualOrigin: createVisualResourceOrigin({ persistedParts: [] }),
     passageStamper: knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
     usedSkillIds: new Set([toSafeId<"agentSkill">(Bun.randomUUIDv7())]),
+    // The owner's part of the answer read an earlier version of the document.
+    versionMetadata: () => ({ answeredFromVersion: 2 }),
     answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
     resolveAssistantTextRefs: registry.resolveAssistantTextRefs,
     resolveAssistantToolInputRefs: undefined,
@@ -662,11 +665,14 @@ const sayings = (parts: readonly ChatPart[]) =>
     return [part.type];
   });
 
-/** The answer a page builds from the chunks of a turn's log. */
-const pageAnswer = (chunks: readonly StreamChunk[]) => {
+/** What `capture` keeps of the answer a page builds from a turn's log. */
+const fromPageAnswer = <TKept>(
+  chunks: readonly StreamChunk[],
+  capture: (message: UIMessage) => TKept | null,
+) => {
   const { processor, message } = createStreamMessageCapture({
     initialMessages: [],
-    capture: toChatMessage,
+    capture,
   });
   for (const chunk of chunks) {
     processor.processChunk(chunk);
@@ -674,6 +680,10 @@ const pageAnswer = (chunks: readonly StreamChunk[]) => {
   processor.finalizeStream();
   return message() ?? panic("The page built no answer");
 };
+
+/** The answer a page builds from the chunks of a turn's log. */
+const pageAnswer = (chunks: readonly StreamChunk[]) =>
+  fromPageAnswer(chunks, (message) => toChatMessage(message));
 
 /** The answer and the chunks one task reading the whole turn produces. */
 const uninterrupted = async (chunks: readonly StreamChunk[]) => {
@@ -699,6 +709,7 @@ const uninterrupted = async (chunks: readonly StreamChunk[]) => {
     source: createLocalChatRun(computer.context, {
       type: "start",
       browserSiteGrants: [],
+      agentPermissions: { limit: "none", stored: [] },
       target: {
         kind: "local",
         harness: "codex",
@@ -991,6 +1002,7 @@ if (!databaseUrl || !runPostgresTests) {
         ended.assistantMessageId ?? panic("Expected the stored answer"),
       );
       expect(sayings(stored.parts)).toEqual(sayings(whole.answer.parts));
+      expect(stored.metadata?.answeredFromVersion).toBe(2);
       // The adopter checked the answer's quotes, as the send would have.
       expect(quoteChecked).toHaveLength(1);
 
@@ -1000,6 +1012,9 @@ if (!databaseUrl || !runPostgresTests) {
       expect(sayings(pageAnswer(logged).parts)).toEqual(
         sayings(whole.page.parts),
       );
+      expect(fromPageAnswer(logged, (message) => message)).toMatchObject({
+        metadata: { answeredFromVersion: 2 },
+      });
       expect(
         logged.filter((chunk) => chunk.type === EventType.RUN_STARTED),
       ).toHaveLength(1);

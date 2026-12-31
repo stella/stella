@@ -1294,9 +1294,9 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
     });
     expect(memoryRes.isOk()).toBe(true);
     if (memoryRes.isOk()) {
-      expect(memoryRes.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
-      expect(memoryRes.value).toContain("ALPHA_OWNER_PRIVATE_MEMORY");
-      expect(memoryRes.value).not.toContain("BETA_FOREIGN_ORG_MEMORY");
+      expect(memoryRes.value.block).toContain("ALPHA_FIRM_WIDE_MEMORY");
+      expect(memoryRes.value.block).toContain("ALPHA_OWNER_PRIVATE_MEMORY");
+      expect(memoryRes.value.block).not.toContain("BETA_FOREIGN_ORG_MEMORY");
     }
     // In a shared thread the same turn reads the firm's memories but none of
     // the owner's own.
@@ -1312,8 +1312,10 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
     });
     expect(sharedMemoryRes.isOk()).toBe(true);
     if (sharedMemoryRes.isOk()) {
-      expect(sharedMemoryRes.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
-      expect(sharedMemoryRes.value).not.toContain("ALPHA_OWNER_PRIVATE_MEMORY");
+      expect(sharedMemoryRes.value.block).toContain("ALPHA_FIRM_WIDE_MEMORY");
+      expect(sharedMemoryRes.value.block).not.toContain(
+        "ALPHA_OWNER_PRIVATE_MEMORY",
+      );
     }
 
     // Positive authorized control: ownerB CAN read own thread, revision, file mapping, active draft, and memory
@@ -1380,7 +1382,7 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
     });
     expect(ownerBMem.isOk()).toBe(true);
     if (ownerBMem.isOk()) {
-      expect(ownerBMem.value).toContain("BETA_FOREIGN_ORG_MEMORY");
+      expect(ownerBMem.value.block).toContain("BETA_FOREIGN_ORG_MEMORY");
     }
   });
 });
@@ -1693,7 +1695,10 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
     });
     const selfHistory = await historyTools[
       SEARCH_CHAT_HISTORY_TOOL_NAME
-    ].execute?.({ query: SHARED_NEEDLE, limit: 10 });
+    ].execute?.({
+      query: SHARED_NEEDLE,
+      limit: 10,
+    });
     expect(selfHistory?.results.map((r) => r.messageId)).toEqual([
       fx.msgA_member_accessible,
     ]);
@@ -1744,19 +1749,21 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
     });
     expect(memoryRes.isOk()).toBe(true);
     if (memoryRes.isOk()) {
-      expect(memoryRes.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
-      expect(memoryRes.value).toContain("ALPHA_MEMBER_PERSONAL_MEMORY");
-      expect(memoryRes.value).toContain("ALPHA_MATTER_ACCESSIBLE_MEMORY");
-      expect(memoryRes.value).toContain(
+      expect(memoryRes.value.block).toContain("ALPHA_FIRM_WIDE_MEMORY");
+      expect(memoryRes.value.block).toContain("ALPHA_MEMBER_PERSONAL_MEMORY");
+      expect(memoryRes.value.block).toContain("ALPHA_MATTER_ACCESSIBLE_MEMORY");
+      expect(memoryRes.value.block).toContain(
         "ALPHA_MEMBER_MEMORY_DERIVED_FROM_ACCESSIBLE",
       );
-      expect(memoryRes.value).not.toContain("ALPHA_OWNER_PRIVATE_MEMORY");
-      expect(memoryRes.value).not.toContain("ALPHA_MATTER_OTHER_MEMORY");
-      expect(memoryRes.value).not.toContain("ALPHA_MATTER_RESTRICTED_MEMORY");
-      expect(memoryRes.value).not.toContain(
+      expect(memoryRes.value.block).not.toContain("ALPHA_OWNER_PRIVATE_MEMORY");
+      expect(memoryRes.value.block).not.toContain("ALPHA_MATTER_OTHER_MEMORY");
+      expect(memoryRes.value.block).not.toContain(
+        "ALPHA_MATTER_RESTRICTED_MEMORY",
+      );
+      expect(memoryRes.value.block).not.toContain(
         "ALPHA_MEMBER_MEMORY_DERIVED_FROM_RESTRICTED",
       );
-      expect(memoryRes.value).not.toContain("BETA_FOREIGN_ORG_MEMORY");
+      expect(memoryRes.value.block).not.toContain("BETA_FOREIGN_ORG_MEMORY");
     }
 
     for (const [label, entityId, fileFieldId, forbiddenName] of [
@@ -2291,12 +2298,12 @@ describe("5. Live membership revocation", () => {
       });
       expect(memoryAfter.isOk()).toBe(true);
       if (memoryAfter.isOk()) {
-        expect(memoryAfter.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
-        expect(memoryAfter.value).toContain("ALPHA_MATTER_OTHER_MEMORY");
-        expect(memoryAfter.value).not.toContain(
+        expect(memoryAfter.value.block).toContain("ALPHA_FIRM_WIDE_MEMORY");
+        expect(memoryAfter.value.block).toContain("ALPHA_MATTER_OTHER_MEMORY");
+        expect(memoryAfter.value.block).not.toContain(
           "ALPHA_MATTER_ACCESSIBLE_MEMORY",
         );
-        expect(memoryAfter.value).not.toContain(
+        expect(memoryAfter.value.block).not.toContain(
           "ALPHA_MEMBER_MEMORY_DERIVED_FROM_ACCESSIBLE",
         );
       }

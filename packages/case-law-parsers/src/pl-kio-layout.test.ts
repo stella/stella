@@ -262,7 +262,7 @@ describe("reading the converter's layout", () => {
       keywords: [],
       statutes: [],
       documentId: "420",
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     });
 
     // The print's page 31 ends after "Izba wskazuje,".

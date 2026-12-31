@@ -17,7 +17,10 @@ import {
 } from "@/api/lib/machine-api-key-config";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { resolveOwnMachineApiKeyCredential } from "@/api/mcp/api-key-auth";
-import { McpAuthenticationError } from "@/api/mcp/errors";
+import {
+  McpAuthenticationError,
+  McpCredentialLimitedError,
+} from "@/api/mcp/errors";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
 type ResolveCredential = typeof resolveOwnMachineApiKeyCredential;
@@ -110,7 +113,7 @@ describe("GET /current", () => {
     expect(resolverCalls).toBe(0);
   });
 
-  test("maps authentication failures to 401 and unexpected tagged failures to 503", async () => {
+  test("maps authentication failures to 401, a limited key to 429 and unexpected tagged failures to 503", async () => {
     const appFor = (failure: Error) =>
       createApp(async () => {
         throw failure;
@@ -118,6 +121,9 @@ describe("GET /current", () => {
 
     await using unauthorizedApp = appFor(
       new McpAuthenticationError({ message: "Invalid or expired API key" }),
+    );
+    await using limitedApp = appFor(
+      new McpCredentialLimitedError({ message: "Limited", retryAfterMs: 1200 }),
     );
     await using unavailableApp = appFor(
       new HandlerError({
@@ -134,6 +140,12 @@ describe("GET /current", () => {
 
     expect(unauthorized.status).toBe(401);
     expect(unavailable.status).toBe(503);
+    const limited = await limitedApp.fetch(
+      requestCurrent(`Bearer ${presentedCredential}`),
+    );
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("2");
+    expect(await limited.json()).toMatchObject({ retryAfterMs: 1200 });
   });
 });
 

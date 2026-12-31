@@ -13,6 +13,7 @@ import path from "node:path";
 import {
   filesToInspect,
   inspectSourceWrites,
+  mayWrite,
   runSourceWriteCensus,
   writers,
 } from "./test-source-write-census";
@@ -322,6 +323,31 @@ test("the census rejects every writer through direct and derived source destinat
       "apps/api/src/example.test.ts",
     ),
   ).toHaveLength(1);
+});
+
+test("the text filter keeps every spelling of a writer the census resolves", () => {
+  const target = '"packages/scripts/src/file.ts"';
+  const file = "packages/scripts/src/example.test.ts";
+  for (const source of [
+    `fs["writeFileSync"](${target}, "");`,
+    String.raw`fs["write\x46ileSync"](${target}, "");`,
+    String.raw`fs[ 'c\p' ]("a", ${target});`,
+    String.raw`fs[/**/"c\p"]("a", ${target});`,
+    String.raw`import { "c\p" as save } from "node:fs"; save("a", ${target});`,
+    `fs["write\\\nFileSync"](${target}, "");`,
+    String.raw`fs.write\u0046ileSync(${target}, "");`,
+    String.raw`import { write\u0046ileSync as save } from "node:fs"; save(${target}, "");`,
+    `import { cp as copy } from "node:fs/promises"; copy("a", ${target});`,
+  ]) {
+    expect(mayWrite(source), source).toBe(true);
+    expect(inspectSourceWrites(source, file), source).toHaveLength(1);
+  }
+  for (const source of [
+    "mkdirectory(target); rewrite(target); cpu(target);",
+    String.raw`const lines = text.split("\n");`,
+  ]) {
+    expect(mayWrite(source), source).toBe(false);
+  }
 });
 
 test("the census accepts source-shaped fixtures in isolated roots and paths escaping src", () => {

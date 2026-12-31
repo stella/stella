@@ -7,13 +7,14 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
+import { pageNotices } from "@/lib/account/page-notices";
 import type { UnsavedCopy } from "@/lib/workspaces/queries/unsaved-copies";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { stellaToast } = await import("@stll/ui/toast");
-const { cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -68,6 +69,7 @@ type MountOptions = {
   hasUnsavedCopies?: boolean;
   refuseOnce?: "document" | "list";
   isMainFile?: boolean;
+  fileName?: string;
   canEdit?: boolean;
   copyInHand?: UnsavedCopy["id"];
   opened?: {
@@ -84,6 +86,7 @@ const mount = ({
   hasUnsavedCopies = true,
   refuseOnce,
   isMainFile = true,
+  fileName = copy.fileName,
   canEdit = true,
   copyInHand,
   opened,
@@ -119,7 +122,7 @@ const mount = ({
         }
         return request.method === "GET" && pathname === path
           ? Response.json({
-              copies: [{ ...copy, isMainFile }, ...earlier],
+              copies: [{ ...copy, isMainFile, fileName }, ...earlier],
               nextCursor: null,
             })
           : reply(request);
@@ -164,10 +167,23 @@ test("opening without a copy needs only the document read", async () => {
 test.each([{ refuseOnce: "document" }, { refuseOnce: "list" }] as const)(
   "a failed $refuseOnce check offers another try",
   async ({ refuseOnce }) => {
-    const { button, view } = mount({ refuseOnce });
+    const { view } = mount({ refuseOnce });
     await view.findByText(folio.unsavedCopyCheckFailed);
     expect(view.queryByText(folio.unsavedCopySafe)).toBeNull();
-    fireEvent.click(await button(messages.common.retry));
+    // A held page refuses the check as well; its own notice says the way on.
+    act(() =>
+      pageNotices.setState({
+        held: { title: "Held", description: undefined },
+      }),
+    );
+    expect(view.queryByText(folio.unsavedCopyCheckFailed)).toBeNull();
+    act(() => pageNotices.setState({ held: null }));
+    fireEvent.click(
+      view.getByRole("button", {
+        name: messages.common.retry,
+        description: folio.unsavedCopyCheckFailed,
+      }),
+    );
     await view.findByText(folio.unsavedCopySafe);
     expect(view.queryByText(folio.unsavedCopyCheckFailed)).toBeNull();
   },
@@ -213,8 +229,12 @@ test("an earlier main file offers a new version only in its menu", async () => {
   await view.findByRole("menuitem", { name: messages.clauses.saveAsVersion });
 });
 
-test("another file column offers recovery without replacing the main file", async () => {
-  const { button, view } = mount({ isMainFile: false });
+test("another file column is named in reading order and offers recovery without replacing the main file", async () => {
+  const { button, view } = mount({
+    isMainFile: false,
+    fileName: "Annex\u202E 2.docx",
+  });
+  await view.findByText(/saved into \u2068Annex 2\.docx\u2069 on/u);
   await button(folio.unsavedCopySaveSeparately);
   await button(messages.common.download);
   expect(

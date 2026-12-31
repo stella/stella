@@ -19,6 +19,13 @@ export const pdfWorkerPath = () =>
     sourceFile: "pdf-worker.ts",
   });
 
+/**
+ * Characters of page text a worker answers with, all pages together. Over the
+ * longest text any reader takes: a reader cuts or refuses the text itself, and
+ * could not tell a text cut here from a whole one.
+ */
+export const PDF_PAGE_TEXTS_MAX_CHARS = 2_500_000;
+
 export const PDF_WORKER_OPERATION = {
   encryption: "encryption",
   /** Includes printed form entries and annotations. */
@@ -44,7 +51,15 @@ export const PDF_WORKER_OPERATION = {
   visible: "visible",
 } as const;
 
-export const VISIBLE_PDF_COPY_ARGUMENT = "copy";
+/** What the `visible` operation adds to its report. */
+export const VISIBLE_PDF_WANTED = {
+  /** The text of the pages, also when none hides any. */
+  pages: "pages",
+  /** The PDF without what it hides. */
+  copy: "copy",
+} as const;
+export type VisiblePdfWanted =
+  (typeof VISIBLE_PDF_WANTED)[keyof typeof VISIBLE_PDF_WANTED];
 
 export const pdfWorkerOperationSchema = v.picklist(
   Object.values(PDF_WORKER_OPERATION),
@@ -146,15 +161,21 @@ export const visiblePdfReportSchema = v.variant("status", [
     hidden: v.array(hiddenTextSchema),
     /** How many there are; `hidden` lists the first of them. */
     hiddenTotal: v.pipe(v.number(), v.integer(), v.minValue(0)),
-    /** Null when no page hides text, and any reader of the file will do. */
+    /**
+     * Null when no page hides text, and any reader of the file will do; the
+     * caller may ask for the pages all the same.
+     */
     shown: v.nullable(
       v.strictObject({
         /** Each page's text in page order, without what it hides. */
         pages: v.array(v.string()),
-        /** The pages that hide text; the others read as in any reader. */
+        /**
+         * The pages that hide text, and in a `copy` those that could not be
+         * compared with their text; the others read as in any reader.
+         */
         hidingPages: v.array(pageNumber),
-        /** Pages that are a picture without text: only recognition reads them. */
-        scannedPages: v.array(pageNumber),
+        /** Pages that draw something but show no text: only recognition reads them. */
+        unreadPages: v.array(pageNumber),
       }),
     ),
   }),

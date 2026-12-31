@@ -30,6 +30,7 @@ const VISITOR: StorageOwner = { kind: "visitor" };
 const TAB_OWNER_KEY = "stella.storage-owner";
 
 let currentOwner: StorageOwner = VISITOR;
+let isNobodySignedIn = false;
 let ownerListeners: readonly (() => void)[] = [];
 // Set while a store goes back to its first state for a new owner, so that
 // state is not written over the new owner's entry.
@@ -37,6 +38,10 @@ let writesSuspended = false;
 
 /** Whose entries the browser holds now; a visitor until a session is read. */
 export const storageOwner = (): StorageOwner => currentOwner;
+
+/** Whether the last session read named nobody. A sign-out that failed also
+ *  leaves the storage to the visitor, but the member is still signed in. */
+export const readsNobodySignedIn = (): boolean => isNobodySignedIn;
 
 /** Pending work belongs to the exact account transition that started it. */
 export const isCurrentStorageOwner = (owner: StorageOwner): boolean =>
@@ -395,4 +400,7 @@ export const forgetUserStorage = (
 export const assignUserStorage = (
   userId: string | undefined,
   areas: Areas = browserStorageAreas(),
-) => handOver(areas, userId === undefined ? VISITOR : { kind: "user", userId });
+) => {
+  isNobodySignedIn = userId === undefined;
+  handOver(areas, userId === undefined ? VISITOR : { kind: "user", userId });
+};

@@ -44,6 +44,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DestructiveActionConfirmation,
   useDestructiveActionConfirmation,
@@ -403,7 +404,7 @@ export function UiPlayground() {
         </header>
 
         <Tabs defaultValue="chat">
-          <TabsList className="bg-background/96 sticky top-0 z-20 py-2 backdrop-blur">
+          <TabsList className="bg-background sticky top-0 z-20 py-2">
             <TabsTab value="actions">Actions</TabsTab>
             <TabsTab value="forms">Forms</TabsTab>
             <TabsTab value="overlays">Overlays</TabsTab>
@@ -822,10 +823,17 @@ export function UiPlayground() {
                         </Field>
                       </DialogPanel>
                       <DialogFooter>
-                        <DialogClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </DialogClose>
-                        <DialogClose render={<Button />}>Send</DialogClose>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <DialogClose render={<Button variant="outline" />}>
+                              Cancel
+                            </DialogClose>
+                          }
+                          main={
+                            <DialogClose render={<Button />}>Send</DialogClose>
+                          }
+                        />
                       </DialogFooter>
                     </DialogPopup>
                   </Dialog>
@@ -852,14 +860,23 @@ export function UiPlayground() {
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
-                        <AlertDialogClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </AlertDialogClose>
-                        <AlertDialogClose
-                          render={<Button variant="destructive" />}
-                        >
-                          Delete
-                        </AlertDialogClose>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <AlertDialogClose
+                              render={<Button variant="outline" />}
+                            >
+                              Cancel
+                            </AlertDialogClose>
+                          }
+                          main={
+                            <AlertDialogClose
+                              render={<Button variant="destructive" />}
+                            >
+                              Delete
+                            </AlertDialogClose>
+                          }
+                        />
                       </AlertDialogFooter>
                     </AlertDialogPopup>
                   </AlertDialog>
@@ -895,30 +912,38 @@ export function UiPlayground() {
                       <AlertDialogPanel>
                         <DestructiveActionConfirmation
                           confirmation="delete this workspace"
-                          description="This must match exactly before the action is enabled."
-                          label="Type the confirmation phrase"
+                          label="Type “delete this workspace” to confirm"
                           onValueChange={destructiveConfirmation.onValueChange}
-                          placeholder="delete this workspace"
+                          phrase="in-label"
                           value={destructiveConfirmation.value}
                         />
                       </AlertDialogPanel>
                       <AlertDialogFooter>
-                        <AlertDialogClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </AlertDialogClose>
-                        <AlertDialogClose
-                          render={
-                            <Button
-                              disabled={!destructiveConfirmation.confirmed}
-                              disabledReason={t(
-                                "common.enterConfirmationPhrase",
-                              )}
-                              variant="destructive"
-                            />
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <AlertDialogClose
+                              render={<Button variant="outline" />}
+                            >
+                              Cancel
+                            </AlertDialogClose>
                           }
-                        >
-                          Delete workspace
-                        </AlertDialogClose>
+                          main={
+                            <AlertDialogClose
+                              render={
+                                <Button
+                                  disabled={!destructiveConfirmation.confirmed}
+                                  disabledReason={t(
+                                    "common.enterConfirmationPhrase",
+                                  )}
+                                  variant="destructive"
+                                />
+                              }
+                            >
+                              Delete workspace
+                            </AlertDialogClose>
+                          }
+                        />
                       </AlertDialogFooter>
                     </AlertDialogPopup>
                   </AlertDialog>
@@ -993,10 +1018,15 @@ export function UiPlayground() {
                         ))}
                       </SheetPanel>
                       <SheetFooter>
-                        <SheetClose render={<Button variant="ghost" />}>
-                          Close
-                        </SheetClose>
-                        <Button>Save</Button>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <SheetClose render={<Button variant="outline" />}>
+                              Close
+                            </SheetClose>
+                          }
+                          main={<Button>Save</Button>}
+                        />
                       </SheetFooter>
                     </SheetPopup>
                   </Sheet>
@@ -1013,10 +1043,15 @@ export function UiPlayground() {
                         </SheetDescription>
                       </SheetHeader>
                       <SheetFooter>
-                        <SheetClose render={<Button variant="ghost" />}>
-                          Cancel
-                        </SheetClose>
-                        <Button>Apply</Button>
+                        <DecisionBar
+                          footer
+                          cancel={
+                            <SheetClose render={<Button variant="outline" />}>
+                              Cancel
+                            </SheetClose>
+                          }
+                          main={<Button>Apply</Button>}
+                        />
                       </SheetFooter>
                     </SheetPopup>
                   </Sheet>
@@ -1623,22 +1658,25 @@ function DestructiveConfirmDialogPlayground() {
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={MATTER_CONFIRMATION}
-        confirmLabel={t("common.delete")}
-        description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        confirmLabel={t("workspaces.deleteWorkspace")}
+        description={t("common.cannotBeUndone")}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("common.typeNameToConfirm")}
+        inputLabel={t("workspaces.deleteMatter.typeName")}
         onConfirm={handleMatterConfirm}
         onOpenChange={setMatterOpen}
         open={matterOpen}
-        title={t("workspaces.deleteWorkspace")}
+        phrase="in-title"
+        title={t("workspaces.deleteMatter.title", {
+          name: MATTER_CONFIRMATION,
+        })}
       />
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={CONTACT_CONFIRMATION}
         confirmLabel={t("common.delete")}
-        description={t("contacts.deleteContactConfirmDescription")}
+        description={t("common.cannotBeUndone")}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
@@ -1652,7 +1690,10 @@ function DestructiveConfirmDialogPlayground() {
           }
         }}
         open={contactOpen}
-        title={t("contacts.deleteContact")}
+        phrase="in-title"
+        title={t("contacts.deleteContactTitle", {
+          name: CONTACT_CONFIRMATION,
+        })}
       />
     </>
   );
@@ -1988,13 +2029,11 @@ function ToolActivityPlayground() {
       <ToolCallCard
         activeOrganizationId="playground"
         failureOutcome="terminal"
-        durationMs={8000}
         part={COMPLETED_TOOL_STEP}
       />
       <ToolCallCard
         activeOrganizationId="playground"
         failureOutcome="terminal"
-        durationMs={2000}
         part={COMPLETED_CODE_TOOL_STEP}
         showDetails
       />

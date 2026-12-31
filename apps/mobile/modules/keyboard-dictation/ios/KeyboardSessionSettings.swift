@@ -38,12 +38,18 @@ extension KeyboardDictationSession {
   }
 
   /// Key and dictation haptic feedback strength (`off` disables every haptic).
-  func setHaptics(_ haptics: KeyboardHapticsChoice) -> Bool {
+  func setHaptics(_ request: String) -> Bool {
     queue.sync {
-      guard let store else {
+      guard let store, let haptics = store.setHaptics(request) else {
         return false
       }
-      store.write(haptics.rawValue, KeyboardDictationBridge.hapticsKey)
+      if haptics != .off {
+        DispatchQueue.main.async {
+          let preview = KeyboardHaptics()
+          preview.configure(haptics, allowed: true)
+          preview.keyTap()
+        }
+      }
       KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
       return true
     }

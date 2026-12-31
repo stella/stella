@@ -17,6 +17,7 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import { chatDictationModels } from "@/__fixtures__/chat-dictation-models";
 import {
   isDisabledControl,
   pressWhenEnabled,
@@ -180,6 +181,7 @@ afterEach(() => {
   sends.length = 0;
   forks.length = 0;
   backgroundReads.length = 0;
+  threadReads.clear();
   openedRouter = null;
   unexpected.length = 0;
   // Where the page remembers that a chat was shared with the reader.
@@ -268,6 +270,7 @@ type ServeOptions = {
 
 /** Each read of the chat's background work, by its path. */
 const backgroundReads: string[] = [];
+const threadReads = new Set<string>();
 
 /** Each kept rewrite the page read, by its path. */
 const rewriteReads: string[] = [];
@@ -419,6 +422,7 @@ const serveSavedBuilder = ({
           `/chat/threads/${threadRef.threadId}/suggested-prompts`,
         )
       ) {
+        threadReads.add("suggested-prompts");
         return Response.json({
           prompts: [],
           absence: { type: "not_for_this_chat" },
@@ -518,6 +522,7 @@ const serveSavedBuilder = ({
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/queue`) &&
         request.method === "GET"
       ) {
+        threadReads.add("queue");
         return Response.json({
           hold: queueHold(),
           items: queuedBy.map((senderUserId, index) => ({
@@ -533,6 +538,10 @@ const serveSavedBuilder = ({
             sendMode: "raw-override",
           })),
         });
+      }
+      const dictation = chatDictationModels(pathname, request);
+      if (dictation !== undefined) {
+        return dictation;
       }
       unexpected.push(pathname);
       return Response.json(
@@ -1127,7 +1136,7 @@ const OWNER_ONLY_CONTROLS = [
   messages.chat.sendPrompt,
   messages.chat.stopResponse,
   messages.chat.editMessage,
-  messages.common.retry,
+  messages.common.regenerate,
   messages.chat.share.action,
   messages.chat.share.shared,
 ];
@@ -1254,6 +1263,7 @@ test("a co-worker sends as themselves and acts only on their own queued message"
   const ui = await openThreadPage(createClient());
   await ui.findByText(`Queued by ${OTHER_COWORKER_ID}`);
 
+  expect(threadReads).toEqual(new Set(["queue"]));
   // The composer is theirs, and says whom the message goes in as.
   expect(ui.getAllByRole("textbox").length).toBeGreaterThan(0);
   const notice = ui.container.querySelector(
@@ -1540,7 +1550,7 @@ const turnActions = async (thread: ThreadResponse) => {
   const ui = await openThreadPage(createClient());
   await ui.findByText(ANSWER);
   const offered = [
-    messages.common.retry,
+    messages.common.regenerate,
     messages.chat.editMessage,
     EDIT_OWNERS_MESSAGE,
   ].filter((name) => ui.queryAllByRole("button", { name }).length > 0);
@@ -1553,20 +1563,20 @@ test("any writer may answer again or edit anyone's message, the edit naming whos
   // On another person's turn, the owner and a co-worker alike get retry and
   // an edit that says it changes someone else's message.
   expect(await turnActions(turnBy(OWNER_PERSON, "owner"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     EDIT_OWNERS_MESSAGE,
   ]);
   expect(await turnActions(turnBy(OWNER_PERSON, "cowork"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     EDIT_OWNERS_MESSAGE,
   ]);
   // On their own turn, the plain edit.
   expect(await turnActions(turnBy(SELF_PERSON, "owner"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     messages.chat.editMessage,
   ]);
   expect(await turnActions(turnBy(SELF_PERSON, "cowork"))).toEqual([
-    messages.common.retry,
+    messages.common.regenerate,
     messages.chat.editMessage,
   ]);
 });
@@ -1779,6 +1789,7 @@ test("a viewer sees no composer, queue or notice of a co-worked chat", async () 
 
   expect(ui.queryAllByRole("textbox").length).toBe(0);
   expect(ui.queryByText(`Queued by ${OTHER_COWORKER_ID}`)).toBeNull();
+  expect(threadReads.size).toBe(0);
   expect(
     ui.container.querySelector("[data-chat-shared-context-notice]"),
   ).toBeNull();
@@ -2564,7 +2575,7 @@ test("a retry of an answer a thread refresh followed regenerates nothing", async
   const ui = await openThreadPage(client);
   await ui.findByText(ANSWER);
   const retryFirst = renderedClick(
-    ui.getByRole("button", { name: messages.common.retry }),
+    ui.getByRole("button", { name: messages.common.regenerate }),
   );
 
   stored = answeredTwice;
@@ -2579,7 +2590,7 @@ test("a retry of an answer a thread refresh followed regenerates nothing", async
   // The newer answer's own retry regenerates it.
   await testing.act(async () => {
     testing.fireEvent.click(
-      ui.getByRole("button", { name: messages.common.retry }),
+      ui.getByRole("button", { name: messages.common.regenerate }),
     );
   });
   await testing.waitFor(() => expect(sends).toHaveLength(1));

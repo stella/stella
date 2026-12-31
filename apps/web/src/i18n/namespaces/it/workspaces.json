@@ -79,10 +79,12 @@
     "rotateAddress": "Ruota indirizzo",
     "rotateConsequence": "La pratica riceve un nuovo indirizzo. Le e-mail inviate al vecchio indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
     "rotateTitle": "Ruotare {address}?",
+    "senderNotVerified": "non verificato",
     "senderUnconfirmed": "Questo messaggio potrebbe non provenire davvero da <address>{sender}</address>.",
     "sentAt": "Inviato il",
     "sentTo": "A <name>{recipients}</name>",
     "sentToWithCopies": "A <name>{recipients}</name>, in copia <name>{copies}</name>",
+    "sentWithShown": "Visualizzati {shown, number} di {total, number}",
     "sharedMailboxFiler": "Casella condivisa {address}, approvata da {approver}",
     "states": {
       "handled": "Gestito"
@@ -93,13 +95,19 @@
     "uploadedFile": "File email caricato"
   },
   "eInvoice": {
+    "adjustment": "Rettifica",
+    "allowance": "Sconto",
+    "allowanceTotal": "Totale sconti",
     "alreadyClaimedGross": "Importo già detratto IVA inclusa",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "File allegati",
     "bankCode": "Codice bancario",
     "batchPosition": "Documento {position, number} di {count, number}",
     "bic": "Codice BIC",
+    "charge": "Maggiorazione",
+    "chargeTotal": "Totale maggiorazioni",
     "customer": "Cliente",
+    "documentAdjustments": "Rettifiche sul documento",
     "documentTitleNumbered": "{documentType, select, invoice {Fattura {number}} creditNote {Nota di credito {number}} debitNote {Nota di debito {number}} advance {Fattura di acconto {number}} other {Documento {number}}}",
     "documentTypes": {
       "advance": "Fattura di acconto",
@@ -114,6 +122,7 @@
     "issueDate": "Data di emissione",
     "lineId": "N.",
     "lineItems": "Righe",
+    "lineNetTotal": "Totale righe IVA esclusa",
     "linesShown": "Visualizzate {shown, number} di {count, plural, one {# riga} many {# righe} other {# righe}}",
     "netAmount": "Importo netto",
     "netTotal": "Totale senza IVA",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Scadenza del pagamento",
     "paymentMeansCode": "Codice del mezzo di pagamento",
     "paymentReference": "Riferimento del pagamento",
+    "paymentTermDate": "Scadenza prevista dalle condizioni di pagamento",
+    "precedingInvoice": "Fattura precedente",
     "prepaidAmount": "Pagato in anticipo",
     "quantity": "Quantità e unità",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,11 +239,16 @@
     "deleteVersion": "Elimina versione",
     "descriptionPlaceholder": "Aggiungi una nota su questa versione…",
     "displayFailed": "Non è stato possibile visualizzare questo file.",
+    "displayProtected": "Il documento è protetto da una password. Rimuovi la password in Word e carica di nuovo il file.",
+    "displayTextPartial": "stella ha potuto leggere solo una parte del testo. Le risposte potrebbero essere incomplete.",
+    "displayTextPending": "Lettura del testo…",
+    "displayTooLarge": "Il documento è troppo grande per essere mostrato qui.",
+    "displayUnavailable": "Non è possibile mostrare questo documento qui. Il file è rimasto invariato.",
+    "displayWrongType": "Questo file non è un documento Word (.docx).",
     "documentActions": "Azioni sul documento",
     "downloadRedline": "Scarica il confronto",
     "dropToUploadVersion": "Rilascia per caricare come nuova versione",
-    "editLatestVersionDescription": "Questa non è la versione corrente. Per modificarla nel browser, rendila prima la versione più recente, poi sbloccala per la modifica.",
-    "editLatestVersionTitle": "Rendi questa la versione più recente per modificarla",
+    "fileUnchanged": "Il file è rimasto invariato.",
     "generatingRedline": "Generazione del confronto in corso…",
     "hideVersionList": "Nascondi cronologia versioni",
     "inspectMode": "Ispeziona",
@@ -247,6 +263,8 @@
     "noFileInVersion": "Nessun file in questa versione",
     "noFullScreenPreview": "Questo tipo di file non ha un’anteprima a schermo intero.",
     "noLabel": "Nessuna etichetta",
+    "olderVersionShown": "Versione {version, number}. Quella corrente è la versione {currentVersion, number}.",
+    "openCurrent": "Apri la corrente",
     "peopleInDocument": "{count, plural, one {# persona nel documento} many {# di persone nel documento} other {# persone nel documento}}",
     "recoveryDraftExpiry": "Scarica una copia entro il {expiresAt}.",
     "recoveryDraftKeptUntil": "Disponibile fino al {keptUntil}",
@@ -270,8 +288,10 @@
     "uploadedAs": "Caricato come {name}",
     "uploadedBy": "Caricato da",
     "versionHistory": "Cronologia versioni",
+    "versionUnknown": "Impossibile verificare se questa è la versione corrente.",
     "viewVersionHistory": "Mostra dettagli e cronologia",
     "viewing": "In visualizzazione",
+    "wordOpenFailed": "Non è stato possibile aprire questo documento qui.",
     "wordsAdded": "parole aggiunte",
     "wordsRemoved": "parole rimosse"
   },
@@ -400,7 +420,6 @@
     "conflict": {
       "changed": "Il file è cambiato in SharePoint prima che la tua versione potesse esservi salvata. Ora la versione corrente è quella di SharePoint; la tua resta nella cronologia delle versioni.",
       "changedInSharepoint": "Questo file è cambiato in SharePoint. La versione più recente viene aggiunta al termine della modifica.",
-      "choose": "Scegli",
       "compareDescription": "Salva come versione da esaminare un confronto tra la versione di SharePoint e la tua. La versione di SharePoint resta quella corrente.",
       "compared": "Confronto salvato come versione {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {Non è stato possibile accettare né rifiutare # revisione, ancora presente nelle versioni confrontate.} many {Non è stato possibile accettare né rifiutare # revisioni, ancora presenti nelle versioni confrontate.} other {Non è stato possibile accettare né rifiutare # revisioni, ancora presenti nelle versioni confrontate.}}",
@@ -619,7 +638,7 @@
       "high": "Alta",
       "low": "Bassa",
       "medium": "Media",
-      "none": "Nessuna",
+      "none": "Nessuna priorità",
       "urgent": "Urgente"
     },
     "queue": {
@@ -684,6 +703,7 @@
   "workspaces": {
     "alreadyVerified": "Questa fonte è già stata verificata.",
     "archivedReadOnly": "Questa pratica è archiviata ed è di sola lettura.",
+    "byClient": "Per cliente",
     "calculations": {
       "choose": "Calcola",
       "kinds": {
@@ -709,21 +729,51 @@
       "reasonPlaceholder": "Motivo della modifica (facoltativo)"
     },
     "copyToMatter": {
+      "alreadyMoved": "Già spostato: {name}",
+      "alreadyMovedMore": "Già spostati: {name} e {count, plural, one {un altro} many {altri #} other {altri #}}",
       "copied": "Copiato nella pratica",
+      "copiedCount": "{count, plural, one {# elemento copiato} many {# elementi copiati} other {# elementi copiati}} nella pratica «{matter}»",
+      "copiedTo": "Copiato nella pratica «{matter}»",
+      "copiedWithoutFiles": "Senza {count, plural, one {il file} many {i file} other {i file}} {files}.",
+      "copiedWithoutValues": "Senza i dati {count, plural, one {della colonna} many {delle colonne} other {delle colonne}} {columns}.",
       "copyOption": "Copia (mantieni l’originale)",
       "description": "Copia o sposta «{name}» in un’altra pratica",
       "descriptionCount": "Copia o sposta {count, plural, one {# elemento} many {# elementi} other {# elementi}} in un’altra pratica",
       "dragFolder": "Trascina per spostare la cartella",
+      "fileInColumn": "{fileName} (nella colonna «{columnName}»)",
+      "fileLost": "«{fileName}» andrebbe perso: la pratica «{matter}» non ha la colonna «{columnName}».",
+      "fileLostUnnamed": "«{fileName}» andrebbe perso: l’altra pratica non ha la colonna «{columnName}».",
+      "fileWithoutColumn": "«{fileName}» non può essere spostato, perché l’altra pratica non ha la colonna di file «{columnName}». Puoi invece copiare: la copia non conterrà questo file, l’originale conserva tutto.",
+      "filesGroup": "{count, plural, one {Questo file andrebbe perso} many {Questi file andrebbero persi} other {Questi file andrebbero persi}}:",
+      "filesLost": "{count, plural, one {Questo file andrebbe perso, perché la pratica «{matter}» non ha una colonna per contenerlo} many {Questi file andrebbero persi, perché la pratica «{matter}» non ha colonne per contenerli} other {Questi file andrebbero persi, perché la pratica «{matter}» non ha colonne per contenerli}}:",
+      "filesLostUnnamed": "{count, plural, one {Questo file andrebbe perso, perché l’altra pratica non ha una colonna per contenerlo} many {Questi file andrebbero persi, perché l’altra pratica non ha colonne per contenerli} other {Questi file andrebbero persi, perché l’altra pratica non ha colonne per contenerli}}:",
+      "filesStay": "La copia non avrà {count, plural, one {questo file; l’originale lo conserva} many {questi file; l’originale li conserva} other {questi file; l’originale li conserva}}.",
+      "filesWithoutColumn": "{count, plural, one {# file non può} many {# di file non possono} other {# file non possono}} essere {count, plural, one {spostato} many {spostati} other {spostati}}, perché l’altra pratica non ha le relative colonne di file: {files}. Puoi invece copiare: la copia non conterrà questi file, l’originale conserva tutto.",
       "goToMatter": "Vai alla pratica",
+      "lossReason": "La pratica «{matter}» non ha colonne per questi dati.",
+      "lossReasonUnnamed": "L’altra pratica non ha colonne per questi dati.",
+      "lossTitle": "Lo spostamento eliminerà questi dati",
       "menuItem": "Copia/Sposta in una pratica",
+      "mixedTitle": "Alcuni elementi non possono essere spostati senza perdite",
+      "moreNames": "ancora {count, number}",
+      "moreRows": "e {count, plural, one {un altro} many {altri #} other {altri #}}",
+      "moveAndDelete": "Sposta ed elimina i dati",
       "moveButton": "Sposta",
+      "moveCount": "Sposta {count, plural, one {# elemento} many {# elementi} other {# elementi}}",
+      "moveCountAndDelete": "Sposta {count, plural, one {# elemento} many {# elementi} other {# elementi}} ed elimina i dati",
       "moveFolder": "Sposta cartella",
       "moveFolderTo": "Sposta la cartella in",
       "moveOption": "Sposta (elimina l’originale)",
       "moved": "Spostato nella pratica",
+      "movedCount": "{count, plural, one {# elemento spostato} many {# elementi spostati} other {# elementi spostati}} nella pratica «{matter}»",
+      "movedTo": "Spostato nella pratica «{matter}»",
       "noOtherMatters": "Nessun’altra pratica disponibile",
       "notMovedCount": "{count, plural, one {# elemento non è stato spostato} many {# elementi non sono stati spostati} other {# elementi non sono stati spostati}}",
       "operation": "Operazione",
+      "refusedDocument": "Questo documento non può essere spostato",
+      "refusedFolder": "Questa cartella non può essere spostata",
+      "refusedItem": "Questo elemento non può essere spostato",
+      "refusedSeveral": "Alcuni elementi non possono essere spostati",
       "rootFolder": "(Cartella principale)",
       "sourceChanged": "L’elemento è cambiato durante lo spostamento. Riprova.",
       "sourceFolderHoldsListItems": "Questa cartella contiene elementi che appartengono a un elenco. Toglili dalla cartella, poi spostala di nuovo.",
@@ -745,7 +795,11 @@
       "unsavedOwnDesktopEdit": "Le tue modifiche a «{documentName}» fatte nell’app stella desktop non sono salvate come versione. Termina la modifica nell’app. Se non è possibile, carica la copia dal tuo computer come nuova versione e sposta il documento più tardi.",
       "unsavedOwnDraft": "Hai modifiche in «{documentName}» non salvate come versione. Apri il documento, salvale o scartale, poi spostalo di nuovo.",
       "unsavedRecoveryDraft": "«{documentName}» conserva una bozza salvata nella colonna «{columnName}», che non esiste nell’altra pratica. Aggiungi lì quella colonna di file, poi sposta di nuovo il documento.",
-      "unsavedSharedEdit": "«{documentName}» contiene modifiche condivise non salvate come versione. Apri il documento, salvale come versione, poi spostalo di nuovo."
+      "unsavedSharedEdit": "«{documentName}» contiene modifiche condivise non salvate come versione. Apri il documento, salvale come versione, poi spostalo di nuovo.",
+      "valuesAndFilesStay": "La copia non avrà questi dati né {count, plural, one {il file} many {i file} other {i file}}; l’originale li conserva.",
+      "valuesGroup": "Questi dati verrebbero eliminati:",
+      "valuesNotConfirmed": "Questo elemento non è stato spostato. L’altra pratica non ha {count, plural, one {questa colonna, quindi lo spostamento eliminerebbe i suoi dati} many {queste colonne, quindi lo spostamento eliminerebbe i loro dati} other {queste colonne, quindi lo spostamento eliminerebbe i loro dati}}: {columns}. Spostalo di nuovo e conferma.",
+      "valuesStay": "La copia non avrà questi dati; l’originale li conserva."
     },
     "create": {
       "matterName": "Nome della pratica",
@@ -756,9 +810,22 @@
     "deleteFromMatter": "Elimina dalla pratica…",
     "deleteItem": "Elimina elemento",
     "deleteItems": "Elimina {count, plural, one {# elemento} many {# elementi} other {# elementi}}",
+    "deleteMatter": {
+      "changed": "L’elenco è appena cambiato. Controllalo e conferma di nuovo.",
+      "changedToNobody": "Qualcosa è appena cambiato. Conferma di nuovo.",
+      "checkFailed": "Impossibile verificare se ci sono modifiche non pubblicate.",
+      "checking": "Verifica delle modifiche non pubblicate…",
+      "nextName": "{names}, {name}",
+      "own": "Verranno eliminate anche le tue modifiche non pubblicate.",
+      "people": "Verranno eliminate anche le modifiche non pubblicate: {names}",
+      "peopleAndMore": "Verranno eliminate anche le modifiche non pubblicate: {names} <more>e {count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}</more>",
+      "title": "Eliminare la pratica «{name}»?",
+      "typeName": "Digita il nome della pratica per confermare",
+      "unnamed": "{count, plural, one {Verranno eliminate anche le modifiche non pubblicate di un’altra persona.} many {Verranno eliminate anche le modifiche non pubblicate di # di altre persone.} other {Verranno eliminate anche le modifiche non pubblicate di altre # persone.}}",
+      "yours": "le tue"
+    },
     "deleteUndoHint": "Puoi annullare l’eliminazione finché la notifica è visibile. Quando si chiude, l’eliminazione diventa definitiva.",
     "deleteWorkspace": "Elimina pratica",
-    "deleteWorkspaceConfirmDescription": "Vuoi davvero eliminare questa pratica? Questa azione non può essere annullata.",
     "deletedItem": "Eliminato: {name}",
     "deletingWorkspace": "Eliminazione della pratica in corso",
     "documentNaming": {
@@ -790,6 +857,18 @@
     "emptyMatters": {
       "description": "Tutto sul caso di un cliente in un unico posto: documenti, scadenze, tempo e fatture.",
       "title": "Crea la tua prima pratica"
+    },
+    "endingText": {
+      "deleteAnyway": "Elimina comunque",
+      "documents": "{count, plural, one {Riguarda # documento.} many {Riguarda # di documenti.} other {Riguarda # documenti.}}",
+      "failed": "Impossibile verificare se ci sono modifiche non pubblicate.",
+      "kept": "Qui sono salvate modifiche non pubblicate di {names}. Se continui, {count, plural, one {questa persona potrà} many {queste persone potranno} other {queste persone potranno}} scaricare le proprie modifiche da Bozze salvate in questa pratica per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}. Poi le modifiche vengono eliminate.",
+      "keptOwn": "Qui sono salvate le tue modifiche non pubblicate. Se continui, potrai scaricarle da Bozze salvate in questa pratica per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}. Poi le modifiche vengono eliminate.",
+      "lost": "{count, plural, one {Una copia non salvata di {names} verrà eliminata definitivamente. Non viene conservata.} many {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.} other {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.}}",
+      "lostOwn": "La tua copia non salvata verrà eliminata definitivamente. Non viene conservata.",
+      "more": "{count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}",
+      "nothingDeletedYet": "Non è ancora stato eliminato nulla.",
+      "unnamed": "{count, plural, one {un’altra persona} many {# di altre persone} other {altre # persone}}"
     },
     "entitiesCount": "{count, plural, one {# elemento} many {# elementi} other {# elementi}}",
     "fields": {
@@ -824,7 +903,6 @@
         "action": "Modifica nell’app desktop",
         "authRequiredDescription": "Aggiorna stella e accedi di nuovo prima di usare la modifica desktop.",
         "authRequiredTitle": "La tua sessione è scaduta",
-        "draftConflict": "Scarica la bozza e verifica che la copia si apra prima di eliminare la bozza.",
         "editInApplication": "Modifica in <bdi>{application}</bdi>",
         "editLocallyPrompt": "Modifica questo file in locale e sincronizza le modifiche con stella.",
         "notOpenedDescription": "stella desktop non ha confermato l’apertura di <bdi>{application}</bdi>. Avvia stella desktop e riprova.",
@@ -856,7 +934,6 @@
         "signReason": "La firma usa il certificato presente sul tuo computer, quindi viene eseguita in stella desktop.",
         "update": "Aggiorna stella desktop"
       },
-      "docxInspection": "Controlla questa copia prima di condividerla. Formattazioni nascoste: {hidden}. Commenti: {comments}. Campi di metadati: {metadata}.",
       "docxInspectionUnavailable": "Impossibile analizzare questa copia. Controllala prima di condividerla.",
       "downloadAs": "Scarica come…",
       "downloadAsZip": "Scarica come ZIP",
@@ -988,7 +1065,36 @@
         "uploadAsNewDocumentHere": "Carica qui come nuovo documento"
       },
       "versionUploadFailed": "Impossibile caricare la versione",
-      "versionUploaded": "Nuova versione caricata"
+      "versionUploaded": "Nuova versione caricata",
+      "wordDownload": {
+        "open": "Apri in Word",
+        "places": {
+          "body": "corpo del testo",
+          "comment": "commento",
+          "endnote": "nota di chiusura",
+          "equation": "equazione",
+          "footer": "piè di pagina",
+          "footnote": "nota a piè di pagina",
+          "header": "intestazione",
+          "textBox": "casella di testo"
+        },
+        "recipient": "Chi riceve il file vedrà anche questi elementi.",
+        "recipientHidden": "Chi riceve il file lo vedrà.",
+        "title": {
+          "all": "Il documento contiene ancora modifiche, commenti e testo nascosto",
+          "changes": "Il documento contiene ancora revisioni",
+          "changesComments": "Il documento contiene ancora modifiche e commenti",
+          "changesHidden": "Il documento contiene ancora modifiche e testo nascosto",
+          "comments": "Il documento contiene ancora commenti",
+          "commentsHidden": "Il documento contiene ancora commenti e testo nascosto",
+          "hidden": "Il documento contiene ancora testo nascosto"
+        },
+        "where": {
+          "changes": "Modifiche: {places}",
+          "comments": "Commenti: {places}",
+          "hidden": "Testo nascosto: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Comprimi tutte le cartelle",
@@ -1160,6 +1266,7 @@
         "title": "Di cosa vuole tenere traccia?"
       }
     },
+    "manualRedactionTitle": "Aree contrassegnate",
     "matterActions": "Azioni sulla pratica",
     "matterInfo": "Informazioni sulla pratica",
     "mattersCount": "{count, plural, one {# pratica} many {# pratiche} other {# pratiche}}",
@@ -1258,8 +1365,8 @@
         "provenance": {
           "connected": "Tramite accesso connesso",
           "connectedBy": "Connesso da {user}",
-          "delegated": "Delegato da un altro agente",
-          "delegatedBy": "Delegato da un agente per conto di {user}",
+          "delegated": "Avviato da un’altra attività di AI",
+          "delegatedBy": "Avviato da un’attività di AI per {user}",
           "dispatched": "Avviato da un utente",
           "dispatchedBy": "Avviato da {user}",
           "dispatchedInChatBy": "Avviato da {user} nella chat",
@@ -1315,6 +1422,8 @@
       "totalThisWeek": "Totale questa settimana",
       "upcomingTasks": "Prossimi impegni"
     },
+    "partLoadNamed": "Caricamento non riuscito: {name}",
+    "partSearch": "Ricerca",
     "parties": {
       "addParty": "Aggiungi parte",
       "changeClient": "Cambia cliente",
@@ -1372,8 +1481,8 @@
           "unreadable": "Non è stato possibile cercare testo nascosto in questo file perché il contenuto non è leggibile. Carica di nuovo il file o chiedi un’altra copia."
         },
         "notYetChecked": "Il controllo del testo nascosto non è ancora stato eseguito.",
-        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
-        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’agente di programmazione sul tuo computer invece lo legge.",
+        "onPage": "La pagina {page} contiene testo che non si vede. stella non lo usa nelle risposte dell’AI. L’AI sul tuo computer invece lo legge.",
+        "onPages": "{count, plural, one {# pagina contiene testo che non si vede.} many {# di pagine contengono testo che non si vede.} other {# pagine contengono testo che non si vede.}} stella non lo usa nelle risposte dell’AI. L’AI sul tuo computer invece lo legge.",
         "reasons": {
           "clipped": "Tagliato dal bordo di un riquadro",
           "covered": "Coperto da un altro elemento",
@@ -1498,6 +1607,9 @@
     "playbooks": {
       "autoRun": "Esecuzione automatica",
       "autoRunHint": "Rileva ed esegui automaticamente ogni playbook corrispondente ai tipi dei documenti",
+      "autoRunNoMatch": "Nessun playbook corrisponde ai documenti di questa pratica",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook non è stato eseguito} many {# di playbook non sono stati eseguiti} other {# playbook non sono stati eseguiti}}",
       "autoRunStarted": "Esecuzione di {count, plural, one {# playbook} many {# playbook} other {# playbook}}",
       "projection": "Mostra i risultati come",
       "projectionColumns": "Colonne della tabella",
@@ -1547,6 +1659,8 @@
       "extractEntityType": "Estrai informazioni",
       "extractionPlaceholder": "Descrivi cosa trovare. Digita @ per fare riferimento a un’altra colonna.",
       "fileColumnCannotBeDeleted": "La colonna dei file è obbligatoria e non può essere eliminata.",
+      "formatInUse": "{columnCount, select, one {{optionCount, select, one {Il formato non può essere modificato finché la condizione della colonna {columns} usa l’opzione {options}.} other {Il formato non può essere modificato finché la condizione della colonna {columns} usa le opzioni {options}.}}} other {{optionCount, select, one {Il formato non può essere modificato finché le condizioni delle colonne {columns} usano l’opzione {options}.} other {Il formato non può essere modificato finché le condizioni delle colonne {columns} usano le opzioni {options}.}}}}",
+      "formatInUseRestore": "Ripristina il formato originale",
       "ifNoMatchFound": "Se non viene trovata alcuna corrispondenza",
       "keepEmpty": "Lascia vuoto",
       "markAllAsLocked": "Blocca tutte le celle",
@@ -1560,6 +1674,9 @@
       "newColumnName": "Nome della colonna",
       "noPropertiesFound": "Nessuna proprietà trovata",
       "noRowsToProcess": "Non ci sono righe da elaborare.",
+      "optionInUse": "{columnCount, select, one {La usa la condizione della colonna {columns}.} other {La usano le condizioni delle colonne {columns}.}}",
+      "optionInUseRestore": "Ripristina l’opzione",
+      "optionInUseRestoreName": "Ripristina il nome originale",
       "optionsLabel": "Opzioni",
       "person": "Persona",
       "readingFrom": "L’AI legge da",

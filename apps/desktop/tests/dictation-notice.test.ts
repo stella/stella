@@ -51,6 +51,38 @@ describe("dictation notice", () => {
     ).toEqual({ action: null, body: "nothingBody", title: "nothingTitle" });
   });
 
+  test("a silent input offers another microphone on every platform", () => {
+    const snapshot = {
+      fix: "chooseMicrophone",
+      inputDevice: "AirPods Pro 3",
+      kind: "microphoneSilent",
+      missing: null,
+    } as const;
+    expect(isDictationNoticeSnapshot(snapshot)).toBe(true);
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(dictationNoticeCopy(snapshot, platform)).toEqual({
+        action: "chooseMicrophone",
+        body: "silentBody",
+        title: "noSound",
+      });
+    }
+  });
+
+  test("a closed lid leads to the microphone choice", () => {
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy(
+          { fix: "chooseMicrophone", kind: "lidClosed" },
+          platform,
+        ),
+      ).toEqual({
+        action: "chooseMicrophone",
+        body: "lidClosedBody",
+        title: "lidClosedTitle",
+      });
+    }
+  });
+
   test("a missing microphone leads to the microphone choice", () => {
     expect(
       dictationNoticeCopy(
@@ -91,6 +123,26 @@ describe("dictation notice", () => {
     }
   });
 
+  test("a cloud-partial dictation offers nothing to fix", () => {
+    expect(
+      isDictationNoticeSnapshot({
+        fix: null,
+        inputDevice: null,
+        kind: "cloudPartial",
+        missing: null,
+      }),
+    ).toBe(true);
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy({ fix: null, kind: "cloudPartial" }, platform),
+      ).toEqual({
+        action: null,
+        body: "cloudPartialBody",
+        title: "cloudPartialTitle",
+      });
+    }
+  });
+
   test("a spoken instruction left out offers nothing to fix", () => {
     for (const platform of ["mac", "windows", "other"] as const) {
       expect(
@@ -103,6 +155,27 @@ describe("dictation notice", () => {
         body: "instructionBody",
         title: "instructionTitle",
       });
+    }
+  });
+
+  test("only an unread paste offers the shortcut for that app", () => {
+    for (const [platform, kind, shortcut] of [
+      ["mac", "pasteUnread", "Command+V"],
+      ["windows", "pasteUnread", "Ctrl+V"],
+      ["windows", "pasteUnreadInsert", "Shift+Insert"],
+      ["windows", "pasteReplaced", null],
+    ] as const) {
+      const snapshot = { fix: null, inputDevice: null, kind, missing: null };
+      expect(isDictationNoticeSnapshot(snapshot)).toBe(true);
+      const copy = dictationNoticeCopy(snapshot, platform);
+      expect(copy.title).toBe("pasteTitle");
+      expect(copy.action).toBeNull();
+      expect(copy.body === "pasteUnreadBody" ? copy.shortcut : null).toBe(
+        shortcut,
+      );
+      expect(copy.body).toBe(
+        shortcut === null ? "pasteReplacedBody" : "pasteUnreadBody",
+      );
     }
   });
 
@@ -122,6 +195,14 @@ describe("dictation notice", () => {
         missing: null,
       }),
     ).toBe(true);
+    expect(
+      isDictationNoticeSnapshot({
+        fix: "chooseMicrophone",
+        inputDevice: null,
+        kind: "lidClosed",
+        missing: null,
+      }),
+    ).toBe(true);
     expect(isDictationNoticeSnapshot({ ...valid, fix: null })).toBe(true);
     expect(isDictationNoticeSnapshot({ ...valid, fix: "launch" })).toBe(false);
     expect(isDictationNoticeSnapshot({ ...valid, kind: "other" })).toBe(false);
@@ -129,5 +210,32 @@ describe("dictation notice", () => {
     expect(isDictationNoticeSnapshot({ ...valid, missing: 1 })).toBe(false);
     expect(isDictationNoticeSnapshot({ fix: null })).toBe(false);
     expect(isDictationNoticeSnapshot(null)).toBe(false);
+  });
+
+  test("pasteReplaced offers retype only when fix is retype", () => {
+    expect(
+      isDictationNoticeSnapshot({
+        fix: "retype",
+        inputDevice: null,
+        kind: "pasteReplaced",
+        missing: null,
+      }),
+    ).toBe(true);
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy({ fix: null, kind: "pasteReplaced" }, platform),
+      ).toEqual({
+        action: null,
+        body: "pasteReplacedBody",
+        title: "pasteTitle",
+      });
+      expect(
+        dictationNoticeCopy({ fix: "retype", kind: "pasteReplaced" }, platform),
+      ).toEqual({
+        action: "retype",
+        body: "pasteReplacedBody",
+        title: "pasteTitle",
+      });
+    }
   });
 });

@@ -88,7 +88,12 @@ export const UploadDocumentDialog = ({
     }
     const result = await Result.tryPromise(
       async () =>
-        await deleteWorkspace.mutateAsync({ workspaceId: draftMatterId }),
+        await deleteWorkspace.mutateAsync({
+          workspaceId: draftMatterId,
+          // Empty until the upload; should somebody have text in it after all,
+          // the server refuses and the draft stays.
+          confirmedUnsavedText: undefined,
+        }),
     );
     if (Result.isError(result)) {
       return false;
@@ -112,7 +117,10 @@ export const UploadDocumentDialog = ({
       return;
     }
     if (request !== draftRequest.current) {
-      deleteWorkspace.mutate({ workspaceId: result.value.id });
+      deleteWorkspace.mutate({
+        workspaceId: result.value.id,
+        confirmedUnsavedText: undefined,
+      });
       return;
     }
     setDraftMatterId(result.value.id);

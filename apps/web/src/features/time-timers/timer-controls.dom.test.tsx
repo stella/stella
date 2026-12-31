@@ -1428,3 +1428,90 @@ test("a refused discard stays with its step", async () => {
   await waitFor(() => expect(focusedControl()).toBe(messages.common.logTime));
   expect(panel.queryAllByRole("alert")).toHaveLength(0);
 });
+
+test("a new timer keeps its narrative after Escape until Cancel", async () => {
+  serveNoTimers(Promise.resolve(Response.json({})));
+  const { view } = mountTimer(() => undefined);
+  const open = async () => {
+    fireEvent.click(await view.findByRole("button", { name: startTimer }));
+    return await view.findByLabelText(messages.billing.narrative);
+  };
+  fireEvent.change(await open(), { target: { value: "Prepare hearing" } });
+  await pressEscape(view);
+  expect(await open()).toHaveProperty("value", "Prepare hearing");
+  fireEvent.click(view.getByRole("button", { name: messages.common.cancel }));
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+  expect(await open()).toHaveProperty("value", "");
+});
+test("a press outside keeps the narrative and billing choice on the timer", async () => {
+  serveOneTimer();
+  const { view } = mountTimer(
+    () => undefined,
+    <>
+      <TimesheetsRow />
+      <input aria-label="Outside" dir="ltr" />
+    </>,
+  );
+  const open = async () => {
+    fireEvent.click(await view.findByRole("button", { name: title }));
+    const panel = within(await view.findByRole("dialog"));
+    await panel.findByText(LEASE.name);
+    fireEvent.click(
+      panel.getByRole("button", { name: messages.common.logTime }),
+    );
+    return await panel.findByLabelText(messages.billing.narrative);
+  };
+  fireEvent.change(await open(), { target: { value: "Review lease" } });
+  const billable = () =>
+    view.getByRole("checkbox", { name: messages.billing.billable });
+  fireEvent.click(billable());
+  const choice = billable().getAttribute("aria-checked");
+  await pressByMouse(view.getByLabelText("Outside"));
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+  expect(await open()).toHaveProperty("value", "Review lease");
+  expect(billable().getAttribute("aria-checked")).toBe(choice);
+});
+
+test("starting a timer clears the draft before starting another", async () => {
+  const paths = serveNoTimers(Promise.resolve(Response.json({})));
+  const { view } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: startTimer }));
+  fireEvent.change(await view.findByLabelText(messages.billing.narrative), {
+    target: { value: "Prepare hearing" },
+  });
+  const panel = within(view.getByRole("dialog"));
+  const start = () => panel.getByRole("button", { name: startTimer });
+  await pressWhenEnabled(start);
+  await waitFor(() => expect(paths).toContain("/v1/time-timers/start"));
+  await waitFor(() =>
+    expect(panel.queryByLabelText(messages.billing.narrative) === null).toBe(
+      true,
+    ),
+  );
+  await pressWhenEnabled(start);
+  expect(
+    await panel.findByLabelText(messages.billing.narrative),
+  ).toHaveProperty("value", "");
+});
+
+test.each(["anonymous", "member:member:org-b"])(
+  "timer draft is released when leaving for %s",
+  async (visitor) => {
+    const { resetAuthTransition } = await import("@/lib/session-cache-guard");
+    serveNoTimers();
+    const { view, queryClient } = mountTimer(() => undefined);
+    const original = "member:member:org-a";
+    await resetAuthTransition(queryClient, original);
+    const open = async () => {
+      fireEvent.click(await view.findByRole("button", { name: startTimer }));
+      return await view.findByLabelText(messages.billing.narrative);
+    };
+    fireEvent.change(await open(), { target: { value: "Private entry" } });
+    await pressEscape(view);
+    await act(async () => {
+      await resetAuthTransition(queryClient, visitor);
+      await resetAuthTransition(queryClient, original);
+    });
+    expect(await open()).toHaveProperty("value", "");
+  },
+);

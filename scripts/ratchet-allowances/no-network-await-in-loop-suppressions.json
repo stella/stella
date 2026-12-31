@@ -1,0 +1,5 @@
+{
+  "metric": "no-network-await-in-loop-suppressions",
+  "delta": 1,
+  "reason": "The CLI update follows at most five redirects itself, to check the host of each one before requesting it. Every address comes from the previous answer, so the requests cannot run in parallel."
+}

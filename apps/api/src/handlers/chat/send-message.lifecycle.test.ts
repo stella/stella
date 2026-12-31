@@ -12,6 +12,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import type { AdmittedActionIdentity } from "@/api/lib/rate-limit/action-kinds";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { replacedMessageContent } from "@/api/tests/helpers/replaced-message-content";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import {
   createScopedDbMock,
@@ -265,7 +266,7 @@ describe("send lifecycle checkpoint indexing", () => {
       await lifecycle.cleanup();
       expect(indexedThreads).toEqual([threadId]);
       expect(writtenMessages).toHaveLength(1);
-      expect(writtenMessages.at(0)?.["content"]).toEqual(
+      expect(replacedMessageContent(writtenMessages.at(0))).toEqual(
         chatMessageContentFromMessage(checkpoint),
       );
       expect(writtenTurns).toHaveLength(1);

@@ -53,6 +53,7 @@ import { cn } from "@stll/ui/utils";
 
 import { buildEntityMentionOption } from "@/components/chat-mention-helpers";
 import { useRequestChatAbout } from "@/components/chat/use-request-chat-about";
+import { DocumentIcon } from "@/components/document-icon";
 import { DownloadRenditionMenuItems } from "@/components/inspector/download-rendition-menu";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import {
@@ -69,6 +70,7 @@ import {
 } from "@/components/inspector/pdf-sign-action";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
 import Tooltip from "@/components/tooltip";
+import { aiCellRetryLabelKey } from "@/components/workspaces/ai-cell-state.logic";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
 import {
   buildSelectionParentLookup,
@@ -97,7 +99,6 @@ import {
   type RowMenuSection,
   type RowMenuSubject,
 } from "@/components/workspaces/row-actions.logic";
-import { RowDeleteDialog } from "@/components/workspaces/row-delete-dialog";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import {
@@ -150,10 +151,10 @@ import type {
 import { useQueryViewError } from "@/lib/use-query-view";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 import {
   useCreateEntities,
   useCreateFolderFromSelection,
-  useDeleteEntities,
 } from "@/lib/workspaces/mutations/entities";
 import { useUploadVersion } from "@/lib/workspaces/mutations/use-upload-version";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
@@ -220,13 +221,6 @@ type GetRowFileTargetOptions = {
 
 type TranslationDialogState =
   { type: "closed" } | { target: TranslationTarget; type: "open" };
-
-/** What a confirmed deletion removes, captured when it was requested. */
-type DeleteRequest = {
-  ids: string[];
-  isBulk: boolean;
-  name: string;
-};
 
 const getRowFileTarget = ({
   cellMetadataTarget,
@@ -417,6 +411,9 @@ const useSharepointRowActions = ({
   };
 };
 
+const useCanRename = (entity: WorkspaceEntity) =>
+  usePermissions({ entity: ["update"] }) && !entity.readOnly;
+
 export const RowActions = ({
   selectionActions,
   duplicatePresentation = "menu-only",
@@ -439,15 +436,13 @@ export const RowActions = ({
   const navigate = useNavigate();
   const viewParams = useWorkspaceViewParams(workspaceId);
   const queryClient = useQueryClient();
-  const deleteEntities = useDeleteEntities();
+  const askToDelete = useEntityDeletionStore((state) => state.ask);
   const uploadVersion = useUploadVersion();
   const requestChatAbout = useRequestChatAbout(workspaceId);
   const retryCell = useRetryCell(toSafeId<"workspace">(workspaceId));
   const canCreateEntity = usePermissions({ entity: ["create"] });
+  const canRename = useCanRename(entity);
   const [copyToMatterOpen, setCopyToMatterOpen] = useState(false);
-  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(
-    null,
-  );
   const [copyToMatterEntities, setCopyToMatterEntities] = useState<
     CopyToMatterEntity[]
   >([]);
@@ -692,7 +687,14 @@ export const RowActions = ({
     }
 
     if (file) {
-      await downloadSingleFile(workspaceId, file, variant);
+      await downloadSingleFile(
+        workspaceId,
+        file,
+        variant,
+        canOpenInDesktop && desktopEditFileType === "docx"
+          ? { entityId: file.entityId, propertyId: file.propertyId }
+          : null,
+      );
     }
   };
 
@@ -995,17 +997,11 @@ export const RowActions = ({
   // The menu clears the bulk selection as it closes, so the targets are
   // captured when deletion is requested, not when it is confirmed.
   const requestDelete = () => {
-    setDeleteRequest({
-      ids: bulkTargets.map((target) => target.entityId),
-      isBulk,
-      name: entity.kind === "task" ? taskName.label : name,
-    });
-  };
-  const handleDelete = ({ ids, isBulk: bulk, name: label }: DeleteRequest) => {
-    deleteEntities({
+    const label = entity.kind === "task" ? taskName.label : name;
+    askToDelete({
       workspaceId,
-      entityIds: ids,
-      name: bulk ? null : label,
+      entityIds: bulkTargets.map((target) => target.entityId),
+      name: isBulk ? null : label,
     });
   };
 
@@ -1162,7 +1158,7 @@ export const RowActions = ({
           )}
           isBulk={isBulk}
           onOpen={offer(sections, "preview", resolvedOnOpen)}
-          onRename={offer(sections, "rename", onRename)}
+          onRename={offer(sections, "rename", canRename ? onRename : undefined)}
           onUploadVersion={handleUploadVersionSelect}
           uploadVersionPending={uploadVersion.isPending}
         />
@@ -1195,6 +1191,7 @@ export const RowActions = ({
             metadataTarget={cellMetadataTarget}
             onRetry={handleRetryCell}
             retryDisabled={retryDisabled}
+            retryLabelKey={aiCellRetryLabelKey(cellField)}
             workspaceId={workspaceId}
           />,
         )}
@@ -1301,20 +1298,6 @@ export const RowActions = ({
         open={copyToMatterOpen}
         sourceWorkspaceId={workspaceId}
       />
-      {deleteRequest !== null && (
-        <RowDeleteDialog
-          isBulk={deleteRequest.isBulk}
-          name={deleteRequest.name}
-          onConfirm={() => handleDelete(deleteRequest)}
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) {
-              setDeleteRequest(null);
-            }
-          }}
-          open
-          selectedCount={deleteRequest.ids.length}
-        />
-      )}
       <RowTranslationDialog
         canCreateEntity={canCreateEntity}
         entity={entity}
@@ -1548,7 +1531,11 @@ export const RowOcrMenuActions = ({
                     }
                     {...capabilityProps}
                   >
-                    <ScanTextIcon />
+                    <DocumentIcon
+                      className="size-4"
+                      fileName={source.fileName}
+                      mimeType={source.mimeType}
+                    />
                     <TruncatedText
                       className="max-w-64"
                       render={<BidiText as="span" />}
@@ -1573,6 +1560,7 @@ const RowCellMenuActions = ({
   metadataTarget,
   onRetry,
   retryDisabled,
+  retryLabelKey,
   workspaceId,
 }: {
   canRetry: boolean;
@@ -1581,6 +1569,7 @@ const RowCellMenuActions = ({
   metadataTarget: RowActionsProps["cellMetadataTarget"];
   onRetry: () => Promise<void>;
   retryDisabled: boolean;
+  retryLabelKey: ReturnType<typeof aiCellRetryLabelKey>;
   workspaceId: string;
 }) => {
   const t = useTranslations();
@@ -1595,7 +1584,7 @@ const RowCellMenuActions = ({
           onClick={() => detached(onRetry(), "row-actions.retry-cell")}
         >
           <RefreshCwIcon />
-          {t("common.retry")}
+          {t(retryLabelKey)}
         </MenuItem>
       )}
       <CellLockMenuItem
@@ -1943,7 +1932,11 @@ const RowFileOperationsMenu = ({
               exportableOcrSources.map((source) => (
                 <MenuSub key={source.fieldId}>
                   <MenuSubTrigger>
-                    <ScanTextIcon />
+                    <DocumentIcon
+                      className="size-4"
+                      fileName={source.fileName}
+                      mimeType={source.mimeType}
+                    />
                     <TruncatedText
                       className="max-w-64"
                       render={<BidiText as="span" />}
@@ -2190,7 +2183,7 @@ const downloadEntityAsZip = async (
   }
 
   stellaToast.close(toastId);
-  downloadFile(blobResult.value, `${name}.zip`);
+  downloadFile(blobResult.value, `${name}.zip`, "archive");
 };
 
 const downloadOcrExport = async ({
@@ -2213,7 +2206,11 @@ const downloadOcrExport = async ({
     notifyUserError(file.error, msg.failed);
     return;
   }
-  downloadFile(file.value, getOcrExportFileName(source.fileName, format));
+  downloadFile(
+    file.value,
+    getOcrExportFileName(source.fileName, format),
+    "non-word",
+  );
 };
 
 /**
@@ -2225,8 +2222,16 @@ const downloadSingleFile = async (
   workspaceId: string,
   file: FileRef,
   variant: DownloadVariant,
+  openWord?: { entityId: string; propertyId: string } | null,
 ) =>
   await downloadTabFile({
+    target: openWord
+      ? {
+          workspaceId,
+          ...openWord,
+          fileType: "docx",
+        }
+      : null,
     fieldId: file.fieldId,
     fileName: file.fileName,
     variant,

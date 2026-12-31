@@ -101,6 +101,7 @@ const FAILURES = {
   harness_exited: "failed",
   protocol_violation: "failed",
   sandbox_unavailable: "failed",
+  permissions_changed: "failed",
   retry_stalled: "failed",
   request_unanswered: "failed",
   tools_unavailable: "failed",

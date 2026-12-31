@@ -12,6 +12,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 
 type ReferenceChangeConfirmationProps = {
   newReference: string;
@@ -54,10 +55,15 @@ export const ReferenceChangeConfirmation = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button onClick={onCancel} variant="ghost">
-            {t("common.cancel")}
-          </Button>
-          <Button onClick={onConfirm}>{t("common.confirm")}</Button>
+          <DecisionBar
+            footer
+            cancel={
+              <Button onClick={onCancel} variant="outline">
+                {t("common.cancel")}
+              </Button>
+            }
+            main={<Button onClick={onConfirm}>{t("common.confirm")}</Button>}
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

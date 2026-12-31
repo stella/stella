@@ -132,7 +132,8 @@ const CONSUMERS = {
   "apps/web/src/routes/law/-law-home/law-home.page.tsx": "search",
   "apps/web/src/routes/law/cases/index.tsx": "search",
   "apps/web/src/routes/law/$country/statutes/index.tsx": "search",
-  "apps/web/src/routes/law/-law-home/jurisdictions.ts": "search",
+  "apps/web/src/routes/law/-law-home/jurisdictions.logic.ts": "search",
+  "apps/web/src/routes/law/-law-home/law-home.pending.tsx": "search",
   "apps/web/src/features/case-law/components/top-bar-country.tsx": "search",
   "apps/web/src/features/chat/hooks/use-global-chat-mention-registration.ts":
     "search",

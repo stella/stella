@@ -1,0 +1,34 @@
+/* Shared text-size scale extensions registered into Tailwind v4's `@theme`.
+ * Imported by `@stll/ui/theme.css` and by surfaces with their own Tailwind
+ * entry (such as `apps/landing`) so `text-2xs`, `text-3xs`, and `text-desc`
+ * stay defined once. */
+
+@theme static {
+  /* Below Tailwind's `text-xs`: badges, counts, and captions. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: 0.875rem;
+  /* A row's description: consequences about privacy, recording and
+     security read at 13px, not 12px (`@stll/ui/rows`). */
+  --text-desc: 0.8125rem;
+  --text-desc--line-height: 1.125rem;
+}
+
+/* Pin Tailwind's standard UI steps so plain CSS (`var(--text-sm)` .. `var(--text-2xl)`)
+   stays defined even if no utility class references a given step in a build. */
+@theme static {
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+}
+
+/* Initials inside compact 16px (`size-4`) and 20px (`size-5`) avatar circles.
+   Kept out of `@theme` so the general type scale stops at `text-3xs` (10px). */
+:root {
+  --avatar-initials-2xs: 0.5rem;
+  --avatar-initials-xs: 0.5625rem;
+}

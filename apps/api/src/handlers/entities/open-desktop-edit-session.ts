@@ -3,7 +3,11 @@ import { eq, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  RESOURCE_TYPE,
+  resourceRef,
+} from "@stll/api-contract";
 
 import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
@@ -13,6 +17,7 @@ import {
   desktopEditSessions,
   entities,
   entityVersions,
+  fields,
 } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -47,7 +52,7 @@ import {
 import { readHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
 import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
-  presignDesktopEditDownloadFromFileId,
+  giveOutDraftLink,
   presignDesktopEditFileDownload,
   readCurrentDesktopEditTarget,
   readVersionDesktopEditTarget,
@@ -70,6 +75,13 @@ const openDesktopEditSessionBodySchema = v.object({
   force: v.optional(v.boolean()),
   onExpiry: v.optional(v.literal("finalize")),
   propertyId: resourceIdSchema("property"),
+  /**
+   * The file on the person's screen. An edit starts from the current version
+   * only, so any other file is refused. Absent where nothing is on screen (a
+   * desktop hand-off) and from the phone app, which compares the versions in
+   * the answer itself.
+   */
+  shownFieldId: v.optional(resourceIdSchema("field")),
 });
 
 type OpenDesktopEditSessionResponse = {
@@ -281,6 +293,7 @@ const readSessionVersions = async (
   const base = alias(entityVersions, "base_version");
   const rows = await tx
     .select({
+      currentVersionId: entityVersions.id,
       baseVersionNumber: base.versionNumber,
       newerVersionNumber: sql<
         number | null
@@ -332,6 +345,64 @@ const endSupersededSession = async ({
   }
 };
 
+const OLDER_VERSION_ERROR = {
+  code: API_VERSION_CONFLICT_ERROR_CODE,
+  message: "Open the current version to edit this document.",
+  statusCode: 409,
+} as const;
+
+type ReadShownVersionOptions = {
+  shownFieldId: SafeId<"field"> | undefined;
+  entityId: SafeId<"entity">;
+  propertyId: SafeId<"property">;
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+};
+
+type ShownVersionOfFile =
+  /** The caller has no file on screen and takes the current version. */
+  | { type: "notNamed" }
+  | { type: "unknown" }
+  | { type: "version"; versionId: SafeId<"entityVersion"> };
+
+/** The version of this document whose file is on the person's screen. */
+const readShownVersion = async ({
+  shownFieldId,
+  entityId,
+  propertyId,
+  tx,
+  workspaceId,
+}: ReadShownVersionOptions): Promise<ShownVersionOfFile> => {
+  if (shownFieldId === undefined) {
+    return { type: "notNamed" };
+  }
+  const rows = await tx
+    .select({ versionId: entityVersions.id })
+    .from(fields)
+    .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
+    .where(
+      allOf([
+        eq(fields.id, shownFieldId),
+        eq(fields.propertyId, propertyId),
+        eq(fields.workspaceId, workspaceId),
+        eq(entityVersions.entityId, entityId),
+      ]),
+    )
+    .limit(1);
+  const file = rows.at(0);
+  return file === undefined
+    ? { type: "unknown" }
+    : { type: "version", versionId: file.versionId };
+};
+
+/** Whether an edit of `versionIds` goes on from what the person sees. */
+const startsFromShown = (
+  shown: ShownVersionOfFile,
+  versionIds: readonly SafeId<"entityVersion">[],
+): boolean =>
+  shown.type === "notNamed" ||
+  (shown.type === "version" && versionIds.includes(shown.versionId));
+
 type OwnSession =
   | { type: "none" }
   | { type: "superseded"; endedSessionId: SafeId<"desktopEditSession"> }
@@ -340,6 +411,15 @@ type OwnSession =
       session: ExistingOpenDesktopEditSession;
       versions: SessionVersions;
     };
+
+/** The version the person's own edit began on, and the current one since. */
+const versionsOfOwnEdit = ({
+  session: { baseVersionId },
+  versions,
+}: Extract<OwnSession, { type: "open" }>) =>
+  versions === undefined
+    ? [baseVersionId]
+    : [baseVersionId, versions.currentVersionId];
 
 /** The person's own edit to continue, once those that cannot go on ended. */
 const takeUpOwnSession = async (
@@ -461,12 +541,10 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
     return {
       baseVersionNumber: versions.baseVersionNumber,
       newerVersionNumber: versions.newerVersionNumber,
-      downloadUrl: await presignDesktopEditDownloadFromFileId({
+      downloadUrl: await giveOutDraftLink(tx, {
         readSessionAuthority: ownerSyntheticSessionAuthorityReader,
         userId,
-        fileId: existingSession.checkpointFileId,
-        fileName: existingSession.fileName,
-        fileType: existingSession.fileType,
+        session: existingSession,
         organizationId,
         source,
         workspaceId,
@@ -522,7 +600,13 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
 };
 
 export const openDesktopEditSessionHandler = async function* ({
-  body: { entityId, force, propertyId, onExpiry: requestedExpiry },
+  body: {
+    entityId,
+    force,
+    propertyId,
+    onExpiry: requestedExpiry,
+    shownFieldId,
+  },
   organizationId,
   recordAuditEvent,
   safeDb,
@@ -616,7 +700,10 @@ export const openDesktopEditSessionHandler = async function* ({
     | null
     | {
         error: {
-          code?: "edit_session_open" | "forbidden";
+          code?:
+            | "edit_session_open"
+            | "forbidden"
+            | typeof API_VERSION_CONFLICT_ERROR_CODE;
           message: string;
           statusCode: 400 | 403 | 409;
         };
@@ -663,8 +750,14 @@ export const openDesktopEditSessionHandler = async function* ({
 
       if (own.type === "superseded") {
         endedSessionIds.push(own.endedSessionId);
-      } else if (own.type === "open") {
+      }
+      const shownFile = { shownFieldId, entityId, propertyId };
+      const shown = await readShownVersion({ ...shownFile, tx, workspaceId });
+      if (own.type === "open") {
         const { session: existingSession, versions } = own;
+        if (!startsFromShown(shown, versionsOfOwnEdit(own))) {
+          return { value: { error: OLDER_VERSION_ERROR } };
+        }
         // While a session is live nobody types in the shared edit. Once it
         // lapsed they may, and that text is theirs to save first.
         const refusal =
@@ -720,6 +813,10 @@ export const openDesktopEditSessionHandler = async function* ({
             },
           },
         } as const;
+      }
+
+      if (!startsFromShown(shown, [currentTarget.baseVersionId])) {
+        return { value: { error: OLDER_VERSION_ERROR } };
       }
 
       const refusal = sharedEditRefusal({

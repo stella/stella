@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/organization-create";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -26,10 +27,15 @@ import { Field, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
+import { OrganizationSignInNotice } from "@/components/auth/organization-sign-in-notice";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useSingleFlight } from "@/hooks/use-single-flight";
-import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
+import {
+  MEMBER_HOME,
+  openOrganization,
+  signInAfterSaving,
+} from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
@@ -41,6 +47,9 @@ import {
   getOrganizationCreationOwner,
   organizationCreationView,
 } from "@/lib/organization/creation-state";
+import { organizationListOptions } from "@/lib/organization/list-options";
+import { queryView } from "@/lib/query-view.logic";
+import { createdOrganizationDestination } from "@/lib/redirect";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 
@@ -59,6 +68,13 @@ export const CreateOrganizationDialog = ({
   const owner = getOrganizationCreationOwner(queryClient, toSafeId(userId));
   const state = useStore(owner.state);
   const view = organizationCreationView(state);
+  const memberships = queryView(useQuery(organizationListOptions(userId)));
+  const throughCompany =
+    memberships.type === "items" &&
+    memberships.items.some((org) => org.signIn === "company");
+  const openLabel = throughCompany
+    ? t("auth.sso.signInAnotherWay")
+    : t("organization.switchOrganization");
   const analytics = useAnalytics();
   const singleFlight = useSingleFlight();
   const create = useCapabilityMutation({
@@ -182,22 +198,7 @@ export const CreateOrganizationDialog = ({
                 {t("organization.startOverDescription")}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => owner.cancelRestart()}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => owner.confirmRestart()}
-              >
-                {t("organization.startOver")}
-              </Button>
-            </DialogFooter>
+            <RestartFooter owner={owner} />
           </>
         ) : (
           <>
@@ -213,6 +214,16 @@ export const CreateOrganizationDialog = ({
                 detached(
                   singleFlight.runSettled((onSettled) => {
                     if (view.organization !== null) {
+                      if (throughCompany) {
+                        signInAfterSaving(
+                          createdOrganizationDestination(
+                            view.organization.organizationId,
+                          ),
+                        );
+                        onSettled();
+                        onOpenChange(false);
+                        return;
+                      }
                       const organization = owner.beginSwitch();
                       if (organization === null) {
                         onSettled();
@@ -246,7 +257,13 @@ export const CreateOrganizationDialog = ({
                     disabled={!view.editable}
                   />
                 </Field>
-                {view.organization !== null && (
+                {view.organization !== null && throughCompany && (
+                  <OrganizationSignInNotice
+                    organization={view.organization.name}
+                    purpose="created"
+                  />
+                )}
+                {view.organization !== null && !throughCompany && (
                   <p className="text-muted-foreground text-sm" role="status">
                     {t.rich("organization.createdSwitchPrompt", {
                       bdi: (chunks) => <BidiText>{chunks}</BidiText>,
@@ -266,49 +283,92 @@ export const CreateOrganizationDialog = ({
                 )}
               </DialogPanel>
               <DialogFooter>
-                {view.canRestart && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => owner.requestRestart()}
-                  >
-                    {t("organization.startOver")}
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  type="button"
-                  disabled={view.pending}
-                  disabledReason={t("common.creating")}
-                  onClick={() => {
-                    if (
-                      !organizationCreationView(owner.state.getState()).pending
-                    ) {
-                      onOpenChange(false);
-                    }
-                  }}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  type="submit"
-                  loading={view.pending}
-                  disabled={view.pending || !view.name.trim()}
-                  disabledReason={
-                    view.pending
-                      ? t("common.creating")
-                      : t("validation.organizationNameRequired")
+                <DecisionBar
+                  footer
+                  start={
+                    view.canRestart && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => owner.requestRestart()}
+                      >
+                        {t("organization.startOver")}
+                      </Button>
+                    )
                   }
-                >
-                  {view.organization === null
-                    ? t("auth.createOrganizationButton")
-                    : t("organization.switchOrganization")}
-                </Button>
+                  cancel={
+                    <Button
+                      variant="outline"
+                      type="button"
+                      disabled={view.pending}
+                      disabledReason={t("common.creating")}
+                      onClick={() => {
+                        if (
+                          !organizationCreationView(owner.state.getState())
+                            .pending
+                        ) {
+                          onOpenChange(false);
+                        }
+                      }}
+                    >
+                      {t("common.cancel")}
+                    </Button>
+                  }
+                  main={
+                    <Button
+                      type="submit"
+                      loading={view.pending}
+                      disabled={view.pending || !view.name.trim()}
+                      disabledReason={
+                        view.pending
+                          ? t("common.creating")
+                          : t("validation.organizationNameRequired")
+                      }
+                    >
+                      {view.organization === null
+                        ? t("auth.createOrganizationButton")
+                        : openLabel}
+                    </Button>
+                  }
+                />
               </DialogFooter>
             </Form>
           </>
         )}
       </DialogPopup>
     </Dialog>
+  );
+};
+
+const RestartFooter = ({
+  owner,
+}: {
+  owner: ReturnType<typeof getOrganizationCreationOwner>;
+}) => {
+  const t = useTranslations();
+  return (
+    <DialogFooter>
+      <DecisionBar
+        footer
+        cancel={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => owner.cancelRestart()}
+          >
+            {t("common.cancel")}
+          </Button>
+        }
+        main={
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => owner.confirmRestart()}
+          >
+            {t("organization.startOver")}
+          </Button>
+        }
+      />
+    </DialogFooter>
   );
 };

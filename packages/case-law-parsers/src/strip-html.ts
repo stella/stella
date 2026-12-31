@@ -1,10 +1,13 @@
 import { Result } from "better-result";
 import { decodeHTMLStrict } from "entities";
 
+// parser-output-unchanged: Recorded pages read identically. Brackets without an element name stay in the text.
+import { isHtmlTagAt } from "@stll/html/stray-marks";
+
 // parser-output-unchanged: [sk-courts] The adapter does not call stripHtml.
 // parser-output-unchanged: [sk-us] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-sn] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
-// parser-output-unchanged: [pl-ncourt] Only the shared Polish parser's plain-text branch calls stripHtml; this source's renderer tags every block it writes and an empty rendering is never parsed.
+// parser-output-unchanged: [pl-sn] This source always hands the shared Polish parser HTML built from PDF paragraphs.
+// parser-output-unchanged: [pl-ncourt] This source's renderer tags every block it writes and an empty rendering is never parsed.
 // parser-output-unchanged: [pl-tk] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-nsa] The adapter does not call stripHtml.
 // parser-output-unchanged: [at-courts] The adapter does not call stripHtml.
@@ -21,43 +24,47 @@ import { decodeHTMLStrict } from "entities";
 // parser-output-unchanged: [at-findok] The adapter does not call stripHtml.
 // parser-output-unchanged: [hu-bhgy] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-uodo] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-uokik] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
+// parser-output-unchanged: [pl-uokik] This source always hands the shared Polish parser HTML built from PDF paragraphs.
 // parser-output-unchanged: [br-tst] The adapter does not call stripHtml.
 // parser-output-unchanged: [coe-echr] The adapter does not call stripHtml.
 // parser-output-unchanged: [cz-isir] The adapter does not call stripHtml.
 // parser-output-unchanged: [cz-ns-sbirka] The adapter does not call stripHtml.
 // parser-output-unchanged: [uk-fcl] The adapter does not call stripHtml.
-/**
- * Remove every `<`…`>` span, taking each `<` to the next `>` exactly as
- * `/<[^>]*>/g` does, and leaving a trailing unterminated `<` in place.
- *
- * Written as a scan rather than a pattern because both regex spellings
- * are wrong in their own way on the multi-megabyte pages this runs over.
- * `[^>]*` re-walks the remainder of the input from every `<` when no `>`
- * follows, which is quadratic; narrowing it to `[^<>]*` is linear but
- * silently weakens the strip, leaving `<script` behind on input like
- * `<script <x>`. Indexed scanning is linear and keeps the original
- * meaning.
- */
+const COMMENT_END = /--!?>/gu;
+
+// Seek a closer only for real tags. Consume nested '<' in malformed
+// tags like <script <x>, but retry the second bracket of <<b> immediately.
 const stripTags = (html: string): string => {
   let out = "";
   let cursor = 0;
-
-  while (cursor < html.length) {
-    const open = html.indexOf("<", cursor);
-    if (open === -1) {
-      return out + html.slice(cursor);
+  let commentsClosed = true;
+  for (
+    let open = html.indexOf("<");
+    open !== -1;
+    open = html.indexOf("<", cursor)
+  ) {
+    out += html.slice(cursor, open);
+    if (!isHtmlTagAt(html, open)) {
+      out += "<";
+      cursor = open + 1;
+      continue;
+    }
+    if (commentsClosed && html.startsWith("<!--", open)) {
+      COMMENT_END.lastIndex = open + 4;
+      if (COMMENT_END.test(html)) {
+        cursor = COMMENT_END.lastIndex;
+        continue;
+      }
+      // No later opener can have a terminator either.
+      commentsClosed = false;
     }
     const close = html.indexOf(">", open + 1);
     if (close === -1) {
-      // No closing bracket: `/<[^>]*>/` would not match here either.
-      return out + html.slice(cursor);
+      return out + html.slice(open);
     }
-    out += html.slice(cursor, open);
     cursor = close + 1;
   }
-
-  return out;
+  return out + html.slice(cursor);
 };
 
 /**
@@ -107,11 +114,10 @@ const decodeEntity = (
 export const decodeHtmlReferencesOnce = (text: string): string =>
   text.replace(HTML_ENTITY_PATTERN, decodeEntity);
 
-/**
- * Strip HTML tags, decode common entities (including numeric
- * &#xNN; and &#NNNN; forms), and collapse excessive newlines.
- */
-export const stripHtml = (html: string): string =>
-  decodeHtmlReferencesOnce(stripTags(html.replace(/<br\s*\/?>/giu, "\n")))
+export const readPlainText = (text: string): string =>
+  decodeHtmlReferencesOnce(text)
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
+
+export const stripHtml = ({ html }: { html: string }): string =>
+  readPlainText(stripTags(html.replace(/<br\s*\/?>/giu, "\n")));

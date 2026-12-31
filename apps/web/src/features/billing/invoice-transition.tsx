@@ -1,9 +1,18 @@
-import { createContext, use } from "react";
+import { createContext, use, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import {
   DestructiveConfirm,
@@ -11,6 +20,8 @@ import {
 } from "@stll/ui/destructive-confirm-dialog";
 import { useKeyedState } from "@stll/ui/effects";
 
+import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { InvoicePaymentXml } from "@/features/billing/invoice-payment-xml";
 import { detached } from "@/lib/detached";
 import { isVersionConflict } from "@/lib/errors/api";
 import { describeUserError } from "@/lib/errors/user-toast";
@@ -119,7 +130,7 @@ type InvoiceTransitionButtonProps = {
 
 /** A button that changes an invoice's status, blocked while one is changing. */
 export const InvoiceTransitionButton = ({
-  transition: { state, isOutdated, run },
+  transition,
   action,
   children,
   variant,
@@ -128,6 +139,10 @@ export const InvoiceTransitionButton = ({
   onDone,
 }: InvoiceTransitionButtonProps) => {
   const t = useTranslations();
+  const { state, isOutdated, run, paymentReview } = transition;
+  // A background refresh must not replace the buyer or method under review.
+  const [review, setReview] =
+    useState<InvoiceTransition["paymentReview"]>(null);
   const block = useTransitionBlock(state);
   const disabledReason =
     block ?? blockedReason ?? (isOutdated ? t("common.loading") : undefined);
@@ -138,49 +153,115 @@ export const InvoiceTransitionButton = ({
     }
   };
   return (
-    <Button
-      disabled={disabledReason !== undefined}
-      disabledReason={disabledReason}
-      loading={state.type === "running" && state.action === action}
-      onClick={() => detached(change(), "invoices.change-status")}
-      size={size}
-      variant={variant}
-    >
-      {children}
-    </Button>
+    <>
+      <Button
+        disabled={disabledReason !== undefined}
+        disabledReason={disabledReason}
+        loading={state.type === "running" && state.action === action}
+        onClick={(event) => {
+          if (action === "finalize" && paymentReview) {
+            // A pointer press does not focus a button in every browser.
+            event.currentTarget.focus({ preventScroll: true });
+            setReview(paymentReview);
+            return;
+          }
+          detached(change(), "invoices.change-status");
+        }}
+        size={size}
+        variant={variant}
+      >
+        {children}
+      </Button>
+      {review && (
+        <InvoiceTransitionConfirm
+          action="finalize"
+          review={review}
+          transition={transition}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setReview(null);
+            }
+          }}
+          title={t(`billing.invoices.payments.methods.${review.method}`)}
+          description={
+            <span className="text-foreground mb-2 block font-medium">
+              {review.buyerName && (
+                <>
+                  <bdi>{review.buyerName}</bdi>
+                  {" · "}
+                </>
+              )}
+              <bdi className="tabular-nums">
+                {formatCurrencyAmount(review.totalAmount, review.currency)}
+              </bdi>
+            </span>
+          }
+          confirmLabel={t("billing.invoiceComposer.issueInvoice")}
+          onDone={onDone}
+        />
+      )}
+    </>
   );
 };
 
 type InvoiceTransitionConfirmProps = {
   transition: InvoiceTransition;
-  action: InvoiceTransitionAction;
   title: string;
+  onDone?: (() => void) | undefined;
   description: ReactNode;
   confirmLabel: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-};
+} & (
+  | {
+      action: "finalize";
+      review: NonNullable<InvoiceTransition["paymentReview"]>;
+    }
+  | { action: Exclude<InvoiceTransitionAction, "finalize">; review?: never }
+);
 
 /** Asks before a status change that cannot be taken back. */
 export const InvoiceTransitionConfirm = ({
   transition: { run, version },
+  review,
+  onDone,
   action,
   ...question
 }: InvoiceTransitionConfirmProps) => {
   const t = useTranslations();
   // The answer is to the invoice as it was when the question was asked: a newer
   // one read behind the dialog has not been seen.
-  const [seenVersion] = useKeyedState(String(question.open), version);
+  const [seenVersion] = useKeyedState(
+    String(question.open),
+    action === "finalize" ? review.updatedAt : version,
+  );
+  const [changed, setChanged] = useKeyedState(String(question.open), false);
   const confirm = async (): Promise<DestructiveConfirmOutcome> => {
-    const result = await run(action, { errorOwner: "dialog", seenVersion });
+    if (action === "finalize" && seenVersion !== version) {
+      setChanged(true);
+      return "keep-open";
+    }
+    const result = await run(action, {
+      errorOwner: "dialog",
+      seenVersion,
+      ...(action === "finalize"
+        ? { confirmPaymentInstruction: review.method }
+        : {}),
+    });
     // The page itself says when the status is unknown or out of date.
     if (isTransitionDone(result)) {
+      onDone?.();
       return "done";
     }
     switch (result.type) {
       case "not_applied":
       case "refused": {
         if (isVersionConflict(result.error)) {
+          if (action === "finalize") {
+            setChanged(true);
+            return "keep-open";
+          }
           return {
             type: "failed",
             message: t("billing.invoices.changedMeanwhile"),
@@ -199,9 +280,42 @@ export const InvoiceTransitionConfirm = ({
         return panic("Unhandled invoice transition result");
     }
   };
+  if (changed) {
+    return (
+      <AlertDialog open={question.open} onOpenChange={question.onOpenChange}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{question.title}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {question.description}
+              <span>{t("billing.invoices.changedMeanwhile")}</span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button />}>
+              {t("common.back")}
+            </AlertDialogClose>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    );
+  }
   return (
     <DestructiveConfirm
       {...question}
+      description={
+        action === "finalize" ? (
+          <>
+            {question.description}
+            {t("billing.invoiceComposer.instructionReview")}{" "}
+            <InvoicePaymentXml
+              label={t("billing.invoiceComposer.xmlPaymentLimits")}
+            />
+          </>
+        ) : (
+          question.description
+        )
+      }
       cancelLabel={t("common.cancel")}
       describeFailure={(error) =>
         describeUserError(error, t("errors.actionFailed"))

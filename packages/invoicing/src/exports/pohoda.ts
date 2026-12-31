@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
+
 import {
   invalidInput,
   type InvoiceExportResult,
@@ -8,6 +10,7 @@ import {
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
 import {
   amountText,
+  checkXmlInvoices,
   clip,
   countryCodeOf,
   czechVatBandOf,
@@ -96,9 +99,29 @@ const item = (
     text("inv:note", clip(Array.from(line.description).slice(90).join(""), 90)),
   ]);
 
+const PAYMENT_TYPE = {
+  cash: "cash",
+  card: "creditcard",
+} as const satisfies Record<InvoicePaymentInstruction, string>;
+
+const paymentOf = (record: InvoiceExportRecord) => {
+  if (record.paymentInstruction) {
+    return el(
+      "inv:paymentType",
+      text("typ:paymentType", PAYMENT_TYPE[record.paymentInstruction]),
+    );
+  }
+  const account = splitCzechAccountNumber(record.seller.accountNumber);
+  return account
+    ? el("inv:account", [
+        text("typ:accountNo", account.account),
+        text("typ:bankCode", account.bankCode),
+      ])
+    : "";
+};
+
 const invoice = (record: InvoiceExportRecord): string => {
   const home = record.currency === record.seller.homeCurrency;
-  const account = splitCzechAccountNumber(record.seller.accountNumber);
   const classification = classificationOf(record);
   const description = invoiceDescriptionOf(record);
   return el(
@@ -106,12 +129,12 @@ const invoice = (record: InvoiceExportRecord): string => {
     [
       el("inv:invoiceHeader", [
         text("inv:invoiceType", INVOICE_TYPE[record.documentType]),
-        el("inv:number", text("typ:numberRequested", clip(record.number, 32))),
-        text("inv:symVar", variableSymbolOf(record)),
+        el("inv:number", text("typ:numberRequested", record.number)),
         text(
-          "inv:originalDocument",
-          record.originalNumber && clip(record.originalNumber, 32),
+          "inv:symVar",
+          record.paymentInstruction ? null : variableSymbolOf(record),
         ),
+        text("inv:originalDocument", record.originalNumber),
         text("inv:date", record.issueDate),
         text(
           "inv:dateTax",
@@ -151,12 +174,7 @@ const invoice = (record: InvoiceExportRecord): string => {
           ]),
         ),
         el("inv:myIdentity", el("typ:address", address("typ", record.seller))),
-        account
-          ? el("inv:account", [
-              text("typ:accountNo", account.account),
-              text("typ:bankCode", account.bankCode),
-            ])
-          : "",
+        paymentOf(record),
       ]),
       el(
         "inv:invoiceDetail",
@@ -190,10 +208,6 @@ export const buildPohodaXml = (
   records: readonly InvoiceExportRecord[],
   packageId: string,
 ): InvoiceExportResult<string> => {
-  const first = records[0];
-  if (!first) {
-    return invalidInput("There are no issued invoices to export");
-  }
   const deducting = refuseAdvanceDeductions({
     records,
     format: "pohoda",
@@ -202,6 +216,11 @@ export const buildPohodaXml = (
   if (deducting !== null) {
     return deducting;
   }
+  const batch = checkXmlInvoices("pohoda", records);
+  if (batch.isErr()) {
+    return Result.err(batch.error);
+  }
+  const first = batch.value;
   const sellerIds = new Set(
     records.map((record) => record.seller.registrationNumber ?? ""),
   );
@@ -213,7 +232,7 @@ export const buildPohodaXml = (
   }
   const items = records.map((record) =>
     el("dat:dataPackItem", invoice(record), {
-      id: clip(record.number, 64),
+      id: record.number,
       version: "2.0",
     }),
   );

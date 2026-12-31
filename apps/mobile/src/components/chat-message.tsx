@@ -139,9 +139,14 @@ export const ChatMessage = ({
       {keyedFiles(entry.files).map(({ file, key }) => (
         <DeliveredFile file={file} key={`file:${key}`} />
       ))}
+      {entry.answeredFromVersion === undefined ? null : (
+        <AnsweredFromVersion version={entry.answeredFromVersion} />
+      )}
       {entry.failure === undefined ? null : (
         <FailedAnswer
+          answerParts={entry.answerParts}
           failure={entry.failure}
+          harness={entry.failureHarness}
           provider={entry.failureProvider}
           limitResetsAt={entry.limitResetsAt}
           onRetry={onRetry}
@@ -325,19 +330,25 @@ const UserMessage = ({
  * continue by itself, or notify, once the limit resets.
  */
 const FailedAnswer = ({
+  answerParts,
   failure,
+  harness,
   limitResetsAt,
   onRetry,
   provider,
 }: {
+  answerParts: ChatEntry["answerParts"];
   failure: AIErrorKind;
+  harness: ChatEntry["failureHarness"];
   limitResetsAt: string | undefined;
   onRetry: (() => void) | undefined;
   provider: string | undefined;
 }) => {
   const t = useTranslations("chat");
   const { reason, whereToChange } = useChatFailureText()({
+    answerParts,
     failure,
+    harness,
     provider,
   });
   const steps = chatFailureStepsKey(failure);
@@ -467,6 +478,16 @@ const LocalRunSilence = () => {
   );
 };
 
+/** The earlier version the answer went by, as the web says it. */
+const AnsweredFromVersion = ({ version }: { version: number }) => {
+  const t = useTranslations("chat");
+  return (
+    <Text variant="caption">
+      {t("answeredFromVersion", { version: String(version) })}
+    </Text>
+  );
+};
+
 /** What the answer's context left out, in the words the web uses. */
 const ContextNotice = ({ notice }: { notice: ChatContextNotice }) => {
   const t = useTranslations("chat");
@@ -486,7 +507,7 @@ const ContextNotice = ({ notice }: { notice: ChatContextNotice }) => {
  * as the text a person reads: each mention as its name, no markdown.
  */
 const ShareAnswer = ({ text }: { text: string }) => {
-  const t = useTranslations("link");
+  const t = useTranslations("chat");
   const matterId = use(ThreadMatter);
   return (
     <Button
@@ -501,7 +522,7 @@ const ShareAnswer = ({ text }: { text: string }) => {
       size="inline"
       variant="muted"
     >
-      <Text variant="caption">{t("share")}</Text>
+      <Text variant="caption">{t("shareAnswer")}</Text>
     </Button>
   );
 };

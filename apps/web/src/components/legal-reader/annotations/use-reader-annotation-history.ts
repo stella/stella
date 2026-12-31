@@ -208,6 +208,13 @@ export const useReaderAnnotationHistory = ({
         });
         return;
       }
+      if (result.status === "unavailable") {
+        stellaToast.add({
+          title: t("legalReader.annotations.wordsUnavailable"),
+          type: "warning",
+        });
+        return;
+      }
       if (result.status === "failed") {
         // The store has said why; the step stays owed.
         return;

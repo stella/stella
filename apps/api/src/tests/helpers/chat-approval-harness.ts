@@ -11,6 +11,8 @@ import type { BrowserExtensionCapability } from "@stll/api-contract/browser-cont
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { chatWaitingCallInputSchema } from "@stll/api-contract/chat-waiting-call-input";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import type { ChatTurnBudget } from "@stll/chat-limits";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
@@ -54,6 +56,7 @@ import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import updateThreadModel from "@/api/handlers/chat/update-thread-model";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
@@ -125,6 +128,7 @@ import type {
   WebChatContext,
 } from "@/api/tests/helpers/chat-web-client";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { connectorAccountsOf } from "@/api/tests/helpers/connector-accounts";
 import { currentExecutionContextFrom } from "@/api/tests/helpers/current-execution-context";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
@@ -169,6 +173,8 @@ export const approvalToolArguments = (name: string): string =>
 
 /** The model the harness's organization answers chat turns with. */
 export const HARNESS_CHAT_MODEL_ID = "gpt-5.4-mini";
+/** The model that answers a turn its chat model ended with nothing. */
+export const HARNESS_SECOND_MODEL_ID = "gpt-5.4";
 
 const orgAIConfig = {
   providers: [{ provider: "openai", apiKey: "test-api-key" }],
@@ -176,7 +182,7 @@ const orgAIConfig = {
     chat: { provider: "openai", modelId: HARNESS_CHAT_MODEL_ID },
     fast: { provider: "openai", modelId: "gpt-5.4-mini" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
-    reasoning: { provider: "openai", modelId: "gpt-5.4" },
+    reasoning: { provider: "openai", modelId: HARNESS_SECOND_MODEL_ID },
   },
   decision: null,
 } satisfies OrgAIConfig;
@@ -209,6 +215,9 @@ export type RecordedExchange = {
   request: unknown;
   /** The SSE body the page read, or the route's refusal. */
   response: { body: string; status: number; turnId: string | null };
+  /** Per call that waits on the page once the request had settled: what the
+   *  API answers for its input. Absent when none waits. */
+  waitingInputs?: Record<string, ChatWaitingCallInput>;
 };
 
 const CHAT_ROUTE_PATH = "/v1/chat";
@@ -269,6 +278,10 @@ const CHAT_THREAD_PATH = /^\/v1\/chat\/threads\/(?<threadId>[^/]+)$/u;
 /** The thread's model choice: `/v1/chat/threads/:threadId/model`. */
 const CHAT_THREAD_MODEL_PATH =
   /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/model$/u;
+/** What a waiting call will send:
+ *  `/v1/chat/threads/:threadId/waiting-calls/:toolCallId/input`. */
+const CHAT_WAITING_CALL_PATH =
+  /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/waiting-calls\/(?<toolCallId>[^/]+)\/input$/u;
 const CHAT_TOOL_GRANT_COVERAGE_PATH = "/v1/chat/tool-grants/coverage";
 const LIVE_TURN_STATUSES = ["accepted", "running"] as const;
 /** The checks a hand-built send answers for: the stored thread's, the
@@ -348,6 +361,7 @@ export const createApprovalHarness = ({
   beforeTurnSettles,
   boundaryAnonymizer,
   browserExtension,
+  duringApprovedCall,
   failingApprovalNames = [],
   grantableApprovalConnectorId,
   ids,
@@ -407,6 +421,8 @@ export const createApprovalHarness = ({
    * `executions`. None by default.
    */
   failingApprovalNames?: readonly string[] | undefined;
+  /** Runs inside the approval-gated tool, which goes on once it resolves. */
+  duringApprovedCall?: ((name: string) => Promise<void>) | undefined;
   /**
    * Serves `APPROVAL_TOOL_NAME` from this installed connector, so a stored
    * grant on the connector covers it, as it covers a real connector's tools.
@@ -429,6 +445,8 @@ export const createApprovalHarness = ({
    * default.
    */
   sources?: {
+    /** The member's connection the external tools are called with. */
+    connection?: Parameters<typeof connectorAccountsOf>[1];
     contextMatterIds?: readonly SafeId<"workspace">[] | undefined;
     lazyExternalTools?:
       | Parameters<typeof createStellaMcpToolSource>[0]["sourceTools"]
@@ -529,6 +547,7 @@ export const createApprovalHarness = ({
       needsApproval: true,
     }).server(async ({ name }) => {
       executions.push(name);
+      await duringApprovedCall?.(name);
       if (failingApprovalNames.includes(name)) {
         throw new ApprovalToolFailure({
           message: `The external service could not delete ${name}`,
@@ -595,6 +614,13 @@ export const createApprovalHarness = ({
                 },
               ],
         source: createStellaMcpToolSource({
+          accounts: connectorAccountsOf(
+            [
+              APPROVAL_TOOL_NAME,
+              ...Object.keys(sources.lazyExternalTools ?? {}),
+            ],
+            sources.connection,
+          ),
           closeClients: close,
           sourceTools: sources.lazyExternalTools ?? {},
         }),
@@ -864,6 +890,7 @@ export const createApprovalHarness = ({
     answerAgain,
     consult,
     contextMatterIds = [],
+    editApplyMode,
     edits = false,
     message,
     regenerates = false,
@@ -871,6 +898,7 @@ export const createApprovalHarness = ({
     runId,
     runTarget,
     sendMode = CHAT_SEND_MODE.rawOverride,
+    shownCallInputs,
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
@@ -879,6 +907,9 @@ export const createApprovalHarness = ({
     consult?: ChatSendRequest["consult"];
     /** The matters the request names; none by default. */
     contextMatterIds?: ChatSendRequest["contextMatterIds"];
+    /** How the turn's edits of an open Word file apply; the default when not
+     *  named. */
+    editApplyMode?: ChatSendRequest["editApplyMode"];
     /** `message` rewrites the stored one and drops what follows it. */
     edits?: boolean | undefined;
     message: ChatSendRequest["message"];
@@ -891,6 +922,8 @@ export const createApprovalHarness = ({
     runId: string;
     /** Where the turn runs; where its thread runs when not named. */
     runTarget?: ChatSendRequest["runTarget"];
+    /** The allowed calls whose window showed what was kept for them. */
+    shownCallInputs?: ChatSendRequest["shownCallInputs"];
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx => {
     const continuation =
@@ -901,6 +934,8 @@ export const createApprovalHarness = ({
       activeFile,
       ...(consult === undefined ? {} : { consult }),
       ...(runTarget === undefined ? {} : { runTarget }),
+      ...(shownCallInputs === undefined ? {} : { shownCallInputs }),
+      ...(editApplyMode === undefined ? {} : { editApplyMode }),
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
@@ -1009,6 +1044,52 @@ export const createApprovalHarness = ({
       async () =>
         await readServedChatPage({ before, safeDb, threadId, userId }),
     );
+
+  /** The route a waiting call's card reads, as the route answers it. */
+  const readWaitingCall = async (
+    threadId: string,
+    toolCallId: string,
+  ): Promise<Response> => {
+    const set = { headers: {}, status: 200 };
+    const answer: unknown = await dispatchChatRequest(
+      getWaitingCallInput,
+      asTestRaw<Parameters<typeof getWaitingCallInput.handler>[0]>({
+        memberRole: sessionMemberRole("owner"),
+        params: { threadId: toSafeId<"chatThread">(threadId), toolCallId },
+        query: {},
+        request: new Request(
+          `http://localhost/v1/chat/threads/${threadId}/waiting-calls/${toolCallId}/input`,
+        ),
+        route:
+          "/v1/chat/threads/:threadId/waiting-calls/:toolCallId/input" satisfies ApiRoutePath,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        set,
+        user: { id: userId },
+      }),
+    );
+    return toResponse(answer, set);
+  };
+
+  /** What the API answers for each call that waits on `page`. */
+  const readWaitingInputs = async (threadId: string, page: RecordedPage) => {
+    const waiting = asTestRaw<{ parts: readonly ChatPart[] }[]>(page.messages)
+      .flatMap(({ parts }) => parts)
+      .flatMap((part) =>
+        part.type === "tool-call" && part.state === "approval-requested"
+          ? [part.id]
+          : [],
+      );
+    const inputs: Record<string, ChatWaitingCallInput> = {};
+    for (const toolCallId of waiting) {
+      const answer = await readWaitingCall(threadId, toolCallId);
+      inputs[toolCallId] = v.parse(
+        chatWaitingCallInputSchema,
+        await answer.json(),
+      );
+    }
+    return inputs;
+  };
 
   type CancelTurnCtx = Parameters<typeof cancelTurn.handler>[0];
 
@@ -1279,7 +1360,15 @@ export const createApprovalHarness = ({
    */
   const send = async (
     ctx: SendMessageCtx,
-    options?: { ended?: "complete" | "stopped"; readAfterSettling?: boolean },
+    {
+      onStreamed,
+      ...options
+    }: {
+      ended?: "complete" | "stopped";
+      /** Given the response as a page would read it. */
+      onStreamed?: (body: string) => void;
+      readAfterSettling?: boolean;
+    } = {},
   ): Promise<
     { status: "streamed" } | { rejection: unknown; status: "rejected" }
   > => {
@@ -1287,6 +1376,7 @@ export const createApprovalHarness = ({
     if (outcome.status === "rejected") {
       return outcome;
     }
+    onStreamed?.(outcome.text);
     const storedViolations = outcome.violations.filter(({ oracle }) =>
       STORED_THREAD_ORACLES.has(oracle),
     );
@@ -1315,6 +1405,8 @@ export const createApprovalHarness = ({
   const recordings = new Map<string, RecordedExchange[]>();
   /** Threads whose responses reach the page as the server writes them. */
   const liveThreads = new Set<string>();
+  /** The turn reads held until the thread's next answer arrives. */
+  const heldTurnReads = new Map<string, PromiseWithResolvers<void>>();
   /** Per thread: drops the connection of the response still streaming. */
   const openConnections = new Map<string, () => void>();
   /** Threads whose streaming response the page has asked the server to
@@ -1442,8 +1534,11 @@ export const createApprovalHarness = ({
     const entry = asTestRaw<RecordedExchange>({ request: raw });
     recording.push(entry);
     return async (exchange, page) => {
+      const settled = page ?? (await readPage(raw.threadId));
+      const waitingInputs = await readWaitingInputs(raw.threadId, settled);
       Object.assign(entry, exchange, {
-        page: page ?? (await readPage(raw.threadId)),
+        page: settled,
+        ...(Object.keys(waitingInputs).length === 0 ? {} : { waitingInputs }),
       });
     };
   };
@@ -1618,7 +1713,7 @@ export const createApprovalHarness = ({
     signal: AbortSignal | undefined,
     headers: RequestInit["headers"],
   ): Promise<{ done: Promise<void>; response: Response }> => {
-    // Decoded exactly as the route decodes it: unknown keys are dropped.
+    // Decoded exactly as the route decodes it.
     const decoded = v.safeParse(agUiSendMessageBodySchema, posted);
     if (!decoded.success) {
       const errors = decoded.issues
@@ -1637,6 +1732,8 @@ export const createApprovalHarness = ({
       };
     }
     const raw = decoded.output;
+    heldTurnReads.get(raw.threadId)?.resolve();
+    heldTurnReads.delete(raw.threadId);
     bufferedViews.delete(raw.threadId);
     const endRecord = beginRecord(raw);
     const { turnIntent } = raw.forwardedProps;
@@ -1835,6 +1932,7 @@ export const createApprovalHarness = ({
       (init?.method ?? "GET") === "GET"
     ) {
       const delivery = resume["delivery"] === "join" ? "join" : "resume";
+      await heldTurnReads.get(resume["threadId"])?.promise;
       const handler = delivery === "join" ? joinChatTurn : probeChatTurn;
       const set = { headers: {}, status: 200 };
       const answer: unknown = await dispatchChatRequest(
@@ -1890,6 +1988,14 @@ export const createApprovalHarness = ({
       );
       // Answered as the route answers it.
       return toResponse(answer, set);
+    }
+    const waiting = CHAT_WAITING_CALL_PATH.exec(url.pathname)?.groups;
+    if (
+      waiting?.["threadId"] !== undefined &&
+      waiting["toolCallId"] !== undefined &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return await readWaitingCall(waiting["threadId"], waiting["toolCallId"]);
     }
     if (
       url.pathname === CHAT_TOOL_GRANT_COVERAGE_PATH &&
@@ -2167,6 +2273,7 @@ export const createApprovalHarness = ({
     messageId,
     parts,
     sendMode,
+    shownCallInputs,
     threadId,
   }: {
     /** Deny the call instead. */
@@ -2177,6 +2284,8 @@ export const createApprovalHarness = ({
     parts: readonly ChatPart[];
     /** As the interrupted send; raw by default. */
     sendMode?: ChatSendMode | undefined;
+    /** The calls whose window showed what was kept for them; none by default. */
+    shownCallInputs?: ChatSendRequest["shownCallInputs"];
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx =>
     sendContext({
@@ -2205,6 +2314,7 @@ export const createApprovalHarness = ({
       },
       runId: `run-${Bun.randomUUIDv7()}`,
       sendMode,
+      shownCallInputs,
       threadId,
     });
 
@@ -2259,6 +2369,10 @@ export const createApprovalHarness = ({
      */
     close: async () =>
       await measure("close", async () => {
+        for (const held of heldTurnReads.values()) {
+          held.resolve();
+        }
+        heldTurnReads.clear();
         try {
           // A run another file of this process left open never ends.
           const ended = await Result.tryPromise(
@@ -2319,11 +2433,17 @@ export const createApprovalHarness = ({
       recordings.set(threadId, recording);
       return recording;
     },
+    readWaitingCall,
     reloadView,
     /** From now on, `threadId`'s responses reach the page as the server
      *  writes them, so the page can stop one or lose its connection. */
     streamLive: (threadId: SafeId<"chatThread">) => {
       liveThreads.add(threadId);
+    },
+    /** Holds what a page opened on `threadId` reads of its turn, the interrupt
+     *  the turn waits on, until the thread's next answer has arrived. */
+    holdTurnReadUntilAnswer: (threadId: SafeId<"chatThread">) => {
+      heldTurnReads.set(threadId, Promise.withResolvers());
     },
     /** From now on, `threadId`'s responses reach the page whole again. */
     streamWhole: (threadId: SafeId<"chatThread">) => {

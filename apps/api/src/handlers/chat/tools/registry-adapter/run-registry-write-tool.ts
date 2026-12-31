@@ -20,6 +20,7 @@ import {
 } from "@/api/mcp/feature-access";
 import { FEEDBACK_TOOL_HANDLERS } from "@/api/mcp/feedback-tools";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/gateway/list-tools";
+import { templateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 import {
   agentInputValidationError,
   normalizeObjectInputAtBoundary,
@@ -60,6 +61,12 @@ import type {
 import { WRITE_TOOL_REF_FIELD_MAP } from "./ref-field-map";
 import { dehydrateRefs } from "./ref-mediation";
 import { toRegistryChatToolError } from "./registry-tool-error";
+import {
+  describeVersionRead,
+  recordCurrentVersion,
+  reportShownVersionRead,
+  withVersionRead,
+} from "./version-read-note";
 
 /**
  * The write registry handlers chat may drive, gathered from the per-domain
@@ -347,6 +354,8 @@ export const runRegistryWriteTool = async (
 
   // The exact grant of the operation the normalized input selects.
   const authorization = authorizeMcpToolContext({
+    templateSkillReader,
+    mode: "default",
     context,
     dataAccess: context,
     definition: staticDefinition,
@@ -408,9 +417,21 @@ export const runRegistryWriteTool = async (
     return Result.err(toRegistryChatToolError(needsMatter.error));
   }
 
+  const call = {
+    args: normalized.value,
+    context: authorizedContext,
+    toolName,
+  };
+  // Named before the write: a failure after it would invite a second one.
+  const versionRead = await describeVersionRead(call);
+  if (Result.isError(versionRead)) {
+    return Result.err(versionRead.error);
+  }
+
+  const current = recordCurrentVersion(authorizedContext);
   const finished = await executeAndWordRegistryWrite({
     args: normalized.value,
-    authorizedContext,
+    authorizedContext: current.context,
     staticDefinition,
     toolName,
   });
@@ -418,6 +439,7 @@ export const runRegistryWriteTool = async (
   if (finished.status === "error") {
     return Result.err(toRegistryChatToolError(finished.error));
   }
+  reportShownVersionRead(call);
 
   // Same single schema-driven pass as the read path: strict parse (an
   // undeclared field fails closed by construction), then strip, ref
@@ -430,5 +452,7 @@ export const runRegistryWriteTool = async (
     schema: entry.projection,
     source: "run-registry-write-tool",
     toolName,
-  });
+  }).map((payload) =>
+    withVersionRead(payload, versionRead.value ?? current.savedSinceNote()),
+  );
 };

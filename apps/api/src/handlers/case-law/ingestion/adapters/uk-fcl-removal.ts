@@ -1,8 +1,11 @@
+// parser-output-unchanged: Share the removal rate-limit pattern with absence checks.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 
-import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
+import { readLivePublisherPage } from "@stll/case-law-adapters/publisher-page";
 import { readPublisher } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { RATE_LIMIT_PAGE } from "@stll/case-law-ingestion-core/publisher-page";
 import { iterateBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import type { PublisherRemovalRead } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
@@ -27,9 +30,6 @@ const removalReadStep = async <T>(step: () => Promise<T>) =>
 const REMOVAL_READ_TIMEOUT_MS = 30_000;
 const REMOVAL_PREFIX_MAX_BYTES = 64 * 1024;
 const AKN_ROOT = /^<(?:[\w.-]+:)?akomaNtoso(?=[\s/>])/u;
-const RATE_LIMIT_PAGE =
-  /(?:rate[ -]?limit|too many requests|request limit|throttl)/iu;
-
 const hasDocumentPrefix = (prefix: string): boolean => {
   let rest = prefix.trimStart();
   while (rest.startsWith("<?") || rest.startsWith("<!--")) {
@@ -112,7 +112,8 @@ export const probeUkFclRemoval = async (
             async () => await readRemovalPrefix(outcome.value, signal),
           ),
         );
-        const checked = readPublisherTextPage<null>({
+        const checked = await readLivePublisherPage<null>({
+          signal,
           body: prefix,
           headers,
           httpStatus: status,

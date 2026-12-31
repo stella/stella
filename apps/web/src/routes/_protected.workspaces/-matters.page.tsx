@@ -308,6 +308,7 @@ const MattersContent = ({
           toolbar={
             noMattersYet ? null : (
               <MattersToolbar
+                workspaces={workspaces}
                 importAction={importAction}
                 status={status}
                 onStatusChange={(nextStatus) => {
@@ -416,12 +417,16 @@ const ImportButton = ({
     <Button
       aria-label={label}
       title={label}
-      size="xs"
+      size={compact ? "xs" : "default"}
       variant="outline"
       onClick={onClick}
     >
       <FolderInputIcon />
-      {compact ? <span className="hidden sm:inline">{label}</span> : label}
+      {compact ? (
+        <span className="hidden @5xl/matters:inline">{label}</span>
+      ) : (
+        label
+      )}
     </Button>
   );
 };
@@ -437,17 +442,16 @@ const MattersFirstUseScreen = ({
 }) => {
   const t = useTranslations();
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
-  const description = t("workspaces.emptyMatters.description");
   if (!capacityLeft) {
     return (
-      <EmptyScreenShell description={description} preview={<MattersPreview />}>
+      <EmptyScreenShell description={null} preview={<MattersPreview />}>
         {null}
       </EmptyScreenShell>
     );
   }
   return (
     <EmptyScreen
-      description={description}
+      description={null}
       secondaryAction={importAction}
       disabledReason={canCreateMatter ? undefined : t("errors.api.forbidden")}
       icon={PlusIcon}

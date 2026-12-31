@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { createPipelineContext } from "@stll/anonymize";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/node";
 import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -15,6 +16,7 @@ import {
   NAME_FORM_LANGUAGES,
   namePlacesIn,
 } from "@/api/handlers/chat/known-value-forms";
+import { renderMemoryBlock } from "@/api/handlers/chat/memory-context";
 import {
   readingsOf,
   spelledRangesIn,
@@ -773,6 +775,17 @@ const passagesIn = (value: unknown): string[] => {
   return isRecord(value) ? Object.values(value).flatMap(passagesIn) : [];
 };
 
+/** A page without what its publisher marks as no part of its content, such as a
+ *  consent dialog. */
+const contentOf = (page: string): string =>
+  new HTMLRewriter()
+    .on("[data-nosnippet]", {
+      element: (element) => {
+        element.remove();
+      },
+    })
+    .transform(page);
+
 /** The text of the publisher pages kept for a language's courts. */
 const corpusOf = (prefix: string): string[] =>
   FIXTURES.flatMap((directory) =>
@@ -792,7 +805,7 @@ const corpusOf = (prefix: string): string[] =>
         ).toString("utf-8");
         const text = name.includes(".json")
           ? passagesIn(JSON.parse(source)).join("\n")
-          : source;
+          : contentOf(source);
         return text
           .slice(0, MAX_SOURCE_CHARS)
           .replaceAll(/<(?<tag>script|style)[\s\S]*?<\/\k<tag>>/giu, " ")
@@ -896,7 +909,7 @@ const addedWords = async (texts: readonly string[], search: Search) => {
  * texts: without names there is nothing to count.
  */
 const ADDED_WORD_CEILINGS = {
-  cs: { all: 1.9, ordinary: 1.5, people: 120, prefix: "cz-" },
+  cs: { all: 0.5, ordinary: 0.15, people: 120, prefix: "cz-" },
   sk: { all: 0.8, ordinary: 0.45, people: 70, prefix: "sk-" },
   pl: { all: 2.7, ordinary: 2.4, people: 280, prefix: "pl-" },
   de: { all: 1.3, ordinary: 0.3, people: 190, prefix: "at-" },
@@ -988,4 +1001,32 @@ describe("the spellings of the values in a publisher's text", () => {
       expect(measured.ordinary).toBeGreaterThan(ordinary);
     });
   }
+});
+
+test("the ids an answer cites memories by reach the model whole", async () => {
+  const ids = Array.from({ length: 200 }, (_unused, index) => {
+    const hex = sha256Hex(`memory-${index}`);
+    return toSafeId<"aiMemory">(
+      `01a0df7d-${hex.slice(0, 4)}-7${hex.slice(4, 7)}-8${hex.slice(7, 10)}-${hex.slice(10, 22)}`,
+    );
+  });
+  const damaged: string[] = [];
+  for (let start = 0; start < ids.length; start += 40) {
+    const batch = ids.slice(start, start + 40);
+    const { block } = renderMemoryBlock({
+      contextMatterIds: [],
+      hydrateRefs: (text) => text,
+      rows: batch.map((id) => ({
+        id,
+        content: "Short memos",
+        kind: "preference" as const,
+        pinned: false,
+        scope: "user" as const,
+        workspaceId: null,
+      })),
+    });
+    const sent = await send(createBoundary(), block);
+    damaged.push(...batch.filter((id) => !sent.includes(`(id: ${id})`)));
+  }
+  expect(damaged).toEqual([]);
 });

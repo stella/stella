@@ -132,6 +132,7 @@ test.each([
         kind: "document",
         name: recent.title,
         currentVersionId: toSafeId<"entityVersion">("version_search_image"),
+        currentVersionNumber: 1,
         currentVersionCreatedAt: hit.updatedAt,
         currentVersionReference: null,
         extractionFileFieldId: null,

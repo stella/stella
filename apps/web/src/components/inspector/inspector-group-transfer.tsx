@@ -15,11 +15,13 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useKeyedState } from "@stll/ui/effects";
+import { stellaToast } from "@stll/ui/toast";
 
 import { openEntityFileFieldInInspector } from "@/components/chat/entity-open";
 import { planInspectorGroupTransfer } from "@/components/inspector/inspector-group-transfer.logic";
 import { getInspectorTabGroupId } from "@/components/inspector/inspector-groups.logic";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useLeftOutNotice } from "@/components/workspaces/copy-to-matter-failures";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -65,6 +67,7 @@ export const useInspectorGroupTransfer = (
   returnFocus?: RefObject<HTMLElement | null>,
 ): InspectorGroupTransfer => {
   const t = useTranslations();
+  const leftOutNotice = useLeftOutNotice();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const scope = JSON.stringify([activeOrganizationId, userId]);
   const owner = useAsyncOwner(scope);
@@ -212,6 +215,14 @@ export const useInspectorGroupTransfer = (
         return;
       }
       setPending({ ...pending, copiedFile });
+      const leftOut = leftOutNotice([result.value]);
+      if (leftOut !== undefined) {
+        stellaToast.add({
+          title: t("workspaces.copyToMatter.copied"),
+          description: leftOut,
+          type: "success",
+        });
+      }
       if (mappedField === null) {
         getAnalytics().captureError(
           new InspectorCopyMappingError({

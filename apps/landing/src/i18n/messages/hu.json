@@ -16,7 +16,7 @@
     "startFree": "Kezdje el ingyen"
   },
   "footer": {
-    "agent": "AI-ügynök",
+    "agent": "Csevegés az AI-val",
     "anonymization": "Anonimizálás",
     "connect": "Kapcsolat",
     "contact": "Kapcsolatfelvétel",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "Aktív fejlesztés alatt",
     "selfHost": "Saját üzemeltetés",
-    "subtitle": "A <gh>nyílt forráskódú</gh> jogi munkaterület: ügyek, dokumentumok, ellenőrzés és egy AI-ügynök, amely forráshivatkozásokkal válaszol.",
+    "subtitle": "A <gh>nyílt forráskódú</gh> jogi munkaterület: ügyek, dokumentumok, ellenőrzés és egy AI, amely forráshivatkozásokkal válaszol.",
     "title": "Állítsa munkába az AI-t minden ügyben."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Vigye az ügy naprakész kontextusát azokba az eszközökbe, amelyekkel dolgozik.",
     "title": "A munkaterület mostantól érti az MCP-t.",
     "toolsBody": "Keressen, olvasson és töltsön ki sablonokat ugyanabból a nyilvántartásból, amelyre a stella CLI is épül.",
-    "toolsTitle": "Eszközök AI-ügynököknek."
+    "toolsTitle": "Eszközök AI-alkalmazásokhoz."
   },
   "meta": {
     "homeDescription": "Nyílt forráskódú jogi munkaterület ügyvédeknek: dokumentumok, ügyek, ellenőrzés és kutatás. Futtassa saját szerverén vagy a felhőnkben. Használatalapú AI.",
@@ -89,10 +89,10 @@
     "product": "Termék",
     "products": {
       "agent": {
-        "blurb": "Beszélgessen az ügyeivel, dokumentumaival, nyilvántartásokkal és a csatlakoztatott eszközökkel egy helyen. Az AI-ügynök jóváhagyással és forrás-előnézettel cselekszik, válaszait hivatkozásokra alapozza, és készségekkel, valamint külső csatlakozókkal bővül.",
-        "discover": "Fedezze fel az AI-ügynököt",
-        "eyebrow": "AI-ügynök",
-        "title": "AI-ügynök, amely átfogja az ügyeit, fájljait és eszközeit."
+        "blurb": "Beszélgessen az ügyeivel, dokumentumaival, nyilvántartásokkal és a csatlakoztatott eszközökkel egy helyen. Az AI jóváhagyással és forrás-előnézettel cselekszik, válaszait hivatkozásokra alapozza, és készségekkel, valamint külső csatlakozókkal bővül.",
+        "discover": "Fedezze fel az AI-csevegést",
+        "eyebrow": "Csevegés az AI-val",
+        "title": "AI, amely átfogja az ügyeit, fájljait és eszközeit."
       },
       "anonymization": {
         "blurb": "Lecseréli a megtalált neveket, szervezeteket és azonosító adatokat. Az eredményt küldés előtt átnézheti.",
@@ -113,7 +113,7 @@
         "title": "Szerkesszen Word-dokumentumokat a böngészőben, az ügy elhagyása nélkül."
       },
       "public-data": {
-        "blurb": "Ítélkezési gyakorlat és cégnyilvántartások hivatalos nyilvános forrásokból, amelyeket a stella Legal Atlas szolgáltatása gyűjt össze a szerkezetük megőrzésével. Olvasson el egy határozatot, nézzen utána egy cégnek, kövesse a hivatkozásokat, és hivatkozzon bármelyikre az ügyből, vagy adja át az AI-ügynöknek.",
+        "blurb": "Ítélkezési gyakorlat és cégnyilvántartások hivatalos nyilvános forrásokból, amelyeket a stella Legal Atlas szolgáltatása gyűjt össze a szerkezetük megőrzésével. Olvasson el egy határozatot, nézzen utána egy cégnek, kövesse a hivatkozásokat, és hivatkozzon bármelyikre az ügyből, vagy adja át az AI-nak.",
         "discover": "Fedezze fel a Nyilvános adatokat",
         "eyebrow": "Nyilvános adatok",
         "title": "Jogi adatok, készen az Ön munkájához."
@@ -161,7 +161,7 @@
           "title": "Átfogja az összes ügyét"
         },
         "1": {
-          "body": "Vonjon be dokumentumokat a beszélgetésbe, és kérje meg az AI-ügynököt, hogy olvassa el, hasonlítsa össze vagy foglalja össze őket.",
+          "body": "Vonjon be dokumentumokat a beszélgetésbe, és kérje meg az AI-t, hogy olvassa el, hasonlítsa össze vagy foglalja össze őket.",
           "title": "Elolvassa a fájljait"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Csatlakoztatott eszközök"
         },
         "3": {
-          "body": "Az AI-ügynök kérdez, mielőtt cselekszik, így minden lépés az Ön kezében marad.",
+          "body": "Az AI előbb kérdez, csak utána cselekszik. Ön dönti el, mit tehet kérdés nélkül, és ezt bármikor módosíthatja.",
           "title": "Jóváhagyás a művelet előtt"
         },
         "4": {
-          "body": "Minden lépésnél előnézetben látja, mit olvas éppen az AI-ügynök.",
+          "body": "Minden lépésnél előnézetben látja, mit olvas éppen az AI.",
           "title": "Forrás-előnézetek"
         },
         "5": {
@@ -182,15 +182,15 @@
         }
       },
       "cta": {
-        "heading": "Bízzon az AI-ügynökre egy valódi ügyet."
+        "heading": "Próbálja ki az AI-csevegést egy valódi ügyben."
       },
       "faqs": {
         "0": {
-          "answer": "Nem. Jóváhagyást kér, mielőtt cselekszik, és forrás-előnézetet mutat arról, amit olvas, így minden lépést nyomon követhet és megerősíthet.",
-          "question": "Cselekszik az AI-ügynök önállóan?"
+          "answer": "Nem. Mielőtt cselekszik, jóváhagyást kér, kivéve, ha Ön az adott művelettípust már engedélyezte. Megmutatja az olvasott forrás előnézetét.",
+          "question": "Cselekszik az AI önállóan?"
         },
         "1": {
-          "answer": "Készségekkel (újrafelhasználható utasításokkal és eszközökkel), valamint MCP-kompatibilis külső csatlakozókkal. Mindkettő bővíti az AI-ügynök hatókörét anélkül, hogy magát a csevegést megváltoztatná.",
+          "answer": "Készségekkel (újrafelhasználható utasításokkal és eszközökkel), valamint MCP-kompatibilis külső csatlakozókkal. Mindkettő bővíti az AI hatókörét anélkül, hogy magát a csevegést megváltoztatná.",
           "question": "Hogyan adhatok hozzá új képességeket?"
         },
         "2": {
@@ -198,25 +198,25 @@
           "question": "Honnan származnak a válaszai?"
         }
       },
-      "metaDescription": "Beszélgessen ügyeivel, dokumentumaival, nyilvántartásokkal és csatlakoztatott eszközökkel. Az AI-ügynök jóváhagyással cselekszik, hivatkozásokkal válaszol.",
-      "metaTitle": "AI-ügynök jogi ügyekhez | stella",
+      "metaDescription": "Beszélgessen ügyeivel, dokumentumaival, nyilvántartásokkal és csatlakoztatott eszközökkel. Az AI jóváhagyással cselekszik, hivatkozásokkal válaszol.",
+      "metaTitle": "AI-csevegés jogi ügyekhez | stella",
       "quickAnswer": {
-        "answer": "Az AI-ügynök az Ön ügyeivel, fájljaival, a cégnyilvántartásokkal és a csatlakoztatott eszközökkel dolgozik. Jóváhagyást kér, mielőtt cselekszik, forrás-előnézetet mutat arról, amit olvas, és hivatkozásokkal támasztja alá a válaszait. Újrafelhasználható készségekkel és MCP-kompatibilis külső csatlakozókkal bővítheti.",
-        "question": "Mit tud az AI-ügynök?"
+        "answer": "Az AI az Ön ügyeivel, fájljaival, a cégnyilvántartásokkal és a csatlakoztatott eszközökkel dolgozik. Mielőtt cselekszik, jóváhagyást kér, kivéve, ha Ön az adott művelettípust már engedélyezte. Megmutatja az olvasott forrás előnézetét, és hivatkozásokkal támasztja alá a válaszait. Újrafelhasználható készségekkel és MCP-kompatibilis külső csatlakozókkal bővítheti.",
+        "question": "Mit tud az AI-csevegés?"
       },
       "sections": {
         "0": {
           "bullets": {
             "0": "Ügyek, dokumentumok és kapcsolatok egyetlen csevegésben",
             "1": "Cég- és nyilvántartási adatok betöltése ugyanabba a beszélgetésbe",
-            "2": "Adjon át egy táblázatos ellenőrzést az AI-ügynöknek további kérdésekhez"
+            "2": "Adjon át egy táblázatos ellenőrzést az AI-nak további kérdésekhez"
           },
           "heading": "Kérdezzen egyszer, az ügy egészéről"
         },
         "1": {
           "bullets": {
-            "0": "Minden művelet megvárja az Ön jóváhagyását",
-            "1": "A forrás-előnézet minden lépésnél megmutatja, mit olvasott az AI-ügynök",
+            "0": "Minden művelet az Ön jóváhagyására vár, kivéve, ha előre engedélyezte",
+            "1": "A forrás-előnézet minden lépésnél megmutatja, mit olvasott az AI",
             "2": "A hivatkozások pontosan a megfelelő szövegrésznél nyitják meg a forrásdokumentumot"
           },
           "heading": "Az irányítás az Öné"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "A készségek utasítások és eszközök, amelyeket több ügyben is felhasználhat",
-            "1": "A külső csatlakozók MCP-kompatibilisek, így az AI-ügynök több eszközt ér el",
+            "1": "A külső csatlakozók MCP-kompatibilisek, így az AI több eszközt ér el",
             "2": "Új képességek anélkül, hogy a csevegés működése változna"
           },
           "heading": "Bővítse készségekkel és csatlakozókkal"
@@ -335,7 +335,7 @@
           "title": "A munkaterületi jogosultságok érvényesek"
         },
         "4": {
-          "body": "A parancsok géppel olvasható JSON-t adnak vissza a szkripteknek és az AI-ügynököknek, valamint olvasható terminálkimenetet az embereknek.",
+          "body": "A parancsok géppel olvasható JSON-t adnak vissza a szkripteknek és az AI-alkalmazásokhoz, valamint olvasható terminálkimenetet az embereknek.",
           "title": "Strukturált kimenet"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Keressen, olvasson és dolgozzon a stella alkalmazással a parancssorból vagy bármely MCP-kompatibilis kliensből. Ugyanazok a képességek és jogosultságok.",
       "metaTitle": "MCP-szerver és CLI a jogi munkaterülethez | stella",
       "quickAnswer": {
-        "answer": "Két felület ugyanazokhoz a képességekhez a stella alkalmazásban. A CLI parancsokként tükrözi az MCP-eszköznyilvántartást, az MCP-szerver pedig lehetővé teszi, hogy a kompatibilis AI-ügynökök és eszközök ügyekkel, dokumentumokkal, sablonokkal és nyilvános jogi adatokkal dolgozzanak, ugyanazon hozzáférési szabályok mellett.",
+        "answer": "Két felület ugyanazokhoz a képességekhez a stella alkalmazásban. A CLI parancsokként tükrözi az MCP-eszköznyilvántartást, az MCP-szerver pedig lehetővé teszi, hogy a kompatibilis AI-alkalmazások és eszközök ügyekkel, dokumentumokkal, sablonokkal és nyilvános jogi adatokkal dolgozzanak, ugyanazon hozzáférési szabályok mellett.",
         "question": "Mi a stella CLI és az MCP-szerver?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Ügyek, dokumentumok, ítélkezési gyakorlat, sablonok és más jóváhagyott eszközök elérhetővé tétele",
             "1": "A képességkatalógus és a CLI-parancsok egyetlen nyilvántartásból generálódnak",
-            "2": "Kompatibilis AI-ügynökök csatlakoztatása anélkül, hogy a jogi adatok másik munkaterületre kerülnének"
+            "2": "Kompatibilis AI-alkalmazások csatlakoztatása anélkül, hogy a jogi adatok másik munkaterületre kerülnének"
           },
           "heading": "Ugyanazok a képességek MCP-n keresztül"
         }
@@ -399,8 +399,8 @@
             "body": "Adja hozzá a szervert, és jelentkezzen be:"
           }
         },
-        "heading": "AI-ügynök csatlakoztatása",
-        "intro": "Irányítson bármilyen MCP-kompatibilis klienst az alábbi címre, saját üzemeltetés esetén pedig a saját szerverének /mcp útvonalára. Az első kapcsolódás böngészős bejelentkezést nyit, és az AI-ügynök csak azokat a jogosultságokat kapja meg, amelyeket Ön jóváhagy.",
+        "heading": "AI-alkalmazás csatlakoztatása",
+        "intro": "Irányítson bármilyen MCP-kompatibilis klienst az alábbi címre, saját üzemeltetés esetén pedig a saját szerverének /mcp útvonalára. Az első kapcsolódás böngészős bejelentkezést nyit, és az AI-alkalmazás csak azokat a jogosultságokat kapja meg, amelyeket Ön jóváhagy.",
         "outro": "Minden kliens, amely ismeri a Streamable HTTP-t OAuth 2.1-gyel, ugyanígy kapcsolódik. Inkább terminált használna? Telepítse a CLI-t, és jelentkezzen be:"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Megnyithatom ugyanazt a dokumentumot Microsoft Wordben?"
         },
         "5": {
-          "answer": "Igen. A dokumentum az ügy része, így az AI-ügynök elolvashatja, és követett változásként javasolhat módosításokat ugyanabban a dokumentumban.",
+          "answer": "Igen. A dokumentum az ügy része, így az AI elolvashatja, és követett változásként javasolhat módosításokat ugyanabban a dokumentumban.",
           "question": "Dolgozhat a stella AI-ja azon a dokumentumon, amelyet éppen szerkesztek?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Váltás a dokumentum és az ügye között, másolatok feltöltése nélkül",
             "1": "A dokumentum tulajdonságai és verziói a fájllal maradnak",
             "2": "Szükség esetén ugyanaz a dokumentum megnyitható az asztali hídon át",
-            "3": "A dokumentum kontextusként szolgál az AI-ügynöknek"
+            "3": "A dokumentum kontextusként szolgál az AI-nak"
           },
           "heading": "Összekötve az ügy többi részével"
         }
@@ -539,7 +539,7 @@
           "title": "Joghatóság szerint"
         },
         "5": {
-          "body": "Hivatkozzon bármelyik forrásra az ügyből, hogy az AI-ügynök válaszai visszakövethetők maradjanak.",
+          "body": "Hivatkozzon bármelyik forrásra az ügyből, hogy az AI válaszai visszakövethetők maradjanak.",
           "title": "Megalapozott forrás az AI-nak"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Mely joghatóságokra és nyilvántartásokra terjed ki?"
         },
         "2": {
-          "answer": "Igen. Az ügyből hivatkozott nyilvános adat megalapozott forrássá válik: az AI-ügynök az alapul szolgáló határozatra vagy bejegyzésre hivatkozik, így a válaszai visszakövethetők maradnak.",
+          "answer": "Igen. Az ügyből hivatkozott nyilvános adat megalapozott forrássá válik: az AI az alapul szolgáló határozatra vagy bejegyzésre hivatkozik, így a válaszai visszakövethetők maradnak.",
           "question": "Használhatja az AI ezeket az adatokat?"
         }
       },
       "metaDescription": "Ítélkezési gyakorlat és cégnyilvántartások hivatalos forrásokból. Olvasson határozatokat, keressen cégeket, kövesse a hivatkozásokat, és hozza az ügybe.",
       "metaTitle": "Ítélkezési gyakorlat és cégadatok | stella",
       "quickAnswer": {
-        "answer": "Kétfélét. Hivatalos nyilvános ítélkezési gyakorlatot, megőrzött szerkezettel begyűjtve, hogy határozatokat olvashasson, kereshessen bennük, és követhesse a hivatkozásaikat. És közvetlen hozzáférést a nemzeti cég- és kereskedelmi nyilvántartásokhoz, hogy a hivatalos cégadatokat egyenesen az ügybe hozhassa. Mindkettő megalapozott forrás, amelyre az AI-ügynök hivatkozni tud.",
+        "answer": "Kétfélét. Hivatalos nyilvános ítélkezési gyakorlatot, megőrzött szerkezettel begyűjtve, hogy határozatokat olvashasson, kereshessen bennük, és követhesse a hivatkozásaikat. És közvetlen hozzáférést a nemzeti cég- és kereskedelmi nyilvántartásokhoz, hogy a hivatalos cégadatokat egyenesen az ügybe hozhassa. Mindkettő megalapozott forrás, amelyre az AI hivatkozni tud.",
         "question": "Milyen nyilvános adatokat hoz be a stella?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Hivatkozzon határozatra vagy cégbejegyzésre az ügyből",
-            "1": "Az AI-ügynök az alapul szolgáló forrásra hivatkozik, nem átfogalmazásra",
+            "1": "Az AI az alapul szolgáló forrásra hivatkozik, nem átfogalmazásra",
             "2": "Keressen a források között, ne csak egyen belül"
           },
-          "heading": "Egyetlen megalapozott forrás az AI-ügynöknek"
+          "heading": "Egyetlen megalapozott forrás az AI-nak"
         }
       }
     },
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "Az ellenőrzések az ügyhöz tartoznak, a fájljai és a beszélgetései mellett",
-            "1": "Adjon át egy ellenőrzést az AI-ügynöknek további kérdésekhez",
+            "1": "Adjon át egy ellenőrzést az AI-nak további kérdésekhez",
             "2": "Exportálja a táblázatot, vagy finomítsa tovább helyben"
           },
           "heading": "Ott van, ahol a munka"
@@ -812,7 +812,7 @@
           "title": "Ellenőrzés és kutatás"
         },
         "3": {
-          "body": "Hozza az AI-ügynököt és a tudáseszközöket ugyanarra a munkaterületre, ahol a fájljai vannak.",
+          "body": "Hozza az AI-t és a tudáseszközöket ugyanarra a munkaterületre, ahol a fájljai vannak.",
           "title": "Csevegés és tudáseszközök"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "Az AI-ügynök átkutatja az ügyet, elolvassa a releváns szöveget, és olyan hivatkozásokkal válaszol, amelyek pontosan a megfelelő szövegrésznél nyitják meg a forrást. Használja közvetlenül a stella alkalmazásban, vagy kapcsolja össze a már használt eszközeivel.",
-    "agentEyebrow": "AI-ügynök",
+    "agentBody": "Az AI átkutatja az ügyet, elolvassa a releváns szöveget, és olyan hivatkozásokkal válaszol, amelyek pontosan a megfelelő szövegrésznél nyitják meg a forrást. Használja közvetlenül a stella alkalmazásban, vagy kapcsolja össze a már használt eszközeivel.",
+    "agentEyebrow": "Csevegés az AI-val",
     "agentTitle": "Egy kérdés elég. Minden válasz megjelöli a forrását.",
     "bringEditorToFront": "A stella alkalmazás szerkesztőjének előtérbe hozása",
     "bringTerminalToFront": "A stella alkalmazás termináljának előtérbe hozása",
@@ -882,14 +882,14 @@
     "dataMainAlt": "A cseh Legfelsőbb Bíróság 27 Cdo 59/2022 számú határozata számozott bekezdésekkel, a jogkérdéshez fűzött egy AI-megjegyzéssel, egy kiemeléssel, egy aláhúzással, egy ügyvédi hozzászólással és két kérdést, valamint forráshivatkozásos válaszokat tartalmazó beszélgetéssel.",
     "dataSupremeAlt": "A cseh Legfelsőbb Bíróság 27 Cdo 1525/2025 számú határozata számozott bekezdésekkel, a jogkérdéshez fűzött egy AI-megjegyzéssel, egy kiemeléssel, egy aláhúzással, egy ügyvédi hozzászólással és két kérdést, valamint forráshivatkozásos válaszokat tartalmazó beszélgetéssel.",
     "dataTitle": "Ítélkezési gyakorlat és nyilvántartások kéznél.",
-    "exploreAgent": "AI-ügynök felfedezése",
+    "exploreAgent": "Az AI-csevegés felfedezése",
     "exploreAnonymization": "Anonimizálás felfedezése",
     "explorePublicData": "Nyilvános adatok felfedezése",
     "exploreTabularReview": "Táblázatos ellenőrzés felfedezése",
     "exploreTemplates": "Sablonok felfedezése",
     "exploreWorkspace": "Munkaterület felfedezése",
     "eyebrow": "Összekapcsolt munkaterület",
-    "intro": "Az iratok, az ellenőrzés és a véglegesített dokumentumok az ügyben maradnak, és egymásra épülnek. Dolgozzon az ügyön az AI-ügynökkel, és ellenőrizze annak minden lépését.",
+    "intro": "Az iratok, az ellenőrzés és a véglegesített dokumentumok az ügyben maradnak, és egymásra épülnek. Dolgozzon az ügyön az AI-val, és ellenőrizze annak minden lépését.",
     "openEditor": "Szerkesztő megnyitása",
     "proofByokBody": "Az AI-funkciókhoz használja saját szolgáltatói kulcsait.",
     "proofByokTitle": "Saját modellek használata",

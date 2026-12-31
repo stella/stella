@@ -1,10 +1,14 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import {
   BILLING_STATUS,
   contacts,
+  entities,
+  expenses,
   featureEnrolments,
   INVOICE_STATUS,
   invoiceLines,
@@ -15,6 +19,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import createClientInvoice from "@/api/handlers/client-invoices/create";
 import deleteInvoice from "@/api/handlers/invoices/delete";
 import readInvoice from "@/api/handlers/invoices/get";
@@ -35,6 +40,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+const access = createTestState({ file: import.meta.path, config: env });
 let db: TestDatabase;
 let ids: TestIds;
 const clientId = createSafeId<"contact">();
@@ -51,9 +57,19 @@ const matters = [
 const matterIds = matters.map(({ workspaceId }) => workspaceId);
 const entryIds = matters.map(({ entryId }) => entryId);
 type InvoiceSource = (typeof matters)[number];
+const expenseId = createSafeId<"expense">();
+const documentId = createSafeId<"entity">();
+type InvoiceExpense = {
+  workspaceId: SafeId<"workspace">;
+  expenseId: SafeId<"expense">;
+};
 // A third matter of the client that no client invoice bills yet.
 const quotaMatterId = createSafeId<"workspace">();
 const quotaEntryId = createSafeId<"timeEntry">();
+const cashSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
 const quotaSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
@@ -62,6 +78,14 @@ const undatedSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
 }));
+const separateSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
+const cleanSource = {
+  workspaceId: quotaMatterId,
+  entryId: createSafeId<"timeEntry">(),
+};
 const repeatedSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
@@ -78,7 +102,7 @@ const runningCaseSources = (["delete", "void"] as const).map((operation) => ({
 const sellerId = createSafeId<"sellerProfile">();
 const vatIds = [createSafeId<"vatRate">(), createSafeId<"vatRate">()];
 
-beforeAll(async () => {
+access.beforeAll(async () => {
   const fixture = await getRlsFixture();
   db = fixture.testDb;
   ids = fixture.ids;
@@ -119,6 +143,7 @@ beforeAll(async () => {
     id: sellerId,
     organizationId: ids.orgA,
     legalName: "Legal services",
+    country: "CZ",
     vatId: "CZ12345678",
     vatPayer: true,
     defaultCurrency: "CZK",
@@ -139,15 +164,20 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     await db.delete(invoices).where(eq(invoices.clientId, clientId));
+    await db.delete(expenses).where(eq(expenses.id, expenseId));
+    await db.delete(entities).where(eq(entities.id, documentId));
     await db
       .delete(timeEntries)
       .where(
         inArray(timeEntries.id, [
           ...entryIds,
+          ...cashSources.map(({ entryId }) => entryId),
           quotaEntryId,
           ...quotaSources.map(({ entryId }) => entryId),
           ...undatedSources.map(({ entryId }) => entryId),
           ...repeatedSources.map(({ entryId }) => entryId),
+          ...separateSources.map(({ entryId }) => entryId),
+          cleanSource.entryId,
           ...runningCaseSources.flatMap(({ sources }) =>
             sources.map(({ entryId }) => entryId),
           ),
@@ -196,14 +226,16 @@ type ClientInvoiceDates = {
 };
 
 type ClientInvoiceRequest = {
+  paymentInstruction?: { method: "cash"; xml: "unavailable" };
   taxableSupplyDate?: string | null | undefined;
   expectedTotalAmount?: number;
 };
 
 const requestInvoice = async (
-  sources: readonly InvoiceSource[],
+  sources: readonly (InvoiceSource | InvoiceExpense)[],
   {
     taxableSupplyDate,
+    paymentInstruction,
     expectedTotalAmount = 49_200,
   }: ClientInvoiceRequest = {},
 ) =>
@@ -215,23 +247,23 @@ const requestInvoice = async (
         taxableSupplyDate,
         currency: "CZK",
         sellerProfileId: sellerId,
+        paymentInstruction,
         expectedTotalAmount,
-        matters: sources.map(({ workspaceId, entryId }) => ({
-          workspaceId,
-          timeEntryIds: [entryId],
-          expenseIds: [],
+        matters: sources.map((source) => ({
+          workspaceId: source.workspaceId,
+          timeEntryIds: "entryId" in source ? [source.entryId] : [],
+          expenseIds: "expenseId" in source ? [source.expenseId] : [],
         })),
       },
       { clientId },
     ),
   );
 
-const create = async (
+const seedSources = async (
   sources: readonly InvoiceSource[] = matters,
   {
     firstWorked = "2026-09-10",
     laterWorked = "2026-09-25",
-    taxableSupplyDate,
   }: ClientInvoiceDates = {},
 ) => {
   await db.insert(timeEntries).values(
@@ -250,6 +282,13 @@ const create = async (
       narrative: "Legal services",
     })),
   );
+};
+const create = async (
+  sources: readonly InvoiceSource[] = matters,
+  dates: ClientInvoiceDates = {},
+) => {
+  await seedSources(sources, dates);
+  const { taxableSupplyDate } = dates;
   const result = await requestInvoice(sources, { taxableSupplyDate });
   if (!("id" in result) || typeof result.id !== "string") {
     throw new Error(`Expected client invoice: ${JSON.stringify(result)}`);
@@ -266,6 +305,20 @@ const read = async (invoiceId: SafeId<"invoice">) =>
   );
 
 describe("client invoice composition", () => {
+  test("one cash request cannot be attached to a client batch", async () => {
+    access.setConfig("FEATURE_INVOICE_PAYMENT_INSTRUCTIONS", true);
+    await seedSources(cashSources);
+    expect(
+      await requestInvoice(cashSources, {
+        paymentInstruction: { method: "cash", xml: "unavailable" },
+      }),
+    ).toMatchObject({
+      code: 409,
+      response: { code: "invoice_payment_instruction_unavailable" },
+    });
+    expect(await requestInvoice(cashSources)).toHaveProperty("id");
+  });
+
   test("client composition uses one supply date and remains addressable after line removal", async () => {
     const invoiceId = await create();
     const row = await db.query.invoices.findFirst({
@@ -333,10 +386,22 @@ describe("client invoice of billed work", () => {
       expect(
         await requestInvoice([source], { expectedTotalAmount: 24_600 }),
       ).toMatchObject({
-        code: 400,
+        code: 409,
         response: {
-          message:
-            "All entries must be approved, not already on an invoice, and billable for hourly billing",
+          code: "time_entry_invoiced",
+          existingInvoice: { workspaceId: source.workspaceId, invoiceId },
+        },
+      });
+    }
+    for (const selection of [repeatedSources, repeatedSources.toReversed()]) {
+      expect(await requestInvoice(selection)).toMatchObject({
+        code: 409,
+        response: {
+          code: "time_entry_invoiced",
+          existingInvoice: {
+            workspaceId: matterIds.toSorted().at(0),
+            invoiceId,
+          },
         },
       });
     }
@@ -351,6 +416,102 @@ describe("client invoice of billed work", () => {
         ),
       );
     expect(entries).toEqual([{ invoiceId }, { invoiceId }]);
+  });
+
+  test("a client selection only links to a single invoice across all its matters", async () => {
+    await seedSources([...separateSources, cleanSource], {
+      firstWorked: "2026-09-25",
+    });
+    const links = async () =>
+      await db
+        .select({ entry: timeEntries.id, invoice: timeEntries.invoiceId })
+        .from(timeEntries)
+        .where(
+          inArray(timeEntries.id, [
+            cleanSource.entryId,
+            ...separateSources.map(({ entryId }) => entryId),
+          ]),
+        )
+        .orderBy(timeEntries.id);
+    for (const source of separateSources) {
+      const result = await requestInvoice([source], {
+        expectedTotalAmount: 24_600,
+      });
+      if (!("id" in result)) {
+        throw new Error(
+          `Expected one draft per matter: ${JSON.stringify(result)}`,
+        );
+      }
+      expect(await requestInvoice([cleanSource, source])).toMatchObject({
+        code: 409,
+        response: {
+          code: "time_entry_invoiced",
+          existingInvoice: {
+            workspaceId: source.workspaceId,
+            invoiceId: result.id,
+          },
+        },
+      });
+    }
+    const before = await links();
+    expect(before).toContainEqual({
+      entry: cleanSource.entryId,
+      invoice: null,
+    });
+    expect(new Set(before.map(({ invoice }) => invoice)).size).toBe(3);
+    const [time, other] = separateSources;
+    if (!time || !other) {
+      throw new Error("Expected two matters");
+    }
+    const cost = { workspaceId: other.workspaceId, expenseId };
+    await db.insert(entities).values({
+      id: documentId,
+      workspaceId: cost.workspaceId,
+      kind: "document",
+      name: "Lease",
+    });
+    await db.insert(expenses).values({
+      id: expenseId,
+      organizationId: ids.orgA,
+      workspaceId: cost.workspaceId,
+      userId: ids.userAdmin,
+      matterId: documentId,
+      dateIncurred: "2026-09-25",
+      amount: cents(20_000),
+      currency: "CZK",
+      category: "filing_fee",
+      description: "Filing",
+      status: BILLING_STATUS.APPROVED,
+    });
+    const bill = await requestInvoice([cost], { expectedTotalAmount: 24_600 });
+    if (!("id" in bill)) {
+      throw new Error("Expected an expense invoice");
+    }
+    const count = await db.$count(invoices, eq(invoices.clientId, clientId));
+    for (const selection of [
+      separateSources,
+      separateSources.toReversed(),
+      [time, cost],
+      [cost, time],
+    ]) {
+      for (const sources of [selection, [cleanSource, ...selection]]) {
+        const refusal = await requestInvoice(sources);
+        expect(refusal).toMatchObject({
+          code: 409,
+          response: { code: "time_entry_invoiced" },
+        });
+        expect(refusal).not.toHaveProperty("response.existingInvoice");
+      }
+    }
+    expect(await links()).toEqual(before);
+    const expense = await db.query.expenses.findFirst({
+      where: { id: { eq: expenseId } },
+      columns: { invoiceId: true },
+    });
+    expect(expense).toEqual({ invoiceId: bill.id });
+    expect(await db.$count(invoices, eq(invoices.clientId, clientId))).toBe(
+      count,
+    );
   });
 });
 

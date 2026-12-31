@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import {
+  AndroidConfig,
   IOSConfig,
+  withAndroidManifest,
   withDangerousMod,
   withPodfile,
   withPodfileProperties,
@@ -404,6 +406,8 @@ const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
 const TIMER_STORE = "modules/timer-actions/ios/TimerActionsStore.swift";
 const SHARED_KEYBOARD_SOURCES = [
   KEYBOARD_BRIDGE,
+  "modules/keyboard-dictation/ios/KeyboardFeedbackSettings.swift",
+  "modules/keyboard-dictation/ios/KeyboardHaptics.swift",
   TIMER_STORE,
   "modules/keyboard-dictation/ios/DotScopeSimulation.swift",
   "modules/keyboard-dictation/ios/KeyboardWaveformView.swift",
@@ -428,7 +432,6 @@ export const KEYBOARD_SOURCES = [
   "KeyboardLetters.swift",
   "CzechTyping.swift",
   "KeyboardEmojiPanel.swift",
-  "KeyboardHaptics.swift",
   "KeyboardFieldKind.swift",
   "KeyboardTouch.swift",
   "KeyboardUndo.swift",
@@ -669,6 +672,20 @@ export const copyBarGlyphs = (projectRoot: string) => {
     recursive: true,
   });
 };
+
+/**
+ * Keeps the app's data on the phone; modules/device-privacy holds the rules for
+ * transfers to another phone, which this alone does not cover. Not set as
+ * `android.allowBackup`: the iOS fingerprint hashes the whole app config, so
+ * that would end the updates of every installed iOS build.
+ */
+const withAndroidDataOnPhone: ConfigPlugin = (config) =>
+  withAndroidManifest(config, (mod) => {
+    AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults).$[
+      "android:allowBackup"
+    ] = "false";
+    return mod;
+  });
 
 const withBarGlyphs: ConfigPlugin = (config) =>
   withDangerousMod(config, [
@@ -917,15 +934,15 @@ const appConfigBase = ({
     [
       "expo-font",
       {
-        fonts: [
-          "@expo-google-fonts/dm-sans/300Light/DMSans_300Light.ttf",
-          "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
-          "@expo-google-fonts/dm-sans/500Medium/DMSans_500Medium.ttf",
-          "@expo-google-fonts/dm-sans/600SemiBold/DMSans_600SemiBold.ttf",
-          "@expo-google-fonts/dm-sans/700Bold/DMSans_700Bold.ttf",
-        ],
+        ios: { fonts: SANS_FONTS.map(({ path: file }) => file) },
+        android: {
+          fonts: SANS_FONTS.map(({ face, path: file, weight }) => ({
+            fontFamily: face,
+            fontDefinitions: [{ path: file, weight }],
+          })),
+        },
       },
-    ],
+    ] satisfies [string, unknown],
     // The composer's microphone dictates a message
     // (src/components/use-dictation.ts). A dictation the person started goes
     // on while the screen is locked or another app is open, until they
@@ -988,6 +1005,28 @@ const appConfigBase = ({
   },
 });
 
+/**
+ * DM Sans, each weight a face of its own. iOS knows a face by the name inside
+ * its file; Android only by the name it is registered under here, and shows
+ * its own font for one it does not know. The app asks for `face` on both
+ * (`SANS_FACES` in packages/ui/src/components/text.shared.ts).
+ */
+export const SANS_FONTS = [
+  { face: "DMSans-Light", file: "300Light/DMSans_300Light", weight: 300 },
+  { face: "DMSans-Regular", file: "400Regular/DMSans_400Regular", weight: 400 },
+  { face: "DMSans-Medium", file: "500Medium/DMSans_500Medium", weight: 500 },
+  {
+    face: "DMSans-SemiBold",
+    file: "600SemiBold/DMSans_600SemiBold",
+    weight: 600,
+  },
+  { face: "DMSans-Bold", file: "700Bold/DMSans_700Bold", weight: 700 },
+].map(({ face, file, weight }) => ({
+  face,
+  path: `@expo-google-fonts/dm-sans/${file}.ttf`,
+  weight,
+}));
+
 export const appConfigFor = ({
   signing,
   ...inputs
@@ -1010,15 +1049,17 @@ export const appConfigFor = ({
   // And a keyboard profile, likewise.
   const keyboardExtension =
     signing === undefined || signing.keyboardProfileUuid !== undefined;
-  const config = withBarGlyphs(
-    withIosDeploymentTarget(
-      appConfigBase({
-        ...inputs,
-        keyboardExtension,
-        liveActivities: storeCapabilities,
-        pushNotifications: storeCapabilities,
-        shareExtension,
-      }),
+  const config = withAndroidDataOnPhone(
+    withBarGlyphs(
+      withIosDeploymentTarget(
+        appConfigBase({
+          ...inputs,
+          keyboardExtension,
+          liveActivities: storeCapabilities,
+          pushNotifications: storeCapabilities,
+          shareExtension,
+        }),
+      ),
     ),
   );
   // The native module is autolinked even when the extension is omitted.

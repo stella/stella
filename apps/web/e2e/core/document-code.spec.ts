@@ -121,17 +121,10 @@ test(
       ready,
     );
     expect(dropped).toBe(1);
-    await downloadWithReference();
-    // The copy keeps the file's properties, so its reader is asked first.
-    await expect(
-      page.getByText("Before sharing, review this copy."),
-    ).toBeVisible(ready);
+    // The reference and author properties alone need no confirmation.
     const [download] = await Promise.all([
       page.waitForEvent("download", ready),
-      page
-        .locator('[data-slot="toast-action"]')
-        .filter({ hasText: "Download" })
-        .click(ready),
+      downloadWithReference(),
     ]);
     const link = await printedLink(await readFile(await download.path()));
     const code = link.slice(link.lastIndexOf("/") + 1);

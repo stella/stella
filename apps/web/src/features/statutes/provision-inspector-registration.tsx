@@ -1,7 +1,6 @@
-import { lazy } from "react";
-
 import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
+import { inspectorViewPart } from "@/components/inspector/inspector-view-part";
 import {
   INSPECTOR_VIEW_AUDIENCE,
   registerInspectorView,
@@ -21,7 +20,7 @@ import { statuteDocumentIdentity } from "@/lib/legal/statute-act-number";
 // tab recognised) immediately, but the view itself reads case law, diffs
 // versions and drives a chat composer. None of that belongs in the statute
 // route's chunk, so it arrives with the first tab a reader opens.
-const LazyProvisionInspectorView = lazy(async () => {
+const LazyProvisionInspectorView = inspectorViewPart(async () => {
   const module =
     await import("@/features/statutes/components/provision-inspector-view");
   return { default: module.ProvisionInspectorView };

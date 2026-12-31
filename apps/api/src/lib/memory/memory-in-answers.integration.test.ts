@@ -139,7 +139,7 @@ const memoryPrompt = async () => {
     workspaceId: null,
   });
   return Result.isOk(prompt)
-    ? prompt.value
+    ? prompt.value.block
     : panic("Memory prompt read failed", { cause: prompt.error });
 };
 

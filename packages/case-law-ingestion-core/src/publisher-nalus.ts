@@ -1,3 +1,5 @@
+// parser-output-unchanged: NALUS checks refusal evidence before interpreting status and counts only document reads.
+// parser-output-unchanged: Consecutive refused documents pause reconciliation without changing parsed content.
 // parser-output-unchanged: registers the host publisher request gate before throttling requests; parsed output is unchanged.
 // parser-output-unchanged: The rate-limit relay retains transport evidence and leaves successful responses unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -21,6 +23,12 @@ import { observePublisherDocumentFetch } from "./document-stage-observation";
 import { ADAPTER_KEYS } from "./ingestion-constants";
 import { getIngestionUserAgent } from "./ingestion-user-agent-hook";
 import {
+  checkDocumentResponse,
+  checkPublisherResponse,
+  publisherReadRefusal,
+} from "./publisher-page";
+import {
+  ADAPTER_PUBLISHER_GATES,
   createPublisherSlot,
   NALUS_DAILY_REQUEST_LIMIT,
   publisherRequestIntervalMs,
@@ -137,9 +145,18 @@ export const createNalusFetch =
       `/Search/${target.pathname.slice(NALUS_SEARCH_PATH.length)}${target.search}`,
       NALUS_ORIGIN,
     );
+    const gate = ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.CZ_US];
+    const stopped = publisherReadRefusal(gate);
+    if (stopped !== undefined) {
+      return Result.err(stopped);
+    }
     await reserveSlot(init.signal);
-    const request = async () =>
-      await fetchWithTimeout(endpoint, {
+    const held = publisherReadRefusal(gate);
+    if (held !== undefined) {
+      return Result.err(held);
+    }
+    const request = async () => {
+      const answer = await fetchWithTimeout(endpoint, {
         ...(init.body === undefined ? {} : { body: init.body }),
         headers: { "User-Agent": getIngestionUserAgent(), ...init.headers },
         ...(init.method === undefined ? {} : { method: init.method }),
@@ -149,7 +166,9 @@ export const createNalusFetch =
         signal: init.signal,
         timeout: { type: "total", ms: ADAPTER_TIMEOUT.REQUEST },
       });
-    const response =
+      return await checkPublisherResponse(ADAPTER_KEYS.CZ_US, answer);
+    };
+    const read = async () =>
       init.fetchStage === "listing"
         ? await request()
         : await observePublisherDocumentFetch({
@@ -165,6 +184,15 @@ export const createNalusFetch =
                   }
                 : documentFetchResponseOutcome(ADAPTER_KEYS.CZ_US, candidate),
           });
+    const response =
+      init.fetchStage === "document"
+        ? await checkDocumentResponse(read, {
+            gate,
+            target: endpoint,
+            request: init,
+            scope: init.refusalScope,
+          })
+        : await read();
     const outcome = readOutcomeOfStatus(
       response,
       init.refusalScope ?? "source",

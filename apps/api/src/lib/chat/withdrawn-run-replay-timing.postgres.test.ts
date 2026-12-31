@@ -215,7 +215,7 @@ describe.skipIf(!enabled)("withdrawn replay timing (postgres)", () => {
         {
           type: EventType.TEXT_MESSAGE_CONTENT,
           messageId: assistantId,
-          delta: labels.en,
+          delta: labels.withdrawn.en,
         },
       ]);
       expect(

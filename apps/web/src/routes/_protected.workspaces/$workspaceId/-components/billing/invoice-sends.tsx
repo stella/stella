@@ -22,6 +22,7 @@ import {
   AlertDialogTrigger,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DialogTitle } from "@stll/ui/dialog";
 import { useIsMounted } from "@stll/ui/effects";
 import {
@@ -600,19 +601,26 @@ const InvoiceSendRow = ({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogClose render={<Button variant="ghost" />}>
-                  {rootT("common.cancel")}
-                </AlertDialogClose>
-                <AlertDialogClose
-                  render={
-                    <Button
-                      onClick={() => revoke.mutate({ workspaceId })}
-                      variant="destructive"
-                    />
+                <DecisionBar
+                  footer
+                  cancel={
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      {rootT("common.cancel")}
+                    </AlertDialogClose>
                   }
-                >
-                  {t("revoke")}
-                </AlertDialogClose>
+                  main={
+                    <AlertDialogClose
+                      render={
+                        <Button
+                          onClick={() => revoke.mutate({ workspaceId })}
+                          variant="destructive"
+                        />
+                      }
+                    >
+                      {t("revoke")}
+                    </AlertDialogClose>
+                  }
+                />
               </AlertDialogFooter>
             </AlertDialogPopup>
           </AlertDialog>

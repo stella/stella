@@ -33,6 +33,12 @@ import { repoRelativePath } from "@stll/portable-path";
 import { settledWithin, waitFor } from "@stll/test-kit";
 
 import {
+  AGY_CLI_VERSION,
+  FAKE_ACP_MODEL,
+  FAKE_ACP_SESSION,
+  type FakeAcpScenario,
+} from "../../scripts/fake-acp-agent";
+import {
   FAKE_CLAUDE_VERSION,
   FAKE_STRUCTURED_ANSWER,
   type FakeScenarioName,
@@ -91,6 +97,7 @@ const FAKE_CLAUDE = path.join(
   import.meta.dir,
   "../../scripts/fake-claude-code-cli.ts",
 );
+const FAKE_ACP = path.join(import.meta.dir, "../../scripts/fake-acp-agent.ts");
 const API_ORIGIN = "https://api.example.test";
 const RUN_TOKEN = "run-token-1";
 /** A launch with nothing added: the harness's managed home only. */
@@ -319,6 +326,19 @@ const fakeClaude = (root: string, scenario: FakeScenarioName) => {
   return executable;
 };
 
+/** The member's own Antigravity CLI, known by its name, the same way. */
+const fakeAgy = (root: string, scenario: FakeAcpScenario) => {
+  const folder = path.join(root, scenario);
+  mkdirSync(folder, { recursive: true });
+  const executable = path.join(folder, "agy");
+  writeFileSync(
+    executable,
+    `#!/bin/sh\n[ "$1" = --version ] && echo "${AGY_CLI_VERSION}" && exit\nexec "${process.execPath}" "${FAKE_ACP}" "${scenario}" "$@"\n`,
+  );
+  chmodSync(executable, 0o755);
+  return executable;
+};
+
 const is =
   <K extends SidecarMessage["type"]>(type: K, runId?: string) =>
   (message: SidecarMessage): message is Extract<SidecarMessage, { type: K }> =>
@@ -380,7 +400,7 @@ const startRun = (
     attachments: [],
     skillFolders: [],
     toolPath: [],
-    unreadablePaths: [],
+    unreadablePaths: [path.join(at.root, "runs")],
     ...launch,
     configDir,
     launch: PLAIN_LAUNCH,
@@ -1865,19 +1885,21 @@ describe("harness holder over its socket", () => {
     const threadStart = v.parse(
       v.looseObject({
         approvalPolicy: v.string(),
-        sandbox: v.string(),
+        permissions: v.string(),
         config: v.record(v.string(), v.unknown()),
       }),
       holder.received().find(({ method }) => method === "thread/start")?.params,
     );
     // The run starts at Ask: Codex's untrusted policy.
-    expect(threadStart).toMatchObject({
-      approvalPolicy: "untrusted",
-      sandbox: "workspace-write",
-    });
+    expect(threadStart.approvalPolicy).toBe("untrusted");
     expect(
-      threadStart.config["sandbox_workspace_write.writable_roots"],
-    ).toEqual([path.join(holder.root, "agent-package-cache")]);
+      threadStart.config[`permissions.${threadStart.permissions}`],
+    ).toMatchObject({
+      filesystem: {
+        [path.join(holder.root, "agent-package-cache")]: "write",
+        [path.join(holder.root, "runs")]: "deny",
+      },
+    });
     const claudeRunId = startRun(
       client,
       holder,
@@ -2363,7 +2385,7 @@ describe("harness holder over its socket", () => {
       attachments: [],
       skillFolders: [],
       toolPath: [],
-      unreadablePaths: [],
+      unreadablePaths: [path.join(root, "runs")],
       session: { type: "fresh" },
       policy: { network: "open", fs: "workspace", approvals: "ask" },
       mcp: {
@@ -2384,6 +2406,98 @@ describe("harness holder over its socket", () => {
     // One refusal, and nothing of the run after it but its end.
     expect(refusedAt).toHaveLength(1);
     expect(written.slice(refusedAt[0])).toEqual([await finished]);
+    await host.shutdown();
+  });
+
+  test("what the member allows Antigravity in a chat holds in the chat's next run", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "stella-sidecar-host-"));
+    cleanups.push(() => {
+      rmSync(root, { recursive: true, force: true });
+    });
+    const configDir = path.join(root, "agy-home");
+    const workspaceDir = path.join(root, "workspace");
+    mkdirSync(configDir);
+    mkdirSync(workspaceDir);
+    let finished = Promise.withResolvers<string | null>();
+    let asked = 0;
+    const host = new SidecarHost({
+      send: (message) => {
+        if (message.type === "run.approval_request") {
+          asked += 1;
+          host.handle({
+            type: "run.approval",
+            runId: message.runId,
+            requestId: message.requestId,
+            decision: "approve_for_session",
+          });
+        }
+        if (message.type === "run.finished") {
+          expect(message.outcome).toBe("completed");
+          finished.resolve(message.harnessSessionId);
+        }
+        return true;
+      },
+      log: () => {},
+      protocolLog: PROTOCOL_LOG_OFF,
+      environment: {
+        PATH: process.env["PATH"] ?? "",
+        FAKE_HARNESS_LOG: path.join(root, "fake.log"),
+      },
+      processGrantTimeoutMs: WAIT_MS,
+      browser: null,
+    });
+    host.configure("1.4.0", API_ORIGIN);
+    const run = async (
+      scenario: FakeAcpScenario,
+      session: Extract<
+        Parameters<typeof host.handle>[0],
+        { type: "run.start" }
+      >["session"],
+    ) => {
+      asked = 0;
+      finished = Promise.withResolvers<string | null>();
+      host.handle({
+        type: "run.start",
+        runId: crypto.randomUUID(),
+        threadId: "thread-1",
+        harness: "antigravity",
+        executable: fakeAgy(root, scenario),
+        configDir,
+        launch: PLAIN_LAUNCH,
+        workspaceDir,
+        cacheDir: path.join(root, "agent-package-cache"),
+        stepOutputDir: path.join(root, "runs", "chat.step-outputs"),
+        model: FAKE_ACP_MODEL,
+        reasoningEffort: null,
+        instructions: "Use the stella MCP server.",
+        messages: [{ role: "user", content: "Look it up on the web." }],
+        attachments: [],
+        skillFolders: [],
+        toolPath: [],
+        unreadablePaths: [path.join(root, "runs")],
+        session,
+        policy: {
+          network: "open",
+          fs: "workspace",
+          approvals: "ask",
+          agentPermissions: { granted: [], offered: ["web_search"] },
+        },
+        mcp: {
+          serverName: "stella",
+          url: `${API_ORIGIN}/mcp`,
+          token: RUN_TOKEN,
+          expiresAt: "2026-10-28T12:00:00.000Z",
+        },
+      });
+      return { sessionId: await finished.promise, asked };
+    };
+    const first = await run("web_searches", { type: "fresh" });
+    expect(first).toEqual({ sessionId: FAKE_ACP_SESSION, asked: 1 });
+    const resumed = await run("web_searches_resumed", {
+      type: "resume",
+      sessionId: FAKE_ACP_SESSION,
+    });
+    expect(resumed).toEqual({ sessionId: FAKE_ACP_SESSION, asked: 0 });
     await host.shutdown();
   });
 
@@ -2434,7 +2548,7 @@ describe("harness holder over its socket", () => {
       attachments: [],
       skillFolders: [],
       toolPath: [],
-      unreadablePaths: [],
+      unreadablePaths: [path.join(at.root, "runs")],
       session: { type: "fresh" },
       policy: { network: "open", fs: "workspace", approvals: "ask" },
       mcp: {
@@ -2526,7 +2640,7 @@ describe("harness holder over its socket", () => {
         attachments: [],
         skillFolders: [],
         toolPath: [],
-        unreadablePaths: [],
+        unreadablePaths: [path.join(root, "runs")],
         session: { type: "fresh" },
         policy: { network: "open", fs: "workspace", approvals: "ask" },
         mcp: {
@@ -2711,7 +2825,7 @@ describe("harness holder over its socket", () => {
         attachments: [],
         skillFolders: [],
         toolPath: [],
-        unreadablePaths: [],
+        unreadablePaths: [path.join(root, "runs")],
         session: { type: "fresh" },
         policy: { network: "open", fs: "workspace", approvals: "ask" },
         mcp: {
@@ -3003,7 +3117,7 @@ describe("the member's website approvals while a run goes on", () => {
       attachments: [],
       skillFolders: [],
       toolPath: [],
-      unreadablePaths: [],
+      unreadablePaths: [path.join(root, "runs")],
       session: { type: "fresh" },
       policy: {
         network: "open",

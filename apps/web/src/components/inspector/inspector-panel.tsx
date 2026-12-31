@@ -52,6 +52,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { getCachedAnonymization } from "@/lib/pdf/anonymization-cache";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
+import { rememberDocument } from "@/lib/workspaces/document-recency";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
@@ -237,6 +238,14 @@ export const InspectorPanel = ({
   }, [suggestionOwnerRouteActive, clearReviveSuggestion]);
 
   const activeTab = tabs.find((tab) => tab.id === activeId);
+  const file = activeTab?.type === "pdf" ? activeTab : null;
+  const fileEntityId = file?.entityId;
+  const fileWorkspaceId = file?.workspaceId;
+  useExternalSyncEffect(() => {
+    if (fileEntityId && fileWorkspaceId) {
+      rememberDocument(panelQueryClient, fileWorkspaceId, fileEntityId);
+    }
+  }, [panelQueryClient, fileEntityId, fileWorkspaceId]);
   const paneRef = useAgendaPaneFocus(activeTab);
   const workspaceMatterColor =
     workspaceId === undefined

@@ -3,10 +3,12 @@ import { describe, expect, test } from "bun:test";
 import type { StoredSession } from "@/connection/session";
 import { createSessionEndBoundary } from "@/connection/session-end";
 
+import { modelChoice, modelDisclosure } from "./dictation-disclosure";
 import {
   chosenModelId,
   DEFAULT_DICTATION_PREFERENCES,
   forgetDictationPreferences,
+  needsModelPicker,
   readDictationChoice,
   readDictationPreferences,
   shownModel,
@@ -42,6 +44,49 @@ const SESSION: StoredSession = {
 const ACCOUNT = { serverUrl: SESSION.serverUrl, userId: SESSION.userId };
 
 describe("dictation preferences", () => {
+  for (const provider of ["Studio", undefined]) {
+    const model = {
+      id: "a",
+      displayName: "Atlas",
+      retainsData: true,
+      outsideRegion: true,
+      ...(provider ? { provider } : {}),
+    };
+    test(`retention for a listed and automatic model with provider ${provider ?? "unnamed"}`, () => {
+      const expected = { retention: provider ?? "Atlas", outsideRegion: true };
+      expect(modelDisclosure(model, null, "Unknown")).toEqual(expected);
+      expect(modelDisclosure(model, modelChoice(null), "Unknown")).toEqual(
+        expected,
+      );
+    });
+
+    test(`the stored choice still warns after withdrawal with provider ${provider ?? "unnamed"}`, async () => {
+      const { store } = memoryStore();
+      await writeDictationPreferences(store, ACCOUNT, {
+        ...DEFAULT_DICTATION_PREFERENCES,
+        ...modelChoice(model),
+      });
+      const stored = await readDictationPreferences(store, ACCOUNT);
+      expect(modelDisclosure(model, stored, "Unknown").retention).toBe(
+        provider ?? "Atlas",
+      );
+      expect(modelDisclosure(undefined, stored, "Unknown")).toEqual({
+        retention: provider ?? "Unknown",
+        outsideRegion: true,
+      });
+      if (!provider) {
+        expect(stored.modelClass).toBeNull();
+      }
+      expect(
+        modelDisclosure(
+          undefined,
+          { ...stored, ...modelChoice(null) },
+          "Unknown",
+        ).retention,
+      ).toBeUndefined();
+    });
+  }
+
   test("nothing kept reads as the defaults", async () => {
     const { store } = memoryStore();
     expect(await readDictationPreferences(store, ACCOUNT)).toEqual(
@@ -176,6 +221,22 @@ describe("dictation preferences", () => {
     const picked = { ...DEFAULT_DICTATION_PREFERENCES, modelId: "m" };
     expect(chosenModelId(picked)).toBe("m");
     expect(chosenModelId(DEFAULT_DICTATION_PREFERENCES)).toBeUndefined();
+  });
+
+  test("the model picker keeps an explicit choice when Automatic cannot use the only model", () => {
+    const standard = { id: "standard" };
+    expect(needsModelPicker([standard], standard.id, standard.id)).toBe(true);
+    const retaining = { id: "other", retainsData: true };
+    expect(needsModelPicker([standard], standard.id, null)).toBe(false);
+    expect(needsModelPicker([standard], standard.id, "withdrawn-id")).toBe(
+      true,
+    );
+    expect(needsModelPicker([retaining], null, null)).toBe(true);
+    expect(needsModelPicker([standard, retaining], standard.id, null)).toBe(
+      true,
+    );
+    expect(needsModelPicker([], null, standard.id)).toBe(true);
+    expect(needsModelPicker([], null, null)).toBe(false);
   });
 
   test("settings show the picked model and where it stands in the list", () => {

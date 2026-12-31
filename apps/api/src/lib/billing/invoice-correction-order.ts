@@ -13,7 +13,10 @@ import {
   creditCoverage,
   type CreditSum,
 } from "@/api/lib/billing/invoice-credit-coverage.logic";
-import { ISSUED_CREDIT_STATUSES } from "@/api/lib/billing/invoice-credit-release";
+import {
+  ISSUED_CREDIT_STATUSES,
+  readFinalCreditNotes,
+} from "@/api/lib/billing/invoice-credit-release";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockInvoiceCreditNotes,
@@ -111,15 +114,10 @@ export const readReplacementIssue = async (
     }
     return sum;
   };
-  const issued = creditCoverage(
-    original,
-    sumOf(
-      read.rows.filter((note) =>
-        ISSUED_CREDIT_STATUSES.some((status) => status === note.status),
-      ),
-    ),
+  const issued = read.rows.filter((note) =>
+    ISSUED_CREDIT_STATUSES.some((status) => status === note.status),
   );
-  if (issued === "covered") {
+  if (creditCoverage(original, sumOf(issued)) === "covered") {
     return { type: "ready" };
   }
   // What the drafts would add once they are issued as well.
@@ -128,8 +126,19 @@ export const readReplacementIssue = async (
   if (draft !== undefined && drafted === "covered") {
     return { type: "issue_credit_note", creditNoteId: draft.id };
   }
+  if (drafted !== "vat") {
+    return { type: "credit_the_rest", invoiceId: correctsInvoiceId };
+  }
+  const final = await readFinalCreditNotes(
+    tx,
+    issued.map(({ id }) => id),
+  );
+  const kept = creditCoverage(
+    original,
+    sumOf(issued.filter(({ id }) => final.has(id))),
+  );
   return {
-    type: drafted === "vat" ? "correct_the_vat" : "credit_the_rest",
+    type: kept === "vat" ? "vat_is_final" : "correct_the_vat",
     invoiceId: correctsInvoiceId,
   };
 };
@@ -144,6 +153,8 @@ const issueFirstHint = (
       return `Create a credit note for the rest with invoices.create (originalInvoiceId ${issue.invoiceId}), finalize it and any other draft credit note of that invoice, then finalize this invoice.`;
     case "correct_the_vat":
       return `The credit notes of invoice ${issue.invoiceId} do not state its VAT. If the one with the wrong VAT was never issued, correct its lines with invoices.lines.update and finalize it. If it was issued, void it with invoices.transition (finalize it again first if it is back in draft), after voiding any refund recorded on it, and issue one with the original's VAT. Then finalize this invoice.`;
+    case "vat_is_final":
+      return `Credit notes of invoice ${issue.invoiceId} that can no longer be voided state other VAT than it does. Delete this invoice with invoices.delete and bill the work on a new one with invoices.create; write by hand what is still billed on invoice ${issue.invoiceId}.`;
     default:
       issue satisfies never;
       return panic("Unknown replacement issue");
@@ -215,11 +226,61 @@ const wasIssued = ({
 }: Pick<typeof invoices.$inferSelect, "status" | "finalizedAt">) =>
   status !== INVOICE_STATUS.DRAFT || finalizedAt !== null;
 
+type LineVat = Pick<
+  typeof invoiceLines.$inferSelect,
+  "vatRateBps" | "vatTreatment"
+>;
+
+/** The VAT a line states; a rate counts only where VAT is charged. */
+const vatOf = ({ vatRateBps, vatTreatment }: LineVat) =>
+  vatTreatment === "domestic_vat"
+    ? `${vatTreatment} at ${String(vatRateBps / 100)} %`
+    : vatTreatment;
+
+/** Refuses a line whose VAT no line of the original states. */
+const foreignVatRefusal = async (
+  tx: Transaction,
+  originalInvoiceId: SafeId<"invoice">,
+  lines: readonly (LineVat & { position: number })[],
+): Promise<HandlerError | null> => {
+  const read = await readBounded(
+    tx
+      .selectDistinct({
+        vatRateBps: invoiceLines.vatRateBps,
+        vatTreatment: invoiceLines.vatTreatment,
+      })
+      .from(invoiceLines)
+      .where(eq(invoiceLines.invoiceId, originalInvoiceId)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (read.type === "overflow") {
+    return panic("An invoice states more VAT than it may hold lines");
+  }
+  const stated = new Set(read.rows.map(vatOf));
+  const ordered = lines.toSorted((a, b) => a.position - b.position);
+  const index = ordered.findIndex((line) => !stated.has(vatOf(line)));
+  const foreign = ordered.at(index);
+  if (index === -1 || foreign === undefined) {
+    return null;
+  }
+  return new HandlerError({
+    status: 409,
+    code: "credit_note_lines_mixed",
+    message:
+      "A credit note for whole lines can no longer be voided, so its other lines state the VAT of the original",
+    hint: `Line ${String(index + 1)} states ${vatOf(foreign)}; the original's lines state ${[...stated].toSorted().join(", ")}. Give the line the VAT of the original line it credits with invoices.lines.update, or delete it here and put it on a credit note of its own.`,
+  });
+};
+
 /**
  * Refuses the first issue of a credit note that credits a whole line beside a
- * line written by hand, or one whose VAT was changed, while a replacement
- * waits for it. The whole line makes the note final at once, so other VAT on
- * it could never be put right and the replacement never issued.
+ * line with VAT the original does not state. The whole line makes the note
+ * final at once, so other VAT on it could never be put right. While a
+ * replacement waits for the note, any line written by hand, or whose VAT
+ * differs from the line it credits, is refused beside a whole one.
+ *
+ * Not caught without a replacement: VAT that belongs to another line of the
+ * original, since a line written by hand does not say which one it credits.
  */
 export const mixedCreditNoteRefusal = async (
   tx: Transaction,
@@ -235,15 +296,12 @@ export const mixedCreditNoteRefusal = async (
   ) {
     return null;
   }
-  const replacement = await readReplacementOf(tx, creditNote.originalInvoiceId);
-  if (replacement === null || wasIssued(replacement)) {
-    return null;
-  }
   const creditedLine = alias(invoiceLines, "amount_credited_original_line");
   const read = await readBounded(
     tx
       .select({
         creditedLineId: invoiceLines.creditedLineId,
+        position: invoiceLines.position,
         vatRateBps: invoiceLines.vatRateBps,
         vatTreatment: invoiceLines.vatTreatment,
         // Null for a line written by hand, which credits no line.
@@ -261,14 +319,20 @@ export const mixedCreditNoteRefusal = async (
   if (read.type === "overflow") {
     return panic("A credit note holds more lines than an invoice may");
   }
-  const whole = read.rows.some((line) => line.creditedLineId !== null);
+  if (read.rows.every((line) => line.creditedLineId === null)) {
+    return null;
+  }
+  const replacement = await readReplacementOf(tx, creditNote.originalInvoiceId);
+  if (replacement === null || wasIssued(replacement)) {
+    return await foreignVatRefusal(tx, creditNote.originalInvoiceId, read.rows);
+  }
   const byHand = read.rows.some(
     (line) =>
       line.creditedLineId === null &&
       (line.originalVatRateBps !== line.vatRateBps ||
         line.originalVatTreatment !== line.vatTreatment),
   );
-  return whole && byHand
+  return byHand
     ? new HandlerError({
         status: 409,
         code: "credit_note_lines_mixed",
@@ -304,6 +368,8 @@ export const readCreditNoteReplacement = async (
       return { type: "ready", ...named };
     case "correct_the_vat":
       return { type: "waiting_for_vat", ...named };
+    case "vat_is_final":
+      return { type: "vat_is_final", ...named };
     case "issue_credit_note":
     case "credit_the_rest":
     case undefined:

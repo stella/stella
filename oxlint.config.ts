@@ -1630,6 +1630,11 @@ const customCssClassNames = [
   "showcase-grid",
   "showcase-tile",
   "showcase-title",
+  "soft-band",
+  "soft-scrim",
+  "soft-solid",
+  "soft-surface",
+  "soft-veil",
   "stella-office-spreadsheet",
   "story-step",
   "story-step-visible",
@@ -2139,6 +2144,7 @@ const config = {
     "no-chat-turn-ordinal-write/no-chat-turn-ordinal-write": "error",
     "no-spread-input-in-query-key/no-spread-input-in-query-key": "error",
     "no-facade-imports/no-facade-imports": "error",
+    "no-strict-stored-ast/no-strict-stored-ast": "error",
     "docs-source-policy/docs-source-policy": "error",
     // Code or data ported from a named third-party project is backed by a
     // notice file that names it, and a published package ships that notice.
@@ -2468,6 +2474,14 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-chevron-owner.ts",
+    "./.oxlint-plugins/mobile-sized-text-fixed.ts",
+    "./.oxlint-plugins/mobile-header-items-owner.ts",
+    "./.oxlint-plugins/mobile-empty-section.ts",
+    "./.oxlint-plugins/mobile-file-name-owner.ts",
+    "./.oxlint-plugins/mobile-bar-insets-owner.ts",
+    "./.oxlint-plugins/mobile-load-failure-needs-retry.ts",
+    "./.oxlint-plugins/mobile-header-shown-owner.ts",
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
     "./.oxlint-plugins/sql-client-owner.ts",
@@ -2493,6 +2507,7 @@ const config = {
     "./.oxlint-plugins/require-loader-prefetch.ts",
     "./.oxlint-plugins/query-invalidation-scope.ts",
     "./.oxlint-plugins/require-matter-affordance.ts",
+    "./.oxlint-plugins/require-identity-visual.ts",
     "./.oxlint-plugins/require-matter-option-label.ts",
     "./.oxlint-plugins/no-raw-route-query-client.ts",
     "./.oxlint-plugins/no-discarded-toast-error.ts",
@@ -2529,6 +2544,7 @@ const config = {
     "./.oxlint-plugins/public-law-document-window.ts",
     "./.oxlint-plugins/no-bare-case-law-source-ingestion-lease.ts",
     "./.oxlint-plugins/no-literal-decision-court.ts",
+    "./.oxlint-plugins/no-identity-page-abort.ts",
     "./.oxlint-plugins/no-literal-derived-attribute.ts",
     "./.oxlint-plugins/no-raw-parser-html.ts",
     "./.oxlint-plugins/no-swallowed-item-error.ts",
@@ -2549,6 +2565,7 @@ const config = {
     "./.oxlint-plugins/third-party-notices.ts",
     "./.oxlint-plugins/confine-server-reads.ts",
     "./.oxlint-plugins/no-facade-imports.ts",
+    "./.oxlint-plugins/no-strict-stored-ast.ts",
     "./.oxlint-plugins/no-secret-in-log-sink.ts",
     "./.oxlint-plugins/no-raw-api-url.ts",
     "./.oxlint-plugins/no-raw-resource-uri.ts",
@@ -2776,6 +2793,7 @@ const config = {
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
     "./.oxlint-plugins/no-duplicate-jsx-sibling-key.ts",
     "./.oxlint-plugins/no-lazy-wrapped-content.ts",
+    "./.oxlint-plugins/require-lazy-part.ts",
     "./.oxlint-plugins/bun-test-hygiene.ts",
     "./.oxlint-plugins/test-timing.ts",
     "./.oxlint-plugins/no-same-fixture-member-oracle.ts",
@@ -3657,6 +3675,83 @@ const config = {
           "error",
           { allowedColumnExpressions: ["table.metadata"] },
         ],
+      },
+    },
+    {
+      // Exercise mobile-header-shown-owner against its regression fixture;
+      // the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-shown-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-load-failure-needs-retry against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-load-failure-needs-retry.fixture.tsx",
+      ],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
+      },
+    },
+    {
+      // Exercise mobile-bar-insets-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-bar-insets-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-file-name-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-file-name-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-empty-section against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-empty-section.fixture.tsx"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Exercise mobile-header-items-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-items-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-sized-text-fixed against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-sized-text-fixed.fixture.tsx",
+      ],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // Exercise mobile-chevron-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-chevron-owner.fixture.tsx"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
       },
     },
     {
@@ -5143,6 +5238,7 @@ const config = {
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "packages/ui/src/components/dotted-detail.tsx",
+        "packages/ui/src/components/dotted-detail.native.tsx",
         "packages/ui/src/review/text-mark.tsx",
       ],
       rules: {
@@ -5820,6 +5916,14 @@ const config = {
       },
     },
     {
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/require-lazy-part.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
+      rules: { "require-lazy-part/require-lazy-part": "error" },
+    },
+    {
       // React mounts a Suspense boundary's content in place of its fallback,
       // so a lazy chunk mounted around content already on screen (a reader,
       // a viewer) replaces it, DOM node, scroll position and focus included.
@@ -6320,6 +6424,7 @@ const config = {
         "no-direct-error-toast/no-direct-error-toast": "error",
         "no-rendered-error-translation/no-rendered-error-translation": "error",
         "no-raw-router-invalidation/no-raw-router-invalidation": "error",
+        "require-identity-visual/require-identity-visual": "error",
         "require-matter-affordance/require-matter-affordance": "error",
         "require-matter-option-label/require-matter-option-label": "error",
         "security-guards/no-unsanitized-href": "error",
@@ -6451,6 +6556,70 @@ const config = {
       files: ["apps/mobile/src/**/*.{ts,tsx}"],
       rules: {
         "mobile-window-overlay-owner/mobile-window-overlay-owner": "error",
+      },
+    },
+    {
+      // A failed load is never a dead end.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
+      },
+    },
+    {
+      // Only useBarInsets reads the header's height.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // FileName alone draws a file's name, so it never breaks in its extension.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // EmptyCard takes a page's room, so a section with nothing uses EmptySection.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Only linked-screen-header sets the buttons that iOS alone draws.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Text sized to fit a shape does not scale with the reader's text size
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // A chevron's meaning is named once, in direction-icons
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
+      },
+    },
+    {
+      // The navigator alone says which screens have a header.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
       },
     },
     {
@@ -6627,6 +6796,14 @@ const config = {
     },
     {
       files: [
+        ".oxlint-plugins/__fixtures__/require-identity-visual.fixture.tsx",
+      ],
+      rules: {
+        "require-identity-visual/require-identity-visual": "error",
+      },
+    },
+    {
+      files: [
         ".oxlint-plugins/__fixtures__/require-matter-option-label.fixture.tsx",
       ],
       rules: {
@@ -6773,6 +6950,10 @@ const config = {
     {
       files: [".oxlint-plugins/__fixtures__/no-raw-parser-html.fixture.ts"],
       rules: { "no-raw-parser-html/no-raw-parser-html": "error" },
+    },
+    {
+      files: [".oxlint-plugins/__fixtures__/no-identity-page-abort.fixture.ts"],
+      rules: { "no-identity-page-abort/no-identity-page-abort": "error" },
     },
     {
       files: [
@@ -7768,6 +7949,7 @@ const config = {
         "packages/case-law-adapters/src/**/*.test.ts",
       ],
       rules: {
+        "no-identity-page-abort/no-identity-page-abort": "error",
         "no-literal-decision-court/no-literal-decision-court": "error",
       },
     },

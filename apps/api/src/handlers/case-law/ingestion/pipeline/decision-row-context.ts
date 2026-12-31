@@ -47,8 +47,14 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 import { recordRereadTx } from "../reread-proof";
 
 /** Everything one decision's row write reads, decided before it runs. */
-export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
-  Pick<ObservedDecision, "persistedDecisionDate" | "storageIdentity"> & {
+export type DecisionRowWrite = Omit<
+  DecisionIdentity,
+  "type" | "decisionId" | "ruling"
+> &
+  Pick<
+    ObservedDecision,
+    "printedCaseNumber" | "persistedDecisionDate" | "storageIdentity"
+  > & {
     /** Rechecked against the snapshot the existing update already locks. */
     datePolicyBasis?: {
       storedDate: string | null;

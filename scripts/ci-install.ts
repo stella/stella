@@ -11,7 +11,7 @@ import {
   writeSync,
 } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { cpus, homedir } from "node:os";
 import path from "node:path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
@@ -620,6 +620,13 @@ if (import.meta.main) {
     args.length > 0
       ? args
       : parseInstallFlags(process.env["STELLA_CI_INSTALL_FLAGS"]);
+  // Report once outside the retry loop. Diagnostics must never block an install.
+  try {
+    const model = cpus()[0]?.model.replace(/\s+/gu, " ").trim();
+    console.log(`ci-processor=${model || "unknown"}`);
+  } catch {
+    // The host may not expose processor information.
+  }
   process.exitCode = await runLoggedInstall({
     command: [process.execPath, "install", "--verbose", ...flags],
     env: { ...process.env, ...INSTALL_HTTP_ENV },

@@ -71,8 +71,9 @@ globalThis.fetch = Object.assign(
 );
 
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider, QueryObserver, useSuspenseQuery } =
+const { onlineManager, QueryClientProvider, QueryObserver, useSuspenseQuery } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -218,13 +219,15 @@ const mountPage = async (
   };
 };
 
-const createClient = () =>
-  new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Infinity },
-      mutations: { retry: false },
-    },
+const createClient = () => {
+  const client = createAppQueryClient();
+  const { mutations } = client.getDefaultOptions();
+  client.setDefaultOptions({
+    queries: { retry: false, staleTime: Infinity },
+    mutations: { ...mutations, retry: false },
   });
+  return client;
+};
 
 const nextPost = async (index = 0) => {
   await testing.waitFor(() => expect(posts.length).toBeGreaterThan(index));
@@ -1716,6 +1719,50 @@ test("blurred notes and committed rows flush only once when leaving", async () =
   client.clear();
 });
 
+test("text left without a connection arrives once when it is back", async () => {
+  const client = createClient();
+  warmPage(client);
+  const { view } = await mountPage(RealPage, client);
+  try {
+    onlineManager.setOnline(false);
+    testing.fireEvent.click(
+      view.getByRole("button", {
+        name: `${messages.contacts.fields.firstName} Alice`,
+      }),
+    );
+    testing.fireEvent.change(view.getByDisplayValue("Alice"), {
+      target: { value: "left name" },
+    });
+    testing.fireEvent.change(openNotes(view), {
+      target: { value: "left notes" },
+    });
+    view.unmount();
+    await testing.waitFor(() =>
+      expect(
+        client
+          .getMutationCache()
+          .getAll()
+          .map(({ state }) => state.isPaused),
+      ).toEqual([true, true]),
+    );
+    expect(posts).toHaveLength(0);
+    onlineManager.setOnline(true);
+    await testing.act(async () => {
+      await Promise.all([client.resumePausedMutations(), settlePosts(client)]);
+    });
+    expect(posts.map(({ body }) => body)).toEqual(
+      expect.arrayContaining([
+        { firstName: "left name" },
+        { notes: "left notes" },
+      ]),
+    );
+    expect(posts).toHaveLength(2);
+  } finally {
+    onlineManager.setOnline(true);
+    client.clear();
+  }
+});
+
 /** Alice's open contact, with a last name a colleague filled, changed under
  *  a draft and cleared again. */
 const mountChangedUnderDraft = async (client: Client) => {
@@ -1759,7 +1806,7 @@ test("a field a colleague clears keeps the draft and never saves it unasked", as
   });
   expect(
     await view.findByRole("alertdialog", {
-      name: messages.common.confirmAction,
+      name: messages.common.leaveUnsavedTitle,
     }),
   ).toBeDefined();
   view.unmount();
@@ -1845,6 +1892,55 @@ test("a change to another field meanwhile is read and the save repeated without 
   expect(toast).not.toHaveBeenCalled();
   view.unmount();
   client.clear();
+});
+
+test("a save that waited beside a read of its contact still settles a change made meanwhile", async () => {
+  const client = createClient();
+  warmPage(client);
+  const { view } = await mountPage(RealPage, client);
+  try {
+    const key = contactOptions(ORGANIZATION, A).queryKey;
+    const mine = client.getQueryData(key);
+    if (!mine) {
+      throw new Error("Expected the open contact");
+    }
+    const theirs = { ...mine, updatedAt: NEWER, lastName: "Colleague" };
+    serverContacts.set(A, theirs);
+    onlineManager.setOnline(false);
+    testing.fireEvent.click(
+      view.getByRole("button", {
+        name: `${messages.contacts.fields.firstName} Alice`,
+      }),
+    );
+    const field = view.getByDisplayValue("Alice");
+    testing.fireEvent.change(field, { target: { value: "Alicia" } });
+    testing.fireEvent.blur(field);
+    // Both wait now; the client resumes reads only after the saves are done.
+    const read = client.invalidateQueries({ queryKey: key });
+    await testing.waitFor(() =>
+      expect(client.getQueryState(key)?.fetchStatus).toBe("paused"),
+    );
+    expect(posts).toHaveLength(0);
+
+    await testing.act(async () => onlineManager.setOnline(true));
+    const first = await nextPost();
+    await testing.act(async () => first.response.resolve(changedAnswer()));
+    const second = await nextPost(1);
+    expect(second.body).toEqual({ firstName: "Alicia" });
+    expect(second.expectedUpdatedAt).toBe(NEWER);
+    serverContacts.set(A, { ...theirs, firstName: "Alicia" });
+    await settlePosts(client);
+    await read;
+    expect(
+      await view.findByRole("button", {
+        name: `${messages.contacts.fields.firstName} Alicia`,
+      }),
+    ).toBeDefined();
+  } finally {
+    onlineManager.setOnline(true);
+    view.unmount();
+    client.clear();
+  }
 });
 
 test("a change to the saved field meanwhile shows both texts, and once more if it changes again", async () => {

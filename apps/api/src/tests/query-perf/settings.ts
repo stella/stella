@@ -33,11 +33,14 @@ export const QUERY_PERF_FULL_SAMPLE_ROWS = 300 * statisticsTarget;
 
 // Startup settings cover seed, VACUUM, policy DDL and database DDL outside
 // transactions. Every ANALYZE a fixture runs uses the committed statistics
-// target, so the seed's statistics are the same on every run.
+// target, so the seed's statistics are the same on every run. VACUUM marks a
+// page all-visible only once the commit of its rows is flushed; without a
+// synchronous commit, an index-only scan's heap reads depend on that timing.
 export const QUERY_PERF_CONNECTION_SETTINGS = {
   statement_timeout: 30_000,
   lock_timeout: 3000,
   default_statistics_target: statisticsTarget,
+  synchronous_commit: "on",
 } as const;
 /**
  * A template copy (`CREATE DATABASE ... TEMPLATE`) copies a whole database:

@@ -15,6 +15,7 @@ import { Badge } from "@stll/ui/badge";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -241,21 +242,28 @@ const ExtractFactsForm = ({
           </Field>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={entityIds.length === 0}
-            disabledReason={t("avt.extraction.selectDocument")}
-            loading={extraction.starting}
-            type="submit"
-          >
-            {sizeConfirmation === null
-              ? t("avt.extraction.submit", { count: entityIds.length })
-              : t("avt.extraction.confirmStart", {
-                  units: sizeConfirmation.estimatedUnits,
-                })}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={entityIds.length === 0}
+                disabledReason={t("avt.extraction.selectDocument")}
+                loading={extraction.starting}
+                type="submit"
+              >
+                {sizeConfirmation === null
+                  ? t("avt.extraction.submit", { count: entityIds.length })
+                  : t("avt.extraction.confirmStart", {
+                      units: sizeConfirmation.estimatedUnits,
+                    })}
+              </Button>
+            }
+          />
         </DialogFooter>
       </Form>
     </>

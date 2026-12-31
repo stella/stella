@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { stripDirectionalControls } from "@stll/ui/bidi-text";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -140,8 +141,7 @@ const ConnectedAppRow = ({
         description={group.grants
           .map(
             ({ organizationName }) =>
-              organizationName &&
-              `\u2068${stripDirectionalControls(organizationName)}\u2069`,
+              organizationName && isolatedText(organizationName),
           )
           .filter(Boolean)
           .join(" · ")}
@@ -197,7 +197,7 @@ const GrantRow = ({
   );
   const details = [
     connection.organizationName
-      ? `\u2068${stripDirectionalControls(connection.organizationName)}\u2069`
+      ? isolatedText(connection.organizationName)
       : undefined,
     connected,
     timestamp,
@@ -322,18 +322,25 @@ const GrantRow = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            loading={disconnect.isPending}
-            onClick={() => {
-              disconnect.mutate();
-            }}
-            variant="destructive"
-          >
-            {t("common.removeAccess")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                loading={disconnect.isPending}
+                onClick={() => {
+                  disconnect.mutate();
+                }}
+                variant="destructive"
+              >
+                {t("common.removeAccess")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

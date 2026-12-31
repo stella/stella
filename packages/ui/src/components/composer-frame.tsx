@@ -101,8 +101,9 @@ type ComposerSurface = "page" | "document";
 
 const COMPOSER_SURFACE_CLASS = {
   page: "",
-  // Floating over a document: a shadow ring and the document's own paper.
-  document: cn("shadow-floating-ring", DOC_FLOAT_SURFACE_CLASS),
+  // Floating over a document: the document's own paper, see-through. The box
+  // draws the edge, because its colour tells the composer's state.
+  document: cn("[--soft-surface-line:0px]", DOC_FLOAT_SURFACE_CLASS),
 } as const satisfies Record<ComposerSurface, string>;
 
 type ComposerFrameProps = Omit<
@@ -217,7 +218,9 @@ export const ComposerFrame = ({
               {placeholder !== undefined && (
                 <div
                   className={cn(
-                    "text-foreground-placeholder pointer-events-none absolute inset-x-0 top-0 flex h-5 min-w-0 items-center gap-2",
+                    // Clipped to its line: its own line height can be a pixel
+                    // taller, and an empty composer must have nothing to scroll.
+                    "text-foreground-placeholder pointer-events-none absolute inset-x-0 top-0 flex h-5 min-w-0 items-center gap-2 overflow-clip",
                     // Positioned against the padding box, so it takes the
                     // text's own end inset to stop where typed text wraps.
                     COMPOSER_TEXT_CONTENT_CLASS[layout],

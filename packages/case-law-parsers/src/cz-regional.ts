@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-regional] Recorded pages read identically. Brackets without an element name stay in the text.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
@@ -130,7 +131,7 @@ export const parseRegionalDecision = (
     // operative words): read as markup, its tags leave and its references
     // are decoded once, as for any publisher HTML.
     return withoutPageFurniture(
-      stripHtml(fallbackText)
+      stripHtml({ html: fallbackText })
         .split(/\r?\n/u)
         .map((line) => line.trim())
         .filter((plainText) => plainText.length > 0)

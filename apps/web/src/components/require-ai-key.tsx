@@ -16,6 +16,7 @@ import {
 } from "@stll/api-contract/organization-ai-availability";
 import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -80,7 +81,7 @@ import {
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
-import { queryView } from "@/lib/query-view.logic";
+import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -706,10 +707,9 @@ export const AIKeyRequiredDialog = ({
   });
   const latestOpen = useLatest(open);
   // Whether a refused save's edits now sit on the configuration stored since.
-  // Unread, the configuration query above reports why.
-  const [afterRefusal, setAfterRefusal] = useState<"merged" | "unread">(
-    "merged",
-  );
+  const [afterRefusal, setAfterRefusal] = useState<
+    { type: "merged" } | { type: "unread"; error: unknown }
+  >({ type: "merged" });
   const saveMutation = useMutation({
     mutationFn: saveAIConfig,
     onSuccess: async (data) => {
@@ -743,7 +743,11 @@ export const AIKeyRequiredDialog = ({
         if (latest.isOk()) {
           rebaseOnto(latest.value);
         }
-        setAfterRefusal(latest.isOk() ? "merged" : "unread");
+        setAfterRefusal(
+          latest.isOk()
+            ? { type: "merged" }
+            : { type: "unread", error: latest.error },
+        );
         return;
       }
       analytics.captureError(error, {
@@ -756,6 +760,10 @@ export const AIKeyRequiredDialog = ({
       });
     },
   });
+  // The configuration query above reports why, unless it only waits for the
+  // connection.
+  const isUnread =
+    isAIConfigConflict(saveMutation.error) && afterRefusal.type === "unread";
   const formId = useId();
   const refusals = providerRefusalsFromThrown(saveMutation.error);
 
@@ -864,18 +872,15 @@ export const AIKeyRequiredDialog = ({
 
               {saveMutation.isError &&
                 refusals.length === 0 &&
-                !(
-                  isAIConfigConflict(saveMutation.error) &&
-                  afterRefusal === "unread"
-                ) && (
+                !(isUnread && queryViewError(configView) !== undefined) && (
                   <p
                     className="text-destructive-foreground text-sm"
                     role="alert"
                   >
-                    {isAIConfigConflict(saveMutation.error)
+                    {isAIConfigConflict(saveMutation.error) && !isUnread
                       ? tOrganization("aiConfig.changedMeanwhile")
                       : userErrorFromThrown(
-                          saveMutation.error,
+                          isUnread ? afterRefusal.error : saveMutation.error,
                           tErrors("actionFailed"),
                         )}
                   </p>
@@ -889,24 +894,33 @@ export const AIKeyRequiredDialog = ({
           )}
         </div>
         <DialogFooter className="px-4 py-3">
-          <DialogClose render={<Button variant="ghost" />}>
-            {tCommon("cancel")}
-          </DialogClose>
-          <Button
-            disabled={!canSave}
-            disabledReason={aiConfigDisabledReason({
-              configStatus: configQuery.status,
-              defaultsStatus: defaultsView.type,
-              tCommon,
-              t,
-              tOrganization,
-            })}
-            loading={saveMutation.isPending}
-            onClick={() => saveMutation.mutate()}
-            title={configRefusalKey === null ? undefined : t(configRefusalKey)}
-          >
-            {tOrganization("aiConfig.configure")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {tCommon("cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={!canSave}
+                disabledReason={aiConfigDisabledReason({
+                  configStatus: configQuery.status,
+                  defaultsStatus: defaultsView.type,
+                  tCommon,
+                  t,
+                  tOrganization,
+                })}
+                loading={saveMutation.isPending}
+                onClick={() => saveMutation.mutate()}
+                title={
+                  configRefusalKey === null ? undefined : t(configRefusalKey)
+                }
+              >
+                {tOrganization("aiConfig.configure")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

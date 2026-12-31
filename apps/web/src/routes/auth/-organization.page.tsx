@@ -59,6 +59,10 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import {
+  isOrganizationSignInRequired,
+  openAnotherSignIn,
+} from "@/lib/errors/session-expired";
+import {
   notifyAuthClientError,
   notifyUserError,
 } from "@/lib/errors/user-toast";
@@ -68,13 +72,18 @@ import {
   getSignedOauthQuery,
   hasOauthPrompt,
 } from "@/lib/oauth-provider";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { organizationLogoSrc } from "@/lib/organization/logo";
-import { organizationListOptions } from "@/lib/organization/queries";
 import { getOrganizationSchema } from "@/lib/organization/utils";
 import { queryView } from "@/lib/query-view.logic";
-import { destinationNavigation, onboardingNavigation } from "@/lib/redirect";
+import {
+  destinationNavigation,
+  onboardingNavigation,
+  requestedOrganization,
+} from "@/lib/redirect";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
+import { organizationListDetail } from "./-organization-list.logic";
 import {
   OrganizationPageShell,
   OrganizationPending,
@@ -120,6 +129,7 @@ export function OrganizationPage() {
 }
 
 const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
+  const t = useTranslations();
   const userId = routeApi.useRouteContext({ select: (ctx) => ctx.userId });
   const organizationView = queryView(useQuery(organizationListOptions(userId)));
   const redirectTo = routeApi.useSearch({
@@ -142,6 +152,21 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
 
   if (!hydrated || organizationView.type === "pending") {
     return <OrganizationPending />;
+  }
+  if (
+    organizationView.type === "error" &&
+    isOrganizationSignInRequired(organizationView.error)
+  ) {
+    return (
+      <OrganizationPageShell>
+        <p>{t("session.sso.accessLost")}</p>
+        <Button
+          onClick={() => openAnotherSignIn(redirectTo ?? "/", signedOauthQuery)}
+        >
+          {t("auth.sso.signInAnotherWay")}
+        </Button>
+      </OrganizationPageShell>
+    );
   }
 
   if (
@@ -259,6 +284,8 @@ const OrganizationList = ({
 }: OrganizationListProps) => {
   const t = useTranslations();
   const redirectTo = routeApi.useSearch({ select: (s) => s.redirectTo ?? "/" });
+  const requested = requestedOrganization(redirectTo);
+  const created = organizations.find((org) => org.id === requested);
   const analytics = useAnalytics();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -278,7 +305,7 @@ const OrganizationList = ({
           isOauthPostLogin,
           navigate,
           queryClient,
-          redirectTo,
+          redirectTo: requested ? "/" : redirectTo,
           status: "selected",
         });
         if (refreshed.isErr()) {
@@ -297,7 +324,9 @@ const OrganizationList = ({
   // Auto-select when there is only one organization, unless the client asked
   // for account selection.
   const singleOrg =
-    organizations.length === 1 && !isAccountSelection ? organizations[0] : null;
+    organizations.length === 1 && !isAccountSelection && !requested
+      ? organizations[0]
+      : null;
   const autoSelected = useRef(false);
   useExternalSyncEffect(() => {
     if (singleOrg && !autoSelected.current && !isSelectPending) {
@@ -317,8 +346,11 @@ const OrganizationList = ({
       account={<SignedInAccount />}
       switchAccount={<SwitchAccount disabled={isSelectPending} />}
     >
-      {organizations.map((org) => {
+      {/* A link may suggest a membership. Only the member can switch to it. */}
+      {(created ? [created] : organizations).map((org) => {
         const logo = organizationLogoSrc(org.logo);
+        const detail = organizationListDetail(org, organizations);
+        const surface = created ? "chosen" : "plain";
         return (
           <ListItem
             key={org.id}
@@ -330,7 +362,7 @@ const OrganizationList = ({
                 variant="plain"
               />
             }
-            surface={isSelectPending ? "unavailable" : "plain"}
+            surface={isSelectPending ? "unavailable" : surface}
           >
             <Avatar aria-hidden="true" className="size-8">
               {logo ? <AvatarImage alt="" src={logo} /> : null}
@@ -338,7 +370,9 @@ const OrganizationList = ({
             </Avatar>
             <ListItemContent>
               <ListItemTitle>{org.name}</ListItemTitle>
-              <ListItemDescription>{org.slug}</ListItemDescription>
+              {detail !== null && (
+                <ListItemDescription>{detail}</ListItemDescription>
+              )}
             </ListItemContent>
           </ListItem>
         );

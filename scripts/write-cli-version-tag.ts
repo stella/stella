@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 
-// Release step: the CLI's version tag, written once production serves the
-// release.
+// Release step: the CLI's version tags, written once production serves the
+// release: the package's own (`@stll/cli@X.Y.Z`) and the one its standalone
+// executables are released under (`cli-vX.Y.Z`).
 //
 // publish-npm.yml publishes the CLI from the release commit, and its release
 // workflow creates the package's version tag (`@stll/cli@X.Y.Z`) on that
@@ -40,6 +41,8 @@ import {
 } from "./promoted-release-policy";
 
 const CLI_MANIFEST_PATH = "packages/cli/package.json";
+/** The GitHub release of a CLI version's standalone executables. */
+export const cliReleaseTag = (version: string) => `cli-v${version}`;
 const PLAIN_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 const PACKAGE_NAME = /^@[a-z0-9-]+\/[a-z0-9-]+$/u;
 const COMMIT_SHA = /^[0-9a-f]{40}$/u;
@@ -261,28 +264,12 @@ const readIntroducedVersion = (
   return { status: "read", name, version, previousRef: previous.ref };
 };
 
-export const writeCliVersionTag = ({
-  repo,
-  releaseRef,
-  releaseSha,
-  gh,
-}: {
-  repo: string;
-  releaseRef: string;
-  releaseSha: string;
-  gh: Gh;
-}): CliTagOutcome => {
-  if (!STABLE_RELEASE_TAG.test(releaseRef)) {
-    return { kind: "skipped", reason: `${releaseRef} is not a final release` };
-  }
-  const cli = readIntroducedVersion(gh, repo, releaseRef, releaseSha);
-  if (cli.status === "done") {
-    return cli.outcome;
-  }
-  const tag = `${cli.name}@${cli.version}`;
+type WriteTagOptions = { repo: string; tag: string; sha: string; gh: Gh };
+
+const writeTag = ({ repo, tag, sha, gh }: WriteTagOptions): CliTagOutcome => {
   const existing = readTagTarget(gh, repo, tag);
   if (existing.status === "found") {
-    return { kind: "present", tag, sha: releaseSha, target: existing.value };
+    return { kind: "present", tag, sha, target: existing.value };
   }
   if (existing.status === "unreadable") {
     return {
@@ -299,21 +286,46 @@ export const writeCliVersionTag = ({
     "-f",
     `ref=refs/tags/${tag}`,
     "-f",
-    `sha=${releaseSha}`,
+    `sha=${sha}`,
   ]);
   if (created.ok) {
-    return { kind: "created", tag, sha: releaseSha };
+    return { kind: "created", tag, sha };
   }
   // Another writer created it in between: report where it points.
   if (created.httpStatus === HTTP_UNPROCESSABLE) {
-    return reportExisting(gh, repo, tag, releaseSha);
+    return reportExisting(gh, repo, tag, sha);
   }
   return {
     kind: "refused",
     tag,
-    sha: releaseSha,
+    sha,
     message: httpFailure(created.httpStatus),
   };
+};
+
+export const writeCliVersionTags = ({
+  repo,
+  releaseRef,
+  releaseSha,
+  gh,
+}: {
+  repo: string;
+  releaseRef: string;
+  releaseSha: string;
+  gh: Gh;
+}): readonly CliTagOutcome[] => {
+  if (!STABLE_RELEASE_TAG.test(releaseRef)) {
+    return [
+      { kind: "skipped", reason: `${releaseRef} is not a final release` },
+    ];
+  }
+  const cli = readIntroducedVersion(gh, repo, releaseRef, releaseSha);
+  if (cli.status === "done") {
+    return [cli.outcome];
+  }
+  return [`${cli.name}@${cli.version}`, cliReleaseTag(cli.version)].map((tag) =>
+    writeTag({ repo, tag, sha: releaseSha, gh }),
+  );
 };
 
 export const describeOutcome = (
@@ -400,14 +412,22 @@ if (import.meta.main) {
     );
     process.exit(2);
   }
-  const { line, warning } = describeOutcome(
-    writeCliVersionTag({ repo, releaseRef, releaseSha, gh: ghCommand() }),
-  );
-  console.log(
-    warning ? `::warning::CLI version tag ${line}` : `CLI version tag ${line}`,
-  );
   const summary = process.env["GITHUB_STEP_SUMMARY"];
-  if (summary) {
-    appendFileSync(summary, `CLI version tag: ${line}\n`);
+  const outcomes = writeCliVersionTags({
+    repo,
+    releaseRef,
+    releaseSha,
+    gh: ghCommand(),
+  });
+  for (const outcome of outcomes) {
+    const { line, warning } = describeOutcome(outcome);
+    console.log(
+      warning
+        ? `::warning::CLI version tag ${line}`
+        : `CLI version tag ${line}`,
+    );
+    if (summary) {
+      appendFileSync(summary, `CLI version tag: ${line}\n`);
+    }
   }
 }

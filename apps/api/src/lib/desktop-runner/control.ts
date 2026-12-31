@@ -2,6 +2,10 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import type {
+  ChatAgentPermissionSubjectType,
+  RunAgentPermissions,
+} from "@stll/api-contract/chat-agent-permission-subject";
 import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tasks";
 import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-run-request";
@@ -28,6 +32,7 @@ import {
   type DesktopRunnerServerMessage,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerTiming,
+  understoodAgentPermissions,
 } from "@stll/api-contract/desktop-runner";
 import {
   listsLocalRunNetworkHosts,
@@ -157,6 +162,8 @@ export type PickedDesktop =
       /** The computer's linked folders, and those runs may work in. */
       linkedFolders: readonly DesktopRunnerLinkedFolder[];
       approvedFolderIds: readonly string[];
+      /** The kinds of standing permission the computer understands. */
+      agentPermissionTypes: readonly ChatAgentPermissionSubjectType[];
     }
   /** No computer of the member has an open runner socket. */
   | { type: "no_computer" }
@@ -197,6 +204,11 @@ export type StartLocalRunInput = {
    * the run starts; the computer's browser gate reads them.
    */
   browserSiteGrants: readonly string[];
+  /**
+   * What the member lets the run's agent do without asking, of the kinds the
+   * computer said it understands (`PickedDesktop.agentPermissionTypes`).
+   */
+  agentPermissions: RunAgentPermissions;
   /**
    * What the organization lets the run reach on the internet, as stored when
    * the turn starts. A limited run goes only to a computer that keeps it.
@@ -265,6 +277,13 @@ type StartCompletionRunInput = {
    */
   attachments?: readonly LocalRunAttachment[];
   outputSchema?: CompletionRunStart["outputSchema"];
+  /**
+   * Matters whose content the completion draws on (for example a matter-scoped
+   * chat's own workspace and referenced matters). Recording them lets
+   * `runReachesItsMattersSql` revoke the completion run before attachment
+   * links are signed or redelivered if matter access changes.
+   */
+  workspaceIds?: readonly SafeId<"workspace">[];
   /** Optional override for interactive consult runs so they do not starve background actions. */
   maxOpenCompletions?: number;
 };
@@ -454,6 +473,7 @@ const pickDesktop = async (
         harness: report,
         linkedFolders: runner.linkedFolders,
         approvedFolderIds: runner.approvedFolderIds,
+        agentPermissionTypes: understoodAgentPermissions(runner.capabilities),
       });
     }
   }
@@ -557,6 +577,11 @@ const buildRunStartPayloads = (input: StartLocalRunInput, runId: string) => {
       fs: DESKTOP_RUNNER_RUN_SANDBOX.chat.fs,
       approvals: input.approvals,
       browserSiteGrants: input.browserSiteGrants,
+      // A computer that understands no kind is sent a run as before.
+      ...(input.agentPermissions.granted.length > 0 ||
+      input.agentPermissions.offered.length > 0
+        ? { agentPermissions: input.agentPermissions }
+        : {}),
     },
     mcp: input.mcp,
   } as const;
@@ -734,8 +759,12 @@ const startCompletionRun = async (
             ? {}
             : { maxOpenCompletions: input.maxOpenCompletions }),
         },
-        // No MCP token reaches a completion run, so it reaches no workspace.
-        workspaceIds: [],
+        // No MCP token reaches a completion run, but chat-originated
+        // completions may still carry matter-derived content and attachments.
+        workspaceIds:
+          input.workspaceIds === undefined
+            ? []
+            : [...new Set(input.workspaceIds)],
         linkedFolderId: null,
         chat: null,
         payload: { plain: message, withNote: message },

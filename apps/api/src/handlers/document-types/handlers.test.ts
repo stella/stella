@@ -215,10 +215,14 @@ describe("document-types write handlers", () => {
     ]);
   });
 
-  test("create: same label twice yields distinct keys and increasing sortOrder", async () => {
+  test("create: a name another type had before yields a distinct key and a later sortOrder", async () => {
     const context = createOrgContext(ids.orgA, ids.userA1);
 
     const first = await createType(context, "NDA");
+    await runHandler(updateDocumentType, context, {
+      params: { documentTypeId: first.id },
+      body: { label: "Confidentiality agreement" },
+    });
     const second = await createType(context, "NDA");
 
     expect(first.key).toBe("nda");

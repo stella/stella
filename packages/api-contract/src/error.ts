@@ -109,6 +109,7 @@ export const CHAT_INPUT_REFUSAL_CODE = {
   imageInvalid: "bedrock_image_invalid",
   imageUnsupported: "image_input_unsupported",
   pdfHiddenText: "chat_pdf_hidden_text",
+  pdfNotChecked: "chat_pdf_not_checked",
   toolsUnsupported: "chat_tools_unsupported",
 } as const;
 
@@ -193,6 +194,11 @@ export const PREVIEW_UNAVAILABLE_ERROR_CODE = "preview_unavailable" as const;
 
 export const API_FILE_SECURITY_REJECTED_ERROR_CODE =
   "file_security_rejected" as const;
+
+export const DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE =
+  "document_processing_limit_exceeded" as const;
+
+export const SERVICE_BUSY_CODE = "service_busy" as const;
 
 export const FILE_SECURITY_REMEDIATION = {
   removeAttachedTemplate: "remove_attached_template",
@@ -311,13 +317,20 @@ export const parseApiErrorValue = (input: unknown): ApiErrorValue => {
   return result;
 };
 
-const ERROR_TEXT_KEYS = new Set(["code", "message"]);
+// Refusal details belong to the authorized billing dialog, never diagnostics.
+const NON_DETAIL_KEYS = new Set([
+  "code",
+  "message",
+  "blockedInvoiceNumbers",
+  "existingInvoice",
+  "blockedInvoiceDocuments",
+]);
 
 const pickErrorDetails = (
   value: ApiErrorObjectValue,
 ): Record<string, unknown> | undefined => {
   const entries = Object.entries(value).filter(
-    ([key]) => !ERROR_TEXT_KEYS.has(key),
+    ([key]) => !NON_DETAIL_KEYS.has(key),
   );
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
 };

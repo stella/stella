@@ -724,6 +724,8 @@ describe("Part A: End-to-end legal-grounding & citation-pipeline golden replay",
             return `[${target.blockId}]`;
           case "pdf-passage":
             return `[${target.text}]`;
+          case "document-version":
+            return `[${target.mimeType}]`;
           default:
             target satisfies never;
             return panic("unknown source citation target");

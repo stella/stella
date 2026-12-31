@@ -209,11 +209,22 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 } else {
-  // timeout: two whole moves over Postgres and fake storage, each waiting for the other's matters.
-  test("two documents that swap matters at the same time both arrive", async () => {
+  type OpenClient = Parameters<
+    Parameters<typeof withGatedTestClients>[1]
+  >[0]["openClient"];
+  type TwoMatters = {
+    db: GatedTestDb;
+    openClient: OpenClient;
+    fake: ReturnType<typeof startFakeS3>;
+    owner: Owner & { files: GatedTestDb };
+    older: Matter;
+    newer: Matter;
+  };
+
+  /** Two matters of one owner, each with a document, for as long as `run`. */
+  const withTwoMatters = async (run: (matters: TwoMatters) => Promise<void>) =>
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
-      const holder = openClient();
       const organizationId = mintAuthProviderId<"organization">();
       const userId = mintAuthProviderId<"user">();
       const fake = startFakeS3();
@@ -237,11 +248,38 @@ if (!databaseUrl || !runPostgresTests) {
           organizationId,
           name: "Newer",
         });
+        await run({
+          db,
+          openClient,
+          fake,
+          owner: { organizationId, userId, files: db },
+          older,
+          newer,
+        });
+      } finally {
+        fake.stop();
+        await deleteOrganizationsForTest(db, [organizationId]);
+        await db.delete(user).where(eq(user.id, userId));
+      }
+    });
+
+  const namesIn = async (db: GatedTestDb, { workspaceId }: Matter) =>
+    (
+      await db
+        .select({ name: entities.name })
+        .from(entities)
+        .where(eq(entities.workspaceId, workspaceId))
+    ).map(({ name }) => name);
+
+  // timeout: two whole moves over Postgres and fake storage, each waiting for the other's matters.
+  test("two documents that swap matters at the same time both arrive", async () => {
+    await withTwoMatters(
+      async ({ db, openClient, fake, owner, older, newer }) => {
+        const holder = openClient();
         expect(older.workspaceId < newer.workspaceId).toBe(true);
         const copies = [older, newer].map(({ workspaceId }) =>
           fake.holdNext({ method: "COPY", keyIncludes: workspaceId }),
         );
-        const owner = { organizationId, userId, files: db };
         const moves = [
           await startMove({
             ...owner,
@@ -285,20 +323,48 @@ if (!databaseUrl || !runPostgresTests) {
         for (const { done } of moves) {
           expect(await done).toHaveProperty("entityId");
         }
-        const names = async ({ workspaceId }: Matter) =>
-          (
-            await db
-              .select({ name: entities.name })
-              .from(entities)
-              .where(eq(entities.workspaceId, workspaceId))
-          ).map(({ name }) => name);
-        expect(await names(older)).toEqual(["Newer.txt"]);
-        expect(await names(newer)).toEqual(["Older.txt"]);
+        expect(await namesIn(db, older)).toEqual(["Newer.txt"]);
+        expect(await namesIn(db, newer)).toEqual(["Older.txt"]);
+      },
+    );
+  }, 30_000);
+
+  // timeout: a whole move over Postgres and fake storage beside an open deletion.
+  test("a move does not wait for a column that is being deleted", async () => {
+    await withTwoMatters(async ({ db, openClient, owner, older, newer }) => {
+      const deleting = openWork(
+        openClient().db,
+        async (tx) =>
+          await tx
+            .select({ id: properties.id })
+            .from(properties)
+            .where(eq(properties.workspaceId, newer.workspaceId))
+            .for("update"),
+      );
+      try {
+        await deleting.worked;
+        const { pid, done } = await startMove({
+          ...owner,
+          mover: openClient({ max: 1 }).db,
+          source: older,
+          target: newer,
+        });
+        // A deletion may need another column the move holds, so neither
+        // may wait for the other.
+        await waitUntilWaitingOrSettled(db, {
+          waits: isWaiting(pid),
+          settles: done,
+        });
+        expect(Bun.peek.status(done)).toBe("fulfilled");
+        expect(await done).toMatchObject({
+          code: 409,
+          response: { code: "entity_transfer_source_changed", retryable: true },
+        });
       } finally {
-        fake.stop();
-        await deleteOrganizationsForTest(db, [organizationId]);
-        await db.delete(user).where(eq(user.id, userId));
+        await deleting.finish();
       }
+      expect(await namesIn(db, older)).toEqual(["Older.txt"]);
+      expect(await namesIn(db, newer)).toEqual(["Newer.txt"]);
     });
   }, 30_000);
 }

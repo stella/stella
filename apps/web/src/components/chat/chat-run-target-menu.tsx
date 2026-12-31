@@ -65,6 +65,7 @@ import {
   sameRunTarget,
   withRunFolder,
 } from "@/components/chat/chat-run-target-menu.logic";
+import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { localRunnersOptions } from "@/features/chat/queries";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -573,7 +574,9 @@ export const ChatRunTargetMenu = ({
           <MenuRadioGroup
             value={chosen === null ? null : runOnPlaceValue(chosen)}
           >
-            <MenuGroupLabel>{t("chat.runOn.agent")}</MenuGroupLabel>
+            <MenuGroupLabel>
+              {t("settings.account.betaLocalAgents")}
+            </MenuGroupLabel>
             {runnersView.type === "error" && (
               <ReadinessRetry retry={runnersView.retry} />
             )}
@@ -821,6 +824,7 @@ const LinkedFolderItem = ({
       onClick={onChoose}
       value={option.folder.linkId}
     >
+      <EntityKindIcon className="size-3.5 shrink-0" kind="folder" />
       <span className="flex min-w-0 flex-col py-0.5">
         <TruncatedText render={<BidiText as="span" />}>
           {option.folder.name}

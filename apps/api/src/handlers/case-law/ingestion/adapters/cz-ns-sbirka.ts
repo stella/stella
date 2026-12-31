@@ -1,7 +1,11 @@
+// parser-output-unchanged: Settle publisher reads after validation without changing parsed decisions.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { caseNumberKeysMatch } from "@stll/api-contract/case-number-match-key";
+import { directoryCourtsNamed } from "@stll/api-contract/court-citation-aliases";
+import type { DirectoryCourt } from "@stll/api-contract/court-citation-directory";
 import {
   czNsCollectionIdentifierValues,
   formatCzNsCollectionCitation,
@@ -9,6 +13,7 @@ import {
 import {
   DECISION_DOCKET_GRAMMARS,
   formatDecisionDocket,
+  type ParsedDecisionDocket,
 } from "@stll/api-contract/decision-docket-grammar";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
@@ -36,7 +41,7 @@ import {
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
-  defineSourceAdapter,
+  decisionFields,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -70,6 +75,8 @@ import {
   type ItemBuildFailure,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   CZ_NS_SBIRKA_TEXT_HEADING,
@@ -280,14 +287,13 @@ const TITLE_DECISION_TYPES = [
 const decisionTypeOfTitle = (head: string | undefined): string | undefined =>
   head === undefined
     ? undefined
-    : TITLE_DECISION_TYPES.find((type) => head.startsWith(`${type} `));
+    : TITLE_DECISION_TYPES.find((type) => `${head} `.startsWith(`${type} `));
 
 /**
  * The court a heading names, in the nominative: "Usnesení Krajského soudu v
  * Hradci Králové" names "Krajský soud v Hradci Králové". A court's name opens
  * with an adjective in the genitive (`-ého`, `-ího`) before `soudu`, and the
- * rest of the name (the seat, `ČSSR`) does not decline. Read only for an
- * entry whose page states no `Soud` row.
+ * rest of the name (the seat, `ČSSR`) does not decline.
  */
 const CAPITALISED = /^\p{Lu}/u;
 const GENITIVE_ENDINGS = { ého: "ý", ího: "í" } as const;
@@ -444,6 +450,218 @@ export const czNsSbirkaDockets = (stated: string): Dockets => {
   };
 };
 
+// The CZE grammar accepts open-ended register names. Only these known
+// lower-court registers disqualify an NS attribution.
+const LOWER_REGISTERS = new Set(["co", "to", "cmo", "tmo"]);
+
+// Expand shared prefixes and trailing years for comparison only. Every
+// expanded member must be a complete CZE docket, even in a mixed list.
+const docketKeys = (stated: string) => {
+  const keys: ParsedDecisionDocket[] = [];
+  let prefix = "";
+  const pending: string[] = [];
+  for (const token of stated.replaceAll(" a ", ",").split(",")) {
+    const part = splitCaseReference(token.trim()).caseNumber;
+    const space = part.lastIndexOf(" ");
+    if (space !== -1) {
+      if (pending.length > 0) {
+        return undefined;
+      }
+      prefix = part.slice(0, space + 1);
+    }
+    const slash = part.indexOf("/");
+    if (slash === -1) {
+      pending.push(part.slice(space + 1));
+      continue;
+    }
+    pending.push(part.slice(space + 1, slash));
+    for (const number of pending) {
+      const parsed = DECISION_DOCKET_GRAMMARS.CZE.parse(
+        prefix + number + part.slice(slash),
+      );
+      if (!parsed) {
+        return undefined;
+      }
+      keys.push(parsed);
+    }
+    pending.length = 0;
+  }
+  return pending.length === 0 ? keys : undefined;
+};
+
+const uniqueCourt = (name: string) => {
+  const [court, ...others] = directoryCourtsNamed("CZE", name);
+  return others.length === 0 ? court : undefined;
+};
+
+const GENERIC_DECISION_TYPE = "rozhodnutí";
+
+type CitedDecision = {
+  date: string;
+  decisionType: string | undefined;
+  keys: ParsedDecisionDocket[];
+};
+
+// Only a citation of this decision can refine its court. A joined entry
+// may be cited by a subset, but no member may belong to another decision.
+// A court the directory does not know contradicts nothing and is passed over.
+const ownCitation = (
+  text: string,
+  { date, decisionType, keys }: CitedDecision,
+) => {
+  if (!text.startsWith("(") || !(text.endsWith(")") || text.endsWith(")."))) {
+    return undefined;
+  }
+  const line = titleParts(
+    text
+      .slice(1, text.lastIndexOf(")"))
+      .replace(/\.$/u, "")
+      .replace(" z ", () => TITLE_DATE_MARK),
+  );
+  const type = decisionTypeOfTitle(line.head);
+  if (
+    !type ||
+    !line.head ||
+    !line.date ||
+    !line.docket ||
+    parseCeDate(line.date) !== date
+  ) {
+    return undefined;
+  }
+  // One docket can carry a judgment and an order of the same day. A generic
+  // word names either.
+  const kinds = new Set(
+    [type.toLocaleLowerCase("cs"), decisionType].filter(
+      (kind) => kind !== undefined && kind !== GENERIC_DECISION_TYPE,
+    ),
+  );
+  if (kinds.size > 1) {
+    return undefined;
+  }
+  const members = docketKeys(line.docket);
+  if (
+    !members?.every((member) =>
+      keys.some(
+        (key) =>
+          caseNumberKeysMatch(key.canonical, member.canonical) &&
+          (key.filingYear.type !== "known" ||
+            member.filingYear.type !== "known" ||
+            key.filingYear.year === member.filingYear.year),
+      ),
+    )
+  ) {
+    return undefined;
+  }
+  return uniqueCourt(line.head.slice(type.length).trim());
+};
+
+const branchOf = (branch: DirectoryCourt, parent: DirectoryCourt | undefined) =>
+  branch.branch !== undefined &&
+  parent !== undefined &&
+  !parent.branch &&
+  branch.head === parent.head &&
+  branch.seat?.nominative === parent.seat?.nominative;
+
+const isLowerDocket = ({ canonical }: ParsedDecisionDocket) =>
+  LOWER_REGISTERS.has(
+    canonical
+      .split("")
+      .filter((c) => c >= "a" && c <= "z")
+      .join(""),
+  );
+
+/** The court the page's own citations name; a branch outlasts its parent. */
+const citedCourt = (html: string, decision: CitedDecision) => {
+  const $ = load(html);
+  let cited: DirectoryCourt | undefined;
+  for (const paragraph of $("p").toArray()) {
+    const text = visibleHtmlText($(paragraph)).replace(/\s+/gu, " ").trim();
+    const candidate = ownCitation(text, decision);
+    if (candidate === undefined) {
+      continue;
+    }
+    if (!cited || branchOf(candidate, cited)) {
+      cited = candidate;
+    } else if (candidate.name !== cited.name && !branchOf(cited, candidate)) {
+      return "conflicting";
+    }
+  }
+  return cited;
+};
+
+type CollectionCourtOptions = {
+  court: string;
+  ecli: string | undefined;
+  printed: (string | undefined)[];
+  dockets: Dockets;
+  date: string | undefined;
+  decisionType: string | undefined;
+  html: string | undefined;
+};
+
+const collectionCourt = ({
+  court,
+  ecli,
+  printed,
+  dockets,
+  date,
+  decisionType,
+  html,
+}: CollectionCourtOptions) => {
+  const keys = docketKeys(
+    [dockets.caseNumber, ...dockets.additionalCaseNumbers].join(
+      DOCKET_SEPARATOR,
+    ),
+  );
+  if (!keys) {
+    return { court, ecli };
+  }
+  const lower = keys.every(isLowerDocket);
+  if (!lower && court !== "") {
+    return { court, ecli };
+  }
+  const resolved = uniqueCourt(court);
+  // A page that states no court leaves it to the citation, like one that
+  // states only the publisher.
+  const override = resolved?.id === "NS" || court === "";
+  const identity =
+    lower && override && ecli?.startsWith("ECLI:CZ:NS:") ? null : ecli;
+  const waiting = { court: undefined, ecli: identity };
+  const names = printed.flatMap((name) => {
+    if (!name) {
+      return [];
+    }
+    const named = uniqueCourt(name);
+    return named && named.id !== "NS" ? [named] : [];
+  });
+  const cited =
+    date && html ? citedCourt(html, { date, decisionType, keys }) : undefined;
+  if (cited === "conflicting") {
+    return waiting;
+  }
+  if (!override && !cited) {
+    return { court, ecli };
+  }
+  const chosen = cited ?? names.at(0);
+  if (!chosen || (lower && chosen.id === "NS")) {
+    return waiting;
+  }
+  for (const other of names) {
+    if (
+      other.name !== chosen.name &&
+      !branchOf(chosen, other) &&
+      !branchOf(other, chosen)
+    ) {
+      return waiting;
+    }
+  }
+  if (override) {
+    const branch = names.find((name) => branchOf(name, chosen));
+    return { court: (branch ?? chosen).name, ecli: identity };
+  }
+  return { court: branchOf(chosen, resolved) ? chosen.name : court, ecli };
+};
+
 const CS_STOPWORDS = new Set(LANGUAGE_STOPWORDS.cs);
 const SK_STOPWORDS = new Set(LANGUAGE_STOPWORDS.sk);
 
@@ -567,19 +785,29 @@ export const buildCzNsSbirkaDecision = ({
   }
   const dockets = docketsOf(page, title, postId);
   const sourceUrl = czNsSbirkaEntryUrl(postId);
-  const ecli = title.ecli;
+  const heading = courtOfTitle(title.head);
   const decisionDateText = rowText(page, "Datum rozhodnutí") ?? title.date;
   const decisionDate =
     decisionDateText === undefined ? undefined : parseCeDate(decisionDateText);
   const decisionType = decisionTypeOf(page, title);
   const statedCourt = rowText(page, "Soud");
-  const court = czDecisionCourt({
+  const resolved = czDecisionCourt({
     adapterKey: KEY,
-    ecli,
-    publisherCourt: MANIFEST.publisher,
+    ecli: title.ecli,
+    publisherCourt: "",
     sourceDocumentId: postId,
-    statedCourt: statedCourt ?? courtOfTitle(title.head),
+    statedCourt: statedCourt ?? heading,
   });
+  const { court = "", ecli: observedEcli } = collectionCourt({
+    court: resolved,
+    ecli: title.ecli,
+    printed: [heading, statedCourt],
+    dockets,
+    date: decisionDate,
+    decisionType,
+    html: page.textHtml,
+  });
+  const fields = decisionFields({ ecli: observedEcli });
   const kind = rowText(page, "Druh") ?? null;
   const yearText =
     rowText(page, "Rok") ??
@@ -596,7 +824,7 @@ export const buildCzNsSbirkaDecision = ({
       postId,
       sourceUrl,
       caseNumber: dockets.caseNumber,
-      ecli,
+      ecli: fields.ecli,
       court,
       decisionDate,
       decisionType,
@@ -675,7 +903,7 @@ export const buildCzNsSbirkaDecision = ({
       ? {}
       : { identifiers: [firstIdentifier, ...otherIdentifiers] }),
     sourceDocumentId: postId,
-    ecli,
+    ...fields,
     court,
     country: MANIFEST.country,
     language: czNsSbirkaLanguageOf([legalSentence ?? "", fulltext ?? ""]),
@@ -1187,10 +1415,14 @@ const crawlPage = async (
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
   const failed: ItemBuildFailure[] = [];
+  const readDocument = createDocumentReadSequence(KEY);
   let last: CzNsSbirkaSitemapEntry | undefined;
   for (const entry of batch) {
     last = entry;
-    const read = await readCzNsSbirkaEntry(entry.postId, cursorText, signal);
+    const read = await readDocument(
+      async () => await readCzNsSbirkaEntry(entry.postId, cursorText, signal),
+      { accepted: (result) => result.isOk() && result.value.type === "built" },
+    );
     if (Result.isError(read)) {
       return Result.err(read.error);
     }
@@ -1519,11 +1751,7 @@ const CZ_NS_SBIRKA_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "textField", key: "abstract" },
   },
-  /**
-   * Stored as the row's court through `czDecisionCourt`, where the entry's
-   * ECLI names the court; the page's own spelling stays in the entry.
-   */
-  Soud: { disposition: "stored", target: { type: "result", key: "court" } },
+  Soud: entryField("statedCourt"),
   "Datum rozhodnutí": {
     disposition: "stored",
     target: { type: "result", key: "decisionDate" },

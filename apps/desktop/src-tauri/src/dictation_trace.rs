@@ -87,11 +87,77 @@ pub enum CloudEnd {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
   Typed,
+  Pasted,
   /// No speech, or a transcript with no words: nothing to type.
   Empty,
   /// A tap, a shortcut on the hold key, or dictation turned off meanwhile.
   Cancelled,
   Failed(Failed),
+}
+
+/// Only the delivery mechanism and timings belong in the local log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypingReason {
+  Preference,
+  Remote,
+  SnapshotUnavailable,
+  Preparation,
+  HistoryBusy,
+  ClipboardReplaced,
+  EarlyRead,
+  #[cfg(any(target_os = "windows", test))]
+  UnknownShortcut,
+  #[cfg(target_os = "windows")]
+  ClipboardBusy,
+  #[cfg(target_os = "windows")]
+  ShortcutBlocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardEnd {
+  Restored,
+  Left,
+  Replaced,
+  RestoreFailed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Method {
+  #[default]
+  Refused,
+  Typed(TypingReason),
+  Pasted {
+    /// Slowest observed post-shortcut read across the runs.
+    read: Option<Duration>,
+    early_read: bool,
+    clipboard: ClipboardEnd,
+  },
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InsertionTrace {
+  pub focus_read: Option<Duration>,
+  pub method: Method,
+  /// True only when an external copy arrived mid-dictation (after at least
+  /// one run was pasted) and a non-password guard refused typing the rest.
+  pub paste_replaced_refused: bool,
+}
+
+/// How a Bluetooth start-cue wait ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BluetoothOutcome {
+  Sound,
+  Cap,
+  Retired,
+  Ended,
+}
+
+/// Bluetooth start-cue wait summary: numbers and connection kind only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BluetoothStart {
+  pub waited_ms: u128,
+  pub outcome: BluetoothOutcome,
+  pub silence_dbfs: Option<i32>,
 }
 
 /// One line of the local log.
@@ -106,6 +172,8 @@ pub enum Line {
     /// The system's own setting for the globe key, read raw, while the
     /// hold key is fn; `None` while another key is used.
     globe_key: Option<GlobeKey>,
+    /// Start-cue wait summary when recording started on Bluetooth.
+    bluetooth_start: Option<BluetoothStart>,
   },
   /// Release until the transcript was ready.
   Transcribe {
@@ -131,7 +199,7 @@ pub enum Line {
     duration: Duration,
     /// The focus read right before typing; about a second means the main
     /// thread did not answer in time.
-    focus_read: Option<Duration>,
+    trace: InsertionTrace,
     kept_in_history: bool,
   },
   /// Press until the end, and how it ended.
@@ -239,14 +307,32 @@ impl fmt::Display for Line {
         audio,
         stretches,
         globe_key,
+        bluetooth_start,
         ..
       } => {
         write!(f, " audio_ms={} stretches={stretches}", millis(*audio))?;
         match globe_key {
-          Some(GlobeKey::Unset) => write!(f, " globe_key=unset"),
-          Some(GlobeKey::Value(value)) => write!(f, " globe_key={value}"),
-          None => Ok(()),
+          Some(GlobeKey::Unset) => write!(f, " globe_key=unset")?,
+          Some(GlobeKey::Value(value)) => write!(f, " globe_key={value}")?,
+          None => {}
         }
+        if let Some(bt) = bluetooth_start {
+          let outcome = match bt.outcome {
+            BluetoothOutcome::Sound => "sound",
+            BluetoothOutcome::Cap => "cap",
+            BluetoothOutcome::Retired => "retired",
+            BluetoothOutcome::Ended => "ended",
+          };
+          write!(
+            f,
+            " connection=Bluetooth waited_ms={} outcome={outcome}",
+            bt.waited_ms
+          )?;
+          if let Some(dbfs) = bt.silence_dbfs {
+            write!(f, " silence_dbfs={dbfs}")?;
+          }
+        }
+        Ok(())
       }
       Self::Transcribe {
         destination: chosen,
@@ -286,12 +372,29 @@ impl fmt::Display for Line {
         sides.as_ref().map_or(Ok(()), |sides| write_sides(f, sides))
       }
       Self::Insert {
-        focus_read,
+        trace,
         kept_in_history,
         ..
       } => {
-        if let Some(read) = focus_read {
-          write!(f, " focus_read_ms={}", millis(*read))?;
+        if let Some(read) = trace.focus_read {
+          write!(f, " focus_read_ms={}", millis(read))?;
+        }
+        match trace.method {
+          Method::Refused => write!(f, " method=refused")?,
+          Method::Typed(reason) => write!(f, " method=typed reason={reason:?}")?,
+          Method::Pasted {
+            read,
+            early_read,
+            clipboard,
+          } => {
+            write!(
+              f,
+              " method=pasted clipboard={clipboard:?} early_read={early_read}"
+            )?;
+            if let Some(read) = read {
+              write!(f, " read_ms={}", millis(read))?;
+            }
+          }
         }
         write!(f, " kept_in_history={kept_in_history}")
       }
@@ -376,6 +479,7 @@ mod tests {
       audio: ms(4_180),
       stretches: 2,
       globe_key: Some(GlobeKey::Value(2)),
+      bluetooth_start: None,
     };
     assert_eq!(
       hold.to_string(),
@@ -387,13 +491,38 @@ mod tests {
       audio: ms(880),
       stretches: 0,
       globe_key: None,
+      bluetooth_start: Some(BluetoothStart {
+        waited_ms: 1_120,
+        outcome: BluetoothOutcome::Sound,
+        silence_dbfs: Some(-86),
+      }),
     };
     assert!(!other_key.to_string().contains("globe_key"));
+    assert!(other_key.to_string().ends_with(
+      " connection=Bluetooth waited_ms=1120 outcome=sound silence_dbfs=-86"
+    ));
+    let ended = Line::Hold {
+      duration: ms(900),
+      audio: ms(880),
+      stretches: 0,
+      globe_key: None,
+      bluetooth_start: Some(BluetoothStart {
+        waited_ms: 900,
+        outcome: BluetoothOutcome::Ended,
+        silence_dbfs: None,
+      }),
+    };
+    assert!(
+      ended
+        .to_string()
+        .ends_with(" connection=Bluetooth waited_ms=900 outcome=ended")
+    );
     let unset = Line::Hold {
       duration: ms(900),
       audio: ms(880),
       stretches: 0,
       globe_key: Some(GlobeKey::Unset),
+      bluetooth_start: None,
     };
     assert!(unset.to_string().ends_with(" globe_key=unset"));
   }
@@ -410,6 +539,7 @@ mod tests {
         requests: 2,
         fell_back: false,
         speech: ms(9_400),
+        cut_short: None,
       },
     };
     assert_eq!(
@@ -555,13 +685,21 @@ mod tests {
     );
     let insert = Line::Insert {
       duration: ms(1_020),
-      focus_read: Some(ms(1_001)),
+      trace: InsertionTrace {
+        focus_read: Some(ms(1_001)),
+        method: Method::Pasted {
+          read: Some(ms(7)),
+          early_read: false,
+          clipboard: ClipboardEnd::Restored,
+        },
+        paste_replaced_refused: false,
+      },
       kept_in_history: true,
     };
     assert!(
       insert
         .to_string()
-        .ends_with("duration_ms=1020 focus_read_ms=1001 kept_in_history=true")
+        .ends_with("duration_ms=1020 focus_read_ms=1001 method=pasted clipboard=Restored early_read=false read_ms=7 kept_in_history=true")
     );
   }
 

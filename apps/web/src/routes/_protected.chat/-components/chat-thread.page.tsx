@@ -30,7 +30,6 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
-import { Heading } from "@stll/ui/heading";
 import { NewChatIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
@@ -157,6 +156,7 @@ import {
   CHAT_THREAD_MOVE_TO_SIDE_CLASS,
   CHAT_THREAD_NEW_CHAT_LABEL_CLASS,
   CHAT_THREAD_TRANSCRIPT_CLASS,
+  ChatThreadGreeting,
   ChatThreadShell,
 } from "@/routes/_protected.chat/-components/chat-thread.pending";
 import { ChatTurnAnnouncer } from "@/routes/_protected.chat/-components/chat-turn-announcer";
@@ -446,6 +446,7 @@ const OpenChatThreadPage = ({
     messageAnswers,
     turnAwaitsMember,
   } = useChatSession({
+    seat,
     exceptionScope: { type: "handler", handlerId: "chat-session.thread-page" },
     sendRefusalAction: scopeLockedWayOut({
       seat,
@@ -503,7 +504,7 @@ const OpenChatThreadPage = ({
     approvalPendingMessageId,
     error,
     isGenerating,
-    messages,
+    messages: ownerOnly(messages),
     threadRef,
     turnAbandoned,
   });
@@ -952,7 +953,7 @@ const OpenChatThreadPage = ({
                                   threadRef,
                                 })}
                                 error={error}
-                                followUps={writerOnly({
+                                followUps={ownerOnly({
                                   analyticsSurface: "chat-thread",
                                   messageId: lastMessageId,
                                   onSelect: (prompt) => {
@@ -984,7 +985,9 @@ const OpenChatThreadPage = ({
                                         return await sendMessage(
                                           message.value,
                                           destination,
-                                          { body: { runTarget } },
+                                          {
+                                            body: { runTarget },
+                                          },
                                         );
                                       }),
                                       "chat-thread-page.submit",
@@ -1065,7 +1068,10 @@ const OpenChatThreadPage = ({
                       />
                     )}
                   </Conversation>
-                  <ChatTurnNavigator messages={messages} />
+                  <ChatTurnNavigator
+                    messages={messages}
+                    hasOlder={olderCursor !== null}
+                  />
                 </div>
               }
               overlays={
@@ -1370,11 +1376,5 @@ function threadGreeting({
   if (!isEmptyChat || hasSkill || isGenerating || hasError || readOnly) {
     return null;
   }
-  return (
-    <div className="px-2 pt-6 pb-3 md:pt-28">
-      <Heading level={1} variant="display">
-        {title}
-      </Heading>
-    </div>
-  );
+  return <ChatThreadGreeting title={title} />;
 }

@@ -1,18 +1,20 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
-
 import {
   addressLines,
   at,
-  attributeOf,
   capLines,
   childrenOf,
+  invoiceAttribute,
+  invoiceFieldsIn,
+  type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
+  paymentCalendarDate,
+  sharedPaymentDate,
   statedValues,
   textAt,
   textOf,
-} from "@/api/lib/files/e-invoice-nodes";
-import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
+} from "@stll/invoicing/e-invoice-nodes";
 
 // FatturaPA 1.2.x ordinary invoice ("Specifiche tecniche del formato
 // FatturaPA", Agenzia delle Entrate). One header names the parties; each
@@ -45,7 +47,7 @@ const documentTypeOf = (code: string | null): EInvoice["documentType"] => {
   }
 };
 
-const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
+const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   const details = at(node, "DatiAnagrafici");
   const registry = at(details, "Anagrafica");
   const office = at(node, "Sede");
@@ -87,18 +89,31 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
-export const readFatturaPaInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
+export const readFatturaPaInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const header = at(root, "FatturaElettronicaHeader");
   const seller = party(at(header, "CedentePrestatore"));
   const buyer = party(at(header, "CessionarioCommittente"));
   const bodies = childrenOf(root, "FatturaElettronicaBody");
   const invoices = bodies.map((body): EInvoice => {
+    const fields = invoiceFieldsIn(body.namespaceURI);
     const general = at(body, "DatiGenerali", "DatiGeneraliDocumento");
     const goods = at(body, "DatiBeniServizi");
     const lines = childrenOf(goods, "DettaglioLinee");
-    const payments = childrenOf(body, "DatiPagamento").flatMap((terms) =>
-      childrenOf(terms, "DettaglioPagamento"),
-    );
+    const payments = fields
+      .all(body, "DatiPagamento")
+      .flatMap((terms) => fields.all(terms, "DettaglioPagamento"))
+      .map((payment) => ({
+        meansCode: textAt(payment, "ModalitaPagamento"),
+        dueDate: paymentCalendarDate(
+          fields.text(payment, "DataScadenzaPagamento"),
+        ),
+        amount: textAt(payment, "ImportoPagamento"),
+        iban: textAt(payment, "IBAN"),
+        bic: textAt(payment, "BIC"),
+        accountNumber: null,
+        bankCode: null,
+        reference: textAt(payment, "CodicePagamento"),
+      }));
     const typeCode = textAt(general, "TipoDocumento");
     return {
       documentType: documentTypeOf(typeCode),
@@ -106,10 +121,7 @@ export const readFatturaPaInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
       number: textAt(general, "Numero"),
       issueDate: textAt(general, "Data"),
       taxPointDate: null,
-      dueDate:
-        payments
-          .map((payment) => textAt(payment, "DataScadenzaPagamento"))
-          .find((date) => date !== null) ?? null,
+      dueDate: sharedPaymentDate(payments.map(({ dueDate }) => dueDate)),
       currency: textAt(general, "Divisa"),
       seller,
       buyer,
@@ -142,21 +154,12 @@ export const readFatturaPaInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
         prepaidAmount: null,
         payableAmount: null,
       },
-      payments: payments.map((payment) => ({
-        meansCode: textAt(payment, "ModalitaPagamento"),
-        dueDate: textAt(payment, "DataScadenzaPagamento"),
-        amount: textAt(payment, "ImportoPagamento"),
-        iban: textAt(payment, "IBAN"),
-        bic: textAt(payment, "BIC"),
-        accountNumber: null,
-        bankCode: null,
-        reference: textAt(payment, "CodicePagamento"),
-      })),
+      payments,
       notes: statedValues(childrenOf(general, "Causale").map(textOf)),
     };
   });
   return {
-    version: attributeOf(root, "versione"),
+    version: invoiceAttribute(root, "versione"),
     invoices,
     embedded: bodies.flatMap((body) =>
       childrenOf(body, "Allegati").flatMap((attachment) => {

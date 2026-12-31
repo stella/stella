@@ -52,6 +52,7 @@ import {
   CHAT_RUN_TARGET_KIND,
   chatCloudRunTarget,
   chatLocalRunComputerEventSchema,
+  type ChatLocalRunHarness,
   type ChatLocalRunQuestionReply,
   type ChatLocalRunSteerEvent,
   chatLocalRunSteerEventSchema,
@@ -76,6 +77,7 @@ import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import {
   ChatReconnectError,
@@ -145,6 +147,10 @@ import {
   heldForDesktop,
   OPENING_DESKTOP_WAIT,
 } from "@/features/chat/desktop-launch.logic";
+import {
+  resetShownCallInputsForTests,
+  shownCallInputsOf,
+} from "@/features/chat/shown-call-inputs";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { storageOwner } from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -193,6 +199,10 @@ import type {
   ChatCommandClient,
   ChatPostAnswer,
 } from "./chat-fetch";
+import {
+  localRunHarnessFromThrown,
+  withLocalRunHarness,
+} from "./chat-local-run-harness";
 import {
   localRunLimitResetsAtFromThrown,
   withLocalRunLimitResetsAt,
@@ -840,6 +850,10 @@ const isRejectedChatContinuation = (error: unknown): boolean =>
 const isSettledTurnRefusal = (error: unknown): boolean =>
   hasChatErrorCode(error, CHAT_TURN_NOT_OWNED_ERROR_CODE);
 
+/** Whether the server refused the request itself, by its fields. */
+const isInvalidRequestRefusal = (error: Error): boolean =>
+  chatRefusal(error)?.code === API_VALIDATION_ERROR_CODE;
+
 /**
  * The SDK replays a transport failure as a generic error after its typed
  * cause reached the page (a refused rejoin ends its stream as a bare
@@ -857,6 +871,8 @@ const keepsShownChatError = (shown: Error | undefined, next: Error): boolean =>
     providerDiagnosticFromThrown(next) === undefined) ||
   (localRunLimitResetsAtFromThrown(shown) !== null &&
     localRunLimitResetsAtFromThrown(next) === null) ||
+  (localRunHarnessFromThrown(shown) !== null &&
+    localRunHarnessFromThrown(next) === null) ||
   (shown !== undefined &&
     isClassifiedRunError(shown) &&
     !isClassifiedRunError(next));
@@ -1251,11 +1267,16 @@ export const createChatRuntime = ({
   let providerDiagnostic: ProviderDiagnostic | undefined;
   /** When the usage limit of the harness that ran the turn resets. */
   let localRunLimitResetsAt: string | null = null;
+  /** The harness of a turn that could not start with its permissions. */
+  let localRunHarness: ChatLocalRunHarness | null = null;
   /** The run error's own details, which the SDK's error drops. */
   const withRunErrorDetails = (error: Error) =>
-    withLocalRunLimitResetsAt(
-      withProviderDiagnostic(error, providerDiagnostic),
-      localRunLimitResetsAt,
+    withLocalRunHarness(
+      withLocalRunLimitResetsAt(
+        withProviderDiagnostic(error, providerDiagnostic),
+        localRunLimitResetsAt,
+      ),
+      localRunHarness,
     );
   /**
    * Show `error`, then read the thread as the server stored it. The server
@@ -1799,6 +1820,7 @@ export const createChatRuntime = ({
       const run = currentRun;
       providerDiagnostic = undefined;
       localRunLimitResetsAt = null;
+      localRunHarness = null;
       // The page's own request extends what it shows; only a rejoin replays
       // a turn from its start. Its closing snapshot states the answer as
       // the stream words it, which the stored copy need not match.
@@ -1936,6 +1958,9 @@ export const createChatRuntime = ({
             },
             onLocalRunLimit: (resetsAt) => {
               localRunLimitResetsAt = resetsAt;
+            },
+            onLocalRunHarness: (harness) => {
+              localRunHarness = harness;
             },
           },
         );
@@ -3358,6 +3383,15 @@ export const createChatRuntime = ({
         // The failed continuation is the turn's error, shown like any other.
         if (error !== undefined) {
           captureRuntimeError(error);
+          if (delivery === "not_sent" && isInvalidRequestRefusal(error)) {
+            setSnapshot({
+              error: new ChatRequestError({
+                kind: "answer_not_sent",
+                message: "The answer to an approval was refused",
+                cause: error,
+              }),
+            });
+          }
         }
         return delivery;
       };
@@ -3624,6 +3658,15 @@ const addAnswerAgain = (
   body.message = { id: body.message.id, parts: [], role: "assistant" };
 };
 
+const addShownCallInputs = (
+  body: ChatSendRequest,
+  shownCallInputs: string[],
+): void => {
+  if (shownCallInputs.length > 0) {
+    body.shownCallInputs = shownCallInputs;
+  }
+};
+
 export const buildSendRequestBody = ({
   context,
   key,
@@ -3691,6 +3734,8 @@ export const buildSendRequestBody = ({
   }
 
   addAnswerAgain(body, requestBody?.answerAgain);
+
+  addShownCallInputs(body, shownCallInputsOf(key.threadId, message));
 
   if (requestBody?.toolScope !== undefined) {
     body.toolScope = requestBody.toolScope;
@@ -4214,6 +4259,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const resetChatRequestStateForTests = (): void => {
   resetChatThreadPresenceForTests();
+  resetShownCallInputsForTests();
   activeTurnDocxEditPreferences.clear();
   activeTurnSendModes.clear();
   forgetBrowserTurnLevels();

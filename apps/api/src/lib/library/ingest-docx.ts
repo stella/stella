@@ -34,7 +34,7 @@ import type {
   LibraryShardNote,
   LibraryTocNode,
 } from "@/api/db/schema";
-import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
+import { parseScannedDocxReadOnly } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
 import { claimSectionSlug } from "./section-slug";
@@ -676,12 +676,16 @@ export const ingestDocxBook = async (
 ): Promise<Result<IngestedLibraryBook, IngestDocxError>> => {
   const parsed = await Result.tryPromise({
     try: async () =>
-      await parseScannedDocx(file, {
-        preloadFonts: false,
-        parseHeadersFooters: false,
-        detectVariables: false,
-        unzipLimits: { maxXmlElementsPerPart: BOOK_XML_ELEMENTS_PER_PART },
-      }),
+      await parseScannedDocxReadOnly(
+        file,
+        {
+          preloadFonts: false,
+          parseHeadersFooters: false,
+          detectVariables: false,
+          unzipLimits: { maxXmlElementsPerPart: BOOK_XML_ELEMENTS_PER_PART },
+        },
+        "background",
+      ),
     catch: (cause) =>
       new IngestDocxError({
         message: "Failed to parse DOCX library source.",

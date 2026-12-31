@@ -45,6 +45,10 @@ const FAILURES = {
     type: "sandbox_unavailable",
     message: "The sandbox could not start.",
   },
+  permissions_changed: {
+    type: "permissions_changed",
+    message: "The harness stopped keeping to the run's permissions.",
+  },
   retry_stalled: {
     type: "retry_stalled",
     message: "The harness kept retrying the provider without progress.",
@@ -81,7 +85,8 @@ const EXPECTED = {
   provider_error: "local_runner_failed",
   harness_exited: "local_runner_failed",
   protocol_violation: "local_runner_failed",
-  sandbox_unavailable: "local_runner_approvals_unavailable",
+  sandbox_unavailable: "local_runner_permissions_not_kept",
+  permissions_changed: "local_runner_permissions_changed",
   retry_stalled: "provider_unavailable",
   request_unanswered: "deadline_exceeded",
   tools_unavailable: "local_runner_tools_unavailable",

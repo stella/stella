@@ -9,6 +9,8 @@ import {
 } from "tsrs/async";
 import { serverFS } from "tsrs/fs";
 
+import { portablePath } from "@stll/portable-path";
+
 type CreateProgramOptions = {
   readonly configPath?: string;
   readonly rootNames?: readonly string[];
@@ -17,15 +19,27 @@ type CreateProgramOptions = {
   readonly compilerOptions?: Readonly<Record<string, unknown>>;
 };
 
-export const createProgram = async ({
-  configPath,
-  rootNames,
-  virtualFiles,
-  compilerOptions,
-}: CreateProgramOptions) => {
+/** The compiler names every file with forward slashes, on Windows too. */
+export const createProgram = async (options: CreateProgramOptions) => {
+  const { compilerOptions } = options;
+  const configPath =
+    options.configPath === undefined
+      ? undefined
+      : portablePath(options.configPath);
+  const rootNames = options.rootNames?.map((file) => portablePath(file));
+  const virtualFiles =
+    options.virtualFiles === undefined
+      ? undefined
+      : new Map(
+          [...options.virtualFiles].map(
+            ([file, text]) => [portablePath(file), text] as const,
+          ),
+        );
   const directory =
     configPath === undefined ? process.cwd() : path.dirname(configPath);
-  const virtualPath = path.join(directory, "tsconfig.__script-program__.json");
+  const virtualPath = portablePath(
+    path.join(directory, "tsconfig.__script-program__.json"),
+  );
   let configText = "{}";
   const api = new API({
     cwd: directory,
@@ -177,7 +191,7 @@ export const openIsolatedSources = async ({
       const owner =
         owners.get(file) ?? panic(`Not an isolated source: ${file}`);
       const source =
-        (await owner.program.getSourceFile(file)) ??
+        (await owner.program.getSourceFile(portablePath(file))) ??
         panic(`The isolated program did not parse ${file}`);
       return { source, checker: owner.checker };
     },

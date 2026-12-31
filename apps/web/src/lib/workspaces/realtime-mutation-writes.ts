@@ -306,6 +306,11 @@ export const RESOURCE_MUTATION_WRITES = {
     },
     {
       type: "handler-route",
+      method: "PUT",
+      route: "/invoices/:workspaceId/payment-instructions",
+    },
+    {
+      type: "handler-route",
       method: "POST",
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },
@@ -747,6 +752,18 @@ export const RESOURCE_MUTATION_WRITES = {
     },
   ],
   createRateEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  createTimeEntryRate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/first",
+    },
     {
       type: "handler-route",
       method: "PUT",
@@ -1288,6 +1305,27 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/mcp/connections/:connectionId",
+    },
+  ],
+  storeStandingPermission: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/agent-permissions",
+    },
+  ],
+  removeStandingPermission: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/agent-permissions/:permissionId",
+    },
+  ],
+  removeStandingToolGrant: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/tool-grants/:grantId",
     },
   ],
   disconnectOAuthConnection: [

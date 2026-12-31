@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import UIKit
 
 /// The app's half of the stella keyboard (`keyboard-extension/`): the
 /// session that keeps the microphone warm, records what the keyboard asks
@@ -7,7 +8,17 @@ public class KeyboardDictationModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KeyboardDictation")
 
-    Events("onCapture", "onStatus")
+    Events("onCapture", "onStatus", "onInputModeChange")
+    OnAppEntersBackground { session.endPractice() }
+    OnStartObserving("onInputModeChange") { [weak self] in self?.observeInputMode() }
+    OnStopObserving("onInputModeChange") { [weak self] in self?.stopObservingInputMode() }
+    OnDestroy { [weak self] in
+      session.endPractice()
+      self?.stopObservingInputMode()
+    }
+    Function("keyboardAdded", Self.keyboardAdded)
+    Function("startPractice", Self.startPractice)
+    Function("endPractice") { session.endPractice() }
 
     OnCreate { [self] in
       listen()
@@ -20,17 +31,14 @@ public class KeyboardDictationModule: Module {
       KeyboardLayoutChoice(rawValue: layout).map(session.setLayout) ?? false
     }
     Function("setHaptics") { (haptics: String) in
-      KeyboardHapticsChoice(rawValue: haptics).map(session.setHaptics) ?? false
+      session.setHaptics(haptics)
     }
     Function("setCloudModels") { (models: [CloudModelRecord], selectedModelId: String?) in
       session.setCloudModels(models.map(\.model), selectedModelId: selectedModelId)
     }
     Function("setMicrophone") { (microphone: String) in session.setMicrophone(microphone) }
 
-    Function("start") { (warmSeconds: Int, rules: ChunkRulesRecord, handoffJobId: String?) in
-      session.start(warmSeconds: warmSeconds, handoffJobId: handoffJobId, rules: rules.rules)
-        .rawValue
-    }
+    Function("start", Self.start)
     Function("end") { session.end() }
     Function("status") { session.status() }
 
@@ -49,11 +57,53 @@ public class KeyboardDictationModule: Module {
     Function("stopCapture") { (jobId: String) in session.stopCapture(jobId: jobId) }
     Function("cancelCapture") { (jobId: String) in session.cancelCapture(jobId: jobId) }
     Function("takeCaptures") { session.takeCaptures() }
-    Function("deliver") { (jobId: String, outcome: String, text: String?) -> Bool in
-      guard let outcome = KeyboardOutcome(rawValue: outcome) else {
-        return false
-      }
-      return session.deliver(jobId: jobId, outcome: outcome, text: text)
+    Function("deliver", Self.deliver)
+  }
+
+  private static func keyboardAdded() -> Bool? {
+    guard let identifier = Bundle.main.bundleIdentifier,
+          let list = UserDefaults.standard.stringArray(forKey: "AppleKeyboards"),
+          !list.isEmpty else { return nil }
+    return list.contains(identifier + ".keyboard")
+  }
+
+  private static func startPractice(rules: ChunkRulesRecord, seconds: Int) -> Bool {
+    session.start(
+      warmSeconds: 0, handoffJobId: nil, rules: rules.rules, practiceSeconds: seconds
+    ) == .started
+  }
+
+  private static func start(
+    warmSeconds: Int,
+    rules: ChunkRulesRecord,
+    handoffJobId: String?
+  ) -> String {
+    session.start(warmSeconds: warmSeconds, handoffJobId: handoffJobId, rules: rules.rules)
+      .rawValue
+  }
+
+  private static func deliver(jobId: String, outcome: String, text: String?) -> Bool {
+    guard let outcome = KeyboardOutcome(rawValue: outcome) else {
+      return false
+    }
+    return session.deliver(jobId: jobId, outcome: outcome, text: text)
+  }
+
+  private var inputModeObserver: NSObjectProtocol?
+
+  private func stopObservingInputMode() {
+    if let observer = inputModeObserver {
+      NotificationCenter.default.removeObserver(observer)
+      inputModeObserver = nil
+    }
+  }
+
+  private func observeInputMode() {
+    stopObservingInputMode()
+    inputModeObserver = NotificationCenter.default.addObserver(
+      forName: UITextInputMode.currentInputModeDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.sendEvent("onInputModeChange", [:])
     }
   }
 

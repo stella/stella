@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { validateXML } from "xmllint-wasm";
 
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 
 import type { InvoiceParty } from "../types";
@@ -282,6 +283,51 @@ describe("KSeF FA(3)", () => {
 });
 
 describe("KSeF FA(3) payment and files", () => {
+  test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+    "preserves %s at issue with a separate invoice reference",
+    async (paymentInstruction) => {
+      const invoice = exportRecord({
+        number: "006/26",
+        paymentInstruction,
+        reference: "00037 & 18",
+        seller: { ...SELLER, country: "Czechia", homeCurrency: "CZK" },
+        buyer: { ...BUYER, country: "Česká republika", vatId: "CZ87654321" },
+        lines: [
+          {
+            description: "Právní služby",
+            netAmountMinor: cents(100_000),
+            vatRateBps: 0,
+          },
+        ],
+      });
+      const xml = fa3(invoice);
+      expect(await schemaErrors(xml)).toBe("");
+      expect(between(xml, "KodKraju")).toEqual(["CZ", "CZ"]);
+      expect(between(xml, "P_2")).toEqual([invoice.number]);
+      expect(between(xml, "P_15")).toEqual(["1000.00"]);
+      expect(between(xml, "FormaPlatnosci")).toEqual([
+        paymentInstruction === "cash" ? "1" : "2",
+      ]);
+      expect(between(xml, "Klucz")).toEqual(["Referencja faktury"]);
+      expect(between(xml, "Wartosc")).toEqual(["00037 &amp; 18"]);
+      expect(xml).not.toMatch(
+        /<Zaplacono>|<DataZaplaty>|<RachunekBankowy>|<NrRB>|<SWIFT>|<StopkaFaktury>/u,
+      );
+      for (const paidDate of [invoice.issueDate, "2026-10-12"]) {
+        expect(fa3({ ...invoice, paidDate, status: "paid" })).toBe(xml);
+      }
+      expect(
+        fa3({ ...invoice, seller: { ...invoice.seller, iban: "unused" } }),
+      ).toBe(xml);
+      expect(refusal({ ...invoice, reference: "A  B" })).toContain("reference");
+      expect(refusal({ ...invoice, number: "X".repeat(257) })).toContain(
+        "number",
+      );
+      expect(refusal({ ...invoice, reference: "X".repeat(257) })).toContain(
+        "reference",
+      );
+    },
+  );
   test("marks an invoice paid only when it was paid by its issue date", async () => {
     const paidOn = (paidDate: string) =>
       fa3({ ...ORDINARY, status: "paid", paidDate });

@@ -79,6 +79,7 @@ import { detached } from "@/lib/detached";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { type QueryView, queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 
 /** What the thread, or the draft that becomes it, stores about its turns. */
@@ -419,9 +420,12 @@ const createThreadChoice = ({
       refetch: async () =>
         await Result.tryPromise({
           try: async () => {
-            await queryClient.refetchQueries(
-              { queryKey: created.queryKey, exact: true },
-              { throwOnError: true },
+            await readUnlessOffline(
+              async () =>
+                await queryClient.refetchQueries(
+                  { queryKey: created.queryKey, exact: true },
+                  { throwOnError: true },
+                ),
             );
           },
           catch: (cause) =>

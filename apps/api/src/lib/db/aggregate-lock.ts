@@ -87,6 +87,7 @@ import {
   chatRunLogs,
   chatSubagentRuns,
   chatThreads,
+  chatTurns,
   clauses,
   clauseVariants,
   contacts,
@@ -113,6 +114,7 @@ import {
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  mcpUserConnections,
   numberSeries,
   numberSeriesCounters,
   organizationDataExports,
@@ -172,6 +174,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { columnsOfPlaybook } from "@/api/lib/workflow/playbook-columns";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateLockHolder } from "./aggregate-lock-definition";
@@ -4749,6 +4752,9 @@ export const lockCaseLawDecisionSnapshot = async ({
       citationKey: decisions.citationKey,
       country: decisions.country,
       court: decisions.court,
+      courtId: decisions.courtId,
+      storedCaseNumber: decisions.caseNumber,
+      ecli: decisions.ecli,
       docketFamilyKey: decisions.docketFamilyKey,
       language: decisions.language,
       decisionDate: decisions.decisionDate,
@@ -5259,6 +5265,7 @@ export const lockInvoiceInStatus = async (
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
       correctsInvoiceId: invoices.correctsInvoiceId,
+      paymentInstruction: invoices.paymentInstruction,
       finalizedAt: invoices.finalizedAt,
       currency: invoices.currency,
       language: invoices.language,
@@ -5785,6 +5792,31 @@ export const lockChatThreadForTurnOnTx = async ({
   return retainChatRow({ rows, threadId, tx });
 };
 
+/**
+ * Lock a turn that `executionId` still runs, for a write that goes with the
+ * turn's end: the turn cannot end before the transaction does. False once it
+ * ended or another execution runs it. A caller that also locks the thread
+ * locks it first.
+ */
+export const lockRunningChatTurnOnTx = async ({
+  executionId,
+  turnId,
+  tx,
+}: {
+  executionId: string;
+  turnId: SafeId<"chatTurn">;
+  tx: Transaction;
+}): Promise<boolean> => {
+  const running = await tx
+    .select({ id: chatTurns.id })
+    .from(chatTurns)
+    .where(
+      and(eq(chatTurns.id, turnId), eq(chatTurns.executionId, executionId)),
+    )
+    .for("update");
+  return running.length === 1;
+};
+
 type LockChatThreadsOptions = {
   threadIds: readonly SafeId<"chatThread">[];
   tx: Transaction;
@@ -5983,6 +6015,30 @@ export const lockChatThreadAgainstDeletionOnTx = async ({
   return rows.length === 1;
 };
 
+/**
+ * Hold those of the connections that still exist until the transaction ends,
+ * and answer with them. A removal that comes later waits, then takes what the
+ * transaction stored for its connection. One that came first is waited for,
+ * and its connection is not in the answer. Taken after a chat's row and its
+ * placeholders.
+ */
+export const holdMcpUserConnectionsOnTx = async ({
+  connectionIds,
+  tx,
+}: {
+  connectionIds: readonly SafeId<"mcpUserConnection">[];
+  tx: Pick<Transaction, "select">;
+}): Promise<SafeId<"mcpUserConnection">[]> => {
+  const held = await tx
+    .select({ id: mcpUserConnections.id })
+    .from(mcpUserConnections)
+    .where(inArray(mcpUserConnections.id, connectionIds))
+    .orderBy(asc(mcpUserConnections.id))
+    .limit(connectionIds.length)
+    .for("key share");
+  return held.map(({ id }) => id);
+};
+
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
 export const lockMemberAccessRow = async ({
   purpose = "actor",
@@ -6094,6 +6150,48 @@ export const lockSellerProfileForIssue = async ({
     )
     .for("no key update");
 };
+
+/**
+ * Held by whoever adds or renames a document type of the organization, so its
+ * names and their number stand until the transaction ends.
+ */
+export const lockOrganizationDocumentTypes = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
+  );
+};
+
+/** The columns of the matter a playbook run takes over, held for the run. */
+export const lockPlaybookColumns = async (
+  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
+  {
+    workspaceId,
+    playbookId,
+    sourceIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    playbookId: SafeId<"playbookDefinition">;
+    sourceIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      playbookSourceId: properties.playbookSourceId,
+      tool: properties.tool,
+      content: properties.content,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        columnsOfPlaybook(playbookId, sourceIds),
+      ),
+    )
+    .for("update");
 
 /**
  * Held by everyone who changes which series of a document type there are, and
@@ -8780,6 +8878,35 @@ export const lockListColumnProperty = async ({
       .for("key share")
   ).at(0);
 
+/**
+ * Keeps the columns a transfer writes into until its values are stored; false
+ * when one of them is gone or being deleted. A deletion takes the columns of a
+ * pair in its own order, so waiting for it here could deadlock.
+ */
+export const lockTransferTargetColumns = async ({
+  tx,
+  workspaceId,
+  propertyIds,
+}: {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  propertyIds: readonly SafeId<"property">[];
+}) => {
+  const held = await tx
+    .select({ id: properties.id })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        inArray(properties.id, [...propertyIds]),
+      ),
+    )
+    .orderBy(asc(properties.id))
+    .limit(propertyIds.length)
+    .for("key share", { skipLocked: true });
+  return held.length === propertyIds.length;
+};
+
 /** Capture the values a list edit will replace after competing edits commit. */
 export const lockLegalListForUpdate = async (tx: Transaction, target: SQL) =>
   (
@@ -8923,6 +9050,17 @@ export const lockStyleSetForEdit = async (
 const SKILL_TEAM_CAP_LOCK_NAMESPACE = 0x53_4b_54_4d;
 const SKILL_USER_CAP_LOCK_NAMESPACE = 0x53_4b_55_53;
 
+type SkillOwner = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+const personalSkillKey = ({ organizationId, userId }: SkillOwner) =>
+  sql`${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`})`;
+
+/** Membership creation must never queue behind an install or take the team lock. */
+export const tryLockPersonalSkillCapacity = (owner: SkillOwner) =>
+  sql<boolean>`pg_try_advisory_xact_lock(${personalSkillKey(owner)})`;
+
 // Take the organization lock before the personal lock. Private skills only
 // need the latter. Keep both keys stable across installations and authoring.
 export const lockSkillCapacity = async (
@@ -8943,7 +9081,7 @@ export const lockSkillCapacity = async (
     );
   }
   await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`}))`,
+    sql`SELECT pg_advisory_xact_lock(${personalSkillKey({ organizationId, userId })})`,
   );
 };
 

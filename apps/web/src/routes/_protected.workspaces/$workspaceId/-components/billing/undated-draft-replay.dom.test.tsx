@@ -79,13 +79,23 @@ const CreditNote = () => {
               netAmount: 10_000,
               releasedAt: null,
               creditedById: null,
+              unreservedLineNet: null,
             },
             {
               id: "019086ce-4321-7000-8000-000000000005",
+              description: "Review",
+              netAmount: 1000,
+              releasedAt: null,
+              creditedById: null,
+              unreservedLineNet: 275,
+            },
+            {
+              id: "019086ce-4321-7000-8000-000000000006",
               description: "Hearing",
               netAmount: 20_000,
               releasedAt: null,
               creditedById: null,
+              unreservedLineNet: null,
             },
           ],
         }}
@@ -274,6 +284,27 @@ const openForm = async (
     path: () => appRouter.state.location.pathname,
   };
 };
+
+test("a partly credited line shows the net left and offers only an amount", async () => {
+  const { sendButton, sent } = await openForm("credit");
+  const labels = messages.billing.invoices.credit;
+  expect(screen.getByText(/Net left on this line.*2[.,]75/u)).toBeTruthy();
+  const choice = screen.getByRole("combobox", { name: /Review/u });
+  expect(choice.textContent).toContain(labels.none);
+  await act(async () => fireEvent.mouseDown(choice, { button: 0 }));
+  const amount = await screen.findByRole("option", { name: labels.amount });
+  expect(screen.queryByRole("option", { name: labels.full })).toBeNull();
+  await act(async () => {
+    fireEvent.pointerDown(amount, { pointerType: "mouse", button: 0 });
+    fireEvent.click(amount);
+  });
+  const input = await screen.findByRole("textbox", { name: /Review/u });
+  await act(async () => fireEvent.change(input, { target: { value: "2.76" } }));
+  expect(isDisabledControl(await sendButton())).toBe(true);
+  await act(async () => fireEvent.change(input, { target: { value: "2.75" } }));
+  expect(isDisabledControl(await sendButton())).toBe(false);
+  expect(sent).toHaveLength(0);
+});
 
 test.each([
   { name: "credit", retry: "same form" },

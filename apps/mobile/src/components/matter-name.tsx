@@ -13,7 +13,12 @@ type NameProps = {
   /** The name the screen was opened with, shown until the matter is read. */
   readonly fallback: string;
   readonly matterId: string;
-  readonly children: (name: string) => React.JSX.Element | string;
+  /** The opening read, when the screen above already holds it. */
+  readonly first?: (() => Promise<Result<MatterDetail, ApiError>>) | undefined;
+  readonly children: (
+    name: string,
+    matter?: MatterDetail,
+  ) => React.JSX.Element | string;
 };
 
 /**
@@ -21,10 +26,20 @@ type NameProps = {
  * whenever a matter changes here, so a rename shows in every title that
  * names the matter, not only in the screen it was made in.
  */
-export const MatterName = ({ children, fallback, matterId }: NameProps) => {
+export const MatterName = ({
+  children,
+  fallback,
+  first,
+  matterId,
+}: NameProps) => {
   const { state } = useSession();
   return state.status === "signed-in" ? (
-    <ReadName fallback={fallback} matterId={matterId} source={state.source}>
+    <ReadName
+      fallback={fallback}
+      first={first}
+      matterId={matterId}
+      source={state.source}
+    >
       {children}
     </ReadName>
   ) : (
@@ -35,12 +50,14 @@ export const MatterName = ({ children, fallback, matterId }: NameProps) => {
 const ReadName = ({
   children,
   fallback,
+  first,
   matterId,
   source,
 }: NameProps & { readonly source: AccessTokenSource }) => {
   const [load] = useRevisedLoad(
     async () => await readMatter({ fetch, matterId, source }),
     ["matters"],
+    first,
   );
   return (
     <Suspense fallback={children(fallback)}>
@@ -56,12 +73,17 @@ const ReadNameOf = ({
   fallback,
   load,
 }: {
-  readonly children: (name: string) => React.JSX.Element | string;
+  readonly children: (
+    name: string,
+    matter?: MatterDetail,
+  ) => React.JSX.Element | string;
   readonly fallback: string;
   readonly load: Promise<Result<MatterDetail, ApiError>>;
 }) => {
   const read = use(load);
   // A matter that could not be read keeps the name it was opened with; its
   // list says why.
-  return children(Result.isOk(read) ? read.value.name : fallback);
+  return Result.isOk(read)
+    ? children(read.value.name, read.value)
+    : children(fallback);
 };

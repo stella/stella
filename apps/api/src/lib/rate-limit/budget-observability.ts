@@ -1,4 +1,5 @@
 import { logger } from "@/api/lib/observability/logger";
+import { getRequestContext } from "@/api/lib/observability/request-context";
 import { emitRateLimitRejectedMetric } from "@/api/lib/observability/request-metrics";
 
 export const BUDGET_NAMES = [
@@ -19,6 +20,10 @@ export const BUDGET_NAMES = [
   "api.citation_check.address",
   "api.upload.address",
   "api.public_sanctions.address",
+  "api.public_corpus.search.address",
+  "api.public_corpus.aggregate.address",
+  "api.public_corpus.sitemap.address",
+  "api.public_corpus.stored-body.address",
   "demo.action.user",
   "auth.framework.address",
   "auth.sign_up.address",
@@ -77,11 +82,15 @@ export const recordBudgetRejection = ({
   windowMs,
   status = 429,
 }: BudgetObservation & { windowMs: number; status?: 429 | 503 }): void => {
+  const addressSource = getRequestContext()?.clientAddressSource;
   logger.warn("rate_limit.rejected", {
     budget: name,
     "budget.keyKind": keyKind,
     "budget.windowMs": windowMs,
     "http.status_code": status,
+    // As on the request's own record: tells a read made for a built page from
+    // one a browser made.
+    ...(addressSource && { "client.address_source": addressSource }),
   });
   emitRateLimitRejectedMetric(name);
 };

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
-import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
 import { NEW_ACCOUNT_OTP_RATE_LIMITS } from "@/api/lib/limits";
 import { OTP_DELIVERY_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
 import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";

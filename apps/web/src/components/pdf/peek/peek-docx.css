@@ -27,14 +27,15 @@ body:has(
   background-color: var(--document-preview-surface);
 }
 
-.folio-docx-preview {
+/* Folio declares these tokens on its own root, so they are set there, whether
+   the preview class is on that root or around it: a plain class loses to
+   Folio's rule. The toolbar's row and the ruler then continue the surface the
+   pages lie on. */
+.folio-docx-preview.folio-root,
+.folio-docx-preview .folio-root {
   --doc-bg: var(--document-preview-surface);
   --doc-bg-subtle: var(--document-preview-surface);
   --doc-canvas: var(--document-preview-page);
-}
-
-/* Folio declares its page token on its own root from `--background`. */
-.folio-docx-preview .folio-root {
   --doc-page: var(--untinted-background);
 }
 

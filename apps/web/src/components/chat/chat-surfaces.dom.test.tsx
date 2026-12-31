@@ -1,11 +1,19 @@
-import { useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { Suspense, useRef, useState } from "react";
+import type { ComponentType, ReactNode, RefObject } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { EditorView } from "@tiptap/pm/view";
 import { panic } from "better-result";
 import { plugin } from "bun";
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
@@ -105,6 +113,7 @@ const { DockedChatStackProvider } =
   await import("@/components/chat/docked-chat-stack");
 const { FileChatOverlay } =
   await import("@/components/ai-suggestions/file-chat-overlay");
+const { useLatestCallback, useMountEffect } = await import("@stll/ui/effects");
 const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { ChatTabPanel } = await import("@/components/inspector/chat-tab-panel");
 const { INSPECTOR_FOCUS_INTENT } =
@@ -374,6 +383,7 @@ beforeAll(async () => {
 });
 afterEach(() => {
   testing.cleanup();
+  mock.restore();
   for (const client of clients) {
     client.clear();
   }
@@ -422,8 +432,89 @@ const SkillBuildChat = () => {
   );
 };
 
-/** The studio's chat beside the document it edits: it sends only once that
- *  document's text can be read. */
+type BesideDocument = {
+  editorRef: RefObject<DocxEditorRef | null>;
+  view: EditorView | null;
+  viewRef: RefObject<EditorView | null>;
+};
+
+type DocumentWithChatProps = {
+  Chat: ComponentType<BesideDocument>;
+};
+
+const REOPEN = "Reopen the document";
+
+/** An open document and its chat, which follows once the document is in. */
+const OpenDocumentWithChat = ({ Chat }: DocumentWithChatProps) => {
+  const [document] = useState(() =>
+    createEmptyDocument({ initialText: "The lease ends in May." }),
+  );
+  const editorRef = useRef<DocxEditorRef>(null);
+  const viewRef = useRef<EditorView>(null);
+  const [view, setView] = useState<EditorView | null>(null);
+  const takeView = useLatestCallback((ready: EditorView | null) => {
+    viewRef.current = ready;
+    setView(ready);
+  });
+  const [hasDocument, setHasDocument] = useState(false);
+  useMountEffect(() => {
+    setHasDocument(true);
+  });
+  return (
+    <>
+      <DocxEditor
+        accessibleName="Lease"
+        document={document}
+        onEditorViewReady={takeView}
+        ref={editorRef}
+        showOutline={false}
+        showTemplateDirectives={false}
+        showToolbar={false}
+      />
+      <Suspense fallback={null}>
+        {hasDocument && (
+          <Chat editorRef={editorRef} view={view} viewRef={viewRef} />
+        )}
+      </Suspense>
+    </>
+  );
+};
+
+const DocumentWithChat = ({ Chat }: DocumentWithChatProps) => {
+  const [openings, setOpenings] = useState(1);
+  return (
+    <>
+      <button
+        onClick={() => {
+          setOpenings((count) => count + 1);
+        }}
+        type="button"
+      >
+        {REOPEN}
+      </button>
+      <OpenDocumentWithChat Chat={Chat} key={openings} />
+    </>
+  );
+};
+
+const StudioChatBeside = ({ editorRef, view, viewRef }: BesideDocument) => (
+  <TemplateStudioChat
+    awaitView={async () => await Promise.resolve(viewRef.current)}
+    documentChangeRef={{ current: null }}
+    editorRef={editorRef}
+    editorView={view}
+    ensureView={() => {
+      editorRef.current?.ensureEditorView({ focus: false });
+    }}
+    fileName="lease.docx"
+    getView={() => viewRef.current}
+    templateId={TEMPLATE_ID}
+    write={() => false}
+  />
+);
+
+/** The studio's chat beside its editor: it sends only once the editor's text
+ *  can be read. */
 const StudioChat = () => {
   const [studio] = useState(() =>
     createTemplateStudio({
@@ -432,42 +523,35 @@ const StudioChat = () => {
       fields: [],
     }),
   );
-  const [document] = useState(() =>
-    createEmptyDocument({ initialText: "The lease ends in May." }),
-  );
-  const editorRef = useRef<DocxEditorRef>(null);
-  const viewRef = useRef<EditorView>(null);
-  const [view, setView] = useState<EditorView | null>(null);
   return (
     <TemplateStudioContext value={studio}>
-      <DocxEditor
-        accessibleName="Lease"
-        document={document}
-        onEditorViewReady={(ready) => {
-          viewRef.current = ready;
-          setView(ready);
-        }}
-        ref={editorRef}
-        showOutline={false}
-        showTemplateDirectives={false}
-        showToolbar={false}
-      />
-      <TemplateStudioChat
-        awaitView={async () => await Promise.resolve(viewRef.current)}
-        documentChangeRef={{ current: null }}
-        editorRef={editorRef}
-        editorView={view}
-        ensureView={() => {
-          editorRef.current?.ensureEditorView({ focus: false });
-        }}
-        fileName="lease.docx"
-        getView={() => viewRef.current}
-        templateId={TEMPLATE_ID}
-        write={() => false}
-      />
+      <DocumentWithChat Chat={StudioChatBeside} />
     </TemplateStudioContext>
   );
 };
+
+const FileChatBeside = ({ editorRef }: BesideDocument) => (
+  <FileChatOverlay
+    activeDraft={{
+      fileName: "lease.docx",
+      originChatMessageId: "00000000-0000-7000-8000-0000000000e1",
+      originChatThreadId: THREAD_ID,
+      toolCallId: "draft-lease",
+    }}
+    chatThreadId={THREAD_ID}
+    docxEditable
+    docxEditorRef={editorRef}
+    draftPersistence={{ status: "idle" }}
+    onNewThread={() => undefined}
+  />
+);
+
+/** The chat over a document that the editor beside it holds open. */
+const EditedDocumentChat = () => (
+  <DockedChatStackProvider>
+    <DocumentWithChat Chat={FileChatBeside} />
+  </DockedChatStackProvider>
+);
 
 type Surface = { surface: string; element: () => ReactNode };
 
@@ -540,7 +624,7 @@ const write = async (words: string) => {
   }
 };
 
-const openSurface = async (element: () => ReactNode) => {
+const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -577,7 +661,10 @@ const openSurface = async (element: () => ReactNode) => {
   });
   const page = router.createRoute({
     getParentRoute: () => protectedRoute,
-    path: "/chat/$threadId",
+    path:
+      workspaceId === undefined
+        ? "/chat/$threadId"
+        : "/chat/workspaces/$workspaceId/$threadId",
     component: () => (
       <ChatEditorProvider>
         <header>
@@ -590,7 +677,11 @@ const openSurface = async (element: () => ReactNode) => {
   const appRouter = router.createRouter({
     routeTree: root.addChildren([protectedRoute.addChildren([page])]),
     history: router.createMemoryHistory({
-      initialEntries: [`/chat/${THREAD_ID}`],
+      initialEntries: [
+        workspaceId === undefined
+          ? `/chat/${THREAD_ID}`
+          : `/chat/workspaces/${workspaceId}/${NEXT_THREAD_ID}`,
+      ],
     }),
     isServer: false,
   });
@@ -623,6 +714,73 @@ const checkButton = () =>
 /** A docked surface keeps a resumed conversation behind its reopen control. */
 const reopenButton = () =>
   testing.screen.queryByRole("button", { name: messages.chat.aiThread });
+
+test("moving a file chat to main restores Preview with the conversation tucked away", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  const file = {
+    id: "lease-field",
+    entityId: "lease",
+    workspaceId: "00000000-0000-7000-8000-0000000000a2",
+    label: "Lease",
+    fileName: "Lease.pdf",
+    mimeType: "application/pdf",
+    pdfFileId: null,
+  };
+  useInspectorTabsStore.getState().openFile({
+    ...file,
+    metadataLane: "expanded",
+    facet: "metadata",
+  });
+  await openSurface(
+    () => (
+      <DockedChatStackProvider>
+        <FileChatOverlay
+          workspaceId={file.workspaceId}
+          activeFile={{
+            entityId: file.entityId,
+            fileFieldId: file.id,
+            fileName: file.fileName,
+          }}
+          chatThreadId={THREAD_ID}
+          draftPersistence={{ status: "idle" }}
+          onNewThread={() => undefined}
+        />
+      </DockedChatStackProvider>
+    ),
+    file.workspaceId,
+  );
+
+  const move = { name: messages.inspector.moveToMain };
+  const hide = { name: messages.chat.hideThread };
+  const link = await testing.screen.findByRole("link", move);
+  testing.fireEvent.click(link, { metaKey: true });
+  expect(useInspectorTabsStore.getState().tabs.at(0)).toMatchObject({
+    facet: "metadata",
+  });
+  testing.fireEvent.click(link);
+  await testing.waitFor(() => {
+    const { tabs, activeId, minimized } = useInspectorTabsStore.getState();
+    expect(activeId).toBe(file.id);
+    expect(minimized).toBe(false);
+    expect(tabs.at(0)).toMatchObject({
+      id: file.id,
+      facet: "preview",
+      metadataLane: "closed",
+    });
+    expect(reopenButton()).not.toBeNull();
+  });
+  expect(testing.screen.queryByRole("button", hide)).toBeNull();
+  testing.fireEvent.click(
+    testing.screen.getByRole("button", { name: messages.chat.aiThread }),
+  );
+  expect(testing.screen.queryByRole("link", move)).toBeNull();
+  testing.fireEvent.click(testing.screen.getByRole("button", hide));
+  testing.fireEvent.click(
+    testing.screen.getByRole("button", { name: messages.chat.aiThread }),
+  );
+  testing.fireEvent.keyDown(window, { key: "Escape" });
+  expect(reopenButton()).not.toBeNull();
+});
 
 const openCard = async () => {
   const chip = await testing.waitFor(() => {
@@ -833,9 +991,7 @@ test.each(
       ).toBeNull();
     } else if (refusal === "changed page") {
       expect(
-        testing.screen.queryByText(
-          messages.admin.leaveRefusedOrganizationChanged,
-        ),
+        testing.screen.queryByText(messages.session.otherOrganization.title),
       ).toBeNull();
       expect(
         testing.screen.queryByText(messages.chat.sendDraftRefused),
@@ -1228,3 +1384,61 @@ test("a new chat in the template studio does not ask for a provider again", asyn
   }
   expect(isAsking()).toBe(false);
 });
+
+/** Each chat that reads the text of an editor beside it. */
+const EDITING_SURFACES: readonly Surface[] = [
+  {
+    surface: "the template studio's chat",
+    element: () => <StudioChat />,
+  },
+  {
+    surface: "the chat over a document",
+    element: () => <EditedDocumentChat />,
+  },
+];
+
+const sendButton = () =>
+  testing.screen.queryByRole("button", { name: messages.chat.sendPrompt });
+
+const isReadyToSend = () => {
+  const send = sendButton();
+  return send !== null && !isDisabledControl(send);
+};
+
+for (const { surface, element } of EDITING_SURFACES) {
+  test(`${surface} asks the editor for its text only after it has rendered, and opens a kept draft ready to send`, async () => {
+    serve({ thread: { type: "stored", usedAnonymization: false } });
+    const reported = spyOn(console, "error");
+    await openSurface(element);
+    await write("Shorten the term");
+    await testing.waitFor(() => expect(isReadyToSend()).toBe(true));
+
+    // The chat is known by now, so it renders with the document, before the
+    // editor has built the view that its text is read from.
+    const readyWhenSeen: boolean[] = [];
+    const watch = new MutationObserver(() => {
+      if (sendButton() !== null) {
+        readyWhenSeen.push(isReadyToSend());
+      }
+    });
+    watch.observe(document.body, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    const sendBefore = sendButton();
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: REOPEN }),
+    );
+    await testing.waitFor(() => {
+      expect(sendBefore?.isConnected).toBe(false);
+      expect(isReadyToSend()).toBe(true);
+    });
+    watch.disconnect();
+    const errors = reported.mock.calls.map(([first]) => String(first));
+    expect(
+      errors.filter((error) => error.startsWith("Cannot update a component")),
+    ).toEqual([]);
+    expect(new Set(readyWhenSeen)).toEqual(new Set([true]));
+  });
+}

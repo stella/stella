@@ -11,7 +11,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
  * the selection). Document comparison opens as a subview here so
  * version operations stay owned by one inspector facet.
  */
-import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -24,7 +23,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { CompareVersionsPanel } from "@/components/inspector/compare-versions-panel";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useShowVersionFile } from "@/components/inspector/use-show-version-file";
 import { VersionsSidebar } from "@/components/pdf/versions-sidebar";
 import type { Version } from "@/components/pdf/versions-sidebar";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -41,10 +40,6 @@ import {
   entityVersionsOptions,
   fetchOlderVersions,
 } from "@/lib/workspaces/queries/entity-versions";
-import {
-  getCurrentWorkspaceDocument,
-  useWorkspaceViewParams,
-} from "@/lib/workspaces/use-workspace-view-params";
 
 type VersionsFacetProps = {
   workspaceId: string;
@@ -60,10 +55,7 @@ export const VersionsFacet = ({
   currentFilePropertyId,
 }: VersionsFacetProps) => {
   const t = useTranslations();
-  const navigate = useNavigate();
-  const router = useRouter();
-  const viewParams = useWorkspaceViewParams(workspaceId);
-  const openFileForEntity = useInspectorTabsStore((s) => s.openFileForEntity);
+  const showVersionFile = useShowVersionFile({ workspaceId, entityId });
   const dataQuery = useQuery(
     entityVersionsOptions({
       workspaceId,
@@ -205,45 +197,12 @@ export const VersionsFacet = ({
     return <QueryViewFeedback view={dataView} />;
   }
 
-  const handleSwitchVersion = async (fieldId: string, versionId: string) => {
+  const handleSwitchVersion = async (_fieldId: string, versionId: string) => {
     const target = accumulated.find((v) => v.id === versionId);
     if (!target?.file) {
       return;
     }
-    openFileForEntity({
-      id: fieldId,
-      entityId,
-      label: target.file.fileName,
-      fileName: target.file.fileName,
-      mimeType: target.file.mimeType,
-      pdfFileId: null,
-      propertyId: target.file.propertyId,
-      workspaceId,
-    });
-    // If we're already on the document route, sync the URL
-    // search so reload + back/forward keep the same version.
-    // On non-document routes (matters table inspector), we
-    // intentionally do NOT navigate — the user picked a
-    // version from sidepeek and expects to stay where they
-    // are.
-    const onDocumentRoute =
-      getCurrentWorkspaceDocument(router.state.matches)?.workspaceId ===
-      workspaceId;
-    if (onDocumentRoute) {
-      // The route stays under whichever view the user opened it from.
-      await navigate({
-        to: "/workspaces/$workspaceId/$viewId/document",
-        params: viewParams,
-        replace: true,
-        search: (prev) => ({
-          ...prev,
-          entity: entityId,
-          editing: undefined,
-          field: fieldId,
-          pdfPage: undefined,
-        }),
-      });
-    }
+    await showVersionFile(target.file);
   };
 
   const canCompare =

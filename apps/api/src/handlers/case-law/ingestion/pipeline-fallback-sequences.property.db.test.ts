@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as fc from "fast-check";
@@ -50,6 +50,12 @@ import {
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+// Each case closes its own PGlite instance. Release its Wasm heap before
+// the next case opens another full database in the same process.
+afterEach(() => {
+  Bun.gc(true);
+});
 
 const OBSERVATIONS = ["textless", "weak-full", "ecli", "sheet"] as const;
 const INITIAL_STATES = [

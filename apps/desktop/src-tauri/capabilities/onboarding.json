@@ -15,6 +15,7 @@
     "allow-onboarding-get-snapshot",
     "allow-onboarding-get-account",
     "allow-onboarding-advance",
+    "allow-onboarding-set-try-it-ready",
     "allow-onboarding-complete",
     "allow-onboarding-later",
     "allow-onboarding-open-settings",

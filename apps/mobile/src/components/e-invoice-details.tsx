@@ -17,6 +17,7 @@ import {
   eInvoiceQuantityCount,
   eInvoiceUnit,
   type EInvoiceUnitName,
+  statedInvoiceTotals,
 } from "@stll/api-contract/e-invoice-codes";
 import { Text } from "@stll/ui/text";
 
@@ -52,14 +53,6 @@ const DOCUMENT_TYPES = {
 } as const satisfies {
   [Type in (typeof E_INVOICE_DOCUMENT_TYPES)[number]]: Type;
 };
-
-const TOTAL_LABELS = [
-  ["netAmount", "netTotal"],
-  ["taxAmount", "taxTotal"],
-  ["grossAmount", "grossTotal"],
-  ["prepaidAmount", "prepaidAmount"],
-  ["payableAmount", "payableAmount"],
-] as const satisfies readonly (readonly [keyof EInvoice["totals"], string])[];
 
 const UNIT_LABELS = {
   unit: "units.unit",
@@ -285,10 +278,8 @@ const InvoiceDetails = ({
     });
   };
   const payable = amount(invoice.totals.payableAmount);
-  const totals = TOTAL_LABELS.flatMap(([key, label]) => {
-    const value = amount(invoice.totals[key]);
-    return value === null ? [] : [{ key, label: t(label), value }];
-  });
+  const totals = statedInvoiceTotals(invoice.totals);
+  const reference = invoice.settlementReference ?? null;
   const payments = keyed(invoice.payments)
     .map(({ item: payment, key }) => ({
       key,
@@ -335,6 +326,8 @@ const InvoiceDetails = ({
             accessibilityValue={{ text: payable }}
             selectable
             className="self-start"
+            // Keep the invoice amount payable at 32/37 while display titles use text-3xl.
+            style={{ fontSize: 32, lineHeight: 37 }}
             variant="display"
           >
             {payable}
@@ -435,7 +428,8 @@ const InvoiceDetails = ({
       )}
       {totals.length > 0 ? (
         <View>
-          {totals.map(({ key, label, value }, index) => {
+          {totals.map(({ key, label: message, value }, index) => {
+            const label = t(message);
             const due = key === "payableAmount";
             return (
               <View
@@ -463,7 +457,7 @@ const InvoiceDetails = ({
                   }}
                 >
                   <Text selectable variant={due ? "rowTitle" : "body"}>
-                    {value}
+                    {amount(value)}
                   </Text>
                 </View>
               </View>
@@ -471,8 +465,11 @@ const InvoiceDetails = ({
           })}
         </View>
       ) : null}
-      {payments.length > 0 && (
+      {(reference !== null || payments.length > 0) && (
         <Section title={t("paymentDetails")}>
+          {reference !== null && (
+            <Rows rows={[{ label: t("paymentReference"), value: reference }]} />
+          )}
           {payments.map(({ key, rows }) => (
             <Rows key={key} rows={rows} />
           ))}

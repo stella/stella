@@ -3,6 +3,12 @@ import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  assembleDocumentOcrResult,
+  composeDocumentPages,
+  validateOcrResult,
+} from "@/api/lib/document-processing-ocr-result";
+import { DOCUMENT_STRUCTURE_LIMITS } from "@/api/lib/document-understanding/layers";
 import { createFileKey } from "@/api/lib/files/utils";
 import { LIMITS } from "@/api/lib/limits";
 import { recognizePdfTextLocally } from "@/api/lib/ocr-local/recognize-local";
@@ -107,10 +113,12 @@ const createWorkerFake = () => {
 };
 
 const recognize = async ({
+  readPages,
   runWorker,
   scope = runScope,
   signal = new AbortController().signal,
 }: {
+  readPages?: Parameters<typeof recognizePdfTextLocally>[0]["readPages"];
   runWorker: RunWorker;
   scope?: S3SigningScope;
   signal?: AbortSignal;
@@ -118,6 +126,7 @@ const recognize = async ({
   await recognizePdfTextLocally({
     // The configuration gate sits before the behavior under test.
     resolveModelDir: () => "/tmp/ocr-models-test-env",
+    ...(readPages ? { readPages } : {}),
     runWorker,
     scope,
     signal,
@@ -188,6 +197,62 @@ describe("local OCR size bounds", () => {
     }
     expect(limits).toEqual([LIMITS.documentOcrSourceMaxBytes]);
     expect(worker.stdins).toEqual([]);
+  });
+});
+
+describe("the pages of one result", () => {
+  test("a file whose own text was not checked is recognized as a whole", async () => {
+    installStorage({});
+    const askedFor: string[][] = [];
+    const recognized = await recognize({
+      readPages: async () => Result.ok(null),
+      runWorker: async ({ args }) => {
+        askedFor.push((args ?? []).slice(1));
+        return Result.ok(WORKER_OUTPUT);
+      },
+    });
+
+    expect(askedFor).toEqual([[]]);
+    expect(recognized.unwrap()).toMatchObject({ pageCount: 1, text: "Hello" });
+  });
+
+  test("the file's own text is read for as long as native extraction reads it", async () => {
+    installStorage({});
+    const limits: number[] = [];
+    await recognize({
+      readPages: async (_bytes, { timeoutMs }) => {
+        limits.push(timeoutMs);
+        return Result.ok(null);
+      },
+      runWorker: createWorkerFake().runWorker,
+    });
+
+    expect(limits).toEqual([LIMITS.documentProcessingExtractionTimeoutMs]);
+  });
+
+  test("a file has no more pages than its stored structure holds", () => {
+    const line = {
+      box: [10, 10, 60, 20] as const,
+      confidence: 0.9,
+      text: "Annex",
+    };
+    const resultOf = (pageCount: number) =>
+      assembleDocumentOcrResult(
+        composeDocumentPages(
+          Array.from({ length: pageCount }, () => "Own text"),
+          [
+            {
+              pageNumber: 2,
+              content: { width: 100, height: 100, lines: [line] },
+            },
+          ],
+        ),
+      );
+    const most = resultOf(DOCUMENT_STRUCTURE_LIMITS.units);
+    expect(validateOcrResult(most)).toBe(most);
+    expect(() =>
+      validateOcrResult(resultOf(DOCUMENT_STRUCTURE_LIMITS.units + 1)),
+    ).toThrow(`up to ${DOCUMENT_STRUCTURE_LIMITS.units} pages`);
   });
 });
 

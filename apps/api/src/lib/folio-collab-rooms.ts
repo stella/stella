@@ -34,6 +34,7 @@ import {
   folioCollabRoomTokens,
   workspaces,
 } from "@/api/db/schema";
+import { onMatter } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
@@ -1099,7 +1100,7 @@ type DocumentRoom = Awaited<ReturnType<typeof selectDocumentRooms>>[number];
 
 /** Every saved room of a document, read before the write that moves them. */
 export const readSavedFolioCollabRooms = async ({
-  safeDb,
+  safeDb: callerDb,
   organizationId,
   workspaceId,
   entityId,
@@ -1107,6 +1108,7 @@ export const readSavedFolioCollabRooms = async ({
 }: Omit<ReadSavedFolioCollabRoomOptions, "propertyId">): Promise<
   Result<SavedFolioCollabRoom[], SafeDbError>
 > => {
+  const safeDb = onMatter(callerDb, workspaceId);
   const rooms = await safeDb(
     async (tx) => await selectDocumentRooms(tx, { workspaceId, entityId }),
   );
@@ -1230,13 +1232,14 @@ type ReadSavedRoomsOfDocumentsOptions = DocumentsScope & {
 
 /** `readSavedFolioCollabRooms` for every one of these documents. */
 export const readSavedFolioCollabRoomsOfDocuments = async ({
-  safeDb,
+  safeDb: callerDb,
   organizationId,
   workspaceId,
   entityIds,
 }: ReadSavedRoomsOfDocumentsOptions): Promise<
   Result<SavedFolioCollabRoom[], SafeDbError>
 > => {
+  const safeDb = onMatter(callerDb, workspaceId);
   const documents = await safeDb(
     async (tx) =>
       await selectDocumentsWithRooms(tx, { workspaceId, entityIds }),
@@ -1429,9 +1432,10 @@ export const readFolioCollabRoomsOnReplace = async ({
   if (Result.isError(saved)) {
     return Result.err(saved.error);
   }
-  const rooms = await scope.safeDb(
-    async (tx) => await selectDocumentRooms(tx, scope),
-  );
+  const rooms = await onMatter(
+    scope.safeDb,
+    scope.workspaceId,
+  )(async (tx) => await selectDocumentRooms(tx, scope));
   return rooms.map((current) =>
     decideFolioCollabRoomsOnReplace({
       rooms: current,

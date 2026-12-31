@@ -20,10 +20,12 @@ import {
   readWholeDecisionHeadnote,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { DECISION_JUDGE_ROLE_RANK } from "@stll/case-law-ingestion-core/judges-consts";
+import { classifyFailure } from "@stll/errors";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
-  hasUsableAst,
+  hasReadableAst,
   omitDerivablePlainText,
 } from "@stll/legal-ast/document-ast";
 import { emptyAstSchema } from "@stll/legal-ast/document-types";
@@ -69,6 +71,7 @@ import {
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
 import {
+  collectionAstBesideHostFields,
   preserveHostTopMatter,
   resolveDecisionBodyPayload,
   selectedDecisionBodyPayload,
@@ -112,6 +115,7 @@ import {
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import type { CorpusPayloadUnavailableError } from "@/api/lib/errors/tagged-errors";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import {
   classifyCorpusReadFailure,
@@ -125,6 +129,9 @@ import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombst
 import { LIMITS } from "@/api/lib/limits";
 import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { getActiveRequest } from "@/api/lib/observability/request-context";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -133,6 +140,7 @@ import {
   definePublicLawSharedQuery,
   PUBLIC_LAW_SHARED_QUERY,
 } from "@/api/lib/public-law-shared-query";
+import { isObjectStoreServerError } from "@/api/lib/s3";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 import {
@@ -593,7 +601,7 @@ const readHostDecisionBody = async ({
     readTombstones,
   });
   const storedAst = astRead.payload;
-  const hostAstIsUsable = hasUsableAst(storedAst);
+  const hostAstIsUsable = hasReadableAst(storedAst);
   const readerAst = hostAstIsUsable ? storedAst : null;
   const sections =
     hostAstIsUsable && astProjection === "wire" && decision.pgSectionsPresent
@@ -733,8 +741,8 @@ const resolveDecisionBodyBaseline = async ({
       case "present": {
         bodySource = collection.bodySource;
         fulltext = collection.fulltext;
-        const usableAst = hasUsableAst(collection.documentAst)
-          ? collection.documentAst
+        const usableAst = hasReadableAst(collection.documentAst)
+          ? collectionAstBesideHostFields(collection.documentAst, textFields)
           : null;
         const collectionBody = await resolveDecisionBodyPayload({
           ast: usableAst,
@@ -746,7 +754,8 @@ const resolveDecisionBodyBaseline = async ({
         });
         selectedBody = collectionBody;
         hasLegacyReadableDocument =
-          hasUsableAst(collection.documentAst) || Boolean(collection.fulltext);
+          hasReadableAst(collection.documentAst) ||
+          Boolean(collection.fulltext);
         selectedFromHost = false;
         readerAst = selectedBody.ast;
         documentAst = readerAst ?? collection.documentAst;
@@ -836,16 +845,23 @@ const supplementCollectionBody = async (
     };
   }
   const fallback = await resolveDecisionBodyPayload({
-    ast: hasUsableAst(collection.documentAst) ? collection.documentAst : null,
+    ast: hasReadableAst(collection.documentAst) ? collection.documentAst : null,
     textFields,
     readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
   });
   if (fallback.projection.content.type === "absent") {
     return baseline;
   }
-  const bodyPayload = preserveHostTopMatter(baseline.bodyPayload, fallback);
+  const bodyPayload = preserveHostTopMatter(
+    baseline.bodyPayload,
+    fallback,
+    textFields,
+  );
   if (bodyPayload.projection.supplementDiagnostic !== null) {
     return { ...baseline, bodyPayload };
+  }
+  if (bodyPayload.projection.content.type === "absent") {
+    return baseline;
   }
   const { ast } = bodyPayload;
   return {
@@ -930,7 +946,7 @@ const resolveDecisionBody = async (
     baseline.bodyPayload.projection.content.type !== "absent" ||
     baseline.bodyPayload.projection.supplementDiagnostic !== null ||
     !supplement.selectedFromHost ||
-    !hasUsableAst(baseline.bodyPayload.ast) ||
+    !hasReadableAst(baseline.bodyPayload.ast) ||
     baseline.corpusPayloadUnavailable ||
     !decisionTextShown(options.decision)
   ) {
@@ -1483,6 +1499,34 @@ type CorpusReadOutcome<TPayload> = {
   unavailable: boolean;
 };
 
+const corpusStoreUnavailable = failureSink({
+  event: "case_law.decision.corpus_store_unavailable",
+  expected: [],
+});
+
+/** A store that answered with a server error may answer the next read. */
+const observeStoreUnavailable = (
+  error: CorpusPayloadUnavailableError,
+  decisionId: SafeId<"caseLawDecision">,
+): void => {
+  const failure = classifyFailure(error, "upstream_unavailable");
+  const ctx = { decisionId, step: "readDecision.corpusPayloadUnavailable" };
+  const request = getActiveRequest();
+  if (request === undefined) {
+    observeFailure(failure, { sink: corpusStoreUnavailable, ctx });
+    return;
+  }
+  observeFailure(failure, {
+    sink: corpusStoreUnavailable,
+    ctx,
+    request,
+    scope: {
+      type: "handler",
+      handlerId: "decisions.containPayloadUnavailable",
+    },
+  });
+};
+
 /** One reporting owner for failures contained by a public document read. */
 const reportDecisionPayloadReadFailure = (
   error: unknown,
@@ -1530,7 +1574,11 @@ export const containPayloadUnavailable = async <TPayload>(
     );
   }
 
-  reportDecisionPayloadReadFailure(failure.raised, decisionId, "corpus");
+  if (isObjectStoreServerError(rejectionCause(failure.raised.cause))) {
+    observeStoreUnavailable(failure.raised, decisionId);
+  } else {
+    reportDecisionPayloadReadFailure(failure.raised, decisionId, "corpus");
+  }
   return { payload: null, unavailable: true };
 };
 

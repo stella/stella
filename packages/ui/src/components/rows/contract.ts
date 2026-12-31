@@ -59,6 +59,7 @@ type RowConfirmation = {
   describeFailure: DescribeFailure;
   /** The word the person types to confirm. */
   confirmation: string;
+  /** Holds `confirmation`: the dialog shows the word nowhere else. */
   inputLabel: string;
 };
 
@@ -271,7 +272,7 @@ type RowsGridColumn = {
 
 /** A section whose rows each turn on two or three things side by side (a
  *  notification on each channel). The column labels show once, over the
- *  rows; a disabled column says why under them. */
+ *  rows; a disabled column says why beside them. */
 type RowsGridProps = {
   title?: string | undefined;
   description?: string | undefined;

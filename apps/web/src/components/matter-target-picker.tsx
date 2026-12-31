@@ -391,9 +391,7 @@ const FolderSelectionButton = ({
  * failure since an empty folder beats a duplicate.
  */
 export const useResolveMatterTarget = () => {
-  // Its dialog stays open until this settles, so it must not wait for a
-  // connection to come back.
-  const createEntities = useCreateEntities({ networkMode: "always" });
+  const createEntities = useCreateEntities();
   const queryClient = useQueryClient();
 
   return async (target: MatterTarget) => {

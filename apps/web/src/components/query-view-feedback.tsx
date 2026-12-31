@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { type MouseEvent, useId } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -17,6 +17,8 @@ export type QueryViewFeedbackProps<TData, TError> = {
    *  more than one read; the generic line otherwise. */
   message?: string | undefined;
   retryLabel?: string | undefined;
+  /** "outline" where the retry is the only way on. */
+  retryVariant?: "ghost" | "outline" | undefined;
   /** Retries the step that failed when it is not the read itself (a next
    *  page); the read's own refetch otherwise. */
   onRetry?: (() => Promise<unknown>) | undefined;
@@ -38,9 +40,11 @@ export const QueryViewFeedback = <TData, TError>({
   message,
   onRetry,
   retryLabel,
+  retryVariant = "ghost",
   view,
 }: QueryViewFeedbackProps<TData, TError>) => {
   const t = useTranslations();
+  const failureId = useId();
   switch (view.type) {
     case "pending":
       if (layout === "compact") {
@@ -74,8 +78,11 @@ export const QueryViewFeedback = <TData, TError>({
   if (layout === "compact") {
     return (
       <div role="alert" className="flex shrink-0 items-center">
-        <span className="sr-only">{failure}</span>
+        <span id={failureId} className="sr-only">
+          {failure}
+        </span>
         <Button
+          aria-describedby={failureId}
           aria-label={t("common.retry")}
           onClick={retry}
           onMouseDown={keepFocus}
@@ -101,11 +108,32 @@ export const QueryViewFeedback = <TData, TError>({
           : "flex-wrap",
       )}
     >
-      <span className="text-destructive min-w-0 text-sm">{failure}</span>
-      <Button onClick={retry} onMouseDown={keepFocus} size="xs" variant="ghost">
+      <span id={failureId} className="text-destructive min-w-0 text-sm">
+        {failure}
+      </span>
+      <Button
+        aria-describedby={failureId}
+        onClick={retry}
+        onMouseDown={keepFocus}
+        size="xs"
+        variant={retryVariant}
+      >
         {retryLabel ?? t("common.retry")}
       </Button>
     </div>
+  );
+};
+
+/**
+ * Says that something loads without drawing a line, beside a placeholder that
+ * already holds the place: a line would push what stands below it.
+ */
+export const LoadingAnnouncement = () => {
+  const t = useTranslations();
+  return (
+    <p className="sr-only" role="status">
+      {t("common.loading")}
+    </p>
   );
 };
 

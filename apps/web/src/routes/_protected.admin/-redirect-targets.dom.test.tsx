@@ -24,7 +24,7 @@ const adminPages = readdirSync(adminDirectory)
   )
   .map((file) => path.basename(file, ".tsx"));
 
-/** The page a route's component names as its redirect's target, if any. */
+/** The page a route names as its redirect's target, if any. */
 const redirectTargetOf = (routeModule: unknown): unknown => {
   if (
     typeof routeModule !== "object" ||
@@ -41,9 +41,9 @@ const redirectTargetOf = (routeModule: unknown): unknown => {
   if (typeof options !== "object" || options === null) {
     throw new TypeError("Missing admin route options");
   }
-  const component: unknown = Reflect.get(options, "component");
-  return typeof component === "function"
-    ? Reflect.get(component, "redirectTarget")
+  const staticData: unknown = Reflect.get(options, "staticData");
+  return typeof staticData === "object" && staticData !== null
+    ? Reflect.get(staticData, "redirectTarget")
     : undefined;
 };
 

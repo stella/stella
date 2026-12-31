@@ -689,6 +689,8 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   local_runner_model_unavailable: false,
   local_runner_reasoning_effort_unavailable: false,
   local_runner_approvals_unavailable: false,
+  local_runner_permissions_not_kept: false,
+  local_runner_permissions_changed: false,
   local_runner_folder_not_approved: false,
   local_runner_tools_unavailable: false,
   local_runner_actions_unchecked: false,
@@ -760,8 +762,11 @@ export const classifyRejectedProviderRequest = (
   }
 };
 
-export const classifyAIBoundaryFailure = (error: unknown): AIErrorKind => {
-  const kind = classifyAIError(error);
+export const classifyAIBoundaryFailure = (
+  error: unknown,
+  /** A kind the caller read from more than the error, such as its model. */
+  kind: AIErrorKind = classifyAIError(error),
+): AIErrorKind => {
   if (kind !== "unknown" && typeof error === "object" && error !== null) {
     classifyFailure(error, AI_ERROR_KIND_FAILURE_REASON[kind]);
   }
@@ -942,6 +947,8 @@ const aiKindHandlerError = (
     case "local_runner_model_unavailable":
     case "local_runner_reasoning_effort_unavailable":
     case "local_runner_approvals_unavailable":
+    case "local_runner_permissions_not_kept":
+    case "local_runner_permissions_changed":
     case "local_runner_folder_not_approved":
     case "local_runner_tools_unavailable":
     case "local_runner_actions_unchecked":

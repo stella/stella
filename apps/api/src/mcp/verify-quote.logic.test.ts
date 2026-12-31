@@ -47,6 +47,128 @@ describe("quotation verification", () => {
     expect(run("Žalovaný ne splnil povinnost.", "ne").verified).toBe(true);
     expect(run("Soud ne-rozhodl.", "ne").verified).toBe(true);
   });
+  test("the same letters with other gaps are named as such and never verified", () => {
+    for (const [stored, quoted] of [
+      ["Žalovaný nesplnil povinnost.", "ne splnil"],
+      ["Žalovaný ne splnil povinnost.", "nesplnil"],
+      ["Přišel na pomoc včas.", "napomoc"],
+      ["Obžalovaný jepovinný zaplatit.", "je povinný"],
+      [
+        "Obžalovaný jepovinný zaplatit „škodu“ – ihned.",
+        'je povinný zaplatit "škodu" - ihned',
+      ],
+      [
+        "Soud jepovinný. Dále nic. Vše nesplnil dnes.",
+        "je povinný … ne splnil",
+      ],
+    ] as const) {
+      const result = run(stored, quoted);
+      expect(result).toMatchObject({
+        status: "fuzzy",
+        verified: false,
+        onlyGapsDiffer: true,
+      });
+      for (const segment of result.segments) {
+        const passage =
+          "closest" in segment ? (segment.closest?.text ?? "") : "";
+        expect(stored).toContain(passage);
+        expect(passage).not.toBe(segment.text);
+        expect(normalizeQuote(passage).text.replaceAll(" ", "")).toBe(
+          segment.text.replaceAll(" ", ""),
+        );
+      }
+    }
+    for (const [stored, quoted] of [
+      ["Obžalovaný nejepovinný zaplatit.", "je povinný"],
+      ["Celkem 1 23 Kč.", "12 3 Kč"],
+      ["Celkem 1 000 Kč.", "1000 Kč"],
+      ["Podle § 5 a nic.", "§ 5a nic"],
+      ["Podle a\u0301 5 nic.", "a\u03015 nic"],
+      ["Podle art. 505^9 k.p.c.", "art. 5059 k.p.c."],
+      ["Soud nesplnil. Vše jepovinný.", "je povinný … ne splnil"],
+    ] as const) {
+      const result = run(stored, quoted);
+      expect(result.verified).toBe(false);
+      expect(result).not.toHaveProperty("onlyGapsDiffer");
+    }
+  });
+  test("any text with letter gaps added or removed is exact or named as gaps only", async () => {
+    await assertProperty(
+      "any text with letter gaps added or removed is exact or named as gaps only",
+      fc.property(
+        fc.array(
+          fc.constantFrom("soud", "je", "povinný", "ne", "splnil", "😀"),
+          {
+            minLength: 1,
+            maxLength: 12,
+          },
+        ),
+        fc.array(fc.boolean(), { minLength: 12, maxLength: 12 }),
+        (words, gaps) => {
+          const stored = `Úvod: ${words.join(" ")}.`;
+          const quoted = words
+            .map((word, index) => `${word}${gaps[index] === true ? " " : ""}`)
+            .join("")
+            .trim();
+          const result = run(stored, quoted);
+          expect(result.status === "exact" || "onlyGapsDiffer" in result).toBe(
+            true,
+          );
+        },
+      ),
+    );
+  });
+  test("a raised index is quoted with a caret or a raised sign, never as plain digits", () => {
+    const text = "Zgodnie z art. 505^9 k.p.c. sąd oddala.";
+    for (const quote of [
+      "art. 505^9 k.p.c.",
+      "art. 505⁹ k.p.c.",
+      "art. 505⁹",
+    ]) {
+      const result = run(text, quote);
+      expect(result.status).toBe("exact");
+      if (result.status !== "exact") {
+        return;
+      }
+      const at = result.segments.at(0)?.occurrences.at(0);
+      expect(text.slice(at?.start, at?.end)).toBe(quote.replace("⁹", "^9"));
+    }
+    for (const quote of ["art. 5059 k.p.c.", "art. 505", "9 k.p.c.", "505⁸"]) {
+      expect(run(text, quote).verified).toBe(false);
+    }
+    expect(run("Zgodnie z art. 5059 k.p.c.", "art. 505^9").verified).toBe(
+      false,
+    );
+    expect(run("Podle art. 505^99 k.p.c.", "art. 505⁹").verified).toBe(false);
+    expect(run("Podle art. 505^\u{1D7E1} k.p.c.", "art. 505").verified).toBe(
+      false,
+    );
+    expect(run("Podle art. 505⁹ k.p.c.", "^").verified).toBe(false);
+    expect(run("Podle art. 505⁹⁹ k.p.c.", "art. 505⁹9").verified).toBe(false);
+    for (const quote of ["^", "^2", "m"]) {
+      expect(run("Plocha je m^2 celkem.", quote).verified).toBe(true);
+    }
+    expect(run("Podle art. 505⁹⁹ k.p.c.", "art. 505^").verified).toBe(false);
+    expect(normalizeQuote("505⁹")).toEqual({
+      text: "505^9",
+      starts: [0, 1, 2, 3, 3],
+      ends: [1, 2, 3, 4, 4],
+    });
+    const many = Array.from(
+      { length: LIMITS.caseLawQuoteMaxTokens },
+      () => "505⁹",
+    ).join(" ");
+    expect(quoteInputWithinBudget(many)).toBe(true);
+    expect(quoteInputWithinBudget(`${many} 505⁹`)).toBe(false);
+    expect(quoteInputWithinBudget(many.replaceAll("⁹", "⁹a"))).toBe(true);
+    const printed = "Podle art. 505⁹ a plochy 20 m².";
+    const result = run(printed, "505^9 a plochy 20 m²");
+    expect(result.status).toBe("exact");
+    if (result.status === "exact") {
+      const at = result.segments.at(0)?.occurrences.at(0);
+      expect(printed.slice(at?.start, at?.end)).toBe("505⁹ a plochy 20 m²");
+    }
+  });
   test("names how many occurrences there are and returns a bounded number", () => {
     const result = run("a ".repeat(LIMITS.caseLawQuoteMaxOccurrences + 5), "a");
     expect(result.status).toBe("exact");

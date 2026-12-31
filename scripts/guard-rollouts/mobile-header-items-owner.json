@@ -1,0 +1,18 @@
+{
+  "id": "mobile-header-items-owner",
+  "rules": ["mobile-header-items-owner/mobile-header-items-owner"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "mobile-header-items-owner/mobile-header-items-owner",
+    "apps/mobile/src"
+  ]
+}

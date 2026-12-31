@@ -75,6 +75,7 @@ const CHAT_THREAD_CONTEXT = {
 } as const;
 
 type GetRunTarget = ChatSurfaceContext["getRunTarget"];
+type GetSendMode = ChatSurfaceContext["getSendMode"];
 
 const threadRefOf = (threadId: string) =>
   ({ scope: "global", threadId: toChatThreadId(threadId) }) as const;
@@ -94,11 +95,13 @@ const threadQueryOptions = (organizationId: string, threadId: string) =>
  * page exists.
  */
 const startRouteHandoff = async ({
+  getSendMode,
   message,
   organizationId,
   queryClient,
   threadId,
 }: {
+  getSendMode: GetSendMode;
   message: ChatRouteHandoffMessage;
   organizationId: string;
   queryClient: QueryClient;
@@ -112,6 +115,7 @@ const startRouteHandoff = async ({
     activeOrganizationId: organizationId,
     context: {
       ...CHAT_THREAD_CONTEXT,
+      getSendMode,
       getContextMatterIds: () =>
         resolveChatContextMatterIds(
           threadRefOf(threadId),
@@ -131,6 +135,7 @@ const startRouteHandoff = async ({
 /** The thread page's chat, wired as `ChatThreadPage` wires it. */
 const ChatThreadDomPage = ({
   getRunTarget,
+  getSendMode,
   onSession,
   renderComposer,
   organizationId,
@@ -138,6 +143,7 @@ const ChatThreadDomPage = ({
   threadId,
 }: {
   getRunTarget: GetRunTarget;
+  getSendMode: GetSendMode;
   onSession: (session: ChatThreadDomSession) => void;
   sendGate: ChatSendGate;
   renderComposer?: ((session: ChatThreadDomSession) => ReactNode) | undefined;
@@ -153,7 +159,12 @@ const ChatThreadDomPage = ({
   );
   const chat = useChatThreadRuntime({
     activeOrganizationId: organizationId,
-    context: { ...CHAT_THREAD_CONTEXT, getContextMatterIds, getRunTarget },
+    context: {
+      ...CHAT_THREAD_CONTEXT,
+      getContextMatterIds,
+      getRunTarget,
+      getSendMode,
+    },
     data,
     key: threadRef,
   });
@@ -245,12 +256,16 @@ const ChatThreadDomPage = ({
   );
 };
 
+/** The member whose chat the page shows. */
+export const CHAT_THREAD_DOM_USER_ID = "00000000-0000-7000-8000-00000000fffe";
+
 /**
  * A tab on thread `threadId`, loaded the way the page loads it. `onRender`
  * hears every commit of the page, as a `Profiler` at its root reports it.
  */
 export const openChatThreadDomPage = async ({
   getRunTarget = CLOUD_CHAT_SURFACE.getRunTarget,
+  getSendMode,
   onRender,
   organizationId,
   queryClient = new QueryClient({
@@ -265,6 +280,8 @@ export const openChatThreadDomPage = async ({
 }: {
   /** What the composer's Run on shows; stella unless the test says otherwise. */
   getRunTarget?: GetRunTarget | undefined;
+  /** The mode the composer sends in; its default unless the test says so. */
+  getSendMode?: GetSendMode;
   /** Whether a turn can start; always, unless the test says otherwise. */
   sendGate?: ChatSendGate | undefined;
   renderComposer?: ((session: ChatThreadDomSession) => ReactNode) | undefined;
@@ -284,7 +301,7 @@ export const openChatThreadDomPage = async ({
   /** Stored tool approvals the API holds for this conversation. */
   toolGrants?: ChatToolGrantsResponse["grants"];
 }) => {
-  const userId = "00000000-0000-7000-8000-00000000fffe";
+  const userId = CHAT_THREAD_DOM_USER_ID;
   // Lists the chat reads beside the thread, answered as empty.
   queryClient.setQueryData(mcpConnectorsOptions(organizationId).queryKey, {
     canManageCustomConnectors: false,
@@ -333,6 +350,7 @@ export const openChatThreadDomPage = async ({
   seedQueries?.(queryClient);
   if (routeHandoff !== undefined) {
     await startRouteHandoff({
+      getSendMode,
       message: routeHandoff,
       organizationId,
       queryClient,
@@ -379,6 +397,7 @@ export const openChatThreadDomPage = async ({
                       <ChatEditorProvider>
                         <ChatThreadDomPage
                           getRunTarget={getRunTarget}
+                          getSendMode={getSendMode}
                           renderComposer={renderComposer}
                           onSession={(next) => {
                             session = next;

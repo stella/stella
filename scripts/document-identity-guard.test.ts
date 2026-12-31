@@ -335,17 +335,35 @@ describe("document identity ownership guard", () => {
     ]);
   });
 
-  test.each([
-    'const LazyCourtName = lazy(async () => { const module = await import("./court-name"); return { default: module.CourtName }; });',
-    'const LazyCourtName = lazy(() => import("./court-name").then((module) => ({ default: module.CourtName })));',
-  ])(
-    "code-split components follow the export their loader resolves to",
-    (loader) => {
+  const courtLoaders = [
+    'async () => { const module = await import("./court-name"); return { default: module.CourtName }; }',
+    '() => import("./court-name").then((module) => ({ default: module.CourtName }))',
+  ];
+  test.each(
+    courtLoaders.flatMap((loader) => [
+      {
+        declaration: `const LazyCourtName = lazy(${loader});`,
+        element:
+          "<Suspense fallback={<span />}><LazyCourtName identity={row.identity} /></Suspense>",
+      },
+      {
+        declaration: `import { LazyPart } from "@/components/lazy-part"; const loadCourt = ${loader};`,
+        element:
+          "<LazyPart load={loadCourt} props={{ identity: row.identity }} />",
+      },
+    ]),
+  )(
+    "code-split components follow the export their loader resolves to: $declaration",
+    ({ declaration, element }) => {
       const filename = "apps/web/src/components/decision-row.tsx";
       const target = "apps/web/src/components/court-name.tsx";
       const sources = fixture(
         filename,
-        `${loader}\nexport const DecisionRow = ({ row }) => <li><Suspense fallback={<span />}><LazyCourtName identity={row.identity} /></Suspense>{row.caseNumber}</li>;`,
+        `${declaration}\nexport const DecisionRow = ({ row }) => <li>${element}{row.caseNumber}</li>;`,
+      );
+      sources.set(
+        "apps/web/src/components/lazy-part.tsx",
+        "export const LazyPart = () => null;",
       );
       sources.set(
         target,

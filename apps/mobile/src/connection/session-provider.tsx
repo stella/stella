@@ -1,4 +1,4 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useState, useSyncExternalStore } from "react";
 
 import { panic, Result } from "better-result";
 import { AppState } from "react-native";
@@ -17,7 +17,7 @@ import {
 } from "@/connection/platform";
 import {
   createDeviceSessionEnd,
-  restoredSource,
+  deviceSessionState,
   revokeSession,
   sourceFor,
 } from "@/connection/restored-session";
@@ -29,19 +29,12 @@ import type {
 import { keepSignIn, signOutSession } from "@/connection/session-actions";
 import { createSessionEndings } from "@/connection/session-end";
 import type { BeforeSessionEnd } from "@/connection/session-end";
+import type { SessionState } from "@/connection/session-state";
 import { signIn as signInToServer } from "@/connection/sign-in";
 import type { SignInError } from "@/connection/sign-in";
 import { APP_VARIANT } from "@/env";
 import { pushRegistrationFor } from "@/native/push-device";
 import { stopTimerActivityUpdates } from "@/native/timer-activity-device";
-
-export type SessionState =
-  | {
-      readonly status: "signed-out";
-      /** The server ended the previous session, so the sign-in screen says so. */
-      readonly ended: boolean;
-    }
-  | { readonly status: "signed-in"; readonly source: AccessTokenSource };
 
 type SessionContextValue = {
   readonly state: SessionState;
@@ -65,12 +58,9 @@ type SessionContextValue = {
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export const SessionProvider = ({ children }: React.PropsWithChildren) => {
-  const restored = use(restoredSource);
-  const [state, setState] = useState<SessionState>(() =>
-    restored?.session() !== undefined
-      ? { status: "signed-in", source: restored }
-      : { status: "signed-out", ended: false },
-  );
+  const { read, setState, subscribe } = use(deviceSessionState);
+  // The web build draws every page once without a device, so it reads too.
+  const state = useSyncExternalStore(subscribe, read, read);
   const [boundary] = useState(createDeviceSessionEnd);
   const signedInSource =
     state.status === "signed-in" ? state.source : undefined;

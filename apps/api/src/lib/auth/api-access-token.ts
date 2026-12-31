@@ -240,6 +240,14 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:matters_write",
     handler: "apps/api/src/handlers/workspaces/delete.ts",
   },
+  // Whose unpublished changes would go with it, asked before the deletion and
+  // opened by the same scope.
+  "POST /v1/entities/:workspaceId/ending-text": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/entities/ending-text/get.ts",
+    uncataloged: "document_processing",
+    client: "mobile",
+  },
   "POST /v1/workspaces/:workspaceId/archive": {
     scope: "stella:matters_write",
     handler: "apps/api/src/handlers/workspaces/archive.ts",
@@ -512,6 +520,13 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/chat/local-run-step-content.ts",
     uncataloged: "chat_thread_ui",
+  },
+  // What a waiting connector call will send, as the approval card shows it.
+  "GET /v1/chat/threads/:threadId/waiting-calls/:toolCallId/input": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/waiting-call-input.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
   },
   "GET /v1/user-files/:fileId/content": {
     scope: "stella:chat",

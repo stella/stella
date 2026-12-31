@@ -110,6 +110,8 @@ const submitFeedbackReport = async ({
 };
 
 type FeedbackDialogProps = {
+  finalFocus?: () => HTMLElement | null | false;
+  popupRef?: (node: HTMLDivElement | null) => void;
   channel: FeedbackChannel;
   /** Set when the dialog is opened from the route error screen; travels with
    *  the report so support can join it to the captured exception. */
@@ -130,12 +132,14 @@ type FeedbackDialogProps = {
 export const FeedbackDialog = ({
   channel,
   errorReference,
+  finalFocus,
+  popupRef,
   onOpenChange,
   open,
   source,
 }: FeedbackDialogProps) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
-    <DialogPopup className="max-w-xl">
+    <DialogPopup className="max-w-xl" finalFocus={finalFocus} ref={popupRef}>
       <FeedbackReport
         channel={channel}
         errorReference={errorReference}
@@ -144,6 +148,19 @@ export const FeedbackDialog = ({
       />
     </DialogPopup>
   </Dialog>
+);
+
+// Only signed-in members can report an error from the route error page.
+export const RouteFeedbackDialog = (
+  props: Pick<FeedbackDialogProps, "open" | "onOpenChange"> & {
+    errorReference: ErrorReference;
+  },
+) => (
+  <FeedbackDialog
+    {...props}
+    channel={FEEDBACK_CHANNELS.account}
+    source="route_error"
+  />
 );
 
 type FeedbackReportProps = {
@@ -160,6 +177,9 @@ const FeedbackReport = ({
   source,
 }: FeedbackReportProps) => {
   const t = useTranslations();
+  const hasAreaLabels = FEEDBACK_AREAS.every((area) =>
+    t.has(FEEDBACK_AREA_LABEL_KEYS[area]),
+  );
   const analytics = useAnalytics();
   const route = useLocation({ select: (location) => location.pathname });
 
@@ -293,34 +313,36 @@ const FeedbackReport = ({
               )}
             </form.Field>
 
-            <form.Field name="area">
-              {(field) => (
-                <Field name={field.name}>
-                  <FieldLabel>{t("feedback.area")}</FieldLabel>
-                  <Select
-                    {...submission.picker(field.name)}
-                    onValueChange={(value) => {
-                      if (value !== null) {
-                        field.handleChange(value);
-                      }
-                    }}
-                    value={field.state.value}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup alignItemWithTrigger={false}>
-                      {FEEDBACK_AREAS.map((area) => (
-                        <SelectItem key={area} value={area}>
-                          {t(FEEDBACK_AREA_LABEL_KEYS[area])}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                  <FieldError />
-                </Field>
-              )}
-            </form.Field>
+            {hasAreaLabels && (
+              <form.Field name="area">
+                {(field) => (
+                  <Field name={field.name}>
+                    <FieldLabel>{t("feedback.area")}</FieldLabel>
+                    <Select
+                      {...submission.picker(field.name)}
+                      onValueChange={(value) => {
+                        if (value !== null) {
+                          field.handleChange(value);
+                        }
+                      }}
+                      value={field.state.value}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectPopup alignItemWithTrigger={false}>
+                        {FEEDBACK_AREAS.map((area) => (
+                          <SelectItem key={area} value={area}>
+                            {t(FEEDBACK_AREA_LABEL_KEYS[area])}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                    <FieldError />
+                  </Field>
+                )}
+              </form.Field>
+            )}
           </div>
 
           <form.Field name="title">

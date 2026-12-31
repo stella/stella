@@ -65,7 +65,7 @@ const jobs = workflow.jobs;
 const prDepth = prDepthJobs({ jobs });
 const patchId = "d".repeat(40);
 const planConfig =
-  '{"CI_POSTGRES_PR_SELECTION":"","CI_PR_DEPTH_PILOT":"","CI_PR_DEPTH_PILOT_CERTIFIED_UNTIL":"","MERGE_QUEUE_DEPTH":""}';
+  '{"CI_POSTGRES_PR_SELECTION":"","CI_PR_DEPTH_PILOT":"","CI_PR_DEPTH_PILOT_CERTIFIED_UNTIL":"","MERGE_QUEUE_DEPTH":"","MIGRATION_REHEARSAL_BASE":""}';
 const planner = jobs["ci-plan"];
 const result = jobs["ci-result"];
 if (!planner || !result) {

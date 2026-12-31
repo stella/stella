@@ -7,6 +7,11 @@ export const contactsQueryRoot = () => ["contacts"] as const;
 export const mcpQueryRoot = () => ["mcp"] as const;
 
 export const organizationQueryRoot = () => ["organization"] as const;
+export const organizationListKey = (userId: string) => [
+  ...organizationQueryRoot(),
+  "list",
+  userId,
+];
 
 export const organizationSettingsQueryRoot = () =>
   ["organization-settings"] as const;

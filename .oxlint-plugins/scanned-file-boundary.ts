@@ -76,6 +76,7 @@ const FOLIO_BYTE_PARSERS = new Set([
 
 const FOLIO_OWNERS = [
   "apps/api/src/lib/file-scan/document-parsers.ts",
+  "apps/api/src/lib/file-scan/docx-parser-worker.ts",
   "apps/api/src/lib/search/extraction-worker.ts",
   "apps/api/src/lib/document-translation/docx-review.ts",
 ];

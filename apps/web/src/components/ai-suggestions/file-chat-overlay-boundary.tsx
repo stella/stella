@@ -1,11 +1,12 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { FunctionComponent, ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { XIcon } from "@stll/ui/icons";
 
+import { FramePart } from "@/components/frame-part";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import {
@@ -89,15 +90,14 @@ export const FileChatOverlayErrorFallback = ({
   );
 };
 
-type FileChatOverlayBoundaryProps = {
+type FileChatOverlayBoundaryProps<P extends object> = {
   area: string;
-  children: ReactNode;
+  load: () => Promise<{ default: FunctionComponent<P> }>;
+  props: P;
   /** The document the overlay belongs to; a dismissal holds for it. */
   overlayKey: string;
   /** Holds the overlay's place while its chunk loads. */
   pending: ReactNode;
-  /** Prepare a fresh attempt before the boundary re-renders its children. */
-  onRetry: () => void;
 };
 
 /**
@@ -105,13 +105,16 @@ type FileChatOverlayBoundaryProps = {
  * dismissed the overlay stays unmounted for that document, so the reader
  * underneath keeps working without it.
  */
-export const FileChatOverlayBoundary = ({
+export const FileChatOverlayBoundary = <P extends object>({
   area,
-  children,
+  load,
+  props,
   overlayKey,
-  onRetry,
   pending,
-}: FileChatOverlayBoundaryProps) => {
+}: FileChatOverlayBoundaryProps<P>) => {
+  const t = useTranslations();
+  const dismiss = () =>
+    setDismissedOverlayKeys((keys) => new Set(keys).add(overlayKey));
   const [dismissedOverlayKeys, setDismissedOverlayKeys] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -126,19 +129,34 @@ export const FileChatOverlayBoundary = ({
       errorFallback={({ reset, error }) => (
         <FileChatOverlayErrorFallback
           error={error}
-          onDismiss={() => {
-            setDismissedOverlayKeys((keys) => new Set(keys).add(overlayKey));
-          }}
-          onRetry={() => {
-            onRetry();
-            reset();
-          }}
+          onDismiss={dismiss}
+          onRetry={reset}
         />
       )}
       resetKeys={[overlayKey]}
       suspenseFallback={pending}
     >
-      {children}
+      <FramePart
+        key={overlayKey}
+        load={load}
+        props={props}
+        pending={pending}
+        place={{
+          wrap: (notice) => (
+            <div className="bg-background absolute inset-x-0 bottom-0 z-10 flex items-center">
+              {notice}
+              <Button
+                aria-label={t("common.dismiss")}
+                onClick={dismiss}
+                size="icon-sm"
+                variant="ghost"
+              >
+                <XIcon aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+          ),
+        }}
+      />
     </QuerySuspenseBoundary>
   );
 };

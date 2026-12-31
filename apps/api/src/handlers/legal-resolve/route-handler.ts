@@ -45,7 +45,7 @@ const legalResolveResponses = {
     v.object({ error: v.literal("missing_scope") }),
     v.object({ error: v.literal("run_ended"), message: v.string() }),
   ]),
-  429: v.string(),
+  429: v.union([v.string(), v.object({ error: v.literal("rate_limited") })]),
   503: v.object({ error: v.literal("access_unavailable") }),
 };
 
@@ -73,6 +73,7 @@ const REFUSAL_MESSAGES: Readonly<
   unauthorized: "Unauthorized",
   missing_scope: "Missing scope",
   access_unavailable: "Access unavailable",
+  rate_limited: "Too many requests with this API key. Try again shortly.",
 };
 
 /** A legal resolve route's caller: the bearer credential, verified once per request. */
@@ -87,6 +88,20 @@ export const verifyLegalResolveCaller =
         authorization.body.error === "run_ended"
           ? authorization.body.message
           : REFUSAL_MESSAGES[authorization.body.error];
+      if (authorization.status === 429) {
+        return Result.err(
+          new HandlerError({
+            status: 429,
+            code: "rate_limited",
+            message,
+            error: authorization.body.error,
+            retryable: true,
+            ...(authorization.retryAfterMs === undefined
+              ? {}
+              : { retryAfterMs: authorization.retryAfterMs }),
+          }),
+        );
+      }
       return Result.err(
         authorization.status === 503
           ? new HandlerError({

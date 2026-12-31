@@ -7,10 +7,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import {
-  defineSourceAdapter,
-  type SourceAdapter,
-} from "@stll/case-law-ingestion-core/ingestion-types";
+import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";

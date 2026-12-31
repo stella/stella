@@ -18,6 +18,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { ContextMenu } from "@stll/ui/context-menu";
 import type { ContextMenuAction } from "@stll/ui/context-menu";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -642,19 +643,26 @@ const CategoryRow = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={deleting}
-              disabledReason={t("common.deleting")}
-              onClick={() => {
-                detached(handleDelete(), "category-sidebar.delete");
-              }}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  disabled={deleting}
+                  disabledReason={t("common.deleting")}
+                  onClick={() => {
+                    detached(handleDelete(), "category-sidebar.delete");
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -781,18 +789,27 @@ const CategoryFormDialogBody = ({
         </div>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={saving || !name.trim()}
-          disabledReason={saving ? t("common.saving") : t("common.enterName")}
-          onClick={() => {
-            detached(handleSave(), "category-sidebar.save");
-          }}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={saving || !name.trim()}
+              disabledReason={
+                saving ? t("common.saving") : t("common.enterName")
+              }
+              onClick={() => {
+                detached(handleSave(), "category-sidebar.save");
+              }}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

@@ -460,6 +460,7 @@ export const revokeOAuthToken = async ({
 type RefreshOAuthGrantOptions = {
   client: RegisteredOAuthClient;
   refreshToken: string;
+  resource?: string;
   scope?: string;
 };
 
@@ -467,6 +468,7 @@ type RefreshOAuthGrantOptions = {
 export const refreshOAuthGrant = async ({
   client,
   refreshToken,
+  resource = getMcpResourceUrl(),
   scope,
 }: RefreshOAuthGrantOptions): Promise<Response> =>
   await sendAuthRequest(
@@ -478,7 +480,7 @@ export const refreshOAuthGrant = async ({
         : { client_secret: client.clientSecret }),
       grant_type: "refresh_token",
       refresh_token: refreshToken,
-      resource: getMcpResourceUrl(),
+      resource,
       ...(scope === undefined ? {} : { scope }),
     }),
   );

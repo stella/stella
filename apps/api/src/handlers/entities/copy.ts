@@ -3,12 +3,14 @@ import { eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import type { TransferLeftOut } from "@stll/api-contract/handler-refusal";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { entities, workspaces } from "@/api/db/schema";
 import {
+  answerFailedCopy,
   collectFileCopySources,
   copyEntities,
   type CopyEntitiesDependencies,
@@ -29,12 +31,21 @@ import {
   validateCopyTarget,
   validateMoveSourceReadLimits,
 } from "@/api/handlers/entities/copy-utils";
+import {
+  carriesValue,
+  type DroppedColumns,
+  NOTHING_DROPPED,
+  readDroppedColumns,
+} from "@/api/handlers/entities/dropped-columns";
 import { canRecoverDrafts } from "@/api/handlers/entities/recovery-drafts/eligible";
 import {
   readRetainedRecoveryDrafts,
   recoveryDraftFileSources,
 } from "@/api/handlers/entities/recovery-drafts/transfer";
-import { refuseDroppedTaskLinks } from "@/api/handlers/entities/task-links-refusal";
+import {
+  refuseDroppedFiles,
+  refuseTransferLosses,
+} from "@/api/handlers/entities/transfer-losses-refusal";
 import {
   recoveryDraftWithoutColumn,
   refuseUnsavedText,
@@ -47,6 +58,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockTransferTargetColumns } from "@/api/lib/db/aggregate-lock";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
 import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
@@ -102,6 +114,7 @@ const copyToWorkspaceBodySchema = v.object({
   confirmedTaskLinks: v.optional(
     v.pipe(v.number(), v.integer(), v.minValue(0)),
   ),
+  confirmedDroppedColumns: v.optional(v.pipe(v.string(), v.maxLength(64))),
 });
 
 type CopyToWorkspaceBody = v.InferOutput<typeof copyToWorkspaceBodySchema>;
@@ -143,24 +156,16 @@ const defaultCopyToWorkspaceDependencies = {
   requestNativeExtractionRuns,
 } satisfies CopyToWorkspaceDependencies;
 
-/**
- * Collect all unique property IDs used by source entities.
- */
-const collectPropertyIds = (
-  sourceEntities: EntitySnapshot[],
-): Set<SafeId<"property">> => {
-  const propertyIds = new Set<SafeId<"property">>();
-
-  for (const entity of sourceEntities) {
-    for (const version of entity.versions) {
-      for (const field of version.fields) {
-        propertyIds.add(field.propertyId);
-      }
-    }
-  }
-
-  return propertyIds;
-};
+/** The columns that hold a value in any version of the documents. */
+const collectValuedPropertyIds = (
+  sourceEntities: readonly EntitySnapshot[],
+): Set<SafeId<"property">> =>
+  new Set(
+    sourceEntities
+      .flatMap(({ versions }) => versions.flatMap(({ fields }) => fields))
+      .filter(({ content }) => carriesValue(content))
+      .map(({ propertyId }) => propertyId),
+  );
 
 type ReadSourceEntityOptions = {
   tx: Transaction;
@@ -231,6 +236,11 @@ type PropertyMappingRow = {
   tool?: { type: string } | undefined;
 };
 
+type TransferColumns = {
+  sourceProperties: readonly PropertyMappingRow[];
+  targetProperties: readonly PropertyMappingRow[];
+};
+
 const normalizePropertyName = (name: string): string =>
   name.trim().toLowerCase();
 
@@ -264,13 +274,26 @@ const findClassifierId = (
  * is matched to the target's system file property by its system+file identity;
  * matching it by name would drop the file field and leave the copy with no
  * clickable, typed file.
+ *
+ * A cell holds one value, so a target column serves one source column. Columns
+ * of one name are paired in their own order. Where the target has fewer of
+ * them, the columns with values come first and the rest stay without a place.
  */
 const buildPropertyIdMap = (
-  sourceProperties: readonly PropertyMappingRow[],
-  targetProperties: readonly PropertyMappingRow[],
+  { sourceProperties, targetProperties }: TransferColumns,
+  valuedPropertyIds: ReadonlySet<SafeId<"property">>,
 ): Map<SafeId<"property">, SafeId<"property">> => {
   const propertyIdMap = new Map<SafeId<"property">, SafeId<"property">>();
-  const targetByKey = new Map<string, SafeId<"property">>();
+  const taken = new Set<SafeId<"property">>();
+  const pair = (
+    sourceId: SafeId<"property">,
+    targetId: SafeId<"property"> | undefined,
+  ) => {
+    if (targetId !== undefined && !taken.has(targetId)) {
+      taken.add(targetId);
+      propertyIdMap.set(sourceId, targetId);
+    }
+  };
   let targetSystemFileId: SafeId<"property"> | undefined;
   const sourceClassifierId = findClassifierId(sourceProperties);
   const targetClassifierId = findClassifierId(targetProperties);
@@ -278,7 +301,6 @@ const buildPropertyIdMap = (
     if (prop.system && prop.content.type === "file") {
       targetSystemFileId = prop.id;
     }
-    targetByKey.set(`${prop.name}:${prop.content.type}`, prop.id);
   }
   if (targetSystemFileId === undefined) {
     // Every workspace is created with a system file property (see
@@ -286,28 +308,123 @@ const buildPropertyIdMap = (
     // violation, not an input to silently drop the document's file field for.
     panic("Target workspace is missing its system file property");
   }
+  const byName: PropertyMappingRow[] = [];
   for (const sourceProp of sourceProperties) {
     if (sourceProp.system && sourceProp.content.type === "file") {
-      propertyIdMap.set(sourceProp.id, targetSystemFileId);
-      continue;
-    }
-    if (sourceProp.id === sourceClassifierId) {
-      if (targetClassifierId !== undefined) {
-        propertyIdMap.set(sourceProp.id, targetClassifierId);
-      }
-      continue;
-    }
-    if (isLegacyClassifier(sourceProp)) {
-      continue;
-    }
-    const targetId = targetByKey.get(
-      `${sourceProp.name}:${sourceProp.content.type}`,
-    );
-    if (targetId) {
-      propertyIdMap.set(sourceProp.id, targetId);
+      pair(sourceProp.id, targetSystemFileId);
+    } else if (sourceProp.id === sourceClassifierId) {
+      pair(sourceProp.id, targetClassifierId);
+    } else if (!isLegacyClassifier(sourceProp)) {
+      byName.push(sourceProp);
     }
   }
+  const nameAndKind = ({ name, content }: PropertyMappingRow) =>
+    `${name}:${content.type}`;
+  const pairByName = (targetColumns: readonly PropertyMappingRow[]) => {
+    const targetsByKey = Map.groupBy(targetColumns, nameAndKind);
+    const unplaced = byName.filter(({ id }) => !propertyIdMap.has(id));
+    for (const [key, sources] of Map.groupBy(unplaced, nameAndKind)) {
+      const targets = targetsByKey.get(key);
+      if (targets === undefined) {
+        continue;
+      }
+      const placed = new Set(
+        [
+          ...sources.filter(({ id }) => valuedPropertyIds.has(id)),
+          ...sources.filter(({ id }) => !valuedPropertyIds.has(id)),
+        ].slice(0, targets.length),
+      );
+      for (const [index, { id }] of sources
+        .filter((source) => placed.has(source))
+        .entries()) {
+        pair(id, targets.at(index)?.id);
+      }
+    }
+  };
+  // AI fills in a document type column, so it only serves what is left over.
+  const isDocumentType = (prop: PropertyMappingRow) =>
+    prop.id === targetClassifierId || isLegacyClassifier(prop);
+  const free = targetProperties.filter(({ id }) => !taken.has(id));
+  pairByName(free.filter((prop) => !isDocumentType(prop)));
+  pairByName(free.filter(isDocumentType));
   return propertyIdMap;
+};
+
+const readTransferColumns = async (
+  tx: Transaction,
+  sourceWorkspaceId: SafeId<"workspace">,
+  targetWorkspaceId: SafeId<"workspace">,
+): Promise<TransferColumns> => {
+  const columnsOf = async (workspaceId: SafeId<"workspace">) =>
+    await tx.query.properties.findMany({
+      where: { workspaceId: { eq: workspaceId } },
+      columns: {
+        id: true,
+        name: true,
+        content: true,
+        system: true,
+        role: true,
+        tool: true,
+      },
+      // Which of two columns of one name is paired must not change by itself.
+      orderBy: { id: "asc" },
+      limit: LIMITS.propertiesCount,
+    });
+  const [sourceProperties, targetProperties] = await Promise.all([
+    columnsOf(sourceWorkspaceId),
+    columnsOf(targetWorkspaceId),
+  ]);
+  return { sourceProperties, targetProperties };
+};
+
+type ValidateTransferColumnsOptions = {
+  tx: Transaction;
+  sourceWorkspaceId: SafeId<"workspace">;
+  targetWorkspaceId: SafeId<"workspace">;
+  propertyIdMap: ReadonlyMap<SafeId<"property">, SafeId<"property">>;
+  valuedPropertyIds: ReadonlySet<SafeId<"property">>;
+};
+
+const columnsChanged = () =>
+  new HandlerError({
+    status: 409,
+    code: "entity_transfer_source_changed",
+    retryable: true,
+    message: "The columns of one of the matters changed. Try again.",
+  });
+
+/**
+ * The columns were paired before the files were copied. A pair that changed
+ * since would leave a value without its place, so the transfer starts over.
+ */
+const validateTransferColumns = async ({
+  tx,
+  sourceWorkspaceId,
+  targetWorkspaceId,
+  propertyIdMap,
+  valuedPropertyIds,
+}: ValidateTransferColumnsOptions): Promise<Result<void, HandlerError>> => {
+  const held = await lockTransferTargetColumns({
+    tx,
+    workspaceId: targetWorkspaceId,
+    propertyIds: [...propertyIdMap.values()],
+  });
+  if (!held) {
+    return Result.err(columnsChanged());
+  }
+  const current = buildPropertyIdMap(
+    await readTransferColumns(tx, sourceWorkspaceId, targetWorkspaceId),
+    valuedPropertyIds,
+  );
+  if (
+    current.size === propertyIdMap.size &&
+    [...propertyIdMap].every(
+      ([sourceId, targetId]) => current.get(sourceId) === targetId,
+    )
+  ) {
+    return Result.ok();
+  }
+  return Result.err(columnsChanged());
 };
 
 /**
@@ -409,6 +526,7 @@ type FindCopyReplayOptions = Pick<
   mappedField:
     | { sourceFieldId: SafeId<"field">; propertyId: SafeId<"property"> }
     | undefined;
+  leftOut: TransferLeftOut;
 };
 
 /** The answer of an earlier copy the caller made under the same target id. */
@@ -419,6 +537,7 @@ const findCopyReplay = async ({
   sourceEntityId,
   targetEntityId,
   mappedField,
+  leftOut,
 }: FindCopyReplayOptions) =>
   await safeDb(async (tx) => {
     const copy = await tx.query.entities.findFirst({
@@ -474,6 +593,7 @@ const findCopyReplay = async ({
               fieldId: field.id,
             }
           : null,
+      ...leftOut,
     };
   });
 
@@ -584,6 +704,8 @@ type RefuseBeforeCopyingOptions = RefuseColumnlessDraftOptions &
     targetParentId: SafeId<"entity"> | null;
     transfer: EntityTransfer;
     confirmedTaskLinks: number | undefined;
+    droppedColumns: DroppedColumns;
+    confirmedDroppedColumns: string | undefined;
   };
 
 /** What still keeps the documents from moving once their columns are mapped. */
@@ -595,6 +717,8 @@ const refuseBeforeCopying = async ({
   targetParentId,
   transfer,
   confirmedTaskLinks,
+  droppedColumns: { refusal: dropped },
+  confirmedDroppedColumns,
   ...drafts
 }: RefuseBeforeCopyingOptions): Promise<
   Result<HandlerError | null, SafeDbError>
@@ -626,12 +750,17 @@ const refuseBeforeCopying = async ({
     if (Result.isError(target)) {
       return target.error;
     }
+    if (dropped?.type === "files") {
+      return refuseDroppedFiles(dropped);
+    }
     // Asked last, so nobody confirms a move that is refused anyway.
-    return await refuseDroppedTaskLinks({
+    return await refuseTransferLosses({
       tx,
       workspaceId: sourceWorkspaceId,
       entityIds,
       confirmedTaskLinks,
+      droppedValues:
+        dropped?.confirmation === confirmedDroppedColumns ? null : dropped,
     });
   });
 };
@@ -652,6 +781,7 @@ const copyToWorkspaceHandler = async function* ({
     sourceFieldId,
     targetEntityId,
     confirmedTaskLinks,
+    confirmedDroppedColumns,
   },
   dependencies,
 }: CopyToWorkspaceHandlerProps) {
@@ -776,49 +906,38 @@ const copyToWorkspaceHandler = async function* ({
   // properties do not exist in the target workspace are dropped, so
   // their files must not be copied either.
   const { recoveryDrafts } = savedText;
-  const requiredPropertyIds = collectPropertyIds(sourceEntities).union(
+  const valuedPropertyIds = collectValuedPropertyIds(sourceEntities).union(
     new Set(recoveryDrafts.map(({ propertyId }) => propertyId)),
   );
+  // Folders and tasks may carry no cell at all, and need no column then.
+  const needsColumns =
+    recoveryDrafts.length > 0 ||
+    sourceEntities.some(({ versions }) =>
+      versions.some(({ fields }) => fields.length > 0),
+    );
   let propertyIdMap = new Map<SafeId<"property">, SafeId<"property">>();
-
-  if (requiredPropertyIds.size > 0) {
-    const properties = yield* Result.await(
-      safeDb(async (tx) => {
-        const [sourceProperties, targetProperties] = await Promise.all([
-          tx.query.properties.findMany({
-            where: { workspaceId: { eq: sourceWorkspaceId } },
-            columns: {
-              id: true,
-              name: true,
-              content: true,
-              system: true,
-              role: true,
-              tool: true,
-            },
-            limit: LIMITS.propertiesCount,
-          }),
-          tx.query.properties.findMany({
-            where: { workspaceId: { eq: targetWorkspaceId } },
-            columns: {
-              id: true,
-              name: true,
-              content: true,
-              system: true,
-              role: true,
-              tool: true,
-            },
-            limit: LIMITS.propertiesCount,
-          }),
-        ]);
-
-        return { sourceProperties, targetProperties };
-      }),
+  let droppedColumns = NOTHING_DROPPED;
+  if (needsColumns) {
+    const columns = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await readTransferColumns(tx, sourceWorkspaceId, targetWorkspaceId),
+      ),
     );
-
-    propertyIdMap = buildPropertyIdMap(
-      properties.sourceProperties,
-      properties.targetProperties,
+    const columnNames = new Map(
+      columns.sourceProperties.map(({ id, name }) => [id, name]),
     );
+    // A column can go after the document was read.
+    if (!valuedPropertyIds.isSubsetOf(columnNames)) {
+      return Result.err(columnsChanged());
+    }
+    propertyIdMap = buildPropertyIdMap(columns, valuedPropertyIds);
+    droppedColumns = readDroppedColumns({
+      sourceEntities,
+      columnNames,
+      propertyIdMap,
+      targetWorkspaceId,
+    });
   }
 
   const refusal = yield* Result.await(
@@ -830,6 +949,8 @@ const copyToWorkspaceHandler = async function* ({
       targetParentId,
       transfer,
       confirmedTaskLinks,
+      droppedColumns,
+      confirmedDroppedColumns,
       recoveryDrafts,
       propertyIdMap,
       sourceEntities,
@@ -862,6 +983,7 @@ const copyToWorkspaceHandler = async function* ({
               sourceFieldId: mappedProperty.id,
               propertyId: mappedProperty.propertyId,
             },
+            leftOut: droppedColumns.leftOut,
           });
   if (readReplay !== undefined) {
     const replayed = yield* Result.await(readReplay());
@@ -969,6 +1091,16 @@ const copyToWorkspaceHandler = async function* ({
         targetRootEntityId: targetEntityId,
         sourceWorkspaceId,
         propertyIds: propertyIdMap,
+        validateColumns: needsColumns
+          ? async (lockedTx) =>
+              await validateTransferColumns({
+                tx: lockedTx,
+                sourceWorkspaceId,
+                targetWorkspaceId,
+                propertyIdMap,
+                valuedPropertyIds,
+              })
+          : undefined,
         transfer: deleteSource
           ? {
               type: "move",
@@ -1036,16 +1168,12 @@ const copyToWorkspaceHandler = async function* ({
     },
   );
   if (Result.isError(copied)) {
-    // Another request may have made the copy under this target id.
-    const replayed = await readReplay?.();
-    if (replayed?.isOk() && replayed.value !== null) {
-      return Result.ok(replayed.value);
-    }
-    return Result.err(
-      LegalHoldActiveError.is(copied.error)
+    return await answerFailedCopy({
+      error: LegalHoldActiveError.is(copied.error)
         ? legalHoldRefusal(copied.error)
         : copied.error,
-    );
+      readReplay,
+    });
   }
 
   const txResult = copied.value;
@@ -1113,6 +1241,7 @@ const copyToWorkspaceHandler = async function* ({
     entityId: txResult.entityId,
     entityIds: txResult.copiedEntities.map(({ entityId }) => entityId),
     field: txResult.copiedField,
+    ...droppedColumns.leftOut,
   });
 };
 
@@ -1129,13 +1258,16 @@ const config = {
     "deleteSource, which permanently deletes the source documents and their " +
     "no-longer-referenced files. A copy starts a new version history; a move " +
     "carries the existing one across, so every printed reference keeps " +
-    "resolving. Fields whose property has no counterpart in the target matter " +
-    "are dropped rather than remapped, so a move can lose column values; " +
-    "read-only entities are refused, and so is a move while an edit holds " +
+    "resolving. Columns are matched by name and type. A copy leaves out the " +
+    "values and files of columns the target matter does not have and lists " +
+    "them as droppedColumns and droppedFiles. A move that would lose such " +
+    "values, or the links between its items and tasks, is refused with the " +
+    "list until you repeat it with confirmedDroppedColumns and " +
+    "confirmedTaskLinks from that answer; a file without a file column there " +
+    "is always refused. " +
+    "Read-only entities are refused, and so is a move while an edit holds " +
     "text that is in no version: nothing moves, and the answer names the " +
-    "document. A move also removes the links between its items and tasks: it " +
-    "is refused with their number until you repeat it with that number as " +
-    "confirmedTaskLinks. Send your own targetEntityId with a copy " +
+    "document. Send your own targetEntityId with a copy " +
     "to repeat it safely: a repeat returns the first copy.",
   permissions: { entity: ["create", "delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

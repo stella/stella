@@ -17,6 +17,7 @@ import { installRenderProbe, RENDER_CAUSES } from "@stll/render-probe";
 import type { RenderSnapshot } from "@stll/render-probe";
 import { formatRenderReport } from "@stll/render-probe/report";
 
+import { chatDictationModels } from "@/__fixtures__/chat-dictation-models";
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ChatInputDraft } from "@/components/chat-editor-provider";
@@ -501,6 +502,10 @@ const createStreamingServer = (
       url.pathname === `/v1/chat/threads/${THREAD_ID}/comments`
     ) {
       return Response.json({ items: [], nextCursor: null });
+    }
+    const dictation = chatDictationModels(url.pathname, input, init);
+    if (dictation !== undefined) {
+      return dictation;
     }
     unexpected.push(`${method} ${url.pathname}`);
     return Response.json({ message: "Not served" }, { status: 404 });

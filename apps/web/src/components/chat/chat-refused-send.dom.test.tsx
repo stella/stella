@@ -16,6 +16,11 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import {
+  DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE,
+  SERVICE_BUSY_CODE,
+} from "@stll/api-contract/error";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
@@ -30,6 +35,7 @@ import {
   type SendFailure,
   sendFailures,
 } from "@/__fixtures__/chat-send-refusal";
+import { findPageNotice } from "@/__fixtures__/page-notice";
 import type {
   ChatEditorController,
   ChatSend,
@@ -38,6 +44,8 @@ import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
+import englishMessages from "@/i18n/langs/en.json" with { type: "json" };
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
@@ -55,6 +63,16 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
+const { onlineManager } = await import("@tanstack/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
+const { claimPage, readSessionForPage, setPageHost } =
+  await import("@/lib/account/page-document");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
+const { installPageHeldNotice } =
+  await import("@/lib/errors/page-held-install");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { ChatClient } = await import("@tanstack/ai-client");
 const { findDraftSendFailure } =
   await import("@/features/chat/chat-request-error");
@@ -90,6 +108,7 @@ const { createRecordedState } = await import("@/testing/recorded-state");
 
 afterEach(async () => {
   mock.restore();
+  setPageHost(null);
   await act(async () => cleanup());
   routeRequest = undefined;
   __resetChatRequestStateForTests();
@@ -155,7 +174,11 @@ type Server = {
   allowed: boolean;
   receipts?: Set<string>;
   delayBody?: Promise<undefined>;
+  /** Settles before a read of the thread is answered. */
+  delayRead?: Promise<undefined>;
   refusal?: (header: string) => Response;
+  sendResponse?: () => Response;
+  refuseNextSend?: boolean;
   /** Settles before a send is answered. */
   answers: Promise<undefined>;
   stored: StoredMessage[];
@@ -204,6 +227,7 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
       if (state.refusal) {
         return state.refusal(SESSION_REFUSED_FOR_PAGE_READ);
       }
+      await state.delayRead;
       return Response.json({
         activeSkill: null,
         activeTurnId: null,
@@ -265,6 +289,11 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
         // Refused before the route touches the thread, even its revision.
         return state.refusal(SESSION_REFUSED_FOR_PAGE);
       }
+      // The tab loaded successfully before another tab switched firms.
+      if (state.refuseNextSend) {
+        delete state.refuseNextSend;
+        return pageRefusal(SESSION_REFUSED_FOR_PAGE);
+      }
       state.revision += 1;
       await state.answers;
       if (state.receipts) {
@@ -301,6 +330,9 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
           );
           return await refuseSend("offline");
         }
+      }
+      if (state.sendResponse !== undefined) {
+        return state.sendResponse();
       }
       if (!state.allowed) {
         return await refuseSend(refusal ?? "computer");
@@ -683,7 +715,7 @@ test("a switch back leaves the refused draft ready for one Enter without a secon
       panic("The draft has not returned yet");
     }
   });
-  const notice = en.admin.leaveRefusedOrganizationChanged;
+  const notice = en.session.otherOrganization.title;
   expect(page.queryByText(notice)).toBeNull();
   delete server.refusal;
   server.allowed = true;
@@ -706,6 +738,164 @@ test("a switch back leaves the refused draft ready for one Enter without a secon
   expect(editor.textContent).toBe("");
   expect(server.unexpected).toEqual([]);
 });
+
+test("a typed message stays while no organization is open and is answered once its own is open again", async () => {
+  const server = serve([
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ]);
+  const userId = "author";
+  // Only a page with typed text stays without an organization.
+  setPageHost(testPageHost({ isTypedTextHeld }));
+  claimPage({ userId, organizationId: ORGANIZATION_ID });
+  let stop: (() => void) | undefined;
+  try {
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      threadId: THREAD_ID,
+      seedQueries: (client) => {
+        stop = installPageHeldNotice(client);
+      },
+      renderComposer: (session) => (
+        <>
+          <PageNoticeSlot />
+          <SendingComposer
+            send={async (draft) => {
+              const message = (await buildChatRequestMessage(draft)).unwrap();
+              return await session.sendMessage(
+                { ...message, id: toSafeId<"chatMessage">(REFUSED_ID) },
+                session.sendDestinationOf("send"),
+              );
+            }}
+          />
+        </>
+      ),
+    });
+    const page = within(live.view.container);
+    const editor = await page.findByRole("textbox");
+    const readSession = async (activeOrganizationId: string | null) => {
+      const session = {
+        user: { id: userId },
+        session: { activeOrganizationId },
+      };
+      await act(
+        async () =>
+          await readSessionForPage({
+            read: async () => await Promise.resolve(session),
+            shown: () => session,
+          }),
+      );
+    };
+    editor.textContent = REFUSED_TEXT;
+    fireEvent.input(editor);
+    await waitFor(() => expect(isTypedTextHeld()).toBe(true));
+
+    await readSession(null);
+    const { title, description } = en.session.noOrganization;
+    await findPageNotice(page, title);
+    expect(page.getByText(description)).toBeDefined();
+    expect(editor.textContent).toBe(REFUSED_TEXT);
+
+    await readSession(ORGANIZATION_ID);
+    await waitFor(() => expect(page.queryByText(title) === null).toBe(true));
+    expect(editor.textContent).toBe(REFUSED_TEXT);
+    expect(server.posted).toEqual([]);
+    server.allowed = true;
+    fireEvent.keyDown(editor, { key: "Enter", code: "Enter", keyCode: 13 });
+    await page.findByText(ANSWER);
+    expect(server.posted).toHaveLength(1);
+    expect(page.getAllByText(REFUSED_TEXT)).toHaveLength(1);
+    expect(editor.textContent).toBe("");
+  } finally {
+    stop?.();
+  }
+});
+
+test.each([
+  { turn: "first", first: true },
+  { turn: "later", first: false },
+])(
+  "a $turn send after another tab switches organizations keeps the message for the composer",
+  async ({ first }) => {
+    const server = serve(
+      first
+        ? []
+        : [
+            stored(FIRST_ID, "user", "First question"),
+            stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+          ],
+    );
+    server.refuseNextSend = true;
+    const composer = createRecordedState<ChatEditorController>("The composer");
+    const toast = spyOn(stellaToast, "add");
+    const userId = "author";
+    setPageHost(testPageHost());
+    claimPage({ userId, organizationId: ORGANIZATION_ID });
+    let stop: (() => void) | undefined;
+    try {
+      const page = await openChatThreadDomPage({
+        organizationId: ORGANIZATION_ID,
+        threadId: THREAD_ID,
+        seedQueries: (client) => {
+          client.setQueryData(organizationListOptions(userId).queryKey, [
+            {
+              id: ORGANIZATION_ID,
+              name: "Second",
+              slug: "second",
+              createdAt: new Date("2026-01-01T00:00:00Z"),
+            },
+          ]);
+          stop = installPageHeldNotice(client);
+        },
+        renderComposer: () => (
+          <>
+            <PageNoticeSlot />
+            <Composer onController={composer.record} />
+          </>
+        ),
+        routeHandoff: first
+          ? {
+              content: REFUSED_TEXT,
+              id: toSafeId<"chatMessage">(REFUSED_ID),
+            }
+          : undefined,
+      });
+      if (!first) {
+        let outcome: unknown;
+        await act(async () => {
+          outcome = await page.session().sendMessage(
+            {
+              content: REFUSED_TEXT,
+              id: toSafeId<"chatMessage">(REFUSED_ID),
+            },
+            page.session().sendDestinationOf("send"),
+          );
+        });
+        expect(outcome).toEqual(CHAT_SEND_KEPT);
+      } else {
+        await composer.read(({ editor }) => {
+          expect(editor?.getText()).toBe(REFUSED_TEXT);
+          return true;
+        });
+      }
+      await findPageNotice(
+        within(page.view.container),
+        englishMessages.session.otherOrganization.notSent,
+      );
+      expect(page.session().messages.map(({ id }) => id)).not.toContain(
+        REFUSED_ID,
+      );
+      expect(server.posted.map(messageIdOf)).toEqual([REFUSED_ID]);
+      expect(toast).not.toHaveBeenCalled();
+      expect(server.queued).toEqual([]);
+      expect(server.stored.map(({ id }) => id)).toEqual(
+        first ? [] : [FIRST_ID, FIRST_ANSWER_ID],
+      );
+    } finally {
+      stop?.();
+    }
+  },
+);
 
 test("a send refused before it is stored leaves the page for the composer, and is answered when sent again", async () => {
   const server = serve([
@@ -832,6 +1022,67 @@ test.each(sendFailures(en))(
   },
 );
 
+test("a send without a connection hands the draft back at once, over the messages shown", async () => {
+  const earlier = [
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ];
+  const server = serve(earlier, "offline");
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    threadId: THREAD_ID,
+  });
+  const page = within(live.view.container);
+  onlineManager.setOnline(false);
+  try {
+    await act(async () => {
+      expect(
+        await live
+          .session()
+          .sendMessage(
+            { content: REFUSED_TEXT, id: toSafeId<"chatMessage">(REFUSED_ID) },
+            live.session().sendDestinationOf("send"),
+          ),
+      ).toEqual(CHAT_SEND_KEPT);
+    });
+    expect(onlineManager.isOnline()).toBe(false);
+    expect(live.session().draftNotice?.key).toBe("sendDraftUnknown");
+    expect(page.getByText("First answer.")).toBeDefined();
+    expect(page.queryAllByText(REFUSED_TEXT)).toHaveLength(0);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  expect(server.stored).toEqual(earlier);
+  expect(server.unexpected).toEqual([]);
+});
+
+test("a new chat's first message comes back at once when the connection goes", async () => {
+  const server = serve([], "offline");
+  const answer = Promise.withResolvers<undefined>();
+  server.answers = answer.promise;
+  const composer = createRecordedState<ChatEditorController>("The composer");
+  await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    renderComposer: () => <Composer onController={composer.record} />,
+    threadId: THREAD_ID,
+    routeHandoff: await messageWithEverything(),
+  });
+  onlineManager.setOnline(false);
+  try {
+    const held = await composer.after(
+      async () => await act(async () => answer.resolve(undefined)),
+      (current) =>
+        current.editor?.getText().includes(REFUSED_TEXT) === true
+          ? current
+          : undefined,
+    );
+    expect(await heldBy(held)).toMatchObject(EVERYTHING);
+    expect(onlineManager.isOnline()).toBe(false);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
 test.each(sendFailures(en))(
   "a new chat keeps its first draft and files after $refusal",
   async ({ refusal: kind }) => {
@@ -907,11 +1158,16 @@ test.each([REFUSED_TEXT, EDITED])(
     );
     act(() => live.view.unmount());
     const reopened = await open(live.queryClient);
-    if (edited) {
-      const runtime = currentChatRuntime(reopened.session().activitySession);
-      expect(runtime.getSnapshot().isLoading).toBe(true);
-    }
+    const isLoading = () =>
+      currentChatRuntime(reopened.session().activitySession).getSnapshot()
+        .isLoading;
+    expect(isLoading()).toBe(edited);
+    // The answer's stream closes before the thread read it starts is answered.
+    const read = Promise.withResolvers<undefined>();
+    server.delayRead = read.promise;
     await act(async () => gate.resolve(undefined));
+    await waitFor(() => expect(isLoading()).toBe(false));
+    await act(async () => read.resolve(undefined));
     const expected = [
       FIRST_ID,
       FIRST_ANSWER_ID,
@@ -1253,3 +1509,95 @@ test("a send the page's client was still too busy to start is queued, not failed
   expect(live.session().error).toBeUndefined();
   expect(server.unexpected).toEqual([]);
 });
+
+test.each([
+  {
+    name: "503 service_busy",
+    status: 503,
+    code: SERVICE_BUSY_CODE,
+    serverMessage: en.errors.apiCodes.serviceBusy,
+    expectedText: en.errors.apiCodes.serviceBusy,
+  },
+  {
+    name: "422 document_processing_limit_exceeded",
+    status: 422,
+    code: DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE,
+    serverMessage: en.errors.apiCodes.documentProcessingLimitExceeded,
+    expectedText: en.errors.apiCodes.documentProcessingLimitExceeded,
+  },
+])(
+  "a send with a Word attachment refused with $name keeps text and file in the composer and shows the localized sentence",
+  async ({ status, code, serverMessage, expectedText }) => {
+    const server = serve([
+      stored(FIRST_ID, "user", "First question"),
+      stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+    ]);
+    server.sendResponse = () =>
+      Response.json({ code, message: serverMessage }, { status });
+    const toast = spyOn(stellaToast, "add");
+    const composer = createRecordedState<ChatEditorController>("The composer");
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      renderComposer: () => <Composer onController={composer.record} />,
+      threadId: THREAD_ID,
+    });
+
+    const docxBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const docxFile = new File([docxBytes], "contract.docx", {
+      type: DOCX_MIME_TYPE,
+    });
+    const controller = await composer.read((value) =>
+      getLiveEditor(value.editor) !== null ? value : undefined,
+    );
+    await act(async () => {
+      controller.editor?.commands.setContent(`<p>${REFUSED_TEXT}</p>`);
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(docxFile);
+      controller.handlePaste({
+        clipboardData,
+        preventDefault: () => undefined,
+      });
+    });
+
+    let sendOutcome: unknown;
+    const restored = await composer.after(
+      async () => {
+        await act(async () => {
+          await controller.submit(async (draft) => {
+            const message = (await buildChatRequestMessage(draft)).unwrap();
+            sendOutcome = await live
+              .session()
+              .sendMessage(
+                { ...message, id: toSafeId<"chatMessage">(REFUSED_ID) },
+                live.session().sendDestinationOf("send"),
+              );
+            return sendOutcome === CHAT_SEND_SENT
+              ? CHAT_SEND_SENT
+              : CHAT_SEND_KEPT;
+          });
+        });
+      },
+      (current) =>
+        current.attachments.length === 1 &&
+        getLiveEditor(current.editor)?.getText() === REFUSED_TEXT
+          ? current
+          : undefined,
+    );
+
+    expect(server.posted).toHaveLength(1);
+    expect(sendOutcome).toEqual(CHAT_SEND_KEPT);
+    const held = await heldBy(restored);
+    expect(held.text).toBe(REFUSED_TEXT);
+    expect(held.files).toEqual([
+      {
+        bytes: docxBytes,
+        filename: "contract.docx",
+        mimeType: DOCX_MIME_TYPE,
+      },
+    ]);
+    expect(toast).toHaveBeenCalled();
+    const toastCalls = JSON.stringify(toast.mock.calls);
+    expect(toastCalls).toContain(expectedText);
+    expect(server.unexpected).toEqual([]);
+  },
+);

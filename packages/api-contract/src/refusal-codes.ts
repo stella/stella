@@ -25,7 +25,7 @@ import type {
 } from "./ai-client-access-codes";
 import type { AIFailureCode } from "./ai-errors";
 import type { AutoConnectSettingsRefusalCode } from "./auto-connect-codes";
-import type { InvoiceIssueBlockerCode } from "./billing";
+import type { InvoicedWorkCode, InvoiceIssueBlockerCode } from "./billing";
 import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money-codes";
 import type { BrowserControlErrorCode } from "./browser-control-codes";
 import type { BROWSER_DOWNLOAD_REFUSAL_CODE } from "./browser-downloads-codes";
@@ -81,6 +81,7 @@ import type {
   CLAUSE_DIRECTIVES_INVALID_CODE,
   CLAUSE_LIMIT_ERROR_CODE,
   CLAUSE_VERSION_LIMIT_ERROR_CODE,
+  DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE,
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
@@ -91,6 +92,7 @@ import type {
   OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
+  SERVICE_BUSY_CODE,
 } from "./error";
 import type { FEATURE_ENROLMENT_REFUSAL_CODE } from "./feature-enrolments";
 import type {
@@ -139,6 +141,7 @@ import type {
   AI_MONEY_COLUMN_UNAVAILABLE_CODE,
   CELL_OVERRIDE_ABSENT_CODE,
   FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
+  PROPERTY_OPTION_IN_USE_CODE,
 } from "./property-policy";
 import type { ProviderSetupErrorCode } from "./provider-setup-codes";
 import type { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability-codes";
@@ -149,6 +152,7 @@ import type {
 import type { RecordingTranscriptionRunErrorCode } from "./recording-transcription";
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
+  CHAT_AGENT_PERMISSION_REFUSAL_CODE,
   ChatLocalRunRefusal,
   CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
@@ -165,6 +169,7 @@ import type {
   SKILL_ACCESS_ERROR,
 } from "./skill-access";
 import type {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   SsoCallbackErrorCode,
 } from "./sso-entry";
@@ -213,6 +218,7 @@ export type DomainApiRefusalCode =
   | DesktopRunnerFolderRestoreRefusal
   | DocumentTranslationRunErrorCode
   | InvoiceIssueBlockerCode
+  | InvoicedWorkCode
   | MatterDocumentAnnotationRefusal
   | ModelRunCapCode
   | OAuthCallbackErrorCode
@@ -230,6 +236,7 @@ export type DomainApiRefusalCode =
   | VerificationScopeRefusal
   | ValueOf<typeof BROWSER_DOWNLOAD_REFUSAL_CODE>
   | ValueOf<typeof BROWSER_SITE_GRANT_REFUSAL_CODE>
+  | ValueOf<typeof CHAT_AGENT_PERMISSION_REFUSAL_CODE>
   | ValueOf<typeof CHAT_COMMAND_ERROR_CODE>
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
@@ -257,6 +264,8 @@ export type DomainApiRefusalCode =
   | typeof AI_CLIENT_ACCESS_NOT_ALLOWED_CODE
   | typeof AI_MONEY_COLUMN_UNAVAILABLE_CODE
   | typeof API_FILE_SECURITY_REJECTED_ERROR_CODE
+  | typeof DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE
+  | typeof SERVICE_BUSY_CODE
   | typeof API_VALIDATION_ERROR_CODE
   | typeof API_VERSION_CONFLICT_ERROR_CODE
   | typeof CAPABILITY_REQUEST_ERROR_CODE
@@ -314,6 +323,7 @@ export type DomainApiRefusalCode =
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
   | typeof PAGE_MEMBER_CHANGED_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
+  | typeof PROPERTY_OPTION_IN_USE_CODE
   | typeof PUBLIC_COUNTRY_UNAVAILABLE_CODE
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
   | typeof SAVED_SEARCH_NOT_FOUND_ERROR_CODE
@@ -327,6 +337,7 @@ export type DomainApiRefusalCode =
   | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
+  | typeof ORGANIZATION_SIGN_IN_REQUIRED_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
   | typeof TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE
@@ -409,6 +420,7 @@ export type StructuralApiRefusalCode =
   | "contact_export_too_large"
   | "conflict"
   | "consult_local_target_conflict"
+  | "copy_target_id_in_use"
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "correction_credit_note_first"
@@ -441,6 +453,7 @@ export type StructuralApiRefusalCode =
   | "document_encrypted"
   | "document_format_unsupported"
   | "document_mask_over_limit"
+  | "document_type_name_taken"
   | "domain_already_exists"
   | "domain_not_found"
   | "domain_verified_elsewhere"
@@ -535,6 +548,9 @@ export type StructuralApiRefusalCode =
   | "invoice_number_taken"
   | "invoice_number_taken_in_matter"
   | "invoice_original_unavailable"
+  | "invoice_payment_instruction_confirmation_required"
+  | "invoice_payment_instruction_paused"
+  | "invoice_payment_instruction_unavailable"
   | "invoice_participation_changed"
   | "invoice_receipt_refunded"
   | "invoice_refund_unavailable"
@@ -639,6 +655,7 @@ export type StructuralApiRefusalCode =
   | "pdf_signing_would_break_signatures"
   | "pending_not_found"
   | "permission_denied"
+  | "playbook_document_type_renamed"
   | "playbook_scope_unresolved"
   | "practice_jurisdiction_limit_reached"
   | "practice_jurisdiction_unknown"
@@ -718,7 +735,6 @@ export type StructuralApiRefusalCode =
   | "template_clause_link_not_found"
   | "template_lookup_format_not_found"
   | "template_not_found"
-  | "time_entry_invoiced"
   | "time_entry_not_found"
   | "time_timer_not_found"
   | "time_entry_limit"
@@ -750,6 +766,7 @@ export type StructuralApiRefusalCode =
   | "unsaved_copy_invalid"
   | "unsaved_copy_limit_reached"
   | "unsaved_copy_not_found"
+  | "unsaved_text_would_end"
   | "unsupported_format"
   | "upload_matter_entity_limit_reached"
   | "upload_not_found"

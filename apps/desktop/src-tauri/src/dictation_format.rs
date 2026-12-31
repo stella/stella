@@ -274,6 +274,7 @@ impl AppClass {
     {
       Self::Remote
     } else if listed(TERMINAL_APPS)
+      || identifier.ends_with("terminal.exe")
       || TERMINAL_PREFIXES
         .iter()
         .any(|prefix| identifier.starts_with(prefix))
@@ -664,6 +665,7 @@ mod tests {
       "dev.warp.Warp-Stable",
       "dev.warp.Warp-Preview",
       "dev.herdr.app",
+      "UnlistedTerminal.exe",
       "mintty.exe",
       "alacritty.exe",
       "wezterm-gui.exe",

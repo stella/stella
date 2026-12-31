@@ -164,6 +164,7 @@ if (!databaseUrl || !runPostgresTests) {
                 const outcome = await persistNativeExtractionProjection(
                   {
                     charCount: 21,
+                    unreadPages: null,
                     ...envelope,
                     entityId,
                     entityVersionId: versionId,

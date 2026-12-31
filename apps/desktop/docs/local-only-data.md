@@ -100,12 +100,15 @@ selected text is an ordinary system copy subject to local capture settings.
   feature's windows, every granted command belongs to a feature's owner
   module, every command takes the caller proof, every caller type is listed,
   and the Settings window holds no timeline or clipboard history command.
-- `tests/window-capabilities.test.ts`: each window's capability grants what
-  its page invokes.
+- `tests/window-capabilities.test.ts`: each window's capability grants every
+  command its page's imports reach, and every window, capability and file that
+  names a command belongs together.
+- `src-tauri/src/window_permissions.rs`: Tauri's own permission check admits a
+  command from the windows granted it and refuses it from the others.
 
 ## Local MCP server (opt-in)
 
-When a member explicitly enables sharing in Desktop Settings (`AI and agents › Local MCP server`), the `stella-desktop mcp` headless `stdio` mode gives configured local MCP clients read-only access to the active linked account's retained Activity timeline and/or Transcribe history.
+When a member explicitly enables sharing in Desktop Settings (`AI › Developer access › Local MCP server`), the `stella-desktop mcp` headless `stdio` mode gives configured local MCP clients read-only access to the active linked account's retained Activity timeline and/or Transcribe history.
 
 - **Off by default, stored in Keychain.** Both toggles start disabled and are stored together with a random per-account `STELLA_LOCAL_MCP_TOKEN` directly in the OS Keychain (`local-mcp:consent:v1:<namespace>`), preventing on-disk ciphertext rollback. Turning both toggles off or disconnecting the account deletes the Keychain entry and revokes the token.
 - **Token and live-account verification.** Every tool call checks `STELLA_LOCAL_MCP_TOKEN` in constant time, verifies that the linked account credential is still live (`is_live_expiry`), and enforces managed policy (`DisableLocalMcp`, `DisableActivity`, `DisableActivityDetails`, `DisableActivityBrowserTitles`, `DisableDictation`).

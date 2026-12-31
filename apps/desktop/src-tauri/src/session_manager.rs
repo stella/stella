@@ -4437,6 +4437,7 @@ mod tests {
     manager
       .link_account(
         LinkedAccountSnapshot {
+          organization_name: None,
           email: "updated@example.test".into(),
           name: Some("Updated".into()),
           verified_at: "2026-01-01T00:00:00Z".into(),
@@ -5347,7 +5348,7 @@ mod tests {
       let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
 
       mgr.set_account_owner(None).await.unwrap();
-      // The test keychain may refuse; only the copy is under test.
+      // Only the copy is under test.
       let finish = |mgr: &mut SessionManager| {
         let record = &mut mgr.retired_sessions[0];
         record.editor_state = EditorState::Closed;
@@ -5900,6 +5901,7 @@ mod tests {
       api_base_url: "https://api.example.test".into(),
       web_origin: "https://example.test".into(),
       account: LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: "2026-10-01T00:00:00Z".into(),
@@ -6123,6 +6125,7 @@ mod tests {
     let mut manager = test_manager();
     manager.store_path = path.clone();
     let account = LinkedAccountSnapshot {
+      organization_name: None,
       email: "user@example.com".to_string(),
       name: Some("Test User".to_string()),
       verified_at: "2026-08-31T10:00:00Z".to_string(),
@@ -6213,6 +6216,7 @@ mod tests {
       "https://api.first.example".to_string(),
     );
     let account = LinkedAccountSnapshot {
+      organization_name: None,
       email: "user@example.com".to_string(),
       name: Some("Test User".to_string()),
       verified_at: "2026-08-31T10:00:00Z".to_string(),
@@ -6284,6 +6288,7 @@ mod tests {
     manager.support_root = PathBuf::from("/Users/alice/Client Matter/support");
     manager.edit_root = PathBuf::from("/Users/alice/Client Matter/editing");
     manager.linked_account = Some(LinkedAccountSnapshot {
+      organization_name: None,
       email: "attorney@example.com".to_string(),
       name: Some("Private Attorney".to_string()),
       verified_at: "private-verification-time".to_string(),

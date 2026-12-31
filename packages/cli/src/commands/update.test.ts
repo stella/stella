@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   open,
@@ -14,6 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import type { Fetcher } from "@stll/fetch";
+
 import { CLI_VERSION } from "../generated/cli-version.js";
 import {
   backgroundUpdateCheckEnabled,
@@ -21,7 +24,7 @@ import {
   upgradeCommandFor,
 } from "../install-channel.js";
 import { sha256Hex } from "../sha256.js";
-import { type UpdateFetch, updateNative } from "./update.js";
+import { updateNative } from "./update.js";
 
 const replacement = new TextEncoder().encode("new executable");
 const newerVersion = `${Number(CLI_VERSION.split(".").at(0)) + 1}.0.0`;
@@ -30,23 +33,27 @@ const fakeRelease =
     checksum: string,
     version = newerVersion,
     requests: string[] = [],
-  ): UpdateFetch =>
+    asset = "stella-linux-x64",
+  ): Fetcher =>
   async (input) => {
     const url = new URL(
       input instanceof Request ? input.url : input.toString(),
     );
     requests.push(url.href);
-    if (url.pathname.includes("/latest/download/")) {
+    if (url.hostname === "registry.npmjs.org") {
+      return Response.json({ version });
+    }
+    if (url.hostname === "github.com") {
       return new Response(null, {
         status: 302,
         headers: {
-          location: `https://github.com/stella/stella/releases/download/v${version}/stella-linux-x64`,
+          location: `https://release-assets.githubusercontent.com${url.pathname}`,
         },
       });
     }
     return new Response(
       url.pathname.endsWith("checksums.txt")
-        ? `${checksum}  stella-linux-x64\n`
+        ? `${checksum}  ${asset}\n`
         : replacement,
     );
   };
@@ -96,29 +103,34 @@ describe("native self update", () => {
     }
   });
 
-  test("rejects an insecure release redirect before requesting its target", async () => {
-    const requests: string[] = [];
-    const result = await updateNative({
-      channel: "native",
-      executablePath: "/unused",
-      platform: "linux",
-      arch: "x64",
-      fetcher: async (input) => {
-        requests.push(input instanceof Request ? input.url : input.toString());
-        return new Response(null, {
-          status: 302,
-          headers: { location: "http://example.test/stella" },
-        });
-      },
-    });
-    expect(Result.isError(result)).toBe(true);
-    expect(requests).toHaveLength(1);
-    expect(
-      requests.every((url) =>
-        url.startsWith("https://github.com/stella/stella/releases/"),
-      ),
-    ).toBe(true);
-  });
+  test.each([
+    "http://release-assets.githubusercontent.com/stella",
+    "https://example.test/stella",
+    "https://github.com/stella/stella/releases/download/cli-v1.0.0/stella-linux-x64",
+  ])(
+    "refuses a release redirect to %s before requesting it",
+    async (location) => {
+      const requests: string[] = [];
+      const result = await updateNative({
+        channel: "native",
+        executablePath: "/unused",
+        platform: "linux",
+        arch: "x64",
+        fetcher: async (input) => {
+          const url = input instanceof Request ? input.url : input.toString();
+          requests.push(url);
+          return url.startsWith("https://registry.npmjs.org/")
+            ? Response.json({ version: newerVersion })
+            : new Response(null, { status: 302, headers: { location } });
+        },
+      });
+      expect(Result.isError(result)).toBe(true);
+      expect(requests).toEqual([
+        "https://registry.npmjs.org/@stll/cli/latest",
+        `https://github.com/stella/stella/releases/download/cli-v${newerVersion}/stella-linux-x64`,
+      ]);
+    },
+  );
 
   test("checksum failure preserves the executable and leaves no staged binary", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "stella-update-"));
@@ -178,6 +190,46 @@ describe("native self update", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  // Windows refuses to overwrite a running program, so this needs a real one.
+  // timeout: copying and starting the runtime takes longer on a cold disk.
+  test("a running executable is replaced and keeps running", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "stella-running-"));
+    const windows = process.platform === "win32";
+    const executablePath = path.join(dir, windows ? "stella.exe" : "stella");
+    await copyFile(process.execPath, executablePath);
+    const child = Bun.spawn(
+      [
+        executablePath,
+        "--eval",
+        "process.stdout.write('up'); setInterval(() => {}, 1000);",
+      ],
+      { stdout: "pipe", stderr: "inherit" },
+    );
+    try {
+      const started = await child.stdout.getReader().read();
+      expect(new TextDecoder().decode(started.value)).toBe("up");
+      const result = await updateNative({
+        channel: "native",
+        executablePath,
+        fetcher: fakeRelease(
+          sha256Hex(replacement),
+          newerVersion,
+          [],
+          `stella-${windows ? "windows" : process.platform}-${process.arch}${windows ? ".exe" : ""}`,
+        ),
+      });
+      expect(result).toMatchObject({
+        value: expect.stringContaining("Updated stella"),
+      });
+      expect(await readFile(executablePath, "utf-8")).toBe("new executable");
+      expect(child.exitCode).toBeNull();
+    } finally {
+      child.kill();
+      await child.exited;
+      await rm(dir, { recursive: true, force: true, maxRetries: 10 });
+    }
+  }, 30_000);
 
   test("a lower latest release refuses before changing the executable", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "stella-downgrade-"));
@@ -266,28 +318,49 @@ describe("native self update", () => {
       });
       expect(Result.isError(result)).toBe(true);
       if (Result.isError(result)) {
-        expect(result.error.message).toContain("malformed stable version");
+        expect(result.error.message).toContain("malformed stable CLI version");
       }
     },
   );
 
-  test("a response without a versioned GitHub redirect fails closed", async () => {
-    const result = await updateNative({
-      channel: "native",
-      executablePath: "/unused",
-      platform: "linux",
-      arch: "x64",
-      fetcher: async () => new Response(replacement),
-    });
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error.message).toContain(
-        "did not identify a stable target version",
-      );
-    }
-  });
+  test.each([
+    { failing: "registry.npmjs.org", says: "from npm (HTTP 404)" },
+    { failing: "github.com", says: "npm i -g @stll/cli@latest" },
+  ])(
+    "a missing answer from $failing changes nothing",
+    async ({ failing, says }) => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), "stella-missing-"));
+      const executablePath = path.join(dir, "stella");
+      const release = fakeRelease(sha256Hex(replacement));
+      try {
+        await writeFile(executablePath, "old executable");
+        const result = await updateNative({
+          channel: "native",
+          executablePath,
+          platform: "linux",
+          arch: "x64",
+          fetcher: async (input, init) =>
+            new URL(input instanceof Request ? input.url : input.toString())
+              .hostname === failing
+              ? new Response(null, { status: 404 })
+              : await release(input, init),
+        });
+        expect(Result.isError(result)).toBe(true);
+        if (Result.isError(result)) {
+          expect(result.error.message).toContain(says);
+          expect(
+            result.error.message.includes(`remove ${executablePath}`),
+          ).toBe(failing === "github.com");
+        }
+        expect(await readFile(executablePath, "utf-8")).toBe("old executable");
+        expect(await readdir(dir)).toEqual(["stella"]);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
-  test("checksums are fetched from the resolved version instead of latest", async () => {
+  test("the executable and its checksums come from the version npm names", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "stella-pinned-update-"));
     const requests: string[] = [];
     try {
@@ -299,12 +372,14 @@ describe("native self update", () => {
         fetcher: fakeRelease(sha256Hex(replacement), newerVersion, requests),
       });
       expect(Result.isOk(result)).toBe(true);
-      expect(requests).toContain(
-        `https://github.com/stella/stella/releases/download/v${newerVersion}/checksums.txt`,
-      );
-      expect(requests).not.toContain(
-        "https://github.com/stella/stella/releases/latest/download/checksums.txt",
-      );
+      const files = `releases/download/cli-v${newerVersion}`;
+      expect(
+        requests.filter((url) => !url.includes("githubusercontent")),
+      ).toEqual([
+        "https://registry.npmjs.org/@stll/cli/latest",
+        `https://github.com/stella/stella/${files}/stella-linux-x64`,
+        `https://github.com/stella/stella/${files}/checksums.txt`,
+      ]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -348,7 +423,8 @@ describe("native self update", () => {
 process.argv = [process.execPath, ${JSON.stringify(path.join(import.meta.dirname, "../cli.ts"))}, "update", ...${JSON.stringify(allowDowngrade ? ["--allow-downgrade"] : [])}];
 globalThis.fetch = async (input) => {
   const url = new URL(input instanceof Request ? input.url : input.toString());
-  if (url.pathname.includes("/latest/download/")) return new Response(null, { status: 302, headers: { location: ${JSON.stringify(`https://github.com/stella/stella/releases/download/v${targetVersion}/stella-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`)} } });
+  if (url.hostname === "registry.npmjs.org") return Response.json({ version: ${JSON.stringify(targetVersion)} });
+  if (!url.pathname.startsWith(${JSON.stringify(`/stella/stella/releases/download/cli-v${targetVersion}/`)})) return new Response(null, { status: 404 });
   return new Response(url.pathname.endsWith("checksums.txt") ? ${JSON.stringify(`${sha256Hex(replacement)}  stella-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}\n`)} : new TextEncoder().encode("new executable"));
 };
 await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "../cli-main.ts")).href)});

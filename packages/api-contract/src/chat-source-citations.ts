@@ -40,6 +40,14 @@ export type ChatSourceCitationTarget =
        */
       type: "pdf-passage";
       text: string;
+    })
+  | (SourceIdentity & {
+      /**
+       * One version of a document as a whole: an answer about a version that
+       * is not the current one links the file it was read from.
+       */
+      type: "document-version";
+      mimeType: string;
     });
 
 export type ChatSourceCitationHref =
@@ -74,6 +82,8 @@ export const toChatSourceCitationHref = (
         : panic(
             `Document passage href needs 1-${String(CHAT_DOCUMENT_PASSAGE_MAX_CHARS)} characters`,
           );
+    case "document-version":
+      return `${CHAT_SOURCE_CITATION_HREF_PREFIX}${identity.join(":")}:${encode(target.mimeType)}`;
     default:
       target satisfies never;
       return panic(`Unhandled target: ${String(target)}`);
@@ -157,6 +167,13 @@ export const parseChatSourceCitationHref = (
       : { ...identity, type, text };
   }
 
+  if (type === "document-version" && parts.length === 6) {
+    const mimeType = decode(parts[5] ?? "");
+    return mimeType === null || mimeType.length === 0
+      ? null
+      : { ...identity, type, mimeType };
+  }
+
   return null;
 };
 
@@ -173,7 +190,7 @@ const CANONICAL_COMPONENT = "(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+";
 const CANONICAL_HREF_BOUNDARY =
   "(?=$|[\\s()!\"',.;?`*>\\[\\]{}]|(?=(?![\\x00-\\x7F])\\p{P}))";
 const CHAT_SOURCE_CITATION_CANDIDATE_REGEX = new RegExp(
-  `${CHAT_SOURCE_CITATION_HREF_PREFIX}(?:docx-folio:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}|pdf-bates:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:[1-9][0-9]*:${CANONICAL_COMPONENT}|pdf-passage:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT})${CANONICAL_HREF_BOUNDARY}`,
+  `${CHAT_SOURCE_CITATION_HREF_PREFIX}(?:docx-folio:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}|pdf-bates:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:[1-9][0-9]*:${CANONICAL_COMPONENT}|(?:pdf-passage|document-version):${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT})${CANONICAL_HREF_BOUNDARY}`,
   "gu",
 );
 

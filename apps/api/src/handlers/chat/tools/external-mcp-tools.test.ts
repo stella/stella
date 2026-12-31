@@ -1,10 +1,8 @@
-import { toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool } from "@tanstack/ai";
 import { describe, expect, mock, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { selectAllowedExternalMcpToolDefinitions } from "@/api/handlers/chat/tools/external-mcp-tool-definitions";
 import {
   buildConnectableMcpConnectorsSystemHint,
   createLazyExternalMcpToolsLoader,
@@ -215,6 +213,7 @@ describe("Stella MCP tool source", () => {
       serverTool("native"),
     ];
     const source = createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => {},
       sourceTools: Object.fromEntries(
         tools.map((item) => [
@@ -249,6 +248,7 @@ describe("Stella MCP tool source", () => {
 
   test("satisfies TanStack MCP lifecycle and preserves lazy discovery by default", async () => {
     const source = createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => {},
       sourceTools: {
         mcp__registry__lookup: serverTool("mcp__registry__lookup"),
@@ -268,6 +268,7 @@ describe("Stella MCP tool source", () => {
 
   test("can return eager tools when TanStack asks for eager MCP discovery", async () => {
     const source = createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => {},
       sourceTools: {
         mcp__registry__lookup: serverTool("mcp__registry__lookup"),
@@ -280,28 +281,6 @@ describe("Stella MCP tool source", () => {
   });
 });
 
-describe("external MCP typed definitions", () => {
-  test("filters explicit TanStack tool definitions by the connector allowlist", () => {
-    const lookup = toolDefinition({
-      name: "lookup",
-      description: "Lookup a record",
-      inputSchema: { type: "object", properties: {} },
-    });
-    const deleteRecord = toolDefinition({
-      name: "delete_record",
-      description: "Delete a record",
-      inputSchema: { type: "object", properties: {} },
-    });
-
-    expect(
-      selectAllowedExternalMcpToolDefinitions({
-        allowedTools: ["lookup"],
-        definitions: [lookup, deleteRecord],
-      }),
-    ).toEqual([lookup]);
-  });
-});
-
 describe("createLazyExternalMcpToolsLoader", () => {
   const buildLoaded = (
     overrides: Partial<LoadedExternalMcpTools> = {},
@@ -309,6 +288,7 @@ describe("createLazyExternalMcpToolsLoader", () => {
     close: mock(async () => undefined),
     connectors: [],
     source: createStellaMcpToolSource({
+      accounts: new Map(),
       closeClients: async () => undefined,
       sourceTools: {},
     }),

@@ -264,6 +264,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/features/law-suggestions/**/*.{ts,tsx}",
   "apps/web/src/features/matter-import/**/*.{ts,tsx}",
   "apps/web/src/features/my-week/**/*.{ts,tsx}",
+  "apps/web/src/features/session/**/*.{ts,tsx}",
   "apps/web/src/features/sharepoint/**/*.{ts,tsx}",
   "apps/web/src/features/time-review/**/*.{ts,tsx}",
   "apps/web/src/features/time-timers/**/*.{ts,tsx}",
@@ -379,6 +380,8 @@ export const RESULT_BOUNDARY_GLOBS = [
   // folio's tool executor reads comments through a bridge that answers with a
   // list; it is the boundary that turns the bridge's throw into a refused call.
   "apps/web/src/components/docx/docx-agent-bridge.ts",
+  // React needs the original render error rethrown to the parent boundary and cannot consume a Result.
+  "apps/web/src/components/lazy-part.tsx",
   // TanStack Query consumes read failures through queryFn Promise rejection;
   // this adapter translates typed Result errors at that framework boundary.
   "apps/web/src/lib/errors/query-result.ts",
@@ -467,6 +470,12 @@ export const RESULT_BOUNDARY_GLOBS = [
   // Code mode invokes this read adapter through Promise rejection; the SDK
   // converts its ChatToolError into a script failure and cannot consume Result.
   "apps/api/src/handlers/chat/tools/execute/chat-script-read-boundary.ts",
+  // Subprocess IPC edge: catches untrusted stdin deserialization and folio-core
+  // throws to serialize closed-list refusals over stdout.
+  "apps/api/src/lib/file-scan/docx-parser-worker.ts",
+  // Matches folio-core's Promise-rejection contract for both in-process and
+  // worker-backed DOCX readers.
+  "apps/api/src/lib/file-scan/document-parsers.ts",
   // Handed to TanStack AI as its StreamDurability adapter: the SDK reads an
   // append/read/close failure only from a rejection, and the throw is what
   // rolls back the fenced write transaction.

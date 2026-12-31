@@ -29,6 +29,7 @@ import type { HandlerExceptionScope } from "@stll/errors";
 
 import { hasRequestBody, reframeBoundedRequest } from "@/api/http/request-body";
 import type { BoundedRequest } from "@/api/http/request-body";
+import { retryAfterHeaderValue } from "@/api/http/retry-after";
 import type { captureError as captureApiError } from "@/api/lib/analytics/capture";
 import { detached } from "@/api/lib/analytics/capture";
 import { contextStore } from "@/api/lib/async-context/context-stores";
@@ -92,6 +93,8 @@ import {
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
   type McpAccessRefusalError,
+  McpAuthenticationError,
+  McpCredentialLimitedError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
   type McpOrganizationRefusal,
@@ -460,6 +463,13 @@ const MCP_ACCESS_DENIALS = {
     message: "Invalid or expired token",
     status: 401,
   },
+  // A key that verifies but is over its limit. A 401 would send the client
+  // after a new credential; the answer says how long to wait instead.
+  credential_limited: {
+    challengeError: "none",
+    message: "Too many requests with this API key. Try again shortly.",
+    status: 429,
+  },
   // A valid token whose subject cannot reach this organization: no scope grant
   // or re-consent fixes it, so the challenge states no recoverable error.
   organization_forbidden: {
@@ -502,6 +512,7 @@ type McpAccessDenial = keyof typeof MCP_ACCESS_DENIALS;
  */
 const MCP_DENIAL_BY_REFUSAL = {
   McpAuthenticationError: "invalid_token",
+  McpCredentialLimitedError: "credential_limited",
   McpRunEndedError: "run_ended",
   McpOrganizationAccessError: "organization_forbidden",
 } as const satisfies Record<McpAccessRefusalError["_tag"], McpAccessDenial>;
@@ -514,9 +525,19 @@ const isMcpAccessRefusalTag = (
 /** The denial a thrown or returned refusal answers with; none for a fault. */
 const accessRefusalDenial = (
   error: unknown,
-): { denial: McpAccessDenial; message?: string } | undefined => {
+):
+  | { denial: McpAccessDenial; message?: string; retryAfterMs?: number }
+  | undefined => {
   if (!isTaggedError(error) || !isMcpAccessRefusalTag(error._tag)) {
     return undefined;
+  }
+  if (McpCredentialLimitedError.is(error)) {
+    return {
+      denial: MCP_DENIAL_BY_REFUSAL[error._tag],
+      ...(error.retryAfterMs === undefined
+        ? {}
+        : { retryAfterMs: error.retryAfterMs }),
+    };
   }
   if (McpRunEndedError.is(error)) {
     return {
@@ -527,6 +548,9 @@ const accessRefusalDenial = (
   if (McpOrganizationAccessError.is(error) && error.refusal !== undefined) {
     return { denial: error.refusal, message: error.message };
   }
+  if (McpAuthenticationError.is(error) && error.recovery === "reconnect") {
+    return { denial: "invalid_token", message: error.message };
+  }
   return { denial: MCP_DENIAL_BY_REFUSAL[error._tag] };
 };
 
@@ -535,12 +559,15 @@ const accessDeniedResponse = ({
   message: refusalMessage,
   mode,
   requestId,
+  retryAfterMs,
 }: {
   denial: McpAccessDenial;
   /** The refusal's own message, for a denial that tells the caller what to do. */
   message?: string | undefined;
   mode: McpMode;
   requestId: RequestId | null;
+  /** How long a limited credential waits; unset when the limit names none. */
+  retryAfterMs?: number | undefined;
 }) => {
   const {
     challengeError,
@@ -549,10 +576,17 @@ const accessDeniedResponse = ({
   } = MCP_ACCESS_DENIALS[denial];
   const message = refusalMessage ?? deniedMessage;
   const headers = createMcpCorsHeaders();
-  headers.set(
-    "WWW-Authenticate",
-    getMcpWwwAuthenticateHeader({ error: challengeError, mode }),
-  );
+  // A challenge asks for another credential; a limited one is still good.
+  if (denial !== "credential_limited") {
+    headers.set(
+      "WWW-Authenticate",
+      getMcpWwwAuthenticateHeader({ error: challengeError, mode }),
+    );
+  }
+  const retryAfter = retryAfterHeaderValue(retryAfterMs);
+  if (retryAfter !== undefined) {
+    headers.set("Retry-After", retryAfter);
+  }
 
   return mcpJsonRpcErrorResponse({
     code: MCP_ACCESS_DENIED_ERROR_CODE,

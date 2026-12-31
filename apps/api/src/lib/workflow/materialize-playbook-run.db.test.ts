@@ -2,9 +2,17 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
+import {
+  FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
+  PROPERTY_OPTION_IN_USE_CODE,
+} from "@stll/api-contract/property-policy";
 
-import { auditLogs, playbookDefinitions, properties } from "@/api/db/schema";
+import {
+  auditLogs,
+  playbookDefinitions,
+  properties,
+  propertyDependencies,
+} from "@/api/db/schema";
 import type { ScalarPropertyContent } from "@/api/db/schema-validators";
 import { createSafeDb } from "@/api/db/scoped";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
@@ -166,3 +174,95 @@ test.each([
     expect(await countAuditEvents()).toBe(2);
   },
 );
+
+test("a run keeps the options that conditions of other columns use", async () => {
+  const playbookId = createSafeId<"playbookDefinition">();
+  const sourceId = Bun.randomUUIDv7();
+  await db.insert(playbookDefinitions).values({
+    id: playbookId,
+    organizationId: ids.orgA,
+    name: "Options in use",
+    positions: { version: 3, items: [] },
+  });
+  const run = async (options: string[]) => {
+    const answer = await createSafeDb(
+      db,
+      [ids.wsA1],
+      ids.orgA,
+      ids.userA1,
+    )(
+      async (tx) =>
+        await materializePlaybookRun({
+          tx,
+          workspaceId: ids.wsA1,
+          organizationId: ids.orgA,
+          playbookId,
+          positions: [
+            {
+              mode: "extract",
+              sourceId,
+              issue: "Kind",
+              enabled: true,
+              ask: {
+                question: "",
+                content: {
+                  version: 1,
+                  type: "single-select",
+                  options: options.map((value) => ({ value, color: "blue" })),
+                  fallback: null,
+                },
+              },
+            },
+          ],
+          scope: null,
+          recordAuditEvent: async () => undefined,
+        }),
+    );
+    return answer.isOk() ? answer.value : panic("The run failed");
+  };
+  const first = await run(["NDA", "Lease"]);
+  const kindId =
+    (first.ok ? first.materializedPropertyIds.at(0) : undefined) ??
+    panic("The run made no column");
+  const waitingId = createSafeId<"property">();
+  await db.insert(properties).values({
+    id: waitingId,
+    workspaceId: ids.wsA1,
+    name: "Penalty",
+    content: { version: 1, type: "text" },
+    tool: { version: 1, type: "ai-model", prompt: "Which penalty?" },
+    status: "fresh",
+  });
+  await db.insert(propertyDependencies).values({
+    workspaceId: ids.wsA1,
+    propertyId: waitingId,
+    dependsOnPropertyId: kindId,
+    condition: {
+      type: "compare",
+      left: { type: "property", propertyId: kindId },
+      op: "eq",
+      right: { type: "literal", value: "NDA" },
+    },
+  });
+  const readKind = async () =>
+    await db.query.properties.findFirst({ where: { id: { eq: kindId } } });
+  const before = await readKind();
+
+  expect(await run(["Confidentiality", "Lease"])).toMatchObject({
+    ok: false,
+    status: 409,
+    code: PROPERTY_OPTION_IN_USE_CODE,
+    optionsInUse: [{ option: "NDA", columns: ["Penalty"] }],
+  });
+  expect(await readKind()).toEqual(before);
+
+  expect(await run(["NDA", "Tenancy"])).toEqual({
+    ok: true,
+    materializedPropertyIds: [kindId],
+  });
+  // What was read before the run no longer passes as the column's last state.
+  const after = await readKind();
+  expect(after?.updatedAt.getTime()).toBeGreaterThan(
+    before?.updatedAt.getTime() ?? panic("The column is gone"),
+  );
+});

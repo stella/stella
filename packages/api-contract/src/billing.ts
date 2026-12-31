@@ -3,6 +3,13 @@ export const BILLING_CODE_MAX_LENGTH = 20;
 
 export const INVOICE_NOTES_MAX_LENGTH = 10_000;
 
+export const INVOICED_WORK = {
+  timeEntry: "time_entry_invoiced",
+  expense: "expense_invoiced",
+} as const;
+export type InvoicedWorkCode =
+  (typeof INVOICED_WORK)[keyof typeof INVOICED_WORK];
+
 /** A timer's description becomes the work narrative when the timer is confirmed. */
 export const TIME_ENTRY_NARRATIVE_MAX_LENGTH = 10_000;
 
@@ -494,30 +501,39 @@ export type InvoiceWorkOnRemoval =
  *   another credit note is needed for what is left of it.
  * - `correct_the_vat`: the credit notes state other VAT than the original, so
  *   one of them is voided and issued again.
+ * - `vat_is_final`: those that can no longer be voided state other VAT by
+ *   themselves, so this draft is deleted and the work billed on a new invoice.
  */
 export type InvoiceReplacementIssue =
   | { type: "ready" }
   | { type: "issue_credit_note"; creditNoteId: string }
   | { type: "credit_the_rest"; invoiceId: string }
-  | { type: "correct_the_vat"; invoiceId: string };
+  | { type: "correct_the_vat" | "vat_is_final"; invoiceId: string };
 
 /**
  * The invoice that replaces the one a credit note credits, voided ones aside.
  * - `waiting`: never issued; the original is not credited in full yet.
  * - `waiting_for_vat`: never issued; the credit notes state other VAT than the
  *   original, so one of them is voided and issued again.
+ * - `vat_is_final`: never issued; credit notes that can no longer be voided
+ *   state other VAT, so it is deleted and the work billed on a new invoice.
  * - `ready`: never issued; it is issued next.
  * - `issued`: issued, perhaps back in draft since, and it holds the credit
  *   note where it is until it is voided.
  */
 export type CreditNoteReplacement = {
-  type: "waiting" | "waiting_for_vat" | "ready" | "issued";
+  type: "waiting" | "waiting_for_vat" | "vat_is_final" | "ready" | "issued";
   invoiceId: string;
   invoiceNumber: string | null;
 };
 
 /** The longest reason a deletion of an issued invoice records. */
 export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;
+
+/** Optional instructions to the client. Never evidence of money received. */
+export const INVOICE_PAYMENT_INSTRUCTIONS = ["cash", "card"] as const;
+export type InvoicePaymentInstruction =
+  (typeof INVOICE_PAYMENT_INSTRUCTIONS)[number];
 
 /** How a client settled (part of) an invoice. */
 export const INVOICE_PAYMENT_METHODS = [

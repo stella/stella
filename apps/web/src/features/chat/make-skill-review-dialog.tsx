@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -198,19 +199,26 @@ const MakeSkillReviewBody = ({
         </p>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          loading={save.isPending}
-          onClick={() => {
-            save.mutate();
-          }}
-        >
-          {kept.size === names.length
-            ? tReview("saveAll")
-            : tReview("saveReplacing")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              loading={save.isPending}
+              onClick={() => {
+                save.mutate();
+              }}
+            >
+              {kept.size === names.length
+                ? tReview("saveAll")
+                : tReview("saveReplacing")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

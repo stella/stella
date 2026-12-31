@@ -79,10 +79,12 @@
     "rotateAddress": "Adresse erneuern",
     "rotateConsequence": "Die Akte erhält eine neue Adresse. An die alte Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
     "rotateTitle": "{address} erneuern?",
+    "senderNotVerified": "nicht verifiziert",
     "senderUnconfirmed": "Diese Nachricht stammt möglicherweise nicht von <address>{sender}</address>.",
     "sentAt": "Gesendet am",
     "sentTo": "An <name>{recipients}</name>",
     "sentToWithCopies": "An <name>{recipients}</name>, Cc <name>{copies}</name>",
+    "sentWithShown": "{shown, number} von {total, number} angezeigt",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
     "states": {
       "handled": "Erledigt"
@@ -93,13 +95,19 @@
     "uploadedFile": "Hochgeladene E-Mail-Datei"
   },
   "eInvoice": {
+    "adjustment": "Anpassung",
+    "allowance": "Nachlass",
+    "allowanceTotal": "Nachlässe gesamt",
     "alreadyClaimedGross": "Bereits angerechnet inkl. MwSt.",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Angehängte Dateien",
     "bankCode": "Bankleitzahl",
     "batchPosition": "Beleg {position, number} von {count, number}",
     "bic": "BIC-Code",
+    "charge": "Zuschlag",
+    "chargeTotal": "Zuschläge gesamt",
     "customer": "Kunde",
+    "documentAdjustments": "Anpassungen auf Belegebene",
     "documentTitleNumbered": "{documentType, select, invoice {Rechnung {number}} creditNote {Gutschrift {number}} debitNote {Belastungsanzeige {number}} advance {Anzahlungsrechnung {number}} other {Beleg {number}}}",
     "documentTypes": {
       "advance": "Anzahlungsrechnung",
@@ -114,6 +122,7 @@
     "issueDate": "Ausstellungsdatum",
     "lineId": "Nr.",
     "lineItems": "Positionen",
+    "lineNetTotal": "Positionssumme ohne USt.",
     "linesShown": "{shown, number} von {count, plural, one {# Position} other {# Positionen}} angezeigt",
     "netAmount": "Nettobetrag",
     "netTotal": "Gesamtbetrag ohne USt.",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Fälligkeitsdatum",
     "paymentMeansCode": "Code der Zahlungsart",
     "paymentReference": "Verwendungszweck",
+    "paymentTermDate": "Fälligkeit laut Zahlungsbedingungen",
+    "precedingInvoice": "Vorherige Rechnung",
     "prepaidAmount": "Bereits gezahlt",
     "quantity": "Menge und Einheit",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,11 +239,16 @@
     "deleteVersion": "Version löschen",
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
+    "displayProtected": "Dieses Dokument ist durch ein Passwort geschützt. Entfernen Sie das Passwort in Word und laden Sie die Datei erneut hoch.",
+    "displayTextPartial": "stella konnte nur einen Teil des Textes lesen. Die Antworten können unvollständig sein.",
+    "displayTextPending": "Text wird gelesen…",
+    "displayTooLarge": "Dieses Dokument ist zu groß, um es hier anzuzeigen.",
+    "displayUnavailable": "Dieses Dokument kann hier nicht angezeigt werden. Die Datei ist unverändert.",
+    "displayWrongType": "Diese Datei ist kein Word-Dokument (.docx).",
     "documentActions": "Aktionen für das Dokument",
     "downloadRedline": "Redline herunterladen",
     "dropToUploadVersion": "Zum Hochladen als neue Version ablegen",
-    "editLatestVersionDescription": "Dies ist nicht die aktuelle Version. Um sie im Browser zu bearbeiten, machen Sie sie zuerst zur neuesten Version und entsperren Sie sie dann zur Bearbeitung.",
-    "editLatestVersionTitle": "Zum Bearbeiten zur neuesten Version machen",
+    "fileUnchanged": "Die Datei ist unverändert.",
     "generatingRedline": "Vergleich der nachverfolgten Änderungen wird erstellt…",
     "hideVersionList": "Versionsverlauf ausblenden",
     "inspectMode": "Untersuchen",
@@ -247,6 +263,8 @@
     "noFileInVersion": "Keine Datei in dieser Version",
     "noFullScreenPreview": "Für diesen Dateityp gibt es keine Vollbildvorschau.",
     "noLabel": "Keine Bezeichnung",
+    "olderVersionShown": "Version {version, number}. Aktuell ist Version {currentVersion, number}.",
+    "openCurrent": "Aktuelle öffnen",
     "peopleInDocument": "{count, plural, one {# Person im Dokument} other {# Personen im Dokument}}",
     "recoveryDraftExpiry": "Kopie bis {expiresAt} herunterladen.",
     "recoveryDraftKeptUntil": "Verfügbar bis {keptUntil}",
@@ -270,8 +288,10 @@
     "uploadedAs": "Hochgeladen als {name}",
     "uploadedBy": "Hochgeladen von",
     "versionHistory": "Versionsverlauf",
+    "versionUnknown": "Es konnte nicht geprüft werden, ob dies die aktuelle Version ist.",
     "viewVersionHistory": "Details und Verlauf anzeigen",
     "viewing": "Ansicht",
+    "wordOpenFailed": "Dieses Dokument konnte hier nicht geöffnet werden.",
     "wordsAdded": "Wörter hinzugefügt",
     "wordsRemoved": "Wörter entfernt"
   },
@@ -400,7 +420,6 @@
     "conflict": {
       "changed": "Die Datei wurde in SharePoint geändert, bevor eine hier gespeicherte Version dort ankam. Diese Version bleibt im Versionsverlauf.",
       "changedInSharepoint": "Diese Datei wurde in SharePoint geändert. Die neuere Version wird hinzugefügt, wenn die Bearbeitung endet.",
-      "choose": "Auswählen",
       "compareDescription": "Einen Vergleich der SharePoint-Version mit der hier gespeicherten Version als Version zur Prüfung speichern. Die aktuelle Version ändert sich nicht.",
       "compared": "Vergleich als Version {versionNumber, number} gespeichert.",
       "comparedUnresolved": "{count, plural, one {# nachverfolgte Änderung konnte weder angenommen noch abgelehnt werden und ist in den verglichenen Versionen noch enthalten.} other {# nachverfolgte Änderungen konnten weder angenommen noch abgelehnt werden und sind in den verglichenen Versionen noch enthalten.}}",
@@ -619,7 +638,7 @@
       "high": "Hoch",
       "low": "Niedrig",
       "medium": "Mittel",
-      "none": "Keine",
+      "none": "Keine Priorität",
       "urgent": "Dringend"
     },
     "queue": {
@@ -684,6 +703,7 @@
   "workspaces": {
     "alreadyVerified": "Diese Quelle wurde bereits geprüft.",
     "archivedReadOnly": "Diese Akte ist archiviert und schreibgeschützt.",
+    "byClient": "Nach Mandanten",
     "calculations": {
       "choose": "Berechnen",
       "kinds": {
@@ -709,21 +729,51 @@
       "reasonPlaceholder": "Grund der Änderung (optional)"
     },
     "copyToMatter": {
+      "alreadyMoved": "Bereits verschoben: {name}",
+      "alreadyMovedMore": "Bereits verschoben: {name} und {count, number} weitere",
       "copied": "In Akte kopiert",
+      "copiedCount": "{count, plural, one {# Element} other {# Elemente}} in die Akte „{matter}“ kopiert",
+      "copiedTo": "In die Akte „{matter}“ kopiert",
+      "copiedWithoutFiles": "Ohne {count, plural, one {die Datei} other {die Dateien}} {files}.",
+      "copiedWithoutValues": "Ohne die Angaben aus {count, plural, one {der Spalte} other {den Spalten}} {columns}.",
       "copyOption": "Kopieren (Original behalten)",
       "description": "\"{name}\" in eine andere Akte kopieren oder verschieben",
       "descriptionCount": "{count, plural, one {# Element} other {# Elemente}} in eine andere Akte kopieren oder verschieben",
       "dragFolder": "Ordner durch Ziehen verschieben",
+      "fileInColumn": "{fileName} (in der Spalte „{columnName}“)",
+      "fileLost": "„{fileName}“ ginge verloren: Die Akte „{matter}“ hat keine Spalte „{columnName}“.",
+      "fileLostUnnamed": "„{fileName}“ ginge verloren: Die andere Akte hat keine Spalte „{columnName}“.",
+      "fileWithoutColumn": "\"{fileName}\" kann nicht verschoben werden, weil die andere Akte die Dateispalte \"{columnName}\" nicht hat. Sie können stattdessen kopieren: Die Kopie enthält diese Datei dann nicht, im Original bleibt alles erhalten.",
+      "filesGroup": "{count, plural, one {Diese Datei ginge} other {Diese Dateien gingen}} verloren:",
+      "filesLost": "{count, plural, one {Diese Datei ginge verloren, weil die Akte „{matter}“ keine Spalte dafür hat} other {Diese Dateien gingen verloren, weil die Akte „{matter}“ keine Spalten dafür hat}}:",
+      "filesLostUnnamed": "{count, plural, one {Diese Datei ginge verloren, weil die andere Akte keine Spalte dafür hat} other {Diese Dateien gingen verloren, weil die andere Akte keine Spalten dafür hat}}:",
+      "filesStay": "{count, plural, one {Diese Datei wird in der Kopie fehlen, im Original bleibt sie erhalten} other {Diese Dateien werden in der Kopie fehlen, im Original bleiben sie erhalten}}.",
+      "filesWithoutColumn": "{count, plural, one {# Datei kann} other {# Dateien können}} nicht verschoben werden, weil die andere Akte die zugehörigen Dateispalten nicht hat: {files}. Sie können stattdessen kopieren: Die Kopie enthält diese Dateien dann nicht, im Original bleibt alles erhalten.",
       "goToMatter": "Zur Akte",
+      "lossReason": "Die Akte „{matter}“ hat keine Spalten für diese Angaben.",
+      "lossReasonUnnamed": "Die andere Akte hat keine Spalten für diese Angaben.",
+      "lossTitle": "Beim Verschieben werden diese Angaben gelöscht",
       "menuItem": "In Akte kopieren/verschieben",
+      "mixedTitle": "Einige Elemente können nicht ohne Verlust verschoben werden",
+      "moreNames": "{count, number} weitere",
+      "moreRows": "und {count, number} weitere",
+      "moveAndDelete": "Verschieben und Angaben löschen",
       "moveButton": "Verschieben",
+      "moveCount": "{count, plural, one {# Element} other {# Elemente}} verschieben",
+      "moveCountAndDelete": "{count, plural, one {# Element} other {# Elemente}} verschieben und Angaben löschen",
       "moveFolder": "Ordner verschieben",
       "moveFolderTo": "Ordner verschieben nach",
       "moveOption": "Verschieben (Original löschen)",
       "moved": "In Akte verschoben",
+      "movedCount": "{count, plural, one {# Element} other {# Elemente}} in die Akte „{matter}“ verschoben",
+      "movedTo": "In die Akte „{matter}“ verschoben",
       "noOtherMatters": "Keine anderen Akten verfügbar",
       "notMovedCount": "{count, plural, one {# Element wurde nicht verschoben} other {# Elemente wurden nicht verschoben}}",
       "operation": "Vorgang",
+      "refusedDocument": "Das Dokument kann nicht verschoben werden",
+      "refusedFolder": "Der Ordner kann nicht verschoben werden",
+      "refusedItem": "Das Element kann nicht verschoben werden",
+      "refusedSeveral": "Einige Elemente können nicht verschoben werden",
       "rootFolder": "(Stammordner)",
       "sourceChanged": "Das Element wurde während des Verschiebens geändert. Versuchen Sie es erneut.",
       "sourceFolderHoldsListItems": "Dieser Ordner enthält Elemente, die zu einer Liste gehören. Nehmen Sie sie aus dem Ordner und verschieben Sie ihn dann erneut.",
@@ -745,7 +795,11 @@
       "unsavedOwnDesktopEdit": "Ihre Änderungen an \"{documentName}\" aus der stella-Desktop-App sind nicht als Version gespeichert. Schließen Sie die Bearbeitung in der App ab. Falls das nicht möglich ist, laden Sie die Kopie von Ihrem Computer als neue Version hoch und verschieben Sie das Dokument später.",
       "unsavedOwnDraft": "Sie haben Änderungen in \"{documentName}\", die nicht als Version gespeichert sind. Öffnen Sie das Dokument, speichern oder verwerfen Sie die Änderungen und verschieben Sie es dann erneut.",
       "unsavedRecoveryDraft": "Zu \"{documentName}\" gibt es einen gespeicherten Entwurf in der Spalte \"{columnName}\", die in der anderen Akte fehlt. Fügen Sie dort diese Dateispalte hinzu und verschieben Sie das Dokument dann erneut.",
-      "unsavedSharedEdit": "\"{documentName}\" enthält gemeinsame Änderungen, die nicht als Version gespeichert sind. Öffnen Sie das Dokument, speichern Sie sie als Version und verschieben Sie es dann erneut."
+      "unsavedSharedEdit": "\"{documentName}\" enthält gemeinsame Änderungen, die nicht als Version gespeichert sind. Öffnen Sie das Dokument, speichern Sie sie als Version und verschieben Sie es dann erneut.",
+      "valuesAndFilesStay": "Diese Angaben und {count, plural, one {die Datei} other {die Dateien}} werden in der Kopie fehlen, im Original bleiben sie erhalten.",
+      "valuesGroup": "Diese Angaben würden gelöscht:",
+      "valuesNotConfirmed": "Dieses Element wurde nicht verschoben. Die andere Akte hat {count, plural, one {diese Spalte} other {diese Spalten}} nicht, daher würden beim Verschieben deren Angaben gelöscht: {columns}. Verschieben Sie es erneut und bestätigen Sie dies.",
+      "valuesStay": "Diese Angaben werden in der Kopie fehlen, im Original bleiben sie erhalten."
     },
     "create": {
       "matterName": "Name der Akte",
@@ -756,9 +810,22 @@
     "deleteFromMatter": "Aus der Akte löschen…",
     "deleteItem": "Element löschen",
     "deleteItems": "{count, plural, one {# Element} other {# Elemente}} löschen",
+    "deleteMatter": {
+      "changed": "Die Liste hat sich gerade geändert. Prüfen Sie sie und bestätigen Sie erneut.",
+      "changedToNobody": "Es hat sich gerade etwas geändert. Bestätigen Sie erneut.",
+      "checkFailed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt.",
+      "checking": "Es wird geprüft, ob es unveröffentlichte Änderungen gibt…",
+      "nextName": "{names}, {name}",
+      "own": "Ihre unveröffentlichten Änderungen werden auch gelöscht.",
+      "people": "Unveröffentlichte Änderungen werden auch gelöscht: {names}",
+      "peopleAndMore": "Unveröffentlichte Änderungen werden auch gelöscht: {names} <more>und {count, plural, one {# weitere Person} other {# weitere Personen}}</more>",
+      "title": "Akte „{name}“ löschen?",
+      "typeName": "Geben Sie zur Bestätigung den Namen der Akte ein",
+      "unnamed": "{count, plural, one {Unveröffentlichte Änderungen von # anderen Person werden auch gelöscht.} other {Unveröffentlichte Änderungen von # anderen Personen werden auch gelöscht.}}",
+      "yours": "Ihre"
+    },
     "deleteUndoHint": "Solange die Benachrichtigung sichtbar ist, können Sie das Löschen rückgängig machen. Danach ist es endgültig.",
     "deleteWorkspace": "Akte löschen",
-    "deleteWorkspaceConfirmDescription": "Möchten Sie diese Akte wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
     "deletedItem": "Gelöscht: {name}",
     "deletingWorkspace": "Akte wird gelöscht",
     "documentNaming": {
@@ -790,6 +857,18 @@
     "emptyMatters": {
       "description": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
       "title": "Erstellen Sie Ihre erste Akte"
+    },
+    "endingText": {
+      "deleteAnyway": "Trotzdem löschen",
+      "documents": "{count, plural, one {Betroffen ist # Dokument.} other {Betroffen sind # Dokumente.}}",
+      "failed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt.",
+      "kept": "Hier sind unveröffentlichte Änderungen gespeichert (von: {names}). Wenn Sie fortfahren, {count, plural, one {kann diese Person} other {können diese Personen}} die eigenen Änderungen noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "keptOwn": "Hier sind unveröffentlichte Änderungen von Ihnen gespeichert. Wenn Sie fortfahren, können Sie sie noch {days, plural, one {# Tag} other {# Tage}} lang in dieser Akte unter „Gespeicherte Entwürfe“ herunterladen. Danach werden die Änderungen gelöscht.",
+      "lost": "{count, plural, one {Eine nicht gespeicherte Kopie (von: {names}) wird endgültig gelöscht. Sie wird nicht aufbewahrt.} other {Nicht gespeicherte Kopien (von: {names}) werden endgültig gelöscht. Sie werden nicht aufbewahrt.}}",
+      "lostOwn": "Ihre nicht gespeicherte Kopie wird endgültig gelöscht. Sie wird nicht aufbewahrt.",
+      "more": "{count, plural, one {# weitere Person} other {# weitere Personen}}",
+      "nothingDeletedYet": "Es wurde noch nichts gelöscht.",
+      "unnamed": "{count, plural, one {eine andere Person} other {# andere Personen}}"
     },
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",
     "fields": {
@@ -824,7 +903,6 @@
         "action": "Im Desktop bearbeiten",
         "authRequiredDescription": "Aktualisieren Sie stella und melden Sie sich erneut an, bevor Sie die Desktop-Bearbeitung verwenden.",
         "authRequiredTitle": "Ihre Sitzung ist abgelaufen",
-        "draftConflict": "Laden Sie Ihren Entwurf herunter und prüfen Sie, ob sich die Kopie öffnen lässt, bevor Sie den Entwurf verwerfen.",
         "editInApplication": "In <bdi>{application}</bdi> bearbeiten",
         "editLocallyPrompt": "Bearbeiten Sie diese Datei lokal und synchronisieren Sie die Änderungen mit stella.",
         "notOpenedDescription": "stella desktop hat nicht bestätigt, dass <bdi>{application}</bdi> geöffnet wurde. Starten Sie stella desktop und versuchen Sie es erneut.",
@@ -856,7 +934,6 @@
         "signReason": "Die Signatur verwendet das Zertifikat auf Ihrem Computer und läuft daher in stella desktop.",
         "update": "stella desktop aktualisieren"
       },
-      "docxInspection": "Prüfen Sie diese Kopie vor der Weitergabe. Ausgeblendete Formatierungen: {hidden}. Kommentare: {comments}. Metadatenfelder: {metadata}.",
       "docxInspectionUnavailable": "Diese Kopie konnte nicht überprüft werden. Prüfen Sie sie vor der Weitergabe.",
       "downloadAs": "Herunterladen als…",
       "downloadAsZip": "Als .zip herunterladen",
@@ -988,7 +1065,36 @@
         "uploadAsNewDocumentHere": "Hier als neues Dokument hochladen"
       },
       "versionUploadFailed": "Version-Upload fehlgeschlagen",
-      "versionUploaded": "Neue Version hochgeladen"
+      "versionUploaded": "Neue Version hochgeladen",
+      "wordDownload": {
+        "open": "In Word öffnen",
+        "places": {
+          "body": "Haupttext",
+          "comment": "Kommentar",
+          "endnote": "Endnote",
+          "equation": "Formel",
+          "footer": "Fußzeile",
+          "footnote": "Fußnote",
+          "header": "Kopfzeile",
+          "textBox": "Textfeld"
+        },
+        "recipient": "Alle, denen Sie die Datei schicken, können sie sehen.",
+        "recipientHidden": "Alle, denen Sie die Datei schicken, können ihn sehen.",
+        "title": {
+          "all": "Das Dokument enthält noch Änderungen, Kommentare und ausgeblendeten Text",
+          "changes": "Das Dokument enthält noch nachverfolgte Änderungen",
+          "changesComments": "Das Dokument enthält noch Änderungen und Kommentare",
+          "changesHidden": "Das Dokument enthält noch Änderungen und ausgeblendeten Text",
+          "comments": "Das Dokument enthält noch Kommentare",
+          "commentsHidden": "Das Dokument enthält noch Kommentare und ausgeblendeten Text",
+          "hidden": "Das Dokument enthält noch ausgeblendeten Text"
+        },
+        "where": {
+          "changes": "Änderungen: {places}",
+          "comments": "Kommentare: {places}",
+          "hidden": "Ausgeblendeter Text: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Alle Ordner einklappen",
@@ -1160,6 +1266,7 @@
         "title": "Was möchten Sie im Blick behalten?"
       }
     },
+    "manualRedactionTitle": "Markierte Bereiche",
     "matterActions": "Aktionen für die Akte",
     "matterInfo": "Akteninformationen",
     "mattersCount": "{count, plural, one {# Akte} other {# Akten}}",
@@ -1258,8 +1365,8 @@
         "provenance": {
           "connected": "Über verbundenen Zugriff",
           "connectedBy": "Verbunden von {user}",
-          "delegated": "Von einem anderen Agenten delegiert",
-          "delegatedBy": "Von einem Agenten für {user} delegiert",
+          "delegated": "Von einer anderen KI-Aufgabe gestartet",
+          "delegatedBy": "Von einer KI-Aufgabe für {user} gestartet",
           "dispatched": "Von einem Benutzer beauftragt",
           "dispatchedBy": "Von {user} beauftragt",
           "dispatchedInChatBy": "Von {user} im Chat beauftragt",
@@ -1315,6 +1422,8 @@
       "totalThisWeek": "Gesamt diese Woche",
       "upcomingTasks": "Anstehende Agenda"
     },
+    "partLoadNamed": "Laden fehlgeschlagen: {name}",
+    "partSearch": "Suche",
     "parties": {
       "addParty": "Partei hinzufügen",
       "changeClient": "Klient ändern",
@@ -1372,8 +1481,8 @@
           "unreadable": "Diese Datei konnte nicht auf verborgenen Text geprüft werden, weil ihr Inhalt nicht lesbar ist. Laden Sie die Datei erneut hoch oder bitten Sie um eine andere Kopie."
         },
         "notYetChecked": "Noch nicht auf verborgenen Text geprüft.",
-        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
-        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Der Coding-Agent auf Ihrem Computer liest ihn jedoch.",
+        "onPage": "Seite {page} enthält Text, den Sie nicht sehen können. stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
+        "onPages": "{count, plural, one {# Seite enthält Text, den Sie nicht sehen können.} other {# Seiten enthalten Text, den Sie nicht sehen können.}} stella lässt ihn in KI-Antworten weg. Die KI auf Ihrem Computer liest ihn jedoch.",
         "reasons": {
           "clipped": "Vom Rand eines Rahmens abgeschnitten",
           "covered": "Von etwas anderem verdeckt",
@@ -1498,6 +1607,9 @@
     "playbooks": {
       "autoRun": "Automatisch ausführen",
       "autoRunHint": "Automatisch jedes zu den Dokumenttypen passende Playbook erkennen und ausführen",
+      "autoRunNoMatch": "Kein Playbook passt zu den Dokumenten in dieser Akte",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# Playbook wurde nicht ausgeführt} other {# Playbooks wurden nicht ausgeführt}}",
       "autoRunStarted": "{count, plural, one {# Playbook wird ausgeführt} other {# Playbooks werden ausgeführt}}",
       "projection": "Ergebnisse anzeigen als",
       "projectionColumns": "Tabellenspalten",
@@ -1547,6 +1659,8 @@
       "extractEntityType": "Information extrahieren",
       "extractionPlaceholder": "Beschreiben Sie, was gefunden werden soll. Geben Sie @ ein, um auf eine andere Spalte zu verweisen.",
       "fileColumnCannotBeDeleted": "Die Dateispalte ist erforderlich und kann nicht gelöscht werden.",
+      "formatInUse": "{columnCount, select, one {{optionCount, select, one {Das Format kann nicht geändert werden, solange die Bedingung der Spalte {columns} die Option {options} verwendet.} other {Das Format kann nicht geändert werden, solange die Bedingung der Spalte {columns} die Optionen {options} verwendet.}}} other {{optionCount, select, one {Das Format kann nicht geändert werden, solange die Bedingungen der Spalten {columns} die Option {options} verwenden.} other {Das Format kann nicht geändert werden, solange die Bedingungen der Spalten {columns} die Optionen {options} verwenden.}}}}",
+      "formatInUseRestore": "Ursprüngliches Format wiederherstellen",
       "ifNoMatchFound": "Wenn keine Übereinstimmung gefunden",
       "keepEmpty": "Leer lassen",
       "markAllAsLocked": "Alle Zellen sperren",
@@ -1560,6 +1674,9 @@
       "newColumnName": "Spaltenname",
       "noPropertiesFound": "Keine Eigenschaften gefunden",
       "noRowsToProcess": "Es gibt keine Zeilen zur Verarbeitung.",
+      "optionInUse": "{columnCount, select, one {Die Bedingung der Spalte {columns} verwendet sie.} other {Die Bedingungen der Spalten {columns} verwenden sie.}}",
+      "optionInUseRestore": "Option wiederherstellen",
+      "optionInUseRestoreName": "Ursprünglichen Namen wiederherstellen",
       "optionsLabel": "Optionen",
       "person": "Person",
       "readingFrom": "KI liest aus",

@@ -6,6 +6,7 @@
  */
 
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
@@ -16,6 +17,7 @@ import type { PageMember } from "@stll/api-contract/page-member";
 import {
   checkpointNeverStored,
   mayHaveReachedServer,
+  STORAGE_FULL_CODE,
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
@@ -38,7 +40,7 @@ import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { isVersionConflict, toAPIError } from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -52,7 +54,6 @@ import { unsavedCopiesKeys } from "@/lib/workspaces/queries/unsaved-copies";
 import {
   closeDocxDraft,
   type DocxDraft,
-  type DraftSuggestion,
   dropDraftCopy,
   finishDocxDraft,
   hasUnstoredOwnEdits,
@@ -71,6 +72,8 @@ import { createUnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import type { HeldUnsavedCopy, UnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import {
   documentSaveAccess,
+  finishNoticeId,
+  isSameUpload,
   notifyReturningOwner,
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -79,6 +82,7 @@ import {
 import type {
   CheckpointOutcome,
   EditSessionState,
+  Upload,
 } from "./use-edit-session.logic";
 
 type FinalizeEditSessionResult =
@@ -100,6 +104,8 @@ type UseEditSessionOptions = {
   initialBuffer?: ArrayBuffer | undefined;
   /** Called after finalize succeeds (new version created). */
   onFinalized?: (result: FinalizeEditSessionResult) => void;
+  /** The text is stored, and the plan has no room for a version of it. */
+  onStorageFull: () => void;
 };
 
 /** Text that only the open editor has. */
@@ -109,13 +115,6 @@ class UnkeptTextError extends TaggedError("UnkeptTextError")<{
 }> {}
 
 const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
-/** One save: the document, and the AI suggestions its bytes contain. */
-type Upload = {
-  file: File;
-  suggestions: readonly DraftSuggestion[];
-  /** The kept text these bytes contain. A resend names the same state of it. */
-  held: HeldUnsavedCopy | null;
-};
 type SessionCredentials = { sessionId: string; sessionToken: string };
 /** The session this editor writes to, and the draft it shows. */
 type OpenSession = SessionCredentials & {
@@ -279,6 +278,7 @@ export const useEditSession = ({
   propertyId,
   initialBuffer,
   onFinalized,
+  onStorageFull,
 }: UseEditSessionOptions) => {
   const queryClient = useQueryClient();
   const format = useFormatter();
@@ -293,6 +293,7 @@ export const useEditSession = ({
   const unanswered = useRef<Upload | null>(null);
   const [conflict, setConflict] = useState<{
     file: File;
+    diverged: boolean;
     resolve: (discard: boolean) => void;
   } | null>(null);
   /** The copy the open session keeps: its editor shows that text already. */
@@ -342,12 +343,22 @@ export const useEditSession = ({
     const response = await entitiesApi["desktop-edit-sessions"].open.post({
       entityId: toSafeId<"entity">(entityId),
       propertyId: toSafeId<"property">(propertyId),
+      shownFieldId: toSafeId<"field">(fieldId),
       onExpiry: "finalize",
       ...(force && { force }),
     });
 
     if (response.error) {
       if (!isMounted()) {
+        return false;
+      }
+      if (isVersionConflict(toAPIError(response.error))) {
+        setState({ status: "error", reason: "olderVersion", source: "open" });
+        await invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [entityId],
+        });
         return false;
       }
       setState(
@@ -468,13 +479,13 @@ export const useEditSession = ({
     return true;
   };
 
-  const confirmDraftDiscard = async (file: File) => {
+  const confirmDraftDiscard = async (file: File, diverged = false) => {
     if (!isMounted() || pendingDecision.current) {
       return false;
     }
     const { promise, resolve } = Promise.withResolvers<boolean>();
     pendingDecision.current = resolve;
-    setConflict({ file, resolve });
+    setConflict({ file, resolve, diverged });
     const discard = await promise;
     pendingDecision.current = null;
     setConflict(null);
@@ -704,16 +715,16 @@ export const useEditSession = ({
     const response = sent.value;
     if (response.error) {
       const { status } = response.error;
+      const error = toAPIError(response.error);
       const resent = unanswered.current === upload;
       unanswered.current = (
-        resent ? !checkpointNeverStored(status) : mayHaveReachedServer(status)
+        resent ? !checkpointNeverStored(error) : mayHaveReachedServer(status)
       )
         ? upload
         : null;
       if (unanswered.current === null) {
         dropDraftCopy(draft, upload.suggestions);
       }
-      const error = toAPIError(response.error);
       const failure = resolveCheckpointFailure(error, response.headers);
       if (failure.type === "refused" && status === 401) {
         notifySessionExpired(error);
@@ -744,7 +755,7 @@ export const useEditSession = ({
 
   const saveCheckpointNow = async (
     docxBuffer: ArrayBuffer,
-    { suggestions, held }: Omit<Upload, "file">,
+    { suggestions, held }: Pick<Upload, "suggestions" | "held">,
   ): Promise<CheckpointOutcome> => {
     const session = sessionRef.current;
     if (!session) {
@@ -758,6 +769,13 @@ export const useEditSession = ({
     if (localOnly.current) {
       return keepLocalDraft(file);
     }
+    const noteSaved = () => {
+      setConfirmedCopy(null);
+      latestDraft.current = docxBuffer;
+      return { type: "saved" } as const;
+    };
+    const { sessionId } = session;
+    const upload = { sessionId, file, suggestions, held };
     const earlier = unanswered.current;
     if (earlier) {
       const settled = await sendCheckpoint(earlier, session);
@@ -767,9 +785,12 @@ export const useEditSession = ({
       if (settled.type !== "stored" && unanswered.current === earlier) {
         return settled;
       }
+      // A retry without another edit has just stored this very document.
+      if (settled.type === "stored" && (await isSameUpload(earlier, upload))) {
+        return noteSaved();
+      }
     }
     const current = sessionRef.current ?? session;
-    const upload = { file, suggestions, held };
     const first = await sendCheckpoint(upload, current);
     // Asked again at once: the lease ends while an answer is outstanding,
     // because only the token it carries can renew it.
@@ -783,9 +804,7 @@ export const useEditSession = ({
     if (outcome.type !== "stored") {
       return outcome;
     }
-    setConfirmedCopy(null);
-    latestDraft.current = docxBuffer;
-    return { type: "saved" };
+    return noteSaved();
   };
 
   const saveCheckpoint = async (
@@ -923,6 +942,7 @@ export const useEditSession = ({
       new File([latestDraft.current], session.fileName, {
         type: DOCX_MIME_TYPE,
       }),
+      true,
     );
     return discard ? await send("discard") : null;
   };
@@ -947,14 +967,23 @@ export const useEditSession = ({
       async () => await finishWithConflictDecision(session),
     );
     finishing.current = false;
+    // Shown before this finish answers: a finish begun in between would restore
+    // the "saving" it found.
     const restore = () =>
-      setState(
-        state.status === "editing"
-          ? { ...state, sessionToken: session.sessionToken }
-          : state,
+      flushSync(() =>
+        setState(
+          state.status === "editing"
+            ? { ...state, sessionToken: session.sessionToken }
+            : state,
+        ),
       );
+    const noticeId = finishNoticeId(fieldId);
     if (Result.isError(sent)) {
-      notifyUserError(sent.error, getTranslator()("folio.editSaveFailedTitle"));
+      notifyUserError(
+        sent.error,
+        getTranslator()("folio.editSaveFailedTitle"),
+        { id: noticeId },
+      );
       restore();
       return false;
     }
@@ -975,11 +1004,23 @@ export const useEditSession = ({
         showKeptCopies();
         setState(released);
       } else {
-        notifyUserError(error, getTranslator()("folio.editSaveFailedTitle"));
+        const t = getTranslator();
+        if (error.code === STORAGE_FULL_CODE) {
+          onStorageFull();
+          notifyUserError(error, t("folio.notSavedStorageFull"), {
+            id: noticeId,
+            description: t("folio.storageFullVersionDescription"),
+          });
+        } else {
+          notifyUserError(error, t("folio.editSaveFailedTitle"), {
+            id: noticeId,
+          });
+        }
         restore();
       }
       return false;
     }
+    stellaToast.close(noticeId);
     sessionRef.current = null;
     endDraft(session, response.data.outcome);
     record.end();

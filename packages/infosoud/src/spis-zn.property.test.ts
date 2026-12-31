@@ -13,6 +13,7 @@ import {
   formatSpisZnCanonical,
   formatSpisZnCompact,
   parseSpisZn,
+  SPIS_ZN_WITHOUT_COURT_PATTERN,
   splitSpisZnAndCourtQuery,
   toInfoSoudRequestBody,
 } from "./spis-zn.js";
@@ -181,3 +182,70 @@ test(
   },
   propertyTestTimeout(5000),
 );
+
+/** The published grammar with whatever may follow it. */
+const PUBLISHED_WITH_TAIL = new RegExp(
+  `^(?<spis>${SPIS_ZN_WITHOUT_COURT_PATTERN.source.slice(1, -1)})${String.raw`(?:\s+(?<tail>.+))?$`}`,
+  "u",
+);
+
+const piece = fc.constantFrom(
+  ..."1 2 0 2024 C a / _ - NS OSPHA01".split(" "),
+  " ",
+  "  ",
+  "\n",
+  "\t",
+  "\u00a0",
+  "\u2028",
+);
+const nearlyCaseNumber = fc
+  .tuple(
+    fc.constantFrom("", "21 C 12", "21 C 12/2024", "3Tdo7_2020"),
+    fc.array(piece, { maxLength: 8 }),
+  )
+  .map(([start, pieces]) => start + pieces.join(""));
+
+const parsedOrNull = (text: string) => {
+  try {
+    return parseSpisZn(text);
+  } catch (error) {
+    expect(error).toBeInstanceOf(InfoSoudParseError);
+    return null;
+  }
+};
+
+test(
+  "a text is read as by the published grammar",
+  async () => {
+    await assertProperty(
+      "a text is read as by the published grammar",
+      fc.property(nearlyCaseNumber, (text) => {
+        if (parsedOrNull(text)?.courtCode === undefined) {
+          expect(parsedOrNull(text) !== null).toBe(
+            SPIS_ZN_WITHOUT_COURT_PATTERN.test(text.trim()),
+          );
+        }
+        const read = PUBLISHED_WITH_TAIL.exec(text.trim())?.groups;
+        expect(splitSpisZnAndCourtQuery(text)).toEqual(
+          read === undefined
+            ? { spisZn: text.trim() }
+            : { courtQuery: read["tail"]?.trim(), spisZn: read["spis"] ?? "" },
+        );
+      }),
+      { numRuns: 2000, seed: propertySeed() },
+    );
+  },
+  propertyTestTimeout(5000),
+);
+
+// Read in one way, this many blanks take well under a millisecond. Read in
+// every way they can be divided, they take minutes.
+const BLANKS = " ".repeat(500_000);
+
+test.each([
+  ["before the year", `1 a 1${BLANKS}x`],
+  ["after the year", `1 a 1/2024${BLANKS}x\nx`],
+])("a long run of blanks %s is read once", (_, text) => {
+  expect(parsedOrNull(text)).toBeNull();
+  expect(splitSpisZnAndCourtQuery(text)).toEqual({ spisZn: text });
+});

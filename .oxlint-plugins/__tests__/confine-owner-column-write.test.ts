@@ -3,6 +3,55 @@ import { describe, expect, test } from "bun:test";
 import { OWNERSHIP } from "../../scripts/ownership.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
+describe.serial("chat message content ownership", () => {
+  const entry = OWNERSHIP.find(({ id }) => id === "chat-message-content-write");
+  const lint = async (
+    statements: readonly string[],
+    sourcePath = "apps/api/src/handlers/chat/chat-message-persistence.ts",
+  ) =>
+    await lintSingleRule(
+      "confine-owner",
+      [
+        'import { chatMessages as messages } from "@/api/db/schema";',
+        ...statements,
+        "",
+      ].join("\n"),
+      { ruleOptions: { entries: [entry] }, sourcePath, cwd: "scratch" },
+    );
+
+  test("rejects every change that names the content or may name it", async () => {
+    expect(
+      await lint([
+        "tx.update(messages).set({ content });",
+        "tx.update(messages).set({ role, ...{ content } });",
+        "tx.update(messages).set(values);",
+        "tx.update(messages).set({ role, ...rest() });",
+        "tx.update(messages).set({ [column]: value });",
+        "tx.insert(messages).values(row).onConflictDoUpdate({ target, set: { content } });",
+        "tx.insert(messages).values(row).onConflictDoUpdate(options);",
+        "tx.update(messages).set({ role, ...(changed && { content }) });",
+        "tx.update(messages).set(changed ? { role } : { content });",
+      ]),
+    ).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  test("allows first inserts, other columns and the owner", async () => {
+    expect(
+      await lint([
+        "tx.insert(messages).values({ id, content });",
+        "tx.insert(messages).values(rows);",
+        "tx.update(messages).set({ role, ...(kept && { memoryExtractionEligible: false }) });",
+      ]),
+    ).toEqual([]);
+    expect(
+      await lint(
+        ["tx.update(messages).set({ content });"],
+        "apps/api/src/lib/chat/stored-message-content.ts",
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe.serial("cell claim write ownership", () => {
   const entry = OWNERSHIP.find(({ id }) => id === "cell-claim-write");
   const writerPath = "apps/api/src/lib/entities/example.ts";

@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
+import type { ChatAgentPermissionSubject } from "@stll/api-contract/chat-agent-permission-subject";
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
 import { localRunQuestionResultContent } from "@stll/api-contract/chat-local-run-question";
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
@@ -32,6 +33,7 @@ import {
 } from "../approval-paths";
 import {
   type HarnessApprovalOption,
+  type HarnessApprovalRequest,
   type HarnessBoundary,
   harnessBoundary,
   harnessContextUsage,
@@ -71,6 +73,7 @@ import {
   subagentReport,
   toolCallForUse,
   toolResultFor,
+  WEB_SEARCH_TOOL,
 } from "./items";
 import {
   ApiRetryMessageSchema,
@@ -597,6 +600,11 @@ type ClaudeCodeTurnSessionOptions = {
    * approved plan returns the CLI to the mode it planned from.
    */
   approvedPlanMode: string | null;
+  /**
+   * What an approval of the CLI's own web search may be stored as
+   * (`webSearchStandingPermission`); `null` where none would hold.
+   */
+  webSearchStanding?: ChatAgentPermissionSubject | null;
   /** The process's background work at the turn's end. */
   background: HarnessTurnBackground<ClaudeCliClient>;
   /**
@@ -729,6 +737,7 @@ export class ClaudeCodeTurnSession {
   private readonly network: ClaudeTurnNetwork;
   private readonly skillPluginDir: string | null;
   private readonly approvedPlanMode: string | null;
+  private readonly webSearchStanding: ChatAgentPermissionSubject | null;
   private readonly structuredAnswer: boolean;
   private readonly detached: Detached;
 
@@ -741,6 +750,7 @@ export class ClaudeCodeTurnSession {
     network,
     skillPluginDir,
     approvedPlanMode,
+    webSearchStanding = null,
     background,
     structuredAnswer = false,
   }: ClaudeCodeTurnSessionOptions) {
@@ -756,6 +766,7 @@ export class ClaudeCodeTurnSession {
     this.network = network;
     this.skillPluginDir = skillPluginDir;
     this.approvedPlanMode = approvedPlanMode;
+    this.webSearchStanding = webSearchStanding;
     this.structuredAnswer = structuredAnswer;
     this.detached = detached;
   }
@@ -1264,6 +1275,11 @@ export class ClaudeCodeTurnSession {
     if (parsed.error !== undefined) {
       // The CLI's own text for an API failure; the result reports it typed.
       this.assistantError = parsed.error;
+      return;
+    }
+    if (parsed.message.model === "<synthetic>") {
+      // Non-error synthetic placeholder frames carry no model answer and must
+      // not emit text or overwrite the turn's last real assistant entry.
       return;
     }
     this.lastAssistantEntry =
@@ -1829,6 +1845,15 @@ export class ClaudeCodeTurnSession {
       : sessionGrants(asked);
   }
 
+  /** What an approval of `toolName` may be stored as, if anything. */
+  private standingFor(
+    toolName: string,
+  ): Pick<HarnessApprovalRequest, "standingPermission"> {
+    return toolName === WEB_SEARCH_TOOL && this.webSearchStanding !== null
+      ? { standingPermission: this.webSearchStanding }
+      : {};
+  }
+
   private permission(controlId: string, request: unknown) {
     const parsed = this.parse(
       CanUseToolRequestSchema,
@@ -1948,6 +1973,7 @@ export class ClaudeCodeTurnSession {
         kind: approvalKindForTool(parsed.tool_name),
         toolCall: asked,
         toolNamedBy: "harness",
+        ...this.standingFor(parsed.tool_name),
         paths,
         fields,
         grants,

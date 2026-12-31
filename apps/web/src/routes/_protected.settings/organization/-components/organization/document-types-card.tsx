@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useKeyedState } from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
@@ -175,8 +176,7 @@ export const DocumentTypesCard = () => {
     mutationFn: createDocumentType,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: {
-      title: t("errors.actionFailed"),
-      description: t("errors.actionFailed"),
+      title: t("settings.organization.documentTypes.addFailed"),
     },
     onSuccess: () => setNewLabel(""),
   });
@@ -426,32 +426,14 @@ export const DocumentTypesCard = () => {
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose
-              render={
-                <Button
-                  disabled={deleteMutation.isPending}
-                  disabledReason={t("common.deleting")}
-                  variant="ghost"
-                />
+          <DeleteDocumentTypeFooter
+            pending={deleteMutation.isPending}
+            onConfirm={() => {
+              if (deleteTarget !== null) {
+                deleteMutation.mutate(deleteTarget.id);
               }
-            >
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={deleteMutation.isPending}
-              disabledReason={t("common.deleting")}
-              loading={deleteMutation.isPending}
-              onClick={() => {
-                if (deleteTarget !== null) {
-                  deleteMutation.mutate(deleteTarget.id);
-                }
-              }}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
+            }}
+          />
         </AlertDialogPopup>
       </AlertDialog>
     </>
@@ -498,8 +480,7 @@ export const DocumentTypeRow = ({
     mutationFn: renameDocumentType,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: {
-      title: t("errors.actionFailed"),
-      description: t("errors.actionFailed"),
+      title: t("settings.organization.documentTypes.renameFailed"),
     },
     onSuccess: (saved) => {
       setSavedLabel(saved.label);
@@ -573,5 +554,46 @@ export const DocumentTypeRow = ({
       />
       <EntityActionsButton />
     </EntityActions>
+  );
+};
+
+const DeleteDocumentTypeFooter = ({
+  pending,
+  onConfirm,
+}: {
+  pending: boolean;
+  onConfirm: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <AlertDialogFooter>
+      <DecisionBar
+        footer
+        cancel={
+          <AlertDialogClose
+            render={
+              <Button
+                disabled={pending}
+                disabledReason={t("common.deleting")}
+                variant="outline"
+              />
+            }
+          >
+            {t("common.cancel")}
+          </AlertDialogClose>
+        }
+        main={
+          <Button
+            disabled={pending}
+            disabledReason={t("common.deleting")}
+            loading={pending}
+            onClick={onConfirm}
+            variant="destructive"
+          >
+            {t("common.delete")}
+          </Button>
+        }
+      />
+    </AlertDialogFooter>
   );
 };

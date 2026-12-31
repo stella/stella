@@ -5,7 +5,7 @@ import { ListFilterIcon } from "@stll/ui/icons";
 
 import type { TranslationKey } from "@/i18n/types";
 import { keysOf } from "@/lib/arrays";
-import type { LawScope } from "@/routes/law/-law-home/jurisdictions";
+import type { LawScope } from "@/routes/law/-law-home/jurisdictions.logic";
 
 /** What the box searches: both corpora, or one of them. */
 export type LawHomeScope = "all" | LawScope;

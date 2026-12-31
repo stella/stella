@@ -10,6 +10,7 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import {
+  chatToolGrants,
   mcpConnectors,
   mcpOAuthClients,
   mcpUserConnections,
@@ -184,6 +185,43 @@ test("a removed connector leaves every member's tokens for revocation, once", as
   expect(await testDb.$count(owedWork)).toBe(0);
 });
 
+test("a removed connector takes every member's stored choices for it along", async () => {
+  const removed = await connector(ids.orgA);
+  const kept = await connector(ids.orgA);
+  await connect(removed.id, ids.orgA, ids.userA1);
+  // The second member has no connection to it.
+  await testDb.insert(chatToolGrants).values(
+    [
+      { userId: ids.userA1, mcpConnectorId: removed.id },
+      { userId: ids.userA2, mcpConnectorId: removed.id },
+      { userId: ids.userA1, mcpConnectorId: kept.id },
+    ].map((choice) => ({
+      ...choice,
+      organizationId: ids.orgA,
+      scope: "always" as const,
+    })),
+  );
+
+  await withLostCommitEffects(
+    async () =>
+      await remove({
+        organizationId: ids.orgA,
+        slug: removed.slug,
+        recordAuditEvent: async () => await Promise.resolve(),
+      }),
+  );
+
+  expect(
+    await testDb
+      .select({
+        userId: chatToolGrants.userId,
+        connectorId: chatToolGrants.mcpConnectorId,
+      })
+      .from(chatToolGrants)
+      .where(eq(chatToolGrants.organizationId, ids.orgA)),
+  ).toEqual([{ userId: ids.userA1, connectorId: kept.id }]);
+});
+
 test("a member who leaves limits their tokens, those already waiting included", async () => {
   const first = await connector(ids.orgA);
   const second = await connector(ids.orgA);
@@ -192,30 +230,24 @@ test("a member who leaves limits their tokens, those already waiting included", 
   const waiting = await connect(first.id, ids.orgA, ids.userA1);
   const colleague = await connect(first.id, ids.orgA, ids.userA2);
   const foreign = await connect(elsewhere.id, ids.orgB, ids.userA1);
-  await testDb.transaction(async (tx) => {
-    const disconnect = {
-      scope: "connection",
-      recordAuditEvent: async () => await Promise.resolve(),
-    } as const;
-    await removeMcpConnections(testTransaction(tx), {
-      ...disconnect,
-      connectionId: waiting,
-      organizationId: ids.orgA,
-      userId,
-    });
-    await removeMcpConnections(testTransaction(tx), {
-      ...disconnect,
+  for (const connection of [
+    { connectionId: waiting, organizationId: ids.orgA, userId },
+    {
       connectionId: colleague,
       organizationId: ids.orgA,
       userId: toSafeId<"user">(ids.userA2),
+    },
+    { connectionId: foreign, organizationId: ids.orgB, userId },
+  ]) {
+    // db-await-in-loop: each person disconnects in a transaction of their own
+    await testDb.transaction(async (tx) => {
+      await removeMcpConnections(testTransaction(tx), {
+        scope: "connection",
+        recordAuditEvent: async () => await Promise.resolve(),
+        ...connection,
+      });
     });
-    await removeMcpConnections(testTransaction(tx), {
-      ...disconnect,
-      connectionId: foreign,
-      organizationId: ids.orgB,
-      userId,
-    });
-  });
+  }
   const held = await connect(second.id, ids.orgA, ids.userA1);
 
   await testDb.transaction(async (tx) => {

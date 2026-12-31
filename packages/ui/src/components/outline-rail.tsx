@@ -227,7 +227,7 @@ const OutlineRowPortraits = ({
     {portraits.slice(0, MAX_ROW_PORTRAITS).map((portrait) => (
       <ReviewAuthorAvatar
         className={cn("size-6", HEAD_FRAME_CLASS)}
-        fallbackClassName="text-[10px]"
+        fallbackClassName="text-[length:var(--text-3xs)]"
         image={portrait.image}
         key={portrait.name}
         name={portrait.name}
@@ -430,7 +430,7 @@ const OutlineRowView = ({
               <button
                 aria-current={isActive ? "true" : undefined}
                 className={cn(
-                  "flex min-w-0 flex-1 items-baseline gap-1.5 py-1.5 text-start text-[13px] leading-snug",
+                  "text-desc flex min-w-0 flex-1 items-baseline gap-1.5 py-1.5 text-start leading-snug",
                   rowTextClass(
                     isActive,
                     item.emphasis ?? OUTLINE_EMPHASIS.primary,

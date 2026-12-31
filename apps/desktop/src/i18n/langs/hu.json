@@ -164,26 +164,29 @@
         "titles": "a rögzített ablakcímek és dokumentumnevek"
       },
       "aiDraftProvider": "az irodája által használt AI-szolgáltatóhoz vagy a stella AI szolgáltatójához",
-      "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra. Bármikor szüneteltethet, kizárhat alkalmazásokat vagy törölhet bármely napot.",
+      "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra. Szüneteltethet, kizárhat alkalmazásokat vagy törölhet bármely napot.",
       "never": {
-        "audio": "A mikrofon hangját",
-        "keystrokes": "Billentyűleütéseket vagy begépelt szöveget",
-        "screen": "Képernyőképeket vagy a képernyő tartalmát",
+        "audio": "Mikrofonhang",
+        "keystrokes": "Billentyűleütések",
+        "screen": "Képernyőtartalom",
         "webAddresses": "Teljes webcímek"
       },
       "neverTitle": "Soha nem rögzíti",
       "recorded": {
-        "activeTime": "Csak az aktív időt; a tétlen időt kihagyja",
-        "app": "Melyik alkalmazás van előtérben, néhány másodpercenként",
-        "browserTitles": "Lapcímek és domainnevek, csak az engedélyezett böngészőkben",
-        "calls": "A hívásokkal töltött időt, hacsak ki nem kapcsolja",
-        "detailsMac": "Ablakcímeket és minden megnyitott dokumentum teljes elérési útját, a mappákkal együtt, csak ha ezt választja",
-        "detailsPc": "Ablakcímeket, csak ha ezt választja"
+        "activeTime": "Aktív idő, üresjárat nélkül",
+        "app": "Az előtérben lévő alkalmazás",
+        "browserTitles": "Lapcímek és domainek az engedélyezett böngészőkben",
+        "calls": "Hívásidő, ha nincs kikapcsolva",
+        "detailsMac": "Ablakcímek és dokumentumútvonalak, ha választja",
+        "detailsPc": "Ablakcímek, ha választja"
       },
       "recordedTitle": "Mit rögzít",
       "sent": {
-        "aiDrafts": "Az Ön által kért stella AI-javaslatok, engedélyezés után. Mindegyikhez a stella AI ezeket használja: {inputs}. Mindez csak a javaslat megírásához kerül {provider}; a stella sem a javaslatot, sem a hozzá elküldött adatokat nem menti.",
-        "timeEntries": "Az Ön által létrehozott időbejegyzések: ügy, dátum, időtartam, leírás (amely ablakokat és dokumentumokat is megnevezhet), számlázhatóság és az esetleges számlázási kódok"
+        "aiDrafts": "Az Ön által kért AI-javaslatok",
+        "aiDraftsDetail": "Engedélyezés után minden javaslathoz ezeket küldi el: {inputs}. Mindez csak a javaslat megírásához kerül {provider}; a stella sem a javaslatot, sem a hozzá elküldött adatokat nem menti.",
+        "aiDraftsTitle": "AI-javaslatok",
+        "timeEntries": "Az Ön által létrehozott időbejegyzések",
+        "timeEntriesDetail": "Ügy, dátum, időtartam, leírás (amely ablakokat és dokumentumokat is megnevezhet), számlázhatóság és az esetleges számlázási kódok."
       },
       "sentTitle": "Mi hagyja el ezt a számítógépet",
       "storedMac": "Titkosítva ezen a Macen, csak az Ön fiókjához",
@@ -479,6 +482,10 @@
     },
     "continueAs": "Folytatás ezzel: {email}",
     "enterCallbackAddress": "Illessze be a teljes címet a bejelentkezéshez megnyitott böngészőlapról.",
+    "expiredNotice": {
+      "body": "A bejelentkezés után a stella újra használhatja.",
+      "title": "Jelentkezzen be újra ide: {tool}"
+    },
     "failure": {
       "browserUnavailable": "A böngészőt nem sikerült megnyitni. Próbálja újra.",
       "callbackUnavailable": "A bejelentkezést nem sikerült előkészíteni ezen a számítógépen. Próbálja újra.",
@@ -519,7 +526,7 @@
     },
     "pasteDescription": "Ha a böngésző bejelentkezés után hibaoldalt mutat, másolja ki a címét, és illessze be ide.",
     "pasteSubmit": "Bejelentkezés befejezése",
-    "sectionDescription": "A helyi ügynökök az Ön AI-előfizetéseit használják. A használat az adott keretet terheli, nem a stella-előfizetését.",
+    "sectionDescription": "Kapcsolja össze meglévő előfizetéseit. A használat ezeknek az előfizetéseknek a keretét csökkenti, nem a stella előfizetését.",
     "signIn": "Bejelentkezés",
     "signOut": "Kijelentkezés",
     "signedIn": "Bejelentkezve",
@@ -528,10 +535,10 @@
     "useDifferentAccount": "Másik fiók használata"
   },
   "agentsEnding": {
-    "ending": "Az ügynökök leállítása ezen a számítógépen…",
+    "ending": "A számítógépen futó AI-feladatok leállítása…",
     "notEndedBody": "A stella nem tudta leállítani, és tovább próbálkozik. Ha most szeretné leállítani, indítsa újra a számítógépet.",
-    "severalStillWorking": "Ügynökök még dolgoznak ezen a számítógépen.",
-    "stillWorking": "Egy ügynök még dolgozik ezen a számítógépen.",
+    "severalStillWorking": "Ezen a számítógépen még futnak AI-feladatok.",
+    "stillWorking": "Ezen a számítógépen még fut egy AI-feladat.",
     "stopAllAndQuit": "Az összes leállítása és kilépés",
     "stopAndQuit": "Leállítás és kilépés"
   },
@@ -859,9 +866,10 @@
     "selfHostSubtitle": "Engedélyezi, hogy ez a stella webhely dokumentumokat nyisson meg a stella desktop alkalmazásban.",
     "selfHostTitle": "Csatlakoztatja ezt a saját üzemeltetésű stella példányt?",
     "selfHostWindowTitle": "Saját üzemeltetésű stella csatlakoztatása",
-    "switchConfirm": "Leválasztás és csatlakozás",
-    "switchSubtitle": "A stella desktop a(z) {currentEmail} fiókhoz csatlakozik. Leválasztja, és helyette a(z) {email} fiókot csatlakoztatja?",
-    "switchTitle": "Átvált egy másik fiókra?",
+    "switchConfirm": "Váltás",
+    "switchPrivacy": "Az <detail>átiratok</detail> a következő fiókban maradnak privátak: <owner>{account}</owner>.",
+    "switchRetention": "Az átiratok a létrehozásuktól számítva {days} napig maradnak ezen a számítógépen. Csak ezzel a fiókkal nyithatók meg.",
+    "switchTitle": "Fiókot vált?",
     "switchWindowTitle": "Fiókváltás",
     "takeoverFile": "Office-fájl",
     "takeoverRequester": "Valaki",
@@ -874,6 +882,12 @@
     "webOrigin": "Webhely"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Lebegő",
+      "statusIconMac": "A menüsor ikonja alatt",
+      "statusIconPc": "A tálcaikon mellett",
+      "title": "Diktálási sáv"
+    },
     "citations": {
       "description": "A diktált hivatkozások a jogszabályokban szokásos formában íródnak: a „második paragrafus első bekezdés a pont” alakból „2. § (1) bekezdés a) pont” lesz.",
       "title": "Jogszabályi hivatkozások formázása"
@@ -1002,8 +1016,6 @@
         "unwritable": "A listát nem sikerült ebbe a fájlba menteni. Válasszon másik helyet, majd próbálja újra."
       }
     },
-    "description": "Tartsa lenyomva a(z) {shortcut} billentyűt, és beszéljen. A szöveg a használt alkalmazásban jelenik meg. A beszéd átírása ezen a számítógépen történik, és nem kerül tárolásra.",
-    "descriptionCloud": "Tartsa lenyomva a(z) {shortcut} billentyűt, és beszéljen. A szöveg abban az alkalmazásban jelenik meg, amelyet éppen használ. A beszédet a stella AI írja át, és a stella nem tárolja.",
     "destination": {
       "audioLeaves": "A hang elhagyja ezt a számítógépet.",
       "chooseModel": "Válasszon modellt",
@@ -1015,10 +1027,10 @@
       "model": "Átírási modell",
       "modelWithdrawn": "A választott modell már nem érhető el. Válasszon másikat; addig a diktálás ezen a számítógépen íródik le.",
       "outsideRegion": "A régióján kívül",
-      "retainsData": "Megőrzi a hangfelvételt",
+      "retainsData": "Megőrzi a hangot és az átiratot",
       "retainsDataTitle": "A(z) {provider} megőrzi, amit diktál",
-      "retainsDataWarning": "Ez a modell nulla adatmegőrzés nélküli fiókon fut. A(z) {provider} saját feltételei szerint, a stella ellenőrzésén kívül tárolja mindannak a hangját és átiratát, amit diktál. Ne diktáljon vele bizalmas vagy ügyféladatokat.",
-      "retentionSummary": "{provider} tárolja a hangot. Ügyféladatot ne küldjön.",
+      "retainsDataWarning": "Ez a modell nulla adatmegőrzés nélküli fiókon fut. A(z) {provider} saját feltételei szerint, a stella ellenőrzésén kívül tárolja mindannak a hangját és átiratát, amit diktál. Ellenőrizze a(z) {provider} szolgáltatási feltételeit.",
+      "retentionSummary": "{provider} tárolja a hangot és az átiratot. Ellenőrizze a szolgáltatási feltételeit.",
       "title": "Átírás ezzel",
       "unavailable": "A stella AI átírás most nem érhető el. Próbálja újra később.",
       "unavailableProvider": "A szervezete AI-szolgáltatója nem kínál átírást.",
@@ -1034,6 +1046,7 @@
       "cloudTranscription": "A stella AI nem tudta átírni ezt a diktálást, és a beszédmodell nincs ezen a számítógépen. Próbálja újra, vagy az „Átírás ezzel” beállításnál válassza az „Ez a számítógép” lehetőséget, és töltse le a modellt.",
       "focusChanged": "Másik alkalmazásra váltott, mielőtt a szöveg elkészült, ezért semmi sem lett beírva. Próbálja újra.",
       "focusUnconfirmed": "A stella nem tudta megállapítani, melyik alkalmazás aktív, ezért semmi sem lett beírva. Próbálja újra.",
+      "lidClosed": "A beépített mikrofon nem hall semmit, amíg a fedél le van csukva. Válasszon másik mikrofont.",
       "microphoneMac": "A stella nem hallja a mikrofont. Ellenőrizze a mikrofon-hozzáférést a Rendszerbeállításokban.",
       "microphonePc": "A stella nem hallja a mikrofont. Ellenőrizze a mikrofon-hozzáférést a Windows beállításaiban.",
       "modelMissing": "Először töltse le a beszédmodellt.",
@@ -1087,6 +1100,12 @@
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
     "holdToSpeak": "Tartsa lenyomva a(z) <key>{shortcut}</key> billentyűt, és beszéljen.",
+    "insertText": {
+      "description": "Beillesztés után a vágólap korábbi tartalma visszakerül.",
+      "paste": "Beillesztés",
+      "title": "Szöveg bevitele",
+      "type": "Gépelés"
+    },
     "instructionPhrases": {
       "description": "A diktálás végén mondja ki az egyik kifejezést, majd azt, hogyan írja meg a szöveget, például „hivatalosabban”. A javítás csak ennél a diktálásnál követi. Az utasítás soha nem kerül a szövegbe, és kikapcsolt javításnál kimarad.",
       "phrases": "Utasítást kezdő kifejezések",
@@ -1133,6 +1152,7 @@
       "checkAccess": "Mikrofon-hozzáférés ellenőrzése",
       "hearing": "Halljuk Önt.",
       "hint": "A Bluetooth-headsetek egy pillanat alatt váltanak a mikrofonjukra, és gyengébb minőségben rögzítenek. A beépített mikrofon általában tisztább.",
+      "interrupted": "A teszt idő előtt leállt. Próbálja újra.",
       "level": "Bemeneti szint",
       "noSound": "Nem jön hang innen: {device}.",
       "notConnected": "{name} (nincs csatlakoztatva)",
@@ -1153,10 +1173,14 @@
       "checkBodyPc": "Ellenőrizze a mikrofon-hozzáférést a Windows beállításaiban, majd próbálja újra.",
       "chooseMicrophone": "Mikrofon kiválasztása…",
       "chooseModel": "Modell választása…",
+      "cloudPartialBody": "A stella AI nem válaszolt. A már átírt rész be lett szúrva.",
+      "cloudPartialTitle": "A diktálás vége hiányzik",
       "dismiss": "Bezárás",
       "inputDevice": "Bemenet: {device}",
       "instructionBody": "A szöveg nélküle került begépelésre: az AI-javítás ki volt kapcsolva, nem volt elérhető, vagy nem fogadta el.",
       "instructionTitle": "A kimondott utasítás nem érvényesült",
+      "lidClosedBody": "A beépített mikrofon nem hall semmit, amíg a fedél le van csukva. Válasszon másik mikrofont.",
+      "lidClosedTitle": "A fedél le van csukva",
       "limitBody": "Minden, amit addig mondott, át lett írva. A folytatáshoz kezdjen új diktálást.",
       "limitTitle": "A diktálás elérte a maximális hosszt",
       "missingBody": "A diktálás helyette ezt használja: {device}.",
@@ -1169,6 +1193,10 @@
       "openSettingsPc": "Beállítások megnyitása",
       "openSoundMac": "Hangbeállítások megnyitása",
       "openSoundPc": "Hangbeállítások megnyitása",
+      "pasteReplacedBody": "Beillesztés közben megváltozott a vágólap tartalma. Mielőtt újra diktálna, ellenőrizze, mi került a szövegbe.",
+      "pasteTitle": "Ellenőrizze a diktált szöveget",
+      "pasteUnreadBody": "A szöveg a vágólapon van. Ha nem jelent meg, illessze be a {shortcut} billentyűkombinációval.",
+      "silentBody": "Válasszon másik mikrofont, majd próbálja újra.",
       "title": "A stella nem hallja a mikrofont"
     },
     "perApp": {
@@ -1203,11 +1231,20 @@
     "preview": {
       "cancelAgain": "A diktálás elvetéséhez nyomja meg újra az Esc billentyűt.",
       "cleaningUpHint": "A felismert szöveg változatlan beírásához nyomja meg az Esc billentyűt.",
+      "discard": "Elvetés",
+      "discardAgain": "Az elvetéshez nyomja meg újra",
+      "finish": "Diktálás befejezése",
       "finishing": "Befejezés…",
       "label": "Az eddig diktált szöveg",
+      "listFailed": "Nem sikerült betölteni a mikrofonokat",
       "listening": "Figyelés…",
       "locked": "Figyelés nyomva tartás nélkül…",
-      "lockedHint": "A befejezéshez nyomja meg a(z) {key} billentyűt, a megszakításhoz az Esc billentyűt.",
+      "lockedHint": "Befejezés: {key} · Mégse: Esc",
+      "noSound": "Nem jön hang innen: <device></device>",
+      "pause": "Diktálás szüneteltetése",
+      "paused": "Diktálás szüneteltetve",
+      "resume": "Diktálás folytatása",
+      "switchFailed": "Sikertelen váltás · <device></device>",
       "tapHint": "Nyomja meg kétszer a(z) {key} billentyűt a nyomva tartás nélküli diktáláshoz"
     },
     "removeFailed": "A beszédmodellt nem sikerült eltávolítani. Próbálja újra.",
@@ -1269,21 +1306,21 @@
     }
   },
   "keepAwake": {
-    "description": "Amíg egy ügynök dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. Egy laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerülhet.",
-    "enabled": "A számítógép ébren tartása, amíg ügynökök dolgoznak",
+    "description": "Amíg az AI dolgozik ezen a számítógépen, az tétlenség miatt nem alszik el, így a hosszú feladatok tovább futnak. A kijelző továbbra is kikapcsolhat. Egy laptop a fedél lecsukásakor ettől függetlenül alvó állapotba kerülhet.",
+    "enabled": "A számítógép ébren tartása, amíg az AI dolgozik",
     "errorSave": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
     "onBattery": "Akkumulátorról is",
-    "onBatteryDescription": "Ha ez ki van kapcsolva, a számítógép akkumulátorról a szokásos módon alvó állapotba kerül, akkor is, ha egy ügynök dolgozik.",
+    "onBatteryDescription": "Ha ez ki van kapcsolva, a számítógép akkumulátorról a szokásos módon alvó állapotba kerül, akkor is, ha az AI dolgozik.",
     "title": "Ébren tartás"
   },
   "localLinkedFolders": {
     "add": "Mappa csatolása",
-    "description": "Mappák ezen a számítógépen, amelyekben egy csevegés ügynöke dolgozhat. A csevegés csak a mappa nevét látja; az elérési útja ezen a számítógépen marad.",
+    "description": "Mappák ezen a számítógépen, amelyekben az AI egy csevegésben dolgozhat. A csevegés csak a mappa nevét látja; az elérési útja ezen a számítógépen marad.",
     "notice": {
       "action_failed": "Ez nem sikerült. Próbálja újra.",
       "network_folder": "Ez a mappa hálózati megosztáson van. A számítógép saját lemezén lévő mappát csatoljon.",
       "not_a_folder": "Válasszon egy mappát.",
-      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az ügynök nem dolgozhat benne.",
+      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az AI nem dolgozhat benne.",
       "too_many": "Ezen a számítógépen már annyi csatolt mappa van, amennyit tárolni tud. Előbb válasszon le egyet.",
       "unreadable": "Ezt a mappát nem sikerült beolvasni. Ellenőrizze, hogy még létezik-e, és meg tudja-e nyitni."
     },
@@ -1292,7 +1329,7 @@
     "state": {
       "moved": "Ezt a mappát áthelyezték, átnevezték vagy törölték. Válassza le, majd csatolja újra.",
       "offline": "A meghajtó, amelyen ez a mappa van, nincs csatlakoztatva.",
-      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az ügynök nem dolgozhat benne.",
+      "protected": "Ez a mappa a stella saját adatait vagy egy készségmappát tartalmaz, ezért az AI nem dolgozhat benne.",
       "unreadable": "Ezt a mappát nem sikerült beolvasni. Ellenőrizze, hogy még létezik-e, és meg tudja-e nyitni."
     },
     "title": "Csatolt mappák"
@@ -1301,7 +1338,7 @@
     "activityDescription": "A csatlakoztatott alkalmazások olvashatják a rögzített napokat, az ablakcímeket és az ügyeket. A címek ügyfeleket nevezhetnek meg.",
     "activityTitle": "Tevékenység idővonal megosztása",
     "configCopied": "Konfiguráció másolva",
-    "configDescription": "Adja hozzá ezt a Claude Desktop, Claude Code, Codex vagy Cursor alkalmazáshoz, hogy olvashassa az itt megosztott adatokat.",
+    "configDescription": "Adja hozzá ezt a Claude Desktop, Claude Code vagy Codex alkalmazáshoz, hogy olvashassa az itt megosztott adatokat.",
     "configTitle": "Alkalmazás konfigurációja",
     "copyConfig": "Konfiguráció másolása",
     "description": "Lehetővé teszi, hogy az ezen a számítógépen beállított AI-alkalmazások olvassák az itt bekapcsolt adatokat. Amit elolvasnak, az eljuthat az AI-szolgáltatójukhoz.",
@@ -1521,9 +1558,13 @@
     "tryAgain": "Újra",
     "tryBody": "Másoljon ki egy szöveget, majd nyomja le ezt: {shortcut}. A korábban kimásoltakat is újra beillesztheti.",
     "tryChange": "Billentyűparancs módosítása",
+    "tryClipSelected": "{index}/{total}. elem kiválasztva: {clip}",
     "tryExtraModifier": "Ezt nyomta le: {pressed}. Használja ezt: {shortcut}.",
     "tryKeepGoing": "Folytassa…",
     "tryMissingModifiers": "Először tartsa lenyomva ezt: {modifiers}, majd nyomja le ezt: {key}.",
+    "tryPasted": "Beillesztve a dokumentumba. Kattintson a Tovább gombra, vagy próbálja ki újra a billentyűkombinációt.",
+    "tryPickClip": "Válasszon a ← → billentyűkkel, majd nyomja meg az Enter gombot.",
+    "trySampleClipboard": "Minta vágólap",
     "tryTitle": "Minden, amit kimásolt, kéznél van",
     "tryUnfocused": "Előbb kattintson ide. A stella desktop csak akkor látja a billentyűket, ha ez az ablak van elöl.",
     "tryWaiting": "Billentyűparancsra vár",
@@ -1593,7 +1634,7 @@
     "pages": {
       "about": "Névjegy",
       "activity": "Tevékenység",
-      "agents": "AI és ügynökök",
+      "agents": "AI",
       "clipboard": "Vágólap",
       "dictation": "Diktálás",
       "general": "Általános",
@@ -1644,7 +1685,7 @@
     "updates": {
       "available": "Elérhető a(z) {version} verzió.",
       "checkFailed": "A frissítések ellenőrzése nem sikerült. Ellenőrizze az internetkapcsolatot, majd próbálja újra.",
-      "deferredAgents": "A(z) {version} verzió akkor települ, amikor már egy ügynök sem dolgozik ezen a számítógépen.",
+      "deferredAgents": "A(z) {version} verzió akkor települ, amikor az AI már nem dolgozik ezen a számítógépen.",
       "deferredEdits": "A(z) {version} verzió akkor települ, amikor bezárja a szerkesztésre megnyitott dokumentumokat.",
       "downloadProgress": "{percent}% letöltve",
       "downloading": "A(z) {version} verzió letöltése folyamatban. A stella desktop a telepítés után újraindul.",
@@ -1758,7 +1799,7 @@
       "localMissing": "Ha ezen a számítógépen szeretne átírni, töltse le a beszédmodellt a Beállítások Diktálás részében.",
       "localMissingCloud": "Töltse le a beszédmodellt a Beállítások Diktálás részében, vagy írjon át a stella AI-jal.",
       "modelFailed": "A stella AI modelljét nem sikerült beolvasni, ezért a stella AI most nem tud átírni. Próbálja újra, vagy írja át ezen a számítógépen.",
-      "retainsData": "{provider} a saját feltételei szerint tárolja a felvételt és az átiratot, a stella ellenőrzésén kívül. Ne küldjön bizalmas információkat vagy ügyféladatokat.",
+      "retainsData": "{provider} a saját feltételei szerint tárolja a felvételt és az átiratot, a stella ellenőrzésén kívül. Ellenőrizze a(z) {provider} szolgáltatási feltételeit.",
       "thisComputer": "Ez a számítógép",
       "title": "Átírás ezzel",
       "useLocal": "A felvétel átírásához válassza ezt a számítógépet."
@@ -1798,7 +1839,6 @@
       "gone": "Ezt az átiratot már nem őrizzük. Másolja ki a szöveget, hogy megmaradjanak a módosításai.",
       "goneDescription": "Ezt az átiratot ezen a számítógépen már nem őrizzük, ezért a legutóbbi módosítások nem menthetők. Előbb másolja ki a szöveget, vagy vesse el a módosításokat, és lépjen tovább.",
       "keepFailed": "A módosításokat nem sikerült menteni ezen a számítógépen.",
-      "keepOpen": "Nyitva hagyás",
       "loadFailed": "Az átiratokat nem sikerült betölteni.",
       "new": "Új átírás",
       "notCleaned": "Ehhez az átirathoz nem készült javított szöveg.",

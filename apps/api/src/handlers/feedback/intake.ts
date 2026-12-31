@@ -31,6 +31,7 @@ import {
   FEEDBACK_LIMITS,
 } from "@stll/api-contract/feedback";
 import type { FeedbackReportInput } from "@stll/api-contract/feedback";
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
 
 import {
   type FeedbackIntakeGuards,
@@ -40,7 +41,6 @@ import { FEEDBACK_REQUEST_ID_PATTERN } from "@/api/handlers/feedback/sanitize-re
 import { submitFeedbackReport } from "@/api/handlers/feedback/submit";
 import type { SubmitFeedbackDependencies } from "@/api/handlers/feedback/submit";
 import { status } from "@/api/http/status";
-import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import type { McpErrorCode } from "@/api/mcp/error-codes";

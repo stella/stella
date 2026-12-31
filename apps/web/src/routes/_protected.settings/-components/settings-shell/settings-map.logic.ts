@@ -26,6 +26,7 @@ export type SettingsGate =
   | "billing"
   | "browserExtension"
   | "browserSites"
+  | "alwaysAllowed"
   | "addService"
   | "citationCheck"
   | "dataBoxes"
@@ -160,6 +161,15 @@ export const SETTINGS_MENU = [
             labelKey: "settings.connections.browseIntegrations",
             words: ["settings.connections.integrationsDescription"],
             gate: "addService",
+          },
+          {
+            labelKey: "settings.connections.browserSiteAllowed",
+            words: [
+              "chat.approval.alwaysAllow",
+              "catalogue.toolNames.webSearch",
+              "settings.connections.permissions.search",
+            ],
+            gate: "alwaysAllowed",
           },
           {
             labelKey: "sharepoint.title",

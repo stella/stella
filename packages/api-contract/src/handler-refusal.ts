@@ -4,6 +4,7 @@ import type { AgentInputRefusalReason } from "@stll/agent-input";
 
 import type { ACTION_ADMISSION_CODES } from "./action-admission";
 import { API_VALIDATION_CONSTRAINTS, API_VALIDATION_ERROR_CODE } from "./error";
+import type { BlockedInvoiceDocument } from "./invoice-report";
 import type { ProviderDiagnostic } from "./provider-setup";
 import type { ApiRefusalCode } from "./refusal-codes";
 
@@ -44,6 +45,7 @@ export type GatewayErrorCode =
       | "storeUnavailable"]
   | "configuration_unavailable"
   | "mcp_oauth_refresh_refused"
+  | "service_busy"
   | "upstream_unavailable";
 
 export type HandlerErrorCode = ApiRefusalCode | GatewayErrorCode;
@@ -135,6 +137,32 @@ export type HandlerErrorUnsavedText = {
   | { kind: "recovery-draft"; columnName: string }
 );
 
+/** Whose text it is, as far as the person asking may know. */
+export type TextAuthors = {
+  /** The person asking has text among it. */
+  own: boolean;
+  /** Other people, a few of them by name. */
+  names: string[];
+  /** Further people: beyond those named, or whose name may not be read. */
+  others: number;
+};
+
+/**
+ * Saved text that no version holds and that a deletion would end. A client
+ * asks the person and repeats the deletion with `confirmation`.
+ */
+export type EndingText = {
+  /** Stands for exactly this text; other text needs a new answer. */
+  confirmation: string;
+  /** How many documents hold such text. */
+  documents: number;
+  /** Offered to its author as a saved draft for `keptDays` days. */
+  kept: TextAuthors;
+  keptDays: number;
+  /** Deleted together with the document. */
+  lost: TextAuthors;
+};
+
 /**
  * The task links a move would remove. A client asks the person and repeats the
  * move with this number.
@@ -142,6 +170,47 @@ export type HandlerErrorUnsavedText = {
 export type HandlerErrorTaskLinks = {
   count: number;
 };
+
+/** A column and how many of the moved or copied documents hold a value in it. */
+export type DroppedColumn = {
+  columnName: string;
+  documents: number;
+};
+
+/** Files whose column the other matter does not have. */
+export type DroppedFiles = {
+  count: number;
+  /** The first few of them. */
+  files: { columnName: string; documentName: string; fileName: string }[];
+};
+
+/** What a copy lacks, as its answer says it; both empty when nothing does. */
+export type TransferLeftOut = {
+  droppedColumns: DroppedColumn[];
+  droppedFiles: DroppedFiles;
+};
+
+/**
+ * What a move has no place for in the other matter. Values go once the person
+ * agrees: a client repeats the move with `confirmation`. Files never do.
+ */
+export type HandlerErrorDroppedColumns =
+  | {
+      type: "values";
+      /** Stands for exactly these columns; others need a new answer. */
+      confirmation: string;
+      columns: DroppedColumn[];
+    }
+  | ({ type: "files" } & DroppedFiles);
+
+/**
+ * The options a change would take from a column while the conditions of other
+ * columns use them, each with the names of those columns.
+ */
+export type HandlerErrorOptionsInUse = {
+  option: string;
+  columns: string[];
+}[];
 
 /**
  * What a credit note over its original's total could still credit: the
@@ -173,6 +242,9 @@ export type SafeErrorBody = {
   clause?:
     | { slotKey: string; id?: string | undefined; name?: string | undefined }
     | undefined;
+  /** The name of the document type a refused playbook is for, and the one its
+   *  columns in the matter wait for when that is another. */
+  playbookType?: { current: string; columns?: string | undefined } | undefined;
   contactUrl?: string;
   retryable?: boolean;
   /** Advised wait before retrying, in milliseconds. */
@@ -230,12 +302,26 @@ export type SafeErrorBody = {
   /** The task links a move would remove (see HandlerErrorTaskLinks).
    *  Optional everywhere. */
   taskLinks?: HandlerErrorTaskLinks;
+  /** What a move has no place for (see HandlerErrorDroppedColumns).
+   *  Optional everywhere. */
+  droppedColumns?: HandlerErrorDroppedColumns;
+  /** The column options a change would take from conditions that use them (see
+   *  HandlerErrorOptionsInUse). Optional everywhere. */
+  optionsInUse?: HandlerErrorOptionsInUse;
+  /** The saved text a deletion would end (see EndingText).
+   *  Optional everywhere. */
+  endingText?: EndingText;
   /** Why AI providers turned down the settings a save tried, one entry per
    *  provider, without the credentials it was given. Optional everywhere. */
   providerRefusals?: ProviderDiagnostic[];
   /** What a credit note could still credit (see HandlerErrorCreditLimit).
    *  Optional everywhere. */
   creditLimit?: HandlerErrorCreditLimit;
+  /** Only when the caller can open the invoice that already holds this work. */
+  existingInvoice?: { workspaceId: string; invoiceId: string };
+  /** Authorized billing view only. Keep both fields out of diagnostics. */
+  blockedInvoiceDocuments?: BlockedInvoiceDocument[];
+  blockedInvoiceNumbers?: string[];
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

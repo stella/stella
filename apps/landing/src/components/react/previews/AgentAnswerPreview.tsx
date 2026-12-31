@@ -6,7 +6,7 @@ import { PreviewSurface } from "./PreviewSurface";
 // inline source citations. Pure markup; the only motion is a looping caret blink
 // and a staggered fade-in of the citation chips, both via inline @keyframes.
 export const AgentAnswerPreview = () => (
-  <PreviewSurface title="Agent">
+  <PreviewSurface title="AI chat">
     <style>{`
       @keyframes agentAnswerCaret {
         0%, 45% { opacity: 1; }

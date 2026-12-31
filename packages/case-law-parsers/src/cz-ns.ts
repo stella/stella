@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: emit the same caption blocks and only read the following header for centered page numbers.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
@@ -433,7 +434,15 @@ const walkInlines = (
   $: cheerio.CheerioAPI,
   el: cheerio.Cheerio<AnyNode>,
 ): Inline[] =>
-  withoutSoftHyphensIn(walkInlinesShared($, el, { sanitizeHref: sanitizeUrl }));
+  withoutSoftHyphensIn(
+    walkInlinesShared($, el, {
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
+      sanitizeHref: sanitizeUrl,
+    }),
+  );
 
 const isCentered = (el: cheerio.Cheerio<AnyNode>): boolean => {
   if (el.attr("align") === "center") {

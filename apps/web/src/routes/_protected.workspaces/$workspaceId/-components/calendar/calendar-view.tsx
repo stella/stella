@@ -741,7 +741,7 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
                         }}
                       >
                         <div
-                          className="border-s-foreground/35 text-muted-foreground after:bg-foreground/35 relative flex items-center border-s-2 px-2 text-xs font-medium after:absolute after:-start-0.5 after:-bottom-px after:h-px after:w-0.5"
+                          className="text-muted-foreground flex items-center border-s px-2 text-xs font-medium"
                           style={{
                             gridColumn: `${anchor.column + 1} / 8`,
                           }}

@@ -4,8 +4,8 @@ import { useParams } from "@tanstack/react-router";
 
 import type { CorrespondenceHandlingState } from "@stll/api-contract/correspondence";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
@@ -61,6 +61,11 @@ export const CorrespondenceDetailActions = ({
   <div className="flex w-full min-w-0 items-center justify-between gap-1 sm:w-auto max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs [&>div]:min-w-0">
     {children}
   </div>
+);
+
+/** Who handles the message, before the matter's members are read. */
+export const CorrespondenceAssigneePending = () => (
+  <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52 pointer-coarse:min-h-11" />
 );
 
 /** Closing a new message is the page's next step; reopening one is not. */
@@ -166,7 +171,7 @@ const CorrespondencePendingBody = ({
         )}
         <ButtonFace className="-ms-2.5 self-start" size="sm" variant="muted">
           <PendingText id="common.details" />
-          <ChevronDownIcon />
+          <DisclosureChevron open={false} />
         </ButtonFace>
       </CorrespondenceHead>
       {channel !== "data_box" && (
@@ -209,10 +214,10 @@ const CorrespondenceDetailPendingView = () => {
     <CorrespondenceDetailShell
       actions={
         <CorrespondenceDetailActions>
-          <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52" />
+          <CorrespondenceAssigneePending />
           {canUpdate && (
             <ButtonFace
-              size="default"
+              size="sm"
               variant={HANDLING_BUTTON_VARIANT[summary?.handlingState ?? "new"]}
             >
               {summary === null ? (

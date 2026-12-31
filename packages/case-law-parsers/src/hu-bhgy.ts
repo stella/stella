@@ -1,6 +1,7 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: sections-from-ast moved verbatim to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: exports the decision-type vocabulary for the kind census; the parse is unchanged.
 // parser-output-unchanged: The retention check moved to the pipeline, which runs it against the stored document; the parse itself is unchanged.
 import { panic } from "better-result";
 
@@ -928,7 +929,7 @@ const closingDateAfterSoftBreak = (
  * The decision kinds this collection prints, lowercase, as rule 8 requires.
  * Longest first, so `jogegységi határozat` is not read as `határozat`.
  */
-const HU_DECISION_TYPES = [
+export const HU_DECISION_TYPES = [
   "jogegységi határozat",
   "kollégiumi állásfoglalás",
   "kollégiumi vélemény",

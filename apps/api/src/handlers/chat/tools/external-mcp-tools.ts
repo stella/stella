@@ -13,10 +13,6 @@ import type {
   ChatToolExecutionAuditContext,
   ExternalMcpToolIdentity,
 } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
-import {
-  getExternalMcpToolDefinitionsForConnector,
-  selectAllowedExternalMcpToolDefinitions,
-} from "@/api/handlers/chat/tools/external-mcp-tool-definitions";
 import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/external-mcp-tools-normalization";
 import { stripLazyToolFlag } from "@/api/handlers/chat/tools/lazy-tool-flag";
 import { captureError, detached } from "@/api/lib/analytics/capture";
@@ -24,6 +20,8 @@ import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { registeredChatTool } from "@/api/lib/chat/chat-tool-types";
+import { connectorAccountOf } from "@/api/lib/chat/placeholder-origins";
+import type { ConnectorAccount } from "@/api/lib/chat/placeholder-origins";
 import { fitUnits } from "@/api/lib/chat/prompt-parts";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -76,7 +74,10 @@ export type LoadedExternalMcpTools = {
   tools: ConnectorChatTools;
 };
 
-export type StellaMcpToolSource = MCPToolSource;
+export type StellaMcpToolSource = MCPToolSource & {
+  /** The member's account with the service each tool calls, by its name. */
+  accounts: ReadonlyMap<string, ConnectorAccount>;
+};
 
 export type LoadedExternalMcpConnector = {
   /** Installed connector the tools come from; stored tool grants key on it. */
@@ -163,6 +164,7 @@ export const loadExternalMcpToolsForUser = async ({
 
   const clients: MCPClient[] = [];
   const connectors: LoadedExternalMcpConnector[] = [];
+  const accounts = new Map<string, ConnectorAccount>();
   const sourceTools = new Map<string, AnyServerTool>();
   const loadedTools = new Map<string, ChatTool | undefined>();
 
@@ -180,6 +182,7 @@ export const loadExternalMcpToolsForUser = async ({
     connectors.push(result.connector);
     for (const [name, tool] of Object.entries(result.tools)) {
       loadedTools.set(name, tool);
+      accounts.set(name, result.account);
     }
     copyServerTools({ sourceTools, tools: result.tools });
   }
@@ -193,6 +196,7 @@ export const loadExternalMcpToolsForUser = async ({
   };
 
   const source = createStellaMcpToolSource({
+    accounts,
     closeClients,
     sourceTools: Object.fromEntries(sourceTools),
   });
@@ -266,12 +270,15 @@ export const createLazyExternalMcpToolsLoader = (
 };
 
 export const createStellaMcpToolSource = ({
+  accounts,
   closeClients,
   sourceTools,
 }: {
+  accounts: StellaMcpToolSource["accounts"];
   closeClients: () => Promise<void>;
   sourceTools: Readonly<Record<string, AnyServerTool | undefined>>;
 }): StellaMcpToolSource => ({
+  accounts,
   close: closeClients,
   tools: async ({ lazy = true }: { lazy?: boolean } = {}) => {
     const discoveredTools = Object.values(sourceTools).filter(
@@ -321,6 +328,7 @@ export const partitionConnectorTools = async (
   return {
     connectors: {
       source: createStellaMcpToolSource({
+        accounts: source.accounts,
         sourceTools: connectorTools,
         closeClients: source.close,
       }),
@@ -350,6 +358,7 @@ const isServerTool = (tool: ChatTool | undefined): tool is AnyServerTool =>
   tool !== undefined && "__toolSide" in tool && tool.__toolSide === "server";
 
 type LoadedExternalMcpConnectorResult = {
+  account: ConnectorAccount;
   client: MCPClient;
   connector: LoadedExternalMcpConnector;
   tools: ChatToolMap;
@@ -430,7 +439,9 @@ const loadConnectorTools = async ({
       }
       client = clientOutcome.client;
 
-      const tools = await loadMcpConnectorTools({ client, row });
+      const tools = await client.tools({
+        callToolTimeoutMs: MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
+      });
       const normalized = normalizeExternalMcpToolsForChat({
         allowedTools: row.allowedTools,
         connectorSlug: row.slug,
@@ -451,6 +462,10 @@ const loadConnectorTools = async ({
       });
 
       return {
+        account: connectorAccountOf({
+          ...row,
+          account: clientOutcome.account,
+        }),
         client,
         connector: {
           connectorId: row.connectorId,
@@ -614,33 +629,6 @@ const syncCachedToolsFromDiscovery = ({
       userId,
     });
   }, "external-mcp-tools.sync-cached-tools");
-};
-
-const loadMcpConnectorTools = async ({
-  client,
-  row,
-}: {
-  client: MCPClient;
-  row: LoadedMcpConnection;
-}): Promise<AnyServerTool[]> => {
-  const definitions = getExternalMcpToolDefinitionsForConnector(row);
-  if (definitions === null) {
-    return await client.tools({
-      callToolTimeoutMs: MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
-    });
-  }
-
-  const allowedDefinitions = selectAllowedExternalMcpToolDefinitions({
-    allowedTools: row.allowedTools,
-    definitions,
-  });
-  if (allowedDefinitions.length === 0) {
-    return [];
-  }
-
-  return await client.tools(allowedDefinitions, {
-    callToolTimeoutMs: MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
-  });
 };
 
 export const buildExternalMcpSystemHint = (

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import type { CorrespondenceListResponse } from "@stll/api-contract/correspondence";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -30,6 +31,7 @@ import { cn } from "@stll/ui/utils";
 import { CopyControl } from "@/components/copy-control";
 import { EmptyScreenShell } from "@/components/empty-screen";
 import { MailPreview } from "@/components/empty-screen-scenes";
+import { framePart } from "@/components/frame-part";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { Timestamp } from "@/components/timestamp";
 import { DATA_BOX_DIRECTION_LABEL_KEYS } from "@/features/correspondence/data-box-direction";
@@ -63,11 +65,11 @@ import {
 } from "@/routes/_protected.workspaces/$workspaceId/-mutations/correspondence";
 
 // Only a certified email record needs its chip; its strings load with it.
-const CertifiedEmailKindChip = lazy(async () => {
+const CertifiedEmailKindChip = framePart(async () => {
   const m =
     await import("@/features/correspondence/certified-email/certified-email-envelope");
   return { default: m.CertifiedEmailKindChip };
-});
+}, "quiet");
 
 /**
  * Body of a matter's correspondence view: whether anything waits, the
@@ -380,13 +382,21 @@ const CorrespondenceList = ({
           }
         >
           <ListItemContent>
-            <ListItemTitle>
-              <OtherParty record={item} />
-            </ListItemTitle>
+            <span className="flex min-w-0 items-baseline gap-2">
+              <ListItemTitle className="min-w-0">
+                <OtherParty record={item} />
+              </ListItemTitle>
+              {isSenderOnlyStated(item) && (
+                <span className="text-muted-foreground shrink-0 text-xs">
+                  {t("correspondence.senderNotVerified")}
+                </span>
+              )}
+            </span>
             <ListItemDescription>
               {item.subject || t("emailViewer.noSubject")}
             </ListItemDescription>
             <SenderCaution record={item} />
+            <SentWith coverings={item.coverings.items} />
           </ListItemContent>
           <ListItemActions>
             <span className="flex flex-col items-end gap-1 sm:flex-row-reverse sm:items-center sm:gap-4">
@@ -399,9 +409,7 @@ const CorrespondenceList = ({
                   <Badge>{t("correspondence.dataBox.channel")}</Badge>
                 )}
                 {item.channel === "pec" && (
-                  <Suspense fallback={null}>
-                    <CertifiedEmailKindChip kind={item.certifiedEmail.kind} />
-                  </Suspense>
+                  <CertifiedEmailKindChip kind={item.certifiedEmail.kind} />
                 )}
                 {item.handlingState === "new" && (
                   <ListItemStatus tone="warning">
@@ -417,19 +425,17 @@ const CorrespondenceList = ({
   );
 };
 
-/** Says that the name above it is only stated, or that the checks failed. */
+/** The opened message says in full what the row only marks. */
+const isSenderOnlyStated = (record: ListedCorrespondence) =>
+  record.channel !== "data_box" &&
+  correspondenceProvenancePresentation(record).originalSenderLabel !==
+    "emailViewer.from";
+
+/** Says that the checks on the sender named above it failed. */
 const SenderCaution = ({ record }: { record: ListedCorrespondence }) => {
   const t = useTranslations();
-  if (record.channel === "data_box") {
+  if (record.channel === "data_box" || isSenderOnlyStated(record)) {
     return null;
-  }
-  const { originalSenderLabel } = correspondenceProvenancePresentation(record);
-  if (originalSenderLabel !== "emailViewer.from") {
-    return (
-      <ListItemDescription variant="paragraph">
-        {t(originalSenderLabel)}
-      </ListItemDescription>
-    );
   }
   return (
     record.source === "delivery" &&
@@ -444,7 +450,34 @@ const SenderCaution = ({ record }: { record: ListedCorrespondence }) => {
   );
 };
 
-const RECIPIENT_LIST = { type: "conjunction" } as const;
+/** Who sent something of their own with the message; its page shows it. */
+const SentWith = ({
+  coverings,
+}: {
+  coverings: ListedCorrespondence["coverings"]["items"];
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  if (coverings.length === 0) {
+    return null;
+  }
+  return (
+    <ListItemDescription>
+      {t.rich("correspondence.forwardedBy", {
+        // Each name on its own, so the list keeps the page's direction.
+        address: (chunks) => <span>{chunks}</span>,
+        sender: format.list(
+          uniqueCorrespondenceAddresses(coverings.map(({ from }) => from)).map(
+            ({ address, name }) => isolatedText(name || address),
+          ),
+          NAME_LIST,
+        ),
+      })}
+    </ListItemDescription>
+  );
+};
+
+const NAME_LIST = { type: "conjunction" } as const;
 
 /** Who wrote, or for a message the firm sent itself, whom it went to. */
 const OtherParty = ({ record }: { record: ListedCorrespondence }) => {
@@ -465,7 +498,7 @@ const OtherParty = ({ record }: { record: ListedCorrespondence }) => {
           uniqueCorrespondenceAddresses(record.to).map(
             ({ address, name }) => name || address,
           ),
-          RECIPIENT_LIST,
+          NAME_LIST,
         ),
       })}
     </>

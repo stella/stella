@@ -1,7 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-import { isPathInside, isPathStrictlyInside, repoRelativePath } from "./index";
+import {
+  isPathInside,
+  isPathStrictlyInside,
+  portablePath,
+  repoRelativePath,
+} from "./index";
+
+describe("portable paths", () => {
+  test("spell Windows separators as forward slashes", () => {
+    expect(portablePath("packages\\a\\package.json", path.win32)).toBe(
+      "packages/a/package.json",
+    );
+    expect(portablePath("D:\\repo\\a.ts", path.win32)).toBe("D:/repo/a.ts");
+  });
+
+  test("keep a backslash that belongs to a POSIX name", () => {
+    expect(portablePath("a/b\\c.ts", path.posix)).toBe("a/b\\c.ts");
+  });
+});
 
 describe("repository-relative identifiers", () => {
   test("use forward slashes for POSIX paths", () => {

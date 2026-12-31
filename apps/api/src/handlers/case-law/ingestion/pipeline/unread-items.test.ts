@@ -6,6 +6,10 @@ import type {
   IngestionResult,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  DETAIL_IDENTITY,
+  planIdentityFailures,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { assertProperty } from "@stll/property-testing";
 
@@ -190,5 +194,72 @@ describe("unread listed items", () => {
         },
       ),
     );
+  });
+});
+
+describe("identity runs on a fetched page", () => {
+  const odd = (id: string) => ({
+    ...listing(id),
+    identityFailure: { reason: DETAIL_IDENTITY.MISSING, slice: "2024-01" },
+  });
+  const good = { ...listing("verified"), isListingOnly: false };
+  test("nine are bounded, ten stop, and a verified file breaks a run", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => odd(String(i)));
+    const bounded = planIdentityFailures(nine);
+    expect(bounded.stop).toBe(false);
+    expect(bounded.held).toEqual(nine);
+    expect(planIdentityFailures([...nine, odd("9")]).stop).toBe(true);
+    expect(planIdentityFailures([good, ...nine, odd("9"), good]).stop).toBe(
+      true,
+    );
+    const mixed = planIdentityFailures([...nine, good]);
+    expect(mixed.stop).toBe(false);
+    expect(mixed.ready).toEqual([good]);
+  });
+
+  test("unreadable dockets count in the same identity run: ten stop, nine or split by readable do not, mixed three reasons stop at ten", () => {
+    const withReason = (
+      id: string,
+      reason: (typeof DETAIL_IDENTITY)[keyof typeof DETAIL_IDENTITY],
+    ) => ({
+      ...listing(id),
+      identityFailure: { reason, slice: "2024-01" },
+    });
+    const unreadable = (id: string) =>
+      withReason(id, DETAIL_IDENTITY.UNREADABLE_DOCKET);
+    const nine = Array.from({ length: 9 }, (_, i) => unreadable(String(i)));
+    const ten = [...nine, unreadable("9")];
+
+    expect(planIdentityFailures(ten).stop).toBe(true);
+    const ninePlanned = planIdentityFailures(nine);
+    expect(ninePlanned.stop).toBe(false);
+    expect(ninePlanned.held).toEqual(nine);
+    expect(ninePlanned.unsettled).toHaveLength(9);
+
+    const splitByReadable = [
+      ...nine,
+      good,
+      ...Array.from({ length: 9 }, (_, i) => unreadable(`b-${i}`)),
+    ];
+    expect(planIdentityFailures(splitByReadable).stop).toBe(false);
+
+    const mixedNine = [
+      withReason("m0", DETAIL_IDENTITY.MISSING),
+      withReason("m1", DETAIL_IDENTITY.MISMATCH),
+      withReason("m2", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+      withReason("m3", DETAIL_IDENTITY.MISSING),
+      withReason("m4", DETAIL_IDENTITY.MISMATCH),
+      withReason("m5", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+      withReason("m6", DETAIL_IDENTITY.MISSING),
+      withReason("m7", DETAIL_IDENTITY.MISMATCH),
+      withReason("m8", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+    ];
+    expect(planIdentityFailures(mixedNine).stop).toBe(false);
+    expect(
+      planIdentityFailures([
+        ...mixedNine,
+        withReason("m9", DETAIL_IDENTITY.UNREADABLE_DOCKET),
+      ]).stop,
+    ).toBe(true);
   });
 });

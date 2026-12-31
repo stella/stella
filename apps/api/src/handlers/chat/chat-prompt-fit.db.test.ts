@@ -148,6 +148,7 @@ const START: Omit<StartLocalRunInput, "instructions"> = {
   approvals: "ask",
   network: { mode: "open" },
   browserSiteGrants: [],
+  agentPermissions: { granted: [], offered: [] },
   session: { type: "fresh" },
   messages: [{ role: "user", content: "Summarise what is open." }],
   attachments: [],

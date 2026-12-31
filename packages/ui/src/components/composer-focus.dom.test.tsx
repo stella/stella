@@ -81,7 +81,7 @@ describe("composer action buttons", () => {
     const view = renderComposer();
     view.getByRole("textbox", { name: "Message" }).focus();
 
-    expect(press(view.getByRole("button", { name: "Mode" }))).toEqual(
+    expect(press(view.getByRole("button", { name: "Mode · Draft" }))).toEqual(
       LET_THROUGH,
     );
   });

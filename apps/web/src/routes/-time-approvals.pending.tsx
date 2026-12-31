@@ -22,9 +22,8 @@ export const TimeApprovalsShell = ({
 }) => (
   <div className="flex h-full flex-col">
     <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-1.5">
-      <Heading level={1} variant="label">
-        {title}
-      </Heading>
+      {/* The top bar already shows it. */}
+      <h1 className="sr-only">{title}</h1>
       {navigator}
     </header>
     <ScrollArea axis="vertical" className="flex-1">

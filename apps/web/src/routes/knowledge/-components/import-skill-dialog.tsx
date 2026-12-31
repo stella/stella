@@ -3,9 +3,11 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -56,10 +58,6 @@ import type { SkillScope } from "./skill-availability.logic";
 const MAX_SELECTED_SKILLS = 20;
 /** What the file chooser offers: a skill pack or a bare markdown skill. */
 const SKILL_PACK_ACCEPT = ".zip,.skill,.md,application/zip,text/markdown";
-const FIRST_STRONG_ISOLATE = String.fromCodePoint(8296);
-const POP_DIRECTIONAL_ISOLATE = String.fromCodePoint(8297);
-const isolateBidi = (value: string): string =>
-  `${FIRST_STRONG_ISOLATE}${value}${POP_DIRECTIONAL_ISOLATE}`;
 
 type DiscoverResponse = Awaited<
   ReturnType<(typeof api.skills)["discover-url"]["post"]>
@@ -601,14 +599,14 @@ const ImportSkillDialogBody = ({
                           {skill.version && (
                             <span>
                               {tSkills("version", {
-                                version: isolateBidi(skill.version),
+                                version: isolatedText(skill.version),
                               })}
                             </span>
                           )}
                           {skill.license && (
                             <span>
                               {tSkills("license", {
-                                license: isolateBidi(skill.license),
+                                license: isolatedText(skill.license),
                               })}
                             </span>
                           )}
@@ -661,41 +659,51 @@ const ImportSkillDialogBody = ({
       </FileDropZone>
 
       <DialogFooter>
-        <DialogClose
-          render={
-            <Button
-              disabled={busy}
-              disabledReason={t("common.loading")}
-              variant="ghost"
-            />
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose
+              render={
+                <Button
+                  disabled={busy}
+                  disabledReason={t("common.loading")}
+                  variant="outline"
+                />
+              }
+            >
+              {skippedFiles.length > 0 && discovery === null
+                ? t("common.done")
+                : t("common.cancel")}
+            </DialogClose>
           }
-        >
-          {skippedFiles.length > 0 && discovery === null
-            ? t("common.done")
-            : t("common.cancel")}
-        </DialogClose>
-        {discovery && discovery.skills.length > 0 && (
-          <Button
-            aria-busy={importSkills.isPending || undefined}
-            disabled={selected.size === 0 || busy}
-            disabledReason={
-              busy
-                ? t("common.loading")
-                : t("knowledge.agentSkills.selectSkillToImport")
-            }
-            onClick={() => importSkills.mutate(discovery)}
-            type="button"
-          >
-            {importSkills.isPending && (
-              <Loader
-                className="size-4"
-                label={t("common.loading")}
-                size="sm"
-              />
-            )}
-            {tSkills("importSelected", { count: format.number(selected.size) })}
-          </Button>
-        )}
+          main={
+            discovery &&
+            discovery.skills.length > 0 && (
+              <Button
+                aria-busy={importSkills.isPending || undefined}
+                disabled={selected.size === 0 || busy}
+                disabledReason={
+                  busy
+                    ? t("common.loading")
+                    : t("knowledge.agentSkills.selectSkillToImport")
+                }
+                onClick={() => importSkills.mutate(discovery)}
+                type="button"
+              >
+                {importSkills.isPending && (
+                  <Loader
+                    className="size-4"
+                    label={t("common.loading")}
+                    size="sm"
+                  />
+                )}
+                {tSkills("importSelected", {
+                  count: format.number(selected.size),
+                })}
+              </Button>
+            )
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

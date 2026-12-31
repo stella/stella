@@ -208,6 +208,9 @@ const WEB_FAILURE_KEYS = {
     "errorNetworkPolicyUnavailable",
   ],
   errorNotReached: ["chat", "localRun", "errorNotReached"],
+  errorPermissionsChanged: ["chat", "localRun", "errorPermissionsChanged"],
+  errorPermissionsNotKept: ["chat", "localRun", "errorPermissionsNotKept"],
+  errorPermissionsNotKeptBy: ["chat", "localRun", "errorPermissionsNotKeptBy"],
   errorRelinked: ["chat", "localRun", "errorRelinked"],
   errorRestoring: ["chat", "localRun", "errorRestoring"],
   errorToolsUnavailable: ["chat", "localRun", "errorToolsUnavailable"],
@@ -329,6 +332,7 @@ describe("a failed answer", () => {
     const { whereToChange, ...accountFailure } = chat.accountFailure;
     expect(webMessages(web, WEB_ACCOUNT_FAILURE_KEYS)).toEqual(accountFailure);
     expect(whereToChange).not.toBe("");
+    expect(at(web, ["chat", "emptyReply"])).toEqual(chat.emptyReply);
     expect(at(web, ["chat", "resend"])).toBe(chat.resend);
   });
 

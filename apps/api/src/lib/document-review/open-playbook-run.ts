@@ -90,6 +90,10 @@ export const openPlaybookRun = async ({
     workspaceId,
     organizationId,
     scope: playbook.definitionSnapshot.scope,
+    playbook: {
+      id: definition.id,
+      positions: playbook.definitionSnapshot.positions.items,
+    },
   });
   if (!gateResult.ok) {
     return gateResult;

@@ -1050,7 +1050,12 @@ const buildReportAi = ({
         orgAIConfig,
         managedAIResidency,
         organizationId,
-        skillContext: { organizationId, safeDb, userId },
+        skillContext: {
+          type: "member" as const,
+          organizationId,
+          safeDb,
+          userId,
+        },
         aiAnalytics: createTanStackAIAnalyticsCallbacks({
           dataClass: "customer",
           usageMetering: {

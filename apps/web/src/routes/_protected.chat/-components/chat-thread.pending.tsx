@@ -1,12 +1,15 @@
 import type { DragEvent, ReactNode } from "react";
 
+import { useParams, useSearch } from "@tanstack/react-router";
+
 import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import {
   HistoryIcon,
   MoveToSideIcon,
   NewChatIcon,
-  UsersIcon,
+  UserPlusIcon,
 } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -21,6 +24,7 @@ import {
 } from "@/components/chat/chat-reading-column";
 import { ChatComposerPending } from "@/components/chat/composer-row.pending";
 import { PendingText } from "@/components/pending-text";
+import { isUnsentChat } from "@/features/chat/unsent-chat-ids.logic";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
@@ -102,7 +106,9 @@ export const ChatThreadShell = ({
         className={cn(
           CHAT_COMPOSER_COLUMN_CLASS_NAME,
           "bg-background relative shrink-0",
-          start !== null && "mt-auto pt-6",
+          // The transcript follows the greeting. An auto margin would push
+          // the greeting to the bottom until the transcript reaches the DOM.
+          start !== null && "pt-6",
         )}
       >
         {start}
@@ -130,7 +136,7 @@ const ChatThreadHeaderActionsPending = () => (
       <HistoryIcon className="size-4" />
     </ButtonFace>
     <ButtonFace size="icon-sm" variant="ghost">
-      <UsersIcon className="size-4" />
+      <UserPlusIcon className="size-4" />
     </ButtonFace>
     <ButtonFace size="sm" variant="ghost">
       <NewChatIcon />
@@ -140,6 +146,36 @@ const ChatThreadHeaderActionsPending = () => (
     </ButtonFace>
   </ChromeHeaderActions>
 );
+
+/** An empty chat's greeting, over its composer. */
+export const ChatThreadGreeting = ({ title }: { title: ReactNode }) => (
+  <div className="px-2 pt-6 pb-3 md:pt-28">
+    <Heading level={1} variant="display">
+      {title}
+    </Heading>
+  </div>
+);
+
+/**
+ * Whether the chat on its way has no messages yet: the address that starts
+ * one, or a chat this browser named and never sent to. It opens on the
+ * greeting, with the composer under it; any other chat opens on its
+ * conversation, with the composer at the foot.
+ */
+const useOpensEmpty = (): boolean => {
+  const threadId = useParams({
+    strict: false,
+    select: (params) => params.threadId,
+  });
+  const isLinkedSkill = useSearch({
+    strict: false,
+    select: (search) => search.skill !== undefined,
+  });
+  if (isLinkedSkill) {
+    return false;
+  }
+  return threadId === undefined || isUnsentChat(threadId);
+};
 
 /** Placeholder turns: a question and its answer, twice. */
 const CHAT_THREAD_TURNS_PENDING = [
@@ -154,32 +190,43 @@ const CHAT_THREAD_TURNS_PENDING = [
  * in their faces (the (+) menu, send, the matter picker, the toggles and the
  * meter, at their places), and placeholder turns where the transcript loads.
  */
-const ChatThreadPendingView = () => (
-  <ChatThreadShell
-    composer={
-      <ChatComposerPending
-        dock={
-          <ChatComposerDockPending
-            leadingContext={<ChatMatterPickerPending />}
+const ChatThreadPendingView = () => {
+  const opensEmpty = useOpensEmpty();
+  return (
+    <ChatThreadShell
+      start={
+        opensEmpty ? (
+          <ChatThreadGreeting
+            title={<PendingText barClassName="w-56" id="chat.threadGreeting" />}
           />
-        }
-        placeholder={
-          <PendingText barClassName="w-40" id="chat.threadPlaceholder" />
-        }
-      />
-    }
-    headerActions={<ChatThreadHeaderActionsPending />}
-    transcript={
-      <ConversationPending
-        className={CHAT_THREAD_CONVERSATION_CLASS}
-        contentClassName={CHAT_THREAD_TRANSCRIPT_CLASS}
-      >
-        {CHAT_THREAD_TURNS_PENDING.map((turn) => (
-          <ChatMessageSkeleton from={turn.from} key={turn.key} />
-        ))}
-      </ConversationPending>
-    }
-  />
-);
+        ) : null
+      }
+      composer={
+        <ChatComposerPending
+          dock={
+            <ChatComposerDockPending
+              leadingContext={<ChatMatterPickerPending />}
+            />
+          }
+          placeholder={
+            <PendingText barClassName="w-40" id="chat.threadPlaceholder" />
+          }
+        />
+      }
+      headerActions={<ChatThreadHeaderActionsPending />}
+      transcript={
+        <ConversationPending
+          className={CHAT_THREAD_CONVERSATION_CLASS}
+          contentClassName={CHAT_THREAD_TRANSCRIPT_CLASS}
+        >
+          {!opensEmpty &&
+            CHAT_THREAD_TURNS_PENDING.map((turn) => (
+              <ChatMessageSkeleton from={turn.from} key={turn.key} />
+            ))}
+        </ConversationPending>
+      }
+    />
+  );
+};
 
 export const ChatThreadPending = framePendingView(ChatThreadPendingView);

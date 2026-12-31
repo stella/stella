@@ -15,6 +15,7 @@ import {
   mergeToolCall,
   toolCallChanged,
   toolCallPaths,
+  withPathsIn,
 } from "./tool-calls";
 import { permissionDisposition } from "./turn";
 
@@ -43,6 +44,17 @@ describe("ACP tool call updates", () => {
     expect(next.status).toBe("in_progress");
     const blank = mergeToolCall(started, { toolCallId: "call-1", title: "  " });
     expect(blank.title).toBe("Read a.txt");
+  });
+
+  test("the agent's name for the tool is kept, and a new one is a change", () => {
+    const named = mergeToolCall(started, {
+      toolCallId: "call-1",
+      name: "view_file",
+    });
+    expect(toolCallChanged(started, named)).toBe(true);
+    expect(mergeToolCall(named, { toolCallId: "call-1" }).name).toBe(
+      "view_file",
+    );
   });
 
   test("an update that only moves the locations is a change", () => {
@@ -190,6 +202,31 @@ describe("bounded output", () => {
     expect(boundedTail(emoji, 2)).toBe("y");
     expect(boundedTail(emoji, 3)).toBe("😀y");
   });
+});
+
+test("a path its reader places stays as written in a child's folder", () => {
+  const placed = withPathsIn(
+    {
+      ...started,
+      title: "Read files",
+      rawInput: { paths: ["~/a.md", "b.md"] },
+      locations: [
+        { path: "~/a.md" },
+        { path: "file:///c.md" },
+        { path: "d.md" },
+      ],
+    },
+    path.resolve("/runs/child"),
+    NAMES,
+  );
+  expect(placed.rawInput).toEqual({
+    paths: ["~/a.md", path.resolve("/runs/child/b.md")],
+  });
+  expect(placed.locations.map((location) => location.path)).toEqual([
+    "~/a.md",
+    "file:///c.md",
+    path.resolve("/runs/child/d.md"),
+  ]);
 });
 
 describe("permission answers", () => {

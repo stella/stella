@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
@@ -12,6 +12,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
+
+import type { Fetcher } from "@stll/fetch";
 
 import {
   AGY_CLI_VERSION,
@@ -21,16 +24,23 @@ import {
   FAKE_ACP_REPLAYED_TEXT,
   FAKE_ACP_RESUMED_SESSION,
   FAKE_ACP_SESSION,
+  FAKE_ACP_SOURCE_LINK,
   FAKE_ACP_STRAY_SESSION,
   FAKE_ACP_VERSION,
   type FakeAcpScenario,
 } from "../../../scripts/fake-acp-agent";
+import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
-import { type HarnessEvent, harnessSessionId } from "../events";
+import {
+  harnessBoundary,
+  type HarnessEvent,
+  harnessSessionId,
+} from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import { createAcpHarnessAdapter } from "./adapter";
 import { ANTIGRAVITY_CLI } from "./antigravity";
+import { CHAT_ANSWERS_MAX, ChatAnswers } from "./chat-answers";
 import type { AcpAgentDefinition } from "./definition";
 import { isSessionBroken, markSessionBroken } from "./state-dir";
 
@@ -59,6 +69,8 @@ const DEFINITION: AcpAgentDefinition = {
   probeCacheMs: 0,
   steers: () => false,
   brokenSession: (message) => message.includes("thinking.signature"),
+  webSearchTool: null,
+  sourceLinkRedirect: null,
   discardSession: null,
   minimumVersion: null,
 };
@@ -72,7 +84,9 @@ const STORED_SIGN_IN = {
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-afterEach(() => {
+const startedTurns = createStartedTurns();
+afterEach(async () => {
+  await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -91,7 +105,15 @@ type Received = {
 const harnessFor = (
   scenario: FakeAcpScenario,
   definition: Partial<AcpAgentDefinition> = {},
-  { stdioMcpBridge = null }: { stdioMcpBridge?: readonly string[] | null } = {},
+  {
+    chatAnswers = new ChatAnswers(),
+    sourceLinkFetch,
+    stdioMcpBridge = null,
+  }: {
+    chatAnswers?: ChatAnswers;
+    sourceLinkFetch?: Fetcher;
+    stdioMcpBridge?: readonly string[] | null;
+  } = {},
 ) => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "stella-acp-")));
   cleanups.push(() => {
@@ -103,7 +125,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(configDir);
   mkdirSync(workspaceDir);
-  const adapter = createAcpHarnessAdapter({
+  const plain = createAcpHarnessAdapter({
     // The fake runs as `bun <script> <scenario>`: the executable is Bun.
     definition: {
       ...DEFINITION,
@@ -126,9 +148,12 @@ const harnessFor = (
       backgroundErrors.push(error);
     },
     protocolLog: PROTOCOL_LOG_OFF,
+    chatAnswers,
     platform: process.platform,
     stdioMcpBridge,
+    ...(sourceLinkFetch === undefined ? {} : { sourceLinkFetch }),
   });
+  const adapter = startedTurns.track(plain);
   const lines = () =>
     readFileSync(logPath, "utf-8")
       .split("\n")
@@ -199,6 +224,8 @@ const run = async (
   scenario: FakeAcpScenario,
   options: {
     definition?: Partial<AcpAgentDefinition>;
+    chatAnswers?: ChatAnswers;
+    sourceLinkFetch?: Fetcher;
     /** Before the turn starts. */
     prepare?: (harness: ReturnType<typeof harnessFor>) => void;
     overrides?: (
@@ -207,7 +234,11 @@ const run = async (
     onEvent?: (event: HarnessEvent, turn: HarnessTurn) => Promise<void> | void;
   } = {},
 ) => {
-  const harness = harnessFor(scenario, options.definition);
+  const { chatAnswers, sourceLinkFetch } = options;
+  const harness = harnessFor(scenario, options.definition, {
+    ...(chatAnswers === undefined ? {} : { chatAnswers }),
+    ...(sourceLinkFetch === undefined ? {} : { sourceLinkFetch }),
+  });
   options.prepare?.(harness);
   const started = await harness.adapter.startTurn(
     turnInput(harness.workspaceDir, options.overrides?.(harness)),
@@ -594,6 +625,242 @@ describe("ACP adapter over a stdio agent", () => {
         { path: path.join(workspaceDir, "notes.md"), diff: "@@\n-old\n+new" },
         { path: path.join(workspaceDir, "new.md"), diff: "+fresh" },
       ],
+    });
+  });
+
+  test.each([
+    ["ask", [], ["first query", "second query"]],
+    ["ask", [{ type: "web_search" }], []],
+    ["auto", [], []],
+  ] as const)(
+    "at %s with the permissions %j its web searches ask about %j",
+    async (approvals, granted, expected) => {
+      const { events } = await run("web_searches", {
+        definition: {
+          harness: "antigravity",
+          sessionModes: {},
+          webSearchTool: ANTIGRAVITY_CLI.webSearchTool,
+        },
+        overrides: () => ({
+          policy: {
+            network: "open",
+            fs: "workspace",
+            approvals,
+            agentPermissions: { granted: [...granted], offered: [] },
+          },
+        }),
+        onEvent: async (event, turn) => {
+          if (event.type === "approval.requested") {
+            await turn.respond({
+              type: "approval",
+              requestId: event.request.requestId,
+              decision: "approve",
+            });
+          }
+        },
+      });
+      expect(
+        ofType(events, "approval.requested").map(
+          ({ request }) => request.toolCall.input,
+        ),
+      ).toEqual(expected.map((query) => ({ query })));
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    },
+  );
+
+  test.each([
+    {
+      name: "Antigravity's sources carry their real addresses",
+      sourceLinkRedirect: ANTIGRAVITY_CLI.sourceLinkRedirect,
+      source: "https://source.example/page",
+      requests: [FAKE_ACP_SOURCE_LINK],
+    },
+    {
+      name: "an agent without a redirect keeps its links, unasked",
+      sourceLinkRedirect: null,
+      source: FAKE_ACP_SOURCE_LINK,
+      requests: [],
+    },
+  ])("$name", async ({ sourceLinkRedirect, source, requests }) => {
+    const asked: string[] = [];
+    const { events } = await run("source_link", {
+      definition: { sourceLinkRedirect },
+      sourceLinkFetch: async (input) => {
+        asked.push(new Request(input).url);
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://source.example/page" },
+        });
+      },
+    });
+    const answer = `Open daily ([site](${source})).`;
+    expect(ofType(events, "text.completed").map(({ text }) => text)).toEqual([
+      answer,
+    ]);
+    expect(
+      ofType(events, "text.delta")
+        .map(({ delta }) => delta)
+        .join(""),
+    ).toBe(answer);
+    expect(asked).toEqual([...requests]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  describe("web search allowed in the chat", () => {
+    const NOT_STORED = { granted: [], offered: ["web_search"] } as const;
+    const STORED = {
+      granted: [{ type: "web_search" }],
+      offered: ["web_search"],
+    } as const;
+    const LIMITED = { granted: [], offered: [] } as const;
+    const BOTH = ["first query", "second query"];
+
+    /** One turn, on an adapter of its own as each run has; what it asked. */
+    const turn = async (
+      chatAnswers: ChatAnswers,
+      {
+        approvals = "ask",
+        cacheDir = CACHE_DIR,
+        continuation = "resume",
+        decision = "approve",
+        permissions = NOT_STORED,
+        scenario = "web_searches_resumed",
+      }: {
+        approvals?: HarnessTurnInput["policy"]["approvals"];
+        cacheDir?: string;
+        continuation?: "resume" | "fork" | "fresh";
+        decision?: "approve" | "approve_for_session" | "deny";
+        permissions?: typeof NOT_STORED | typeof STORED | typeof LIMITED;
+        scenario?: FakeAcpScenario;
+      } = {},
+    ) => {
+      const sessionId = harnessSessionId(FAKE_ACP_RESUMED_SESSION);
+      const boundary =
+        harnessBoundary("turn-1") ?? panic("A boundary of plain characters");
+      const { events } = await run(scenario, {
+        chatAnswers,
+        definition: {
+          harness: "antigravity",
+          approvalModes: ["plan", "ask", "auto"],
+          sessionModes: {},
+          webSearchTool: ANTIGRAVITY_CLI.webSearchTool,
+        },
+        overrides: () => ({
+          cacheDir,
+          continuation: {
+            resume: { type: "resume", sessionId } as const,
+            fork: { type: "fork", sessionId, boundary } as const,
+            fresh: { type: "fresh" } as const,
+          }[continuation],
+          policy: {
+            network: "open",
+            fs: "workspace",
+            approvals,
+            agentPermissions: {
+              granted: [...permissions.granted],
+              offered: [...permissions.offered],
+            },
+          },
+        }),
+        onEvent: async (event, running) => {
+          if (event.type === "approval.requested") {
+            const answered = await running.respond({
+              type: "approval",
+              requestId: event.request.requestId,
+              decision,
+            });
+            expect(Result.isOk(answered)).toBe(true);
+          }
+        },
+      });
+      expect(events.at(-1)?.type).toBe("turn.completed");
+      return ofType(events, "approval.requested")
+        .map(({ request }) =>
+          v.parse(v.object({ query: v.string() }), request.toolCall.input),
+        )
+        .map(({ query }) => query);
+    };
+
+    const allowed = async () => {
+      const answers = new ChatAnswers();
+      expect(await turn(answers, { decision: "approve_for_session" })).toEqual([
+        "first query",
+      ]);
+      return answers;
+    };
+
+    test("holds in the chat's later turns", async () => {
+      const answers = await allowed();
+      expect(await turn(answers)).toEqual([]);
+      expect(await turn(answers)).toEqual([]);
+    });
+
+    test("does not reach another chat", async () => {
+      const answers = await allowed();
+      expect(
+        await turn(answers, { cacheDir: `${CACHE_DIR}-other-chat` }),
+      ).toEqual(BOTH);
+      expect(await turn(answers)).toEqual([]);
+    });
+
+    test.each([
+      ["a fresh start", "fresh", "web_searches"],
+      ["a fork", "fork", "web_searches"],
+      ["a session that is gone", "resume", "web_searches_replaced"],
+    ] as const)(
+      "holds where %s opens a new session in the chat",
+      async (_, continuation, scenario) => {
+        const answers = await allowed();
+        expect(await turn(answers, { continuation, scenario })).toEqual([]);
+        expect(await turn(answers)).toEqual([]);
+      },
+    );
+
+    test("asks again while a limit is set, and holds once it is lifted", async () => {
+      const answers = await allowed();
+      expect(await turn(answers, { permissions: LIMITED })).toEqual(BOTH);
+      expect(await turn(answers)).toEqual([]);
+    });
+
+    test("is not used at Plan", async () => {
+      const answers = await allowed();
+      expect(await turn(answers, { approvals: "plan" })).toEqual(BOTH);
+    });
+
+    test.each(["ask", "auto", "plan"] as const)(
+      "ends with a turn at %s that carries the stored permission, so removing that asks again",
+      async (approvals) => {
+        const answers = await allowed();
+        await turn(answers, { approvals, permissions: STORED });
+        expect(await turn(answers)).toEqual(BOTH);
+      },
+    );
+
+    test.each([
+      ["one search approved", { decision: "approve" }, BOTH],
+      ["a refusal", { decision: "deny" }, BOTH],
+      ["the stored permission", { permissions: STORED }, []],
+      ["a level that searches unasked", { approvals: "auto" }, []],
+    ] as const)("is not written by %s", async (_, options, asked) => {
+      const answers = new ChatAnswers();
+      expect(await turn(answers, options)).toEqual([...asked]);
+      expect([...answers.of(CACHE_DIR)]).toEqual([]);
+    });
+
+    test("is kept for the chats used last", () => {
+      const answers = new ChatAnswers();
+      const chat = (index: number) => `/chats/${String(index)}.cache`;
+      for (let index = 0; index < CHAT_ANSWERS_MAX; index += 1) {
+        answers.allow(chat(index), "web_search");
+      }
+      // Used again, so the second chat is now the oldest.
+      expect(answers.of(chat(0)).size).toBe(1);
+      answers.allow(chat(CHAT_ANSWERS_MAX), "web_search");
+      expect(
+        [0, 1, 2, CHAT_ANSWERS_MAX].map(
+          (index) => answers.of(chat(index)).size,
+        ),
+      ).toEqual([1, 0, 1, 1]);
     });
   });
 

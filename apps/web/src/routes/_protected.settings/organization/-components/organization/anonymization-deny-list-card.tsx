@@ -30,6 +30,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
 import { PlusIcon, Trash2Icon as Trash2, UploadIcon } from "@stll/ui/icons";
@@ -468,14 +469,17 @@ export const AnonymizationDenyListCard = () => {
         </Form>
       }
       details={
-        <SettingsDetails
-          details={[
-            {
-              text: t("settings.organization.anonymization.importHint"),
-              title: t("settings.organization.anonymization.importFiles"),
-            },
-          ]}
-        />
+        // It stands under the terms, so it waits for them.
+        blacklistView.type === "pending" ? null : (
+          <SettingsDetails
+            details={[
+              {
+                text: t("settings.organization.anonymization.importHint"),
+                title: t("settings.organization.anonymization.importFiles"),
+              },
+            ]}
+          />
+        )
       }
       importAction={
         <Button
@@ -582,17 +586,24 @@ const DeleteDenyListEntryDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            loading={pending}
-            onClick={onConfirm}
-            type="button"
-            variant="destructive"
-          >
-            {t("common.delete")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            main={
+              <Button
+                loading={pending}
+                onClick={onConfirm}
+                type="button"
+                variant="destructive"
+              >
+                {t("common.delete")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

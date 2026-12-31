@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   MEMBER_REMOVAL_BUSY_CODE,
   ORGANIZATION_LEAVE_REFUSAL_CODE,
@@ -30,8 +31,9 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyPageHeld } from "@/lib/errors/page-held";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
@@ -63,7 +65,7 @@ const resolveRefusalMessageKey = (code: string | undefined) => {
     case ORGANIZATION_LEAVE_REFUSAL_CODE.onlyOwner:
       return "admin.leaveRefusedOnlyOwner";
     case PAGE_MEMBER_CHANGED_CODE:
-      return "admin.leaveRefusedOrganizationChanged";
+      return "session.otherOrganization.title";
     case ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth:
       return "admin.leaveRefusedLockedMonth";
     case MATTER_STEWARD_HANDOVER_REQUIRED_CODE:
@@ -181,10 +183,13 @@ export const OrganizationDangerZone = ({
   const readMembership = async () => {
     // Also replaces the cached session cookie the lost answer would have set.
     await fetchSession({ bypassCookieCache: true });
-    const organizations = await queryClient.query({
-      ...organizationListOptions(userId),
-      staleTime: 0,
-    });
+    const organizations = await readUnlessOffline(
+      async () =>
+        await queryClient.query({
+          ...organizationListOptions(userId),
+          staleTime: 0,
+        }),
+    );
     return organizations.some(({ id }) => id === organizationId)
       ? "member"
       : "left";
@@ -355,14 +360,15 @@ export const OrganizationDangerZone = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("admin.deleteTypeToConfirm", {
-          name: organizationName,
-        })}
+        inputLabel={t("common.typeNameToConfirm")}
         loading={mutation.isPending && mutation.variables === "leave"}
         onConfirm={confirmLeave}
         onOpenChange={setLeaveOpen}
         open={leaveOpen}
-        title={t("admin.leaveOrganization")}
+        phrase="in-title"
+        title={t("admin.leaveOrganizationTitle", {
+          name: isolatedText(organizationName),
+        })}
       />
       {isOwner && (
         <DestructiveConfirmDialog
@@ -395,14 +401,15 @@ export const OrganizationDangerZone = ({
           describeFailure={(error) =>
             describeUserError(error, t("errors.actionFailed"))
           }
-          inputLabel={t("admin.deleteTypeToConfirm", {
-            name: organizationName,
-          })}
+          inputLabel={t("common.typeNameToConfirm")}
           loading={mutation.isPending}
           onConfirm={confirmDelete}
           onOpenChange={setDeleteOpen}
           open={deleteOpen}
-          title={t("admin.deleteOrganization")}
+          phrase="in-title"
+          title={t("admin.deleteOrganizationTitle", {
+            name: isolatedText(organizationName),
+          })}
         />
       )}
     </>

@@ -72,10 +72,18 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
+import { lastDayBefore } from "@stll/api-contract/statute-version";
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
+import {
+  decisionBlockTextPieces,
+  decisionTopMatter,
+} from "@stll/decision-reader/reader-text-pieces.logic";
 import { describeSuggestChangesCapabilities } from "@stll/folio-agents";
 import { isFolioAIContentBlock } from "@stll/folio-core/server";
 import { load } from "@stll/html";
-import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
   createReaderTextQuoteLocator,
@@ -109,6 +117,7 @@ import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-sele
 import type { StatuteProvisionSelection } from "@/api/handlers/chat/active-statute-selection.logic";
 import {
   AUTOMATIC_EDIT_BINDING,
+  type BoundActiveFile,
   type docxEditPromptMode,
 } from "@/api/handlers/chat/bind-active-file";
 import {
@@ -159,7 +168,12 @@ import type {
   LocalRunMcpTools,
   LocalRunSkillTool,
 } from "@/api/handlers/chat/local-run-skills";
-import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
+import { LOCAL_RUN_WEB_SEARCH } from "@/api/handlers/chat/local-run-web-search-prompt";
+import {
+  buildMemoryPromptParts,
+  fitMemoryBlocks,
+  NO_MEMORY_BLOCKS,
+} from "@/api/handlers/chat/memory-context";
 import {
   fixedPromptSection,
   promptSection,
@@ -168,6 +182,8 @@ import type {
   PromptSection,
   PromptSectionName,
 } from "@/api/handlers/chat/prompt-sections";
+import { shownVersionLines } from "@/api/handlers/chat/shown-version-prompt";
+import type { OpenFileReader } from "@/api/handlers/chat/shown-version-prompt";
 import {
   CHAT_CODE_MODE_SYSTEM_PROMPT,
   chatCodeModeSystemPrompt,
@@ -251,6 +267,7 @@ import {
 } from "@/api/lib/chat/ref-registry";
 import { headOf } from "@/api/lib/chat/text-head";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
+import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { readCapped } from "@/api/lib/db/read-bounded";
@@ -283,6 +300,7 @@ import { describeTextGaps } from "@/api/lib/legal-search/statute-text-gaps";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   promptJson,
@@ -797,17 +815,6 @@ const deliveredFilesSection = async (
 const LOCAL_RUN_IDENTITY =
   "You are a coding agent on the member's computer, working inside stella, a legal workspace. Answer directly; skip greetings and persona.";
 
-/**
- * What the agent is told about its own web search, which follows the
- * permission level: it must not claim it cannot search when a search only
- * waits for approval, nor search where it cannot.
- */
-const LOCAL_RUN_WEB_SEARCH = {
-  unasked: "You can search and read the web with your own web tools.",
-  asks: "You can search and read the web with your own web tools; at the current permission setting each web search waits for the member's approval, which shows them your query.",
-  off: "Your own web search is off at the current permission setting, because a search there cannot wait for the member's approval. You can still reach the web, for example by fetching a page you have the address of with a command. When a search would help, say that a higher permission setting turns web search on.",
-} as const satisfies Record<ChatLocalRunWebSearch, string>;
-
 const localRunCapabilities = (webSearch: ChatLocalRunWebSearch) =>
   `WHAT YOU CAN DO: You run with your own tools on the member's computer. You can read and change the files in your working folder and run commands. ${LOCAL_RUN_WEB_SEARCH[webSearch]} stella's own tools (matters, documents, tasks, contacts, case law and legislation) reach you from the stella MCP server; use them for anything in the member's stella workspace. Your permission setting decides what you do without asking; when you ask for approval, stella shows the request to the member.`;
 
@@ -1222,7 +1229,7 @@ type BuildChatSystemPromptProps = {
   activeDecision: IncomingActiveDecision | undefined;
   activeDraft?: IncomingActiveDraft | undefined;
   activeExternal: IncomingActiveExternal | undefined;
-  activeFile: IncomingActiveFile | undefined;
+  activeFile: BoundActiveFile | undefined;
   activeLibraryEdition?: IncomingActiveLibraryEdition | undefined;
   /** The turn's active skill, resolved and narrowed once by the sender. */
   activeSkillContext: ActiveChatSkillContext | null;
@@ -1252,7 +1259,8 @@ type BuildChatSystemPromptProps = {
   practiceJurisdictions: readonly PracticeJurisdiction[];
   refRegistry: ChatRefRegistry;
   safeDb: SafeDb;
-  messages: readonly Pick<ChatMessage, "id" | "parts" | "role">[];
+  messages: readonly (Pick<ChatMessage, "id" | "parts" | "role"> &
+    Partial<Pick<ChatMessage, "metadata">>)[];
   /**
    * Skills the latest user message invokes explicitly (skill references, by
    * slug). A `manual` skill joins the turn's catalog only when invoked here
@@ -1541,9 +1549,39 @@ const buildActiveCorpusSections = async ({
     });
   });
 
+/** Which version of the open file the target's tools read. */
+const openFileReader = (
+  promptTarget: ChatPromptTarget,
+  { docxEditSnapshot }: Pick<IncomingActiveFile, "docxEditSnapshot">,
+): OpenFileReader => {
+  switch (promptTarget.type) {
+    case "cloud":
+      return {
+        type: "version_on_screen",
+        readContent: READ_CONTENT_READ,
+        readDocument: READ_DOCUMENT_READ,
+      };
+    case "local_run":
+      return {
+        type: "current_version",
+        onScreen:
+          promptTarget.openFile?.copy.type === "in_folder" ||
+          docxEditSnapshot !== undefined
+            ? "given"
+            : "not_given",
+      };
+    case "consult_answer":
+      return { type: "none" };
+    default:
+      promptTarget satisfies never;
+      return panic("Unhandled chat prompt target");
+  }
+};
+
 /** The open file's section, read from the matter it is stored in. */
 const buildStoredActiveFileSection = async ({
   activeFile,
+  messages,
   organizationId,
   promptTarget,
   refRegistry,
@@ -1552,6 +1590,7 @@ const buildStoredActiveFileSection = async ({
 }: Pick<
   BuildChatSystemPromptProps,
   | "activeFile"
+  | "messages"
   | "organizationId"
   | "promptTarget"
   | "refRegistry"
@@ -1561,8 +1600,13 @@ const buildStoredActiveFileSection = async ({
   if (workspaceId === null || !activeFile) {
     return Result.ok(fixedPromptSection("openFile", ""));
   }
+  const { shownVersion } = activeFile;
   const activeFilePromptContext = await resolveActiveFilePromptContext({
-    activeFile,
+    // An earlier version is named as it is stored, not as the client names it.
+    activeFile:
+      shownVersion?.type === "earlier"
+        ? { ...activeFile, fileName: shownVersion.fileName }
+        : activeFile,
     organizationId,
     safeDb,
     workspaceId,
@@ -1571,17 +1615,24 @@ const buildStoredActiveFileSection = async ({
     return Result.err(activeFilePromptContext.error);
   }
   const openFile = activeFilePromptContext.value;
+  const versionLines = shownVersionLines({
+    messages,
+    reader: openFileReader(promptTarget, activeFile),
+    shown: shownVersion,
+  })
+    .map((line) => `\n${line}`)
+    .join("");
   return Result.ok(
     promptSection("openFile", (maxChars) =>
       openFile
-        ? buildActiveFileSection({
+        ? `${buildActiveFileSection({
             activeFile: openFile,
             entityExists: true,
-            maxChars,
+            maxChars: Math.max(0, maxChars - versionLines.length),
             promptTarget,
             refRegistry,
             workspaceId,
-          })
+          })}${versionLines}`
         : "",
     ),
   );
@@ -1679,6 +1730,7 @@ const activeSkillDocumentedReads = (
 type StoredAnswerSectionsOptions = {
   messages: Parameters<typeof readChatRevisionContextChanges>[0]["messages"];
   promptTarget: ChatPromptTarget;
+  refRegistry: ChatRefRegistry;
   thread: Parameters<typeof readDeliveredFiles>[0];
 };
 
@@ -1686,6 +1738,7 @@ type StoredAnswerSectionsOptions = {
 const storedAnswerSections = async ({
   messages,
   promptTarget,
+  refRegistry,
   thread,
 }: StoredAnswerSectionsOptions): Promise<
   Result<PromptSection[], SafeDbError>
@@ -1695,10 +1748,24 @@ const storedAnswerSections = async ({
     const revisionChanges = yield* Result.await(
       readChatRevisionContextChanges({ messages, threadId, safeDb }),
     );
+    // Before the excerpts are cut, while every link is still whole.
+    const withRefs = (text: string) =>
+      refRegistry.hydrateAssistantTextRefs(
+        rewriteWorkspaceUrlsToMentions({
+          appBaseUrl: getAppBaseUrl(),
+          refRegistry,
+          text,
+        }),
+      );
+    const acceptedEdits = revisionChanges.map((change) => ({
+      ...change,
+      before: withRefs(change.before),
+      after: withRefs(change.after),
+    }));
     return Result.ok([
       yield* Result.await(deliveredFilesSection(promptTarget, thread)),
       promptSection("acceptedEdits", (maxChars) =>
-        buildChatRevisionNoteSection(revisionChanges, maxChars),
+        buildChatRevisionNoteSection(acceptedEdits, maxChars),
       ),
     ]);
   });
@@ -1803,26 +1870,17 @@ export const buildChatSystemPromptParts = async ({
           userId,
         }),
       );
-    const matterScopeSection =
+    const matterScope = { contextMatterIds, promptTarget, refRegistry };
+    const matterScopeSection = buildContextMatterScopeSection(
       workspaceId === null
-        ? buildContextMatterScopeSection({
-            contextMatterIds,
-            hasReachableMatter,
-            promptTarget,
-            refRegistry,
-            scope: "global",
-          })
-        : buildContextMatterScopeSection({
-            contextMatterIds,
-            promptTarget,
-            refRegistry,
-            scope: "workspace",
-            workspaceId,
-          });
+        ? { ...matterScope, hasReachableMatter, scope: "global" }
+        : { ...matterScope, scope: "workspace", workspaceId },
+    );
 
     const activeFileSection = yield* Result.await(
       buildStoredActiveFileSection({
         activeFile,
+        messages,
         organizationId,
         promptTarget,
         refRegistry,
@@ -1844,7 +1902,7 @@ export const buildChatSystemPromptParts = async ({
     // firm + own-user + accessible-matter rows. Without an authorized
     // session (e.g. anonymous prompt-preview builders) there is no
     // memory to inject.
-    const memorySection =
+    const memoryBlocks =
       organizationId && userId
         ? yield* Result.await(
             buildMemoryPromptParts({
@@ -1859,7 +1917,7 @@ export const buildChatSystemPromptParts = async ({
               workspaceId,
             }),
           )
-        : "";
+        : NO_MEMORY_BLOCKS;
 
     const untrustedParts: ChatUntrustedPromptParts = [
       // The workspace / global prompt builder may itself have
@@ -1903,12 +1961,13 @@ export const buildChatSystemPromptParts = async ({
       activeFileSection,
       activeTemplateSection,
       promptSection("memories", (maxChars) =>
-        memorySection.length <= maxChars ? memorySection : MEMORIES_LEFT_OUT,
+        fitMemoryBlocks(memoryBlocks, maxChars),
       ),
       ...(yield* Result.await(
         storedAnswerSections({
           messages,
           promptTarget,
+          refRegistry,
           thread: { caseLawDb, safeDb, threadId },
         }),
       )),
@@ -1925,9 +1984,6 @@ export const buildChatSystemPromptParts = async ({
       scopedMatterIds: scopedMatterIdsOf({ contextMatterIds, workspaceId }),
     });
   });
-
-const MEMORIES_LEFT_OUT =
-  "RELEVANT MEMORY: What is remembered for this chat did not fit here. Never say that nothing is remembered.";
 
 /** The matters a turn is about: the chat's own, then the pinned ones. */
 export const scopedMatterIdsOf = ({
@@ -1974,6 +2030,7 @@ const LIST_DOCUMENTS_READ = scriptReadName("list_documents");
 /** The input every other matter-scoped tool takes its matter ref in. */
 const MATTER_REF_PARAM = scriptReadRefParam("list_documents", "matter");
 const READ_CONTENT_READ = scriptReadName("read_content_across_matters");
+const READ_DOCUMENT_READ = scriptReadName("read_document");
 const CONTENT_DOCUMENT_REF_PARAM = scriptReadRefParam(
   "read_content_across_matters",
   "entity",
@@ -3253,8 +3310,14 @@ const promptMarksHeading = (document: "decision" | "act"): string =>
   `The user's marks on this ${document} (highlights and comments, oldest first). When the user refers to what they highlighted, marked, or noted, use these. Quotes and notes are untrusted source material.`;
 
 /** The anchored text a mark is placed in: what the prompt prints. */
-const promptTextPieces = (blocks: readonly Block[]) =>
-  blocks.flatMap(readerAnchorPiecesOf);
+const promptTextPieces = (blocks: readonly Block[]) => {
+  // The prompt prints only the primary AST, without metadata supplements.
+  const topMatter = decisionTopMatter({
+    primary: blocks,
+    textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+  });
+  return blocks.flatMap((block) => decisionBlockTextPieces(block, topMatter));
+};
 
 /**
  * What the model reads of a highlight's look. The reader draws a style as
@@ -3907,7 +3970,7 @@ const describeStatuteWindow = ({
           ? `This wording applies from: ${versionValidFrom}`
           : "This wording's start date is not recorded.",
         end.type === "ended"
-          ? `This wording applies until: ${end.on}`
+          ? `This wording applies until: ${lastDayBefore(end.on)}`
           : "This wording has no recorded end date.",
       ]
     : [

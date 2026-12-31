@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import { CONTROL_SIZE, type ControlSize } from "@stll/ui/control-size";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -135,17 +136,24 @@ const MemberConfirmation = ({
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button
-          disabled={busy}
-          disabledReason={t("chat.share.sharing")}
-          onClick={onBack}
-          variant="outline"
-        >
-          {t("common.back")}
-        </Button>
-        <Button loading={busy} onClick={onConfirm}>
-          {t("chat.share.action")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={busy}
+              disabledReason={t("chat.share.sharing")}
+              onClick={onBack}
+              variant="outline"
+            >
+              {t("common.back")}
+            </Button>
+          }
+          main={
+            <Button loading={busy} onClick={onConfirm}>
+              {t("chat.share.action")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );
@@ -766,19 +774,29 @@ const MatterConfirmation = ({
         )}
       </DialogPanel>
       <DialogFooter>
-        <Button
-          disabled={busy}
-          disabledReason={t("chat.share.sharing")}
-          onClick={onBack}
-          variant="outline"
-        >
-          {t("common.back")}
-        </Button>
-        <Button loading={busy || state.type === "loading"} onClick={onConfirm}>
-          {state.type === "error"
-            ? t("common.tryAgain")
-            : t("chat.share.action")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={busy}
+              disabledReason={t("chat.share.sharing")}
+              onClick={onBack}
+              variant="outline"
+            >
+              {t("common.back")}
+            </Button>
+          }
+          main={
+            <Button
+              loading={busy || state.type === "loading"}
+              onClick={onConfirm}
+            >
+              {state.type === "error"
+                ? t("common.tryAgain")
+                : t("chat.share.action")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );
@@ -835,7 +853,7 @@ const ShareRoleSelect = ({
       }}
       value={role ?? "none"}
     >
-      <SelectTrigger aria-label={label} className="w-28 shrink-0" size={size}>
+      <SelectTrigger aria-label={label} className="w-auto shrink-0" size={size}>
         <SelectValue>
           {role === null ? t("tasks.noAccess") : t(ROLE_LABEL_KEYS[role].label)}
         </SelectValue>

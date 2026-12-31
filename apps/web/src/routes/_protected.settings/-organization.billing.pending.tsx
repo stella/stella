@@ -9,8 +9,6 @@ import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
-import { RateCardSectionPending } from "@/routes/_protected.settings/organization/-components/organization/rate-card-section.pending";
-import { TimePolicyCardPending } from "@/routes/_protected.settings/organization/-components/organization/time-policy-card.pending";
 
 export const BillingSettingsShell = ({ children }: { children: ReactNode }) => (
   <>
@@ -88,6 +86,8 @@ export const NumberSeriesCardShell = ({
 
 export const NumberSeriesRowsPending = () => <ListItemSkeleton index={0} />;
 
+/** How many sellers there are is not known yet, so the cards under theirs
+ *  arrive with the page. */
 export const BillingSettingsPending = framePendingView(() => (
   <SettingsPagePending area="organization">
     <BillingSettingsShell>
@@ -101,28 +101,6 @@ export const BillingSettingsPending = framePendingView(() => (
       >
         <ListItemSkeleton index={0} />
       </SellerProfilesCardShell>
-      <RateCardSectionPending />
-      <VatRatesCardShell
-        action={
-          <ButtonFace size="sm" variant="ghost">
-            <PlusIcon />
-            <PendingText id="billing.vatRates.add" />
-          </ButtonFace>
-        }
-      >
-        <VatRateRowsPending />
-      </VatRatesCardShell>
-      <NumberSeriesCardShell
-        action={
-          <ButtonFace size="sm" variant="ghost">
-            <PlusIcon />
-            <PendingText id="billing.numberSeries.add" />
-          </ButtonFace>
-        }
-      >
-        <NumberSeriesRowsPending />
-      </NumberSeriesCardShell>
-      <TimePolicyCardPending />
     </BillingSettingsShell>
   </SettingsPagePending>
 ));

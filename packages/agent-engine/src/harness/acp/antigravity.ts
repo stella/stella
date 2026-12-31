@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { WEB_SEARCH_TOOL_BY_HARNESS } from "@stll/api-contract/chat-agent-permission-subject";
 import { Temporal } from "@stll/time";
 
 import type {
@@ -195,8 +196,7 @@ export const classifyAntigravityError = ({
       brokenSession: true,
     };
   }
-  const apiError = parseApiError(text);
-  if (stopReason === "refusal" || QUOTA_EXHAUSTED.test(text)) {
+  if (QUOTA_EXHAUSTED.test(text)) {
     return {
       failure: {
         type: "usage_limit",
@@ -206,51 +206,74 @@ export const classifyAntigravityError = ({
       brokenSession: false,
     };
   }
-  if (apiError === null) {
-    return null;
-  }
-  const [httpStatus, message, status] = apiError;
-  if (httpStatus === "401" || status === "UNAUTHENTICATED") {
-    return {
-      failure: {
-        type: "auth_required",
-        message:
-          message || "Antigravity is not signed in. Sign in and try again.",
-      },
-      brokenSession: false,
-    };
-  }
-  if (httpStatus === "429" || status === "RESOURCE_EXHAUSTED") {
-    return {
-      failure: {
-        type: "usage_limit",
-        message:
-          message || "You have reached your Antigravity quota for this period.",
-        resetsAt: parseResetAt(text, now),
-      },
-      brokenSession: false,
-    };
-  }
-  if (httpStatus === "404" && reachedModel) {
+  const apiError = parseApiError(text);
+  if (apiError !== null) {
+    const [httpStatus, message, status] = apiError;
+    if (httpStatus === "429" || status === "RESOURCE_EXHAUSTED") {
+      return {
+        failure: {
+          type: "usage_limit",
+          message:
+            message ||
+            "You have reached your Antigravity quota for this period.",
+          resetsAt: parseResetAt(text, now),
+        },
+        brokenSession: false,
+      };
+    }
+    if (httpStatus === "401" || status === "UNAUTHENTICATED") {
+      return {
+        failure: {
+          type: "auth_required",
+          message:
+            message || "Antigravity is not signed in. Sign in and try again.",
+        },
+        brokenSession: false,
+      };
+    }
+    if (httpStatus === "404" && reachedModel) {
+      return {
+        failure: {
+          type: "provider_error",
+          message:
+            message ||
+            "Antigravity hit a transient 404 error mid-turn. Send another message to continue.",
+          code: status || "NOT_FOUND",
+        },
+        brokenSession: false,
+      };
+    }
     return {
       failure: {
         type: "provider_error",
         message:
-          message ||
-          "Antigravity hit a transient 404 error mid-turn. Send another message to continue.",
-        code: status || "NOT_FOUND",
+          message || "Antigravity stopped this turn because of an error.",
+        code: status || httpStatus || "error",
       },
       brokenSession: false,
     };
   }
-  return {
-    failure: {
-      type: "provider_error",
-      message: message || "Antigravity stopped this turn because of an error.",
-      code: status || httpStatus || "error",
-    },
-    brokenSession: false,
-  };
+  if (stopReason === "refusal") {
+    if (/\b(?:QUOTA_EXHAUSTED|RESOURCE_EXHAUSTED|429)\b/u.test(text)) {
+      return {
+        failure: {
+          type: "usage_limit",
+          message: "You have reached your Antigravity quota for this period.",
+          resetsAt: parseResetAt(text, now),
+        },
+        brokenSession: false,
+      };
+    }
+    return {
+      failure: {
+        type: "provider_error",
+        message: "The agent refused to continue this request.",
+        code: "refusal",
+      },
+      brokenSession: false,
+    };
+  }
+  return null;
 };
 
 /** Removes `target` only if it is not a symlink; ignores missing or busy entries. */
@@ -396,6 +419,16 @@ export const ANTIGRAVITY: AcpAgentDefinition = {
   // later request of the saved session too.
   brokenSession: (message) => LOST_THINKING_SIGNATURE.test(message),
   toolOutlivesPrompt: antigravityCommandOutlivesPrompt,
+  // A connected server's tool comes as `call_mcp_tool` of kind `execute`,
+  // whatever its own name: that is in its input, as `ToolName` (1.6.5).
+  webSearchTool: {
+    name: WEB_SEARCH_TOOL_BY_HARNESS.antigravity,
+    kind: "search",
+    queryKey: "query",
+  },
+  // The site's name is only the link's text; the address behind it is opaque.
+  sourceLinkRedirect:
+    "https://vertexaisearch.cloud.google.com/grounding-api-redirect/",
   classifyErrorOutput: classifyAntigravityError,
   minimumVersion: null,
   // A probe's session would otherwise stay in the member's history.

@@ -22,6 +22,7 @@ import {
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import {
   McpAuthenticationError,
+  McpCredentialLimitedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
 
@@ -150,9 +151,9 @@ describe("machine credential stream revalidation", () => {
         expect(spent.requestCount).toBe(count);
         expect(spent.remaining).toBe(INITIAL_REMAINING - count);
       }
-      expect(await rejectionOf(credential.admit())).toBeInstanceOf(
-        McpAuthenticationError,
-      );
+      const limited = await rejectionOf(credential.admit());
+      expect(limited).toBeInstanceOf(McpCredentialLimitedError);
+      expect(limited).toHaveProperty("retryAfterMs", expect.any(Number));
       const exhausted = await credential.stored();
       for (let index = 0; index < repetitions; index++) {
         expect((await credential.revalidate()).userId).toBe(OWNER_ID);

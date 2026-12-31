@@ -20,7 +20,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { transactionRole } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
-import { deliveredCorrespondenceKey } from "@/api/lib/email/correspondence/uploaded-content";
 import {
   evaluateInboundAcceptance,
   type InboundFiler,
@@ -83,12 +82,6 @@ type AuthenticatedDelivery = Extract<
   PersistInboundDeliveryOptions["delivery"],
   { status: "refused" | "unchecked" | "candidate" }
 >;
-
-/** The key of the record this email has if an earlier attempt filed it. */
-const recordKeyOf = (delivery: AuthenticatedDelivery) =>
-  delivery.status === "candidate"
-    ? deliveredCorrespondenceKey(delivery.message)
-    : delivery.recordKey;
 
 type IsAmongFilersOptions = {
   tx: InboundTransaction;
@@ -422,7 +415,7 @@ export const createInboundMailStore =
                 ...listed,
                 workerRole,
                 notices,
-                recordKey: recordKeyOf(authenticated),
+                recordKey: authenticated.recordKey,
                 filedBy: authenticated.sender,
               })) ?? (await drop(reason));
             if (address.revokedAt || matter.status !== "active") {

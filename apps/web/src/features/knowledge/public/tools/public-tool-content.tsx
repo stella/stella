@@ -1,5 +1,3 @@
-import { lazy, Suspense } from "react";
-
 import { useTranslations } from "use-intl";
 
 import {
@@ -11,22 +9,31 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 
+import { framePart } from "@/components/frame-part";
 import { MarkdownSectionPending } from "@/features/knowledge/public/tools/markdown-page.pending";
 import {
   buildMcpConfigSnippet,
   githubSkillTreeUrl,
 } from "@/features/knowledge/public/tools/tool-detail.logic";
+import { pageStays } from "@/lib/account/page-stays";
 import { publicToolDownloadPath } from "@/lib/knowledge/public-tools-path";
 
-const ToolMarkdown = lazy(async () => ({
-  default: (await import("@/features/knowledge/public/tools/tool-markdown"))
-    .ToolMarkdown,
-}));
+const ToolMarkdown = framePart(
+  async () => ({
+    default: (await import("@/features/knowledge/public/tools/tool-markdown"))
+      .ToolMarkdown,
+  }),
+  "inline",
+  () => <MarkdownSectionPending />,
+);
 
-const CopyButton = lazy(async () => ({
-  default: (await import("@/features/knowledge/public/tools/copy-button"))
-    .CopyButton,
-}));
+const CopyButton = framePart(
+  async () => ({
+    default: (await import("@/features/knowledge/public/tools/copy-button"))
+      .CopyButton,
+  }),
+  "quiet",
+);
 
 /** The install button's place while it cannot act yet. */
 export const InstallButtonPlaceholder = () => {
@@ -54,6 +61,7 @@ export const DownloadAffordance = ({
           <a
             aria-label={t("common.download")}
             href={sanitizeHref(publicToolDownloadPath(entry.slug))}
+            onClick={() => pageStays("download")}
           />
         }
         variant="outline"
@@ -102,11 +110,7 @@ export const ToolContent = ({
   }
 
   if (markdown !== null) {
-    return (
-      <Suspense fallback={<MarkdownSectionPending />}>
-        <ToolMarkdown markdown={markdown} />
-      </Suspense>
-    );
+    return <ToolMarkdown markdown={markdown} />;
   }
 
   return (
@@ -146,9 +150,7 @@ const McpConfig = ({ entry }: { entry: LoadedEntryByKind<"mcp"> }) => {
         <Heading level={2} variant="label">
           {t("catalogue.configuration")}
         </Heading>
-        <Suspense fallback={null}>
-          <CopyButton text={snippet} />
-        </Suspense>
+        <CopyButton text={snippet} />
       </div>
       <p className="text-muted-foreground text-xs">
         {t("publicTools.mcpConfigHint")}

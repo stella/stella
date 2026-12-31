@@ -7,6 +7,7 @@ import { MEMORY_CONTENT_MAX_CHARS } from "@stll/api-contract/memory-search";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -28,6 +29,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@stll/ui/menu";
+import { Quote } from "@stll/ui/prose";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -359,6 +361,7 @@ export const MemoryRow = ({
           onConfirm={confirmRemoval}
           onOpenChange={setRemoving}
           open={removing}
+          phrase="in-label"
           title={t("deleteTitle")}
         />
       )}
@@ -494,28 +497,32 @@ function WidenMemoryDialog({
           <DialogDescription>{t("everywhere.description")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <blockquote
-            className="border-s-2 ps-3 text-sm whitespace-pre-wrap"
-            dir="auto"
-          >
+          <Quote variant="confirmation" dir="auto">
             {confirmingContent}
-          </blockquote>
+          </Quote>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose
-            render={
-              <Button
-                disabled={pending}
-                disabledReason={commonT("saving")}
-                variant="ghost"
-              />
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose
+                render={
+                  <Button
+                    disabled={pending}
+                    disabledReason={commonT("saving")}
+                    variant="ghost"
+                  />
+                }
+              >
+                {commonT("cancel")}
+              </DialogClose>
             }
-          >
-            {commonT("cancel")}
-          </DialogClose>
-          <Button loading={pending} onClick={confirm}>
-            {t("everywhere.action")}
-          </Button>
+            main={
+              <Button loading={pending} onClick={confirm}>
+                {t("everywhere.action")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

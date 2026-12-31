@@ -27,6 +27,7 @@ import {
   agentSkillLawMemberSettings,
   auditLogs,
   billingDraftUserSettings,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatThreadReaderStates,
   chatThreads,
@@ -479,6 +480,7 @@ const memberTables = {
   agentSkillLawMemberSettings,
   billingDraftUserSettings,
   desktopPresence,
+  agentPermissions: chatAgentPermissions,
   siteGrants: chatBrowserSiteGrants,
   readerStates: chatThreadReaderStates,
   mcpUserConnections,
@@ -668,6 +670,14 @@ const seedMemberState = async (
     desktopId: Bun.randomUUIDv7(),
     protocol: 1,
     version: "1.0.0",
+  });
+  await db.insert(chatAgentPermissions).values({
+    id: createSafeId<"chatAgentPermission">(),
+    organizationId,
+    userId,
+    harness: "antigravity",
+    subjectType: "web_search",
+    subjectKey: "",
   });
   await db.insert(chatBrowserSiteGrants).values({
     id: createSafeId<"chatBrowserSiteGrant">(),

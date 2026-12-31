@@ -9,6 +9,7 @@ import { useIsMounted } from "@stll/ui/effects";
 import { Sheet } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
+import { FileName } from "@/components/file-name";
 import { type OpenedFile, readOpenedFile } from "@/native/document-files";
 import { readPdfEngine } from "@/native/pdf-engine";
 import {
@@ -75,9 +76,9 @@ export const ReadOnlyPages = ({
   return (
     <View className="bg-background" style={styles.fill}>
       <View className="border-border flex-row items-center gap-2 border-b px-4 py-3">
-        <Text className="flex-1" numberOfLines={1} variant="rowTitle">
-          {fileName}
-        </Text>
+        <View className="flex-1">
+          <FileName name={fileName} variant="rowTitle" />
+        </View>
         {failed ? null : search.button}
         <Button onPress={onClose} size="sm" variant="ghost">
           {t("documentClose")}

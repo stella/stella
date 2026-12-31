@@ -17,12 +17,10 @@ import { Textarea } from "@stll/ui/textarea";
 import { registerActiveTurnStop } from "@/components/active-turn-stop";
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import { ChatAttachmentPreviewCard } from "@/components/chat-attachment-preview";
+import { chatComposerPrompt } from "@/components/chat-composer-prompt";
 import { ComposerAttachMenu } from "@/components/composer-attach-menu";
-import {
-  dictationClock,
-  DictationLevel,
-  KeptDictationBar,
-} from "@/components/dictate-button";
+import { dictationClock, KeptDictationBar } from "@/components/dictate-button";
+import { DictationSignal } from "@/components/dictation-signal";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -232,6 +230,7 @@ export const ChatComposer = ({
         // The raw draft, not the trimmed message: blank lines are still lines
         // the text must not squeeze between the controls.
         empty={draft === ""}
+        inlineStatus={dictation.phase !== "idle"}
         leading={
           dictation.phase === "idle" ? (
             <ComposerAttachMenu
@@ -254,28 +253,20 @@ export const ChatComposer = ({
         text={
           dictation.phase === "idle" ? (
             <Textarea
-              accessibilityLabel={prompt}
               appearance="composer"
               {...field.inputProps}
-              placeholder={prompt}
+              {...chatComposerPrompt(Platform.OS, draft, prompt)}
               testID="chat-draft-input"
               value={draft}
             />
           ) : (
-            <View className="flex-row items-center gap-2">
-              <Text
-                accessibilityLiveRegion="polite"
-                className={
-                  dictation.noSignal ? "flex-1" : "text-muted-foreground flex-1"
-                }
-                variant={dictation.noSignal ? "error" : "body"}
-              >
-                {dictationLine}
-              </Text>
-              {dictation.phase === "recording" ? (
-                <DictationLevel level={dictation.level} />
-              ) : null}
-            </View>
+            <DictationSignal
+              level={
+                dictation.phase === "recording" ? dictation.level : undefined
+              }
+              status={dictationLine}
+              warning={dictation.noSignal}
+            />
           )
         }
         trailing={

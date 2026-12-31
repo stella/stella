@@ -4,11 +4,19 @@ import { discoverClauseSlots } from "./discover-clause-slots";
 import { discoverTemplate } from "./discover-template";
 import { extractTextForPreview } from "./extract-text";
 
+type InspectTemplateDocumentOptions = {
+  readonly signal?: AbortSignal | undefined;
+  readonly deadlineAtMs?: number | undefined;
+};
+
 /** Keep marker checks and preview positions on the same cell-level paragraphs. */
-export const inspectTemplateDocument = async (file: ScannedFile) => {
+export const inspectTemplateDocument = async (
+  file: ScannedFile,
+  options?: InspectTemplateDocumentOptions,
+) => {
   const [{ paragraphs, charCount }, discovered, clauseSlots] =
     await Promise.all([
-      extractTextForPreview(file),
+      extractTextForPreview(file, options),
       discoverTemplate(file),
       discoverClauseSlots(file),
     ]);
@@ -30,13 +38,16 @@ export const inspectTemplateDocument = async (file: ScannedFile) => {
   return { paragraphs, charCount, discovered, clauseSlots };
 };
 
-export const renderTemplatePreview = async (file: ScannedFile) => {
+export const renderTemplatePreview = async (
+  file: ScannedFile,
+  options?: InspectTemplateDocumentOptions,
+) => {
   const {
     paragraphs,
     charCount,
     discovered: { structureErrors },
     clauseSlots,
-  } = await inspectTemplateDocument(file);
+  } = await inspectTemplateDocument(file, options);
   return {
     paragraphs,
     charCount,

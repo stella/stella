@@ -41,7 +41,7 @@ import {
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
-import { SubagentConversation } from "../step-output";
+import { isPlacedByReader, SubagentConversation } from "../step-output";
 import {
   HARNESS_TOOL_NAMES,
   nativeToolCall,
@@ -55,7 +55,8 @@ import {
   respondError,
   settlesWithin,
 } from "../turn-lifecycle";
-import type { AppServerClient, AppServerHandlers } from "./app-server-client";
+import type { AppServerClient } from "./app-server-client";
+import type { CodexMessageHandlers } from "./background";
 import {
   classifyTurnFailure,
   isAuthFailure,
@@ -171,7 +172,8 @@ type EarlyMessage =
       id: CodexRequestId;
       method: CodexServerRequestMethod;
       params: unknown;
-    };
+    }
+  | { kind: "permissions-widened" };
 
 type QuestionParams = v.InferOutput<
   (typeof CODEX_SERVER_REQUESTS)["item/tool/requestUserInput"]["params"]
@@ -360,6 +362,9 @@ const specialPlace = (place: CodexSpecialPlace, cwd: string): string => {
     case "slash_tmp":
       return "/tmp";
     case "project_roots":
+      if (isPlacedByReader(place.subpath ?? "")) {
+        return place.subpath ?? "";
+      }
       // Joined as written: a `..` in it may follow a link.
       return `${cwd}${path.sep}${place.subpath ?? ""}`;
     default:
@@ -496,12 +501,16 @@ export class CodexTurnSession {
   /** Plan updates reported so far in this turn. */
   private planUpdates = 0;
   private capacityRetries = 0;
+  /** Codex runs the session at more than was asked for. */
+  private widened = false;
   /**
    * Retries Codex announced since the turn last reported anything else:
    * the attempt a retry notice names. Codex states its count only in its
    * display text, which is not read.
    */
   private reconnects = 0;
+  /** Whether Codex announced a retry during this turn. */
+  private retried = false;
 
   private readonly lifecycle: HarnessTurnLifecycle<AppServerClient>;
   private readonly workspaceDir: string;
@@ -533,7 +542,7 @@ export class CodexTurnSession {
   }
 
   /** Handlers for the process; messages before `begin` are held. */
-  readonly handlers: AppServerHandlers = {
+  readonly handlers: CodexMessageHandlers = {
     notification: (method, params) => {
       // Whatever the app-server says, pinned or not, shows it is alive.
       this.lifecycle.heard();
@@ -565,11 +574,38 @@ export class CodexTurnSession {
       this.violation(message);
     },
     exit: (exit) => {
+      if (this.widened) {
+        // Before `begin` the start's own answer decides: `begin` tells what
+        // the turn did and then why it ended, or the start fails.
+        if (this.threadId !== null) {
+          this.failWidened();
+        }
+        return;
+      }
       if (this.failing !== null) {
         this.emit({ type: "turn.failed", failure: this.failing });
         return;
       }
       this.lifecycle.exited(exit);
+    },
+    permissionsWidened: () => {
+      // After its end the turn's process is not kept (`CodexProcess`).
+      if (this.lifecycle.ended) {
+        return;
+      }
+      this.widened = true;
+      if (this.threadId === null) {
+        // Told in its place among what the turn did before `begin`.
+        this.early.push({ kind: "permissions-widened" });
+      } else {
+        // Also between two native turns, so none is started any more.
+        this.failWidened();
+      }
+      // Not the usual gentle end: Codex could act unasked until it exits.
+      const { client } = this;
+      if (client !== null) {
+        this.detached(client.kill(), "codex-turn.permissions");
+      }
     },
   };
 
@@ -597,6 +633,17 @@ export class CodexTurnSession {
     this.release(options.turnId, options.startedAt);
   }
 
+  private failWidened() {
+    this.emit({
+      type: "turn.failed",
+      failure: {
+        type: "permissions_changed",
+        message:
+          "Codex stopped keeping to the permissions chosen for this run.",
+      },
+    });
+  }
+
   /** Route the native turn's messages, including those held until now. */
   private release(turnId: string, startedAt: number | null) {
     if (this.lifecycle.ended) {
@@ -609,10 +656,20 @@ export class CodexTurnSession {
       this.started.resolve(undefined);
     }
     for (const message of this.early.splice(0)) {
-      if (message.kind === "notification") {
-        this.notification(message.method, message.params);
-      } else {
-        this.request(message.id, message.method, message.params);
+      switch (message.kind) {
+        case "notification":
+          this.notification(message.method, message.params);
+          break;
+        case "request":
+          this.request(message.id, message.method, message.params);
+          break;
+        case "permissions-widened":
+          // Nothing Codex did from here on is the turn's.
+          this.failWidened();
+          return;
+        default:
+          message satisfies never;
+          panic("Unhandled early message");
       }
     }
   }
@@ -742,6 +799,7 @@ export class CodexTurnSession {
         // its reconnect schedule, then fail the same way.
         if (parsed.willRetry && !isAuthFailure(parsed.error)) {
           this.reconnects += 1;
+          this.retried = true;
           this.emit({
             type: "notice",
             notice: {
@@ -801,6 +859,9 @@ export class CodexTurnSession {
         }
         return;
       }
+      case "thread/settings/updated":
+        // The process compares it with what was asked (`CodexProcess`).
+        return;
       case "configWarning":
         // The warning's own text names the member's settings and files: the
         // chat says only that there was one.
@@ -847,7 +908,9 @@ export class CodexTurnSession {
     const { turn } = parsed;
     switch (turn.status) {
       case "completed": {
-        const answer = summaryAnswer(turn.items ?? []);
+        const answer = summaryAnswer(turn.items ?? [], {
+          preferLatest: this.retried,
+        });
         if (answer !== undefined) {
           this.emit({
             type: "text.completed",

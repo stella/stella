@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -127,21 +128,28 @@ const LetterheadActions = ({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={busy}
-              disabledReason={t("common.loading")}
-              onClick={() => {
-                if (replaceRevision !== null) {
-                  choose(replaceRevision);
-                  setReplaceRevision(null);
-                }
-              }}
-            >
-              {t("common.chooseFile")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  disabled={busy}
+                  disabledReason={t("common.loading")}
+                  onClick={() => {
+                    if (replaceRevision !== null) {
+                      choose(replaceRevision);
+                      setReplaceRevision(null);
+                    }
+                  }}
+                >
+                  {t("common.chooseFile")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </DialogPopup>
       </Dialog>
@@ -346,7 +354,7 @@ export const OrganizationLetterheadRow = () => {
             ? t("styleSets.compose.inUse")
             : describeUserError(error, t("common.letterhead.removeFailed"));
         }}
-        inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
+        inputLabel={t("common.typeWordsToConfirm", { words: title })}
         loading={mutation.isPending}
         onConfirm={async () => {
           if (removeRevision !== null) {
@@ -363,7 +371,8 @@ export const OrganizationLetterheadRow = () => {
           }
         }}
         open={removeRevision !== null && canEdit}
-        title={t("common.confirmAction")}
+        phrase="in-label"
+        title={t("common.letterhead.removeTitle")}
       />
     </>
   );

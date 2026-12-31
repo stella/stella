@@ -13,11 +13,11 @@ import { Text } from "@stll/ui/text";
 import { CommentForm } from "@/components/comment-form";
 import type { PeopleLoad, PeopleSource } from "@/components/comment-form";
 import { CommentRow } from "@/components/comment-row";
-import { SectionTitle } from "@/components/matter-team";
 import { useCan } from "@/components/role";
 import { useTaskMute } from "@/components/task-mute";
 import { useTaskMuteState } from "@/components/task-mute-state";
 import type { MuteStateLoad } from "@/components/task-mute-state";
+import type { TaskReads } from "@/components/task-reads";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -41,6 +41,8 @@ type TaskCommentsProps = {
   taskId: string;
 };
 
+type CommentReads = Pick<TaskReads, "comments" | "muteState" | "people">;
+
 type CommentLanding = {
   /** The comment the task was opened at, which stays marked. */
   commentId: string | undefined;
@@ -52,20 +54,19 @@ type CommentLanding = {
 export const TaskComments = ({
   commentId,
   onCommentShown,
+  reads,
   ...task
-}: TaskCommentsProps & CommentLanding) => {
+}: TaskCommentsProps & CommentLanding & { reads: CommentReads }) => {
   const t = useTranslations("tasks");
   const canComment = useCan({ comment: ["create"] });
   const { matterId, source, taskId } = task;
   const path = taskCommentsPath({ matterId, taskId });
   const conversation = { fetch, path, source };
-  const [comments, setComments] = useState<CommentsLoad>(async () =>
-    readComments(conversation, writtenCommentSchema),
-  );
-  const mute = useTaskMuteState(task);
+  const [comments, setComments] = useState<CommentsLoad>(reads.comments);
+  const mute = useTaskMuteState(task, reads.muteState);
   const readPeople = async () =>
     await listTaskPeople({ fetch, matterId, source });
-  const [load, setLoad] = useState<PeopleLoad>(readPeople);
+  const [load, setLoad] = useState<PeopleLoad>(reads.people);
   const people = {
     load,
     reload: () => {
@@ -80,7 +81,7 @@ export const TaskComments = ({
 
   return (
     <View className="gap-2">
-      <Suspense fallback={<SectionTitle title={t("comments.title")} />}>
+      <Suspense fallback={<Text variant="section">{t("comments.title")}</Text>}>
         <CommentsHeader load={mute.load} onRetry={mute.reload} task={task} />
       </Suspense>
       <Suspense fallback={<Loader />}>
@@ -149,7 +150,7 @@ const CommentsHeader = ({
   return (
     <>
       <View className="flex-row items-center justify-between gap-2">
-        <SectionTitle title={t("comments.title")} />
+        <Text variant="section">{t("comments.title")}</Text>
         {Result.isError(loaded) ? (
           <MuteReadFailure error={loaded.error} onRetry={onRetry} />
         ) : (
@@ -165,8 +166,9 @@ const CommentsHeader = ({
                   : NOTIFICATION_MUTE_STATE.muted,
               );
             }}
+            className={muted ? "" : "size-11 items-end justify-center"}
             size={muted ? "sm" : "icon"}
-            variant={muted ? "secondary" : "ghost"}
+            variant={muted ? "secondary" : "plain"}
           >
             {muted ? (
               <>

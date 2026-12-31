@@ -18,7 +18,6 @@
 
 use std::{
   collections::{BTreeMap, BTreeSet},
-  future::Future,
   sync::OnceLock,
   time::Duration,
 };
@@ -1024,7 +1023,7 @@ fn client() -> Result<&'static DesktopHttpClient, String> {
 
 /// What cleanup asks for besides the transcript.
 #[derive(Clone, Copy)]
-struct Asked<'a> {
+pub(crate) struct Asked<'a> {
   locale: Option<&'a str>,
   languages: &'a [&'a str],
   vocabulary: &'a [String],
@@ -1032,6 +1031,27 @@ struct Asked<'a> {
   form: CleanupForm,
   custom_instructions: Option<&'a str>,
   model: Option<&'a str>,
+}
+
+impl<'a> Asked<'a> {
+  pub(crate) fn from_preferences(
+    locale: Option<&'a str>,
+    languages: &'a [&'a str],
+    vocabulary: &'a [String],
+    context: &'a CleanupContext,
+    form: CleanupForm,
+    preferences: &'a CleanupPreferences,
+  ) -> Self {
+    Self {
+      locale,
+      languages,
+      vocabulary,
+      context,
+      form,
+      custom_instructions: preferences.custom_instructions.as_deref(),
+      model: preferences.model.as_deref(),
+    }
+  }
 }
 
 fn cleanup_request<'a>(transcript: &'a str, asked: &Asked<'a>) -> CleanupRequest<'a> {
@@ -1046,6 +1066,13 @@ fn cleanup_request<'a>(transcript: &'a str, asked: &Asked<'a>) -> CleanupRequest
     custom_instructions: asked.custom_instructions,
     model: asked.model,
   }
+}
+
+pub(crate) fn request_json(
+  transcript: &str,
+  asked: &Asked<'_>,
+) -> Result<serde_json::Value, serde_json::Error> {
+  serde_json::to_value(cleanup_request(transcript, asked))
 }
 
 async fn post(
@@ -1261,7 +1288,7 @@ async fn request_here(
     model: None,
     ..*asked
   };
-  let request = serde_json::to_value(cleanup_request(transcript, &here))
+  let request = request_json(transcript, &here)
     .map_err(|_error| LocalSkip::Missed(Missed::cold(LocalMiss::Failed)))?;
   let segments = dictation_local_cleanup::clean_up(app, permission, request).await?;
   accepted_here(transcript, segments, asked.form)
@@ -1278,19 +1305,6 @@ fn accepted_here(
   parse_segments(&body)
     .ok()
     .filter(|segments| plausible(transcript, segments, form))
-}
-
-/// Runs `future` on the shared runtime from a plain thread, for at most
-/// `limit`. The timer is built inside the runtime: created on the calling
-/// thread, which has no runtime of its own, it would panic.
-pub(crate) fn bounded<T>(
-  limit: Duration,
-  future: impl Future<Output = T>,
-) -> Option<T> {
-  tauri::async_runtime::block_on(
-    async move { tokio::time::timeout(limit, future).await },
-  )
-  .ok()
 }
 
 /// What one cleanup came to.
@@ -1336,15 +1350,14 @@ pub fn clean_up(
     return CleanedUp::none(Cleanup::Skipped);
   };
   let form = dictation::cleanup_form(app);
-  let asked = Asked {
-    locale: locale_hint(crate::i18n::active_locale()),
+  let asked = Asked::from_preferences(
+    locale_hint(crate::i18n::active_locale()),
     languages,
     vocabulary,
     context,
     form,
-    custom_instructions: preferences.custom_instructions.as_deref(),
-    model: preferences.model.as_deref(),
-  };
+    preferences,
+  );
   let place = dictation::local_cleanup_settings(app).place;
   let (_waiting, skipped) = Waiting::begin(app);
   let mut race = Race::start();
@@ -1656,22 +1669,6 @@ mod tests {
   }
 
   #[test]
-  fn the_bounded_wait_runs_from_a_thread_without_a_runtime() {
-    let outcome = std::thread::spawn(|| {
-      // A future that never finishes can only end by the limit firing.
-      let pending = bounded(
-        Duration::from_millis(50),
-        std::future::pending::<Result<Vec<Segment>, String>>(),
-      );
-      let ready = bounded(Duration::from_secs(1), async { 7 });
-      (pending, ready)
-    })
-    .join()
-    .expect("a plain dictation thread must not panic");
-    assert_eq!(outcome, (None, Some(7)));
-  }
-
-  #[test]
   fn without_a_cleaned_answer_the_raw_transcript_is_typed_exactly() {
     let raw = dictation_format::raw("nový řádek a tedy");
     for class in [AppClass::Rich, AppClass::Chat, AppClass::Terminal] {
@@ -1778,6 +1775,7 @@ mod tests {
         organization_id: "org_fixture".into(),
       },
       account: crate::types::LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: chrono::Utc::now().to_rfc3339(),

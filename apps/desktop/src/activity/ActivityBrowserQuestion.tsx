@@ -15,19 +15,19 @@ import type {
 } from "./activity-types";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import {
-  captureModeCommands,
   dismissedBrowserKey,
+  titleChoiceCommands,
   undecidedBrowser,
 } from "./capture-modes";
-import type { CaptureModeCommand } from "./capture-modes";
+import type { TitleChoiceCommand } from "./capture-modes";
 
 type BrowserChoice = "titles" | "appOnly";
 
 type BrowserOutcome = { browser: ActivityAppExclusion; choice: BrowserChoice };
 
 type RunBrowserCommand = (
-  command: CaptureModeCommand["command"],
-  args: CaptureModeCommand["args"],
+  command: TitleChoiceCommand["command"],
+  args: TitleChoiceCommand["args"],
   onSuccess: () => void,
   onFailure: () => void,
 ) => void;
@@ -92,7 +92,7 @@ export const BrowserQuestion = ({
     );
   }
   const answer = (choice: BrowserChoice) => {
-    const [first, ...rest] = captureModeCommands(snapshot, browser, choice);
+    const [first, ...rest] = titleChoiceCommands(snapshot, browser, choice);
     const settle = () => {
       state.dismiss(browser);
       state.setOutcome({ browser, choice });
@@ -102,8 +102,8 @@ export const BrowserQuestion = ({
       return;
     }
     const send = (
-      next: CaptureModeCommand,
-      remaining: CaptureModeCommand[],
+      next: TitleChoiceCommand,
+      remaining: TitleChoiceCommand[],
       done: (taken: boolean) => void,
     ) => {
       onCommand(

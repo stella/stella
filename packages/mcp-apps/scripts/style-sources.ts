@@ -117,7 +117,10 @@ export const reachedStyleSources = ({
       );
       if (resolved.isOk()) {
         const target = resolved.value;
-        if (isPathInside(root, target) && !target.includes("/node_modules/")) {
+        if (
+          isPathInside(root, target) &&
+          !repoRelativePath(root, target).includes("node_modules/")
+        ) {
           pending.push(target);
         }
       } else if (

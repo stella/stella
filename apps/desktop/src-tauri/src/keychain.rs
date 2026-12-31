@@ -189,55 +189,74 @@ fn ensure_default_store() -> Result<(), String> {
 
 fn set_default_store() -> Result<(), String> {
   let config = HashMap::new();
-  set_platform_default_store(&config).map_err(|e| format!("keychain store error: {e}"))
+  platform_store::set_default(&config).map_err(|e| format!("keychain store error: {e}"))
 }
 
-#[cfg(target_os = "macos")]
-fn set_platform_default_store(
-  config: &HashMap<&str, &str>,
-) -> keyring_core::Result<()> {
-  keyring_core::set_default_store(
-    apple_native_keyring_store::keychain::Store::new_with_configuration(config)?,
-  );
-  Ok(())
+/// Tests keep credentials in memory. Their build does not contain the way to
+/// the keychain of the person running them, so no test has to avoid it.
+#[cfg(any(test, feature = "allocation-tests"))]
+#[expect(
+  clippy::disallowed_methods,
+  reason = "this module chooses the credential store"
+)]
+mod platform_store {
+  use std::collections::HashMap;
+
+  pub(super) fn set_default(_config: &HashMap<&str, &str>) -> keyring_core::Result<()> {
+    keyring_core::set_default_store(keyring_core::mock::Store::new()?);
+    Ok(())
+  }
 }
 
-#[cfg(target_os = "windows")]
-fn set_platform_default_store(
-  config: &HashMap<&str, &str>,
-) -> keyring_core::Result<()> {
-  keyring_core::set_default_store(
-    windows_native_keyring_store::Store::new_with_configuration(config)?,
-  );
-  Ok(())
-}
+#[cfg(all(feature = "allocation-tests", not(debug_assertions)))]
+compile_error!("allocation-tests keeps credentials in memory only");
 
-#[cfg(target_os = "linux")]
-fn set_platform_default_store(
-  config: &HashMap<&str, &str>,
-) -> keyring_core::Result<()> {
-  keyring_core::set_default_store(
-    zbus_secret_service_keyring_store::Store::new_with_configuration(config)?,
-  );
-  Ok(())
-}
+#[cfg(not(any(test, feature = "allocation-tests")))]
+#[cfg_attr(
+  any(target_os = "linux", target_os = "macos", target_os = "windows"),
+  expect(
+    clippy::disallowed_methods,
+    reason = "this module chooses the credential store"
+  )
+)]
+mod platform_store {
+  use std::collections::HashMap;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-fn set_platform_default_store(
-  _config: &HashMap<&str, &str>,
-) -> keyring_core::Result<()> {
-  Err(Error::NotSupportedByStore(
-    "stella desktop keychain is only supported on Linux, macOS, and Windows"
-      .to_string(),
-  ))
+  #[cfg(target_os = "macos")]
+  pub(super) fn set_default(config: &HashMap<&str, &str>) -> keyring_core::Result<()> {
+    keyring_core::set_default_store(
+      apple_native_keyring_store::keychain::Store::new_with_configuration(config)?,
+    );
+    Ok(())
+  }
+
+  #[cfg(target_os = "windows")]
+  pub(super) fn set_default(config: &HashMap<&str, &str>) -> keyring_core::Result<()> {
+    keyring_core::set_default_store(
+      windows_native_keyring_store::Store::new_with_configuration(config)?,
+    );
+    Ok(())
+  }
+
+  #[cfg(target_os = "linux")]
+  pub(super) fn set_default(config: &HashMap<&str, &str>) -> keyring_core::Result<()> {
+    keyring_core::set_default_store(
+      zbus_secret_service_keyring_store::Store::new_with_configuration(config)?,
+    );
+    Ok(())
+  }
+
+  #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+  pub(super) fn set_default(_config: &HashMap<&str, &str>) -> keyring_core::Result<()> {
+    Err(keyring_core::Error::NotSupportedByStore(
+      "stella desktop keychain is only supported on Linux, macOS, and Windows"
+        .to_string(),
+    ))
+  }
 }
 
 /// Store a session token in the OS keychain.
 pub fn store_token(session_id: &str, token: &str) -> Result<(), String> {
-  // A test never writes to the keychain of the person running it.
-  if cfg!(test) {
-    return Ok(());
-  }
   entry(session_id)?
     .set_password(token)
     .map_err(|e| format!("keychain store error: {e}"))
@@ -537,6 +556,27 @@ pub(crate) async fn delete_account_device_key() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn tests_keep_credentials_in_memory() {
+    ensure_default_store().unwrap();
+    let store = keyring_core::get_default_store().unwrap();
+    assert!(store.as_any().is::<keyring_core::mock::Store>());
+  }
+
+  #[tokio::test]
+  async fn a_stored_token_is_read_back_and_deleted() {
+    let id = uuid::Uuid::new_v4().to_string();
+    let read = || get_token_with_timeout(&id, std::time::Duration::from_secs(5));
+    assert_eq!(read().await.unwrap(), None);
+    store_token(&id, "first").unwrap();
+    store_token(&id, "second").unwrap();
+    assert_eq!(read().await.unwrap().as_deref(), Some("second"));
+    delete_token(&id).unwrap();
+    assert_eq!(read().await.unwrap(), None);
+    // Deleting what is not there is not a failure.
+    delete_token(&id).unwrap();
+  }
 
   #[test]
   fn local_data_keys_keep_their_keychain_accounts() {

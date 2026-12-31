@@ -71,6 +71,8 @@ export const AUDIT_RESOURCE_TYPE = {
   DATA_EXPORT: "data_export",
   CHAT_TOOL_EXECUTION: "chat_tool_execution",
   CHAT_TOOL_GRANT: "chat_tool_grant",
+  /** What a member lets an agent on their computer do without asking. */
+  CHAT_AGENT_PERMISSION: "chat_agent_permission",
   /** A standing approval for chat's browser actions on one website. */
   CHAT_BROWSER_SITE_GRANT: "chat_browser_site_grant",
   /** A research note the agent keeps about one website's mechanics. */

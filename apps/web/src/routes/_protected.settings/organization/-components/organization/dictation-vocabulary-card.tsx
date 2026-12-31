@@ -146,6 +146,8 @@ export const DictationVocabularyCard = () => {
       mutationFn: async ({ ids }) => await deleteDictationTerms(ids),
     }),
     onSuccess: ({ deleted, failure }) => {
+      // Together: the question names how many are selected.
+      setConfirmingDelete(false);
       setSelected(new Set());
       if (deleted > 0 || failure === null) {
         stellaToast.add({
@@ -190,6 +192,7 @@ export const DictationVocabularyCard = () => {
         { type: "text/plain;charset=utf-8" },
       ),
       t("settings.organization.dictation.exportFileName"),
+      "non-word",
     );
   };
   const toggle = (id: DictationVocabularyTerm["id"], checked: boolean) => {
@@ -386,6 +389,7 @@ export const DictationVocabularyCard = () => {
           number: String(selected.size),
         })}
         loading={remove.isPending}
+        phrase="in-label"
         onConfirm={removeSelected}
         onOpenChange={setConfirmingDelete}
         open={confirmingDelete}

@@ -12,6 +12,7 @@ import {
   normalizeApiError,
 } from "@stll/api-contract";
 import type { ApiErrorInput } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import {
   AlertDialog,
@@ -23,6 +24,8 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import {
   useDebouncedCallback,
   useExternalSyncEffect,
@@ -113,7 +116,12 @@ import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -138,6 +146,7 @@ import {
   playbookDetailOptions,
 } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { usePlaybookNavStore } from "@/stores/knowledge/playbook-nav-store";
@@ -354,7 +363,7 @@ const PlaybookConflictNotice = ({
   const lines: string[] = [];
   const field = (label: string, value: string) => {
     const text = value.trim() || t("common.empty");
-    lines.push(`${label}: \u2068${text}\u2069`);
+    lines.push(`${label}: ${isolatedText(text)}`);
   };
   if (saved.name.trim() !== mine.name.trim()) {
     field(t("common.name"), saved.name);
@@ -441,7 +450,9 @@ const readEditorServer = async ({
         queryKey: options.queryKey,
         exact: true,
       });
-      return await queryClient.query({ ...options, staleTime: 0 });
+      return await readUnlessOffline(
+        async () => await queryClient.query({ ...options, staleTime: 0 }),
+      );
     },
     catch: (error) => error,
   });
@@ -960,9 +971,7 @@ const PlaybookDetailsToggle = ({
         onClick={onToggle}
       >
         {t("common.details")}
-        <ChevronDownIcon
-          className={cn("size-3.5", detailsOpen && "rotate-180")}
-        />
+        <DisclosureChevron className="size-3.5" open={detailsOpen} />
       </Button>
     </>
   );
@@ -1715,6 +1724,10 @@ const PlaybookEditorForm = ({
       organizationId,
       playbookId,
       onReadError: (error) => {
+        // Read only after a refused or failed save, which has its own notice.
+        if (isUnconfirmedWriteError(error)) {
+          return;
+        }
         notifyUserError(error, t("common.unexpectedError"), {
           description: userErrorFromThrown(error, t("common.unexpectedError")),
         });
@@ -2160,19 +2173,26 @@ const PlaybookEditorForm = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  onClick={confirmConvertToExtract}
-                  variant="destructive"
-                />
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-            >
-              {t("knowledge.playbooks.convertToExtract")}
-            </AlertDialogClose>
+              main={
+                <AlertDialogClose
+                  render={
+                    <Button
+                      onClick={confirmConvertToExtract}
+                      variant="destructive"
+                    />
+                  }
+                >
+                  {t("knowledge.playbooks.convertToExtract")}
+                </AlertDialogClose>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

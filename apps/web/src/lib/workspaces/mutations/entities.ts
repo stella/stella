@@ -1,4 +1,4 @@
-import type { NetworkMode, QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -27,9 +27,11 @@ import {
   resourceMutation,
   useResourceMutation,
 } from "@/lib/workspace-realtime";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.logic";
 import {
   captureDeleteAttempt,
+  isUnsavedTextRefusal,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
 
@@ -41,18 +43,10 @@ type CreateEntitiesVars = {
   name: string;
 };
 
-type UseCreateEntitiesOptions = {
-  /** `always` fails at once without a connection instead of waiting for one. */
-  networkMode?: NetworkMode;
-};
-
-export const useCreateEntities = ({
-  networkMode = "online",
-}: UseCreateEntitiesOptions = {}) => {
+export const useCreateEntities = () => {
   const analytics = useAnalytics();
 
   return useIdempotentMutation({
-    networkMode,
     mutationFn: async (
       { workspaceId, ...body }: CreateEntitiesVars,
       request,
@@ -95,19 +89,20 @@ export const useDeleteEntities = () => {
   };
   const mutation = useResourceMutation({
     resource: { mutation: "deleteEntities" },
-    // An offline delete must not resume under a different account.
-    networkMode: "always",
     retry: false,
     meta: { showsAhead: [] },
     onMutate: (selection: DeleteEntitiesVars) =>
       captureDeleteAttempt(queryClient, selection),
     mutationFn: async (selection: DeleteEntitiesVars) => {
-      const { workspaceId, entityIds } = selection;
+      const { workspaceId, entityIds, confirmedUnsavedText } = selection;
       const attempt = captureDeleteAttempt(queryClient, selection);
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .delete({
           entityIds: entityIds.map((entityId) => toSafeId<"entity">(entityId)),
+          ...(confirmedUnsavedText === undefined
+            ? {}
+            : { confirmedUnsavedText }),
         });
 
       unwrapApiResponse(response);
@@ -129,7 +124,16 @@ export const useDeleteEntities = () => {
         type: "success",
       });
     },
-    onError: (error, _selection, attempt): void => {
+    onError: (error, { workspaceId, entityIds, name }, attempt): void => {
+      // Text saved since the question: nothing was deleted, so ask again.
+      if (isUnsavedTextRefusal(error)) {
+        if (attempt?.isCurrent()) {
+          useEntityDeletionStore
+            .getState()
+            .ask({ workspaceId, entityIds, name, askedAgain: true });
+        }
+        return;
+      }
       analytics.captureError(error, {
         fingerprintKey: "useDeleteEntities:failure",
         scope: { type: "handler", handlerId: "useDeleteEntities:failure" },
@@ -285,6 +289,8 @@ export const useRenameEntity = (
   });
 
   const mutation = useMutation({
+    // The rename field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     meta: { showsAhead: [] },
     onMutate: async ({
       workspaceId,

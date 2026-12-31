@@ -1,7 +1,7 @@
 type VersionRefreshBoundary = {
   currentPathname: string;
-  detectedPathname: string;
-  hasUnsavedWork: boolean;
+  previousPathname: string;
+  isReloadHeld: boolean;
 };
 
 /**
@@ -12,22 +12,22 @@ type VersionRefreshBoundary = {
  */
 export const shouldRefreshAfterNavigation = ({
   currentPathname,
-  detectedPathname,
-  hasUnsavedWork,
+  previousPathname,
+  isReloadHeld,
 }: VersionRefreshBoundary): boolean =>
-  currentPathname !== detectedPathname && !hasUnsavedWork;
+  currentPathname !== previousPathname && !isReloadHeld;
 
 type HiddenRefreshBoundary = {
   visibilityState: DocumentVisibilityState;
-  hasUnsavedWork: boolean;
+  isReloadHeld: boolean;
 };
 
 /**
- * A hidden tab with nothing unsaved can reload without the user seeing it or
- * losing work.
+ * A hidden tab with nothing typed or unsaved can reload without the user
+ * seeing it or losing work.
  */
 export const shouldRefreshWhenHidden = ({
   visibilityState,
-  hasUnsavedWork,
+  isReloadHeld,
 }: HiddenRefreshBoundary): boolean =>
-  visibilityState === "hidden" && !hasUnsavedWork;
+  visibilityState === "hidden" && !isReloadHeld;

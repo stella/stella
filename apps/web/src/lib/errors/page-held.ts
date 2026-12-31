@@ -1,14 +1,11 @@
 import { panic } from "better-result";
 
-import { stellaToast } from "@stll/ui/toast";
-
 import { getCoreTranslator, getTranslator } from "@/i18n/translator";
+import { pageNotices } from "@/lib/account/page-notices";
 import { APIError, isPageRefusal } from "@/lib/errors/api";
 
-const PAGE_HELD_TOAST_ID = "page-held";
-
 type OtherOrganizationNotice = {
-  readonly reason: "save-refused" | "elsewhere";
+  readonly reason: "save-refused" | "send-refused" | "elsewhere";
   /** Null while the page has not read the name of its organization. */
   readonly organizationName: string | null;
   /** Opens the page's organization again; null once that was refused. */
@@ -22,11 +19,19 @@ type OtherOrganizationNotice = {
 
 type PageHeldNotice =
   | OtherOrganizationNotice
+  | {
+      readonly reason: "company-sign-in";
+      readonly organizationName: string | null;
+      readonly signIn: () => void;
+    }
   /** Nothing can be saved here any more; the text stays to be copied. */
   | { readonly reason: "no-organization"; readonly goOn: () => void };
 
 /** What the notice says while the page is held; null for any other page. */
 let notice: PageHeldNotice | null = null;
+// A later refusal or a late list of names changes the wording, not whether
+// this page's organization can be reopened.
+let returnRefused = false;
 
 const descriptionOf = ({
   reason,
@@ -36,6 +41,8 @@ const descriptionOf = ({
   const t = getCoreTranslator();
   const canSwitchBack = organizationName !== null && switchBack !== null;
   switch (reason) {
+    case "send-refused":
+      return t("session.otherOrganization.notSent");
     case "save-refused":
       return canSwitchBack
         ? t("session.otherOrganization.unsavedUntilSwitchBack", {
@@ -56,17 +63,41 @@ const descriptionOf = ({
 
 const raise = (shown: PageHeldNotice) => {
   const t = getCoreTranslator();
+  if (shown.reason === "company-sign-in") {
+    pageNotices.setState({
+      heldBusy: false,
+      held: {
+        compact: true,
+        title: t("session.otherOrganization.title"),
+        description:
+          shown.organizationName === null
+            ? t("session.otherOrganization.signInToSaveUnnamed")
+            : t("session.otherOrganization.signInToSave", {
+                organization: shown.organizationName,
+              }),
+
+        action: {
+          label: t("session.signIn"),
+          onClick: () => {
+            shown.signIn();
+            pageNotices.setState({ heldBusy: false });
+          },
+        },
+      },
+    });
+    return;
+  }
   if (shown.reason === "no-organization") {
-    stellaToast.add({
-      id: PAGE_HELD_TOAST_ID,
-      title: t("session.noOrganization.title"),
-      description: t("session.noOrganization.description"),
-      type: "warning",
-      timeout: 0,
-      action: {
-        label: getTranslator()("onboarding.continue"),
-        onClick: shown.goOn,
-        resultReportedInToast: true,
+    pageNotices.setState({
+      // The person is signed in: an empty page may have said otherwise.
+      expired: null,
+      held: {
+        title: t("session.noOrganization.title"),
+        description: t("session.noOrganization.description"),
+        action: {
+          label: getTranslator()("onboarding.continue"),
+          onClick: shown.goOn,
+        },
       },
     });
     return;
@@ -79,6 +110,7 @@ const raise = (shown: PageHeldNotice) => {
           label: t("session.otherOrganization.continueIn", {
             organization: continueInOther.organizationName,
           }),
+          name: continueInOther.organizationName,
           onClick: continueInOther.open,
         };
   const back =
@@ -89,43 +121,74 @@ const raise = (shown: PageHeldNotice) => {
           onClick: switchBack,
         };
   const action = back ?? other;
-  stellaToast.add({
-    id: PAGE_HELD_TOAST_ID,
-    title: t("session.otherOrganization.title"),
-    description: descriptionOf(shown),
-    type: "warning",
-    timeout: 0,
-    action:
-      action === null
-        ? undefined
-        : {
-            ...action,
-            ...(back !== null && other !== null ? { alternative: other } : {}),
-            resultReportedInToast: true,
-          },
+  pageNotices.setState({
+    held: {
+      title: t("session.otherOrganization.title"),
+      description: descriptionOf(shown),
+      compact: shown.organizationName !== null && back !== null,
+      action:
+        action === null
+          ? undefined
+          : {
+              ...action,
+              ...(back !== null && other !== null
+                ? { alternative: other }
+                : {}),
+            },
+    },
   });
 };
 
 /** Shows the notice of a held page and keeps it for its next refused save. */
 export const showPageHeldNotice = (next: PageHeldNotice): void => {
-  notice = next;
-  raise(next);
+  // The list can finish refreshing after the server refused a switch. It
+  // can name the organizations, but cannot make switching available again.
+  if (
+    notice?.reason === "company-sign-in" &&
+    (next.reason === "elsewhere" ||
+      next.reason === "save-refused" ||
+      next.reason === "send-refused")
+  ) {
+    raise(notice);
+    return;
+  }
+  notice =
+    returnRefused &&
+    next.reason !== "no-organization" &&
+    next.reason !== "company-sign-in"
+      ? { ...next, switchBack: null }
+      : next;
+  raise(notice);
 };
 
 /** Takes the notice off the screen; the next refused save shows it again. */
 export const hidePageHeldNotice = (): void => {
-  stellaToast.close(PAGE_HELD_TOAST_ID);
+  pageNotices.setState({ held: null, heldBusy: false });
 };
 
 /** Shows the notice of a page that is still held again. */
 export const reshowPageHeldNotice = (): void => {
+  pageNotices.setState({ heldBusy: false });
   if (notice !== null) {
     raise(notice);
   }
 };
 
+export const refusePageSwitchBack = (): void => {
+  returnRefused = true;
+  if (
+    notice !== null &&
+    notice.reason !== "no-organization" &&
+    notice.reason !== "company-sign-in"
+  ) {
+    notice = { ...notice, switchBack: null };
+  }
+  reshowPageHeldNotice();
+};
+
 /** The page is no longer held. */
 export const endPageHeldNotice = (): void => {
+  returnRefused = false;
   notice = null;
   hidePageHeldNotice();
 };

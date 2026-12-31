@@ -6,9 +6,13 @@ const resize = async (page: Page, width: number) =>
   await page.getByTestId("panel").evaluate((panel, w) => {
     panel.style.width = `${w}px`;
   }, width);
+// WebKit on a Mac passes over buttons with Tab alone.
+const nextButtonKey = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 
 for (const rtl of [false, true]) {
   test(`@webkit focus, form and reading order survive a narrow panel, rtl=${rtl}`, async ({
+    browserName,
     page,
   }) => {
     await page.goto(rtl ? `${path}?rtl` : path);
@@ -35,7 +39,7 @@ for (const rtl of [false, true]) {
     await expect(footer).toHaveAttribute("data-layout", "stack");
     await expect(buttons).toHaveText([save, cancel, remove]);
     await expect(buttons.first()).toBeFocused();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(nextButtonKey(browserName));
     await expect(buttons.nth(1)).toBeFocused();
     await resize(page, 600);
     await expect(footer).toHaveAttribute("data-layout", "row");
@@ -45,6 +49,69 @@ for (const rtl of [false, true]) {
     await expect(form.locator("output")).toHaveText("Saved");
   });
 }
+
+for (const { touch, ...screen } of [
+  { width: 390, height: 844, touch: true },
+  { width: 390, height: 420, touch: true },
+  { width: 1280, height: 600, touch: false },
+]) {
+  test.describe(`a long confirmation at ${screen.width}x${screen.height}`, () => {
+    test.use({ hasTouch: touch, isMobile: touch, viewport: screen });
+
+    for (const kind of ["Simple", "Typed"] as const) {
+      test(`@webkit scrolls above its buttons and says why it failed, ${kind}`, async ({
+        page,
+      }) => {
+        await page.goto(`${path}?long`);
+        await page.getByRole("button", { name: kind, exact: true }).click();
+        const dialog = page.getByRole("alertdialog");
+        const heading = dialog.getByRole("heading");
+        const cancel = dialog.getByRole("button", { name: "Cancel" });
+        const remove = dialog.getByRole("button", { name: "Delete" });
+        const field = dialog.getByRole("textbox");
+        // It opens where the reading starts: a field further down waits.
+        await expect(
+          kind === "Simple" && !touch ? cancel : dialog,
+        ).toBeFocused();
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        await expect(heading).toBeInViewport();
+        for (const part of [
+          dialog.getByText("Line 40", { exact: true }),
+          ...(kind === "Typed" ? [field] : []),
+          heading,
+        ]) {
+          await part.scrollIntoViewIfNeeded();
+          await expect(part).toBeInViewport();
+          await expect(cancel).toBeInViewport({ ratio: 1 });
+          await expect(remove).toBeInViewport({ ratio: 1 });
+        }
+        if (kind === "Typed") {
+          await field.fill("Lease");
+        }
+        await remove.click();
+        await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        await cancel.click();
+        await expect(dialog).toBeHidden();
+      });
+    }
+  });
+}
+
+test("@webkit the field a person types in stays in view when the window gets lower", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${path}?long`);
+  await page.getByRole("button", { name: "Typed", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  const field = dialog.getByRole("textbox");
+  await field.fill("Lea");
+  await page.setViewportSize({ width: 390, height: 420 });
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await expect(dialog.locator("label")).toBeInViewport({ ratio: 1 });
+  await expect(field).toBeFocused();
+});
 
 test("conditional choices, a growing label and text zoom remeasure the live controls", async ({
   page,
@@ -271,3 +338,124 @@ test("phone alternatives precede the way back and a sole action fills the footer
       ),
   ).toBe(true);
 });
+
+test("@webkit Cancel keeps focus as the main action appears and disappears", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${path}?optional`);
+  const section = page.getByTestId("optional");
+  const controls = section.getByRole("button");
+  const cancel = section.getByRole("button", { name: "Cancel" });
+  await expect(controls).toHaveText(["Cancel"]);
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await expect(controls).toHaveText(["Save", "Cancel"]);
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(controls).toHaveText(["Cancel"]);
+  await expect(cancel).toBeFocused();
+});
+
+test.describe("a confirmation opened by code on a touch screen", () => {
+  const cancelOf = (page: Page) =>
+    page.getByRole("alertdialog").getByRole("button", { name: "Cancel" });
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`${path}?confirm&controlled`);
+    expect(
+      await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+    ).toBe(true);
+  });
+
+  test("@webkit starts on Cancel after a key", async ({
+    browserName,
+    page,
+  }) => {
+    await page.getByRole("textbox", { name: "Name" }).focus();
+    await page.keyboard.press(nextButtonKey(browserName));
+    await page.keyboard.press(nextButtonKey(browserName));
+    await expect(page.getByRole("button", { name: "Remove" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(cancelOf(page)).toBeFocused();
+  });
+
+  test("@webkit starts on Cancel after a key on a menu item", async ({
+    page,
+  }) => {
+    await page.getByRole("button", { name: "More" }).press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: "Remove item" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(cancelOf(page)).toBeFocused();
+  });
+
+  test("@webkit starts on itself after a tap on a menu item", async ({
+    page,
+  }) => {
+    await page.getByRole("button", { name: "More" }).tap();
+    await page.getByRole("menuitem", { name: "Remove item" }).tap();
+    await expect(page.getByRole("alertdialog")).toBeFocused();
+  });
+
+  for (const held of ["nothing", "a text field", "another button"] as const) {
+    test(`@webkit starts on itself after a tap while ${held} has the focus`, async ({
+      browserName,
+      page,
+    }) => {
+      if (held === "a text field") {
+        await page.getByRole("textbox", { name: "Name" }).tap();
+        await page.keyboard.type("Item");
+      }
+      if (held === "another button") {
+        await page.getByRole("textbox", { name: "Name" }).focus();
+        await page.keyboard.press(nextButtonKey(browserName));
+        await expect(page.getByRole("button", { name: "Other" })).toBeFocused();
+      }
+      await page.getByRole("button", { name: "Remove" }).tap();
+      await expect(page.getByRole("alertdialog")).toBeFocused();
+    });
+  }
+});
+
+for (const width of [390, 1280]) {
+  test.describe(`simple confirmation at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    for (const mode of ["trigger", "controlled"]) {
+      test.describe("keyboard", () => {
+        test.use({ hasTouch: false, isMobile: false });
+
+        test(`@webkit ${mode} opens on Cancel and a second Enter cancels`, async ({
+          page,
+        }) => {
+          await page.goto(`${path}?confirm&${mode}`);
+          await page.getByRole("button", { name: "Remove" }).press("Enter");
+          const dialog = page.getByRole("alertdialog");
+          await expect(
+            dialog.getByRole("button", { name: "Archive" }),
+          ).toBeVisible();
+          await expect(
+            dialog.getByRole("button", { name: "Cancel" }),
+          ).toBeFocused();
+          await page.keyboard.press("Enter");
+          await expect(dialog).toBeHidden();
+          await expect(page.locator("output")).toHaveText("Unchanged");
+        });
+      });
+
+      test(`@webkit ${mode} opens on the dialog after a tap`, async ({
+        page,
+      }) => {
+        await page.goto(`${path}?confirm&${mode}`);
+        await page.getByRole("button", { name: "Remove" }).tap();
+        const dialog = page.getByRole("alertdialog");
+        await expect(dialog).toBeFocused();
+        await page.keyboard.press("Space");
+        await expect(dialog).toBeVisible();
+        await expect(page.locator("output")).toHaveText("Unchanged");
+      });
+    }
+  });
+}

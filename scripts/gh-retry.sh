@@ -22,6 +22,16 @@ case "$1" in
       exit 2
     fi
     ;;
+  resume-artifact)
+    # Completes FILE, the first part of a workflow artifact's archive, in
+    # place: each attempt asks only for the bytes that are missing. The caller
+    # bounds the transfer and checks the archive's digest.
+    archive_path='^repos/[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*/actions/artifacts/[0-9]+/zip$'
+    if (($# != 3)) || [[ ! "$2" =~ $archive_path || ! -f "$3" || -z "${GH_TOKEN:-}" ]]; then
+      echo 'usage: GH_TOKEN=... gh-retry.sh resume-artifact repos/OWNER/REPO/actions/artifacts/ID/zip FILE' >&2
+      exit 2
+    fi
+    ;;
   api | run | release) ;;
   *) exec gh "$@" ;;
 esac
@@ -151,7 +161,7 @@ for ((i = 1; i < ${#args[@]}; i += 1)); do
 done
 [[ -z "$explicit_method" ]] || method="$explicit_method"
 case "${args[0]}" in
-  public-get) retryable=true ;;
+  public-get | resume-artifact) retryable=true ;;
   api)
     if [[ "$method" == GET || "$method" == HEAD ]]; then
       retryable=true
@@ -208,6 +218,9 @@ if [[ "${GH_RETRY_RELEASE_EXISTS:-}" == 1 && "${args[0]}" == release ]]; then
       budget=150
       ;;
   esac
+elif [[ "${args[0]}" == resume-artifact ]]; then
+  # A slow transfer may drop late; the caller's own deadline ends it sooner.
+  budget=600
 fi
 
 if [[ "$stdin_needed" == true ]]; then
@@ -266,6 +279,14 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
     curl -q --silent --proto '=https' --suppress-connect-headers --dump-header - \
       --output "$scratch/output" "https://api.github.com/$endpoint" \
       <"$scratch/input" >"$scratch/headers" 2>"$scratch/trace" &
+  elif [[ "${args[0]}" == resume-artifact ]]; then
+    # The API redirects each request to a new signed storage URL, which curl
+    # asks without the token. The URL stays in the private headers file.
+    printf 'Authorization: Bearer %s\n' "$GH_TOKEN" >"$scratch/authorization"
+    curl -q --silent --fail --location --proto '=https' --connect-timeout 10 \
+      --header "@$scratch/authorization" --continue-at - --dump-header "$scratch/headers" \
+      --output "${args[2]}" "https://api.github.com/$endpoint" \
+      <"$scratch/input" >"$scratch/output" 2>"$scratch/trace" &
   else
     GH_DEBUG=api gh "${args[@]}" <"$scratch/input" >"$scratch/output" 2>"$scratch/trace" &
   fi
@@ -307,6 +328,9 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
       sed 's/^/< /' "$scratch/headers" >"$scratch/trace"
       status=22
     fi
+  fi
+  if [[ "${args[0]}" == resume-artifact ]] && ((status == 22)); then
+    sed 's/^/< /' "$scratch/headers" >"$scratch/trace"
   fi
   if ((status == 0)); then
     if [[ -n "$destination" ]]; then
@@ -425,7 +449,13 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
     else
       failure="HTTP $http (operation is not safe to retry)"
     fi
-  elif [[ "${args[0]}" == public-get && "$status" =~ ^(5|6|7|18|28|52|55|56)$ ]]; then
+  elif [[ "${args[0]}" == resume-artifact ]] && ((status == 33)); then
+    # The server ignored the range, so the archive starts again.
+    : >"${args[2]}"
+    failure="range not served"
+    transient=true
+  elif [[ "${args[0]}" == public-get || "${args[0]}" == resume-artifact ]] &&
+    [[ "$status" =~ ^(5|6|7|18|28|52|55|56)$ ]]; then
     failure="transport error"
     transient=true
   elif ((http == 0)) && [[ "$transport_retryable" == true ]] && awk '

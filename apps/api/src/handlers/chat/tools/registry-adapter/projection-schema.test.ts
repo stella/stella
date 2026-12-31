@@ -971,6 +971,7 @@ describe("projectForChat", () => {
             kind: "document",
             name: `scan-${ROGUE_UUID}.pdf`,
             matterId: WS_UUID,
+            missingText: "Page 2 has no text.",
             workspaceName: "Lindqvist lease renewal",
           },
         ],
@@ -981,7 +982,12 @@ describe("projectForChat", () => {
     }).unwrap();
 
     expect(projected).toMatchObject({
-      hits: [{ name: `scan-${MASKED_CONTENT_ID}.pdf` }],
+      hits: [
+        {
+          missingText: "Page 2 has no text.",
+          name: `scan-${MASKED_CONTENT_ID}.pdf`,
+        },
+      ],
     });
     expect(containsRawUuid(projected)).toBe(false);
     expect(degradeLogs()).toEqual([]);

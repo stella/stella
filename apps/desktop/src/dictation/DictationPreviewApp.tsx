@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import {
@@ -18,6 +19,8 @@ import {
 import { DictationBubble } from "./DictationBubble";
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
+import { FloatingDictationBar } from "./FloatingDictationBar";
+import type { PreviewRegions } from "./FloatingDictationBar";
 import { isShownStage, STAGE_LABELS } from "./preview-stages";
 import type { PreviewStage } from "./preview-stages";
 
@@ -44,12 +47,28 @@ const SKIP_KEYS = {
 
 type SkipKey = keyof typeof SKIP_KEYS;
 
-type PreviewSnapshot = {
+/** Mirrors `SwitchFailure` in `dictation_preview.rs`. */
+const SWITCH_FAILURES = {
+  lidClosed: "lidClosed",
+  microphone: "microphone",
+} as const;
+
+type SwitchFailure = keyof typeof SWITCH_FAILURES;
+
+export type PreviewSnapshot = {
+  id: number | null;
+  floating: boolean;
+  paused: boolean;
+  icon: string | null;
   stage: PreviewStage;
   text: string;
   anchor: PreviewAnchor;
   /** The key named in the tap or hands-free instructions. */
   finishKey: string | null;
+  noSoundDevice: string | null;
+  menuOpen: boolean;
+  switchFailure: SwitchFailure | null;
+  activeChoice: string | null;
   /** A long dictation's first cancel asks for a second. */
   cancel: CancelPrompt;
   /** Whether Escape skips the cleanup that runs. */
@@ -57,10 +76,18 @@ type PreviewSnapshot = {
 };
 
 const HIDDEN: PreviewSnapshot = {
+  id: null,
+  floating: true,
+  paused: false,
+  icon: null,
   stage: "hidden",
   text: "",
   anchor: "top",
   finishKey: null,
+  noSoundDevice: null,
+  menuOpen: false,
+  switchFailure: null,
+  activeChoice: null,
   cancel: CANCEL_PROMPTS.hidden,
   skipKey: SKIP_KEYS.notTaken,
 };
@@ -74,9 +101,31 @@ const isCancelPrompt = (value: unknown): value is CancelPrompt =>
 const isSkipKey = (value: unknown): value is SkipKey =>
   Object.keys(SKIP_KEYS).includes(String(value));
 
+const isSwitchFailure = (value: unknown): value is SwitchFailure | null =>
+  value === null ||
+  (typeof value === "string" && Object.keys(SWITCH_FAILURES).includes(value));
+
+const hasMicrophoneState = (value: object) =>
+  "activeChoice" in value &&
+  (value.activeChoice === null || typeof value.activeChoice === "string") &&
+  "menuOpen" in value &&
+  typeof value.menuOpen === "boolean" &&
+  "switchFailure" in value &&
+  isSwitchFailure(value.switchFailure) &&
+  "noSoundDevice" in value &&
+  (value.noSoundDevice === null || typeof value.noSoundDevice === "string");
+
 const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   typeof value === "object" &&
   value !== null &&
+  "id" in value &&
+  (value.id === null || Number.isSafeInteger(value.id)) &&
+  "floating" in value &&
+  typeof value.floating === "boolean" &&
+  "paused" in value &&
+  typeof value.paused === "boolean" &&
+  "icon" in value &&
+  (value.icon === null || typeof value.icon === "string") &&
   "stage" in value &&
   isPreviewStage(value.stage) &&
   "text" in value &&
@@ -85,6 +134,7 @@ const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   (value.anchor === "top" || value.anchor === "bottom") &&
   "finishKey" in value &&
   (value.finishKey === null || typeof value.finishKey === "string") &&
+  hasMicrophoneState(value) &&
   "cancel" in value &&
   isCancelPrompt(value.cancel) &&
   "skipKey" in value &&
@@ -126,12 +176,21 @@ const STAGE_SHOWS_WITHOUT_TEXT = {
   tapHint: true,
 } as const satisfies Record<PreviewStage, boolean>;
 
-const isPreviewVisible = ({ cancel, stage, text }: PreviewSnapshot): boolean =>
+const isPreviewVisible = ({
+  cancel,
+  floating,
+  noSoundDevice,
+  stage,
+  text,
+}: PreviewSnapshot): boolean =>
   cancel === CANCEL_PROMPTS.pressAgain ||
+  noSoundDevice !== null ||
+  (floating && stage !== "hidden") ||
   STAGE_SHOWS_WITHOUT_TEXT[stage] ||
   (stage !== "hidden" && text !== "");
 
 const acceptsPreviewLevel = (snapshot: PreviewSnapshot): boolean =>
+  !snapshot.paused &&
   isPreviewVisible(snapshot) &&
   (snapshot.stage === "listening" || snapshot.stage === "locked");
 
@@ -148,13 +207,56 @@ const reportPreviewFailure = (
   });
 };
 
-/**
- * The running transcript under the status icon while the speaker holds the
- * dictation key, or while a hands-free dictation runs, with how to finish
- * it; then that the text is cleaned up, with how to skip that where Escape is
- * taken for it. It only shows: the native side keeps the window from taking
- * focus or clicks, places it, and hides it once the dictation ends.
- */
+const control = (
+  id: number,
+  action: "pause" | "resume" | "discard" | "finish",
+) => {
+  invoke("dictation_preview_control", { id, action }).catch(
+    (error: unknown) => {
+      reportPreviewFailure("invokeFailed", error);
+    },
+  );
+};
+
+type Drag = { id: number; dx: number; dy: number; end: boolean };
+
+const drag = (movement: Drag) => {
+  invoke("dictation_preview_drag", movement).catch((error: unknown) => {
+    reportPreviewFailure("invokeFailed", error);
+  });
+};
+
+const listenForPointerExit = (handler: () => void) =>
+  subscribeDesktopEvent({
+    event: "dictation-preview-pointer-left",
+    handler,
+    onError: (rejection) => {
+      reportPreviewFailure("invokeFailed", rejection);
+    },
+  });
+
+const reportRegions = (measurement: PreviewRegions) => {
+  invoke("dictation_preview_regions", measurement).catch((error: unknown) => {
+    reportPreviewFailure("invokeFailed", error);
+  });
+};
+
+const microphones = {
+  read: async () => invoke<unknown>("dictation_get_microphones"),
+  menu: (id: number, open: boolean) => {
+    invoke("dictation_preview_menu", { id, open }).catch((error: unknown) => {
+      reportPreviewFailure("invokeFailed", error);
+    });
+  },
+  choose: (id: number, deviceId: string | null) => {
+    invoke("dictation_preview_switch", { id, deviceId }).catch(
+      (error: unknown) => {
+        reportPreviewFailure("invokeFailed", error);
+      },
+    );
+  },
+};
+
 const DictationPreviewApp = () => {
   const t = useTranslations("dictation.preview");
   const tStage = useTranslations();
@@ -163,11 +265,13 @@ const DictationPreviewApp = () => {
 
   useMountEffect(() => {
     let disposed = false;
+    let newest = 0;
     const refresh = async () => {
+      const request = ++newest;
       const result = await Result.tryPromise(async () =>
         invoke<unknown>("dictation_preview_get_snapshot"),
       );
-      if (disposed) {
+      if (disposed || request !== newest) {
         return;
       }
       if (Result.isError(result)) {
@@ -226,10 +330,44 @@ const DictationPreviewApp = () => {
     false,
   );
 
-  const { cancel, finishKey, skipKey, stage } = snapshot;
+  const { cancel, finishKey, noSoundDevice, skipKey, stage } = snapshot;
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
   // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
+  if (snapshot.floating) {
+    return (
+      <main
+        className="dictation-preview-window"
+        data-floating=""
+        onPointerDownCapture={({ target }) => {
+          if (
+            snapshot.menuOpen &&
+            snapshot.id !== null &&
+            target instanceof Element &&
+            !target.closest(
+              '[data-slot="microphone-menu"], [data-microphone-trigger]',
+            )
+          ) {
+            microphones.menu(snapshot.id, false);
+          }
+        }}
+        aria-live="polite"
+      >
+        {visible ? (
+          <FloatingDictationBar
+            key={snapshot.id}
+            snapshot={snapshot}
+            loudnessRef={loudnessRef}
+            control={control}
+            drag={drag}
+            onRegions={reportRegions}
+            listenForPointerExit={listenForPointerExit}
+            microphones={microphones}
+          />
+        ) : null}
+      </main>
+    );
+  }
   return (
     <main
       className="dictation-preview-window flex h-dvh justify-center p-2"
@@ -237,7 +375,7 @@ const DictationPreviewApp = () => {
     >
       {/* Mounted before there is anything to say, so the first stage shown is
           announced too. */}
-      <div aria-live="polite" className="w-full">
+      <div aria-live="polite" className="max-h-full w-full">
         {stage === "tapHint" && finishKey !== null ? (
           <DictationBubble
             className="w-full text-sm leading-snug"
@@ -250,7 +388,7 @@ const DictationPreviewApp = () => {
         ) : null}
         {visible && stage !== "tapHint" ? (
           <DictationBubble
-            className="w-full"
+            className="flex max-h-full w-full flex-col"
             label={t("label")}
             loudnessRef={loudnessRef}
             stage={
@@ -262,6 +400,17 @@ const DictationPreviewApp = () => {
                   }
             }
           >
+            {noSoundDevice !== null ? (
+              <TruncatedText
+                className="text-destructive mt-0.5 shrink-0 text-xs font-medium wrap-anywhere"
+                lines={2}
+                render={<p />}
+              >
+                {tStage("dictation.microphone.noSound", {
+                  device: `\u2068${noSoundDevice}\u2069`,
+                })}
+              </TruncatedText>
+            ) : null}
             {asksToCancel ? (
               <p className="text-destructive mt-0.5 text-xs font-medium">
                 {t("cancelAgain")}
@@ -278,11 +427,11 @@ const DictationPreviewApp = () => {
               </p>
             ) : null}
             <div
-              className="dictation-preview-text mt-1 text-sm leading-snug"
+              className="dictation-preview-text mt-1 min-h-0 text-sm leading-snug"
               data-overflowing={overflowing}
               ref={setTextBox}
             >
-              <p>{snapshot.text}</p>
+              <p>{stage === "hidden" ? "" : snapshot.text}</p>
             </div>
           </DictationBubble>
         ) : null}

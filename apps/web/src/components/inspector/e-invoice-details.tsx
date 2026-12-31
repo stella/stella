@@ -11,10 +11,12 @@ import type {
   EInvoicePreview,
 } from "@stll/api-contract/e-invoice";
 import {
+  type E_INVOICE_TOTAL_FIELDS,
   eInvoiceIdentifierScheme,
   eInvoiceQuantityCount,
   eInvoiceUnit,
   type EInvoiceUnitName,
+  statedInvoiceTotals,
 } from "@stll/api-contract/e-invoice-codes";
 import { BidiText } from "@stll/ui/bidi-text";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
@@ -394,7 +396,49 @@ const VatBreakdown = ({ invoice }: { invoice: EInvoice }) => {
   );
 };
 
+const ADJUSTMENT_LABELS = {
+  allowance: "eInvoice.allowance",
+  charge: "eInvoice.charge",
+  unspecified: "eInvoice.adjustment",
+} as const satisfies Record<
+  NonNullable<EInvoice["documentAdjustments"]>[number]["kind"],
+  TranslationKey
+>;
+
+const DocumentAdjustments = ({ invoice }: { invoice: EInvoice }) => {
+  const t = useTranslations();
+  const adjustments = invoice.documentAdjustments;
+  if (adjustments === undefined || adjustments.length === 0) {
+    return null;
+  }
+  return (
+    <Section title={t("eInvoice.documentAdjustments")}>
+      <DetailsGrid variant="list">
+        {keyed(adjustments).map(({ item, key }) => (
+          <DetailsItem key={key} label={t(ADJUSTMENT_LABELS[item.kind])}>
+            {item.amount !== null && (
+              <Amount amount={item.amount} currency={invoice.currency} />
+            )}
+            {keyed(item.reasons).map(({ item: reason, key: reasonKey }) => (
+              <BidiText
+                as="p"
+                className="wrap-break-word whitespace-pre-wrap"
+                key={reasonKey}
+              >
+                {reason}
+              </BidiText>
+            ))}
+          </DetailsItem>
+        ))}
+      </DetailsGrid>
+    </Section>
+  );
+};
+
 const TOTAL_LABELS = {
+  lineNetTotal: "eInvoice.lineNetTotal",
+  allowanceTotal: "eInvoice.allowanceTotal",
+  chargeTotal: "eInvoice.chargeTotal",
   netAmount: "eInvoice.netTotal",
   taxAmount: "eInvoice.taxTotal",
   grossAmount: "eInvoice.grossTotal",
@@ -402,33 +446,24 @@ const TOTAL_LABELS = {
   grossDifference: "eInvoice.grossDifference",
   prepaidAmount: "eInvoice.prepaidAmount",
   payableAmount: "eInvoice.payableAmount",
-} as const satisfies Record<keyof EInvoice["totals"], TranslationKey>;
-
-const TOTAL_ORDER = [
-  "netAmount",
-  "taxAmount",
-  "grossAmount",
-  "alreadyClaimedGross",
-  "grossDifference",
-  "prepaidAmount",
-  "payableAmount",
-] as const satisfies readonly (keyof EInvoice["totals"])[];
+} as const satisfies {
+  [
+    Field in (typeof E_INVOICE_TOTAL_FIELDS)[number] as Field[0]
+  ]: `eInvoice.${Field[1]}`;
+};
 
 const Totals = ({ invoice }: { invoice: EInvoice }) => {
   const t = useTranslations();
-  const stated = TOTAL_ORDER.flatMap((total) => {
-    const amount = invoice.totals[total] ?? null;
-    return amount === null ? [] : [{ amount, total }];
-  });
+  const stated = statedInvoiceTotals(invoice.totals);
   if (stated.length === 0) {
     return null;
   }
   return (
     <Section title={t("eInvoice.totals")}>
       <DetailsGrid variant="list">
-        {stated.map(({ amount, total }) => (
-          <DetailsItem key={total} label={t(TOTAL_LABELS[total])}>
-            <Amount amount={amount} currency={invoice.currency} />
+        {stated.map(({ key, value }) => (
+          <DetailsItem key={key} label={t(TOTAL_LABELS[key])}>
+            <Amount amount={value} currency={invoice.currency} />
           </DetailsItem>
         ))}
       </DetailsGrid>
@@ -462,12 +497,31 @@ const Payments = ({ invoice }: { invoice: EInvoice }) => {
       ),
     }))
     .filter(({ rows }) => rows.length > 0);
-  if (payments.length === 0) {
+  const reference = invoice.settlementReference ?? null;
+  const dates = invoice.paymentTermDates;
+  const hasDates = dates !== undefined && dates.length > 0;
+  const hasTerms = reference !== null || hasDates;
+  if (payments.length === 0 && !hasTerms) {
     return null;
   }
   return (
     <Section title={t("eInvoice.paymentDetails")}>
       <div className="divide-y">
+        {hasTerms && (
+          <DetailsGrid variant="list">
+            {reference !== null && (
+              <DetailsItem label={t("eInvoice.paymentReference")}>
+                <bdi className="wrap-break-word">{reference}</bdi>
+              </DetailsItem>
+            )}
+            {hasDates &&
+              keyed(dates).map(({ item, key }) => (
+                <DetailsItem key={key} label={t("eInvoice.paymentTermDate")}>
+                  <bdi className="tabular-nums">{item}</bdi>
+                </DetailsItem>
+              ))}
+          </DetailsGrid>
+        )}
         {payments.map(({ key, rows }) => (
           <div className="py-2 first:pt-0" key={key}>
             <DetailsGrid variant="list">
@@ -499,6 +553,8 @@ const InvoiceDetails = ({
 }) => {
   const t = useTranslations();
   const documentType = DOCUMENT_TYPES[invoice.documentType];
+  const references = invoice.precedingInvoices;
+  const hasReferences = references !== undefined && references.length > 0;
   const facts = [
     { label: t("eInvoice.issueDate"), value: invoice.issueDate },
     { label: t("eInvoice.taxPointDate"), value: invoice.taxPointDate },
@@ -525,13 +581,27 @@ const InvoiceDetails = ({
               })}
         </Heading>
       </header>
-      {facts.length > 0 && (
+      {(facts.length > 0 || hasReferences) && (
         <DetailsGrid variant="list">
           {facts.map(({ label, value }) => (
             <DetailsItem key={label} label={label}>
               <bdi className="tabular-nums">{value}</bdi>
             </DetailsItem>
           ))}
+          {hasReferences &&
+            keyed(references).map(({ item, key }) => (
+              <DetailsItem key={key} label={t("eInvoice.precedingInvoice")}>
+                <bdi className="wrap-break-word whitespace-pre-wrap tabular-nums">
+                  {item.number}
+                </bdi>
+                {item.issueDate !== null && (
+                  <>
+                    {" "}
+                    (<bdi>{item.issueDate}</bdi>)
+                  </>
+                )}
+              </DetailsItem>
+            ))}
         </DetailsGrid>
       )}
       <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
@@ -539,6 +609,7 @@ const InvoiceDetails = ({
         <PartyDetails party={invoice.buyer} title={t("eInvoice.customer")} />
       </div>
       <LineItems invoice={invoice} />
+      <DocumentAdjustments invoice={invoice} />
       <VatBreakdown invoice={invoice} />
       <Totals invoice={invoice} />
       <Payments invoice={invoice} />

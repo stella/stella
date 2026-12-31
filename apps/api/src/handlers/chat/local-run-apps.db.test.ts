@@ -179,6 +179,7 @@ const readTurn = async ({
           },
           linkedFolders: [],
           approvedFolderIds: [],
+          agentPermissionTypes: [],
         }),
       ),
     readChatRunSession: async () =>
@@ -238,6 +239,7 @@ const readTurn = async ({
     {
       type: "start",
       browserSiteGrants: [],
+      agentPermissions: { limit: "none", stored: [] },
       target: {
         kind: "local",
         harness: "claude-code",

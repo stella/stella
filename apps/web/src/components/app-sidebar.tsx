@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -15,15 +15,6 @@ import { useShallow } from "zustand/react/shallow";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -60,9 +51,9 @@ import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { Kbd } from "@stll/ui/kbd";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
-import { Skeleton } from "@stll/ui/skeleton";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { AppSidebarHeader } from "@/components/app-sidebar-header";
@@ -86,6 +77,7 @@ import {
   withDragAnnouncementData,
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MatterActivityRow } from "@/components/matter-activity-row";
 import {
@@ -114,6 +106,7 @@ import {
   SidebarMenuSubItem,
   SidebarSeparator,
   useSidebar,
+  useSidebarDialogFocus,
 } from "@/components/sidebar";
 import { SidebarEntityRow } from "@/components/sidebar-entity-row";
 import { SidebarUserMenu } from "@/components/sidebar-user-menu";
@@ -167,7 +160,10 @@ import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
-import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import {
+  useCallerFeatureEnabled,
+  useCallerFeaturesLoading,
+} from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { usePinnedStore } from "@/lib/pinned-store";
@@ -178,8 +174,8 @@ import type { EntityKind } from "@/lib/types";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
-import { useDeleteEntities } from "@/lib/workspaces/mutations/entities";
 import {
   workspaceActivityOptions,
   workspacesKeys,
@@ -191,15 +187,15 @@ import { DEFAULT_WORKSPACE_VIEW_ID } from "@/lib/workspaces/view-params.logic";
 
 // Lazy so the guides feature stays out of the shell bundle until the user
 // opens Help. The spotlight engine remains a second, runner-owned lazy chunk.
-const GuideHelpDrawer = lazy(async () => {
+const GuideHelpDrawer = frameDialog(async () => {
   const module = await import("@/features/guides/guide-help-drawer");
   return { default: module.GuideHelpDrawer };
-});
+}, controlledDialog("guides.help.buttonLabel"));
 
-const SearchDialog = lazy(async () => {
+const SearchDialog = frameDialog(async () => {
   const module = await import("@/components/search-dialog");
   return { default: module.SearchDialog };
-});
+}, controlledDialog("workspaces.partSearch"));
 
 // Hide scrollbars in the collapsed icon rail, where a track over the narrow
 // icon strip reads as an artifact rather than chrome.
@@ -276,6 +272,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const canReadTimeEntries = usePermissions({ timeEntry: ["read"] });
   const canReadInvoices = usePermissions({ billing: ["read"] });
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
+  const areCallerFeaturesLoading = useCallerFeaturesLoading();
   const matterPageLinks = getMatterPageLinks({
     canReadInvoices,
     canReadTimeEntries,
@@ -290,6 +287,19 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const user = useAuthenticatedUser();
 
+  const {
+    trigger: searchTrigger,
+    finalFocus: searchFinalFocus,
+    popupRef: searchPopup,
+    rememberItem: searchRememberItem,
+    rememberShortcut: searchRememberShortcut,
+  } = useSidebarDialogFocus(useSearchDialogStore.subscribe);
+  const {
+    trigger: helpTrigger,
+    finalFocus: helpFinalFocus,
+    popupRef: helpPopup,
+    rememberItem: helpRememberItem,
+  } = useSidebarDialogFocus(useGuideDrawerStore.subscribe);
   const searchState = useSearchDialogStore((store) => store.state);
   const searchHandOff = useSearchDialogStore((store) => store.handOff);
   const setSearchOpen = useSearchDialogStore((store) => store.setOpen);
@@ -431,7 +441,12 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   };
 
   const searchHotkey = useEffectiveHotkey("search");
-  useHotkey(searchHotkey, toggleSearch);
+  useHotkey(searchHotkey, (event) => {
+    if (searchState !== SEARCH_DIALOG_STATES.open) {
+      searchRememberShortcut(event);
+    }
+    toggleSearch();
+  });
 
   useHotkey(useEffectiveHotkey("newMatter"), () => {
     handleCreateWorkspace();
@@ -562,15 +577,19 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     });
   }
 
+  const openSidebarSearch = () => {
+    searchRememberItem();
+    setSearchOpen(true);
+  };
   const fixedNavTargetsById = {
     search: {
-      action: () => setSearchOpen(true),
+      action: openSidebarSearch,
       contextMenu: {
         primaryAction: {
           id: "search-primary",
           label: t("navigation.search"),
           icon: <SearchIcon />,
-          onClick: () => setSearchOpen(true),
+          onClick: openSidebarSearch,
         },
       },
     },
@@ -704,8 +723,15 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return () => document.removeEventListener("keydown", handler);
   }, [showNavBadges, runNavTarget]);
 
-  return (
-    <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
+  const navigation = (
+    <Sidebar
+      {...appSidebarSurfaceProps(surface)}
+      collapsible="icon"
+      dialogOpen={
+        searchState === SEARCH_DIALOG_STATES.open ||
+        guideDrawerState === GUIDE_DRAWER_STATES.open
+      }
+    >
       <AppSidebarHeader />
 
       <SidebarContent>
@@ -722,7 +748,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                     return (
                       <SidebarMenuButton
                         aria-label={label}
-                        onClick={navTarget.action}
+                        ref={searchTrigger}
+                        onClick={containedEventHandler(() =>
+                          navTarget.action(),
+                        )}
                         tooltip={{ children: searchTooltip }}
                       >
                         <Icon />
@@ -837,6 +866,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
                 onReorder={reorderPinned}
+                arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
@@ -854,6 +884,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onDeleted={handleMatterDeleted}
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
+                arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
@@ -878,7 +909,11 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
               aria-expanded={guideDrawerState === GUIDE_DRAWER_STATES.open}
               aria-haspopup="dialog"
               className="relative"
-              onClick={() => openGuideDrawer()}
+              ref={helpTrigger}
+              onClick={containedEventHandler(() => {
+                helpRememberItem();
+                openGuideDrawer();
+              })}
               size="sm"
               tooltip={t("guides.help.buttonLabel")}
             >
@@ -892,32 +927,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
               <CircleHelpIcon className="relative size-4" />
               <span className="relative">{t("guides.help.buttonLabel")}</span>
             </SidebarMenuButton>
-            {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
-              <Suspense fallback={null}>
-                <GuideHelpDrawer
-                  onOpenChange={setGuideDrawerOpen}
-                  open={guideDrawerState === GUIDE_DRAWER_STATES.open}
-                  workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
-                  workspaceList={guideWorkspaceList}
-                />
-              </Suspense>
-            )}
           </SidebarMenuItem>
           <SidebarUserMenu user={user} />
         </SidebarMenu>
       </SidebarFooter>
-
-      {/* Retain the dialog after first opening so its close-completion actions run. */}
-      {searchState !== SEARCH_DIALOG_STATES.idle && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            initialQuery={searchHandOff.query}
-            key={searchHandOff.id}
-            onOpenChange={setSearchOpen}
-            open={searchState === SEARCH_DIALOG_STATES.open}
-          />
-        </Suspense>
-      )}
 
       {pendingEntityDrop && (
         <CopyToMatterDialog
@@ -933,6 +946,32 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
         />
       )}
     </Sidebar>
+  );
+  return (
+    <>
+      {navigation}
+      {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
+        <GuideHelpDrawer
+          finalFocus={helpFinalFocus}
+          popupRef={helpPopup}
+          onOpenChange={setGuideDrawerOpen}
+          open={guideDrawerState === GUIDE_DRAWER_STATES.open}
+          workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
+          workspaceList={guideWorkspaceList}
+        />
+      )}
+      {/* Retain the dialog after first opening so its close-completion actions run. */}
+      {searchState !== SEARCH_DIALOG_STATES.idle && (
+        <SearchDialog
+          finalFocus={searchFinalFocus}
+          popupRef={searchPopup}
+          initialQuery={searchHandOff.query}
+          key={searchHandOff.id}
+          onOpenChange={setSearchOpen}
+          open={searchState === SEARCH_DIALOG_STATES.open}
+        />
+      )}
+    </>
   );
 };
 
@@ -1053,6 +1092,8 @@ type MatterItemProps = {
   isActive: boolean;
   isPinned?: boolean;
   isExpanded: boolean;
+  /** The links are still being decided, so the matter does not open yet. */
+  arePageLinksLoading?: boolean | undefined;
   pageLinks: MatterPageLink[];
   onExpandedChange: () => void;
   onTogglePin: (id: string) => void;
@@ -1159,6 +1200,7 @@ export const MatterItem = ({
   activeOrganizationId,
   workspace: ws,
   isActive,
+  arePageLinksLoading = false,
   isExpanded,
   pageLinks,
   isPinned: _isPinnedProp,
@@ -1218,7 +1260,11 @@ export const MatterItem = ({
   // ever issuing a request: the expanded row owns the fetch, so `enabled: false`
   // keeps the sidebar at its current request count while still re-rendering the
   // disclosure once that fetch resolves.
-  const { data: cachedActivity, status: activityStatus } = useInfiniteQuery({
+  const {
+    data: cachedActivity,
+    fetchStatus: activityFetchStatus,
+    status: activityStatus,
+  } = useInfiniteQuery({
     ...workspaceActivityOptions({
       activeOrganizationId,
       key: { userId, workspaceId: ws.id },
@@ -1253,6 +1299,14 @@ export const MatterItem = ({
     status: activityStatus,
   });
   const hasExpandableContent = !activityIsKnownEmpty || pageLinks.length > 0;
+  // How many rows a matter opens to is unknown until its pages and activity
+  // are read, so
+  // it opens then, at its full height: rows that come one read later would
+  // move every matter below a second time. Offline there is nothing to wait
+  // for, and its pages still open.
+  const isOpening =
+    arePageLinksLoading ||
+    (activityStatus === "pending" && activityFetchStatus !== "paused");
 
   const canDrag = isPinned && !!onReorder;
   const isCollapsed = state === "collapsed" && !isMobile;
@@ -1454,6 +1508,7 @@ export const MatterItem = ({
             render={
               <Button
                 aria-controls={`matter-activity-${ws.id}`}
+                aria-busy={(isExpanded && isOpening) || undefined}
                 aria-expanded={isExpanded}
                 aria-label={
                   isExpanded ? t("common.showLess") : t("common.showMore")
@@ -1625,7 +1680,7 @@ export const MatterItem = ({
           </div>
         )}
         {isExpanded ? (
-          <div id={`matter-activity-${ws.id}`}>
+          <div hidden={isOpening} id={`matter-activity-${ws.id}`}>
             {pageLinks.length > 0 && (
               <SidebarMenuSub>
                 {pageLinks.map(({ kind }) => {
@@ -1723,14 +1778,7 @@ export const MatterActivityList = ({
   const queryClient = useQueryClient();
   const router = useRouter();
   const mounted = useHasMounted();
-  const deleteEntities = useDeleteEntities();
-  const [contextTarget, setContextTarget] = useState<{
-    id: string;
-    title: string;
-  } | null>(null);
-  const [deleteReturnFocus, setDeleteReturnFocus] =
-    useState<HTMLElement | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const askToDelete = useEntityDeletionStore((state) => state.ask);
   const {
     data,
     fetchNextPage,
@@ -1789,19 +1837,9 @@ export const MatterActivityList = ({
     });
   };
 
+  // The matter row stays closed until this read settles.
   if (isPending) {
-    return (
-      <SidebarMenuSub className="border-0" id={id}>
-        {[0, 1, 2].map((index) => (
-          <SidebarMenuSubItem key={index}>
-            <div className="flex h-7 items-center gap-2 px-2">
-              <Skeleton className="size-3.5" />
-              <Skeleton className="h-3 flex-1" />
-            </div>
-          </SidebarMenuSubItem>
-        ))}
-      </SidebarMenuSub>
-    );
+    return null;
   }
 
   if (isError) {
@@ -1835,165 +1873,126 @@ export const MatterActivityList = ({
   }
 
   return (
-    <>
-      <SidebarMenuSub className="border-0" id={id}>
-        {items.map((item) => {
-          const isTask = item.type === "entity" && item.entityKind === "task";
-          const isUnnamedTask = isTask && item.title.trim() === "";
-          const title =
-            item.type === "thread" && isPlaceholderThreadTitle(item.title)
-              ? t("chat.newChat")
-              : item.title;
-          const relativeTime = formatRelativeTime(item.activityAt);
-          const content = (
-            <>
-              {item.type === "thread" ? (
-                <MessageSquareIcon className="text-muted-foreground size-3.5 shrink-0" />
-              ) : (
-                <EntityKindIcon
-                  className="text-muted-foreground size-3.5 shrink-0"
-                  fileName={item.fileName}
-                  kind={item.entityKind}
-                  mimeType={item.mimeType}
-                  status={item.status}
-                  thumbnail={
-                    item.fieldId
-                      ? {
-                          fieldId: item.fieldId,
-                          hasThumbnail: item.hasThumbnail,
-                          workspaceId,
-                        }
-                      : null
-                  }
-                />
-              )}
-              {isUnnamedTask ? (
-                <TaskName
-                  className="flex-1 text-start"
-                  name={item.title}
-                  numberOfLines={1}
-                />
-              ) : (
-                <IdentityText className="min-w-0 flex-1 text-start">
-                  {title}
-                </IdentityText>
-              )}
-              {relativeTime ? (
-                <Tooltip
-                  content={formatFullTimestamp(item.activityAt)}
-                  render={
-                    <span className="text-muted-foreground shrink-0 tabular-nums" />
-                  }
-                >
-                  {relativeTime}
-                </Tooltip>
-              ) : null}
-            </>
-          );
-
-          if (item.type === "entity") {
-            return (
-              <SidebarEntityRow
-                updatedAt={item.activityAt}
-                entityId={item.id}
-                entityKind={item.entityKind}
-                onDelete={(opener) => {
-                  setContextTarget({
-                    id: item.id,
-                    title: isUnnamedTask ? unnamedTaskLabel : item.title,
-                  });
-                  setDeleteReturnFocus(opener);
-                  setDeleteOpen(true);
-                }}
-                key={`${item.type}-${item.id}`}
-                name={title}
-                renamePlaceholder={isTask ? unnamedTaskLabel : undefined}
-                onOpen={() =>
-                  detached(openEntity(item), "app-sidebar.open-entity")
-                }
-                taskStatus={
-                  item.entityKind === "task" && isTaskStatus(item.status)
-                    ? item.status
+    <SidebarMenuSub className="border-0" id={id}>
+      {items.map((item) => {
+        const isTask = item.type === "entity" && item.entityKind === "task";
+        const isUnnamedTask = isTask && item.title.trim() === "";
+        const title =
+          item.type === "thread" && isPlaceholderThreadTitle(item.title)
+            ? t("chat.newChat")
+            : item.title;
+        const relativeTime = formatRelativeTime(item.activityAt);
+        const content = (
+          <>
+            {item.type === "thread" ? (
+              <MessageSquareIcon className="text-muted-foreground size-3.5 shrink-0" />
+            ) : (
+              <EntityKindIcon
+                className="text-muted-foreground size-3.5 shrink-0"
+                fileName={item.fileName}
+                kind={item.entityKind}
+                mimeType={item.mimeType}
+                status={item.status}
+                thumbnail={
+                  item.fieldId
+                    ? {
+                        fieldId: item.fieldId,
+                        hasThumbnail: item.hasThumbnail,
+                        workspaceId,
+                      }
                     : null
                 }
-                workspaceId={workspaceId}
+              />
+            )}
+            {isUnnamedTask ? (
+              <TaskName
+                className="flex-1 text-start"
+                name={item.title}
+                numberOfLines={1}
+              />
+            ) : (
+              <IdentityText className="min-w-0 flex-1 text-start">
+                {title}
+              </IdentityText>
+            )}
+            {relativeTime ? (
+              <Tooltip
+                content={formatFullTimestamp(item.activityAt)}
+                render={
+                  <span className="text-muted-foreground shrink-0 tabular-nums" />
+                }
+              >
+                {relativeTime}
+              </Tooltip>
+            ) : null}
+          </>
+        );
+
+        if (item.type === "entity") {
+          return (
+            <SidebarEntityRow
+              updatedAt={item.activityAt}
+              entityId={item.id}
+              entityKind={item.entityKind}
+              onDelete={(opener) =>
+                askToDelete({
+                  workspaceId,
+                  entityIds: [item.id],
+                  name: isUnnamedTask ? unnamedTaskLabel : item.title,
+                  returnFocus: opener,
+                })
+              }
+              key={`${item.type}-${item.id}`}
+              name={title}
+              renamePlaceholder={isTask ? unnamedTaskLabel : undefined}
+              onOpen={() =>
+                detached(openEntity(item), "app-sidebar.open-entity")
+              }
+              taskStatus={
+                item.entityKind === "task" && isTaskStatus(item.status)
+                  ? item.status
+                  : null
+              }
+              workspaceId={workspaceId}
+            >
+              {content}
+            </SidebarEntityRow>
+          );
+        }
+        return (
+          <SidebarMenuSubItem
+            data-context-menu-target={item.id}
+            key={`${item.type}-${item.id}`}
+          >
+            <MatterActivityRow>
+              <Link
+                activeProps={{ "data-active": true }}
+                params={{ threadId: item.id, workspaceId }}
+                to="/chat/workspaces/$workspaceId/$threadId"
               >
                 {content}
-              </SidebarEntityRow>
-            );
-          }
-          return (
-            <SidebarMenuSubItem
-              data-context-menu-target={item.id}
-              key={`${item.type}-${item.id}`}
-            >
-              <MatterActivityRow>
-                <Link
-                  activeProps={{ "data-active": true }}
-                  params={{ threadId: item.id, workspaceId }}
-                  to="/chat/workspaces/$workspaceId/$threadId"
-                >
-                  {content}
-                </Link>
-              </MatterActivityRow>
-            </SidebarMenuSubItem>
-          );
-        })}
-        {hasNextPage ? (
-          <SidebarMenuSubItem>
-            <MatterActivityRow className="text-muted-foreground justify-start">
-              <Button
-                disabled={isFetchingNextPage}
-                disabledReason={t("caseLaw.loadingMore")}
-                onClick={() => {
-                  detached(fetchNextPage(), "app-sidebar.fetch-next-page");
-                }}
-                variant="plain"
-              >
-                {isFetchingNextPage
-                  ? t("common.loading")
-                  : t("common.showMore")}
-              </Button>
+              </Link>
             </MatterActivityRow>
           </SidebarMenuSubItem>
-        ) : null}
-      </SidebarMenuSub>
-      <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
-        <AlertDialogPopup finalFocus={() => deleteReturnFocus}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("workspaces.deleteItem")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              <bdi>{contextTarget?.title}</bdi>
-              <br />
-              {t("workspaces.deleteUndoHint")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  onClick={() => {
-                    if (contextTarget) {
-                      deleteEntities({
-                        workspaceId,
-                        entityIds: [contextTarget.id],
-                        name: contextTarget.title,
-                      });
-                    }
-                  }}
-                  variant="destructive"
-                />
-              }
+        );
+      })}
+      {hasNextPage ? (
+        <SidebarMenuSubItem>
+          <MatterActivityRow className="text-muted-foreground justify-start">
+            <Button
+              disabled={isFetchingNextPage}
+              disabledReason={t("caseLaw.loadingMore")}
+              onClick={() => {
+                detached(fetchNextPage(), "app-sidebar.fetch-next-page");
+              }}
+              variant="plain"
             >
-              {t("common.delete")}
-            </AlertDialogClose>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
-    </>
+              {isFetchingNextPage ? t("common.loading") : t("common.showMore")}
+            </Button>
+          </MatterActivityRow>
+        </SidebarMenuSubItem>
+      ) : null}
+    </SidebarMenuSub>
   );
 };
 

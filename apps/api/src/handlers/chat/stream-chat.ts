@@ -37,7 +37,10 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
-import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import {
+  CHAT_CONSULT_ERROR_CODE,
+  type ChatConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -54,11 +57,13 @@ import {
 } from "@stll/api-contract/chat-member-wait";
 import {
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
+  CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY,
   CHAT_LOCAL_RUN_FILES_NOT_SHARED_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   type ChatLocalRunContext,
   chatLocalRunContextSchema,
+  chatLocalRunFailedHarnessOf,
   chatLocalRunFilePartsOf,
   chatLocalRunFilesNotSharedSchema,
   chatLocalRunLimitSchema,
@@ -66,6 +71,7 @@ import {
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
 import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
+import { isUnaskedReadTool } from "@stll/api-contract/chat-unasked-read";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
@@ -211,7 +217,8 @@ import {
 import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
-import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import { createAnswerReasoningStamp } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import type { AnswerReasoningStamp } from "@/api/handlers/chat/reasoning-provenance-stamp";
 import {
   consultSynthesisInstructions,
   localRunInstructions,
@@ -240,7 +247,10 @@ import {
   createTanStackTerminalHooks,
   tanStackStreamEventLifecycle,
 } from "@/api/handlers/chat/tanstack-chat-lifecycle";
-import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
+import type {
+  ChatThirdPartyBoundary,
+  ConnectorCall,
+} from "@/api/handlers/chat/third-party-boundary";
 import {
   boundaryRestorationReader,
   deanonymizeJsonFromBoundary,
@@ -281,7 +291,11 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import { hydrateFilePart } from "@/api/handlers/chat/upload-files";
+import {
+  hydrateFilePart,
+  isRefusedChatPdf,
+  leftOutFileText,
+} from "@/api/handlers/chat/upload-files";
 import type { VisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -357,11 +371,18 @@ import {
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
+import { createWaitingCallInputs } from "@/api/lib/chat/waiting-call-inputs";
+import type {
+  WaitingCallInput,
+  WaitingCallInputs,
+} from "@/api/lib/chat/waiting-call-inputs";
 import type {
   LocalRunAttachment,
   MessageFileAttachment,
 } from "@/api/lib/desktop-runner/control";
+import { readCompletionRunMatterIds } from "@/api/lib/desktop-runner/run-matters";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
+import { kindWithProviderSetup } from "@/api/lib/errors/provider-call-failure";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
 import {
   createProviderDiagnostic,
@@ -372,11 +393,15 @@ import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
 } from "@/api/lib/errors/tagged-errors";
-import type { ChatTerminalError } from "@/api/lib/errors/tagged-errors";
+import type {
+  ChatTerminalError,
+  ChatToolError,
+} from "@/api/lib/errors/tagged-errors";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { failureSink } from "@/api/lib/observability/failure";
+import { failureLabel, failureSink } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -526,6 +551,9 @@ type StreamChatProps = {
    */
   answerQuoteChecker?: AnswerQuoteChecker | undefined;
   usedSkillIds?: ReadonlySet<SafeId<"agentSkill">> | undefined;
+  /** The earlier version the answer went by, asked once all reads have run. */
+  versionMetadata?:
+    (() => Pick<ChatMessageMetadata, "answeredFromVersion">) | undefined;
   /** Resolve changes once all of the answer's skill loads have run. */
   readSkillLawNotices?:
     | (() => Promise<NonNullable<ChatMessageMetadata["skillLawNotices"]>>)
@@ -558,6 +586,9 @@ type StreamChatProps = {
    * included, so no call of this run reuses one.
    */
   threadToolCallIds: readonly string[];
+  /** The calls the request allows whose window showed what was kept for them
+   *  (`shownCallInputs`), by their id; absent when none did. */
+  shownCallInputs: readonly string[] | undefined;
   /** What the turn's model may call. */
   offer: ChatTurnOffer;
   /**
@@ -1042,6 +1073,7 @@ export const streamChat = async ({
   passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
   usedSkillIds,
+  versionMetadata,
   readSkillLawNotices,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
@@ -1050,6 +1082,7 @@ export const streamChat = async ({
   run,
   safeDb,
   scopedMatterIds,
+  shownCallInputs,
   storedHistory,
   systemSafe,
   systemUntrusted,
@@ -1232,16 +1265,26 @@ export const streamChat = async ({
     workspaceIds: tenantWorkspaceIds,
   });
 
-  const connectorToolSource = await prepareConnectorToolSource({
+  const waitingInputs = createWaitingCallInputs({
+    execution: run.execution,
+    organizationId,
+    safeDb,
+    shown: new Set<string>(shownCallInputs),
+    threadId,
+  });
+  const preparedConnectors = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
     source: offer.connectors?.source,
+    waitingInputs,
   });
-  if (Result.isError(connectorToolSource)) {
+  if (Result.isError(preparedConnectors)) {
     return {
       type: "refused",
-      response: thirdPartyBoundaryRefusalResponse(connectorToolSource.error),
+      response: thirdPartyBoundaryRefusalResponse(preparedConnectors.error),
     };
   }
+  const { calls: connectorCalls, source: connectorToolSource } =
+    preparedConnectors.value;
 
   const { deadlineSignal } = run.control;
   const restorationPairs: ChatAnonRestoration[] = [];
@@ -1274,6 +1317,7 @@ export const streamChat = async ({
   });
   let servedTurnModel =
     cloud === undefined ? undefined : turnModelOf(cloud.primaryModel);
+  const reasoningStamp = createAnswerReasoningStamp(messages);
   const attemptsOver = (history: readonly ChatMessage[]) =>
     runChatAttempts({
       abortController: run.control.providerAbortController,
@@ -1287,9 +1331,10 @@ export const streamChat = async ({
       historyNotice,
       onModelDispatched: (model) => {
         servedTurnModel = turnModelOf(model);
+        reasoningStamp.answerWith(model);
       },
       source: answerSource,
-      externalMcpToolSource: connectorToolSource.value,
+      externalMcpToolSource: connectorToolSource,
       organizationId,
       modelAdmission,
       promptCacheKey,
@@ -1299,6 +1344,7 @@ export const streamChat = async ({
       resume: preparedResume,
       browse: browseTurn.value.turn,
       safeDb,
+      scopedMatterIds,
       surfaces: {
         // The provider's copy only: persistence keeps the stored parts.
         messages: guardProviderHistory({
@@ -1377,6 +1423,7 @@ export const streamChat = async ({
   const production = produceChatTurn({
     answerQuoteChecker,
     usedSkillIds,
+    versionMetadata,
     readSkillLawNotices,
     answerSoFar: "none",
     contextNotice,
@@ -1396,7 +1443,12 @@ export const streamChat = async ({
     run,
     runId,
     safeDb,
-    source: stream,
+    beforeChunk: reasoningStamp.beforeChunk,
+    source: keepWaitingCallInputs({
+      calls: connectorCalls,
+      source: stream,
+      waitingInputs,
+    }),
     // A turn on the member's computer (or a local consult synthesizer) was
     // answered by its local harness, not by a cloud model: it names no cloud
     // turn model and its reasoning no cloud provenance.
@@ -1406,17 +1458,16 @@ export const streamChat = async ({
         answerSource.type === "consult" &&
         answerSource.plan.synthesizer.kind === "local"
       )
-        ? stampReasoningProvenance({
-            message: {
+        ? reasoningStamp.stamp(
+            {
               ...message,
               metadata: { ...message.metadata, turnModel: servedTurnModel },
             },
-            model: {
+            {
               provider: servedTurnModel.provider,
               modelId: servedTurnModel.model,
             },
-            initialMessages: messages,
-          })
+          )
         : message,
     storedHistory,
     thirdPartyBoundary,
@@ -1445,6 +1496,37 @@ type TurnProductionSettlement = {
   resumeSnapshot: ChatMessageMetadata["resumeSnapshot"];
   terminalChunk: StreamChunk | undefined;
   finished: Promise<unknown> | undefined;
+};
+
+type FinishedAnswerMetadataOptions = {
+  answerQuoteChecker: AnswerQuoteChecker;
+  event: StreamedTurnEnd;
+  readSkillLawNotices: StreamChatProps["readSkillLawNotices"];
+};
+
+/** What viewers learn of an answer only once it is finished. */
+const finishedAnswerMetadata = async ({
+  answerQuoteChecker,
+  event: { outcome, responseMessage },
+  readSkillLawNotices,
+}: FinishedAnswerMetadataOptions) => {
+  const quoteCheck = await answerQuoteChecker(responseMessage);
+  const lawRead =
+    outcome.type === "completed" && readSkillLawNotices
+      ? await Result.tryPromise(readSkillLawNotices)
+      : undefined;
+  if (lawRead?.isErr()) {
+    logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
+  }
+  const notices = lawRead?.isOk() ? lawRead.value : [];
+  const { answeredFromVersion } = responseMessage.metadata;
+  return {
+    ...(answeredFromVersion === undefined ? {} : { answeredFromVersion }),
+    ...(quoteCheck.type === "checked"
+      ? { answerQuotes: quoteCheck.checks }
+      : {}),
+    ...(notices.length > 0 ? { skillLawNotices: notices } : {}),
+  };
 };
 
 /**
@@ -1500,23 +1582,12 @@ async function* deliverTurnOutput({
   }
   if (settlement.event !== undefined) {
     const { outcome, responseMessage } = settlement.event;
-    const quoteCheck = await answerQuoteChecker(responseMessage);
-    const lawRead =
-      outcome.type === "completed" && readSkillLawNotices
-        ? await Result.tryPromise(readSkillLawNotices)
-        : undefined;
-    if (lawRead?.isErr()) {
-      logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
-    }
-    const notices = lawRead?.isOk() ? lawRead.value : undefined;
-    const hasNotices = (notices?.length ?? 0) > 0;
-    if (quoteCheck.type === "checked" || hasNotices) {
-      const metadata = {
-        ...(quoteCheck.type === "checked"
-          ? { answerQuotes: quoteCheck.checks }
-          : {}),
-        ...(hasNotices ? { skillLawNotices: notices } : {}),
-      };
+    const metadata = await finishedAnswerMetadata({
+      answerQuoteChecker,
+      event: settlement.event,
+      readSkillLawNotices,
+    });
+    if (Object.keys(metadata).length > 0) {
       settlement.event = {
         outcome,
         responseMessage: attachTerminalTurnOutcome({
@@ -1603,6 +1674,9 @@ type ProduceChatTurnOptions = {
   dismissesAwaited: boolean;
   /** See `ProcessServerChatStreamProps.answerSoFar`. */
   answerSoFar: ChatTurnAnswerSoFar;
+  /** Reads the answer so far before the next chunk joins it, where a turn's
+   *  answer can pass from one model to another. */
+  beforeChunk?: AnswerReasoningStamp["beforeChunk"] | undefined;
   /** Names who answered the finished turn on its message. */
   stampAnswer: (
     message: StreamChatFinishEvent["responseMessage"],
@@ -1612,6 +1686,7 @@ type ProduceChatTurnOptions = {
   passageStamper: ChatPassageStamper;
   answerQuoteChecker: AnswerQuoteChecker;
   usedSkillIds?: StreamChatProps["usedSkillIds"];
+  versionMetadata?: StreamChatProps["versionMetadata"];
   readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   resolveAssistantTextRefs: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs: AssistantToolInputRefResolver | undefined;
@@ -1628,9 +1703,10 @@ const turnSettlementHandlers = ({
   settlement,
   stampAnswer,
   usedSkillIds,
+  versionMetadata = () => ({}),
 }: Pick<
   ProduceChatTurnOptions,
-  "contextNotice" | "stampAnswer" | "usedSkillIds"
+  "contextNotice" | "stampAnswer" | "usedSkillIds" | "versionMetadata"
 > & {
   settlement: TurnProductionSettlement;
 }): Pick<ProcessServerChatStreamProps, "onFinish" | "onRelease"> => ({
@@ -1638,6 +1714,7 @@ const turnSettlementHandlers = ({
     const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
       ...event.responseMessage.metadata,
       ...contextNotice.metadata(),
+      ...versionMetadata(),
     };
     const finished = stampAnswer({ ...event.responseMessage, metadata });
     settlement.event = {
@@ -1654,6 +1731,7 @@ const turnSettlementHandlers = ({
       metadata: {
         ...answer.metadata,
         ...contextNotice.metadata(),
+        ...versionMetadata(),
         ...(usedSkillIds && usedSkillIds.size > 0
           ? { pendingLawSkillIds: [...usedSkillIds] }
           : {}),
@@ -1692,7 +1770,9 @@ const readTurnTiming = async ({
  * `ChatTurnRun.pump`).
  */
 export const produceChatTurn = ({
+  beforeChunk,
   usedSkillIds,
+  versionMetadata,
   answerQuoteChecker,
   readSkillLawNotices,
   answerSoFar,
@@ -1758,6 +1838,7 @@ export const produceChatTurn = ({
   });
   const timingPhase: { status: "running" | "settled" } = { status: "running" };
   const processedStream = processTurnForPersistence({
+    beforeChunk,
     visualOrigin,
     // Delivery detach does not reach the producer; Stop, ownership and budgets do.
     abortSignal:
@@ -1783,6 +1864,7 @@ export const produceChatTurn = ({
       settlement,
       stampAnswer,
       usedSkillIds,
+      versionMetadata,
     }),
     owningAssistantMessageId,
     restorationPairs,
@@ -1983,6 +2065,8 @@ type ChatAttemptState = {
   moderatedCompletion: ModelOutputModeratedError | null;
   /** Whether the attempt has streamed an answer (`chunkCarriesAnswer`). */
   producedAnswer: boolean;
+  /** The tools whose calls the attempt started, whatever became of them. */
+  startedTools: Set<string>;
 };
 
 export const createChatAttemptState = (): ChatAttemptState => ({
@@ -1990,6 +2074,7 @@ export const createChatAttemptState = (): ChatAttemptState => ({
   finalLoopDetection: null,
   moderatedCompletion: null,
   producedAnswer: false,
+  startedTools: new Set(),
 });
 
 type ChatAttemptModelInfo = Pick<
@@ -2066,18 +2151,25 @@ type ShouldAttemptChatFallbackInput = {
   hasNativeContinuation: boolean;
   primaryError: ChatAttemptTerminalError;
   runMode: ChatRunMode | undefined;
+  startedTools: ReadonlySet<string>;
 };
 
+/**
+ * A second model answers from the start of the turn, so it follows only an
+ * attempt that started no call, or none but reads that need no approval.
+ */
 export const shouldAttemptChatFallback = ({
   hasFallbackModel,
   hasNativeContinuation,
   primaryError,
   runMode,
+  startedTools,
 }: ShouldAttemptChatFallbackInput): boolean =>
   runMode !== CHAT_RUN_MODE.agent &&
   !hasNativeContinuation &&
   primaryError instanceof ChatEmptyCompletionError &&
-  hasFallbackModel;
+  hasFallbackModel &&
+  [...startedTools].every(isUnaskedReadTool);
 const projectServerToolsForProvider = ({
   provider,
   serverTools,
@@ -2118,18 +2210,126 @@ const projectServerToolsForProvider = ({
 type PrepareConnectorToolSourceOptions = {
   boundary: ChatThirdPartyBoundary;
   source: StellaMcpToolSource | undefined;
+  waitingInputs: WaitingCallInputs;
+};
+
+/** The connectors' tools of a turn, and how its boundary has them called. */
+type PreparedConnectorToolSource = {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: StellaMcpToolSource | undefined;
 };
 
 /** The connectors' tools a turn offers, prepared for its boundary. */
 const prepareConnectorToolSource = async ({
   boundary,
   source,
+  waitingInputs,
 }: PrepareConnectorToolSourceOptions): Promise<
-  Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
+  Result<PreparedConnectorToolSource, AnonymizationRefusalError>
 > =>
   source === undefined
-    ? Result.ok(undefined)
-    : await prepareMcpToolSourceForThirdParty({ boundary, source });
+    ? Result.ok({ calls: new Map(), source })
+    : await prepareMcpToolSourceForThirdParty({
+        boundary,
+        source,
+        waitingInputs,
+      });
+
+type RunFinishedChunk = Extract<StreamChunk, { type: "RUN_FINISHED" }>;
+
+/** Keeps what the calls `chunk` leaves waiting will send, and nothing of the
+ *  calls it asks no more. */
+const keepInputsOf = async ({
+  calls,
+  chunk,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  chunk: RunFinishedChunk;
+  waitingInputs: WaitingCallInputs;
+}): Promise<
+  Result<
+    "ended" | "kept",
+    AnonymizationRefusalError | ChatToolError | SafeDbError
+  >
+> => {
+  const interrupts =
+    chunk.outcome?.type === "interrupt" ? chunk.outcome.interrupts : [];
+  const prepared = interrupts.flatMap(({ metadata, toolCallId }) => {
+    const input: unknown = metadata?.["input"];
+    const toolName: unknown = metadata?.["toolName"];
+    const call =
+      metadata?.["kind"] === "approval" && typeof toolName === "string"
+        ? calls.get(toolName)
+        : undefined;
+    return call === undefined || toolCallId === undefined
+      ? []
+      : [{ call, input, toolCallId }];
+  });
+  const waiting: WaitingCallInput[] = [];
+  const sent = await Promise.all(
+    prepared.map(async ({ call, input, toolCallId }) =>
+      (await call.sentInput(input)).map((sentInput) => ({
+        input: sentInput,
+        sourceKey: call.account.sourceKey,
+        toolCallId,
+      })),
+    ),
+  );
+  for (const read of sent) {
+    if (Result.isError(read)) {
+      return Result.err(read.error);
+    }
+    waiting.push(read.value);
+  }
+  const keptAnew = new Set(waiting.map(({ toolCallId }) => toolCallId));
+  const asBefore = interrupts.flatMap(({ toolCallId }) =>
+    toolCallId === undefined || keptAnew.has(toolCallId)
+      ? []
+      : [{ toolCallId }],
+  );
+  return await waitingInputs.replace([...waiting, ...asBefore]);
+};
+
+/**
+ * Keeps what each waiting call to a connected service will send before the
+ * member is asked: the approval window reads it, and the allowed call sends
+ * it. Whatever the turn asks next replaces what waited. Reads the run before
+ * its restoration, where the arguments are the model's own. A turn that ended meanwhile keeps nothing, and its run then
+ * settles as that end. An allowed call that was not made says so in its
+ * result (`EndedApprovedCallOutput`).
+ */
+const keepWaitingCallInputs = async function* ({
+  calls,
+  source,
+  waitingInputs,
+}: {
+  calls: ReadonlyMap<string, ConnectorCall>;
+  source: AsyncIterable<StreamChunk>;
+  waitingInputs: WaitingCallInputs;
+}): AsyncIterable<StreamChunk> {
+  for await (const chunk of source) {
+    if (
+      chunk.type === EventType.RUN_FINISHED &&
+      chunk.outcome?.type === "interrupt"
+    ) {
+      const kept = await keepInputsOf({ calls, chunk, waitingInputs });
+      if (Result.isError(kept)) {
+        // A stream reports its failure by the error it throws.
+        const { error } = kept;
+        throw error;
+      }
+    }
+    if (chunk.type !== EventType.TOOL_CALL_RESULT) {
+      yield chunk;
+      continue;
+    }
+    const ending = waitingInputs.endings.get(chunk.toolCallId);
+    yield ending === undefined
+      ? chunk
+      : { ...chunk, content: JSON.stringify(ending) };
+  }
+};
 
 /**
  * The org's MCP connectors serve their tool schemas lazily, so the guard has
@@ -2161,6 +2361,7 @@ const projectMcpToolSourceSchemasForProvider = ({
   provider: string;
   source: StellaMcpToolSource;
 }): StellaMcpToolSource => ({
+  accounts: source.accounts,
   close: source.close,
   tools: async (options) =>
     projectServerToolsForProvider({
@@ -2326,6 +2527,7 @@ type RunChatAttemptsProps = {
   resume: RunAgentResumeItem[] | undefined;
   browse: BrowseWebTurn | undefined;
   safeDb: SafeDb;
+  scopedMatterIds: readonly SafeId<"workspace">[];
   surfaces: GuardedChatSurfaces;
   thirdPartyBoundary: ChatThirdPartyBoundary;
   threadId: SafeId<"chatThread">;
@@ -2431,7 +2633,7 @@ type RunSourceAttemptsProps<TType extends ChatAnswerSource["type"]> = Omit<
   "source"
 > & { source: Extract<ChatAnswerSource, { type: TType }> };
 
-const runConsultChatAttempt = async function* ({
+export const runConsultChatAttempt = async function* ({
   abortController,
   abortSignal,
   modelAdmission,
@@ -2443,6 +2645,7 @@ const runConsultChatAttempt = async function* ({
   promptCacheKey,
   runId,
   safeDb,
+  scopedMatterIds,
   source: { cloud, participants, plan: consultPlan },
   surfaces,
   thirdPartyBoundary,
@@ -2455,6 +2658,36 @@ const runConsultChatAttempt = async function* ({
   const usesLocal =
     consultPlan.workers.some((worker) => worker.kind === "local") ||
     consultPlan.synthesizer.kind === "local";
+  let localConsultWorkspaceIds: readonly SafeId<"workspace">[] = [];
+  if (usesLocal) {
+    const resolvedMatters = await readCompletionRunMatterIds({
+      safeDb,
+      threadId,
+      workspaceId,
+      scopedMatterIds,
+      attachmentFileIds:
+        participants.attachments === undefined
+          ? []
+          : participants.attachments.map((attachment) => attachment.fileId),
+    });
+    if (
+      Result.isError(resolvedMatters) ||
+      resolvedMatters.value.type === "unavailable"
+    ) {
+      yield {
+        type: EventType.RUN_ERROR,
+        code: Result.isError(resolvedMatters)
+          ? CHAT_CONSULT_ERROR_CODE.providerError
+          : CHAT_CONSULT_ERROR_CODE.entitlementDenied,
+        message: Result.isError(resolvedMatters)
+          ? "Unable to resolve matter scope for local consult."
+          : "Access to the chat or its attachments ended before the run started.",
+        timestamp: Temporal.Now.instant().epochMilliseconds,
+      };
+      return;
+    }
+    localConsultWorkspaceIds = resolvedMatters.value.workspaceIds;
+  }
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
         metering: {
@@ -2469,6 +2702,9 @@ const runConsultChatAttempt = async function* ({
         ...(participants.attachments === undefined
           ? {}
           : { attachments: participants.attachments }),
+        ...(localConsultWorkspaceIds.length === 0
+          ? {}
+          : { workspaceIds: localConsultWorkspaceIds }),
         ...(participants.toolRun === undefined
           ? {}
           : { toolRun: participants.toolRun }),
@@ -2507,6 +2743,12 @@ const runConsultChatAttempt = async function* ({
     return;
   }
 
+  const synthesisSystem = guardedConsultSynthesisPrompt({
+    answers: consultOutcome.synthesisInstructions,
+    baseSystem: surfaces.system,
+    tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
+  });
+
   if (consultOutcome.synthesizer.kind === "local") {
     if (localDeps === undefined) {
       return;
@@ -2516,10 +2758,7 @@ const runConsultChatAttempt = async function* ({
       stream: streamLocalConsultSynthesis({
         deps: localDeps,
         target: consultOutcome.synthesizer.target,
-        instructions: consultSynthesisInstructions(
-          surfaces.system,
-          consultOutcome.synthesisInstructions,
-        ),
+        instructions: synthesisSystem,
         evidence: buildConsultEvidenceSnapshot(surfaces.messages),
         runId,
         threadId,
@@ -2565,13 +2804,7 @@ const runConsultChatAttempt = async function* ({
       state: synthesisState,
       surfaces: {
         ...surfaces,
-        system: guardModelSystemPrompt({
-          system: consultSynthesisInstructions(
-            surfaces.system,
-            consultOutcome.synthesisInstructions,
-          ),
-          workspaceIds: surfaces.tenantWorkspaceIds,
-        }),
+        system: synthesisSystem,
       },
       thirdPartyBoundary,
       threadId,
@@ -2744,6 +2977,7 @@ const runModelAttempts = async function* ({
       hasNativeContinuation: resume !== undefined,
       primaryError,
       runMode,
+      startedTools: primaryState.startedTools,
     })
   ) {
     // An explicit sandbox request must never cross execution or credential
@@ -2771,6 +3005,8 @@ const runModelAttempts = async function* ({
     modelAdmission,
     ...models,
     promptCacheKey,
+    runId,
+    parentRunId,
     task: "reasoning",
     browse,
     safeDb,
@@ -2814,8 +3050,10 @@ type RunChatAttemptProps = {
   managedAIResidency: ManagedAIResidency;
   promptCacheKey: string;
   promptCachingEnabled: boolean;
-  runId?: string | undefined;
-  parentRunId?: string | undefined;
+  /** The turn's run, which every attempt of the turn answers in: what an
+   *  attempt waits for is resumed under this id. */
+  runId: string;
+  parentRunId: string | undefined;
   resume?: RunAgentResumeItem[] | undefined;
   browse: BrowseWebTurn | undefined;
   task: ChatAttemptTask;
@@ -3007,7 +3245,7 @@ const runChatAttempt = async function* (
           agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
           abortController,
           threadId,
-          ...(runId === undefined ? {} : { runId }),
+          runId,
           ...(parentRunId === undefined ? {} : { parentRunId }),
           ...(resume === undefined ? {} : { resume }),
           middleware: [
@@ -3063,7 +3301,7 @@ const runChatAttempt = async function* (
         agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
         abortController,
         threadId,
-        ...(runId === undefined ? {} : { runId }),
+        runId,
         ...(parentRunId === undefined ? {} : { parentRunId }),
         ...(resume === undefined ? {} : { resume }),
         ...browseWebSubagents(props),
@@ -3104,6 +3342,25 @@ export const guardedLoopRecoveryPrompts = ({
     workspaceIds: tenantWorkspaceIds,
   }),
 ];
+
+/**
+ * A consult's synthesis prompt is the already-guarded base prompt plus the
+ * participants' answers. Those are model-written, so a hit is redacted, for a
+ * synthesizer in the cloud and for one on a computer.
+ */
+export const guardedConsultSynthesisPrompt = ({
+  answers,
+  baseSystem,
+  tenantWorkspaceIds,
+}: {
+  answers: string;
+  baseSystem: GuardedSystemPrompt;
+  tenantWorkspaceIds: readonly SafeId<"workspace">[];
+}): GuardedSystemPrompt =>
+  redactModelSystemPrompt({
+    system: consultSynthesisInstructions(baseSystem, answers),
+    workspaceIds: tenantWorkspaceIds,
+  });
 
 /**
  * Compaction replaces history with a model-written summary, text that never
@@ -3210,6 +3467,14 @@ const createChatRuntimeMiddleware = ({
     onChunk: (ctx, chunk) => {
       state.producedAnswer ||= chunkCarriesAnswer(chunk);
       return attachSnapshotMessageOwners(ctx, chunk);
+    },
+    // The engine's last hook before a call runs, also for the calls a
+    // continuation runs before its first model request. A call the page runs
+    // has no `execute` and starts nothing here.
+    onGuardToolCall: (_ctx, { tool, toolName }) => {
+      if (tool === undefined || tool.execute !== undefined) {
+        state.startedTools.add(toolName);
+      }
     },
     onConfig: async (ctx, config) => {
       if (ctx.phase !== "beforeModel") {
@@ -3443,7 +3708,10 @@ export const classifyRunErrorChunk = (chunk: RunErrorChunk): AIErrorKind => {
   // cause; choosing either one would discard evidence the adapter preserved.
   // Reporting still receives the original provider detail above, so this
   // synthetic wrapper cannot replace its established telemetry fingerprint.
-  return classifyAIError(errorFromRunErrorChunk(chunk, providerDetail));
+  return kindWithProviderSetup(
+    classifyAIError(errorFromRunErrorChunk(chunk, providerDetail)),
+    providerDiagnosticFromChunk(chunk),
+  );
 };
 
 // Classified kinds (quota, billing, retired model, provider outage) are
@@ -3502,12 +3770,15 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
     kind === "local_runner_limit_reached"
       ? localRunLimitFromChunk(chunk)
       : undefined;
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     type: EventType.RUN_ERROR,
     ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
     ...aiRunFailure(kind),
     ...(usage === undefined ? {} : { usage }),
-    ...(providerDiagnostic === undefined && limit === undefined
+    ...(providerDiagnostic === undefined &&
+    limit === undefined &&
+    harness === null
       ? {}
       : {
           metadata: {
@@ -3515,6 +3786,9 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
             ...(limit === undefined
               ? {}
               : { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: limit }),
+            ...(harness === null
+              ? {}
+              : { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: harness }),
           },
         }),
   };
@@ -4430,6 +4704,11 @@ const processPersistenceDelta = ({
   return { chunk, resumeChunks };
 };
 
+/** Whether a run finished one step of its tool loop, not its answer. */
+const endsToolStep = (chunk: PublicStreamChunk): boolean =>
+  chunk.type === EventType.RUN_FINISHED &&
+  finishReasonOf(chunk) === "tool_calls";
+
 const processPersistenceChunk = ({
   responseMessageId,
   sourceChunk,
@@ -4442,9 +4721,9 @@ const processPersistenceChunk = ({
     sourceChunk.type === EventType.RUN_STARTED &&
     deferredRunFinishedChunks.length > 0
   ) {
-    // A later run in the same turn. The client always receives the
-    // canonical FINISH(A), START(B) order; what the persistence processor
-    // sees depends on whether B is a new run or another iteration of A.
+    // A later run in the same turn. What the client and the persistence
+    // processor see depends on whether B is a new run or another iteration
+    // of A; the client receives FINISH(A) before START(B), never after it.
     //
     // TanStack reuses one runId across the model iterations of a request
     // (server tool executed, model called again). An intermediate finish
@@ -4456,9 +4735,9 @@ const processPersistenceChunk = ({
     // never carries an interrupt (an interrupt ends the run), so the
     // processor loses nothing by seeing only the terminal finish.
     //
-    // A run with a different id (a fallback model attempt) must close the
-    // prior run for the processor, but only after B is registered, so the
-    // shared assistant message stays active across the attempts.
+    // A run with a different id must close the prior run for the processor,
+    // but only after B is registered, so the shared assistant message stays
+    // active across both.
     const priorRunFinishedChunks = deferredRunFinishedChunks.splice(0);
     const isSameRunIteration = priorRunFinishedChunks.every(
       (chunk) =>
@@ -4483,7 +4762,12 @@ const processPersistenceChunk = ({
     );
     return {
       type: "iteration",
-      chunks: [...priorRunFinishedChunks, sourceChunk],
+      // A client takes a finish that ends no tool step as the end of its run,
+      // so a run that a second model continues reaches the client as one run.
+      chunks:
+        isSameRunIteration && !priorRunFinishedChunks.every(endsToolStep)
+          ? []
+          : [...priorRunFinishedChunks, sourceChunk],
     };
   }
   const chunk =
@@ -4581,6 +4865,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
   }
   const providerDiagnostic = providerDiagnosticFromChunk(chunk);
   const limit = localRunLimitFromChunk(chunk);
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     chunk,
     usage: tokenUsageFromTerminalChunk(chunk),
@@ -4589,6 +4874,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
       error: classifyRunErrorChunk(sourceChunk),
       ...(providerDiagnostic === undefined ? {} : { providerDiagnostic }),
       ...(limit === undefined ? {} : { limitResetsAt: limit.resetsAt }),
+      ...(harness === null ? {} : { harness }),
     } as const satisfies ChatTurnOutcome,
   };
 };
@@ -5065,6 +5351,8 @@ type ProcessTurnForPersistenceProps = Omit<
   owningAssistantMessageId: SafeId<"chatMessage"> | undefined;
   /** Filled while the stream runs; read once the response message ends. */
   restorationPairs: readonly ChatAnonRestoration[];
+  /** See `ProduceChatTurnOptions.beforeChunk`. */
+  beforeChunk: ProduceChatTurnOptions["beforeChunk"];
 };
 
 /**
@@ -5076,57 +5364,73 @@ type ProcessTurnForPersistenceProps = Omit<
  * own copy.
  */
 const processTurnForPersistence = ({
+  beforeChunk,
   visualOrigin,
   initialMessages,
   owningAssistantMessageId,
   restorationPairs,
+  source,
   ...stream
 }: ProcessTurnForPersistenceProps): AsyncIterable<PublicStreamChunk> => {
   const initialMessageIds = new Set(initialMessages.map(({ id }) => id));
   const processorRef: { current: ChatStreamProcessor | null } = {
     current: null,
   };
+  const capture = (streamed: UIMessage): ChatMessage | null => {
+    const allMessages =
+      processorRef.current === null ? [] : processorRef.current.getMessages();
+    const turnActivityParts = allMessages
+      .filter(
+        (entry) =>
+          entry.role === "activity" && !initialMessageIds.has(entry.id),
+      )
+      .flatMap((entry) =>
+        entry.parts.filter((part) => part.type === "activity"),
+      );
+    const streamedWithActivities =
+      turnActivityParts.length === 0
+        ? streamed
+        : {
+            ...streamed,
+            parts: [...turnActivityParts, ...streamed.parts],
+          };
+    const convertedMessage = toChatMessage(
+      withLocalRunFileParts(streamedWithActivities),
+      visualOrigin,
+    );
+    return convertedMessage === null
+      ? null
+      : attachRestorationMetadata({
+          message: withLocalRunAnswerMetadata(
+            convertedMessage,
+            streamedWithActivities,
+          ),
+          restorationPairs,
+        });
+  };
   const { processor, message } = createStreamMessageCapture({
     initialMessages,
-    capture: (streamed) => {
-      const allMessages =
-        processorRef.current === null ? [] : processorRef.current.getMessages();
-      const turnActivityParts = allMessages
-        .filter(
-          (entry) =>
-            entry.role === "activity" && !initialMessageIds.has(entry.id),
-        )
-        .flatMap((entry) =>
-          entry.parts.filter((part) => part.type === "activity"),
-        );
-      const streamedWithActivities =
-        turnActivityParts.length === 0
-          ? streamed
-          : {
-              ...streamed,
-              parts: [...turnActivityParts, ...streamed.parts],
-            };
-      const convertedMessage = toChatMessage(
-        withLocalRunFileParts(streamedWithActivities),
-        visualOrigin,
-      );
-      return convertedMessage === null
-        ? null
-        : attachRestorationMetadata({
-            message: withLocalRunAnswerMetadata(
-              convertedMessage,
-              streamedWithActivities,
-            ),
-            restorationPairs,
-          });
-    },
+    capture,
   });
   processorRef.current = processor;
+  const mapMessageId = createTurnMessageIdMapper(owningAssistantMessageId);
+  const readAnswer = (): ChatMessage | null => {
+    const id = mapMessageId(ASSISTANT_RESPONSE_MESSAGE_ID_SENTINEL);
+    const streamed = processor.getMessages().find((entry) => entry.id === id);
+    return streamed === undefined ? null : capture(streamed);
+  };
   return processServerChatStream({
     ...stream,
+    source:
+      beforeChunk === undefined
+        ? source
+        : mapChunks(source, (chunk) => {
+            beforeChunk(readAnswer);
+            return chunk;
+          }),
     getResponseMessage: message,
     initialMessages,
-    mapMessageId: createTurnMessageIdMapper(owningAssistantMessageId),
+    mapMessageId,
     processor,
   });
 };
@@ -7006,16 +7310,28 @@ export const hydrateMessages = async ({
           }
         }
 
-        const hydratedPart = yield* Result.await(
-          hydrateFilePart({
-            extractedText: userFile.extractedText,
-            fileName: userFile.fileName,
-            mimeType: userFile.mimeType,
-            sendMode,
-            s3Key: userFile.s3Key,
-            zipNameCodePage,
-          }),
-        );
+        const hydrated = await hydrateFilePart({
+          extractedText: userFile.extractedText,
+          fileName: userFile.fileName,
+          mimeType: userFile.mimeType,
+          sendMode,
+          s3Key: userFile.s3Key,
+          zipNameCodePage,
+        });
+        // The member can take a file only off the message being sent. One that
+        // an earlier message holds would refuse every later turn of the chat.
+        if (
+          hydrated.isErr() &&
+          message.id !== sentMessageId &&
+          isRefusedChatPdf(hydrated.error)
+        ) {
+          logger.info("chat.earlier_pdf_left_out", {
+            "error.code": failureLabel(readEvidence(hydrated.error)).code,
+          });
+          parts.push(createChatTextPart(leftOutFileText(userFile.fileName)));
+          continue;
+        }
+        const hydratedPart = yield* hydrated;
 
         if (
           hydratedPart.type === "blocked" ||

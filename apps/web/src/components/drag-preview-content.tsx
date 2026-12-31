@@ -13,8 +13,7 @@ const cardStyle = {
   borderRadius: 6,
   background: "var(--color-card)",
   border: "1px solid var(--color-border)",
-  boxShadow:
-    "0 2px 8px color-mix(in srgb, var(--color-foreground) 12%, transparent)",
+  boxShadow: "var(--drag-preview-shadow)",
   fontSize: 13,
   fontFamily: "system-ui, sans-serif",
   maxWidth: 220,

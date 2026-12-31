@@ -27,7 +27,7 @@ describe("persisted Matter preferences", () => {
       },
     });
 
-    expect(CONFIG_STORE_VERSION).toBe(2);
+    expect(CONFIG_STORE_VERSION).toBe(3);
     expect(persisted.matters).toMatchObject({
       clientFilter: null,
       collapsedGroups: [],
@@ -36,6 +36,37 @@ describe("persisted Matter preferences", () => {
       sortDesc: false,
       sortKey: "name",
       viewMode: "table",
+    });
+  });
+
+  test("moves just the former default once and preserves chosen columns", () => {
+    const read = (
+      viewMode: string,
+      groupBy: string,
+      version: number,
+      hiddenColumns: string[] = [],
+    ) =>
+      migratePersistedConfigState(
+        { matters: { viewMode, groupBy, hiddenColumns } },
+        version,
+      ).matters;
+    expect(read("grid", "client", 2)).toMatchObject({
+      viewMode: "table",
+      groupBy: "none",
+      hiddenColumns: ["reference", "createdAt"],
+    });
+    expect(read("grid", "client", 2, ["team"]).hiddenColumns).toEqual(["team"]);
+    expect(read("grid", "client", 3)).toMatchObject({
+      viewMode: "grid",
+      groupBy: "client",
+    });
+    expect(read("table", "client", 2)).toMatchObject({
+      viewMode: "table",
+      groupBy: "client",
+    });
+    expect(read("grid", "none", 2)).toMatchObject({
+      viewMode: "grid",
+      groupBy: "none",
     });
   });
 

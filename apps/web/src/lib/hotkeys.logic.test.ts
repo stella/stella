@@ -1,4 +1,4 @@
-import { formatForDisplay } from "@tanstack/hotkeys";
+import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { describe, expect, test } from "bun:test";
 
@@ -34,7 +34,9 @@ const HOTKEY_PLATFORMS = Object.values(HOTKEY_PLATFORM_BY_NAME);
 const formatHotkeyForPlatform = (
   hotkey: HotkeyChord,
   platform: HotkeyPlatform,
-): string => formatForDisplay(hotkey, { platform });
+): string =>
+  // oxlint-disable-next-line typescript/no-deprecated -- Outside a component; @tanstack/react-hotkeys documents calling formatForDisplay directly with an explicit platform.
+  formatForDisplay(hotkey, { platform });
 
 const allShortcuts = SHORTCUT_GROUPS.flatMap((group) =>
   group.shortcuts.map((shortcut) => ({

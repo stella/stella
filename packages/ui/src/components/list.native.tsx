@@ -11,31 +11,50 @@ import { Text } from "./text.native";
 export { LIST_ITEM_MEDIA_SIZE, listPlace } from "./list.shared";
 export type { ListPlace } from "./list.shared";
 
+/** Below this width, counted in text of the usual size, a row's facts wrap. */
+const WRAPPED_ROW_WIDTH = 340;
+
+/** Whether the text is so large for the screen that a line has to wrap. */
+export const useWrapsLines = (): boolean => {
+  const { fontScale, width } = useWindowDimensions();
+  return width / fontScale < WRAPPED_ROW_WIDTH;
+};
+
 const PLACE_CLASS_NAMES = {
-  only: "rounded-xl border",
-  first: "rounded-t-xl border",
-  middle: "border-x border-b",
-  last: "rounded-b-xl border-x border-b",
-} as const satisfies Record<ListPlace, string>;
+  only: {
+    edge: "rounded-xl border",
+    content: "rounded-[calc(var(--radius-xl)-1px)]",
+  },
+  first: {
+    edge: "rounded-t-xl border",
+    content: "rounded-t-[calc(var(--radius-xl)-1px)]",
+  },
+  middle: { edge: "border-x border-b", content: "" },
+  last: {
+    edge: "rounded-b-xl border-x border-b",
+    content: "rounded-b-[calc(var(--radius-xl)-1px)]",
+  },
+} as const satisfies Record<ListPlace, { edge: string; content: string }>;
 
 /**
  * One row's part of the surface the web's `List` (./list.tsx) draws around
  * all of them. A phone's list draws only the rows on screen, so each row
  * brings the edges of its own place: the hairline under it, and the corners
  * where the group begins and ends. What slides or presses inside is clipped
- * to them.
+ * just within them, by a view of its own: iOS clips to the outside of an edge
+ * and draws an uneven edge under the content, so a filled row would cover the
+ * corners.
  */
 export const ListSurface = ({
   children,
   place,
 }: PropsWithChildren<{ place: ListPlace }>) => (
   <View
-    className={cn(
-      "border-border bg-background overflow-hidden",
-      PLACE_CLASS_NAMES[place],
-    )}
+    className={cn("border-border bg-background", PLACE_CLASS_NAMES[place].edge)}
   >
-    {children}
+    <View className={cn("overflow-hidden", PLACE_CLASS_NAMES[place].content)}>
+      {children}
+    </View>
   </View>
 );
 
@@ -50,25 +69,30 @@ export const ListGroupHeader = ({
 }: PropsWithChildren<{
   action?: ReactNode;
   first?: boolean;
-}>) => (
-  <View
-    className={cn(
-      "min-h-11 flex-row items-end justify-between gap-3 px-1 pb-2",
-      first ? "" : "pt-4",
-    )}
-  >
-    <View className="shrink flex-row items-center gap-1.5">
-      {typeof children === "string" ? (
-        <Text accessibilityRole="header" className="shrink" variant="section">
-          {children}
-        </Text>
-      ) : (
-        children
+}>) => {
+  const wraps = useWrapsLines();
+  return (
+    <View
+      className={cn(
+        "min-h-11 flex-row items-end justify-between gap-3 px-1 pb-2",
+        // Large text puts the control on a line of its own.
+        wraps && "flex-wrap",
+        first ? "" : "pt-4",
       )}
+    >
+      <View className="shrink flex-row items-center gap-1.5">
+        {typeof children === "string" ? (
+          <Text accessibilityRole="header" className="shrink" variant="section">
+            {children}
+          </Text>
+        ) : (
+          children
+        )}
+      </View>
+      {action}
     </View>
-    {action}
-  </View>
-);
+  );
+};
 
 type ListGroupActionProps = Omit<
   ComponentProps<typeof Button>,
@@ -139,9 +163,6 @@ export const ListItemMedia = ({ children }: ViewProps) => (
   </View>
 );
 
-/** Below this width, counted in text of the usual size, a row's facts wrap. */
-const WRAPPED_ROW_WIDTH = 340;
-
 /**
  * What a row says: its name and, on one quiet line under it, what it belongs
  * to and a date or a state at the end (`trailing`). The name has the row's
@@ -166,8 +187,7 @@ export const ListItemContent = ({
   trailing?: ReactNode;
   unread?: boolean;
 }>) => {
-  const { fontScale, width } = useWindowDimensions();
-  const wraps = width / fontScale < WRAPPED_ROW_WIDTH;
+  const wraps = useWrapsLines();
   const named = !isBlank(description);
   const name =
     typeof title === "string" ? (

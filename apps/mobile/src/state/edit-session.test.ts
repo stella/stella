@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { STORAGE_FULL_CODE } from "@stll/api-contract/request-delivery";
 
 import {
   acknowledgeViewerEdit,
@@ -489,6 +490,20 @@ describe("saving after a lost reply", () => {
     ]);
     expect(sent.at(1)).toEqual([EDITING.sessionToken, NEWER]);
     expect(result.outcome).toBe("stored");
+  });
+
+  test("a full storage drops nothing: the older bytes may be what filled it", async () => {
+    const full = refused(413, STORAGE_FULL_CODE);
+    const { result, sent } = await save(OLDER, NEWER, [full]);
+    expect(sent).toEqual([[EDITING.sessionToken, OLDER]]);
+    expect(result).toMatchObject({ outcome: "storageFull", unanswered: OLDER });
+
+    // Bytes that are too large themselves were never stored.
+    const tooLarge = await save(OLDER, null, [refused(413)]);
+    expect(tooLarge.result).toMatchObject({
+      outcome: "failed",
+      unanswered: null,
+    });
   });
 
   test("a real take-over ends the save before newer bytes go out", async () => {

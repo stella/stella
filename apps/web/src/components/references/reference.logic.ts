@@ -369,6 +369,10 @@ export const resolveReferenceVisual = (
         matter: { type: "none" },
         label: reference.label,
       };
+    // The answer's own link draws the memory chip (`MemoryCitationChip`),
+    // which needs the memory itself; anywhere else it is its words.
+    case "memory":
+      return { type: "plain", label: reference.label };
     case "user":
       // Only people the viewer's organization lists get a person chip; any
       // other id stays the plain text the message already shows.
@@ -408,6 +412,7 @@ export const referenceMatterId = (reference: ChatReference): string | null => {
     case "registry":
     case "connector":
     case "user":
+    case "memory":
       return null;
     default:
       reference satisfies never;

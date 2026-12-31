@@ -265,8 +265,8 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
       // reads would send their bodies and resources outside that preparation.
       skillContext:
         thirdPartyBoundary.type === "raw"
-          ? { organizationId, safeDb, userId }
-          : undefined,
+          ? { type: "member" as const, organizationId, safeDb, userId }
+          : { type: "plain-text" as const },
       aiAnalytics: buildTemplateAiAnalytics({
         modelTier: admission.modelTier,
         safeDb,

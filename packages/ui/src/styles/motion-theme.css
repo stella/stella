@@ -1,0 +1,69 @@
+/* Shared easing curves registered into Tailwind v4's `@theme`.
+ * Imported by `@stll/ui/theme.css` and by surfaces with their own Tailwind
+ * entry (such as `apps/landing`) so `var(--ease-out)` and `var(--ease-in-out)`
+ * are always emitted and stay defined once. */
+
+@theme static {
+  /* Closed-form spring step responses sampled into linear():
+     spring moves (damping 0.75, ~2.8% overshoot); smooth enters (critical damping, no overshoot). */
+  --ease-spring: linear(
+    0,
+    0.053,
+    0.177,
+    0.33,
+    0.486,
+    0.627,
+    0.746,
+    0.84,
+    0.911,
+    0.961,
+    0.995,
+    1.014,
+    1.025,
+    1.028,
+    1.028,
+    1.024,
+    1.02,
+    1.016,
+    1.012,
+    1.008,
+    1.005,
+    1.003,
+    1.001,
+    1,
+    1
+  );
+  --ease-smooth: linear(
+    0,
+    0.059,
+    0.185,
+    0.328,
+    0.464,
+    0.583,
+    0.681,
+    0.759,
+    0.82,
+    0.867,
+    0.902,
+    0.929,
+    0.948,
+    0.963,
+    0.973,
+    0.981,
+    0.986,
+    0.99,
+    0.993,
+    0.995,
+    0.997,
+    0.998,
+    0.998,
+    0.999,
+    1
+  );
+  /* UI easing. Surfaces that enter or exit use ease-out: a strong curve that
+     responds at once and settles softly. Movement on screen uses ease-in-out.
+     Overriding Tailwind's own names keeps `ease-out`/`ease-in-out` on these
+     values. Never `ease-in` for UI (no-layout-motion-classes rejects it). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}

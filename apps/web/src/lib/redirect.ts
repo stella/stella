@@ -30,6 +30,16 @@ export const isAcceptInvitationRedirect = (path: string) =>
 
 const REDIRECT_BASE = "https://redirect.invalid";
 
+export const createdOrganizationDestination = (id: string) =>
+  `/?openOrganization=${encodeURIComponent(id)}`;
+
+export const requestedOrganization = (path: string | undefined) => {
+  if (!path?.startsWith("/?openOrganization=")) {
+    return null;
+  }
+  return new URL(path, REDIRECT_BASE).searchParams.get("openOrganization");
+};
+
 const DEFAULT_REDIRECT: FileRouteTypes["to"] = "/";
 
 /** The resolved target, or "/" when it is not a safe same-origin path. */

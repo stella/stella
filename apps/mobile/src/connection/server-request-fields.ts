@@ -11,6 +11,8 @@ export type ServerRequestFields = {
    * without the field, and an older one refuses it with the field.
    */
   readonly takes: (field: AnnouncedRequestField) => boolean;
+  /** Whether the server's answer was read and does not name `field`. */
+  readonly lacks: (field: AnnouncedRequestField) => boolean;
   /** Reads what the server takes, again whenever it may have changed. */
   readonly read: () => Promise<void>;
 };
@@ -31,6 +33,8 @@ export const createServerRequestFields = ({
   return {
     takes: (field) =>
       announcement.status === "loaded" && announcement.fields.has(field),
+    lacks: (field) =>
+      announcement.status === "loaded" && !announcement.fields.has(field),
     read: async () => {
       latestRead += 1;
       const thisRead = latestRead;

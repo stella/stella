@@ -1,9 +1,10 @@
 import { Fragment, useId, useState } from "react";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   identifySsoBrand,
   ORGANIZATION_SSO_SEAT_LIMIT_MAX,
@@ -27,8 +28,9 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
-import { BidiText } from "@stll/ui/bidi-text";
+import { BidiText, stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DestructiveConfirm,
   DestructiveConfirmDialog,
@@ -70,7 +72,9 @@ import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
@@ -156,13 +160,23 @@ const TechnicalDetails = ({
   );
 };
 
+/** The name somebody gave the connection; null where none can be read. */
+const nameOf = ({
+  displayName,
+}: OrganizationSsoProviderSummary): string | null => {
+  const visible = stripDirectionalControls(displayName ?? "").trim();
+  return visible === "" ? null : visible;
+};
+
 /** The connected providers, each with its sign-in link and test. */
 const SsoConnections = ({
   onChanged,
   providers,
   providersTruncated,
+  requirement,
 }: {
   providers: readonly OrganizationSsoProviderSummary[];
+  requirement: OrganizationSsoPolicyRequirement;
   /** The organization has more providers than `providers` holds. */
   providersTruncated: boolean;
   onChanged: Refresh;
@@ -171,8 +185,24 @@ const SsoConnections = ({
   const queryClient = useQueryClient();
   const [pendingDelete, setPendingDelete] =
     useState<OrganizationSsoProviderSummary | null>(null);
-  const pendingDeleteLabel =
-    pendingDelete?.displayName ?? pendingDelete?.providerId ?? "";
+  const givenName = pendingDelete === null ? null : nameOf(pendingDelete);
+  const providerName = isolatedText(
+    givenName ?? pendingDelete?.providerId ?? "",
+  );
+  // An early connection can have an id only, which nobody should type.
+  const isUnnamed = givenName === null;
+  const confirmation = givenName ?? t("common.remove");
+  const capabilities = useQuery({
+    ...authCapabilitiesOptions,
+    enabled: pendingDelete !== null,
+  });
+  const view = queryView(capabilities);
+  const canSignInByCode =
+    requirement === "optional" &&
+    capabilities.fetchStatus === "idle" &&
+    view.type === "items" &&
+    view.refetchError === undefined &&
+    view.items.emailOtp;
 
   const deleteProviderMutationFn = resourceMutation({
     mutation: "removeOrganizationSsoProvider",
@@ -239,7 +269,7 @@ const SsoConnections = ({
               }
               title={
                 <>
-                  {provider.displayName ?? provider.providerId}{" "}
+                  {nameOf(provider) ?? provider.providerId}{" "}
                   <span className="text-muted-foreground font-normal">
                     {SSO_PROTOCOL_NAMES[provider.protocol]}
                   </span>
@@ -296,13 +326,23 @@ const SsoConnections = ({
       )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
-        confirmation={pendingDeleteLabel}
-        confirmLabel={t("common.delete")}
+        confirmation={confirmation}
+        confirmLabel={t("common.remove")}
         description={
           <>
             {t("settings.organization.sso.active.providerRemoval", {
-              provider: pendingDeleteLabel,
+              provider: providerName,
             })}
+            <span className="mt-1 block">
+              {t("settings.organization.sso.active.providerRemovalAccess", {
+                provider: providerName,
+              })}
+            </span>
+            {canSignInByCode && (
+              <span className="mt-1 block">
+                {t("settings.organization.sso.active.providerRemovalCode")}
+              </span>
+            )}
             {pendingDelete !== null && pendingDelete.domains.length > 0 && (
               <span className="mt-1 block">
                 {t("settings.organization.sso.active.providerDomains")}:{" "}
@@ -314,9 +354,11 @@ const SsoConnections = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("admin.deleteTypeToConfirm", {
-          name: pendingDeleteLabel,
-        })}
+        inputLabel={
+          isUnnamed
+            ? t("common.typeWordsToConfirm", { words: confirmation })
+            : t("common.typeNameToConfirm")
+        }
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
@@ -325,7 +367,10 @@ const SsoConnections = ({
           }
         }}
         open={pendingDelete !== null}
-        title={t("common.confirmAction")}
+        phrase={isUnnamed ? "in-label" : "in-title"}
+        title={t("settings.organization.sso.active.removeProviderTitle", {
+          name: providerName,
+        })}
       />
     </SettingsSection>
   );
@@ -473,22 +518,29 @@ const SsoSignInMode = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={policyMutation.isPending}
-              disabledReason={t("common.saving")}
-              loading={policyMutation.isPending}
-              onClick={() =>
-                policyMutation.mutate(
-                  { requirement: "required" },
-                  { onSettled: () => setConfirming(false) },
-                )
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-            >
-              {t("settings.organization.sso.active.requireConfirm")}
-            </Button>
+              main={
+                <Button
+                  disabled={policyMutation.isPending}
+                  disabledReason={t("common.saving")}
+                  loading={policyMutation.isPending}
+                  onClick={() =>
+                    policyMutation.mutate(
+                      { requirement: "required" },
+                      { onSettled: () => setConfirming(false) },
+                    )
+                  }
+                >
+                  {t("settings.organization.sso.active.requireConfirm")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -1005,6 +1057,7 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
         onChanged={onChanged}
         providers={settings.providers}
         providersTruncated={truncated.has("providers")}
+        requirement={settings.requirement}
       />
       <SsoSignInMode
         membersWithoutSsoCount={settings.membersWithoutSsoCount}

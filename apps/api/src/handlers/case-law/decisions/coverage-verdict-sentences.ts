@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { lateStoredCount } from "@stll/api-contract/case-law-coverage";
 import type { PublisherTotalStatement } from "@stll/case-law-ingestion-core/adapter-manifest";
 
 import type {
@@ -31,8 +32,8 @@ export const caseLawIngestionRunSentence = (
       return null;
     case "not-running":
       return run.lastEventAt === null
-        ? "Updates are not running."
-        : `Updates have not run since ${dayOf(run.lastEventAt)}.`;
+        ? "Scheduled updates are not running."
+        : `Scheduled updates have not run since ${dayOf(run.lastEventAt)}.`;
     default:
       run satisfies never;
       return panic("Unhandled case-law ingestion run state");
@@ -51,8 +52,18 @@ const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
       return "Switched off";
     case CASE_LAW_COVERAGE_HEALTH.SNAPSHOT:
       return "Fixed snapshot";
+    case CASE_LAW_COVERAGE_HEALTH.ON_REQUEST: {
+      const sentences = ["Checked on request"];
+      if (health.lastSyncAt !== null) {
+        sentences.push(`Last sync ${dayOf(health.lastSyncAt)}`);
+      }
+      if (health.failure !== null) {
+        sentences.push(`Updates failing since ${dayOf(health.failure.since)}`);
+      }
+      return sentences.join(". ");
+    }
     case CASE_LAW_COVERAGE_HEALTH.UNKNOWN:
-      return "Not loaded yet";
+      return "Update time unknown";
     case CASE_LAW_COVERAGE_HEALTH.FAILING:
       return `Updates failing since ${dayOf(health.since)}`;
     case CASE_LAW_COVERAGE_HEALTH.NOT_RUN:
@@ -65,13 +76,25 @@ const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
   }
 };
 
-export const caseLawSourceHealthSentence = (
-  health: CaseLawSourceHealth,
-): string => {
-  if (health.storedCount !== "stale") {
-    return sourceSyncSentence(health);
+export const caseLawSourceHealthSentence = (source: {
+  health: CaseLawSourceHealth;
+  completeness: CaseLawSourceCompleteness;
+  storedAsOf?: string | null | undefined;
+}): string => {
+  const sync = sourceSyncSentence(source.health);
+  const late = lateStoredCount(source);
+  if (
+    late === null ||
+    ("reasons" in source.completeness &&
+      source.completeness.reasons.some(
+        ({ type }) => type === CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+      ))
+  ) {
+    return sync;
   }
-  return `${sourceSyncSentence(health)}. The stored count is out of date.`;
+  return late.asOf === null
+    ? `${sync}. The stored count is out of date. Its date is unknown.`
+    : `${sync}. The stored count from ${dayOf(late.asOf)} is out of date.`;
 };
 
 export const caseLawCompletenessReasonSentence = (
@@ -91,7 +114,7 @@ export const caseLawCompletenessReasonSentence = (
     case CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER:
       return "The publisher counts in a different unit";
     case CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE:
-      return `Our count dates from ${dayOf(reason.asOf)}`;
+      return `The stored count from ${dayOf(reason.asOf)} is out of date.`;
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE:
       return `The publisher's total dates from ${dayOf(reason.asOf)}`;
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED:
@@ -101,7 +124,7 @@ export const caseLawCompletenessReasonSentence = (
     case CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED:
       return "Decisions not compared one by one with the publisher's listing";
     case CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT:
-      return "The source is not up to date";
+      return "We can’t confirm that the source is up to date";
     default:
       reason satisfies never;
       return panic("Unhandled case-law completeness reason");

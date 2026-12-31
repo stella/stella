@@ -143,6 +143,8 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
   /** Turned off by the organization, the page says so and offers nothing;
    *  otherwise unavailable, it is not shown. */
   access: DictationAccess;
+  barPlacement: "floating" | "underIcon";
+  insertText: "paste" | "type";
   /** Whether the transcribed text goes through stella to the organization's
    *  AI provider before it is typed. */
   cleanup: boolean;
@@ -193,6 +195,7 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
   learnFromEdits: LearnFromEditsState;
   learnFromEditsSeconds: number;
   failure: DictationFailure | null;
+  failureInputDevice: string | null;
   /** Whether the failed dictation's text is in clipboard history. */
   failureKeptInHistory: boolean;
   /** Whether a shortcut opens the panel that fixes a dictation's words,
@@ -528,15 +531,20 @@ const DictationPage = ({
       )}
       {snapshot.failure !== null && (
         <p className="text-destructive-foreground text-sm" role="status">
-          {t(dictationFailureText(snapshot.failure))}
+          {t(dictationFailureText(snapshot.failure), {
+            device:
+              snapshot.failureInputDevice ?? t("microphone.systemDefault"),
+          })}
           {/* Two sentences, each translated whole. */}
           {snapshot.failureKeptInHistory && ` ${t("failureKeptInHistory")}`}
         </p>
       )}
       {(snapshot.failure === "microphone" ||
-        snapshot.failure === "nothingHeard") && (
+        snapshot.failure === "microphoneSilent" ||
+        snapshot.failure === "nothingHeard" ||
+        snapshot.failure === "lidClosed") && (
         // Keyed by the failure, so a new one reads its action afresh.
-        <DictationInputFix key={snapshot.failure} />
+        <DictationInputFix failure={snapshot.failure} key={snapshot.failure} />
       )}
       {failures.some(
         (command) => !snapshot.enabled || inlineFailureTab.get(command) !== tab,
@@ -905,6 +913,58 @@ const DictationShortcutSection = ({
         focused={focus === "microphone"}
         onFocused={onFocusShown}
       />
+      <SettingsRow id="dictation-bar-placement" title={t("barPlacement.title")}>
+        <Select
+          onValueChange={(placement) => {
+            if (placement !== null && placement !== snapshot.barPlacement) {
+              change("dictation_set_bar_placement", { placement });
+            }
+          }}
+          value={snapshot.barPlacement}
+        >
+          <SelectTrigger
+            aria-labelledby={settingsRowIds("dictation-bar-placement").label}
+            className="w-56"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="floating">
+              {t("barPlacement.floating")}
+            </SelectItem>
+            <SelectItem value="underIcon">
+              {DESKTOP_PLATFORM === "mac"
+                ? t("barPlacement.statusIconMac")
+                : t("barPlacement.statusIconPc")}
+            </SelectItem>
+          </SelectPopup>
+        </Select>
+      </SettingsRow>
+      <SettingsRow
+        description={t("insertText.description")}
+        id="dictation-insert-text"
+        title={t("insertText.title")}
+      >
+        <Select
+          onValueChange={(mode) => {
+            if (mode !== null && mode !== snapshot.insertText) {
+              change("dictation_set_insert_text", { mode });
+            }
+          }}
+          value={snapshot.insertText}
+        >
+          <SelectTrigger
+            aria-labelledby={settingsRowIds("dictation-insert-text").label}
+            className="w-56"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="paste">{t("insertText.paste")}</SelectItem>
+            <SelectItem value="type">{t("insertText.type")}</SelectItem>
+          </SelectPopup>
+        </Select>
+      </SettingsRow>
       <DictationSoundsRow
         checked={snapshot.sounds}
         onChange={(sounds) => {

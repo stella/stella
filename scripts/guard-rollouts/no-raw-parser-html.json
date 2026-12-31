@@ -1,0 +1,21 @@
+{
+  "id": "no-raw-parser-html",
+  "rules": ["no-raw-parser-html/no-raw-parser-html"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-raw-parser-html/no-raw-parser-html",
+    "apps/api/src/handlers/case-law",
+    "apps/api/src/lib/legal-search/parsers",
+    "packages/case-law-adapters",
+    "packages/case-law-parsers"
+  ]
+}

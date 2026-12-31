@@ -81,7 +81,7 @@ export const completeHandoffSession = async ({
       await authTransaction.run(adapter, async () => {
         if (
           existing?.user.id === completionContext.userId &&
-          existing.session["originConsentId"] === null
+          completionContext.reuseSession
         ) {
           const updated = await ctx.context.internalAdapter.updateSession(
             existing.session.token,

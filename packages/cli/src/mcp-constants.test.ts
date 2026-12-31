@@ -34,7 +34,9 @@ test("admission refusals distinguish retryable failures from operator action", (
 test.each([
   "properties_limit_reached",
   "playbook_scope_unresolved",
+  "playbook_document_type_renamed",
   "file_property_type_immutable",
+  "property_option_in_use",
 ])(
   "%s is an issue code; its validation envelope remains correctable",
   (code) => {

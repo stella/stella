@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 
 import {
   Stack,
@@ -21,48 +21,67 @@ import { useAppColors } from "@/theme";
 /** A system link can present a screen without a previous stack entry. */
 export const LinkedScreenHeader = ({
   title,
+  hideClose = false,
+  right,
   beforeClose,
   fallback = "/more",
   presentation = "push",
 }: {
   title: string;
+  hideClose?: boolean;
+  right?: ReactNode;
   beforeClose?: () => void;
   fallback?: Href;
   presentation?: "modal" | "push";
 }) => {
   const { options } = useLinkedScreen({ beforeClose, fallback, presentation });
-  return <Stack.Screen options={{ ...options, title }} />;
+  return (
+    <Stack.Screen
+      options={{
+        ...options,
+        title,
+        headerLeft: hideClose ? () => null : options.headerLeft,
+        ...(right === undefined ? {} : { headerRight: (): ReactNode => right }),
+      }}
+    />
+  );
 };
 
 type LinkedScreenOptions = {
   fallback: Href;
-  presentation: "push" | "modal" | "detail";
+  presentation: "push" | "modal";
   beforeClose?: (() => void) | undefined;
   busy?: boolean;
 };
 
 type FormAction = {
   label: string;
-  disabled: boolean;
+  /**
+   * The form is at work, the one time its action is off. With something
+   * missing it stays on, and `onPress` shows what: a grey button does not say.
+   */
+  busy: boolean;
   onPress: () => void;
 };
 
 /** Native stack's done items are iOS-only. */
-export const linkedFormAction = (action: FormAction) =>
+export const linkedFormAction = ({ busy, label, onPress }: FormAction) =>
   Platform.OS === "ios"
     ? {
         unstable_headerRightItems: () => [
-          { ...action, type: "button", variant: "done" } as const,
+          {
+            disabled: busy,
+            label,
+            onPress,
+            type: "button",
+            variant: "done",
+          } as const,
         ],
       }
     : {
         headerRight: () => (
-          <Button
-            disabled={action.disabled}
-            onPress={action.onPress}
-            variant="ghost"
-          >
-            {action.label}
+          <Button disabled={busy} onPress={onPress} variant="ghost">
+            {label}
           </Button>
         ),
       };
@@ -108,7 +127,6 @@ export const useLinkedScreen = ({
       leave("completed");
     },
     options: {
-      headerShown: presentation !== "detail" || showClose,
       headerBackVisible: !showClose,
       headerLeft: () =>
         showClose ? (

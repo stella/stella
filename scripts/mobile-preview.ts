@@ -129,6 +129,22 @@ export const lastDelivery = (
   return undefined;
 };
 
+// A build takes half an hour, and its run counts as delivered only at the end.
+export const deliveriesUnderway = (rows: string, platform: string) => {
+  const underway: string[] = [];
+  for (const row of rows.split("\n")) {
+    const fields = row.split("\t");
+    if (fields[2] !== "active") {
+      continue;
+    }
+    const commit = deliveredSha(fields.slice(3).join("\t"), platform);
+    if (commit) {
+      underway.push(commit);
+    }
+  }
+  return underway;
+};
+
 const uploadStarted = (id: string, attempt: string) => {
   for (let number = Number(attempt); number > 0; number--) {
     const status = github(
@@ -143,8 +159,8 @@ const uploadStarted = (id: string, attempt: string) => {
   return false;
 };
 
-const deliveries = (platform: string) =>
-  ["release-mobile-ios.yml", "publish-mobile-update.yml"].flatMap(
+const deliveries = (platform: string) => {
+  const workflows = ["release-mobile-ios.yml", "publish-mobile-update.yml"].map(
     (workflow) => {
       const rows = github(
         `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=workflow_dispatch&per_page=100`,
@@ -153,9 +169,17 @@ const deliveries = (platform: string) =>
         '.workflow_runs[] | [.id,.run_attempt,(.conclusion // "active"),.head_sha,.display_title] | @tsv',
       );
       const last = lastDelivery(rows, platform, uploadStarted);
-      return last ? [last] : [];
+      return {
+        delivered: last ? [last] : [],
+        underway: deliveriesUnderway(rows, platform),
+      };
     },
   );
+  return {
+    delivered: workflows.flatMap(({ delivered }) => delivered),
+    underway: workflows.flatMap(({ underway }) => underway),
+  };
+};
 
 const includes = (head: string, commit: string) =>
   sha.test(commit) && git("merge-base", head, commit) === commit;
@@ -164,24 +188,39 @@ type Preview = {
   main: string;
   live: { tag: string; commit: string } | undefined;
   delivered: readonly string[];
+  /** Commits a run is delivering now. Only a planner reads them: a delivery
+   *  would find itself. */
+  underway?: readonly string[];
   requested?: string | undefined;
 };
 
-type Choice = { candidate?: string | undefined; reason: string };
+/**
+ * `settled`: production and every delivery were read, and no preview is left to
+ * send. `blocked`: whether one is outstanding is unknown, or it cannot go out.
+ */
+type Choice =
+  | { status: "ready"; candidate: string; reason: string }
+  | { status: "settled" | "blocked"; candidate?: never; reason: string };
 
 export const choosePreview = ({
   main,
   live,
   delivered,
+  underway = [],
   requested,
 }: Preview): Choice => {
   if (!live || !stable.test(live.tag)) {
-    return { reason: "Preview waits for a published production server." };
+    return {
+      status: "blocked",
+      reason: "Preview waits for a published production server.",
+    };
   }
   const newest = newestEligible(live.commit, main);
   const wait = `Preview waits for server changes after ${live.tag}.`;
   if (!newest) {
-    return { reason: wait };
+    // A requested commit did fit when it was planned, so the server changed
+    // since and this preview is unsent.
+    return { status: requested ? "blocked" : "settled", reason: wait };
   }
   const candidate = requested ?? newest;
   if (
@@ -189,12 +228,17 @@ export const choosePreview = ({
     !samePhone(candidate, newest) ||
     (candidate !== newest && !serverMatches(live.commit, candidate))
   ) {
-    return { reason: wait };
+    // A newer phone change has its own plan. Any other mismatch, such as a
+    // server that went back a version, leaves this preview unsent.
+    const superseded =
+      includes(newest, candidate) && !samePhone(candidate, newest);
+    return { status: superseded ? "settled" : "blocked", reason: wait };
   }
   let latest: string | undefined;
   for (const prior of delivered) {
     if (!includes(candidate, prior)) {
       return {
+        status: "blocked",
         reason:
           "A newer preview was delivered. Check the server release before continuing.",
       };
@@ -205,10 +249,26 @@ export const choosePreview = ({
   }
   if (latest && samePhone(latest, candidate)) {
     return {
+      status: "settled",
       reason: newest === main ? "This preview was already delivered." : wait,
     };
   }
+  // One the server has moved past will not upload, so it does not count.
+  if (
+    underway.some(
+      (commit) =>
+        includes(main, commit) &&
+        samePhone(commit, candidate) &&
+        (commit === newest || serverMatches(live.commit, commit)),
+    )
+  ) {
+    return {
+      status: "settled",
+      reason: "This preview is already being delivered.",
+    };
+  }
   return {
+    status: "ready",
     candidate,
     reason: `Preview ${candidate} matches server ${live.tag}.`,
   };
@@ -243,25 +303,30 @@ const check = async (): Promise<Choice> => {
     !expected &&
     process.env["GITHUB_EVENT_NAME"] === "workflow_dispatch"
   ) {
-    return {
-      candidate: process.env["GITHUB_SHA"],
-      reason: "Manual plan only.",
-    };
+    const candidate = process.env["GITHUB_SHA"];
+    const reason = "Manual plan only.";
+    return candidate
+      ? { status: "ready", candidate, reason }
+      : { status: "blocked", reason };
   }
   const live = await production();
   const promotion = stage === "plan" ? expected : undefined;
   if (promotion && live && promotion !== live.tag) {
-    return { reason: "The completed release is not the live server." };
+    return {
+      status: "blocked",
+      reason: "The completed release is not the live server.",
+    };
   }
   const platform = process.argv[4];
-  const delivered = live
+  const { delivered, underway } = live
     ? deliveries(platform === "android" ? "android" : "ios")
-    : [];
+    : { delivered: [], underway: [] };
 
   const result = choosePreview({
     main,
     live,
     delivered,
+    underway: stage === "plan" || stage === "dispatch" ? underway : [],
     requested:
       stage === "plan" ? undefined : expected || process.env["GITHUB_SHA"],
   });
@@ -269,11 +334,12 @@ const check = async (): Promise<Choice> => {
     const android = choosePreview({
       main,
       live,
-      delivered: deliveries("android"),
+      delivered: deliveries("android").delivered,
       requested: expected || process.env["GITHUB_SHA"],
     });
-    if (Boolean(android.candidate) !== Boolean(result.candidate)) {
+    if (android.status !== result.status) {
       return {
+        status: "blocked",
         reason:
           "Preview delivery differs by platform. Select the outstanding platform separately.",
       };
@@ -282,15 +348,15 @@ const check = async (): Promise<Choice> => {
   if (stage === "checkout" && result.candidate) {
     const temp = process.env["RUNNER_TEMP"];
     if (!temp) {
-      return { reason: "Missing runner directory." };
+      return { status: "blocked", reason: "Missing runner directory." };
     }
     keepGate(temp);
     git("checkout", "--quiet", "--detach", result.candidate);
   }
   if (stage === "upload" && git("rev-parse", "HEAD") !== result.candidate) {
-    return {
-      reason: result.candidate ? "Preview checkout changed." : result.reason,
-    };
+    return result.candidate
+      ? { status: "blocked", reason: "Preview checkout changed." }
+      : result;
   }
   if (
     stage === "upload" &&
@@ -298,16 +364,30 @@ const check = async (): Promise<Choice> => {
     result.candidate &&
     !(await staysReady(live.commit))
   ) {
-    return { reason: "Preview waits for a consistent production version." };
+    return {
+      status: "blocked",
+      reason: "Preview waits for a consistent production version.",
+    };
   }
   return result;
 };
 
+// Checkout and upload runs are delivery receipts, so they succeed only with a
+// candidate. A dispatch also ends cleanly when nothing is left to send. A plan
+// only reports.
+export const stageSucceeds = (
+  stage: string | undefined,
+  { status }: Pick<Choice, "status">,
+) =>
+  status === "ready" ||
+  stage === "plan" ||
+  (stage === "dispatch" && status === "settled");
+
 if (import.meta.main) {
-  const result = await check().catch(() => ({
+  const result = await check().catch((): Choice => ({
+    status: "blocked",
     reason:
       "Preview waits for a readable production version, release history and workspace graph.",
-    candidate: undefined,
   }));
   console.log(result.reason);
   appendFileSync(
@@ -321,9 +401,8 @@ if (import.meta.main) {
     );
   } else {
     console.log(`::notice::${result.reason}`);
-    // Never let an unshipped dispatch become a successful delivery receipt.
-    if (process.argv[2] !== "plan") {
-      process.exitCode = 1;
-    }
+  }
+  if (!stageSucceeds(process.argv[2], result)) {
+    process.exitCode = 1;
   }
 }

@@ -16,6 +16,7 @@ import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
 
 import { syncLearned } from "@/components/learned-fixes-sync";
+import { SettingFold } from "@/components/setting-choices";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { deviceAccountStore } from "@/native/account-store";
 import {
@@ -41,6 +42,7 @@ export const DictationLearnedSetting = ({
   session: StoredSession;
   source: AccessTokenSource;
 }) => {
+  const t = useTranslations("settings");
   const read = async (): Promise<Stored> =>
     await readLearnedFixes(deviceAccountStore, session)
       .then((fixes): Stored => ({ status: "read", fixes }))
@@ -56,7 +58,7 @@ export const DictationLearnedSetting = ({
     setStored(again);
   };
 
-  // Once per opening, after the fixes kept here show; each change syncs on its own.
+  // Sync once on entering Dictation, even if the list stays closed.
   const syncOnOpen = useLatestCallback(() => {
     startSaving(syncAndShow);
   });
@@ -75,30 +77,34 @@ export const DictationLearnedSetting = ({
   };
 
   return (
-    <Suspense fallback={null}>
-      <LearnedFixes
-        onDelete={() => {
-          startSaving(async () => {
-            await deleteLearnedFixes(deviceAccountStore, session).catch(
-              () => undefined,
-            );
-            await syncAndShow();
-          });
-        }}
-        onRetry={() => {
-          startSaving(async () => {
-            const again = read();
-            await again;
-            setStored(again);
-          });
-        }}
-        onSwitch={(from, status) => {
-          save({ type: "switched", from, status });
-        }}
-        saving={saving}
-        stored={stored}
-      />
-    </Suspense>
+    <SettingFold title={t("dictationLearnedTitle")} last>
+      {() => (
+        <Suspense fallback={null}>
+          <LearnedFixes
+            onDelete={() => {
+              startSaving(async () => {
+                await deleteLearnedFixes(deviceAccountStore, session).catch(
+                  () => undefined,
+                );
+                await syncAndShow();
+              });
+            }}
+            onRetry={() => {
+              startSaving(async () => {
+                const again = read();
+                await again;
+                setStored(again);
+              });
+            }}
+            onSwitch={(from, status) => {
+              save({ type: "switched", from, status });
+            }}
+            saving={saving}
+            stored={stored}
+          />
+        </Suspense>
+      )}
+    </SettingFold>
   );
 };
 
@@ -127,9 +133,32 @@ const LearnedFixes = ({
 
   return (
     <>
-      <View className="px-1">
-        <Text variant="rowTitle">{t("dictationLearnedTitle")}</Text>
-      </View>
+      <Text variant="caption">{t("dictationLearnedHint")}</Text>
+      {kept.status === "unreadable" || learned.length > 0 ? (
+        <Button
+          disabled={saving}
+          accessibilityLabel={t("dictationDeleteAll")}
+          accessibilityHint={t("dictationLearnedDelete")}
+          onPress={() => {
+            Alert.alert(
+              t("dictationLearnedDelete"),
+              t("dictationLearnedDeleteMessage"),
+              [
+                { style: "cancel", text: tMatter("cancel") },
+                {
+                  onPress: onDelete,
+                  style: "destructive",
+                  text: t("dictationLearnedDelete"),
+                },
+              ],
+            );
+          }}
+          variant="plain"
+          className="min-h-11 min-w-11 items-end justify-center"
+        >
+          <Text variant="caption">{t("dictationDeleteAll")}</Text>
+        </Button>
+      ) : null}
       {kept.status === "unreadable" ? (
         <View className="flex-row items-center gap-2 px-1">
           <Text className="flex-1" variant="error">
@@ -140,13 +169,14 @@ const LearnedFixes = ({
           </Button>
         </View>
       ) : null}
+
       {kept.status === "read" && listed.length === 0 ? (
         <View className="px-1">
           <Text variant="caption">{t("dictationLearnedEmpty")}</Text>
         </View>
       ) : null}
       {listed.length === 0 ? null : (
-        <View className="border-border bg-card rounded-xl border px-4">
+        <View>
           {listed.map((fix, index) => {
             const label = directedLine(
               t("dictationLearnedFix", {
@@ -176,29 +206,6 @@ const LearnedFixes = ({
           })}
         </View>
       )}
-      <View className="px-1">
-        <Text variant="caption">{t("dictationLearnedHint")}</Text>
-      </View>
-      <Button
-        disabled={saving || (kept.status === "read" && learned.length === 0)}
-        onPress={() => {
-          Alert.alert(
-            t("dictationLearnedDelete"),
-            t("dictationLearnedDeleteMessage"),
-            [
-              { style: "cancel", text: tMatter("cancel") },
-              {
-                onPress: onDelete,
-                style: "destructive",
-                text: t("dictationLearnedDelete"),
-              },
-            ],
-          );
-        }}
-        variant="outline"
-      >
-        {t("dictationLearnedDelete")}
-      </Button>
     </>
   );
 };

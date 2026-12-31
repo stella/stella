@@ -21,6 +21,7 @@ import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   assembleMultiPartLibraryRevision,
+  libraryParseErrorCodeOf,
   LibraryRevisionSupersededError,
 } from "@/api/lib/library/assemble-revision";
 import { loadListedFiles } from "@/api/lib/library/listed-files";
@@ -253,6 +254,10 @@ const readLibraryEditionAgain = createSafeRootHandler(
         ? assembled.value.parseStatus
         : ("failed" as const),
       parseError: Result.isError(assembled) ? assembled.error.message : null,
+      ...(Result.isError(assembled) &&
+      libraryParseErrorCodeOf(assembled.error) !== null
+        ? { parseErrorCode: libraryParseErrorCodeOf(assembled.error) }
+        : {}),
       sectionCount: Result.isOk(assembled) ? assembled.value.sectionCount : 0,
       /** What was stored of the links to the law the edition's files state. */
       statedLinks: Result.isOk(assembled)

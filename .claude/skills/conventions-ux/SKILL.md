@@ -44,6 +44,15 @@ rather than raw colour values.
   free colour field; the options of a list also offer red, amber and green,
   which stella never assigns by itself.
   [test: scripts/sky-palette.test.ts]
+- **Keep colour off the leading edge** of cards, boxes and rows in every
+  state, including warnings. A stripe can look like a second status.
+  A quotation may have a thin neutral line.
+  [test: packages/ui/src/inspector/entity-tab.test.tsx,
+  packages/ui/src/calendar/day-calendar.dom.test.tsx]
+- **Keep matters recognisable.** Use the matter's colour in `MatterIcon`.
+  A calendar or day strip may fill a recorded time entry evenly with
+  that colour. Use grey for time entries without a matter.
+  [test: packages/ui/src/calendar/day-calendar.dom.test.tsx]
 - **One accent per surface.** A screen region gets at most one
   saturated accent; everything else is neutral or semantic status
   colours. Competing accents create visual noise. [review]
@@ -65,7 +74,7 @@ Users notice the little things. Every interaction should feel smooth, good UX
 is invisible, and minimum clutter keeps users in the flow.
 
 A first-time user should be able to tell what to do next and predict
-what will happen. Keep frequent actions visible. Reveal extra controls
+what will happen. Keep the main action visible. Reveal extra controls
 when they apply. Selecting rows, for example, brings up a floating bar
 with the count and available actions while the rows stay put.
 
@@ -103,6 +112,10 @@ should recognise it without reading the name.
   a statute and a book. [review]
 - **Use the page's own word.** Memory remembers. Its labels never call
   what it remembers a note. [check: i18n:check]
+- **Align adjacent desktop bars.** Give them one height, a shared centre
+  line and a continuous divider so the window reads as one surface. Show
+  problems and their actions. Keep normal status available to screen
+  readers without announcing it live. [review]
 - **One glass on every surface.** `FlutedGlass` takes no artwork and no
   colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
   blue rays. Where no component can draw it (a phone image, an
@@ -330,6 +343,12 @@ in doubt, simpler is better, or skip it.
 
 ## Icon Semantics
 
+- Sharing names access. Use a person with a plus to invite and a group with
+  the localized shared label when others have access. Keep the accessible
+  name on narrow screens. Never cover the glyph with a dot. A presence dot
+  belongs at the bottom end of an avatar and requires a live presence signal.
+  [test: apps/web/src/features/chat/thread-shares/chat-thread-share-button.dom.test.tsx]
+
 - Skills as a kind (the Skills tab, a menu entry that opens them) are
   `SkillIcon`, the graduation cap. One particular skill is drawn with
   `SkillMark` from `@stll/ui/skill-mark` with its stored `icon` name everywhere it appears: list,
@@ -381,6 +400,8 @@ words on the page waits behind a dotted underline (`DottedDetail`), as the
 label of AI text does: hover, a press and the keyboard open it.
 [test: packages/ui/src/components/dotted-detail.playwright.spec.ts]
 
+- **Let people record the same time on several matters.** The allocation
+  is theirs. An overlap alone warrants no hint, warning or block. [review]
 - **One mark for one state.** The selected item has its blue ring and no
   second tint under it; a window closes with the system's own controls, with
   no "x" of ours beside them. [review]
@@ -460,7 +481,7 @@ backgrounds get a subtle `outline: 1px solid rgb(0 0 0 / 0.06)` edge.
   `TooltipProvider` groups them; do not mount another provider. [review]
 - **Pressable controls give feedback on press.** The shared `Button`
   already scales slightly while enabled; do not add per-call-site
-  press effects. [review]
+  press effects. [test: packages/ui/src/components/button.test.tsx]
 
 A list or grid that appears (page load, filter change) may cascade its items
 with a small stagger (30–60ms per item, capped at ~8 items). Icons in circles,
@@ -475,7 +496,10 @@ geometrically.
 - **Show where people are.** The current item in navigation and
   breadcrumbs is styled as current and carries `aria-current`. A tab
   shows its selected state through `aria-selected`, which
-  `@stll/ui/tabs` supplies; never add `aria-current` to it. [review]
+  `@stll/ui/tabs` supplies. Keep `aria-current` off tabs.
+  [test: packages/ui/src/components/tabs.test.tsx,
+  apps/web/src/components/breadcrumbs/chat-breadcrumb.dom.test.tsx,
+  apps/web/src/routes/_protected.settings/-components/settings-shell/settings-shell.dom.test.tsx]
 - **Protect the submitted revision.** In web forms that pause editing during
   a save, use `BlockingForm` or `useBlockingSubmission` with `BlockingFields`.
   Two submits before render must start only one write. For text that
@@ -528,10 +552,25 @@ error next to the field.
   their action leads it. Compose web and desktop settings only from
   `@stll/ui/settings` (`packages/ui/src/components/settings.tsx`):
   `SettingsSection`s over one surface of `SettingsRow`s, a form in a
-  `SettingsPanel`. One option is one row: its title and one line at the
-  start, its control at the end. The section title names the group and is
-  never repeated in a row; a lone switch never gets its own card.
-  [test: packages/ui/src/components/settings.dom.test.tsx]
+  `SettingsPanel`. Give each option a name, at most one short line if the
+  name needs it, and its control at the end. Leave the section title out
+  of the rows. A single control needs no box. Put a page switch beside the
+  page title so its scope is clear. The switch itself shows the state.
+  Pressing a plain label toggles its switch once, just like pressing the
+  control. [test: packages/ui/src/components/settings.dom.test.tsx]
+- **Give a name one action.** When more help is needed, dot the name itself
+  with `DottedDetail` so asking for help cannot change the setting. Keep the
+  switch's accessible name. [review]
+- **Make warnings easy to scan.** An amber dot and one line give the fact
+  and consequence once, without a box or tag. Open the full text from that
+  line. Show a lockout warning in full before the choice so nobody has to
+  discover the risk by clicking.
+  [test: apps/desktop/tests/browser/onboarding-dictation-setup.playwright.spec.ts,
+  apps/web/src/routes/_protected.settings/organization/-components/sso/sso-active.dom.test.tsx]
+- **Expand only what the person opened.** Give the edit room,
+  with one quiet line of facts below. Put rare actions in “…” and reveal
+  repeated actions on hover or focus to keep the list readable. Keep them
+  reachable by touch and visible when the row needs an answer. [review]
 - **A setting of one country shows only where it applies**, or where a value
   is saved: data boxes come with Czechia, and saved ones stay in sight without
   it. [test:
@@ -560,8 +599,8 @@ error next to the field.
   page, never in a scroll box of its own, and "Show less" stands under its
   last row. A page's own collection and a table page instead.
   [test: packages/ui/src/components/capped-items.dom.test.tsx]
-- **Status is a dot plus a label** (`ListItemStatus` with a tone). The
-  label carries the meaning; colour is never the only signal. [review]
+- **Name the status in words** so it remains clear without colour. Where
+  a dot helps, use `ListItemStatus` with a tone. [review]
 - **Anything people look up by name gets search.** Use
   `@stll/ui/search-field`: an instant local filter, case- and
   accent-insensitive, and Escape clears it. While a query is active,
@@ -619,23 +658,21 @@ each:
   [test: packages/ui/src/components/landing.test.tsx,
   apps/web/src/features/knowledge/views/intelligence-library.dom.test.tsx]
 
-- An empty state earns one line, and that line is an **action**
-  (the gesture that fills it), not a definition. Teach
-  "Select text → right-click → Make field", not what a field is.
-  Conceptual education lives in tooltips or docs, never as
-  permanent panel prose. [review]
-- Full-width buttons are reserved for a surface's single primary
-  action. Structural or secondary adds use quiet ghost
-  affordances (small `+`, text button). [review]
-- Side-panel sections with zero items collapse to a single row
-  (heading + count + add affordance) by default; they expand on
-  demand or when they gain content. [review]
+- **Keep the way to add something.** An empty list within a page or
+  side panel needs no message or zero count. When the gesture is hard
+  to find, show it in one line (“Select text → right-click → Make field”)
+  so people can start. Keep background explanations in help. Search
+  results, unused pages and empty periods keep their own guidance. [review]
+- Reserve a full-width button for the main action so it stands out. A
+  secondary add can use a quiet text action or a clickable list row.
+  [review]
 
 ## Loading States
 
 - **Skeleton loaders must match the real layout.** The skeleton's
   dimensions, spacing, and column count should mirror the content
-  it replaces so the page doesn't shift on load. [review]
+  it replaces so the page doesn't shift on load.
+  [test: apps/web/e2e/ui-playground/inspector-phone-header.geometry.spec.ts]
 - **Inline spinners over full-page loaders.** Scope loading
   indicators to the region that's actually waiting. A full-page
   spinner for a sidebar fetch is disorienting. [review]
@@ -645,13 +682,14 @@ each:
   glowing logo (`DefaultPendingComponent`) is the last-resort
   fallback, not the default. Give each route its own
   `pendingComponent` so the route you navigate to picks its own shape.
-  [review]
+  [test: apps/web/src/routes/-route-pending-view.dom.test.tsx]
 - **Shimmer only what you do not know yet.** Chrome that needs no data
   (the logo, primary nav icons, rail toggles, fixed icons) renders for real
   in a skeleton, taken from the same definitions the real chrome uses; only
   data- or locale-dependent parts (labels, lists, the account, the page
   body) shimmer. A grey box where the stella logo belongs reads as broken.
-  [review]
+  [test: apps/web/e2e/specs/route-pending-shell.spec.ts,
+  apps/web/src/routes/_protected.settings/-components/settings-shell/settings-shell.pending.dom.test.tsx]
 - **What already works stays mounted.** An action offered while the page
   loads is one element before and after; drawing it once in the skeleton
   and again in the page loses the press that lands on the swap.
@@ -668,9 +706,13 @@ each:
 
 ## Mobile
 
+- In iOS previews, show the system switch, keyboard, sheets and date
+  picker as iOS draws them. Browser controls misrepresent the interaction
+  people will get on their phone. [review]
 - A surface fixed to a screen edge pads that edge with the
   `--safe-area-*` properties (`@stll/ui` `lib/safe-area.ts`); shared
-  sheets, dialogs, toasts and the shell already do. [review]
+  sheets, dialogs, toasts and the shell already do.
+  [test: packages/ui/src/components/sheet.playwright.spec.ts]
 - A new interactive primitive gets `select-none` and its own pressed
   state; never `select-none` on text people may copy. [review]
 
@@ -698,18 +740,23 @@ shipping — flipping `documentElement.dir` is not enough on its own.
   toggles) through `<DirectionalIcon icon={...} />` (`@stll/ui`), which
   centralizes the `rtl:-scale-x-100` mirror. Do NOT mirror brand marks/logos,
   the media play triangle, checkmarks, or anything whose meaning is
-  orientation-free. For disclosure chevrons that `rotate-90` on expand, pass
-  `flip={!isExpanded}` so the mirror applies only while collapsed — an
-  always-on mirror composes with the rotation and points the expanded state
-  the wrong way. [review]
+  orientation-free. [review]
+- **`>` expands here, `v` opens a menu.** Content that opens in place is
+  marked by `DisclosureChevron` (`@stll/ui/disclosure-chevron`): it points at
+  the text's end while closed and down while open, and owns its mirroring. A
+  chevron that points down while closed says a menu or picker opens.
+  [test: packages/ui/src/components/disclosure-chevron.test.tsx]
 - **Isolate embedded Latin & numerals.** Wrap Latin runs inside RTL text
   (case numbers, ECLI, citations, file names, emails) in `<bdi>` so bidi
   reordering doesn't scramble neighbouring punctuation; keep `tel`/`email`/`url`
   and code fields LTR. [review]
 - **Document surfaces stay LTR-based.** The editor/document canvas (folio)
   keeps an LTR base direction even under an RTL UI; only the app chrome
-  mirrors. Brand wordmark/logo is never mirrored or transliterated.
-  [review]
+  mirrors. [review]
+- **Use the shared `StellaWordmark`.** It selects the official Arabic
+  wordmark for the Arabic interface and the Latin wordmark elsewhere so
+  every surface uses the same artwork. Never mirror the symbol or lettering.
+  Never type the wordmark as text. [review]
 
 ## Look at the Render
 
@@ -721,6 +768,11 @@ the default desktop size and again with `--viewport 390x844`, then a
 not the code: you wrote the code, so you read your intentions into it.
 A problem visible in a screenshot is real whatever the code says.
 
+Before sharing a picture, cover everything except names, values and
+buttons. If the choice is still clear, cut the spare prose. Explain a role
+inside its menu and a consequence in the confirmation, where it affects
+the decision. Keep essential warnings visible. [review]
+
 1. **The layout.** Run the seven passes in “Review the rendered interface”
    in `.ai/shared/modules/frontend.md`.
 
@@ -729,11 +781,10 @@ A problem visible in a screenshot is real whatever the code says.
    interest in software. They answer four questions in their own words.
    What is this page? What is it worth to me? What do I click next?
    Which words did I not understand? A wrong or slow answer is a fault
-   of the page. Repair it with a plain name, one sentence that says what
-   the page is good for, and one visible action; help hidden behind an
-   icon does not count. Listed names, amounts and dates that are not the
-   reader's own are marked as an example, or they read as someone else's
-   file.
+   of the page. Start with a plain name and one visible action. Add one
+   sentence only if the purpose is still unclear. In pictures and on empty
+   pages, mark sample names, amounts and dates as examples so they cannot
+   be mistaken for someone else's file.
 
 Write the findings down the way a designer would tell a colleague:
 "the row's secondary line starts 8px left of its title", not "could
@@ -775,6 +826,9 @@ ornament.
   the go-to layout. Prefer asymmetric grids, two-column splits,
   or list views that match the data shape. Group related fields with
   spacing before adding a card around each field. [review]
+- **Suggest a real choice.** Examples and suggestions should offer
+  something beyond what the product already does. Otherwise they imply
+  people have to ask for a default. [review]
 - **No filler copy.** Never use "Lorem ipsum", "John Doe",
   "Acme Corp", "99.99%", or similar placeholder text in
   committed UI. Use realistic legal-domain examples (matter

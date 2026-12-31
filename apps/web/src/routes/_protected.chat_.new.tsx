@@ -8,28 +8,36 @@ import { useMountEffect } from "@stll/ui/effects";
 import { startChatThread } from "@/features/chat/chat-started-here";
 import { newChatSearch } from "@/features/chat/lib/chat-skill-link";
 import { loadLinkedChat } from "@/features/chat/lib/load-linked-chat";
+import {
+  holdNewChatDraft,
+  openNewChatDraft,
+} from "@/features/chat/new-chat-draft";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
-import { chatThreadRoute } from "@/lib/chat-thread-ref";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import { chatThreadRoute, getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { pageTitle } from "@/lib/page-title";
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import {
+  redirectRouteComponent,
+  redirectTarget,
+} from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
 
 // Keep the redirect outside the /chat layout (`chat_` segment): it needs no
 // composer or availability feedback before opening the new thread route.
 // While it runs it shows the new thread's pending view.
 export const Route = createFileRoute("/_protected/chat_/new")({
-  staticData: { presentation: routePresentation({ type: "inherit" }) },
+  staticData: {
+    redirectTarget: redirectTarget("/chat/$threadId"),
+    presentation: routePresentation({ type: "inherit" }),
+  },
   validateSearch: newChatSearch,
   beforeLoad: loadLinkedChat,
   head: () => ({
     meta: [{ title: pageTitle("navigation.chat") }],
   }),
-  component: redirectRouteComponent({
-    navigator: NewChatNavigator,
-    to: "/chat/$threadId",
-  }),
+  component: redirectRouteComponent({ navigator: NewChatNavigator }),
 });
 
 // Redirect from a mounted component instead of throwing from
@@ -56,7 +64,18 @@ function NewChatNavigator() {
     }
 
     didRedirectRef.current = true;
-    const threadId = startChatThread();
+    // A link asks for a chat of its own; New chat opens the unsent one.
+    const threadId =
+      selection === undefined
+        ? openNewChatDraft(user.activeOrganizationId).threadId
+        : startChatThread();
+    if (selection === undefined) {
+      holdNewChatDraft(user.activeOrganizationId, threadId);
+      // From here on the matters picked on its page are kept with its draft.
+      useChatDraftStore
+        .getState()
+        .holdDraftMatters(getChatThreadKey({ scope: "global", threadId }), []);
+    }
     const workspaceId =
       selection?.type === "selected" ? selection.workspaceId : null;
     if (selection?.type === "selected") {

@@ -11,8 +11,12 @@ import type { InvalidRequestBody } from "@stll/api-contract/handler-refusal";
 
 import { HTTP_FAILURE, isHttpFailure } from "@/api/http/errors";
 import type { HttpFailureKind } from "@/api/http/errors";
-import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
+import {
+  docxParserRefusalHandlerError,
+  resolveHandlerError,
+} from "@/api/lib/errors/handler-error-resolution";
 import { httpError } from "@/api/lib/errors/http-error";
+import { DOCUMENT_PARSER_LIMIT_CODE } from "@/api/lib/file-scan/docx-parser-errors";
 import type { FrameworkFailure } from "@/api/lib/observability/failure";
 
 export type HttpFailureAnswer = {
@@ -20,6 +24,7 @@ export type HttpFailureAnswer = {
   readonly message: string;
   readonly code?: string;
   readonly retryable?: boolean;
+  readonly retryAfterSeconds?: number;
   readonly hint?: string;
   /** Which request fields failed and why; never the rejected values. */
   readonly issues?: readonly ApiValidationIssue[];
@@ -70,6 +75,26 @@ const ANSWER_BY_KIND = {
 export const httpFailureAnswer = (error: unknown): HttpFailureAnswer => {
   if (resolveHandlerError(error)?.code === LIMITER_STORE_UNAVAILABLE.code) {
     return LIMITER_STORE_UNAVAILABLE;
+  }
+  const docxRefusal = docxParserRefusalHandlerError(error);
+  if (docxRefusal !== null) {
+    return docxRefusal.status === 422
+      ? {
+          status: 422,
+          message: docxRefusal.message,
+          code: DOCUMENT_PARSER_LIMIT_CODE,
+          retryable: false,
+        }
+      : {
+          status: 503,
+          message: docxRefusal.message,
+          code: "service_busy",
+          retryable: true,
+          retryAfterSeconds: Math.max(
+            1,
+            Math.ceil((docxRefusal.retryAfterMs ?? 1000) / 1000),
+          ),
+        };
   }
   if (!isHttpFailure(error)) {
     return INTERNAL_ANSWER;

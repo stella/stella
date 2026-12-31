@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -28,6 +29,7 @@ import { externalApiOrigin } from "@/lib/api-origins";
 import {
   GUIDE_ANCHOR,
   GUIDE_URL,
+  guideInstructions,
 } from "@/routes/_protected.settings/-components/assistant-setup";
 
 import { type Assistant, assistantName } from "./app-list.logic";
@@ -96,10 +98,7 @@ export const AssistantRow = ({
         <DialogPanel>
           {developer && (
             <CopyControl
-              text={t("agentSetup.instructions", {
-                guideUrl: `${GUIDE_URL}${GUIDE_ANCHOR.agent}`,
-                mcpUrl,
-              })}
+              text={t("agentSetup.instructions", guideInstructions(mcpUrl))}
               label={t("agentSetup.copy")}
             />
           )}
@@ -111,20 +110,27 @@ export const AssistantRow = ({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.close")}
-          </DialogClose>
-          <Button
-            render={
-              <a
-                href={sanitizeHref(`${GUIDE_URL}${guide}`)}
-                rel="noreferrer"
-                target="_blank"
-              />
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.close")}
+              </DialogClose>
             }
-          >
-            {t("agentSetup.openGuide", { assistant: name })}
-          </Button>
+            main={
+              <Button
+                render={
+                  <a
+                    href={sanitizeHref(`${GUIDE_URL}${guide}`)}
+                    rel="noreferrer"
+                    target="_blank"
+                  />
+                }
+              >
+                {t("agentSetup.openGuide", { assistant: name })}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

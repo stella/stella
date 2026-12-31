@@ -21,6 +21,24 @@ import { ListItem } from "./list";
 const cappedCount = (total: number, limit: number): number =>
   total <= limit + 1 ? total : limit;
 
+type CappedItemsExpansion = {
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+};
+
+/** The items `CappedItems` draws, for a caller that says something about the
+ *  visible ones and so holds `expansion` itself. */
+export const shownCappedItems = <Item,>({
+  expanded,
+  items,
+  limit,
+}: {
+  expanded: boolean;
+  items: readonly Item[];
+  limit: number;
+}): readonly Item[] =>
+  expanded ? items : items.slice(0, cappedCount(items.length, limit));
+
 /**
  * Where the row that shows the rest stands.
  * - `list`: a row of a grouped `List`.
@@ -42,6 +60,8 @@ type CappedItemsProps<Item> = {
   limit: number;
   labels: CappedItemsLabels;
   placement: CappedItemsPlacement;
+  /** Whether all rows are open, held by the caller; else held here. */
+  expansion?: CappedItemsExpansion | undefined;
   /** Places the row that shows the rest: its margin. */
   className?: string | undefined;
   /** Draws one row as exactly one keyed element. */
@@ -63,14 +83,16 @@ const focusRow = (row: HTMLElement) => {
 export const CappedItems = <Item,>({
   children,
   className,
+  expansion,
   items,
   labels,
   limit,
   placement,
 }: CappedItemsProps<Item>) => {
-  const [expanded, setExpanded] = useState(false);
-  const capped = cappedCount(items.length, limit);
-  const hidden = items.length - capped;
+  const [ownExpanded, setOwnExpanded] = useState(false);
+  const expanded = expansion?.expanded ?? ownExpanded;
+  const setExpanded = expansion?.onExpandedChange ?? setOwnExpanded;
+  const hidden = items.length - cappedCount(items.length, limit);
   const label = expanded ? labels.showLess : labels.showMore(hidden);
   const toggle = ({ currentTarget }: React.MouseEvent<HTMLElement>) => {
     if (expanded) {
@@ -93,7 +115,7 @@ export const CappedItems = <Item,>({
   };
   return (
     <>
-      {(expanded ? items : items.slice(0, capped)).map(children)}
+      {shownCappedItems({ expanded, items, limit }).map(children)}
       {hidden > 0 && label !== undefined && (
         <CappedItemsToggle
           className={className}

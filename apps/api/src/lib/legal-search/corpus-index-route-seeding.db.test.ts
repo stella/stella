@@ -427,6 +427,7 @@ test("a generation that records its countries is seeded on each of them and take
   const routes = [
     "legislation_v4_aut",
     "legislation_v4_cze",
+    "legislation_v4_eu",
     "legislation_v4_hun",
     "legislation_v4_ita",
     "legislation_v4_pol",

@@ -79,10 +79,12 @@
     "rotateAddress": "Mainīt adresi",
     "rotateConsequence": "Lieta saņem jaunu adresi. Uz veco adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
     "rotateTitle": "Vai mainīt {address}?",
+    "senderNotVerified": "nav pārbaudīts",
     "senderUnconfirmed": "Šis ziņojums, iespējams, patiesībā nav no <address>{sender}</address>.",
     "sentAt": "Nosūtīts",
     "sentTo": "Kam: <name>{recipients}</name>",
     "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
+    "sentWithShown": "Rāda {shown, number} no {total, number}",
     "sharedMailboxFiler": "Koplietota pastkaste {address}, apstiprināja {approver}",
     "states": {
       "handled": "Izskatīts"
@@ -93,13 +95,19 @@
     "uploadedFile": "Augšupielādēts e-pasta fails"
   },
   "eInvoice": {
+    "adjustment": "Korekcija",
+    "allowance": "Atlaide",
+    "allowanceTotal": "Atlaides kopā",
     "alreadyClaimedGross": "Jau atskaitīts ar PVN",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pievienotās datnes",
     "bankCode": "Bankas kods",
     "batchPosition": "Dokuments {position, number} no {count, number}",
     "bic": "BIC kods",
+    "charge": "Piemaksa",
+    "chargeTotal": "Piemaksas kopā",
     "customer": "Pircējs",
+    "documentAdjustments": "Dokumenta korekcijas",
     "documentTitleNumbered": "{documentType, select, invoice {Rēķins {number}} creditNote {Kredītrēķins {number}} debitNote {Debetrēķins {number}} advance {Avansa rēķins {number}} other {Dokuments {number}}}",
     "documentTypes": {
       "advance": "Avansa rēķins",
@@ -114,6 +122,7 @@
     "issueDate": "Izrakstīšanas datums",
     "lineId": "Nr.",
     "lineItems": "Pozīcijas",
+    "lineNetTotal": "Rindu summa bez PVN",
     "linesShown": "Rāda {shown, number} no {count, plural, zero {# pozīcijām} one {# pozīcijas} other {# pozīcijām}}",
     "netAmount": "Summa bez PVN",
     "netTotal": "Kopā bez PVN",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Apmaksas termiņš",
     "paymentMeansCode": "Maksājuma veida kods",
     "paymentReference": "Maksājuma mērķis",
+    "paymentTermDate": "Maksājuma termiņš saskaņā ar apmaksas nosacījumiem",
+    "precedingInvoice": "Iepriekšējais rēķins",
     "prepaidAmount": "Samaksāts avansā",
     "quantity": "Daudzums un mērvienība",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,11 +239,16 @@
     "deleteVersion": "Dzēst versiju",
     "descriptionPlaceholder": "Pievienot piezīmi par šo versiju…",
     "displayFailed": "Šo failu neizdevās parādīt.",
+    "displayProtected": "Dokuments ir aizsargāts ar paroli. Noņemiet paroli programmā Word un augšupielādējiet failu vēlreiz.",
+    "displayTextPartial": "stella varēja izlasīt tikai daļu teksta. Atbildes var būt nepilnīgas.",
+    "displayTextPending": "Lasa tekstu…",
+    "displayTooLarge": "Dokuments ir pārāk liels, lai to šeit parādītu.",
+    "displayUnavailable": "Šo dokumentu šeit nevar parādīt. Fails nav mainīts.",
+    "displayWrongType": "Šis fails nav Word dokuments (.docx).",
     "documentActions": "Darbības ar dokumentu",
     "downloadRedline": "Lejupielādēt redline",
     "dropToUploadVersion": "Nometiet, lai augšupielādētu kā jaunu versiju",
-    "editLatestVersionDescription": "Šī nav pašreizējā versija. Lai to rediģētu pārlūkā, vispirms padariet to par jaunāko versiju, pēc tam atbloķējiet rediģēšanai.",
-    "editLatestVersionTitle": "Padariet šo par jaunāko versiju, lai rediģētu",
+    "fileUnchanged": "Fails nav mainīts.",
     "generatingRedline": "Ģenerē izsekoto izmaiņu salīdzinājumu…",
     "hideVersionList": "Slēpt versiju vēsturi",
     "inspectMode": "Pārbaudīt",
@@ -247,6 +263,8 @@
     "noFileInVersion": "Šajā versijā nav faila",
     "noFullScreenPreview": "Šī tipa failam nav pilnekrāna priekšskatījuma.",
     "noLabel": "Nav apzīmējuma",
+    "olderVersionShown": "{version, number}. versija. Pašreizējā ir {currentVersion, number}. versija.",
+    "openCurrent": "Atvērt pašreizējo",
     "peopleInDocument": "{count, plural, zero {Dokumentā ir # cilvēku} one {Dokumentā ir # cilvēks} other {Dokumentā ir # cilvēki}}",
     "recoveryDraftExpiry": "Kopiju var lejupielādēt līdz {expiresAt}.",
     "recoveryDraftKeptUntil": "Pieejams līdz {keptUntil}",
@@ -270,8 +288,10 @@
     "uploadedAs": "Augšupielādēts ar nosaukumu {name}",
     "uploadedBy": "Augšupielādēja",
     "versionHistory": "Versiju vēsture",
+    "versionUnknown": "Neizdevās pārbaudīt, vai šī ir pašreizējā versija.",
     "viewVersionHistory": "Rādīt informāciju un vēsturi",
     "viewing": "Skata",
+    "wordOpenFailed": "Šo dokumentu šeit neizdevās atvērt.",
     "wordsAdded": "vārdi pievienoti",
     "wordsRemoved": "vārdi noņemti"
   },
@@ -400,7 +420,6 @@
     "conflict": {
       "changed": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. Šī versija paliek versiju vēsturē.",
       "changedInSharepoint": "Šis fails SharePoint ir mainījies. Jaunākā versija tiks pievienota, kad rediģēšana beigsies.",
-      "choose": "Izvēlēties",
       "compareDescription": "Saglabāt SharePoint versijas un šeit saglabātās versijas salīdzinājumu kā versiju pārskatīšanai. Pašreizējā versija nemainās.",
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, zero {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.} one {# izsekoto izmaiņu nevarēja ne pieņemt, ne noraidīt, un tā ir palikusi salīdzinātajās versijās.} other {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.}}",
@@ -619,7 +638,7 @@
       "high": "Augsta",
       "low": "Zema",
       "medium": "Vidēja",
-      "none": "Nav",
+      "none": "Bez prioritātes",
       "urgent": "Steidzams"
     },
     "queue": {
@@ -684,6 +703,7 @@
   "workspaces": {
     "alreadyVerified": "Šis avots jau ir pārbaudīts.",
     "archivedReadOnly": "Šī lieta ir arhivēta un ir tikai lasāma.",
+    "byClient": "Pēc klienta",
     "calculations": {
       "choose": "Aprēķināt",
       "kinds": {
@@ -709,21 +729,51 @@
       "reasonPlaceholder": "Izmaiņu iemesls (neobligāti)"
     },
     "copyToMatter": {
+      "alreadyMoved": "Jau pārvietots: {name}",
+      "alreadyMovedMore": "Jau pārvietoti: {name} un vēl {count, number}",
       "copied": "Nokopēts lietā",
+      "copiedCount": "Lietā “{matter}” {count, plural, zero {nokopēti # vienumu} one {nokopēts # vienums} other {nokopēti # vienumi}}",
+      "copiedTo": "Nokopēts lietā “{matter}”",
+      "copiedWithoutFiles": "Bez {count, plural, =1 {šī faila} zero {šiem failiem} one {šiem failiem} other {šiem failiem}}: {files}.",
+      "copiedWithoutValues": "Bez {count, plural, =1 {šīs kolonnas} zero {šo kolonnu} one {šo kolonnu} other {šo kolonnu}} datiem: {columns}.",
       "copyOption": "Kopēt (saglabāt oriģinālu)",
       "description": "Kopēt vai pārvietot \"{name}\" uz citu lietu",
       "descriptionCount": "Kopēt vai pārvietot {count, plural, zero {# vienību} one {# vienību} other {# vienības}} uz citu lietu",
       "dragFolder": "Velciet, lai pārvietotu mapi",
+      "fileInColumn": "{fileName} (kolonnā “{columnName}”)",
+      "fileLost": "Fails “{fileName}” tiktu zaudēts: lietā “{matter}” nav kolonnas “{columnName}”.",
+      "fileLostUnnamed": "Fails “{fileName}” tiktu zaudēts: otrā lietā nav kolonnas “{columnName}”.",
+      "fileWithoutColumn": "Failu \"{fileName}\" nevar pārvietot, jo otrā lietā nav failu kolonnas \"{columnName}\". Tā vietā varat kopēt: kopijā šī faila nebūs, oriģinālā paliks viss.",
+      "filesGroup": "{count, plural, =1 {Šis fails tiktu zaudēts} zero {Šie faili tiktu zaudēti} one {Šie faili tiktu zaudēti} other {Šie faili tiktu zaudēti}}:",
+      "filesLost": "{count, plural, =1 {Šis fails tiktu zaudēts, jo lietā “{matter}” tam nav kolonnas} zero {Šie faili tiktu zaudēti, jo lietā “{matter}” tiem nav kolonnu} one {Šie faili tiktu zaudēti, jo lietā “{matter}” tiem nav kolonnu} other {Šie faili tiktu zaudēti, jo lietā “{matter}” tiem nav kolonnu}}:",
+      "filesLostUnnamed": "{count, plural, =1 {Šis fails tiktu zaudēts, jo otrā lietā tam nav kolonnas} zero {Šie faili tiktu zaudēti, jo otrā lietā tiem nav kolonnu} one {Šie faili tiktu zaudēti, jo otrā lietā tiem nav kolonnu} other {Šie faili tiktu zaudēti, jo otrā lietā tiem nav kolonnu}}:",
+      "filesStay": "Kopijā {count, plural, =1 {šī faila nebūs, oriģinālā tas paliks} zero {šo failu nebūs, oriģinālā tie paliks} one {šo failu nebūs, oriģinālā tie paliks} other {šo failu nebūs, oriģinālā tie paliks}}.",
+      "filesWithoutColumn": "{count, plural, zero {# failu} one {# failu} other {# failus}} nevar pārvietot, jo otrā lietā nav to failu kolonnu: {files}. Tā vietā varat kopēt: kopijā šo failu nebūs, oriģinālā paliks viss.",
       "goToMatter": "Doties uz lietu",
+      "lossReason": "Lietā “{matter}” šiem datiem nav kolonnu.",
+      "lossReasonUnnamed": "Otrā lietā šiem datiem nav kolonnu.",
+      "lossTitle": "Pārvietojot tiks dzēsti šie dati",
       "menuItem": "Kopēt/Pārvietot uz lietu",
+      "mixedTitle": "Dažus vienumus nevar pārvietot bez zudumiem",
+      "moreNames": "vēl {count, number}",
+      "moreRows": "un vēl {count, number}",
+      "moveAndDelete": "Pārvietot un dzēst datus",
       "moveButton": "Pārvietot",
+      "moveCount": "Pārvietot {count, plural, zero {# vienumu} one {# vienumu} other {# vienumus}}",
+      "moveCountAndDelete": "Pārvietot {count, plural, zero {# vienumu} one {# vienumu} other {# vienumus}} un dzēst datus",
       "moveFolder": "Pārvietot mapi",
       "moveFolderTo": "Pārvietot mapi uz",
       "moveOption": "Pārvietot (dzēst oriģinālu)",
       "moved": "Pārvietots uz lietu",
+      "movedCount": "Uz lietu “{matter}” {count, plural, zero {pārvietoti # vienumu} one {pārvietots # vienums} other {pārvietoti # vienumi}}",
+      "movedTo": "Pārvietots uz lietu “{matter}”",
       "noOtherMatters": "Nav pieejamas citas lietas",
       "notMovedCount": "{count, plural, zero {# vienumu netika pārvietoti} one {# vienums netika pārvietots} other {# vienumi netika pārvietoti}}",
       "operation": "Darbība",
+      "refusedDocument": "Šo dokumentu nevar pārvietot",
+      "refusedFolder": "Šo mapi nevar pārvietot",
+      "refusedItem": "Šo vienumu nevar pārvietot",
+      "refusedSeveral": "Dažus vienumus nevar pārvietot",
       "rootFolder": "(Saknes mape)",
       "sourceChanged": "Vienums pārvietošanas laikā tika mainīts. Mēģiniet vēlreiz.",
       "sourceFolderHoldsListItems": "Šajā mapē ir vienumi, kas pieder sarakstam. Izņemiet tos no mapes un pārvietojiet to vēlreiz.",
@@ -745,7 +795,11 @@
       "unsavedOwnDesktopEdit": "Jūsu labojumi dokumentā \"{documentName}\", kas veikti stella darbvirsmas lietotnē, nav saglabāti kā versija. Pabeidziet rediģēšanu lietotnē. Ja tas nav iespējams, augšupielādējiet kopiju no sava datora kā jaunu versiju un pārvietojiet dokumentu vēlāk.",
       "unsavedOwnDraft": "Dokumentā \"{documentName}\" jums ir labojumi, kas nav saglabāti kā versija. Atveriet dokumentu, saglabājiet vai atmetiet tos un pēc tam pārvietojiet to vēlreiz.",
       "unsavedRecoveryDraft": "Dokumentam \"{documentName}\" ir saglabāts melnraksts kolonnā \"{columnName}\", kuras otrā lietā nav. Pievienojiet tur šo failu kolonnu un pēc tam pārvietojiet dokumentu vēlreiz.",
-      "unsavedSharedEdit": "Dokumentā \"{documentName}\" ir kopīgi labojumi, kas nav saglabāti kā versija. Atveriet dokumentu, saglabājiet tos kā versiju un pēc tam pārvietojiet to vēlreiz."
+      "unsavedSharedEdit": "Dokumentā \"{documentName}\" ir kopīgi labojumi, kas nav saglabāti kā versija. Atveriet dokumentu, saglabājiet tos kā versiju un pēc tam pārvietojiet to vēlreiz.",
+      "valuesAndFilesStay": "Kopijā nebūs ne šo datu, ne {count, plural, =1 {faila} zero {failu} one {failu} other {failu}}, oriģinālā tie paliks.",
+      "valuesGroup": "Šie dati tiktu dzēsti:",
+      "valuesNotConfirmed": "Šis vienums netika pārvietots. Otrā lietā nav {count, plural, =1 {šīs kolonnas, tāpēc pārvietojot tiktu dzēsti tās} zero {šo kolonnu, tāpēc pārvietojot tiktu dzēsti to} one {šo kolonnu, tāpēc pārvietojot tiktu dzēsti to} other {šo kolonnu, tāpēc pārvietojot tiktu dzēsti to}} dati: {columns}. Pārvietojiet to vēlreiz un apstipriniet.",
+      "valuesStay": "Kopijā šo datu nebūs, oriģinālā tie paliks."
     },
     "create": {
       "matterName": "Lietas nosaukums",
@@ -756,9 +810,22 @@
     "deleteFromMatter": "Dzēst no lietas…",
     "deleteItem": "Dzēst vienību",
     "deleteItems": "Dzēst {count, plural, zero {# vienību} one {# vienību} other {# vienības}}",
+    "deleteMatter": {
+      "changed": "Saraksts tikko mainījās. Pārbaudiet to un apstipriniet vēlreiz.",
+      "changedToNobody": "Kaut kas tikko mainījās. Apstipriniet vēlreiz.",
+      "checkFailed": "Neizdevās pārbaudīt, vai ir nepublicētas izmaiņas.",
+      "checking": "Pārbauda, vai ir nepublicētas izmaiņas…",
+      "nextName": "{names}, {name}",
+      "own": "Tiks dzēstas arī jūsu nepublicētās izmaiņas.",
+      "people": "Tiks dzēstas arī nepublicētās izmaiņas: {names}",
+      "peopleAndMore": "Tiks dzēstas arī nepublicētās izmaiņas: {names} <more>un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}</more>",
+      "title": "Vai dzēst lietu “{name}”?",
+      "typeName": "Lai apstiprinātu, ierakstiet lietas nosaukumu",
+      "unnamed": "{count, plural, zero {Tiks dzēstas arī # citu cilvēku nepublicētās izmaiņas.} one {Tiks dzēstas arī # cita cilvēka nepublicētās izmaiņas.} other {Tiks dzēstas arī # citu cilvēku nepublicētās izmaiņas.}}",
+      "yours": "jūsu"
+    },
     "deleteUndoHint": "Kamēr paziņojums ir redzams, dzēšanu var atsaukt. Pēc paziņojuma aizvēršanas dzēšana ir neatgriezeniska.",
     "deleteWorkspace": "Dzēst lietu",
-    "deleteWorkspaceConfirmDescription": "Vai tiešām vēlaties dzēst šo lietu? Šo darbību nevar atsaukt.",
     "deletedItem": "Izdzēsts: {name}",
     "deletingWorkspace": "Dzēš lietu",
     "documentNaming": {
@@ -790,6 +857,18 @@
     "emptyMatters": {
       "description": "Viss par viena klienta lietu vienuviet: dokumenti, termiņi, laiks un rēķini.",
       "title": "Izveidojiet pirmo lietu"
+    },
+    "endingText": {
+      "deleteAnyway": "Tomēr dzēst",
+      "documents": "{count, plural, zero {Tas skar # dokumentu.} one {Tas skar # dokumentu.} other {Tas skar # dokumentus.}}",
+      "failed": "Neizdevās pārbaudīt, vai ir nepublicētas izmaiņas.",
+      "kept": "Šeit ir saglabātas nepublicētas izmaiņas ({count, plural, =1 {autors: {names}} zero {autori: {names}} one {autori: {names}} other {autori: {names}}}). Ja turpināsiet, {count, plural, =1 {autors varēs} zero {autori varēs} one {autori varēs} other {autori varēs}} lejupielādēt savas izmaiņas šīs lietas sadaļā „Saglabātie melnraksti” vēl {days, plural, zero {# dienu} one {# dienu} other {# dienas}}. Pēc tam izmaiņas tiks dzēstas.",
+      "keptOwn": "Šeit ir saglabātas jūsu nepublicētās izmaiņas. Ja turpināsiet, varēsiet tās lejupielādēt šīs lietas sadaļā „Saglabātie melnraksti” vēl {days, plural, zero {# dienu} one {# dienu} other {# dienas}}. Pēc tam izmaiņas tiks dzēstas.",
+      "lost": "{count, plural, =1 {Nesaglabātā kopija (autors: {names}) tiks neatgriezeniski dzēsta. Tā netiek paturēta.} zero {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} one {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} other {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.}}",
+      "lostOwn": "Jūsu nesaglabātā kopija tiks neatgriezeniski dzēsta. Tā netiek paturēta.",
+      "more": "{count, plural, zero {vēl # cilvēku} one {vēl # cilvēks} other {vēl # cilvēki}}",
+      "nothingDeletedYet": "Vēl nekas nav dzēsts.",
+      "unnamed": "{count, plural, =1 {kāds cits} zero {# citu cilvēku} one {# cits cilvēks} other {# citi cilvēki}}"
     },
     "entitiesCount": "{count, plural, zero {# vienumu} one {# vienums} other {# vienumi}}",
     "fields": {
@@ -824,7 +903,6 @@
         "action": "Rediģēt datora lietotnē",
         "authRequiredDescription": "Pirms rediģēšanas datora lietotnē atsvaidziniet stella un piesakieties vēlreiz.",
         "authRequiredTitle": "Sesija ir beigusies",
-        "draftConflict": "Pirms melnraksta atmešanas lejupielādējiet to un pārbaudiet, vai kopiju var atvērt.",
         "editInApplication": "Rediģēt lietotnē <bdi>{application}</bdi>",
         "editLocallyPrompt": "Rediģējiet šo failu lokāli un sinhronizējiet izmaiņas ar stella.",
         "notOpenedDescription": "stella desktop neapstiprināja, ka <bdi>{application}</bdi> ir atvērts. Palaidiet stella desktop un mēģiniet vēlreiz.",
@@ -856,7 +934,6 @@
         "signReason": "Parakstīšana izmanto sertifikātu jūsu datorā, tāpēc tā notiek stella desktop.",
         "update": "Atjaunināt stella desktop"
       },
-      "docxInspection": "Pirms kopīgošanas pārbaudiet šo kopiju. Slēptā formatējuma gadījumi: {hidden}. Komentāri: {comments}. Metadatu lauki: {metadata}.",
       "docxInspectionUnavailable": "Neizdevās analizēt šo kopiju. Pārbaudiet to pirms kopīgošanas.",
       "downloadAs": "Lejupielādēt kā…",
       "downloadAsZip": "Lejupielādēt .zip failu",
@@ -988,7 +1065,36 @@
         "uploadAsNewDocumentHere": "Augšupielādēt šeit kā jaunu dokumentu"
       },
       "versionUploadFailed": "Versijas augšupielāde neizdevās",
-      "versionUploaded": "Jauna versija augšupielādēta"
+      "versionUploaded": "Jauna versija augšupielādēta",
+      "wordDownload": {
+        "open": "Atvērt programmā Word",
+        "places": {
+          "body": "pamatteksts",
+          "comment": "komentārs",
+          "endnote": "beigu piezīme",
+          "equation": "vienādojums",
+          "footer": "kājene",
+          "footnote": "zemsvītras piezīme",
+          "header": "galvene",
+          "textBox": "tekstlodziņš"
+        },
+        "recipient": "Tos redzēs visi, kam nosūtīsiet failu.",
+        "recipientHidden": "To redzēs visi, kam nosūtīsiet failu.",
+        "title": {
+          "all": "Dokumentā vēl ir izmaiņas, komentāri un slēpts teksts",
+          "changes": "Dokumentā vēl ir reģistrētas izmaiņas",
+          "changesComments": "Dokumentā vēl ir izmaiņas un komentāri",
+          "changesHidden": "Dokumentā vēl ir izmaiņas un slēpts teksts",
+          "comments": "Dokumentā vēl ir komentāri",
+          "commentsHidden": "Dokumentā vēl ir komentāri un slēpts teksts",
+          "hidden": "Dokumentā vēl ir slēpts teksts"
+        },
+        "where": {
+          "changes": "Izmaiņas: {places}",
+          "comments": "Komentāri: {places}",
+          "hidden": "Slēptais teksts: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Sakļaut visas mapes",
@@ -1160,6 +1266,7 @@
         "title": "Kam vēlaties sekot līdzi?"
       }
     },
+    "manualRedactionTitle": "Atzīmētie apgabali",
     "matterActions": "Lietas darbības",
     "matterInfo": "Lietas informācija",
     "mattersCount": "{count, plural, zero {# lietu} one {# lieta} other {# lietas}}",
@@ -1258,8 +1365,8 @@
         "provenance": {
           "connected": "Izmantojot savienoto piekļuvi",
           "connectedBy": "Savienoja {user}",
-          "delegated": "Deleģēja cits aģents",
-          "delegatedBy": "Aģents deleģēja lietotāja {user} vārdā",
+          "delegated": "Sāka cits AI uzdevums",
+          "delegatedBy": "Sāka lietotājam {user} paredzēts AI uzdevums",
           "dispatched": "Palaida lietotājs",
           "dispatchedBy": "Palaida {user}",
           "dispatchedInChatBy": "{user} palaida tērzēšanā",
@@ -1315,6 +1422,8 @@
       "totalThisWeek": "Kopā šonedēļ",
       "upcomingTasks": "Gaidāmā agenda"
     },
+    "partLoadNamed": "Neizdevās ielādēt: {name}",
+    "partSearch": "Meklēšana",
     "parties": {
       "addParty": "Pievienot pusi",
       "changeClient": "Mainīt klientu",
@@ -1372,8 +1481,8 @@
           "unreadable": "Nevarēja pārbaudīt, vai šajā failā ir slēpts teksts, jo tā saturu neizdevās nolasīt. Augšupielādējiet failu vēlreiz vai palūdziet citu kopiju."
         },
         "notYetChecked": "Slēpts teksts vēl nav pārbaudīts.",
-        "onPage": "{page}. lappusē ir teksts, kas nav redzams. stella to neizmanto AI atbildēs. Programmēšanas aģents jūsu datorā to tomēr lasa.",
-        "onPages": "{count, plural, zero {# lappusēs ir teksts, kas nav redzams.} one {# lappusē ir teksts, kas nav redzams.} other {# lappusēs ir teksts, kas nav redzams.}} stella to neizmanto AI atbildēs. Programmēšanas aģents jūsu datorā to tomēr lasa.",
+        "onPage": "{page}. lappusē ir teksts, kas nav redzams. stella to neizmanto AI atbildēs. AI jūsu datorā to tomēr lasa.",
+        "onPages": "{count, plural, zero {# lappusēs ir teksts, kas nav redzams.} one {# lappusē ir teksts, kas nav redzams.} other {# lappusēs ir teksts, kas nav redzams.}} stella to neizmanto AI atbildēs. AI jūsu datorā to tomēr lasa.",
         "reasons": {
           "clipped": "Nogriezts pie rāmja malas",
           "covered": "Aizsegts ar citu elementu",
@@ -1498,6 +1607,9 @@
     "playbooks": {
       "autoRun": "Automātiska palaišana",
       "autoRunHint": "Automātiski nosaka un palaiž katru pārbaudes ceļvedi, kas atbilst dokumentu tipiem",
+      "autoRunNoMatch": "Šīs lietas dokumentiem neatbilst neviens pārbaudes ceļvedis",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, zero {# pārbaudes ceļvežu netika palaisti} one {# pārbaudes ceļvedis netika palaists} other {# pārbaudes ceļveži netika palaisti}}",
       "autoRunStarted": "Notiek palaišana: {count, plural, zero {# pārbaudes ceļvežu} one {# pārbaudes ceļvedis} other {# pārbaudes ceļveži}}",
       "projection": "Rādīt rezultātus kā",
       "projectionColumns": "Tabulas kolonnas",
@@ -1547,6 +1659,8 @@
       "extractEntityType": "Izgūt informāciju",
       "extractionPlaceholder": "Aprakstiet, ko meklēt. Ierakstiet @, lai atsauktos uz citu kolonnu.",
       "fileColumnCannotBeDeleted": "Failu kolonna ir obligāta, un to nevar dzēst.",
+      "formatInUse": "{columnCount, select, one {{optionCount, select, one {Formātu nevar mainīt, kamēr kolonnas {columns} nosacījums izmanto iespēju {options}.} other {Formātu nevar mainīt, kamēr kolonnas {columns} nosacījums izmanto iespējas {options}.}}} other {{optionCount, select, one {Formātu nevar mainīt, kamēr kolonnu {columns} nosacījumi izmanto iespēju {options}.} other {Formātu nevar mainīt, kamēr kolonnu {columns} nosacījumi izmanto iespējas {options}.}}}}",
+      "formatInUseRestore": "Atjaunot sākotnējo formātu",
       "ifNoMatchFound": "Ja atbilstība nav atrasta",
       "keepEmpty": "Atstāt tukšu",
       "markAllAsLocked": "Bloķēt visas šūnas",
@@ -1560,6 +1674,9 @@
       "newColumnName": "Kolonnas nosaukums",
       "noPropertiesFound": "Rekvizīti nav atrasti",
       "noRowsToProcess": "Nav apstrādājamu rindu.",
+      "optionInUse": "{columnCount, select, one {To izmanto kolonnas {columns} nosacījums.} other {To izmanto kolonnu {columns} nosacījumi.}}",
+      "optionInUseRestore": "Atjaunot iespēju",
+      "optionInUseRestoreName": "Atjaunot sākotnējo nosaukumu",
       "optionsLabel": "Iespējas",
       "person": "Persona",
       "readingFrom": "AI lasa no",

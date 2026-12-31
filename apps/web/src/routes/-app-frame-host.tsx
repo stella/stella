@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, useRouterState } from "@tanstack/react-router";
 import { panic } from "better-result";
 
 import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
@@ -11,6 +11,7 @@ import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/pr
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
 import { FrameHasMainContext, PageMain } from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
+import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useRouteGuardsFollowSession } from "@/hooks/use-invalidate-session";
@@ -52,10 +53,9 @@ const LazyProtectedAppFrame = lazy(async () => {
   return { default: module.ProtectedAppFrame };
 });
 
-const AuthFramePickers = lazy(async () => {
-  const module = await import("@/routes/-auth-frame-pickers");
-  return { default: module.AuthFramePickers };
-});
+const AuthFramePickers = lazy(async () => ({
+  default: (await import("@/routes/-auth-frame-pickers")).AuthFramePickers,
+}));
 
 const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser =>
   typeof value === "object" &&
@@ -304,6 +304,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
 
   const page = (
     <FrameHasMainContext.Provider value={FRAME_HAS_MAIN[frame]}>
+      {frame !== "member" && frame !== "auth" && <PageNoticeSlot />}
       {children}
     </FrameHasMainContext.Provider>
   );
@@ -367,10 +368,13 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
       return (
         <AuthFrameShell
           note={<AuthFrameNote />}
+          notice={<PageNoticeSlot />}
           pickers={
-            <Suspense fallback={<AuthPickersPending />}>
-              <AuthFramePickers />
-            </Suspense>
+            <CatchBoundary getResetKey={() => 0} errorComponent={() => null}>
+              <Suspense fallback={<AuthPickersPending />}>
+                <AuthFramePickers />
+              </Suspense>
+            </CatchBoundary>
           }
           wordmark={StellaWordmark}
         >

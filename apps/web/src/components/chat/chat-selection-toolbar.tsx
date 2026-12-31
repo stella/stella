@@ -1,10 +1,5 @@
-import { lazy, Suspense, useState } from "react";
-import type {
-  ComponentProps,
-  Dispatch,
-  RefObject,
-  SetStateAction,
-} from "react";
+import { useState } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -30,6 +25,7 @@ import {
 import { SIDE_PANEL_CHAT_STATUS } from "@/components/chat/side-panel-chat-status.logic";
 import { useSidePanelChat } from "@/components/chat/use-request-chat-about";
 import { useSelectionCopyControl } from "@/components/copy-control";
+import { framePart } from "@/components/frame-part";
 import { SelectionToolbar } from "@/components/selection-toolbar";
 import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
 import type { SelectionToolbarAnchor } from "@/components/selection-toolbar.logic";
@@ -37,11 +33,7 @@ import type { AnswerEditAnchor } from "@/features/chat/answer-edit/answer-edit-a
 import { AnswerEditPanel } from "@/features/chat/answer-edit/answer-edit-panel";
 import type { AnswerSourceSelection } from "@/features/chat/answer-edit/answer-edit-selection";
 import { mapAnswerSelection } from "@/features/chat/answer-edit/answer-edit-selection";
-import type {
-  AnswerFormatEntry,
-  AnswerFormatPanelProps,
-  AnswerFormattingControls as EagerAnswerFormattingControls,
-} from "@/features/chat/answer-edit/answer-format-panel";
+import type { AnswerFormatEntry } from "@/features/chat/answer-edit/answer-format-panel";
 import { ChatSelectionActions } from "@/features/chat/answer-edit/chat-selection-actions";
 import type { AnswerFormatAvailability } from "@/features/chat/answer-edit/markdown-format.logic";
 import { useChatSelectionEvents } from "@/features/chat/answer-edit/use-chat-selection-events";
@@ -153,25 +145,19 @@ const requestFormatOffer = ({
   );
 };
 
-const LazyAnswerFormatPanel = lazy(async () => ({
-  default: (await import("@/features/chat/answer-edit/answer-format-panel"))
-    .AnswerFormatPanel,
-}));
-const LazyAnswerFormattingControls = lazy(async () => ({
-  default: (await import("@/features/chat/answer-edit/answer-format-panel"))
-    .AnswerFormattingControls,
-}));
-const AnswerFormatPanel = (props: AnswerFormatPanelProps) => (
-  <Suspense fallback={null}>
-    <LazyAnswerFormatPanel {...props} />
-  </Suspense>
+const AnswerFormatPanel = framePart(
+  async () => ({
+    default: (await import("@/features/chat/answer-edit/answer-format-panel"))
+      .AnswerFormatPanel,
+  }),
+  "inline",
 );
-const AnswerFormattingControls = (
-  props: ComponentProps<typeof EagerAnswerFormattingControls>,
-) => (
-  <Suspense fallback={null}>
-    <LazyAnswerFormattingControls {...props} />
-  </Suspense>
+const AnswerFormattingControls = framePart(
+  async () => ({
+    default: (await import("@/features/chat/answer-edit/answer-format-panel"))
+      .AnswerFormattingControls,
+  }),
+  "inline",
 );
 
 const UNAVAILABLE_EDIT: SelectedEdit = { status: "unavailable" };

@@ -14,7 +14,9 @@ export type ClipsSelection = {
   plainText: string;
 };
 
-const CLIPS_COPY_WINDOW_LABELS: ReadonlySet<string> = new Set([
+/** The windows that route their copies; the entry installs this for every
+ *  window, and any other one keeps the native copy. */
+export const CLIPS_COPY_WINDOW_LABELS: ReadonlySet<string> = new Set([
   "clipboard",
   "clipboard-editor",
 ]);

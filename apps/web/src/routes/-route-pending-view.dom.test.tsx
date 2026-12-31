@@ -21,8 +21,12 @@ const { IntlProvider } = await import("use-intl");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { RootPendingComponent } = await import("@/routes/-root-pending");
 const { framePendingView } = await import("@/routes/-pending-view.logic");
-const { LeafPendingView, leavesAppFrame, redirectRouteComponent } =
-  await import("@/routes/-route-pending-view");
+const {
+  LeafPendingView,
+  leavesAppFrame,
+  redirectRoute: redirectTo,
+  redirectRouteComponent,
+} = await import("@/routes/-route-pending-view");
 const { ProtectedPendingSkeleton } =
   await import("@/routes/-protected-pending-skeleton");
 const { PageNotFound } = await import("@/components/route-components");
@@ -104,26 +108,21 @@ const renderAt = async (
   const redirectRoute = router.createRoute({
     getParentRoute: () => memberRoute,
     path: "/go",
-    component: redirectRouteComponent({ to: "/chat" }),
+    ...redirectTo("/chat"),
   });
   const navigatorRoute = router.createRoute({
     getParentRoute: () => memberRoute,
     path: "/new",
-    component: redirectRouteComponent({
-      navigator: HeldNavigator,
-      to: "/chat",
-    }),
+    staticData: { redirectTarget: "/chat" },
+    component: redirectRouteComponent({ navigator: HeldNavigator }),
   });
   // Outside the member frame, as the root route is: it sends a member on
   // into the app once the session is read.
   const framelessRedirectRoute = router.createRoute({
     getParentRoute: () => rootRoute,
     path: "/home",
-    staticData: { appFrame: APP_FRAME_SCOPE.none },
-    component: redirectRouteComponent({
-      navigator: HeldNavigator,
-      to: "/chat",
-    }),
+    staticData: { appFrame: APP_FRAME_SCOPE.none, redirectTarget: "/chat" },
+    component: redirectRouteComponent({ navigator: HeldNavigator }),
   });
   const standaloneRoute = router.createRoute({
     getParentRoute: () => rootRoute,

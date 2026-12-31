@@ -202,6 +202,9 @@ export const compareSiteCounts = (
   };
 };
 
+// Pull request checks compile the Windows CLI with the release's command.
+const STANDALONE_CLI_COMPILE = `bun build src/cli.ts "\${compile_flags[@]}" --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig`;
+
 // This census intentionally lives beside its scanner. Adding a bundling site
 // therefore requires an explicit decision about how the packaged output boots.
 export const BUNDLED_CONSUMERS = [
@@ -217,11 +220,20 @@ export const BUNDLED_CONSUMERS = [
   },
   {
     file: ".github/workflows/publish-npm.yml",
-    command: `bun build src/cli.ts "\${compile_flags[@]}" --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig`,
+    command: STANDALONE_CLI_COMPILE,
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/publish-npm.yml",
       jobId: "cli-native-build",
+    },
+  },
+  {
+    file: ".github/workflows/ci.yml",
+    command: STANDALONE_CLI_COMPILE,
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "windows-scripts",
     },
   },
   {
@@ -367,6 +379,16 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming docx-parser-worker.js apps/api/src/lib/file-scan/docx-parser-worker.ts",
+    bootCheck: {
+      type: "none",
+      reason:
+        "This operator or worker entrypoint is packaged for runtime dispatch and is not booted by CI.",
+    },
+  },
+  {
+    file: "apps/api/Dockerfile",
+    command:
       "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles/runtime/workers --public-path /app/runtime/workers/ --entry-naming office-evidence-worker.js apps/api/src/lib/files/office-evidence-worker.ts",
     bootCheck: {
       type: "none",
@@ -407,7 +429,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/package.json",
     command:
-      "bun build --target bun --define 'process.env.NODE_ENV=\"production\"' --outdir .cache/server-build --entry-naming=server.js --metafile-md=.cache/server-metafile.md src/server.ts",
+      "bun build --target bun --define 'process.env.NODE_ENV=\"production\"' --outdir .cache/server-build --entry-naming=server.js --external @tanstack/ai-persistence --metafile-md=.cache/server-metafile.md src/server.ts",
     bootCheck: {
       type: "none",
       reason:
@@ -779,6 +801,16 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "apps/legal-atlas-runner/Dockerfile",
+    command:
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --public-path /app/dist/workers/ --outdir dist/workers --entry-naming docx-parser-worker.js apps/api/src/lib/file-scan/docx-parser-worker.ts",
+    bootCheck: {
+      type: "docker-run",
+      dockerfile: "apps/legal-atlas-runner/Dockerfile",
+      run: "RUN bun apps/legal-atlas-runner/src/smoke-docx-worker.ts",
+    },
+  },
+  {
     file: "apps/skill-runner/Dockerfile",
     command:
       "bun build apps/skill-runner/src/handler.ts --target=bun --format=esm --outfile /app/handler.mjs",
@@ -811,7 +843,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "docker/audit/Dockerfile",
     command:
-      "bun build --target=bun --outdir .audit-build/api apps/api/src/server.ts",
+      "bun build --target=bun --external @tanstack/ai-persistence --outdir .audit-build/api apps/api/src/server.ts",
     bootCheck: {
       type: "none",
       reason:

@@ -12,7 +12,10 @@ import {
   accessibilityValue,
   font,
   foregroundStyle,
+  frame,
 } from "@expo/ui/swift-ui/modifiers";
+
+import { SETTINGS_TEXT } from "@stll/ui/text";
 
 import type { ChoiceMenuProps } from "@/components/choice-menu";
 import { useUiColors } from "@/theme";
@@ -21,7 +24,8 @@ const LABEL_SIZE = 14;
 
 /**
  * The choice beside a list's heading on an iPhone: its words are drawn here,
- * and the menu they open is the system's own, the current choice ticked.
+ * and the menu they open is the system's own, the current choice ticked. Its
+ * mark points both ways: one that points down folds a group (`DisclosureIcon`).
  */
 export const ChoiceMenu = <Value extends string>({
   action,
@@ -30,7 +34,9 @@ export const ChoiceMenu = <Value extends string>({
   title,
   value,
   valueLabel,
+  variant,
 }: ChoiceMenuProps<Value>) => {
+  const settings = variant === "settings";
   const ui = useUiColors();
   const label =
     valueLabel ??
@@ -41,11 +47,20 @@ export const ChoiceMenu = <Value extends string>({
     <Host matchContents>
       <Menu
         label={
-          <HStack spacing={4}>
+          <HStack
+            spacing={4}
+            modifiers={settings ? [frame({ minHeight: 44 })] : []}
+          >
             <Text
               modifiers={[
-                font({ family: "DMSans-Medium", size: LABEL_SIZE }),
-                foregroundStyle(ui.foreground),
+                settings
+                  ? font({
+                      textStyle: "body",
+                      family: "DMSans-Regular",
+                      size: SETTINGS_TEXT.title.fontSize,
+                    })
+                  : font({ family: "DMSans-Medium", size: LABEL_SIZE }),
+                foregroundStyle(settings ? ui.mutedForeground : ui.foreground),
               ]}
             >
               {label}
@@ -53,7 +68,7 @@ export const ChoiceMenu = <Value extends string>({
             <Image
               color={ui.mutedForeground}
               size={11}
-              systemName="chevron.down"
+              systemName="chevron.up.chevron.down"
             />
           </HStack>
         }

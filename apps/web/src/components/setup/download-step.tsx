@@ -22,6 +22,7 @@ import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
+import { pageStays } from "@/lib/account/page-stays";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { openDesktopUrl } from "@/lib/desktop-bridge";
 import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
@@ -123,6 +124,7 @@ export const DownloadStep = ({
               : {
                   label: t("workspaces.files.desktopGate.download"),
                   onAct: () => {
+                    pageStays("download");
                     window.location.assign(
                       DESKTOP_INSTALLERS[platform][0].href,
                     );

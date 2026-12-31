@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/account/profile",
@@ -52,6 +53,12 @@ const serveAccount = () => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      if (request.url.endsWith("/me/delete/pending-tasks")) {
+        return Response.json({ tasks: [], members: [] });
+      }
+      if (request.url.endsWith("/me/delete/send-otp")) {
+        return Response.json({ success: true });
+      }
       if (request.url.endsWith("/update-user")) {
         Object.assign(
           account,
@@ -180,6 +187,32 @@ test("the three names keep their limits and the date fold opens all four choices
   expect(fold?.getAttribute("aria-expanded")).toBe("false");
   expect(fold?.textContent).toContain(messages.appearance.weekStartMonday);
 });
+test("deleting an account requires the full confirmation phrase", async () => {
+  serveAccount();
+  const view = await renderProfile("enabled");
+  const { account } = messages.settings;
+  fireEvent.click(view.getByRole("button", { name: messages.common.delete }));
+  const field = await view.findByRole("textbox", {
+    name: `${account.deleteAccountConfirmationLabel} ${account.deleteAccountConfirmationPhrase}`,
+  });
+  // Typing starts at once, though the field comes after the task check.
+  await waitFor(() => expect(document.activeElement === field).toBe(true));
+  const send = view.getByRole("button", { name: account.sendOtpCode });
+  expect(isDisabledControl(send)).toBe(true);
+  fireEvent.change(field, {
+    target: { value: `${account.deleteAccountConfirmationPhrase}!` },
+  });
+  expect(isDisabledControl(send)).toBe(true);
+  fireEvent.change(field, {
+    target: { value: account.deleteAccountConfirmationPhrase },
+  });
+  expect(isDisabledControl(send)).toBe(false);
+
+  fireEvent.click(send);
+  const code = await view.findByRole("textbox", { name: account.enterOtp });
+  await waitFor(() => expect(document.activeElement === code).toBe(true));
+});
+
 test("the loading page offers no delete action", async () => {
   const view = await renderProfile("enabled", "pending");
   expect(view.getByText(messages.common.delete).dataset["slot"]).toBe(

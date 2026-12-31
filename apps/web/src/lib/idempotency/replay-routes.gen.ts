@@ -13,6 +13,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/case/matter-links/:workspaceId" },
   { method: "POST", path: "/v1/case/matter-links/:workspaceId/batch" },
   { method: "POST", path: "/v1/catalogue/install-skill" },
+  { method: "POST", path: "/v1/chat/agent-permissions" },
   { method: "POST", path: "/v1/chat/browser-site-grants" },
   {
     method: "POST",
@@ -137,6 +138,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/expenses/:workspaceId" },
   { method: "PUT", path: "/v1/firm-billing-codes" },
   { method: "PUT", path: "/v1/invoices/:workspaceId" },
+  { method: "PUT", path: "/v1/invoices/:workspaceId/payment-instructions" },
   { method: "PUT", path: "/v1/lists/:workspaceId" },
   { method: "PUT", path: "/v1/properties/:workspaceId" },
   { method: "PUT", path: "/v1/properties/:workspaceId/batch" },
@@ -144,6 +146,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/rate-cards/:rateTableId/entries" },
   { method: "PUT", path: "/v1/rates/:workspaceId" },
   { method: "PUT", path: "/v1/rates/:workspaceId/:rateTableId/entries" },
+  { method: "PUT", path: "/v1/rates/:workspaceId/first" },
   { method: "PUT", path: "/v1/style-sets" },
   { method: "PUT", path: "/v1/style-sets/editor" },
   { method: "PUT", path: "/v1/tasks/:workspaceId" },

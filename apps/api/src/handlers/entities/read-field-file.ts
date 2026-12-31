@@ -45,7 +45,9 @@ const readFieldFileHandler = async function* ({
         with: {
           // Pull the owning version's tombstone flag in the SAME query so a
           // withdrawn version's field file can never be resolved here.
-          entityVersion: { columns: { entityId: true, deletedAt: true } },
+          entityVersion: {
+            columns: { entityId: true, deletedAt: true, versionNumber: true },
+          },
         },
       }),
     ),
@@ -90,7 +92,11 @@ const readFieldFileHandler = async function* ({
         }
       : null;
 
-  return Result.ok({ entityVersionId: field.entityVersionId, file });
+  return Result.ok({
+    entityVersionId: field.entityVersionId,
+    versionNumber: field.entityVersion.versionNumber,
+    file,
+  });
 };
 
 const config = {

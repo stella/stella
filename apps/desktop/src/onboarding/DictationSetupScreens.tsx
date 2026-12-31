@@ -11,6 +11,7 @@ import { SetupHeading } from "@stll/ui/setup-frame";
 import { usesComputer } from "../mainview/DictationCleanupPlace";
 import {
   ChosenModelNote,
+  ChosenModelNotes,
   CloudModelSelect,
   needsDisclosure,
   shownCloudModel,
@@ -21,7 +22,6 @@ import { DictationInputFix } from "../mainview/DictationInputFix";
 import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
 import { PermissionRowFrame } from "../mainview/PermissionRow";
 import { PermissionsSection } from "../mainview/PermissionsSection";
-import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
 import {
   dictationFailureText,
   namedDictationFailure,
@@ -150,13 +150,20 @@ const MicrophoneScreen = ({
         ) : null}
         {failure === null ? null : (
           <p className="text-destructive-foreground text-sm" role="status">
-            {dictationT(dictationFailureText(failure))}
+            {dictationT(dictationFailureText(failure), {
+              device:
+                snapshot.failureInputDevice ??
+                dictationT("microphone.systemDefault"),
+            })}
           </p>
         )}
-        {failure === "microphone" || failure === "nothingHeard" ? (
+        {failure === "microphone" ||
+        failure === "microphoneSilent" ||
+        failure === "nothingHeard" ||
+        failure === "lidClosed" ? (
           // The same action the notice that reported it offers; keyed by
           // the failure, so a new one reads its action afresh.
-          <DictationInputFix key={failure} />
+          <DictationInputFix failure={failure} key={failure} />
         ) : null}
       </ScreenContent>
     </>
@@ -196,7 +203,7 @@ const MicrophoneRow = ({
               {outcome === "hearing" ? message : null}
             </div>
           )}
-          {outcome === "noSound" ? message : null}
+          {outcome !== null && outcome !== "hearing" ? message : null}
         </PermissionRowFrame>
       )}
       telemetryWindow={DESKTOP_TELEMETRY_WINDOWS.onboarding}
@@ -343,7 +350,19 @@ const CloudModel = ({
 }: CloudModelProps) => {
   const destinationT = useTranslations("dictation.destination");
   const labelId = useId();
+  const noteId = useId();
+  const regionId = useId();
   const warningId = useId();
+  const hasNote =
+    chosen !== null
+      ? !chosen.retainsData && Boolean(chosen.provider)
+      : storedModel !== null;
+  const outsideRegion = chosen?.outsideRegion === true;
+  const retains = chosen?.retainsData === true;
+  const describedBy =
+    [hasNote && noteId, outsideRegion && regionId, retains && warningId]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -351,11 +370,15 @@ const CloudModel = ({
           <p className="text-sm font-medium" id={labelId}>
             {destinationT("model")}
           </p>
-          <ChosenModelNote chosen={chosen} cloudModel={storedModel} />
+          {hasNote ? (
+            <div id={noteId}>
+              <ChosenModelNote chosen={chosen} cloudModel={storedModel} />
+            </div>
+          ) : null}
         </div>
         <CloudModelSelect
           chosen={chosen}
-          {...(chosen?.retainsData ? { describedBy: warningId } : {})}
+          {...(describedBy === undefined ? {} : { describedBy })}
           cloudModel={storedModel}
           labelledBy={labelId}
           models={models}
@@ -364,9 +387,11 @@ const CloudModel = ({
           }}
         />
       </div>
-      {chosen?.retainsData === true ? (
-        <AudioRetentionWarning id={warningId} model={chosen} />
-      ) : null}
+      <ChosenModelNotes
+        chosen={chosen}
+        regionId={regionId}
+        warningId={warningId}
+      />
     </div>
   );
 };

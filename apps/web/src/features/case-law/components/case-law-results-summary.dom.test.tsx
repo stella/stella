@@ -26,7 +26,6 @@ const renderHeading = (
           exactCount={0}
           order={{ type: "search", sort: "relevance" }}
           isRefreshing={false}
-          page={1}
           relaxedHitCount={0}
           total={{ type: SEARCH_TOTAL_TYPE.EXACT, count: 0 }}
           totalPending={false}
@@ -39,7 +38,7 @@ const renderHeading = (
 test("reports exact and appended partial matches separately", () => {
   const view = renderHeading({ relaxedHitCount: 3 });
   expect(
-    view.getByText("Page 1 · 0 exact matches · 3 partial matches on this page"),
+    view.getByText("0 exact matches · 3 partial matches on this page"),
   ).toBeTruthy();
 });
 
@@ -49,20 +48,18 @@ test("keeps an estimated exact-match total approximate beside partial matches", 
     total: { type: SEARCH_TOTAL_TYPE.ESTIMATE, count: 120 },
   });
   expect(
-    view.getByText(
-      "Page 1 · about 120 exact matches · 3 partial matches on this page",
-    ),
+    view.getByText("about 120 exact matches · 3 partial matches on this page"),
   ).toBeTruthy();
 });
 
 test("keeps the ordinary result total when no partial matches were appended", () => {
   const view = renderHeading({});
-  expect(view.getByText("Page 1 · 0 results")).toBeTruthy();
+  expect(view.getByText("0 results")).toBeTruthy();
 });
 
 test.each([
-  [1, "Page 1 · 1 partial match on this page"],
-  [3, "Page 1 · 3 partial matches on this page"],
+  [1, "1 partial match on this page"],
+  [3, "3 partial matches on this page"],
 ] as const)(
   "reports %i partial matches when the exact total is uncounted",
   (count, text) => {
@@ -74,25 +71,22 @@ test.each([
   },
 );
 
-test("keeps the page without inventing a total when no partial matches were appended", () => {
-  const view = renderHeading({
-    total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
-  });
-  expect(view.getByText("Page 1")).toBeTruthy();
-});
-
-test("keeps the page while its partial-match count is unavailable", () => {
-  const view = renderHeading({
-    relaxedHitCount: undefined,
-    total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
-  });
-  expect(view.getByText("Page 1")).toBeTruthy();
-});
+test.each([0, undefined])(
+  "says nothing where no total was counted (%s partial matches)",
+  (relaxedHitCount) => {
+    const view = renderHeading({
+      relaxedHitCount,
+      total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+    });
+    // No element either: the toolbar's slot gives its place up when empty.
+    expect(view.container.childNodes).toHaveLength(0);
+  },
+);
 
 test("keeps the displayed count busy while replacement results are pending", () => {
   const view = renderHeading({ isRefreshing: true, relaxedHitCount: 3 });
   const text = view.getByText(
-    "Page 1 · 0 exact matches · 3 partial matches on this page",
+    "0 exact matches · 3 partial matches on this page",
   );
   expect(text.parentElement?.getAttribute("aria-busy")).toBe("true");
 });
@@ -123,9 +117,8 @@ test("holds the count's place while it is on its way, and draws it once known", 
     total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
     totalPending: true,
   });
-  const line = pending.getByText("Page 1");
-  expect(line.getAttribute("aria-busy")).toBe("true");
-  expect(line.querySelector("[data-slot='skeleton']")).not.toBeNull();
+  const line = pending.container.querySelector("p[aria-busy='true']");
+  expect(line?.querySelector("[data-slot='skeleton']")).not.toBeNull();
   cleanup();
 
   const counted = renderHeading({

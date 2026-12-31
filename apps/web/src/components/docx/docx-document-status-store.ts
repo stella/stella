@@ -11,6 +11,7 @@ import { create } from "zustand";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import type { DocxDocumentStatus } from "./docx-document-status.logic";
+import { docxEditorHostKey } from "./docx-editor-host.logic";
 import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 
 /** The shared session the document is open in. */
@@ -21,6 +22,7 @@ export type DocxDocumentRoom = {
 };
 
 type DocxDocumentReport = {
+  unreadable?: boolean;
   copyExpanded?: boolean;
   room: DocxDocumentRoom | null;
   status: DocxDocumentStatus | null;
@@ -62,7 +64,35 @@ export const useDocxDocumentStatusStore = create<DocxDocumentStatusStore>()(
   }),
 );
 
+export const useUnreadableDocx = (
+  workspaceId: string,
+  entityId: string,
+  fileFieldId: string,
+) =>
+  useDocxDocumentStatusStore(
+    (state) =>
+      state.reports[docxEditorHostKey({ workspaceId, entityId, fileFieldId })]
+        ?.unreadable === true,
+  );
+
+/** Whether an edit of the document runs here, alone or in a shared session. */
+export const useIsDocxEdited = (
+  file: Parameters<typeof docxEditorHostKey>[0],
+) =>
+  useDocxDocumentStatusStore(
+    (state) =>
+      (state.reports[docxEditorHostKey(file)]?.status ?? null) !== null,
+  );
+
+/** A finish on its way holds the page the document is on, not a side panel. */
+export const useIsDocxFinishingOnPage = (hostKey: string) =>
+  useDocxDocumentStatusStore((state) => {
+    const report = state.reports[hostKey];
+    return report?.surface === "fullView" && report.status === "finishing";
+  });
+
 type UseReportDocxDocumentOptions = {
+  unreadable?: boolean;
   openCopy?: boolean;
   awareness: Awareness | null;
   hostKey: string;
@@ -74,6 +104,7 @@ type UseReportDocxDocumentOptions = {
 export const useReportDocxDocument = ({
   awareness,
   openCopy,
+  unreadable = false,
   hostKey,
   leave,
   status,
@@ -85,12 +116,22 @@ export const useReportDocxDocument = ({
 
   useExternalSyncEffect(() => {
     setReport(hostKey, {
+      unreadable,
       copyExpanded: status === "copyKept" && openCopy === true,
       room: awareness === null ? null : { awareness, leave: leaveRoom },
       status,
       surface,
     });
-  }, [awareness, openCopy, hostKey, leaveRoom, setReport, status, surface]);
+  }, [
+    awareness,
+    unreadable,
+    openCopy,
+    hostKey,
+    leaveRoom,
+    setReport,
+    status,
+    surface,
+  ]);
 
   // Apart from the report itself, so a change never shows an empty header.
   useExternalSyncEffect(

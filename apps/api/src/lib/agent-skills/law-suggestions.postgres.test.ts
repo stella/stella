@@ -44,6 +44,7 @@ import {
 } from "@/api/tests/helpers/completion-computer";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { seedWorkerSignals } from "@/api/tests/helpers/law-draft-runs";
 import { lawMembersOf } from "@/api/tests/helpers/law-member-computers";
 import {
   answeredInCloud,
@@ -209,6 +210,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(await fixture.watch()).toEqual({
           acknowledged: 1,
           inserted: 0,
+          readCorpus: false,
           deferred: 0,
         });
         expect(await fixture.signalIds()).toEqual([]);
@@ -433,19 +435,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       await withCitingSkill(async ({ db, secondDb, fixture }) => {
         const { organizationId } = fixture;
         await takeLawSuggestions(db, organizationId);
-        for (
-          let days = 1;
-          days <= MAX_LAW_SUGGESTION_CALLS_PER_DAY + waiting;
-          days += 1
-        ) {
-          // db-await-in-loop: every stored wording is a change of its own
-          await fixture.history.publish({
-            text: `(1) Odvolání se podává do dnů: ${"I".repeat(days)}.`,
-          });
-          // db-await-in-loop: the watch reads the wording current at the time
-          expect(await fixture.watch()).toMatchObject({ inserted: 1 });
-        }
+        await seedWorkerSignals(db, fixture, 5 + waiting);
         const signalIds = await fixture.signalIds();
+        expect(signalIds).toHaveLength(5 + waiting);
         const { calls, run } = worker(fixture);
         const first = await Promise.all(
           signalIds.map(

@@ -77,6 +77,7 @@ fn assert_verifies(
 /// Whatever the store holds, nothing listed may be unaddressable, and
 /// nothing may panic or prompt.
 #[test]
+#[ignore = "reads the certificates of this user; CI runs it"]
 fn every_listed_identity_is_addressable() {
   for identity in list_identities().unwrap() {
     assert_eq!(
@@ -92,6 +93,7 @@ fn every_listed_identity_is_addressable() {
 }
 
 #[test]
+#[ignore = "reads the certificates of this user; CI runs it"]
 fn reports_a_fingerprint_no_identity_carries() {
   assert!(matches!(
     sign_digest(&"0".repeat(64), &[0; 32], SigningKeyType::Rsa, None),

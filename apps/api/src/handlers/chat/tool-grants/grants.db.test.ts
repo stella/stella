@@ -8,8 +8,18 @@ import {
   test,
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
 
-import { auditLogs, chatThreads, chatToolGrants } from "@/api/db/schema";
+import {
+  auditLogs,
+  chatThreads,
+  chatToolGrants,
+  MCP_CONNECTION_WRITE_POLICY,
+  mcpConnectorAuthorizationReviews,
+  mcpConnectors,
+  mcpUserConnections,
+  organizationSettings,
+} from "@/api/db/schema";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -149,6 +159,174 @@ describe("chatRoute mounted tool-grants persistence and concurrency", () => {
     );
     expect(listB.status).toBe(200);
     expect(await listB.json()).toEqual({ grants: [] });
+
+    // Without a conversation, only the reader's own approvals for every chat.
+    const connectorId = createSafeId<"mcpConnector">();
+    await db.insert(mcpConnectors).values({
+      id: connectorId,
+      organizationId: orgAId,
+      slug: "example-notes",
+      displayName: "Example Notes",
+      description: "Notes",
+      url: "https://notes.example.test/mcp",
+      authType: "none",
+    });
+    const everyChat = { organizationId: orgAId, scope: "always" } as const;
+    await db.insert(chatToolGrants).values([
+      { ...everyChat, userId: userAId, toolName: "web_search" },
+      { ...everyChat, userId: userAId, mcpConnectorId: connectorId },
+      // Another person's approval in the same organization.
+      {
+        ...everyChat,
+        userId: toSafeId<"user">(ownerB.userId),
+        toolName: "create_matter_document",
+      },
+    ]);
+    const listEveryChat = async (cookie: string) => {
+      const response = await api.fetch(
+        new Request("http://localhost/chat/tool-grants", {
+          headers: { cookie, origin: "http://localhost:3000" },
+        }),
+      );
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
+    const listed = v.parse(
+      v.object({
+        grants: v.array(
+          v.object({
+            scope: v.string(),
+            toolName: v.nullable(v.string()),
+            mcpConnectorName: v.nullable(v.string()),
+          }),
+        ),
+      }),
+      await listEveryChat(ownerA.cookieHeader),
+    );
+    expect(listed.grants).toHaveLength(2);
+    expect(listed.grants).toEqual(
+      expect.arrayContaining([
+        { scope: "always", toolName: "web_search", mcpConnectorName: null },
+        { scope: "always", toolName: null, mcpConnectorName: "Example Notes" },
+      ]),
+    );
+    expect(await listEveryChat(ownerB.cookieHeader)).toEqual({ grants: [] });
+
+    // What a service's approval covers follows the reader's own connection.
+    const coversNow = async () =>
+      v
+        .parse(
+          v.object({
+            grants: v.array(
+              v.object({
+                mcpConnectorId: v.nullable(v.string()),
+                mcpConnectorCovers: v.nullable(v.string()),
+              }),
+            ),
+          }),
+          await listEveryChat(ownerA.cookieHeader),
+        )
+        .grants.map((row) => row.mcpConnectorId && row.mcpConnectorCovers)
+        .filter((covers) => covers !== null);
+    const connection = {
+      organizationId: orgAId,
+      connectorId,
+      status: "connected",
+    } as const;
+    await db.insert(mcpUserConnections).values({
+      ...connection,
+      userId: toSafeId<"user">(ownerB.userId),
+      writePolicy: MCP_CONNECTION_WRITE_POLICY.allowWrites,
+    });
+    expect(await coversNow()).toEqual([]);
+    await db.insert(mcpUserConnections).values({
+      ...connection,
+      userId: userAId,
+      writePolicy: MCP_CONNECTION_WRITE_POLICY.askBeforeWriting,
+    });
+    for (const [writePolicy, covers] of [
+      [MCP_CONNECTION_WRITE_POLICY.askBeforeWriting, "reading"],
+      [MCP_CONNECTION_WRITE_POLICY.allowWrites, "everything"],
+      [MCP_CONNECTION_WRITE_POLICY.readOnly, "reading"],
+    ] as const) {
+      await db
+        .update(mcpUserConnections)
+        .set({ writePolicy })
+        .where(eq(mcpUserConnections.userId, userAId));
+      expect(await coversNow()).toEqual([covers]);
+    }
+
+    // What the organization turned off, or holds for approval, says so.
+    await db.insert(chatToolGrants).values([
+      { ...everyChat, userId: userAId, toolName: "calendar_free_busy" },
+      { ...everyChat, userId: userAId, toolName: "add_comment" },
+      { ...everyChat, userId: userAId, toolName: "step_taken_out" },
+    ]);
+    const offNow = async () =>
+      new Set(
+        v
+          .parse(
+            v.object({
+              grants: v.array(
+                v.object({
+                  toolName: v.nullable(v.string()),
+                  mcpConnectorName: v.nullable(v.string()),
+                  offByOrganization: v.boolean(),
+                }),
+              ),
+            }),
+            await listEveryChat(ownerA.cookieHeader),
+          )
+          .grants.flatMap((row) =>
+            row.offByOrganization ? [row.toolName ?? row.mcpConnectorName] : [],
+          ),
+      );
+    // Calendar reading needs the organization's own opt-in.
+    expect(await offNow()).toEqual(new Set(["calendar_free_busy"]));
+    const setSettings = async (
+      values: Partial<typeof organizationSettings.$inferInsert>,
+    ) =>
+      await db
+        .insert(organizationSettings)
+        .values({
+          id: createSafeId<"organizationSettings">(),
+          organizationId: orgAId,
+          ...values,
+        })
+        .onConflictDoUpdate({
+          target: organizationSettings.organizationId,
+          set: values,
+        });
+    await setSettings({ microsoft365CalendarReadEnabled: true });
+    expect(await offNow()).toEqual(new Set());
+    await setSettings({ nativeToolOverrides: { "web-search": false } });
+    await db
+      .insert(mcpConnectorAuthorizationReviews)
+      .values({ organizationId: orgAId, connectorId });
+    expect(await offNow()).toEqual(new Set(["Example Notes", "web_search"]));
+    // A conversation's list does not look it up.
+    const inThread = await api.fetch(
+      new Request(`http://localhost/chat/tool-grants?threadId=${threadId}`, {
+        headers: {
+          cookie: ownerA.cookieHeader,
+          origin: "http://localhost:3000",
+        },
+      }),
+    );
+    const { grants: threadGrants } = v.parse(
+      v.object({ grants: v.array(v.object({ offByOrganization: v.null() })) }),
+      await inThread.json(),
+    );
+    expect(threadGrants.length).toBeGreaterThan(0);
+    await db
+      .update(mcpConnectorAuthorizationReviews)
+      .set({
+        status: "approved",
+        approvedIssuer: "https://auth.example.test",
+        approvedEndpointOrigins: [],
+      })
+      .where(eq(mcpConnectorAuthorizationReviews.connectorId, connectorId));
+    expect(await offNow()).toEqual(new Set(["web_search"]));
 
     // 5. Cross-tenant delete is a no-op (grant survives); owner delete removes the row.
     const crossTenantDelete = await api.fetch(

@@ -16,8 +16,11 @@ import path from "node:path";
 import {
   cacheArtifactPaths,
   writeDeclarationAnswers,
+  writeDesignSystemSnapshot,
 } from "oxlint-tailwindcss";
 import * as v from "valibot";
+
+import { repoRelativePath } from "@stll/portable-path";
 
 import { nestedScope } from "../lint/scopes.ts";
 import tailwindConfig from "../lint/tailwind/oxlint.config.ts";
@@ -309,6 +312,83 @@ const lintFixture = async ({
     await rm(directory, { recursive: true, force: true });
   }
 };
+
+// timeout: Two file lints can compile their own design systems concurrently.
+test("positional file lints agree with the full cache on valid and duplicate classes", async () => {
+  // The scripts locate the repository by module path. Give them a private root
+  // so concurrent directory lints cannot discover the deliberately invalid file.
+  const root = await mkdtemp(path.join(tmpdir(), "lint-files-"));
+  const empty = path.join(root, "empty");
+  try {
+    await mkdir(empty);
+    const src = path.join(root, "apps/playground/src");
+    await mkdir(src, { recursive: true });
+    for (const file of [
+      "scripts/lint.ts",
+      "scripts/lint-command.ts",
+      "scripts/generate-tailwind-classes.ts",
+      "lint/scopes.ts",
+      "lint/tailwind/oxlint.config.ts",
+    ]) {
+      await cp(path.join(repositoryRoot, file), path.join(root, file));
+    }
+    for (const entry of ["node_modules", "packages", "oxlint.config.ts"]) {
+      await symlink(path.join(repositoryRoot, entry), path.join(root, entry));
+    }
+    const css = path.join(src, "styles.css");
+    const complete = path.join(root, "complete");
+    await mkdir(complete);
+    await writeFile(css, '@import "tailwindcss";\n');
+    await writeDesignSystemSnapshot(css, complete);
+    await writeDeclarationAnswers(css, ["flex"], complete);
+    const lint = async (input: string, cache: string) => {
+      const child = Bun.spawn(
+        [
+          "bun",
+          "scripts/lint.ts",
+          "--config=tailwind",
+          "--format=json",
+          repoRelativePath(root, input),
+        ],
+        {
+          cwd: root,
+          env: { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: cache },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect(stdout, stderr).not.toBe("");
+      return { ...v.parse(report, JSON.parse(stdout)), exitCode };
+    };
+    const good = path.join(src, "good.tsx");
+    const bad = path.join(src, "bad.tsx");
+    await writeFile(
+      good,
+      'export const Good = () => <div className="flex" />;\n',
+    );
+    await writeFile(
+      bad,
+      'export const Bad = () => <div className="flex flex" />;\n',
+    );
+    const full = await Promise.all([lint(good, complete), lint(bad, complete)]);
+    expect(full[0]).toEqual({ diagnostics: [], exitCode: 0 });
+    expect(full[1].exitCode).toBe(1);
+    expect(full[1].diagnostics.map((d) => d.code)).toEqual([
+      "tailwindcss(no-duplicate-classes)",
+    ]);
+    expect(await Promise.all([lint(good, empty), lint(bad, empty)])).toEqual(
+      full,
+    );
+    expect(await readdir(empty)).toEqual([]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 test("read-only lint uses the complete generated cache for all Tailwind rules", async () => {
   const result = await lintFixture({

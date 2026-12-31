@@ -807,12 +807,6 @@
     "reason": "builder-for in apps/api/src/handlers/document-reviews/parties.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/document-types/create.ts",
-    "fingerprint": "05e6c9ec672366ce86861e7edc122c6ef390b58eb41149f27c9fe70a59f8f67c",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/document-types/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts",
     "fingerprint": "ee08f90355717ef8012f3fba2b5796a645a86dc2de8f68989a2c4f34ce3dcf87",
     "count": 1,
@@ -1381,12 +1375,6 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "860c81f68a923c929494b9aa13dba580dde7905cd1e4f84cb1660350140e988d",
-    "count": 1,
-    "reason": "The session update shares the existing organization grant check with the SSO decision. Its session and client checks, write order and transaction locks are unchanged."
-  },
-  {
-    "file": "apps/api/src/lib/auth.ts",
     "fingerprint": "9a14b7509d10db09c76c4d2f8a82e9da70a9f37fc308a150e1503736badc561c",
     "count": 1,
     "reason": "for key share in apps/api/src/lib/auth.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -1752,6 +1740,12 @@
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
+    "fingerprint": "299974cb772d82a1cf04d0d3993338b90237aa18e02eb164b3a614698a11e5d4",
+    "count": 1,
+    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the email's record key is read from the delivery instead of being derived here; same rows, locks and order."
+  },
+  {
+    "file": "apps/api/src/lib/email/inbound/store.ts",
     "fingerprint": "4e101f78b7baaae59556904ee215708bd798ad606e654ef7c8e1f025523eae13",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: the matter row's lock also reads its lead; same row, lock and order."
@@ -1761,12 +1755,6 @@
     "fingerprint": "8fc95bf8bc594a4d43ab9055e6056d838495754d404712ecab54d8d8cdbf20a9",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: the address row's lock also reads who created it; same row, lock and order."
-  },
-  {
-    "file": "apps/api/src/lib/email/inbound/store.ts",
-    "fingerprint": "c77d2331db82219da5d0d8b93d1b3d0366c70deccc79c93d28049116bf6798a6",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the transaction also settles the matter's list of unfiled emails and its one notification; the matter and address rows are locked first, in the same order as before."
   },
   {
     "file": "apps/api/src/lib/entities/validate-parent-id.ts",
@@ -2561,15 +2549,15 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
+    "fingerprint": "52d91b4e9f15efa6cda76bcab0970adececc5f39362fbfcb3ce15049e5818df1",
     "count": 1,
-    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The native extraction write also reads which pages the stored text of the same file lacks, under the entity lock it already holds. Its lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "ca5faa1834805cac24f8dfd723781cb01b2d512e55a5bf026732709eadaec012",
+    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
     "count": 1,
-    "reason": "The native extraction statement also keeps recognized text of the same file over an empty one. Its lock order and transaction scope are unchanged."
+    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/skills/install.ts",
@@ -2728,12 +2716,6 @@
     "fingerprint": "d6ba7ffb454bca8b87e074336ea2b9a69a0198c9c62a555f7e7dc9fb1bd73be3",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/workflow-queue.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/workflow/materialize-playbook-run.ts",
-    "fingerprint": "051f2a53a4efa4e43dd4cae97a509010c964560bb95d05a3c573b1cf4846810c",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/workflow/materialize-playbook-run.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/scripts/adapter-health-query.ts",

@@ -40,6 +40,8 @@ export const collectAnnotationPages = async <T>(
 };
 
 const ANNOTATIONS_PAGE_SIZE = 100;
+/** How soon marks whose words were unavailable are asked for again. */
+const UNAVAILABLE_WORDS_REFETCH_MS = 30_000;
 
 export const readerAnnotationKeys = {
   all: ["legal-reader", "annotations"],
@@ -74,11 +76,25 @@ export const readerAnnotationsOptions = (key: ReaderAnnotationsKey) =>
             },
             fetch: { signal },
           });
-          return unwrapApiResponse(response);
+          const page = unwrapApiResponse(response);
+          return {
+            items: [
+              ...page.items,
+              ...page.unavailableItems.map((mark) => ({
+                ...mark,
+                wordsUnavailable: true as const,
+              })),
+            ],
+            nextCursor: page.nextCursor,
+          };
         });
         return annotations;
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      refetchInterval: ({ state: { data } }) =>
+        data?.some((row) => "wordsUnavailable" in row) === true
+          ? UNAVAILABLE_WORDS_REFETCH_MS
+          : false,
     }),
     {
       // A mark lies on the text of its document and names its author, who is
@@ -97,8 +113,30 @@ export const readerAnnotationsOptions = (key: ReaderAnnotationsKey) =>
     },
   );
 
-export type ReaderAnnotation = Awaited<
+/** One row of the cached list: a mark, or one whose words are unavailable. */
+export type ListedReaderAnnotation = Awaited<
   ReturnType<
     NonNullable<ReturnType<typeof readerAnnotationsOptions>["queryFn"]>
   >
 >[number];
+
+export type UnavailableReaderAnnotation = Extract<
+  ListedReaderAnnotation,
+  { wordsUnavailable: true }
+>;
+export type ReaderAnnotation = Exclude<
+  ListedReaderAnnotation,
+  UnavailableReaderAnnotation
+>;
+
+export const isUnavailableReaderAnnotation = (
+  row: ListedReaderAnnotation,
+): row is UnavailableReaderAnnotation => "wordsUnavailable" in row;
+
+/** The marks that can be drawn, changed and put back. */
+export const readableReaderAnnotations = (
+  rows: readonly ListedReaderAnnotation[],
+): ReaderAnnotation[] =>
+  rows.filter(
+    (row): row is ReaderAnnotation => !isUnavailableReaderAnnotation(row),
+  );

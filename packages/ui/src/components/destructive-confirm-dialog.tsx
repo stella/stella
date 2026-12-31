@@ -11,6 +11,11 @@ import {
   useMountEffect,
 } from "../effects/effects";
 import {
+  destructiveConfirmationState,
+  textToType,
+  typingFocus,
+} from "../lib/destructive-confirmation";
+import {
   AlertDialog,
   AlertDialogClose,
   AlertDialogDescription,
@@ -22,7 +27,11 @@ import {
   AlertDialogTrigger,
 } from "./alert-dialog";
 import { Button } from "./button";
+import { ConfirmationCopy } from "./confirmation-copy";
+import { DecisionBar } from "./decision-bar";
 import { DestructiveActionConfirmation } from "./destructive-action-confirmation";
+import type { ConfirmationPhrase } from "./destructive-action-confirmation";
+import { ScrollArea, ScrollAreaContent } from "./scroll-area";
 import { stellaToast } from "./toast";
 
 type DestructiveConfirmFailure = {
@@ -59,6 +68,8 @@ type ConfirmRun = {
   isOpen: boolean;
   describeFailure: DescribeFailure;
   onOpenChange: (open: boolean) => void;
+  /** Runs once an action left this very opening open without a message. */
+  onKeptOpen?: () => void;
 };
 
 /**
@@ -70,6 +81,7 @@ const useConfirmRun = ({
   isOpen,
   describeFailure,
   onOpenChange,
+  onKeptOpen,
 }: ConfirmRun) => {
   const [phase, setPhase] = useKeyedState<ConfirmPhase>(isOpen, IDLE);
   // Each opening has a setter of its own, which names it.
@@ -136,6 +148,7 @@ const useConfirmRun = ({
     switch (outcome) {
       case "keep-open":
         setPhase(IDLE);
+        onKeptOpen?.();
         return;
       case "done":
         changeOpen(false);
@@ -167,13 +180,110 @@ const ConfirmFailure = ({ children }: { children: React.ReactNode }) => (
   </p>
 );
 
+/**
+ * What the person reads before choosing. It scrolls when it does not fit; the
+ * choices, and what is said about a choice, stay below it in view.
+ */
+const ConfirmText = ({ children }: { children: React.ReactNode }) => (
+  <ScrollArea axis="vertical" viewportRef={keepFieldInView}>
+    <ScrollAreaContent>{children}</ScrollAreaContent>
+  </ScrollArea>
+);
+
+/**
+ * A browser window that gets lower cuts the text from below: the field someone
+ * types in comes back into view with its label. Only the window counts. A
+ * message that appears below also takes room, and then the text is read again.
+ */
+const keepFieldInView = (text: HTMLElement | null) => {
+  let height = window.innerHeight;
+  const onResize = () => {
+    const isLower = window.innerHeight < height;
+    height = window.innerHeight;
+    const { activeElement } = document;
+    if (
+      isLower &&
+      activeElement instanceof HTMLInputElement &&
+      text?.contains(activeElement) === true
+    ) {
+      activeElement
+        .closest('[data-slot="alert-dialog-panel"]')
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  };
+  window.addEventListener("resize", onResize);
+  return () => window.removeEventListener("resize", onResize);
+};
+
+const standsInScrollingText = (field: HTMLElement | null) => {
+  const text = field?.closest('[data-slot="scroll-area-viewport"]');
+  return text ? text.scrollHeight > text.clientHeight : false;
+};
+
+/**
+ * What the dialog says and holds, as it was, while it fades out: a caller lets
+ * go of the item as the dialog closes, and the typed text starts anew.
+ */
+const KeptWhileClosing = React.memo(
+  ({
+    children,
+  }: {
+    children: React.ReactNode;
+    open: boolean;
+  }): React.ReactNode => children,
+  (_, next) => !next.open,
+);
+
+type ConfirmTitleProps = {
+  confirmation: string;
+  field: React.RefObject<HTMLInputElement | null>;
+  phrase: ConfirmationPhrase;
+  title: React.ReactNode;
+};
+
+/** The question, and the Copy of a name in it. */
+const ConfirmTitle = ({
+  confirmation,
+  field,
+  phrase,
+  title,
+}: ConfirmTitleProps) => {
+  const titleId = React.useId();
+  return (
+    // Beside the heading, not in it: the dialog is named by the title.
+    <div className="wrap-anywhere">
+      <AlertDialogTitle className="inline leading-snug" id={titleId}>
+        {title}
+      </AlertDialogTitle>{" "}
+      {phrase === "in-title" ? (
+        <ConfirmationCopy
+          // Another name has not been copied yet.
+          key={confirmation}
+          describedBy={titleId}
+          field={field}
+          text={textToType(confirmation)}
+        />
+      ) : null}
+    </div>
+  );
+};
+
 type DestructiveConfirmDialogProps = {
   cancelLabel: React.ReactNode;
   confirmLabel: React.ReactNode;
   confirmation: string;
-  description: React.ReactNode;
+  /** A line or two that go with the description and may change. */
+  children?: React.ReactNode;
+  /** What the title does not say yet; leave it out where that is nothing. */
+  description?: React.ReactNode;
+  /** Which of the two, `title` or `inputLabel`, holds the text to type. */
+  phrase: ConfirmationPhrase;
+  /** What changed since the person last read; stands above the buttons. */
+  notice?: React.ReactNode;
   /** Says why a rejected action failed. */
   describeFailure: DescribeFailure;
+  /** Keeps the action off, whatever is typed, and says why. */
+  disabledReason?: string | undefined;
   inputLabel: React.ReactNode;
   loading?: boolean | undefined;
   /** Settles with the write; a rejection goes through `describeFailure`. */
@@ -186,59 +296,118 @@ type DestructiveConfirmDialogProps = {
 /** For the removals where the person types the name. */
 const DestructiveConfirmDialog = ({
   cancelLabel,
+  children,
   confirmLabel,
   confirmation,
   describeFailure,
   description,
+  disabledReason,
   inputLabel,
   loading = false,
+  notice,
   onConfirm,
   onOpenChange,
   open,
+  phrase,
   title,
 }: DestructiveConfirmDialogProps) => {
   const [typed, setTyped] = useKeyedState(open, "");
+  const { confirmed } = destructiveConfirmationState({
+    confirmation,
+    value: typed,
+  });
+  const nameField = React.useRef<HTMLInputElement>(null);
   const { changeOpen, phase, start } = useConfirmRun({
     isOpen: open,
     describeFailure,
     onOpenChange,
+    // Asked again, the person reads first: another Enter must not confirm.
+    // Focus that something outside the dialog took, such as a sign-in, stays.
+    onKeptOpen: () => {
+      const { activeElement, body } = document;
+      const dialog = nameField.current?.closest('[role="alertdialog"]');
+      if (activeElement === body || dialog?.contains(activeElement) === true) {
+        nameField.current?.focus();
+      }
+    },
   });
   const pending = phase.type === "pending";
+  const hasMessage = phase.type === "failed" || Boolean(notice);
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
-      <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogPanel className="space-y-3">
-          <DestructiveActionConfirmation
-            confirmation={confirmation}
-            label={inputLabel}
-            onValueChange={setTyped}
-            placeholder={confirmation}
-            value={typed}
-          />
-          {phase.type === "failed" ? (
-            <ConfirmFailure>{phase.message}</ConfirmFailure>
-          ) : null}
-        </AlertDialogPanel>
+      <AlertDialogPopup
+        // The Copy comes first in the order, the typing first in the task. A
+        // field below the fold would scroll the text away before it is read.
+        initialFocus={() =>
+          standsInScrollingText(nameField.current)
+            ? nameField.current?.closest<HTMLElement>('[role="alertdialog"]')
+            : typingFocus(nameField.current)
+        }
+      >
+        <ConfirmText>
+          <KeptWhileClosing open={open}>
+            {/* One edge for the title, a long name in it and the lines below. */}
+            <AlertDialogHeader className="max-sm:text-start">
+              <ConfirmTitle
+                confirmation={confirmation}
+                field={nameField}
+                phrase={phrase}
+                title={title}
+              />
+              {description === undefined ? null : (
+                <AlertDialogDescription>{description}</AlertDialogDescription>
+              )}
+              {children}
+            </AlertDialogHeader>
+            <AlertDialogPanel
+              className={
+                hasMessage
+                  ? "in-[[data-slot=alert-dialog-popup]:has([data-slot=alert-dialog-footer])]:pb-1"
+                  : undefined
+              }
+            >
+              <DestructiveActionConfirmation
+                confirmation={confirmation}
+                label={inputLabel}
+                onValueChange={setTyped}
+                phrase={phrase}
+                ref={nameField}
+                value={typed}
+              />
+            </AlertDialogPanel>
+          </KeptWhileClosing>
+        </ConfirmText>
+        {hasMessage ? (
+          <AlertDialogPanel className="space-y-3 pt-2">
+            {notice}
+            {phase.type === "failed" ? (
+              <ConfirmFailure>{phase.message}</ConfirmFailure>
+            ) : null}
+          </AlertDialogPanel>
+        ) : null}
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={pending}
-            render={<Button variant="ghost" />}
-          >
-            {cancelLabel}
-          </AlertDialogClose>
-          <Button
-            disabled={typed !== confirmation}
-            disabledReason={inputLabel}
-            loading={loading || pending}
-            onClick={() => start("confirm", onConfirm)}
-            variant="destructive"
-          >
-            {confirmLabel}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
+                disabled={pending}
+                render={<Button variant="outline" />}
+              >
+                {cancelLabel}
+              </AlertDialogClose>
+            }
+            main={
+              <Button
+                disabled={disabledReason !== undefined || !confirmed}
+                disabledReason={disabledReason ?? inputLabel}
+                loading={loading || pending}
+                onClick={() => start("confirm", onConfirm)}
+                variant="destructive"
+              >
+                {confirmLabel}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -249,8 +418,9 @@ type DestructiveConfirmContentProps = {
   cancelLabel: React.ReactNode;
   /** The verb and its object: "Delete rate table", never "Confirm". */
   confirmLabel: React.ReactNode;
-  /** What goes with the item, and whether it can come back. */
-  description: React.ReactNode;
+  /** What goes with the item, and whether it can come back; leave it out where
+   *  nothing does. */
+  description?: React.ReactNode;
   /** Says why a rejected action failed. */
   describeFailure: DescribeFailure;
   /** Another way on, between Cancel and the action. */
@@ -292,6 +462,7 @@ const DestructiveConfirm = ({
   title,
   trigger,
 }: DestructiveConfirmProps) => {
+  const cancel = React.useRef<HTMLButtonElement>(null);
   const [triggered, setTriggered] = React.useState(false);
   const isOpen = open ?? triggered;
   const { changeOpen, phase, start } = useConfirmRun({
@@ -309,45 +480,75 @@ const DestructiveConfirm = ({
       {trigger === undefined ? null : (
         <AlertDialogTrigger nativeButton render={trigger} />
       )}
-      <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle className="leading-snug wrap-anywhere">
-            {title}
-          </AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
+      <AlertDialogPopup
+        initialFocus={(interaction) => {
+          // A controlled opening without a trigger has no interaction type.
+          // What opened it still has the focus, and shows it after a key.
+          const touch =
+            interaction === "touch" ||
+            (interaction === "" &&
+              window.matchMedia("(pointer: coarse)").matches &&
+              document.activeElement?.matches(":focus-visible") !== true);
+          return touch
+            ? cancel.current?.closest<HTMLElement>('[role="alertdialog"]')
+            : cancel.current;
+        }}
+      >
+        <ConfirmText>
+          <KeptWhileClosing open={isOpen}>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="leading-snug wrap-anywhere">
+                {title}
+              </AlertDialogTitle>
+              {description === undefined ? null : (
+                <AlertDialogDescription>{description}</AlertDialogDescription>
+              )}
+            </AlertDialogHeader>
+          </KeptWhileClosing>
+        </ConfirmText>
         {phase.type === "failed" ? (
           <AlertDialogPanel>
             <ConfirmFailure>{phase.message}</ConfirmFailure>
           </AlertDialogPanel>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={pending !== null}
-            render={<Button variant="ghost" />}
-          >
-            {cancelLabel}
-          </AlertDialogClose>
-          {alternative === undefined ? null : (
-            <Button
-              disabled={pending === "confirm"}
-              disabledReason={confirmLabel}
-              loading={pending === "alternative"}
-              onClick={() => start("alternative", alternative.onConfirm)}
-              variant="outline"
-            >
-              {alternative.label}
-            </Button>
-          )}
-          <Button
-            disabled={pending === "alternative"}
-            disabledReason={alternative?.label}
-            loading={pending === "confirm"}
-            onClick={() => start("confirm", onConfirm)}
-            variant="destructive"
-          >
-            {confirmLabel}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
+                disabled={pending !== null}
+                ref={cancel}
+                render={<Button variant="outline" />}
+              >
+                {cancelLabel}
+              </AlertDialogClose>
+            }
+            others={[
+              alternative === undefined ? null : (
+                <Button
+                  key="alternative"
+                  disabled={pending === "confirm"}
+                  disabledReason={confirmLabel}
+                  loading={pending === "alternative"}
+                  onClick={() => start("alternative", alternative.onConfirm)}
+                  variant="outline"
+                >
+                  {alternative.label}
+                </Button>
+              ),
+            ]}
+            main={
+              <Button
+                disabled={pending === "alternative"}
+                disabledReason={alternative?.label}
+                loading={pending === "confirm"}
+                onClick={() => start("confirm", onConfirm)}
+                variant="destructive"
+              >
+                {confirmLabel}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

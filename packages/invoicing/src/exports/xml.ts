@@ -35,6 +35,14 @@ const replaceXmlChar = (match: string): string => {
 const escapeXml = (value: string): string =>
   value.replace(XML_ESCAPE_CANDIDATE_RE, replaceXmlChar);
 
+/** Identifiers must survive XML 1.0 character filtering and newline normalization. */
+export const xmlIdentifierFits = (value: string) =>
+  value.trim() !== "" &&
+  !value.includes("\r") &&
+  value.replace(XML_ESCAPE_CANDIDATE_RE, (match) =>
+    replaceXmlChar(match) === "" ? "" : match,
+  ) === value;
+
 /** An element's children: nested nodes, or nothing for an omitted element. */
 export type XmlContent = string | null | undefined | false | XmlContent[];
 
@@ -46,7 +54,14 @@ const attributesText = (attributes: XmlAttributes | undefined): string =>
       (entry): entry is [string, string] =>
         entry[1] !== null && entry[1] !== undefined,
     )
-    .map(([name, value]) => ` ${name}="${escapeXml(value)}"`)
+    // XML parsers replace literal whitespace in attributes with spaces.
+    .map(([name, value]) => {
+      const attribute = escapeXml(value)
+        .replaceAll("\t", "&#9;")
+        .replaceAll("\n", "&#10;")
+        .replaceAll("\r", "&#13;");
+      return ` ${name}="${attribute}"`;
+    })
     .join("");
 
 const flatten = (node: XmlContent): string => {

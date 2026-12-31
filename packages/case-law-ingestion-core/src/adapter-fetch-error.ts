@@ -26,23 +26,27 @@ export type AdapterFetchErrorOptions = {
   cause?: unknown;
 };
 
+// Only the coordinator can observe an identity run within a fetched page.
+type FetchStopKind = Exclude<
+  IngestionStopKind,
+  typeof INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE
+>;
+
 type OwnedAdapterFetchErrorOptions = AdapterFetchErrorOptions & {
-  [OWNER_STOP_KIND]?: IngestionStopKind;
+  [OWNER_STOP_KIND]?: FetchStopKind;
 };
 
-const ownedStopKinds = new WeakMap<object, IngestionStopKind>();
+const ownedStopKinds = new WeakMap<object, FetchStopKind>();
 
 type IngestionFailure =
-  | { type: "classified"; stopKind: IngestionStopKind }
+  | { type: "classified"; stopKind: FetchStopKind }
   | { type: "publisher-response"; httpStatus: number }
   | { type: "connection" }
   | { type: "deadline" }
   | { type: "adapter" }
   | { type: "internal" };
 
-const ingestionFailureStopKind = (
-  failure: IngestionFailure,
-): IngestionStopKind => {
+const ingestionFailureStopKind = (failure: IngestionFailure): FetchStopKind => {
   switch (failure.type) {
     case "classified":
       return failure.stopKind;
@@ -77,7 +81,7 @@ const INGESTION_FAILURE_REASON = {
   adapter_error: "tagged_failure",
   deadline: "timeout_unbounded",
   internal_error: "tagged_failure",
-} as const satisfies Record<IngestionStopKind, FailureReason>;
+} as const satisfies Record<FetchStopKind, FailureReason>;
 
 /** Case-law adapter page-fetch failure; wrappers retain its operational kind. */
 export class AdapterFetchError extends TaggedError(
@@ -90,7 +94,7 @@ export class AdapterFetchError extends TaggedError(
     );
   }
 
-  readonly stopKind: IngestionStopKind;
+  readonly stopKind: FetchStopKind;
 
   constructor({
     [OWNER_STOP_KIND]: ownedKind,
@@ -169,13 +173,12 @@ const ingestionFailureOf = (
 export const ingestionStopKindOf = (
   cause: unknown,
   origin: "adapter" | "internal" = "internal",
-): IngestionStopKind =>
-  ingestionFailureStopKind(ingestionFailureOf(cause, origin));
+): FetchStopKind => ingestionFailureStopKind(ingestionFailureOf(cause, origin));
 
 const adapterFetchStopKind = ({
   httpStatus,
   cause,
-}: AdapterFetchErrorOptions): IngestionStopKind => {
+}: AdapterFetchErrorOptions): FetchStopKind => {
   const inherited =
     cause instanceof Error ? ownedStopKinds.get(cause) : undefined;
   if (inherited !== undefined) {

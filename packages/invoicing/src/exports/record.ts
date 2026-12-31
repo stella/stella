@@ -1,7 +1,16 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
+import { normalizeCountry } from "@stll/agent-input/country";
+import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
+import {
+  INVOICE_XML_FORMAT,
+  type InvoiceXmlFormat,
+  invoiceXmlMethodRestriction,
+  type InvoiceXmlRefusalReason,
+} from "@stll/api-contract/invoice-report";
 import { cents, type CentsAmount, toMajorUnitsText } from "@stll/money";
 
+import { invalidInput } from "../errors";
 import type {
   InvoiceAdvanceDeduction,
   InvoiceDocumentType,
@@ -9,6 +18,8 @@ import type {
   InvoiceTotals,
   VatTreatment,
 } from "../types";
+import { outsideVat } from "./ubl-vat";
+import { xmlIdentifierFits } from "./xml";
 
 /** Where an exported line came from, so e-billing formats can type it. */
 export type InvoiceExportLineSource = "manual" | "time_entry" | "expense";
@@ -72,9 +83,12 @@ export type InvoiceExportRecord = {
   issueDate: string;
   taxableSupplyDate: string | null;
   dueDate: string | null;
+  /** Absent or null keeps the document's usual seller payment details. */
+  paymentInstruction?: InvoicePaymentInstruction | null;
   /** `YYYY-MM-DD` of the payment, when the invoice is paid. */
   paidDate: string | null;
   currency: string;
+  /** Buyer reference (UBL BT-10), independent of the remittance details. */
   reference: string | null;
   notes: string | null;
   scope:
@@ -91,6 +105,137 @@ export type InvoiceExportRecord = {
   advanceDeductions: InvoiceExportAdvanceDeduction[];
   /** The lines minus the advance deductions, per VAT bucket. */
   totals: InvoiceTotals;
+};
+
+// ISDOC 6.0.2 and UBL EN 16931 use the same UNCL 4461 codes for these requests.
+export const PAYMENT_REQUEST_CODE = {
+  cash: "10",
+  card: "48",
+} as const satisfies Record<InvoicePaymentInstruction, string>;
+
+const POHODA_NUMBER_LENGTH = 32;
+const MONEY_NUMBER_LENGTH = 10;
+const MONEY_ORIGINAL_NUMBER_LENGTH = 50;
+
+const fitsNumber = (number: string, limit: number) =>
+  xmlIdentifierFits(number) && Array.from(number).length <= limit;
+
+const refusalMessage = {
+  company_method:
+    "A cash or card request needs a verified payment method in the company’s ABRA Flexi list.",
+  slovak_invoice:
+    "This Slovak Peppol export supports only euro invoices between Slovak sellers and buyers.",
+  vat_mix:
+    "UBL cannot combine a line outside the scope of VAT with other VAT categories. Choose ISDOC if available, download the PDF, or bill the item separately.",
+  seller_registration:
+    "An invoice outside the scope of VAT needs a seller registration number in UBL.",
+  reference:
+    "This format cannot preserve the invoice reference separately from the payment details.",
+  number: "This format cannot preserve the invoice number.",
+} as const satisfies Record<InvoiceXmlRefusalReason, string>;
+
+type XmlDocument = Pick<
+  InvoiceExportRecord,
+  "paymentInstruction" | "number" | "originalNumber" | "reference"
+> & {
+  lines: readonly Pick<InvoiceExportLine, "vatTreatment" | "vatRateBps">[];
+  seller: { registrationNumber?: string | null };
+};
+
+// FA(3) P_2 and DodatkowyOpis/Wartosc use TZnakowy, an XML token.
+const fitsKsefToken = (value: string) =>
+  Array.from(value).length <= 256 && !/(?:^ | $| {2}|[\t\n])/u.test(value);
+
+const conflictOf = (
+  format: InvoiceXmlFormat,
+  {
+    paymentInstruction: request,
+    reference,
+    number,
+    originalNumber,
+    lines,
+    seller,
+  }: XmlDocument,
+): InvoiceXmlRefusalReason | null => {
+  // EN 16931 BR-O-11/12 prohibit mixed breakdowns. BR-O-02 excludes VAT
+  // identifiers, so the seller needs its legal identifier for BR-CO-26.
+  if (format === "ubl" && lines.some(outsideVat)) {
+    if (!lines.every(outsideVat)) {
+      return "vat_mix";
+    }
+    if (!xmlIdentifierFits(seller.registrationNumber ?? "")) {
+      return "seller_registration";
+    }
+  }
+  // A truncated number can identify a different invoice in the same file.
+  // Check ordinary documents and the original named by a credit note too.
+  if (format === "pohoda" || format === "money_s3") {
+    const pohoda = format === "pohoda";
+    if (
+      !fitsNumber(
+        number,
+        pohoda ? POHODA_NUMBER_LENGTH : MONEY_NUMBER_LENGTH,
+      ) ||
+      (originalNumber !== null &&
+        !fitsNumber(
+          originalNumber,
+          pohoda ? POHODA_NUMBER_LENGTH : MONEY_ORIGINAL_NUMBER_LENGTH,
+        ))
+    ) {
+      return "number";
+    }
+  }
+  if (!request) {
+    return null;
+  }
+  const restriction = invoiceXmlMethodRestriction(format);
+  if (restriction !== null) {
+    return restriction;
+  }
+  if (
+    !xmlIdentifierFits(number) ||
+    (format === "ksef_fa3" && !fitsKsefToken(number))
+  ) {
+    return "number";
+  }
+  // An ISDOC ReferenceNumber is an official registry identifier. Neither
+  // that nor a transfer's variable symbol stands for an invoice reference.
+  if (
+    reference !== null &&
+    reference !== "" &&
+    (INVOICE_XML_FORMAT[format] !== "method_and_reference" ||
+      !xmlIdentifierFits(reference) ||
+      (format === "ksef_fa3" && !fitsKsefToken(reference)))
+  ) {
+    return "reference";
+  }
+  return null;
+};
+
+/** Keep selection order and distinct documents that share a printed number. */
+export const invoiceXmlExportConflicts = <T extends XmlDocument>(
+  format: InvoiceXmlFormat,
+  documents: readonly T[],
+) =>
+  documents.flatMap((document) => {
+    const reason = conflictOf(format, document);
+    return reason === null ? [] : [{ document, reason }];
+  });
+
+/** Refuse the entire selection before any writer starts a file. */
+export const checkXmlInvoices = (
+  format: InvoiceXmlFormat,
+  records: readonly InvoiceExportRecord[],
+) => {
+  const first = records.at(0);
+  if (!first) {
+    return invalidInput("There are no issued invoices to export");
+  }
+  const conflict = invoiceXmlExportConflicts(format, records).at(0);
+  if (conflict) {
+    return invalidInput(refusalMessage[conflict.reason]);
+  }
+  return Result.ok(first);
 };
 
 /** Participating matters; the invoice's client scope never substitutes an anchor. */
@@ -184,10 +329,10 @@ export const splitCzechAccountNumber = (
   return { account: match[1], bankCode: match[2] };
 };
 
-/** Two-letter country code, if the stored country already is one. */
+/** Resolve the same address spellings accepted at issue. */
 export const countryCodeOf = (country: string | undefined): string | null => {
-  const code = country?.trim().toUpperCase() ?? "";
-  return /^[A-Z]{2}$/u.test(code) ? code : null;
+  const code = normalizeCountry(country ?? "", { spelling: "alpha-2" });
+  return code.ok ? code.value.alpha2 : null;
 };
 
 /** Text clipped to a field's maximum length, by code point. */

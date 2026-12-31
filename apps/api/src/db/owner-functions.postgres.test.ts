@@ -82,6 +82,93 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
       PROBE_TIMEOUT_MS,
     );
+
+    const WITHDRAWS =
+      "stella_end_chat_waiting_call_inputs: update chat_waiting_call_inputs";
+    const OWNER = sql`current_user = (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.chat_waiting_call_inputs'::regclass)`;
+    const admitOnly = async (tx: Tx, from: string, to: string) => {
+      await tx.execute(
+        sql`DROP POLICY chat_waiting_call_input_owner_update ON chat_waiting_call_inputs`,
+      );
+      await tx.execute(
+        sql`CREATE POLICY chat_waiting_call_input_owner_update ON chat_waiting_call_inputs FOR UPDATE USING (${OWNER} AND state = ${sql.raw(`'${from}'`)}) WITH CHECK (${OWNER} AND state = ${sql.raw(`'${to}'`)})`,
+      );
+    };
+    const rewrite = async (tx: Tx, word: string, by: string) => {
+      const [routine] = await tx.execute<{ definition: string }>(
+        sql`SELECT pg_get_functiondef('public.stella_end_chat_waiting_call_inputs()'::regprocedure) AS definition`,
+      );
+      const { definition } = routine ?? panic("The function exists");
+      expect(definition).toContain(`'${word}'`);
+      await tx.execute(
+        sql.raw(definition.replaceAll(`'${word}'`, () => `'${by}'`)),
+      );
+    };
+
+    const NO_ROW = "no row";
+    const REFUSED_ROW =
+      'new row violates row-level security policy for table "chat_waiting_call_inputs"';
+
+    // timeout: hundreds of statements run one after another
+    test.each([
+      {
+        change: async (tx: Tx) => {
+          await admitOnly(tx, "waiting", "withdrawn");
+        },
+        name: "the step the function makes",
+        reason: null,
+      },
+      {
+        change: async (tx: Tx) => {
+          await tx.execute(
+            sql`DROP POLICY chat_waiting_call_input_owner_update ON chat_waiting_call_inputs`,
+          );
+        },
+        name: "no update",
+        reason: NO_ROW,
+      },
+      {
+        change: async (tx: Tx) => {
+          await admitOnly(tx, "waiting", "taken");
+        },
+        name: "a step to another word",
+        reason: REFUSED_ROW,
+      },
+      {
+        change: async (tx: Tx) => {
+          await admitOnly(tx, "taken", "withdrawn");
+        },
+        name: "a step from another word",
+        reason: NO_ROW,
+      },
+      {
+        change: async (tx: Tx) => {
+          await rewrite(tx, "withdrawn", "taken");
+        },
+        name: "another word than the function writes",
+        reason: REFUSED_ROW,
+      },
+      {
+        change: async (tx: Tx) => {
+          await rewrite(tx, "waiting", "taken");
+        },
+        name: "another word than the function looks for",
+        reason: NO_ROW,
+      },
+    ])(
+      "are held to the step they make where their policy admits $name",
+      async ({ change, reason }) => {
+        await inspect(async (tx) => {
+          await change(tx);
+          const { gaps, reached } = await readOwnerFunctionReach(tx);
+          expect(gaps).toEqual(
+            reason === null ? [] : [`${WITHDRAWS}: ${reason}`],
+          );
+          expect(reached.includes(WITHDRAWS)).toBe(reason === null);
+        });
+      },
+      PROBE_TIMEOUT_MS,
+    );
   },
 );
 
@@ -136,6 +223,63 @@ describe("the tables an owner function names", () => {
         .map(({ statement, table }) => `${statement} ${table}`)
         .toSorted(),
     ).toEqual(uses.toSorted());
+  });
+
+  test.each([
+    {
+      source:
+        "UPDATE public.entries AS e SET state = 'done' WHERE e.id = given AND e.state = 'open'",
+      changes: [{ column: "state", from: "open", to: "done" }],
+    },
+    {
+      source:
+        "IF found THEN UPDATE ONLY entries SET \"State\" = 'it''s, done', kind = 'b' WHERE entries.kind = 'a' AND \"State\" = 'x AND y' AND id = old.id",
+      changes: [
+        { column: "State", from: "x AND y", to: "it''s, done" },
+        { column: "kind", from: "a", to: "b" },
+      ],
+    },
+    {
+      source:
+        "IF note = 'update ledgers' THEN UPDATE entries SET state = 'done' WHERE state = 'open'",
+      changes: [{ column: "state", from: "open", to: "done" }],
+    },
+  ])("the words $source moves a column between", ({ source, changes }) => {
+    expect(
+      tableUsesOf(source, TABLES).uses.flatMap((use) => use.changes),
+    ).toEqual([...changes]);
+  });
+
+  test.each([
+    "UPDATE entries SET state = 'done' WHERE id = given",
+    "UPDATE entries SET state = 'done' WHERE kind = 'open'",
+    "UPDATE entries SET state = given WHERE state = 'open'",
+    "UPDATE entries SET state = 'a' || given WHERE state = 'open'",
+    "UPDATE entries SET state = 'done' WHERE state = 'open'::text OR flag",
+    "UPDATE entries SET state = 'done' WHERE (state = 'open' AND flag) OR other",
+    "UPDATE entries SET state = 'done' WHERE other OR (flag AND state = 'open')",
+    "UPDATE entries SET state = 'done' WHERE NOT (flag AND state = 'open')",
+    "UPDATE entries SET state = 'done' WHERE CASE WHEN flag AND state = 'open' AND x THEN true ELSE true END",
+    "UPDATE entries SET state = 'done' WHERE EXISTS (SELECT 1 FROM ledgers WHERE state = 'open')",
+    "UPDATE entries SET state = 'done', x = (SELECT y FROM ledgers WHERE state = 'open')",
+    "UPDATE entries SET state = 'done' FROM (SELECT id FROM ledgers WHERE state = 'open' AND active) o WHERE entries.id = o.id",
+    "WITH gone AS (UPDATE entries SET state = 'done', x = 1 RETURNING id) SELECT id FROM ledgers WHERE state = 'open'",
+    "WITH gone AS (DELETE FROM ledgers) UPDATE entries SET state = 'done' WHERE state = 'open'",
+    "UPDATE entries AS e SET state = 'done' FROM entries WHERE entries.id = e.parent_id AND entries.state = 'open'",
+    "UPDATE entries SET flag = coalesce(flag, state = 'done') WHERE state = 'open'",
+    "UPDATE entries SET state = 'done' WHERE state = 'open' AND id IN (SELECT id FROM ledgers WHERE state = 'held')",
+    "UPDATE entries SET state = 'done' WHERE state = 'open' AND state = 'held'",
+    "UPDATE entries SET state = 'done' WHERE state = 'open' AND state = given",
+    "UPDATE entries SET state = 'done', state = 'held' WHERE state = 'open'",
+    "UPDATE entries SET state = 'done', kind = 'b' WHERE state = 'open'",
+    "UPDATE entries SET state = 'done', kind = 'b' WHERE state = 'open' AND kind = 'a' AND kind = 'c'",
+    "UPDATE entries SET state = 'done' WHERE state = 'open' RETURNING id",
+    "UPDATE entries AS e SET state = 'done' WHERE entries.state = 'open'",
+    "UPDATE entries SET note = 'x, state = ''done''' WHERE state = 'open'",
+  ])("%s moves no column between words", (source) => {
+    expect(
+      tableUsesOf(source, TABLES).uses.flatMap((use) => use.changes),
+    ).toEqual([]);
   });
 
   test.each([

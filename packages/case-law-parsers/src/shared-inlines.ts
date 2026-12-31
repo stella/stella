@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: pushEach moved to @stll/collections and preserves inline order.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
@@ -144,7 +145,13 @@ export const ASPOSE_SPACER_GAP = "\u00a0\u00a0";
  */
 export const ANONYMIZED_CLASS = "anon-block";
 
+/** Unwrap where the publisher's output stays unchanged in this change. */
+type ScriptReading = "keep" | "unwrap-output-unchanged";
+
+export type ScriptPolicy = { sup: ScriptReading; sub: ScriptReading };
+
 export type WalkInlinesOptions = {
+  scripts: ScriptPolicy;
   /**
    * Map/validate `<a>` hrefs (e.g. `sanitizeUrl`, which returns
    * `undefined` for unsafe URLs). When omitted the raw `href` attribute
@@ -178,30 +185,63 @@ export type WalkInlinesOptions = {
    * returned becomes an in-document link around the element's words.
    */
   noteCall?: (element: Element) => string | undefined;
-  /**
-   * Read `<sup>` as a superscript inline. Off, its text is unwrapped onto
-   * the baseline as before; a publisher whose markup states superscripts
-   * the reader should show opts in.
-   */
-  superscripts?: boolean;
   /** Publisher classes that mark raised text on a span. */
   superscriptClasses?: readonly string[];
 };
 
 const isSuperscriptElement = (
   element: cheerio.Cheerio<AnyNode>,
-  { superscripts, superscriptClasses }: WalkInlinesOptions,
+  { scripts, superscriptClasses }: WalkInlinesOptions,
 ): boolean =>
-  (superscripts === true && element.is("sup")) ||
+  (scripts.sup === "keep" && element.is("sup")) ||
   (element.is("span") &&
     superscriptClasses?.some((name) => element.hasClass(name)) === true);
+
+type ScriptType = "superscript" | "subscript";
+
+const scriptType = (
+  element: cheerio.Cheerio<AnyNode>,
+  options: WalkInlinesOptions,
+): ScriptType | undefined => {
+  if (isSuperscriptElement(element, options)) {
+    return "superscript";
+  }
+  if (options.scripts.sub === "keep" && element.is("sub")) {
+    return "subscript";
+  }
+  return undefined;
+};
+
+type NoteCallOptions = {
+  href: string;
+  children: Inline[];
+  script: ScriptType | undefined;
+};
+
+const noteCallInlines = ({
+  href,
+  children,
+  script,
+}: NoteCallOptions): Inline[] => {
+  // A page anchor without printed words has nothing to click.
+  if (plainTextOf(children).trim() === "") {
+    return children;
+  }
+  return [
+    {
+      type: "link",
+      href,
+      children: script ? [{ type: script, children }] : children,
+    },
+  ];
+};
 
 type InlinePageAnchor = Extract<Inline, { type: "page-anchor" }>;
 
 export const walkInlines = (
   $: cheerio.CheerioAPI,
   el: cheerio.Cheerio<AnyNode>,
-  options: WalkInlinesOptions = {},
+  options: WalkInlinesOptions,
 ): Inline[] => {
   // Follows the text appended, in whichever wrapper it stands.
   const spacer = createFractionSpacer();
@@ -264,16 +304,14 @@ export const walkInlines = (
       const $child = $(child);
       const childAnon = anonymized || $child.hasClass(ANONYMIZED_CLASS);
 
+      const script = scriptType($child, options);
       const noteHref = options.noteCall?.(child);
       if (noteHref !== undefined) {
         const children = walk($child, childAnon);
-        // A call with no printed words has nothing to click: its content
-        // (a page anchor, say) stays where it stands.
-        if (plainTextOf(children).trim() !== "") {
-          inlines.push({ type: "link", href: noteHref, children });
-        } else {
-          pushEach(inlines, children);
-        }
+        pushEach(
+          inlines,
+          noteCallInlines({ href: noteHref, children, script }),
+        );
         return;
       }
 
@@ -341,10 +379,10 @@ export const walkInlines = (
         return;
       }
 
-      if (isSuperscriptElement($child, options)) {
+      if (script !== undefined) {
         const children = walk($child, childAnon);
         if (children.length > 0) {
-          inlines.push({ type: "superscript", children });
+          inlines.push({ type: script, children });
         }
         return;
       }

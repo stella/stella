@@ -1,6 +1,6 @@
 import { Stack, ThemeProvider, useRouter, useSegments } from "expo-router";
 import type { Href } from "expo-router";
-import { Platform } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -9,6 +9,7 @@ import { ActiveChatRunsProvider } from "@/components/active-chat-runs";
 import { stopActiveTurn } from "@/components/active-turn-stop";
 import { ChangesProvider } from "@/components/changes";
 import { DeviceLockGate } from "@/components/device-lock-gate";
+import { HeaderEdge } from "@/components/header-edge";
 import {
   HeaderSearchProvider,
   useHeaderSearch,
@@ -107,19 +108,40 @@ const Screens = () => {
     headerTintColor: colors.text,
     headerTitleStyle: { color: colors.text },
   } as const;
-  const sheetScreen = {
-    ...pushedScreen,
-    presentation: "formSheet" as const,
-    sheetAllowedDetents: [0.75, 1],
-    sheetGrabberVisible: true,
-  };
+  // Android draws no header on a form sheet, so a sheet there would have no
+  // title, Close or action; as a modal screen it has all three.
+  const sheetScreen =
+    Platform.OS === "android"
+      ? ({ ...pushedScreen, presentation: "modal" } as const)
+      : {
+          ...pushedScreen,
+          presentation: "formSheet" as const,
+          sheetAllowedDetents: [0.75, 1],
+          sheetGrabberVisible: true,
+        };
 
   const shortcuts = useShortcuts(tab, tabAction);
 
   return (
     <ThemeProvider value={navigationTheme}>
       <KeyCommands commands={shortcuts.commands} onCommand={shortcuts.run}>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack
+          screenLayout={({ children, options }) => (
+            <HeaderEdge
+              color={
+                // A bar with a line under it has an edge of its own.
+                options.headerShown === true &&
+                options.headerTransparent !== true &&
+                options.headerShadowVisible === false
+                  ? StyleSheet.flatten(options.headerStyle)?.backgroundColor
+                  : undefined
+              }
+            >
+              {children}
+            </HeaderEdge>
+          )}
+          screenOptions={{ headerShown: false }}
+        >
           <Stack.Protected guard={signedIn}>
             <Stack.Screen
               name="(tabs)"
@@ -222,7 +244,10 @@ const Screens = () => {
                 ) : null}
               </Stack.Toolbar>
             </Stack.Screen>
-            <Stack.Screen name="thread/[threadId]" />
+            <Stack.Screen
+              name="thread/[threadId]"
+              options={{ headerShown: true }}
+            />
             <Stack.Screen
               name="search"
               options={{
@@ -259,10 +284,8 @@ const Screens = () => {
               name="keyboard/dictate"
               options={{ ...pushedScreen, presentation: "modal" }}
             />
-            <Stack.Screen
-              name="keyboard/setup"
-              options={{ ...pushedScreen, presentation: "modal" }}
-            />
+            <Stack.Screen name="keyboard/setup" options={pushedScreen} />
+            <Stack.Screen name="dictation-settings" options={pushedScreen} />
             <Stack.Screen
               name="dictation"
               options={{ ...pushedScreen, presentation: "modal" }}
@@ -280,7 +303,10 @@ const Screens = () => {
                 title: tabs("law"),
               }}
             />
-            <Stack.Screen name="law/[decisionId]" />
+            <Stack.Screen
+              name="law/[decisionId]"
+              options={{ headerShown: true }}
+            />
             <Stack.Screen
               name="matter/[workspaceId]/index"
               options={pushedScreen}
@@ -305,11 +331,11 @@ const Screens = () => {
             <Stack.Screen
               name="matter/[workspaceId]/[entityId]"
               options={{
+                ...sheetScreen,
                 contentStyle: { backgroundColor: colors.card },
-                presentation: "formSheet",
-                // Keep the iOS viewport fixed while the detail content scrolls.
-                sheetAllowedDetents: Platform.OS === "ios" ? [1] : [0.5, 1],
-                sheetGrabberVisible: true,
+                headerStyle: { backgroundColor: colors.card },
+                // Keep the viewport fixed while the detail content scrolls.
+                sheetAllowedDetents: [1],
               }}
             />
           </Stack.Protected>

@@ -28,6 +28,7 @@ import {
   inboxSignalOptions,
 } from "@/lib/inbox/queries";
 import type { InboxItem } from "@/lib/inbox/queries";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { entityViewKeys } from "@/lib/workspaces/queries/entity-views";
@@ -67,10 +68,13 @@ const useIsItemGone = ({ id, type }: InboxItem) => {
     // Accepting names a matter too, so the signal itself says if it is gone.
     const read = await Result.tryPromise(
       async () =>
-        await queryClient.query({
-          ...inboxSignalOptions(activeOrganizationId, userId, id),
-          staleTime: 0,
-        }),
+        await readUnlessOffline(
+          async () =>
+            await queryClient.query({
+              ...inboxSignalOptions(activeOrganizationId, userId, id),
+              staleTime: 0,
+            }),
+        ),
     );
     return Result.isError(read) && isMissing(read.error);
   };

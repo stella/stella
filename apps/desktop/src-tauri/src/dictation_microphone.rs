@@ -5,7 +5,7 @@
 //! on a Mac, the endpoint id on Windows), never by its place in the list,
 //! with its name beside it so a missing device can still be named. Absent:
 //! the system default, except that a Bluetooth default gives way to the
-//! built-in microphone. A chosen device that is not connected at the press
+//! built-in microphone while the lid is open. A chosen device that is not connected at the press
 //! falls back to the same, and the dictation notice says so.
 //!
 //! The test opens the selected device and reports only levels: the audio
@@ -22,6 +22,8 @@
 use std::time::Duration;
 
 use serde::Serialize;
+
+use crate::permissions::PermissionStatus;
 
 pub const PREFERENCE_FILE_NAME: &str = "dictation-microphone";
 
@@ -43,12 +45,15 @@ pub struct InputDevice {
 /// What dictation records from without a choice: the system default, unless
 /// that is a Bluetooth headset and a built-in microphone is connected. A
 /// headset's microphone switches it to its call profile, which records at
-/// lower quality and lowers the sound it plays while dictation listens.
+/// lower quality and lowers the sound it plays while dictation listens. With
+/// the lid closed the built-in microphone delivers only silence, so the
+/// headset records.
 pub fn without_choice<'a>(
   system_default: &'a InputDevice,
   devices: &'a [InputDevice],
+  lid_closed: bool,
 ) -> &'a InputDevice {
-  if !system_default.bluetooth {
+  if !system_default.bluetooth || lid_closed {
     return system_default;
   }
   devices
@@ -62,6 +67,12 @@ pub fn without_choice<'a>(
         })
     })
     .unwrap_or(system_default)
+}
+
+/// Whether the closed lid of a portable Mac cuts the microphone `id` off. The
+/// headset socket has an id of its own and keeps working.
+pub fn cut_off_by_the_lid(id: &str) -> bool {
+  id == "coreaudio:BuiltInMicrophoneDevice"
 }
 
 /// The stored choice of microphone.
@@ -176,8 +187,12 @@ pub enum TestStatus {
   Hearing,
   /// Only near-silence for `SILENCE_LIMIT`.
   Silent,
-  /// Exact zeros for `SILENCE_LIMIT`: the OS is withholding the microphone.
+  /// Exact zeros for `SILENCE_LIMIT`.
   Zeros,
+  /// The OS has not granted microphone access.
+  AccessNeeded,
+  /// The Mac's lid is closed, cutting off its built-in microphone.
+  LidClosed,
 }
 
 /// One report for the meter: levels only, never samples.
@@ -191,6 +206,20 @@ pub struct LevelReading {
   pub status: TestStatus,
   /// The test reached `TEST_LIMIT` and stopped.
   pub finished: bool,
+}
+
+impl LevelReading {
+  fn with_permission(mut self, permission: PermissionStatus) -> Self {
+    if self.status == TestStatus::Zeros
+      && matches!(
+        permission,
+        PermissionStatus::Denied | PermissionStatus::NotDetermined
+      )
+    {
+      self.status = TestStatus::AccessNeeded;
+    }
+    self
+  }
 }
 
 /// Turns captured audio into meter readings. Pure: time is a monotonic
@@ -267,7 +296,7 @@ impl LevelMeter {
   fn status(&self, now: Duration) -> TestStatus {
     if self.heard {
       TestStatus::Hearing
-    } else if now < SILENCE_LIMIT || self.any_sound {
+    } else if now < TEST_LIMIT && (now < SILENCE_LIMIT || self.any_sound) {
       TestStatus::Listening
     } else if self.any_signal {
       TestStatus::Silent
@@ -319,14 +348,46 @@ pub fn choose(id: Option<&str>) -> Result<MicrophonesSnapshot, String> {
   Ok(list())
 }
 
+struct RunningTest {
+  id: String,
+  #[allow(dead_code, reason = "dropping the sender stops the test thread")]
+  stop: std::sync::mpsc::Sender<()>,
+}
+
 /// The microphone test that is running, if any.
 #[derive(Default)]
-pub struct MicrophoneTest(std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>);
+pub struct MicrophoneTest(std::sync::Mutex<Option<RunningTest>>);
 
 impl MicrophoneTest {
-  fn replace(&self, next: Option<std::sync::mpsc::Sender<()>>) {
+  fn replace(&self, next: Option<RunningTest>) {
     // Dropping the previous sender stops its test.
     *self.0.lock().unwrap_or_else(|error| error.into_inner()) = next;
+  }
+
+  fn stop_if(&self, test_id: &str) -> bool {
+    let mut guard = self.0.lock().unwrap_or_else(|error| error.into_inner());
+    if guard.as_ref().is_some_and(|running| running.id == test_id) {
+      *guard = None;
+      true
+    } else {
+      false
+    }
+  }
+}
+
+/// One tick of the microphone test loop: either a reading to send, or `None`
+/// when the input device has gone away so the test ends early without a
+/// finished reading.
+fn step_test(
+  meter: &mut LevelMeter,
+  recorder_ended: bool,
+  samples: impl FnOnce() -> Vec<f32>,
+  now: Duration,
+) -> Option<LevelReading> {
+  if recorder_ended {
+    None
+  } else {
+    Some(meter.push(&samples(), now))
   }
 }
 
@@ -334,7 +395,7 @@ impl MicrophoneTest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LevelEvent<'a> {
-  test_id: Option<&'a str>,
+  test_id: &'a str,
   #[serde(flatten)]
   reading: LevelReading,
   /// The device the test listens to.
@@ -344,7 +405,7 @@ struct LevelEvent<'a> {
 /// Sent to the window that started the test (Settings or setup) about 25
 /// times a second while it runs.
 const LEVEL_EVENT: &str = "dictation-microphone-level";
-/// The optional id of the test that stopped, on its own or when asked.
+/// The id of the test that stopped, on its own or when asked.
 const ENDED_EVENT: &str = "dictation-microphone-test-ended";
 
 /// Stops a running test; nothing when none runs.
@@ -359,7 +420,7 @@ pub fn stop_test(app: &tauri::AppHandle) {
 fn run_test(
   app: &tauri::AppHandle,
   target: &str,
-  test_id: Option<&str>,
+  test_id: &str,
   choice: Option<Choice>,
   stopped: &std::sync::mpsc::Receiver<()>,
 ) {
@@ -367,34 +428,64 @@ fn run_test(
 
   use tauri::Emitter;
 
-  let Some(recorder) = crate::dictation_engine::Recorder::start(choice) else {
-    let reading = LevelMeter::default().push(&[], SILENCE_LIMIT);
-    crate::logging::best_effort(
-      app.emit_to(
-        target,
-        LEVEL_EVENT,
-        LevelEvent {
-          test_id,
-          reading,
-          device: None,
+  use crate::permissions::microphone_status;
+
+  let recorder = match crate::dictation_engine::Recorder::start(choice) {
+    Ok(recorder) => recorder,
+    Err(failure) => {
+      let reading = match failure {
+        crate::dictation_engine::OpenFailure::LidClosed => LevelReading {
+          level_db: FLOOR_DB,
+          peak_db: FLOOR_DB,
+          status: TestStatus::LidClosed,
+          finished: true,
         },
-      ),
-      "microphone level was not sent",
-    );
-    crate::logging::best_effort(
-      app.emit_to(target, ENDED_EVENT, test_id),
-      "test end was not sent",
-    );
-    return;
+        crate::dictation_engine::OpenFailure::Microphone => LevelReading {
+          finished: true,
+          ..LevelMeter::default()
+            .push(&[], SILENCE_LIMIT)
+            .with_permission(microphone_status())
+        },
+      };
+      crate::logging::best_effort(
+        app.emit_to(
+          target,
+          LEVEL_EVENT,
+          LevelEvent {
+            test_id,
+            reading,
+            device: None,
+          },
+        ),
+        "microphone level was not sent",
+      );
+      crate::logging::best_effort(
+        app.emit_to(target, ENDED_EVENT, test_id),
+        "test end was not sent",
+      );
+      return;
+    }
   };
   let started = Instant::now();
   let mut meter = LevelMeter::default();
+  let mut permission = None;
   let mut mixer =
     crate::dictation_audio::ChannelMixer::new(recorder.channels, recorder.rate);
   // A stop or a dropped sender ends it; a timeout is the next reading.
   while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(LEVEL_INTERVAL) {
-    let mono = mixer.mix(&recorder.take());
-    let reading = meter.push(&mono, started.elapsed());
+    let Some(reading) = step_test(
+      &mut meter,
+      recorder.has_ended(),
+      || mixer.mix(&recorder.take()),
+      started.elapsed(),
+    ) else {
+      break;
+    };
+    let reading = if reading.status == TestStatus::Zeros {
+      reading.with_permission(*permission.get_or_insert_with(microphone_status))
+    } else {
+      reading
+    };
     crate::logging::best_effort(
       app.emit_to(
         target,
@@ -423,7 +514,7 @@ fn run_test(
 /// while a dictation records.
 #[tauri::command]
 pub async fn dictation_test_microphone_start(
-  test_id: Option<String>,
+  test_id: String,
   app: tauri::AppHandle,
   window: tauri::WebviewWindow,
   id: Option<String>,
@@ -439,12 +530,15 @@ pub async fn dictation_test_microphone_start(
       id,
     });
     let (stop, stopped) = std::sync::mpsc::channel();
-    app.state::<MicrophoneTest>().replace(Some(stop));
+    app.state::<MicrophoneTest>().replace(Some(RunningTest {
+      id: test_id.clone(),
+      stop,
+    }));
     let test_app = app.clone();
     let target = window.label().to_string();
     std::thread::Builder::new()
       .name("dictation-microphone-test".to_string())
-      .spawn(move || run_test(&test_app, &target, test_id.as_deref(), choice, &stopped))
+      .spawn(move || run_test(&test_app, &target, &test_id, choice, &stopped))
       .map(|_| ())
       .map_err(crate::logging::with_cause_logged(
         "the microphone test could not start",
@@ -460,8 +554,12 @@ pub async fn dictation_test_microphone_start(
 #[tauri::command]
 pub async fn dictation_test_microphone_stop(
   app: tauri::AppHandle,
+  test_id: String,
 ) -> Result<(), String> {
-  stop_test(&app);
+  use tauri::Manager;
+  if let Some(test) = app.try_state::<MicrophoneTest>() {
+    test.stop_if(&test_id);
+  }
   Ok(())
 }
 
@@ -479,7 +577,7 @@ mod tests {
   }
 
   #[test]
-  fn a_bluetooth_default_gives_way_to_the_built_in_microphone() {
+  fn a_bluetooth_default_gives_way_to_the_built_in_microphone_while_the_lid_is_open() {
     let headset = InputDevice {
       bluetooth: true,
       ..device("coreaudio:headset", "Headset")
@@ -508,14 +606,30 @@ mod tests {
         bridge.clone(),
         internal.clone(),
       ];
-      assert_eq!(without_choice(&headset, &devices), &internal);
-      assert_eq!(without_choice(&headset, &devices[..3]), &headset);
-      assert_eq!(without_choice(&usb, &devices), &usb);
-      assert_eq!(without_choice(&bridge, &devices), &bridge);
+      assert_eq!(without_choice(&headset, &devices, false), &internal);
+      assert_eq!(without_choice(&headset, &devices, true), &headset);
+      assert_eq!(without_choice(&headset, &devices[..3], false), &headset);
+      for lid_closed in [false, true] {
+        assert_eq!(without_choice(&usb, &devices, lid_closed), &usb);
+        assert_eq!(without_choice(&bridge, &devices, lid_closed), &bridge);
+      }
       assert_eq!(
         resolve(Some(&choice), &devices),
         Resolution::Chosen(&bridge)
       );
+    }
+  }
+
+  #[test]
+  fn a_closed_lid_cuts_off_only_the_built_in_microphone() {
+    assert!(cut_off_by_the_lid("coreaudio:BuiltInMicrophoneDevice"));
+    for id in [
+      "coreaudio:BuiltInHeadphoneInputDevice",
+      "coreaudio:AppleHDAEngineInput:1B,0,1,0:1",
+      "coreaudio:headset",
+      "wasapi:{0.0.1.00000000}.{3b42ea10-d63f-40c1-b01e-72023b743217}",
+    ] {
+      assert!(!cut_off_by_the_lid(id));
     }
   }
 
@@ -635,13 +749,28 @@ mod tests {
   }
 
   #[test]
-  fn exact_zeros_for_three_seconds_say_the_microphone_is_withheld() {
+  fn exact_zeros_offer_access_when_denied_or_not_yet_determined() {
     let mut meter = LevelMeter::default();
     assert_eq!(
       meter.push(&[0.0; 640], ms(2_960)).status,
       TestStatus::Listening
     );
-    assert_eq!(meter.push(&[0.0; 640], ms(3_000)).status, TestStatus::Zeros);
+    let reading = meter.push(&[0.0; 640], ms(3_000));
+    assert_eq!(reading.status, TestStatus::Zeros);
+    assert_eq!(
+      reading.with_permission(PermissionStatus::Granted).status,
+      TestStatus::Zeros
+    );
+    assert_eq!(
+      reading
+        .with_permission(PermissionStatus::NotDetermined)
+        .status,
+      TestStatus::AccessNeeded
+    );
+    assert_eq!(
+      reading.with_permission(PermissionStatus::Denied).status,
+      TestStatus::AccessNeeded
+    );
   }
 
   #[test]
@@ -657,5 +786,82 @@ mod tests {
     let mut meter = LevelMeter::default();
     assert!(!meter.push(&[0.0; 64], TEST_LIMIT - ms(1)).finished);
     assert!(meter.push(&[0.0; 64], TEST_LIMIT).finished);
+  }
+
+  #[test]
+  fn a_test_that_reaches_its_limit_without_speech_never_stays_listening() {
+    let mut meter = LevelMeter::default();
+    // Above SILENCE_DB (-54 dB) so it stays Listening past SILENCE_LIMIT,
+    // but below SPEECH_DB (-45 dB) so it never hears speech.
+    let quiet_noise = tone(0.004, 640);
+    let before_end = meter.push(&quiet_noise, TEST_LIMIT - ms(1));
+    assert!(!before_end.finished);
+    assert_eq!(before_end.status, TestStatus::Listening);
+
+    let at_end = meter.push(&quiet_noise, TEST_LIMIT);
+    assert!(at_end.finished);
+    assert_eq!(at_end.status, TestStatus::Silent);
+  }
+
+  #[test]
+  fn a_late_stop_from_an_earlier_test_leaves_the_replacement_running() {
+    use std::sync::mpsc::{self, TryRecvError};
+
+    let state = MicrophoneTest::default();
+    let (stop_a, rx_a) = mpsc::channel();
+    let (stop_b, rx_b) = mpsc::channel();
+
+    state.replace(Some(RunningTest {
+      id: "test-a".to_string(),
+      stop: stop_a,
+    }));
+    state.replace(Some(RunningTest {
+      id: "test-b".to_string(),
+      stop: stop_b,
+    }));
+    assert_eq!(rx_a.try_recv(), Err(TryRecvError::Disconnected));
+
+    assert!(!state.stop_if("test-a"));
+    assert_eq!(rx_b.try_recv(), Err(TryRecvError::Empty));
+
+    assert!(state.stop_if("test-b"));
+    assert_eq!(rx_b.try_recv(), Err(TryRecvError::Disconnected));
+  }
+
+  #[test]
+  fn a_recorder_that_ends_mid_test_stops_without_a_reading() {
+    let mut meter = LevelMeter::default();
+    let listening = step_test(&mut meter, false, || tone(0.001, 640), ms(40));
+    assert_eq!(listening.map(|r| r.status), Some(TestStatus::Listening));
+    assert_eq!(
+      step_test(
+        &mut meter,
+        true,
+        || panic!("ended recorder is not read"),
+        SILENCE_LIMIT
+      ),
+      None
+    );
+    assert_eq!(
+      step_test(
+        &mut meter,
+        true,
+        || panic!("ended recorder is not read"),
+        TEST_LIMIT
+      ),
+      None
+    );
+
+    let heard = step_test(&mut meter, false, || tone(0.2, 640), ms(80));
+    assert_eq!(heard.map(|r| r.status), Some(TestStatus::Hearing));
+    assert_eq!(
+      step_test(
+        &mut meter,
+        true,
+        || panic!("ended recorder is not read"),
+        ms(120)
+      ),
+      None
+    );
   }
 }

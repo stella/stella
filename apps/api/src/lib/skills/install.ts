@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
-import * as v from "valibot";
+import { and, eq } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 import { isSkillIcon } from "@stll/ui/skill-icon";
@@ -42,7 +41,6 @@ import {
   lockSkillCapacity,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
-import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   DatabaseError,
   HandlerError,
@@ -53,6 +51,7 @@ import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import type { writeS3ObjectWithRetry } from "@/api/lib/s3";
+import { skillCapacity } from "@/api/lib/skills/capacity";
 import type {
   FetchedSkillPackage,
   ParsedSkillPackage,
@@ -118,42 +117,6 @@ export const SKILL_INSTALL_ERROR_CODE = {
 
 type SkillCapacityRefusal =
   { type: "limit-reached" } | { type: "team-limit-reached" };
-
-/** Counts include skills the caller cannot see. Only the decision leaves
- * the database. Repeat under the capacity lock before committing a write. */
-export const skillCapacity = async (
-  tx: Transaction,
-  scope: AgentSkillScope,
-  candidates: readonly string[] = [],
-  command: string | null = null,
-) => {
-  const result = await tx.execute(sql`
-   SELECT user_full, team_full, available_slug, command_taken FROM public.agent_skill_capacity(
-   ${LIMITS.agentSkillsPerUser},${LIMITS.agentSkillsTeamPerOrganization},${scope === "team"},ARRAY[${sql.join(
-     candidates.map((candidate) => sql`${candidate}`),
-     sql`,`,
-   )}]::text[],${command})
- `);
-  const [decision] = v.parse(
-    v.array(
-      v.object({
-        user_full: v.boolean(),
-        team_full: v.boolean(),
-        available_slug: v.nullable(v.string()),
-        command_taken: v.boolean(),
-      }),
-    ),
-    executedRows(result),
-  );
-  return (
-    decision ?? {
-      user_full: true,
-      team_full: true,
-      available_slug: null,
-      command_taken: true,
-    }
-  );
-};
 
 /** The transaction must insert the new skill before releasing these locks. */
 export const checkSkillCapacityForInsert = async (

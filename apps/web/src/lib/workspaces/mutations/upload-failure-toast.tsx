@@ -1,6 +1,7 @@
 import { CappedItems } from "@stll/ui/capped-items";
 import { stellaToast } from "@stll/ui/toast";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { APIError, isPageRefusal } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -96,6 +97,11 @@ const UploadFailureDescription = ({
     >
       {({ file, error }) => (
         <span className="block" key={failureRowKey(file)}>
+          <DocumentIcon
+            className="me-1 inline-block size-4"
+            fileName={file.name}
+            mimeType={file.type}
+          />
           <bdi>{file.name}</bdi>: {failureReason(error, labels.reasonFallback)}
         </span>
       )}

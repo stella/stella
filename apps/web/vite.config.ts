@@ -7,7 +7,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import path from "node:path";
-import { visualizer } from "rollup-plugin-visualizer";
 import {
   defineConfig,
   type Logger,
@@ -34,6 +33,7 @@ import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { precompiledMessagesPlugin } from "./scripts/precompiled-messages-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
+import { serverOnlyBuildGuard } from "./server-only-build-guard.ts";
 import { WEB_BUILD_TARGET } from "./src/lib/browser-support/browser-floor.ts";
 
 export { REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE } from "@stll/scripts/src/react-compiler-options";
@@ -51,7 +51,6 @@ const FOLIO_LOCALE_MESSAGE_ENTRYPOINTS = readdirSync(
 )
   .filter((file) => file.endsWith(".json"))
   .map((file) => `@stll/folio-react/messages/${path.basename(file, ".json")}`);
-const ANALYZE_MODE = "analyze";
 const DEV_API_PROXY_PATHS = [
   "/api",
   "/v1",
@@ -354,11 +353,10 @@ const docxZipModules = () => {
   );
 };
 
-export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
+export default defineConfig(async ({ command }): Promise<UserConfig> => {
   const routeOptions = routeTreeOptions(command);
   const delegatedPending = await delegatedPendingRouteIds({ command });
   const zipModules = docxZipModules();
-  const shouldAnalyze = mode === ANALYZE_MODE || process.env["ANALYZE"] === "1";
   const devApiProxyTarget = process.env["DEV_API_PROXY_TARGET"];
   const plugins: PluginOption[] = [
     logCapPlugin(),
@@ -366,6 +364,7 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
     stellaLogoPlugin(),
     devRouteBuildGuard(),
     chatRuntimeBuildGuard(),
+    serverOnlyBuildGuard(),
     chunkModulesPlugin(),
     bootChainPreloadsPlugin(),
     precompiledMessagesPlugin(),
@@ -421,12 +420,6 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
       }),
       "@vitejs/plugin-react with Oxc React Compiler",
     ),
-    shouldAnalyze &&
-      visualizer({
-        filename: "stats.html",
-        gzipSize: true,
-        brotliSize: true,
-      }),
   ];
 
   return {
@@ -654,7 +647,6 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
         "@atlaskit/pragmatic-drag-and-drop-auto-scroll/external",
         "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge",
         "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge",
-        "@atlaskit/pragmatic-drag-and-drop-live-region",
         "@atlaskit/pragmatic-drag-and-drop/adapter/drop-target-for-external",
         "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter",
         "@atlaskit/pragmatic-drag-and-drop/utils/center-under-pointer",

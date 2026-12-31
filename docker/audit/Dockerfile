@@ -27,7 +27,7 @@ WORKDIR /app
 RUN BUN_INSTALL_GLOBAL_STORE=0 bun install --frozen-lockfile --ignore-scripts --network-concurrency=8
 RUN bun scripts/ci-generated-sources.ts prepare
 RUN bun --filter @stll/api build && bun --filter @stll/collab build && bun --filter @stll/web build
-RUN bun build --target=bun --outdir .audit-build/api apps/api/src/server.ts
+RUN bun build --target=bun --external @tanstack/ai-persistence --outdir .audit-build/api apps/api/src/server.ts
 RUN bun --filter @stll/desktop build:view
 # hadolint ignore=DL3003
 RUN cd apps/desktop/src-tauri && cargo fetch --locked && cargo build --locked

@@ -150,3 +150,30 @@ export const eInvoiceIdentifierScheme = ({
     ? { type: "code", code: scheme }
     : { type: "named", name };
 };
+
+/** The order in Files and searchable text, with the message key and short text label. */
+export const E_INVOICE_TOTAL_FIELDS = [
+  ["lineNetTotal", "lineNetTotal", "lines"],
+  ["allowanceTotal", "allowanceTotal", "allowances"],
+  ["chargeTotal", "chargeTotal", "charges"],
+  ["netAmount", "netTotal", "net"],
+  ["taxAmount", "taxTotal", "VAT"],
+  ["grossAmount", "grossTotal", "gross"],
+  ["alreadyClaimedGross", "alreadyClaimedGross", "already claimed with VAT"],
+  ["grossDifference", "grossDifference", "difference with VAT"],
+  ["prepaidAmount", "prepaidAmount", "prepaid"],
+  ["payableAmount", "payableAmount", "payable"],
+] as const satisfies readonly (readonly [
+  keyof EInvoice["totals"],
+  string,
+  string,
+])[];
+
+/** Keep every stated literal, even zero or the same amount under different labels. */
+export const statedInvoiceTotals = (totals: EInvoice["totals"]) =>
+  E_INVOICE_TOTAL_FIELDS.flatMap(([key, label, summary]) => {
+    const value = totals[key];
+    return value === null || value === undefined
+      ? []
+      : [{ key, label, summary, value }];
+  });

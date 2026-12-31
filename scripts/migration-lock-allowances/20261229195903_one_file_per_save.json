@@ -1,0 +1,4 @@
+{
+  "add-column": "One nullable column without a default, so the statement changes only the catalog. The lock is awaited up to 1s and the statement runs up to 5s.",
+  "add-constraint": "buffer_object_cleanup_status_check is added again NOT VALID with one more value, so no row is scanned and the statement changes only the catalog; an online constraint entry validates it after deploy. The lock is awaited up to 1s and the statement runs up to 5s."
+}

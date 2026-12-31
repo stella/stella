@@ -75,7 +75,6 @@ export const docxEditorHostKey = ({
 export type DocxEditorSlotBindings = {
   onResetZoom?: (() => void) | undefined;
   onZoom?: ((direction: "in" | "out") => void) | undefined;
-  onBlockedUnlock?: (() => void) | undefined;
   onClose: () => void;
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;

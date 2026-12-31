@@ -27,9 +27,10 @@ export default defineConfig({
   // one worker leaves room for other work.
   workers: process.env["CI"] ? 4 : 1,
   retries: 0,
-  // The dev server compiles a window's modules on the first request for them,
-  // so the first tests of a window wait longer for it to draw than later ones.
-  // timeout: a cold window, opened by four workers at once.
+  // The dev server compiles a window's modules on the first request for them.
+  // The setup asks for all of them, so no test runs beside a compile.
+  globalSetup: "./tests/browser/global-setup.ts",
+  // timeout: a window opened by four workers at once.
   expect: { timeout: 20_000 },
   forbidOnly: Boolean(process.env["CI"]),
   projects: [

@@ -1,7 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
 
-import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
+import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_FOR_PAGE_READ,
@@ -11,6 +14,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { findPageNotice } from "@/__fixtures__/page-notice";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -25,9 +30,11 @@ GlobalRegistrator.register({
 
 const previousFetch = globalThis.fetch;
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider, useQuery } =
+const { onlineManager, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const router = await import("@tanstack/react-router");
+const { DialogTranslations } = await import("@/i18n/provider");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -39,13 +46,15 @@ const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { testPageHost } =
-  await import("@/lib/account/page-document.test-fixtures");
 const { installPageDocument, claimPageForSession } =
   await import("@/lib/account/page-document-install");
 const { installPageHeldNotice } =
   await import("@/lib/errors/page-held-install");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { claimPage, readSessionForPage, setPageHost } =
+  await import("@/lib/account/page-document");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { ContactsPage } = await import("./-contacts.page");
 
 type ContactsListPage = WebApiRoutes["contacts"]["get"]["response"][200];
@@ -98,11 +107,11 @@ const exportsRequested: unknown[] = [];
 const availabilityRequests: URL[] = [];
 const connectorRequests: URL[] = [];
 const unexpected: string[] = [];
-const clients: InstanceType<typeof QueryClient>[] = [];
+const clients: ReturnType<typeof createAppQueryClient>[] = [];
 
 type ContactRequests = {
   auth?: (path: string) => Response;
-  create?: (body: unknown) => Promise<Response>;
+  create?: (body: unknown, organization: string | null) => Promise<Response>;
   lookup?: (ico: string | null) => Promise<Response>;
   refresh?: () => Promise<void>;
 };
@@ -139,7 +148,10 @@ const serve = (
         url.pathname.endsWith("/contacts") &&
         request.method === "PUT"
       ) {
-        return await requests.create(await request.json());
+        return await requests.create(
+          await request.json(),
+          request.headers.get(PAGE_ORGANIZATION_HEADER),
+        );
       }
       if (
         requests.lookup &&
@@ -208,8 +220,10 @@ afterAll(async () => {
 });
 
 const createClient = () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  const client = createAppQueryClient();
+  client.setDefaultOptions({
+    ...client.getDefaultOptions(),
+    queries: { retry: false, staleTime: Infinity },
   });
   clients.push(client);
   // The owner may create contacts, so the empty list offers its first-use
@@ -256,7 +270,9 @@ const openContacts = async (client = createClient()) => {
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
             <AuthenticatedUserProvider user={user}>
-              <router.RouterProvider router={appRouter} />
+              <DialogTranslations>
+                <router.RouterProvider router={appRouter} />
+              </DialogTranslations>
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -664,6 +680,7 @@ test.each([412, 500])(
           <QueryClientProvider client={client}>
             <MembershipStatus />
           </QueryClientProvider>
+          <PageNoticeSlot />
           <ToastProvider closeLabel="Close notification" />
         </IntlProvider>,
       );
@@ -683,9 +700,16 @@ test.each([412, 500])(
         await refresh();
       });
       await testing.screen.findByText("error/error");
+      const contactDialog = () =>
+        testing.within(
+          testing.screen.getByRole("dialog", {
+            name: messages.contacts.newContact,
+          }),
+        );
       const notice = messages.session.otherOrganization;
       if (status === 412) {
-        await testing.screen.findByText(
+        await findPageNotice(
+          contactDialog(),
           notice.stillShown.replace("{organization}", () => office),
         );
       }
@@ -698,10 +722,11 @@ test.each([412, 500])(
       await testing.act(async () => submitWith(field));
       await testing.waitFor(() => expect(attempts).toBe(1));
       if (status === 412) {
-        await testing.screen.findByText(
+        await findPageNotice(
+          contactDialog(),
           notice.unsavedUntilSwitchBack.replace("{organization}", () => office),
         );
-        expect(testing.screen.getByText(notice.title)).toBeDefined();
+        expect(contactDialog().getByText(notice.title)).toBeDefined();
       }
       await testing.waitFor(() =>
         expect(field.closest("fieldset")?.disabled).toBe(false),
@@ -744,6 +769,44 @@ test("a lower role takes away contact creation immediately", async () => {
       name: messages.contacts.newContact,
     }),
   ).toBeNull();
+});
+
+test("a new contact stays with its organization through sign-in and selection", async () => {
+  const stored = new Map<string | null, unknown>();
+  await openCreation({
+    create: async (body, organization) => {
+      stored.set(organization, body);
+      return Response.json(DVORAK);
+    },
+  });
+  const firstName = () => textField(messages.contacts.fields.firstName);
+  const original = user.activeOrganizationId;
+  const shown = { user, session: { activeOrganizationId: original } };
+  setPageHost(testPageHost({ isTypedTextHeld }));
+  try {
+    claimPage({ userId: user.id, organizationId: original });
+    expect(isTypedTextHeld()).toBe(false);
+    await editField(firstName(), "Nina");
+    for (const activeOrganizationId of [null, "other", original]) {
+      const current = await readSessionForPage({
+        read: async () => ({ user, session: { activeOrganizationId } }),
+        shown: () => shown,
+      });
+      expect(current?.session.activeOrganizationId).toBe(original);
+      expect(inputValue(firstName())).toBe("Nina");
+    }
+    await testing.act(async () => submitWith(firstName()));
+    await testing.waitFor(() =>
+      expect(stored.get(original)).toMatchObject({ firstName: "Nina" }),
+    );
+    expect(stored.size).toBe(1);
+    await testing.waitFor(() =>
+      expect(testing.screen.queryByRole("dialog") === null).toBe(true),
+    );
+    expect(isTypedTextHeld()).toBe(false);
+  } finally {
+    setPageHost(null);
+  }
 });
 
 test("creating a contact holds the draft and portaled choices through refusal, corrected retry and list refresh", async () => {
@@ -818,6 +881,41 @@ test("creating a contact holds the draft and portaled choices through refusal, c
   await testing.waitFor(() => expect(firstName.isConnected).toBe(false));
   expect(sent).toHaveLength(2);
   expect(unexpected).toEqual([]);
+});
+
+test("a new contact saved without a connection keeps its form open to people and goes out only when saved again", async () => {
+  let isConnected = false;
+  let refused = 0;
+  let created = 0;
+  await openCreation({
+    create: async () => {
+      if (!isConnected) {
+        refused += 1;
+        return await Promise.reject<Response>(new TypeError("Failed to fetch"));
+      }
+      created += 1;
+      return Response.json(DVORAK);
+    },
+  });
+  const firstName = textField(messages.contacts.fields.firstName);
+  await editField(firstName, "Nina");
+  try {
+    onlineManager.setOnline(false);
+    await testing.act(async () => submitWith(firstName));
+    await testing.waitFor(() => {
+      expect(refused).toBe(1);
+      expect(firstName.closest("fieldset")?.disabled).toBe(false);
+    });
+    expect(inputValue(firstName)).toBe("Nina");
+    isConnected = true;
+    await testing.act(async () => onlineManager.setOnline(true));
+    expect(created).toBe(0);
+    await testing.act(async () => submitWith(firstName));
+    await testing.waitFor(() => expect(firstName.isConnected).toBe(false));
+    expect(created).toBe(1);
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
 
 test("an empty new contact asks for a name where one is typed, and makes the display name itself", async () => {

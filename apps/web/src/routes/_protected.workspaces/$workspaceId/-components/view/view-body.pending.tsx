@@ -5,6 +5,7 @@ import { CalendarViewPending } from "@/routes/_protected.workspaces/$workspaceId
 import { CorrespondenceViewSkeleton } from "@/routes/_protected.workspaces/$workspaceId/-components/correspondence-view.pending";
 import { FilesystemViewPending } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.pending";
 import { KanbanViewPending } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending";
+import { cachedOverviewTimeKind } from "@/routes/_protected.workspaces/$workspaceId/-components/overview-time-pending.logic";
 import { OverviewViewPending } from "@/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending";
 import { cachedWorkspaceProperties } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
 import { TableViewPending } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-layout.pending";
@@ -43,7 +44,7 @@ export const ViewBodyPending = ({
     );
   }
   if (layout.type === "overview") {
-    return <OverviewViewPending />;
+    return <OverviewViewPending time={cachedOverviewTimeKind(cache)} />;
   }
   if (layout.type === "calendar") {
     return <CalendarViewPending view={{ ...view, layout }} />;

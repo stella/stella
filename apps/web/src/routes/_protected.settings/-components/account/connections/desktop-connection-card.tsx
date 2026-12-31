@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { useMountEffect } from "@stll/ui/effects";
 import {
   DownloadIcon,
@@ -26,6 +27,7 @@ import { DESKTOP_LINK_REFUSAL_MESSAGE } from "@/features/desktop/desktop-link-re
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
+import { pageStays } from "@/lib/account/page-stays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   captureDesktopAccountLink,
@@ -115,7 +117,8 @@ export const DesktopConnectionGroup = ({
       );
       return;
     }
-    notifyUserProblem("desktop-connect", t("errors.actionFailed"));
+    // The connection store owns the cause of this failure.
+    notifyUserProblem("reported", t("errors.actionFailed"));
   };
   const startConnect = (approval: DesktopLinkApproval) => {
     detached(
@@ -225,8 +228,8 @@ export const DesktopConnectionGroup = ({
     (card.type === "connected" || card.type === "outdated") &&
     card.deviceName !== null
       ? t.markup("settings.account.desktopCardDevice", {
-          bdi: (chunks) => `\u2068${chunks}\u2069`,
-          device: card.deviceName,
+          bdi: (chunks) => chunks,
+          device: isolatedText(card.deviceName),
         })
       : undefined;
   const detail = t.markup(copy.detailKey, {
@@ -264,8 +267,18 @@ export const DesktopConnectionGroup = ({
         <ItemRow
           title={t("common.download")}
           actions={[
-            { kind: "link", icon: DownloadIcon, ...primary },
-            { kind: "link", icon: DownloadIcon, ...secondary },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...primary,
+            },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...secondary,
+            },
           ]}
         />
       ) : null}

@@ -18,6 +18,7 @@ const document = {
   gross: 12_100,
   vat: 2100,
   outstanding: 12_100,
+  currentExcess: 0,
 } as const;
 const group = {
   sellerId: "seller-1",
@@ -30,6 +31,7 @@ const group = {
   received: 0,
   refunded: 0,
   outstanding: 24_200,
+  currentExcess: 0,
   documents: [document, { ...document, id: "invoice-2", number: "FV_1" }],
   legacySettlements: [],
   payments: [],
@@ -121,6 +123,9 @@ test("the archive preserves the report groups, even with no documents or collidi
     '"Dvořáková, s.r.o.",JPY,0,0,0,0,123,42,0',
   );
   expect(zip.entry(`${first}/legacy-settlements.csv`)).toBeUndefined();
+  expect(zip.paths().some((path) => path.endsWith("current-excess.csv"))).toBe(
+    false,
+  );
   expect(await zip.entry(`${second}/legacy-settlements.csv`)?.text()).toBe(
     'settlement_id,number,record_date,currency,amount\r\nlegacy-1,"\t=CN",2026-03-03,JPY,"\t-201"\r\n',
   );
@@ -175,55 +180,101 @@ test("a later PDF failure refuses the whole handoff", async () => {
   expect(result).toEqual(Result.err(failure));
 });
 
-test("POHODA XML contains the group's documents and requires the seller registration number", async () => {
-  const withRegistration = async (registrationNumber: string) =>
-    await buildAccountantArchive({
-      ...options,
-      format: "pohoda",
-      records: group.documents.map((doc) => ({
-        id: doc.id,
-        number: doc.number,
-        documentType: doc.documentType,
-        issueDate: doc.issueDate,
-        taxableSupplyDate: null,
-        dueDate: null,
-        paidDate: null,
-        originalNumber: null,
-        originalIssueDate: null,
-        status: "sent",
-        currency: group.currency,
-        reference: null,
-        notes: null,
-        scope: {
-          type: "matter",
+const withRegistration = async (
+  registrationNumber: string,
+  format: "pohoda" | "money_s3",
+) =>
+  await buildAccountantArchive({
+    ...options,
+    format,
+    records: group.documents.map((doc, index) => ({
+      id: doc.id,
+      number: doc.number,
+      documentType: doc.documentType,
+      issueDate: doc.issueDate,
+      taxableSupplyDate: null,
+      dueDate: null,
+      paidDate: null,
+      paymentInstruction: index === 0 ? "cash" : "card",
+      originalNumber: null,
+      originalIssueDate: null,
+      status: "sent",
+      currency: group.currency,
+      reference: null,
+      notes: null,
+      scope: {
+        type: "matter",
+        matter: { id: "matter-1", name: "Nájem bytu", reference: null },
+      },
+      seller: {
+        name: group.sellerName,
+        homeCurrency: group.currency,
+        registrationNumber,
+      },
+      buyer: { name: "Matěj Šafránek" },
+      lines: [
+        {
           matter: { id: "matter-1", name: "Nájem bytu", reference: null },
-        },
-        seller: {
-          name: group.sellerName,
-          homeCurrency: group.currency,
-          registrationNumber,
-        },
-        buyer: { name: "Matěj Šafránek" },
-        lines: [],
-        advanceDeductions: [],
-        totals: {
+          position: 0,
+          description: "Review",
+          quantity: "1",
+          unit: "h",
+          unitPriceMinor: cents(10_000),
           netAmountMinor: cents(10_000),
           vatAmountMinor: cents(doc.vat),
           grossAmountMinor: cents(doc.gross),
-          vatBreakdown: [],
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat",
+          exemptionReason: null,
+          source: "manual",
+          date: null,
+          timekeeper: null,
+          taskCode: null,
+          activityCode: null,
+          expenseCode: null,
         },
-      })),
-    });
-  const refused = await withRegistration("");
+      ],
+      advanceDeductions: [],
+      totals: {
+        netAmountMinor: cents(10_000),
+        vatAmountMinor: cents(doc.vat),
+        grossAmountMinor: cents(doc.gross),
+        vatBreakdown: [],
+      },
+    })),
+  });
+
+test("POHODA XML requires the seller registration number", async () => {
+  const refused = await withRegistration("", "pohoda");
   expect(refused.isErr() && refused.error.status).toBe(409);
-  const zip = await ZipArchive.read(
-    (await withRegistration("12345678")).unwrap().body,
-  );
-  const xml = await zip.entry("1-Dvořáková, s.r.o.-CZK/pohoda.xml")?.text();
-  for (const doc of group.documents) {
-    expect(xml).toContain(doc.number);
-  }
 });
+
+test.each(["money_s3", "pohoda"] as const)(
+  "the %s archive preserves cash and card alongside the two PDFs",
+  async (format) => {
+    const zip = await ZipArchive.read(
+      (await withRegistration("12345678", format)).unwrap().body,
+    );
+    const folder = "1-Dvořáková, s.r.o.-CZK";
+    const xml = await zip.entry(`${folder}/${format}.xml`)?.text();
+    for (const [index, doc] of group.documents.entries()) {
+      expect(xml).toContain(doc.number);
+      expect(await zip.entry(`${folder}/${index + 1}-FV_1.pdf`)?.text()).toBe(
+        doc.id,
+      );
+    }
+    expect(xml).not.toMatch(
+      /<inv:symVar>|<VarSymbol>|<inv:account>|<Uhrazeno>/u,
+    );
+    if (format === "pohoda") {
+      expect(xml).toContain("<typ:paymentType>cash</typ:paymentType>");
+      expect(xml).toContain("<typ:paymentType>creditcard</typ:paymentType>");
+    } else {
+      expect(xml).toContain("<Uhrada>hotově</Uhrada>");
+      expect(xml).toContain("<Uhrada>platební kartou</Uhrada>");
+    }
+  },
+);
 
 test("an accountant CSV preserves each minor unit at the safe integer boundary", async () => {
   const gross = Number.MAX_SAFE_INTEGER - 1;

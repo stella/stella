@@ -1113,6 +1113,7 @@ if (!databaseUrl || !runPostgresTests) {
           adapterKey: collectionKey,
           hostVanished: { count: 0, sample: [] },
           unreadDetail: { count: 0 },
+          courtUnrecognized: { waiting: 0, stored: 0 },
           unmatched: { count: 0 },
           ownRowsMatchingHost: {
             count: 1,

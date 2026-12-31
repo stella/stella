@@ -16,7 +16,7 @@ import type {
 // the reasoning form is added here and the plain form strips it.
 
 /** A signature only the provider that issued it could verify. */
-const SIGNATURE =
+export const REASONING_SIGNATURE =
   "EqQBCkgIBxABGAIqQJ4xY0b8m1Zl4wWqzXv7mT8rA3hQ0pN6bE5sK2cD9fU1gH7jL3oM5nP8qR2tV4wX6yZ0aB1cD2eF3gH4iJ5kL6m";
 export const REASONING_TEXT = "The user asked to delete the draft.";
 
@@ -85,7 +85,7 @@ const anthropicReasoning: Answer = (cassette) =>
       {
         type: "content_block_delta",
         index: 0,
-        delta: { type: "signature_delta", signature: SIGNATURE },
+        delta: { type: "signature_delta", signature: REASONING_SIGNATURE },
       },
       { type: "content_block_stop", index: 0 },
     ].map((data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}`);
@@ -114,7 +114,7 @@ const openAiReasoning: Answer = (cassette) =>
             {
               type: "reasoning",
               id: "rs_cassette_reasoning",
-              encrypted_content: SIGNATURE,
+              encrypted_content: REASONING_SIGNATURE,
               summary: [{ type: "summary_text", text: REASONING_TEXT }],
             },
             ...(isUnknownArray(output) ? output : []),

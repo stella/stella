@@ -407,7 +407,7 @@ const SubgroupIdentity = ({ group }: { group: KanbanGroup }) => {
     return (
       <UserIdentity
         as="span"
-        avatarClassName="size-5 shrink-0 text-[0.5rem]"
+        avatarClassName="size-5 shrink-0 text-(length:--avatar-initials-xs)"
         className="max-w-80 gap-2"
         image={group.image}
         name={group.label}

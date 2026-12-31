@@ -16,6 +16,10 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { decodeCursor } from "@/api/lib/search/cursor";
+import {
+  describeMissingText,
+  loadMissingTextPages,
+} from "@/api/lib/search/missing-text";
 import { getSearchReader } from "@/api/lib/search/provider";
 import {
   type AuthorizedWorkspaceIds,
@@ -597,7 +601,19 @@ const handleCompatFetchTool: McpToolHandler<
       ) {
         return null;
       }
-      return { kind: "extracted", source, text: extracted.text } as const;
+      return {
+        kind: "extracted",
+        missingText: describeMissingText(
+          await loadMissingTextPages({
+            entityVersionId: extracted.currentVersionId,
+            extracted,
+            tx,
+            workspaceId: extracted.workspaceId,
+          }),
+        ),
+        source,
+        text: extracted.text,
+      } as const;
     },
   );
   if (loaded.isErr()) {
@@ -614,6 +630,7 @@ const handleCompatFetchTool: McpToolHandler<
   if (!workspaceId) {
     return notFoundResult("Matter not found or not accessible");
   }
+  let missingText: string | null = null;
   let text: string;
   switch (doc.kind) {
     case "legal": {
@@ -633,6 +650,7 @@ const handleCompatFetchTool: McpToolHandler<
     }
     case "extracted":
       text = doc.text;
+      missingText = doc.missingText;
       break;
     default:
       return panic(doc satisfies never);
@@ -649,7 +667,11 @@ const handleCompatFetchTool: McpToolHandler<
     cursor,
     id: rawId,
     maxChars: MCP_CONTENT_MAX_CHARS,
-    subject: { kind: "document", workspaceId },
+    subject: {
+      kind: "document",
+      missingText,
+      workspaceId,
+    },
     text,
     title: doc.source.name || rawEntityId,
     url,

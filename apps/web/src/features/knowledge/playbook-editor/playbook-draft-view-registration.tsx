@@ -1,11 +1,10 @@
-import { lazy } from "react";
-
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { ClipboardCheckIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import { framePart } from "@/components/frame-part";
 import {
   INSPECTOR_VIEW_AUDIENCE,
   registerInspectorView,
@@ -30,11 +29,11 @@ import { queryView } from "@/lib/query-view.logic";
 
 // The kind registers with the app shell, so a tab restored after a reload
 // renders on any page; the editor itself loads with the first pane opened.
-const LazyPlaybookDraftView = lazy(async () => {
+const LazyPlaybookDraftView = framePart(async () => {
   const module =
     await import("@/features/knowledge/playbook-editor/playbook-draft-view");
   return { default: module.PlaybookDraftView };
-});
+}, "inline");
 
 const PlaybookDraftRailIcon = ({
   active,

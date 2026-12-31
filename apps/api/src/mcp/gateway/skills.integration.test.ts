@@ -5,21 +5,26 @@ import { eq } from "drizzle-orm";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
+import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { applyLinkedSkills } from "@/api/lib/docx/ai-skill-tools";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { namespaceSkillToolName } from "@/api/lib/mcp-upstream/namespace";
 import { AGENT_RUN_DEFAULT_SCOPES } from "@/api/mcp/agent-run-token";
 import { dispatchGatewayToolCall } from "@/api/mcp/gateway/dispatch-call";
 import {
   getSkillPrompt,
   listSkillPrompts,
+  templateSkillReader,
   UnknownSkillPromptError,
 } from "@/api/mcp/gateway/skill-prompts";
 import {
   loadServedSkillTools,
   loadVisibleSkillTools,
   readSkillTool,
+  type ResolvedSkillTool,
   resolveSkillTool,
 } from "@/api/mcp/gateway/skills";
 import { handleMcpToolCall } from "@/api/mcp/tools";
@@ -68,7 +73,12 @@ const insertSkill = async ({
 } & Partial<
   Pick<
     typeof agentSkills.$inferInsert,
-    "boundWorkspaceId" | "enabled" | "invocation" | "metadata" | "scope"
+    | "organizationId"
+    | "boundWorkspaceId"
+    | "enabled"
+    | "invocation"
+    | "metadata"
+    | "scope"
   >
 >) => {
   const skillId = testId<"agentSkill">();
@@ -136,7 +146,16 @@ const createRecordingContext = (userId: SafeId<"user">) => {
   });
   const bodiesRead = () => textsUnder(returned, "body");
   const resourceContentsRead = () => textsUnder(returned, "content");
-  return { bodiesRead, context, resourceContentsRead };
+  return {
+    bodiesRead,
+    context,
+    resourceContentsRead,
+    catalogLoads: () =>
+      returned.filter(
+        (rows) =>
+          Array.isArray(rows) && textsUnder(rows, "invocation").length > 0,
+      ).length,
+  };
 };
 
 describe("MCP skill tools against the database", () => {
@@ -294,6 +313,92 @@ describe("MCP skill tools against the database", () => {
     expect(rows).toHaveLength(2);
   });
 
+  test("template links use the session catalog and audit only served instructions", async () => {
+    const run = Bun.randomUUIDv7();
+    const userId = ids.userA1;
+    const manual = `method-${run}`;
+    const id = await insertSkill({
+      userId,
+      slug: manual,
+      body: "Use numbered paragraphs.",
+      invocation: "manual",
+    });
+    const instruction = [`[Method](#stella-skill-ref=${manual})`];
+    for (const [prefix, row] of Object.entries({
+      private: { userId: ids.userA2 },
+      elsewhere: {
+        organizationId: ids.orgB,
+        userId: ids.userB1,
+        scope: "team",
+      },
+      disabled: { enabled: false },
+      bound: { boundWorkspaceId: ids.wsA1 },
+      requires: { metadata: { "stella-required-tools": "list_templates" } },
+    } as const)) {
+      const slug = `${prefix}-${run}`;
+      await insertSkill({ userId, slug, body: "Excluded method", ...row });
+      instruction.push(`[Apply](#stella-skill-ref=${slug})`);
+    }
+    const { context, bodiesRead, catalogLoads } =
+      createRecordingContext(userId);
+    for (const reader of [
+      templateSkillReader(context, "default"),
+      templateSkillReader({ ...context, grantedScopes: [] }, "advanced"),
+    ]) {
+      const denied = (
+        await applyLinkedSkills(instruction.join(" "), {
+          type: "session",
+          reader,
+        })
+      ).unwrap();
+      expect(denied).toContain(`not available here: ${manual}`);
+      expect(bodiesRead()).toEqual([]);
+    }
+    const reader = templateSkillReader(context, "advanced");
+    const prompts = await Promise.all(
+      Array.from({ length: 40 }, async () =>
+        (
+          await applyLinkedSkills(instruction.join(" "), {
+            type: "session",
+            reader,
+          })
+        ).unwrap(),
+      ),
+    );
+    expect(new Set(prompts).size).toBe(1);
+    expect(catalogLoads()).toBe(1);
+    const prompt = prompts[0];
+    expect(prompt).toContain("Use numbered paragraphs.");
+    expect(prompt).not.toContain("Excluded method");
+    expect(bodiesRead()).toEqual(["Use numbered paragraphs."]);
+    expect(
+      await testDb.select().from(auditLogs).where(eq(auditLogs.resourceId, id)),
+    ).toHaveLength(1);
+  });
+
+  test.each([1, 2])(
+    "a later field retries a failed gateway query at step %i",
+    async (faultAt) => {
+      const slug = `retry-${Bun.randomUUIDv7()}`;
+      const userId = ids.userA1;
+      await insertSkill({ userId, slug, body: "Apply the recovered method." });
+      const { context } = createRecordingContext(userId);
+      let attempts = 0;
+      const safeDb: SafeDb = async (work) =>
+        ++attempts === faultAt
+          ? Result.err(new DatabaseError({ message: "Read unavailable" }))
+          : await context.safeDb(work);
+      const reader = templateSkillReader({ ...context, safeDb }, "advanced");
+      const apply = async () =>
+        await applyLinkedSkills(`[Apply](#stella-skill-ref=${slug})`, {
+          type: "session",
+          reader,
+        });
+      expect((await apply()).isErr()).toBeTrue();
+      expect((await apply()).unwrap()).toContain("Apply the recovered method.");
+    },
+  );
+
   test("a read never serves another row behind the resolved skill's slug", async () => {
     const slug = `shadowed-${Bun.randomUUIDv7()}`;
     const privateSkillId = await insertSkill({
@@ -334,11 +439,16 @@ describe("MCP skill tools against the database", () => {
       throw new TypeError("expected the private skill to shadow the team one");
     }
 
+    const [linked] = (
+      await templateSkillReader(context, "advanced")(new Set([slug]))
+    ).unwrap();
+    expect(linked).toBeDefined();
     await testDb
       .update(agentSkills)
       .set({ enabled: false })
       .where(eq(agentSkills.id, privateSkillId));
 
+    expect((await linked?.read())?.unwrap()).toBeNull();
     expect(
       await readSkillTool({
         context,
@@ -658,6 +768,7 @@ describe("skill tools for an agent run on the default surface", () => {
       byName.get(slugs.team)?.exposedName,
     );
 
+    const emptyOffer = noModelOfferedSkills<ResolvedSkillTool>();
     // Any other credential on the default surface gets none.
     for (const sessionCredentialType of [
       "oauth_client",
@@ -673,12 +784,12 @@ describe("skill tools for an agent run on the default surface", () => {
           mode: "default",
           scopes: AGENT_RUN_DEFAULT_SCOPES,
         }),
-      ).toEqual([]);
+      ).toEqual(emptyOffer);
     }
     // Nor does an agent run without the skills scope.
     expect(
       await loadServedSkillTools({ context, mode: "default", scopes: [] }),
-    ).toEqual([]);
+    ).toEqual(emptyOffer);
   });
 
   test("a call audits the read, and a skill disabled after listing is an unknown tool", async () => {

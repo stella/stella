@@ -58,6 +58,8 @@ export type SettingsNavAccess = {
   citationCheck: boolean;
   /** Chat's browser works on some websites, as far as is known. */
   browserSites: boolean;
+  /** AI may do something without asking, as far as is known. */
+  alwaysAllowed: boolean;
   /** A sign-in provider is connected, as far as is known. */
   ssoProvider: boolean;
   /** The members table has room for its further columns. */
@@ -96,16 +98,17 @@ const openGate = ({
     previewEnabled: timeBilling,
     role,
   });
+  const chat =
+    role !== undefined &&
+    memberHasPermissions({
+      role,
+      billingAccess: false,
+      permissions: { chat: ["create"] },
+    });
   const open: Record<SettingsGate, boolean> = {
     ...known,
-    personalUsage:
-      known.usage &&
-      role !== undefined &&
-      memberHasPermissions({
-        role,
-        billingAccess: false,
-        permissions: { chat: ["create"] },
-      }),
+    alwaysAllowed: known.alwaysAllowed && chat,
+    personalUsage: known.usage && chat,
     timeBillingPreview: known.beta && previews.includes("time-billing"),
     activityPreview: known.beta && previews.includes("activity-timeline"),
     agentsPreview: known.beta && previews.includes("local-agents"),

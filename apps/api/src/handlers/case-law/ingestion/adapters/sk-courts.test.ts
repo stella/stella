@@ -1154,6 +1154,28 @@ describe("Slovak detail prefetch dispatch", () => {
       ecli: `ECLI:SK:OSBA1:2020:1.C.${url.pathname.split("-").at(-1) ?? ""}.2020`,
     });
 
+  test("broken detail JSON between two refusals cannot clear the first", async () => {
+    const statuses = [403, 200, 403];
+    testFetchState.set(
+      asFetchMock(async (input: string | Request | URL) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.searchParams.has("page")) {
+          return Response.json({
+            rozhodnutieList: listing.slice(0, 3),
+            numFound: 3,
+          });
+        }
+        const status = statuses.shift() ?? panic("unexpected detail");
+        return new Response("{", { status });
+      }),
+    );
+    const page = await skCourtsAdapter.fetchPage("backfill:0", {});
+    expect(statuses).toEqual([]);
+    expect(page.isErr() ? page.error : undefined).toMatchObject({
+      stopKind: "publisher_refusal",
+    });
+  });
+
   test("prefetches ten at once and sends one detail request per listing row", async () => {
     const firstWave = Promise.withResolvers<undefined>();
     const details: string[] = [];

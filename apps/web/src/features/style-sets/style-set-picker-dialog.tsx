@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -9,6 +9,7 @@ import type {
 } from "@stll/api-contract/document-design";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -26,6 +27,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingFields } from "@/components/blocking-form";
+import { FramePart } from "@/components/frame-part";
 import { styleSetsOptions } from "@/features/style-sets/style-set-queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -63,10 +65,10 @@ type StyleSetPickerDialogProps = (TemplatePickerProps | DocumentPickerProps) & {
   open: boolean;
 };
 
-const DocumentComposer = lazy(async () => {
+const loadDocumentComposer = async () => {
   const module = await import("./document-composer");
   return { default: module.DocumentComposer };
-});
+};
 
 export const StyleSetPickerDialog = ({
   open,
@@ -77,8 +79,10 @@ export const StyleSetPickerDialog = ({
     <Dialog onOpenChange={picker.onOpenChange} open={open}>
       {open &&
         (picker.kind === "document" ? (
-          <Suspense
-            fallback={
+          <FramePart
+            load={loadDocumentComposer}
+            props={picker}
+            pending={
               <DialogPopup>
                 <DialogHeader>
                   <DialogTitle>{picker.title}</DialogTitle>
@@ -86,9 +90,18 @@ export const StyleSetPickerDialog = ({
                 </DialogHeader>
               </DialogPopup>
             }
-          >
-            <DocumentComposer {...picker} />
-          </Suspense>
+            place={{
+              surface: "dialog",
+              wrap: (notice) => (
+                <DialogPopup>
+                  <DialogHeader>
+                    <DialogTitle>{picker.title}</DialogTitle>
+                  </DialogHeader>
+                  <DialogPanel>{notice}</DialogPanel>
+                </DialogPopup>
+              ),
+            }}
+          />
         ) : (
           <StyleSetPickerDialogBody {...picker} />
         ))}
@@ -240,20 +253,27 @@ const StyleSetPickerDialogBody = ({
         </BlockingFields>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={
-            creating ||
-            name.trim() === "" ||
-            (selection.type === "custom" && isError)
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
           }
-          disabledReason={createDisabledReason}
-          onClick={handleSubmit}
-        >
-          {creating ? t("common.loading") : t("styleSets.create")}
-        </Button>
+          main={
+            <Button
+              disabled={
+                creating ||
+                name.trim() === "" ||
+                (selection.type === "custom" && isError)
+              }
+              disabledReason={createDisabledReason}
+              onClick={handleSubmit}
+            >
+              {creating ? t("common.loading") : t("styleSets.create")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

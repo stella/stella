@@ -28,6 +28,10 @@ import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import {
+  LAW_HISTORY_KEY_ROOT,
+  LAW_HISTORY_LIST_KEY,
+} from "@/lib/law-search-history/law-history-cache.logic";
 import { migrateLocalLawHistory } from "@/lib/law-search-history/law-search-history-import.logic";
 import {
   LAW_HISTORY_DISPLAY_LIMIT,
@@ -36,8 +40,8 @@ import {
   readLawRecent,
 } from "@/lib/law-search-history/law-search-history.logic";
 import { queryView } from "@/lib/query-view.logic";
+import { prefetchRouteQuery } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { useResourceQuery } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type HistoryInput = Parameters<(typeof api)["search-history"]["post"]>[0];
@@ -55,7 +59,9 @@ type OpenedDocumentInput = {
   [Kind in OpenedDocumentKind]: Omit<
     Extract<HistoryInput, { kind: Kind }>,
     "title" | "path"
-  > & { title: SearchHistoryTitleParts };
+  > & {
+    title: SearchHistoryTitleParts;
+  };
 }[OpenedDocumentKind];
 type HistoryRecordInput =
   SearchRecordInput | (OpenedDocumentInput & { path: string });
@@ -69,12 +75,15 @@ type LawHistoryOwner = {
 };
 
 export const lawHistoryKeys = {
-  owner: (scope: LawHistoryScope) => ["law-search-history", scope],
+  owner: (scope: LawHistoryScope) => [LAW_HISTORY_KEY_ROOT, scope],
   import: (scope: LawHistoryScope) => [
     ...lawHistoryKeys.owner(scope),
     "import",
   ],
-  lists: (scope: LawHistoryScope) => [...lawHistoryKeys.owner(scope), "list"],
+  lists: (scope: LawHistoryScope) => [
+    ...lawHistoryKeys.owner(scope),
+    LAW_HISTORY_LIST_KEY,
+  ],
   list: ({
     scope,
     filter,
@@ -289,6 +298,82 @@ const sendHistoryWrite = async (write: HistoryWrite) => {
   }
 };
 
+type LawHistoryListOptionsInput = {
+  /** Whose key the list sits under while nobody is known yet. */
+  keyScope: LawHistoryScope;
+} & LawHistoryList;
+
+const lawHistoryListOptions = ({
+  country,
+  filter,
+  keyScope,
+}: LawHistoryListOptionsInput) => {
+  const scope = resolveLawHistoryOwner(keyScope);
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: lawHistoryKeys.list({
+        scope: scope ?? keyScope,
+        filter,
+        country,
+      }),
+      enabled: scope !== null,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        if (scope === null) {
+          return [];
+        }
+        const { items } = unwrapApiResponse(
+          await api["search-history"].get({
+            query: {
+              limit: LAW_HISTORY_DISPLAY_LIMIT,
+              ...(filter === "all" ? {} : { kind: filter }),
+              ...(country === undefined ? {} : { country }),
+            },
+            fetch: { signal },
+          }),
+        );
+        return items;
+      },
+    }),
+    // The person's own list. The page keeps it current after each entry.
+    {
+      resources: [RESOURCE_TYPE.USER],
+      scope: { type: "user", userId: keyScope.userId ?? "" },
+    },
+  );
+};
+
+/**
+ * Settles a known reader's history before the law home is drawn: whether they
+ * have one decides the page's columns, so a list that comes later moves the
+ * others. Someone without a session has none, and a failed read only reports;
+ * the column says so itself.
+ */
+export const prefetchLawHistory = async ({
+  country,
+  onError,
+  queryClient,
+}: {
+  country: LawHistoryCountry;
+  onError: (error: unknown) => void;
+  queryClient: QueryClient;
+}): Promise<void> => {
+  await prefetchRouteQuery(queryClient, sessionOptions, onError);
+  const session = queryClient.getQueryData(sessionOptions.queryKey);
+  const keyScope = {
+    userId: session?.user.id,
+    organizationId: session?.session.activeOrganizationId,
+  };
+  if (resolveLawHistoryOwner(keyScope) === null) {
+    return;
+  }
+  await prefetchRouteQuery(
+    queryClient,
+    lawHistoryListOptions({ country, filter: "all", keyScope }),
+    onError,
+  );
+};
+
 const useLawHistoryState = ({ filter, country }: LawHistoryList) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -309,36 +394,7 @@ const useLawHistoryState = ({ filter, country }: LawHistoryList) => {
   );
   const importView = queryView(importQuery);
   useQueryViewError(importView, "useLawHistory:query-2");
-  const query = useResourceQuery({
-    // The person's own list. The page keeps it current after each entry.
-    resourceReads: {
-      resources: [RESOURCE_TYPE.USER],
-      scope: { type: "user", userId: userId ?? "" },
-    },
-    queryKey: lawHistoryKeys.list({
-      scope: scope ?? keyScope,
-      filter,
-      country,
-    }),
-    enabled,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      if (scope === null) {
-        return [];
-      }
-      const { items } = unwrapApiResponse(
-        await api["search-history"].get({
-          query: {
-            limit: LAW_HISTORY_DISPLAY_LIMIT,
-            ...(filter === "all" ? {} : { kind: filter }),
-            ...(country === undefined ? {} : { country }),
-          },
-          fetch: { signal },
-        }),
-      );
-      return items;
-    },
-  });
+  const query = useQuery(lawHistoryListOptions({ country, filter, keyScope }));
   const view = queryView(query);
   useQueryViewError(view, "useLawHistory:query-3");
   const onError = (error: unknown) => {

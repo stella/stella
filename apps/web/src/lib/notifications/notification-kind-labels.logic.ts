@@ -56,6 +56,18 @@ export const NOTIFICATION_KIND_LABELS = {
   }
 >;
 
+/** Kinds whose title says all there is to say. */
+const TITLE_ONLY_KINDS: ReadonlySet<NotificationKind> = new Set([
+  NOTIFICATION_KIND.TASK_ASSIGNED,
+  NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+]);
+
+/** The line under a kind's title, for the kinds that need one. */
+export const notificationKindDescription = (kind: NotificationKind) =>
+  TITLE_ONLY_KINDS.has(kind)
+    ? undefined
+    : NOTIFICATION_KIND_LABELS[kind].description;
+
 /** What each channel's column is called, in the order the columns show. Keys
  *  are the channel values themselves, so this module stays safe for pending
  *  views. */

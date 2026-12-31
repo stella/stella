@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Result, TaggedError } from "better-result";
+import { TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { SignInCodeFailureReason } from "@stll/api-contract/email-delivery";
@@ -18,7 +18,6 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { InboxQuickJump } from "@/components/auth/inbox-quick-jump";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
-import { updateUserResource } from "@/lib/account/update-user";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
 import { authClient, isTwoFactorRedirect } from "@/lib/auth-client";
@@ -28,7 +27,6 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
-import { COMMON_TIMEZONES } from "@/lib/timezones";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import {
@@ -177,7 +175,6 @@ export const OTPPanelBody = ({
 }: OTPPanelProps) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const passwordOption = usePasswordStep({
     email,
@@ -206,6 +203,7 @@ export const OTPPanelBody = ({
     providers: string[];
   } | null>(null);
   const invalidateSession = useInvalidateSession();
+  const afterEmailCode = useInvalidateSession("email-code");
 
   // A closure over `t` (not a parameter) so its type is never written out:
   // annotating a parameter as `ReturnType<typeof useTranslations>` blows up
@@ -338,41 +336,7 @@ export const OTPPanelBody = ({
         return;
       }
 
-      authClient
-        .getSession()
-        .then(async ({ data: freshSession }) => {
-          if (freshSession?.user.timezoneId !== "UTC") {
-            return;
-          }
-          const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-          const timezones: readonly string[] = COMMON_TIMEZONES;
-          if (timezones.includes(browserTz)) {
-            const updated = await updateUserResource({
-              queryClient,
-              input: { timezoneId: browserTz },
-              owner: {
-                userId: freshSession.user.id,
-                organizationId:
-                  freshSession.session.activeOrganizationId ?? null,
-              },
-            });
-            if (Result.isError(updated)) {
-              throw updated.error;
-            }
-          }
-          return;
-        })
-        .catch((error: unknown) => {
-          analytics.captureError(error, {
-            fingerprintKey: "OTPPanel.mutationFn:failure",
-            scope: {
-              type: "handler",
-              handlerId: "OTPPanel.mutationFn:failure",
-            },
-          });
-        });
-
-      await invalidateSession.mutateAsync();
+      await afterEmailCode.mutateAsync();
       await onVerified?.();
     },
     onError: (error) => {

@@ -1080,6 +1080,10 @@ const TRANSFER_SCAN_GLOBS = [
   new Bun.Glob("packages/**/src/**/*.{ts,tsx}"),
 ];
 
+export const isTransferSource = (file: string): boolean =>
+  TRANSFER_SCAN_GLOBS.some((glob) => glob.match(file)) &&
+  !isExcludedTransferPath(file);
+
 const TRANSFER_CANDIDATE_RE = /\btimeout(?:Ms)?\b|AbortSignal|\blimit\b/u;
 
 export const findTransferReads = (
@@ -1288,10 +1292,7 @@ export const scanTransferFiles = (
 ): ReadFinding[] =>
   files.flatMap((file) => {
     const absolute = path.join(root, file);
-    if (
-      !TRANSFER_SCAN_GLOBS.some((glob) => glob.match(file)) ||
-      !existsSync(absolute)
-    ) {
+    if (!isTransferSource(file) || !existsSync(absolute)) {
       return [];
     }
     const source = readFileSync(absolute, "utf-8");
@@ -1299,6 +1300,24 @@ export const scanTransferFiles = (
       ? findTransferReads(file, source)
       : [];
   });
+
+export const transferErrors = ({
+  unlisted,
+  stale,
+}: ReturnType<typeof compareTransferBaseline>): string[] => {
+  const errors: string[] = [];
+  for (const item of unlisted) {
+    errors.push(
+      `${item.file}:${item.line}: ${item.kind} in ${item.function}; use an explicit transfer policy or readBounded.`,
+    );
+  }
+  for (const item of stale) {
+    errors.push(
+      `${entryKey(item)}: lower or remove the stale baseline budget.`,
+    );
+  }
+  return errors;
+};
 
 const check = async (files?: readonly string[]) => {
   const baseline = parseTransferBaseline(
@@ -1312,15 +1331,9 @@ const check = async (files?: readonly string[]) => {
           scanTransferFiles(files),
           baseline.filter(({ file }) => files.includes(file)),
         );
-  for (const item of unlisted) {
-    console.error(
-      `${item.file}:${item.line}: ${item.kind} in ${item.function}; use an explicit transfer policy or readBounded.`,
-    );
-  }
-  for (const item of stale) {
-    console.error(
-      `${entryKey(item)}: lower or remove the stale baseline budget.`,
-    );
+  const errors = transferErrors({ unlisted, stale });
+  for (const error of errors) {
+    console.error(error);
   }
   // Reuse the shared shrink-only membership guard, expanding counts so an
   // existing function cannot hide a second unsafe read by raising its budget.

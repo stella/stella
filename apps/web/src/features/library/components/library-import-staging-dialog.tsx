@@ -12,6 +12,7 @@ import type {
 } from "@stll/api-contract/library-import-plan";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -56,7 +57,10 @@ import {
 } from "@/features/library/contributors.logic";
 import type { ContributorRow } from "@/features/library/contributors.logic";
 import { readPublicationYear } from "@/features/library/entered-year";
-import { importFailureMessage } from "@/features/library/import-failure";
+import {
+  importFailureMessage,
+  libraryParseFailureKey,
+} from "@/features/library/import-failure";
 import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
   formatStatuteEliChip,
@@ -884,10 +888,10 @@ export const LibraryImportStagingDialog = ({
           ? result.parseError
           : null;
       if (parseStatus === "failed") {
-        notifyUserError(
-          new Error(parseError ?? t("common.unexpectedError")),
-          t("common.unexpectedError"),
+        const fallback = t(
+          libraryParseFailureKey(result, "common.unexpectedError"),
         );
+        notifyUserError(new Error(parseError ?? fallback), fallback);
       } else if (result.statedLinks.type === "not_stored") {
         stellaToast.warning(t("internalLibrary.statedLinksNotStored"));
       } else if (parseStatus === "incomplete") {
@@ -1070,31 +1074,38 @@ export const LibraryImportStagingDialog = ({
         </DialogPanel>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={
-              commitMutation.isPending ||
-              parts.length === 0 ||
-              yearInvalid ||
-              hasUnreadableBook ||
-              isTargetMissing ||
-              (mode === "new_work" && title.trim().length === 0)
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
             }
-            disabledReason={commitDisabledReason()}
-            onClick={() => {
-              if (!focusDateDraft(afterPartsRef.current)) {
-                commitMutation.mutate();
-              }
-            }}
-          >
-            {commitMutation.isPending
-              ? t("internalLibrary.importing")
-              : t("internalLibrary.importCommitAction", {
-                  count: parts.length,
-                })}
-          </Button>
+            main={
+              <Button
+                disabled={
+                  commitMutation.isPending ||
+                  parts.length === 0 ||
+                  yearInvalid ||
+                  hasUnreadableBook ||
+                  isTargetMissing ||
+                  (mode === "new_work" && title.trim().length === 0)
+                }
+                disabledReason={commitDisabledReason()}
+                onClick={() => {
+                  if (!focusDateDraft(afterPartsRef.current)) {
+                    commitMutation.mutate();
+                  }
+                }}
+              >
+                {commitMutation.isPending
+                  ? t("internalLibrary.importing")
+                  : t("internalLibrary.importCommitAction", {
+                      count: parts.length,
+                    })}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

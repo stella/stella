@@ -24,6 +24,7 @@ import {
   CHAT_RUN_TARGET_KIND,
   CHAT_RUN_TARGET_SOURCE,
   chatLastRunOnSchema,
+  type ChatLocalRunHarness,
   chatLocalRunReroutedModel,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -58,7 +59,11 @@ import type { ChatDraft, SentFile } from "@/state/chat-attachments";
 import { readCloudStart } from "@/state/chat-cloud-start";
 import { draftDocumentsOf } from "@/state/chat-documents";
 import type { ChatDraftDocument } from "@/state/chat-documents";
-import { storedFailureProvider, storedTurnFailure } from "@/state/chat-failure";
+import {
+  storedFailureHarness,
+  storedFailureProvider,
+  storedTurnFailure,
+} from "@/state/chat-failure";
 import { storedLimitResetsAt } from "@/state/chat-limit-reminder";
 import { pendingInputOf } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
@@ -211,6 +216,10 @@ export type ChatEntry = {
   readonly failure?: AIErrorKind;
   /** The provider the failure names, if it names one. */
   readonly failureProvider?: string;
+  /** The agent on the computer the failure names, if it names one. */
+  readonly failureHarness?: ChatLocalRunHarness;
+  /** The answer's parts, for what its turn did before it ended. */
+  readonly answerParts?: Parameters<typeof answerBlocks>[0];
   /**
    * When the usage limit of the agent on the person's computer that stopped
    * the answer's turn resets; absent for any other answer.
@@ -218,6 +227,11 @@ export type ChatEntry = {
   readonly limitResetsAt?: string;
   /** What the answer's context left out, as the web says it too. */
   readonly contextNotice: ChatContextNotice | null;
+  /**
+   * The number of the earlier version of a document the stored answer went
+   * by; absent when it read none.
+   */
+  readonly answeredFromVersion?: number;
   /**
    * The model a coding agent's answer ran on when the harness rerouted it
    * away from the one asked for; absent when it ran on that one.
@@ -266,6 +280,18 @@ export const contextNoticeIn = (
   return parsed.success
     ? parsed.output[CHAT_CONTEXT_NOTICE_METADATA_KEY]
     : undefined;
+};
+
+const answeredFromVersionSchema = v.object({
+  answeredFromVersion: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+
+/** The earlier version a stored answer's metadata says it went by, if any. */
+const answeredFromVersionIn = (
+  metadata: unknown,
+): Pick<ChatEntry, "answeredFromVersion"> => {
+  const parsed = v.safeParse(answeredFromVersionSchema, metadata);
+  return parsed.success ? parsed.output : {};
 };
 
 /**
@@ -362,6 +388,10 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
     message.role === "assistant"
       ? storedFailureProvider(message.metadata)
       : undefined;
+  const failureHarness =
+    message.role === "assistant"
+      ? storedFailureHarness(message.metadata)
+      : null;
   const limitResetsAt =
     message.role === "assistant"
       ? storedLimitResetsAt(message.metadata)
@@ -396,7 +426,14 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
         ? (contextNoticeIn(message.metadata) ?? null)
         : null,
     ...(failure === undefined ? {} : { failure }),
+    ...(message.role === "assistant"
+      ? {
+          answerParts: message.parts,
+          ...answeredFromVersionIn(message.metadata),
+        }
+      : {}),
     ...(failureProvider === undefined ? {} : { failureProvider }),
+    ...(failureHarness === null ? {} : { failureHarness }),
     ...(limitResetsAt === undefined ? {} : { limitResetsAt }),
     ...(ranOnModel === null ? {} : { ranOnModel }),
     ...(unansweredRequests.length === 0 ? {} : { unansweredRequests }),

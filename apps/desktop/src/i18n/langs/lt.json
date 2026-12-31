@@ -164,26 +164,29 @@
         "titles": "įrašyti langų ir dokumentų pavadinimai"
       },
       "aiDraftProvider": "jūsų kontoros naudojamam DI teikėjui arba stella DI teikėjui",
-      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Bet kada galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
+      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
       "never": {
         "audio": "Mikrofono garsas",
-        "keystrokes": "Klavišų paspaudimai ar įvestas tekstas",
-        "screen": "Ekrano kopijos ar ekrano turinys",
-        "webAddresses": "Visi svetainių adresai"
+        "keystrokes": "Klavišų paspaudimai",
+        "screen": "Ekrano turinys",
+        "webAddresses": "Pilni žiniatinklio adresai"
       },
       "neverTitle": "Niekada neįrašoma",
       "recorded": {
-        "activeTime": "Tik aktyvus laikas; neveiklumas neįtraukiamas",
-        "app": "Kuri programa yra priekyje, kas kelias sekundes",
-        "browserTitles": "Kortelių pavadinimai ir svetainių domenai tik leistose naršyklėse",
-        "calls": "Pokalbiuose praleistas laikas, nebent tai išjungsite",
-        "detailsMac": "Langų pavadinimai ir visas kiekvieno atverto dokumento kelias su aplankais, tik jei juos pasirenkate",
-        "detailsPc": "Langų pavadinimai, tik jei juos pasirenkate"
+        "activeTime": "Aktyvus laikas, ne prastova",
+        "app": "Aktyvi programa priekyje",
+        "browserTitles": "Kortelių pavadinimai ir domenai leistose naršyklėse",
+        "calls": "Skambučių laikas, jei neišjungta",
+        "detailsMac": "Langų pavadinimai ir dokumentų keliai, jei pasirinksite",
+        "detailsPc": "Langų pavadinimai, jei pasirinksite"
       },
       "recordedTitle": "Kas įrašoma",
       "sent": {
-        "aiDrafts": "stella DI juodraščiai, kurių paprašote leidę. Kiekvienam stella DI naudoja: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti; stella nesaugo nei juodraščio, nei to, kas jam buvo išsiųsta.",
-        "timeEntries": "Jūsų sukurti laiko įrašai: byla, data, trukmė, aprašas (jame gali būti langų ir dokumentų pavadinimų), ar apmokamas ir galimi atsiskaitymo kodai"
+        "aiDrafts": "DI juodraščiai, kurių paprašote",
+        "aiDraftsDetail": "Leidus, kiekvienam juodraščiui išsiunčiama: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti; stella nesaugo nei juodraščio, nei to, kas jam buvo išsiųsta.",
+        "aiDraftsTitle": "DI juodraščiai",
+        "timeEntries": "Jūsų sukurti laiko įrašai",
+        "timeEntriesDetail": "Byla, data, trukmė, aprašas (jame gali būti langų ir dokumentų pavadinimų), ar apmokamas ir galimi atsiskaitymo kodai."
       },
       "sentTitle": "Kas palieka šį kompiuterį",
       "storedMac": "Užšifruota šiame „Mac“, tik jūsų paskyrai",
@@ -479,6 +482,10 @@
     },
     "continueAs": "Tęsti kaip {email}",
     "enterCallbackAddress": "Įklijuokite visą adresą iš naršyklės prisijungimo kortelės.",
+    "expiredNotice": {
+      "body": "Prisijungus stella vėl galės juo naudotis.",
+      "title": "Prisijunkite prie {tool} iš naujo"
+    },
     "failure": {
       "browserUnavailable": "Nepavyko atidaryti naršyklės. Bandykite dar kartą.",
       "callbackUnavailable": "Šiame kompiuteryje nepavyko paruošti prisijungimo. Bandykite dar kartą.",
@@ -519,7 +526,7 @@
     },
     "pasteDescription": "Jei prisijungus naršyklė parodo klaidos puslapį, nukopijuokite jo adresą ir įklijuokite čia.",
     "pasteSubmit": "Baigti prisijungimą",
-    "sectionDescription": "Vietiniai agentai naudoja jūsų DI planus. Naudojimas įskaičiuojamas į atitinkamą planą, o ne į „stella“ prenumeratą.",
+    "sectionDescription": "Prijunkite turimas prenumeratas. Naudojimas įskaičiuojamas į jų, o ne į programos „stella“ prenumeratos limitą.",
     "signIn": "Prisijungti",
     "signOut": "Atsijungti",
     "signedIn": "Prisijungta",
@@ -528,10 +535,10 @@
     "useDifferentAccount": "Naudoti kitą paskyrą"
   },
   "agentsEnding": {
-    "ending": "Šiame kompiuteryje stabdomi agentai…",
+    "ending": "Stabdomos DI užduotys šiame kompiuteryje…",
     "notEndedBody": "Programa „stella“ negalėjo jo sustabdyti ir bando toliau. Jei norite sustabdyti jį dabar, paleiskite kompiuterį iš naujo.",
-    "severalStillWorking": "Šiame kompiuteryje vis dar dirba agentai.",
-    "stillWorking": "Šiame kompiuteryje vis dar dirba agentas.",
+    "severalStillWorking": "Šiame kompiuteryje dar vykdomos DI užduotys.",
+    "stillWorking": "Šiame kompiuteryje dar vykdoma viena DI užduotis.",
     "stopAllAndQuit": "Sustabdyti juos ir išjungti programą",
     "stopAndQuit": "Sustabdyti jį ir išjungti programą"
   },
@@ -859,9 +866,10 @@
     "selfHostSubtitle": "Leisti šiai stella svetainei atverti dokumentus programoje stella desktop.",
     "selfHostTitle": "Prijungti šią savarankiškai talpinamą stella?",
     "selfHostWindowTitle": "Prijungti savarankiškai talpinamą stella",
-    "switchConfirm": "Atsieti ir prijungti",
-    "switchSubtitle": "„stella desktop“ prijungta prie paskyros {currentEmail}. Atsieti ją ir vietoj jos prijungti {email}?",
-    "switchTitle": "Pereiti prie kitos paskyros?",
+    "switchConfirm": "Keisti",
+    "switchPrivacy": "<detail>Transkripcijos</detail> iš paskyros <owner>{account}</owner> liks privačios.",
+    "switchRetention": "Šiame kompiuteryje jos saugomos {days, plural, one {{days} dieną} few {{days} dienas} other {{days} dienų}} nuo sukūrimo. Jas galima atverti tik prisijungus prie šios paskyros.",
+    "switchTitle": "Keisti paskyrą?",
     "switchWindowTitle": "Keisti paskyrą",
     "takeoverFile": "Office failas",
     "takeoverRequester": "Kažkas",
@@ -874,6 +882,12 @@
     "webOrigin": "Svetainė"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Slankioji",
+      "statusIconMac": "Po meniu juostos piktograma",
+      "statusIconPc": "Prie užduočių juostos piktogramos",
+      "title": "Diktavimo juosta"
+    },
     "citations": {
       "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
       "title": "Formatuoti teisės aktų nuorodas"
@@ -1002,8 +1016,6 @@
         "unwritable": "Sąrašo nepavyko išsaugoti tame faile. Pasirinkite kitą vietą ir bandykite dar kartą."
       }
     },
-    "description": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras naudojamoje programoje. Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
-    "descriptionCloud": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras programoje, kurią naudojate. Kalbą paverčia tekstu stella DI, o stella jos nesaugo.",
     "destination": {
       "audioLeaves": "Garsas siunčiamas iš šio kompiuterio.",
       "chooseModel": "Pasirinkite modelį",
@@ -1015,10 +1027,10 @@
       "model": "Pavertimo modelis",
       "modelWithdrawn": "Pasirinktas modelis nebesiūlomas. Pasirinkite kitą; iki tol diktuojamas tekstas perrašomas šiame kompiuteryje.",
       "outsideRegion": "Už jūsų regiono ribų",
-      "retainsData": "Saugo jūsų garsą",
+      "retainsData": "Saugo garsą ir transkripciją",
       "retainsDataTitle": "{provider} saugo tai, ką diktuojate",
-      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Nediktuokite juo konfidencialios informacijos ar klientų duomenų.",
-      "retentionSummary": "{provider} saugo garsą. Nesiųskite klientų duomenų.",
+      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir transkripciją. Patikrinkite {provider} paslaugų sąlygas.",
+      "retentionSummary": "{provider} saugo garsą ir transkripciją. Patikrinkite paslaugų sąlygas.",
       "title": "Paversti naudojant",
       "unavailable": "Pavertimas naudojant stella DI šiuo metu nepasiekiamas. Bandykite vėliau.",
       "unavailableProvider": "Jūsų organizacijos DI paslaugų teikėjas nesiūlo kalbos pavertimo tekstu.",
@@ -1034,6 +1046,7 @@
       "cloudTranscription": "stella DI nepavyko paversti šio diktavimo tekstu, o kalbos modelio šiame kompiuteryje nėra. Bandykite dar kartą arba ties „Paversti naudojant“ pasirinkite „Šį kompiuterį“ ir atsisiųskite modelį.",
       "focusChanged": "Perjungėte į kitą programą, kol tekstas dar nebuvo paruoštas, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
       "focusUnconfirmed": "stella negalėjo patvirtinti, kuri programa yra aktyvi, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
+      "lidClosed": "Įtaisytasis mikrofonas nieko negirdi, kol dangtis uždarytas. Pasirinkite kitą mikrofoną.",
       "microphoneMac": "„stella“ negirdi mikrofono. Patikrinkite prieigą prie mikrofono sistemos nustatymuose.",
       "microphonePc": "„stella“ negirdi mikrofono. Patikrinkite prieigą prie mikrofono „Windows“ nustatymuose.",
       "modelMissing": "Pirmiausia atsisiųskite kalbos modelį.",
@@ -1087,6 +1100,12 @@
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
     "holdToSpeak": "Laikykite <key>{shortcut}</key> ir kalbėkite.",
+    "insertText": {
+      "description": "Po įklijavimo ankstesnis iškarpinės turinys grįžta.",
+      "paste": "Įklijuoti",
+      "title": "Teksto įterpimas",
+      "type": "Įvesti"
+    },
     "instructionPhrases": {
       "description": "Diktavimo pabaigoje pasakykite vieną iš šių frazių, o tada – kaip parašyti tekstą, pavyzdžiui, „oficialiau“. Taisymas jo laikosi tik tame diktavime. Nurodymas niekada neįrašomas, o išjungus taisymą jis praleidžiamas.",
       "phrases": "Frazės, kuriomis prasideda nurodymas",
@@ -1133,6 +1152,7 @@
       "checkAccess": "Patikrinti prieigą prie mikrofono",
       "hearing": "Jus girdime.",
       "hint": "„Bluetooth“ ausinėms reikia akimirkos persijungti į mikrofoną, be to, jos įrašo prastesne kokybe. Įtaisytasis mikrofonas paprastai girdisi aiškiau.",
+      "interrupted": "Testas nutrūko anksčiau laiko. Bandykite dar kartą.",
       "level": "Įvesties lygis",
       "noSound": "Iš {device} negaunama garso.",
       "notConnected": "{name} (neprijungta)",
@@ -1153,10 +1173,14 @@
       "checkBodyPc": "Patikrinkite prieigą prie mikrofono „Windows“ nustatymuose ir bandykite dar kartą.",
       "chooseMicrophone": "Pasirinkti mikrofoną…",
       "chooseModel": "Pasirinkti modelį…",
+      "cloudPartialBody": "stella DI neatsakė. Jau transkribuota dalis buvo įterpta.",
+      "cloudPartialTitle": "Trūksta diktavimo pabaigos",
       "dismiss": "Uždaryti",
       "inputDevice": "Įvestis: {device}",
       "instructionBody": "Tekstas įvestas be jo: taisymas su DI buvo išjungtas, nepasiekiamas arba jo nepriėmė.",
       "instructionTitle": "Jūsų pasakytas nurodymas nepritaikytas",
+      "lidClosedBody": "Įtaisytasis mikrofonas nieko negirdi, kol dangtis uždarytas. Pasirinkite kitą mikrofoną.",
+      "lidClosedTitle": "Dangtis uždarytas",
       "limitBody": "Viskas, ką iki tol pasakėte, transkribuota. Norėdami tęsti, pradėkite naują diktavimą.",
       "limitTitle": "Diktavimas pasiekė didžiausią trukmę",
       "missingBody": "Diktuojant vietoje jo naudojama {device}.",
@@ -1169,6 +1193,10 @@
       "openSettingsPc": "Atidaryti nustatymus",
       "openSoundMac": "Atidaryti garso nustatymus",
       "openSoundPc": "Atidaryti garso nustatymus",
+      "pasteReplacedBody": "Įklijuojant pasikeitė iškarpinės turinys. Prieš vėl diktuodami patikrinkite, kas buvo įklijuota.",
+      "pasteTitle": "Patikrinkite padiktuotą tekstą",
+      "pasteUnreadBody": "Tekstas yra iškarpinėje. Jei jis nepasirodė, paspauskite „{shortcut}“, kad jį įklijuotumėte.",
+      "silentBody": "Pasirinkite kitą mikrofoną ir bandykite dar kartą.",
       "title": "„stella“ negirdi mikrofono"
     },
     "perApp": {
@@ -1203,11 +1231,20 @@
     "preview": {
       "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
       "cleaningUpHint": "Paspauskite Esc, kad būtų įvestas tekstas, koks buvo atpažintas.",
+      "discard": "Atmesti",
+      "discardAgain": "Norėdami atmesti, paspauskite dar kartą",
+      "finish": "Baigti diktavimą",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
+      "listFailed": "Nepavyko įkelti mikrofonų sąrašo",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
-      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "lockedHint": "Baigti: {key} · Atšaukti: Esc",
+      "noSound": "Iš <device></device> negaunama garso",
+      "pause": "Pristabdyti diktavimą",
+      "paused": "Diktavimas pristabdytas",
+      "resume": "Tęsti diktavimą",
+      "switchFailed": "Nepavyko pakeisti · <device></device>",
       "tapHint": "Jei norite diktuoti nelaikydami klavišo, dukart paspauskite {key}"
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
@@ -1269,21 +1306,21 @@
     }
   },
   "keepAwake": {
-    "description": "Kol šiame kompiuteryje dirba agentas, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. Uždarius dangtį nešiojamasis kompiuteris vis tiek gali užmigti.",
-    "enabled": "Neužmigdyti šio kompiuterio, kol dirba agentai",
+    "description": "Kol šiame kompiuteryje dirba DI, kompiuteris neužmiega dėl neveiklumo, todėl ilgos užduotys vykdomos toliau. Ekranas vis tiek gali išsijungti. Uždarius dangtį nešiojamasis kompiuteris vis tiek gali užmigti.",
+    "enabled": "Neleisti kompiuteriui užmigti, kol dirba DI",
     "errorSave": "Nepavyko išsaugoti šio nustatymo. Bandykite dar kartą.",
     "onBattery": "Taip pat naudojant akumuliatorių",
-    "onBatteryDescription": "Kai ši parinktis išjungta, naudojant akumuliatorių kompiuteris užmiega kaip įprasta, net kai dirba agentas.",
+    "onBatteryDescription": "Kai ši parinktis išjungta, naudojant akumuliatorių kompiuteris užmiega kaip įprasta, net kai dirba DI.",
     "title": "Neužmigdyti"
   },
   "localLinkedFolders": {
     "add": "Susieti aplanką",
-    "description": "Šio kompiuterio aplankai, kuriuose gali dirbti pokalbio agentas. Pokalbis mato tik aplanko pavadinimą; jo kelias lieka šiame kompiuteryje.",
+    "description": "Šio kompiuterio aplankai, kuriuose gali dirbti pokalbio DI. Pokalbis mato tik aplanko pavadinimą; jo kelias lieka šiame kompiuteryje.",
     "notice": {
       "action_failed": "Nepavyko. Bandykite dar kartą.",
       "network_folder": "Šis aplankas yra tinklo bendrinimo vietoje. Susiekite aplanką iš šio kompiuterio disko.",
       "not_a_folder": "Pasirinkite aplanką.",
-      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl agentas jame dirbti negali.",
+      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl DI jame dirbti negali.",
       "too_many": "Šiame kompiuteryje jau yra tiek susietų aplankų, kiek jis gali laikyti. Pirmiausia atsiekite vieną.",
       "unreadable": "Nepavyko perskaityti šio aplanko. Patikrinkite, ar jis vis dar yra ir ar galite jį atverti."
     },
@@ -1292,7 +1329,7 @@
     "state": {
       "moved": "Šis aplankas buvo perkeltas, pervadintas arba ištrintas. Atsiekite jį ir susiekite iš naujo.",
       "offline": "Diskas, kuriame yra šis aplankas, neprijungtas.",
-      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl agentas jame dirbti negali.",
+      "protected": "Šiame aplanke yra pačios stella duomenys arba įgūdžių aplankas, todėl DI jame dirbti negali.",
       "unreadable": "Nepavyko perskaityti šio aplanko. Patikrinkite, ar jis vis dar yra ir ar galite jį atverti."
     },
     "title": "Susieti aplankai"
@@ -1301,7 +1338,7 @@
     "activityDescription": "Jūsų prijungtos programos gali skaityti įrašytas dienas, langų pavadinimus ir bylas. Pavadinimuose gali būti klientų vardų.",
     "activityTitle": "Bendrinti Veiklos laiko juostą",
     "configCopied": "Konfigūracija nukopijuota",
-    "configDescription": "Pridėkite tai prie Claude Desktop, Claude Code, Codex arba Cursor, kad programa galėtų skaityti duomenis, kuriais čia dalijatės.",
+    "configDescription": "Pridėkite tai prie Claude Desktop, Claude Code arba Codex, kad programa galėtų skaityti duomenis, kuriais čia dalijatės.",
     "configTitle": "Programos konfigūracija",
     "copyConfig": "Kopijuoti konfigūraciją",
     "description": "Leidžia šiame kompiuteryje jūsų nustatytoms DI programoms skaityti čia įjungtus duomenis. Tai, ką jos perskaito, gali būti siunčiama jų DI teikėjui.",
@@ -1521,9 +1558,13 @@
     "tryAgain": "Bandyti dar kartą",
     "tryBody": "Nukopijuokite tekstą ir paspauskite {shortcut}. Ten galėsite vėl įklijuoti ir tai, ką kopijavote anksčiau.",
     "tryChange": "Keisti spartųjį klavišą",
+    "tryClipSelected": "Pasirinktas {index} iš {total} įrašų: {clip}",
     "tryExtraModifier": "Tai {pressed}. Naudokite {shortcut}.",
     "tryKeepGoing": "Tęskite…",
     "tryMissingModifiers": "Pirmiausia laikykite {modifiers}, tada paspauskite {key}.",
+    "tryPasted": "Įklijuota į dokumentą. Spauskite Tęsti arba dar kartą išbandykite sparčiąją klavišų kombinaciją.",
+    "tryPickClip": "Pasirinkite rodyklėmis ← →, tada paspauskite Enter.",
+    "trySampleClipboard": "Bandomoji iškarpinė",
     "tryTitle": "Viskas, ką kopijavote, po ranka",
     "tryUnfocused": "Pirmiausia spustelėkite čia. stella desktop mato klavišus tik tada, kai šis langas yra priekyje.",
     "tryWaiting": "Laukiama sparčiojo klavišo",
@@ -1593,7 +1634,7 @@
     "pages": {
       "about": "Apie",
       "activity": "Veikla",
-      "agents": "DI ir agentai",
+      "agents": "DI",
       "clipboard": "Iškarpinė",
       "dictation": "Diktavimas",
       "general": "Bendra",
@@ -1644,7 +1685,7 @@
     "updates": {
       "available": "Galima versija {version}.",
       "checkFailed": "Patikrinti naujinimų nepavyko. Patikrinkite interneto ryšį ir bandykite dar kartą.",
-      "deferredAgents": "Versija {version} bus įdiegta, kai šiame kompiuteryje nebedirbs nė vienas agentas.",
+      "deferredAgents": "Versija {version} bus įdiegta, kai šiame kompiuteryje nebedirbs DI.",
       "deferredEdits": "Versija {version} bus įdiegta, kai uždarysite redaguoti atidarytus dokumentus.",
       "downloadProgress": "Atsisiųsta {percent} %",
       "downloading": "Atsisiunčiama versija {version}. Įdiegus stella desktop pasileis iš naujo.",
@@ -1758,7 +1799,7 @@
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",
       "localMissingCloud": "Atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas, arba transkribuokite naudodami stella DI.",
       "modelFailed": "Nepavyko nuskaityti stella DI modelio, todėl stella DI dabar negali transkribuoti. Bandykite dar kartą arba transkribuokite šiame kompiuteryje.",
-      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis. stella to nekontroliuoja. Nesiųskite konfidencialios informacijos ar klientų duomenų.",
+      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis, už stella kontrolės ribų. Patikrinkite {provider} paslaugų sąlygas.",
       "thisComputer": "Šį kompiuterį",
       "title": "Transkribuoti naudojant",
       "useLocal": "Pasirinkite šį kompiuterį įrašui transkribuoti."
@@ -1798,7 +1839,6 @@
       "gone": "Ši transkripcija nebesaugoma. Nukopijuokite tekstą, kad išsaugotumėte pakeitimus.",
       "goneDescription": "Ši transkripcija šiame kompiuteryje nebesaugoma, todėl paskutinių pakeitimų išsaugoti negalima. Pirmiausia nukopijuokite tekstą arba atmeskite pakeitimus ir tęskite.",
       "keepFailed": "Jūsų pakeitimų nepavyko išsaugoti šiame kompiuteryje.",
-      "keepOpen": "Palikti atvertą",
       "loadFailed": "Transkripcijų įkelti nepavyko.",
       "new": "Naujas transkribavimas",
       "notCleaned": "Ši transkripcija nebuvo sutvarkyta.",

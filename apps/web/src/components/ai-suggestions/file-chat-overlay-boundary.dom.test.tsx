@@ -180,7 +180,7 @@ const FailingOverlay = () => {
   throw new Error("overlay render failed");
 };
 
-test("a dismissed overlay failure leaves the reader working without the overlay", async () => {
+test("a loaded file chat still offers its dismissible failure beside the working reader", async () => {
   const originalConsoleError = console.error;
   console.error = () => undefined;
   try {
@@ -190,12 +190,11 @@ test("a dismissed overlay failure leaves the reader working without the overlay"
           <article data-testid="reader" />
           <FileChatOverlayBoundary
             area="file-chat-overlay"
-            onRetry={() => undefined}
+            load={async () => ({ default: FailingOverlay })}
+            props={{}}
             overlayKey="statute:89/2012"
             pending={null}
-          >
-            <FailingOverlay />
-          </FileChatOverlayBoundary>
+          />
         </IntlProvider>
       </QueryClientProvider>,
     );
@@ -221,7 +220,6 @@ test("try again re-renders the overlay after preparing a fresh attempt", async (
   console.error = () => undefined;
   try {
     let failing = true;
-    let retries = 0;
     const RecoveringOverlay = () => {
       if (failing) {
         throw new Error("thread read failed");
@@ -233,27 +231,23 @@ test("try again re-renders the overlay after preparing a fresh attempt", async (
         <IntlProvider locale="en" messages={messages}>
           <FileChatOverlayBoundary
             area="file-chat-overlay"
-            onRetry={() => {
-              retries += 1;
-              failing = false;
-            }}
+            load={async () => ({ default: RecoveringOverlay })}
+            props={{}}
             overlayKey="statute:89/2012"
             pending={null}
-          >
-            <RecoveringOverlay />
-          </FileChatOverlayBoundary>
+          />
         </IntlProvider>
       </QueryClientProvider>,
     );
 
     await waitFor(() => view.getByRole("alert"));
+    failing = false;
     fireEvent.click(
       view.getByRole("button", { name: messages.common.tryAgain }),
     );
 
     await waitFor(() => expect(view.getByTestId("overlay")).toBeDefined());
     expect(view.queryByRole("alert")).toBe(null);
-    expect(retries).toBe(1);
   } finally {
     console.error = originalConsoleError;
   }
@@ -270,12 +264,11 @@ test("the overlay's place is held while it loads", async () => {
       <IntlProvider locale="en" messages={messages}>
         <FileChatOverlayBoundary
           area="file-chat-overlay"
-          onRetry={() => undefined}
+          load={async () => ({ default: Overlay })}
+          props={{}}
           overlayKey="statute:89/2012"
           pending={<div data-testid="pending" />}
-        >
-          <Overlay />
-        </FileChatOverlayBoundary>
+        />
       </IntlProvider>
     </QueryClientProvider>,
   );

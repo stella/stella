@@ -31,6 +31,7 @@ import {
 import { defaultCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import {
   shouldRetrySearch,
+  shouldRetryServerSearch,
   withRetryAfterDetail,
 } from "@/features/case-law/search-busy.logic";
 import { api } from "@/lib/api";
@@ -412,6 +413,65 @@ export const latestDecisionsOptions = (
     { type: "independent" },
   );
 
+// Frozen live manual adapters in the last API without schedule negotiation
+// (df78ebd6967). Remove this fallback once those servers and cached replies
+// have drained. A negotiated answer always owns its schedule.
+const LEGACY_MANUAL_SOURCES: readonly string[] = [
+  "cz-ns-sbirka",
+  "es-tc-boe",
+  "it-constitutional",
+];
+
+type CorpusStatus = PublicLawData<typeof api.case.decisions.status.get>;
+type StatusSource = CorpusStatus["sources"][number];
+
+const legacyManualSource = ({ adapterKey, health }: StatusSource) =>
+  LEGACY_MANUAL_SOURCES.includes(adapterKey) &&
+  health.state !== "disabled" &&
+  health.state !== "snapshot" &&
+  health.state !== "on-request";
+
+// A legacy headline includes manual activity. The browser has no standing
+// attempt history from which to reconstruct it.
+const LEGACY_HEADLINE = {
+  health: "unknown",
+  latestSourceSyncAt: null,
+  sourcesBehind: 0,
+} as const;
+
+type CoverageCountry = Extract<
+  PublicLawData<typeof api.case.coverage.get>,
+  { countries: readonly unknown[] }
+>["countries"][number];
+
+const legacyCountry = (country: CoverageCountry): CoverageCountry => {
+  if (!country.sources.some(legacyManualSource)) {
+    return country;
+  }
+  return {
+    ...country,
+    ...LEGACY_HEADLINE,
+    sources: country.sources.map((source) => {
+      if (!legacyManualSource(source)) {
+        return source;
+      }
+      const { health, lastSyncAt } = source;
+      return {
+        ...source,
+        health: {
+          state: "on-request",
+          lastSyncAt,
+          failure:
+            health.state === "failing"
+              ? { since: health.since, failedAttempts: health.failedAttempts }
+              : null,
+          ...(health.storedCount && { storedCount: health.storedCount }),
+        },
+      };
+    }),
+  };
+};
+
 /** How much case law the database holds and when it last changed. */
 export const caseLawCorpusStatusOptions = (country: string) =>
   resourceQueryOptions(
@@ -419,7 +479,7 @@ export const caseLawCorpusStatusOptions = (country: string) =>
       queryKey: caseLawDecisionKeys.status(country),
       queryFn: async ({ signal }) => {
         const response = await api.case.decisions.status.get({
-          query: { country },
+          query: { country, sourceHealth: "schedule" },
           fetch: { signal },
         });
 
@@ -428,6 +488,18 @@ export const caseLawCorpusStatusOptions = (country: string) =>
           "readPublicCaseLawCorpusStatus",
         );
 
+        if (
+          data.sourceHealth === undefined &&
+          data.sources.some(legacyManualSource)
+        ) {
+          return {
+            ...data,
+            ...LEGACY_HEADLINE,
+            sources: data.sources.filter(
+              (source) => !legacyManualSource(source),
+            ),
+          };
+        }
         return data;
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
@@ -445,9 +517,18 @@ export const caseLawCoverageOptions = () =>
     queryOptions({
       queryKey: caseLawDecisionKeys.coverage(),
       queryFn: async ({ signal }) => {
-        const response = await api.case.coverage.get({ fetch: { signal } });
+        const response = await api.case.coverage.get({
+          query: { sourceHealth: "schedule" },
+          fetch: { signal },
+        });
 
-        return unwrapPublicLawResponse(response, "readPublicCaseLawCoverage");
+        const data = unwrapPublicLawResponse(
+          response,
+          "readPublicCaseLawCoverage",
+        );
+        return "countries" in data && data.sourceHealth === undefined
+          ? { ...data, countries: data.countries.map(legacyCountry) }
+          : data;
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
@@ -618,7 +699,9 @@ export const decisionsPageOptions = ({
         };
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
-      retry: shouldRetrySearch,
+      retry: environmentManager.isServer()
+        ? shouldRetryServerSearch
+        : shouldRetrySearch,
     }),
     { type: "independent" },
   );

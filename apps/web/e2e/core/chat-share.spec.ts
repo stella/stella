@@ -17,6 +17,8 @@ const COLLEAGUE = "Irena Kalina";
 const QUESTION =
   "Summarize the indemnity cap and survival period for the Northwind supply agreement.";
 
+const FOLLOW_UP = "When does the survival period begin?";
+
 type ThreadShares = ApiOk<"v1/chat/threads/:threadId/shares", "get">;
 
 test(
@@ -42,7 +44,7 @@ test(
     expect(threadId).toMatch(/^[0-9a-f-]{36}$/u);
     const transcript = page.getByRole("log");
     await expect(
-      transcript.getByRole("button", { name: messages.common.retry }),
+      transcript.getByRole("button", { name: messages.common.regenerate }),
     ).toBeVisible(ready);
 
     // Before sharing, the colleague has no access to the thread.
@@ -92,6 +94,15 @@ test(
       .click(ready);
     await expect(dialog).toBeHidden(ready);
 
+    // Send in the same mounted conversation, before any navigation or reload.
+    await composer.fill(FOLLOW_UP);
+    await page
+      .getByRole("button", { name: messages.chat.sendPrompt })
+      .click(ready);
+    await expect(
+      transcript.locator("p").filter({ hasText: MOCK_CHAT_REPLY }),
+    ).toHaveCount(2, ready);
+
     const readShares = async () =>
       await apiGet<ThreadShares>(request, `/chat/threads/${threadId}/shares`);
     expect((await readShares()).participants).toEqual([
@@ -112,9 +123,10 @@ test(
       await colleague.goto(`/chat/${threadId}`, { waitUntil: "commit" });
       const colleagueTranscript = colleague.getByRole("log");
       await expect(colleagueTranscript.getByText(QUESTION)).toBeVisible(ready);
+      await expect(colleagueTranscript.getByText(FOLLOW_UP)).toBeVisible(ready);
       await expect(
         colleagueTranscript.locator("p").filter({ hasText: MOCK_CHAT_REPLY }),
-      ).toBeVisible(ready);
+      ).toHaveCount(2, ready);
       await expect(
         colleague.getByText(
           messages.chat.share.readerFooter.replace("{name}", () => OWNER),

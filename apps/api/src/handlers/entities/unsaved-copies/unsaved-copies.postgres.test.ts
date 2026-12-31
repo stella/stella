@@ -1,10 +1,12 @@
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -12,20 +14,27 @@ import { rlsDb, rootDb } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   bufferObjectCleanupIntents,
+  desktopEditSessions,
+  entities,
   entityDeletionCleanupRequests,
   legalHolds,
   organizationFileUsage,
   unsavedDocumentCopies,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { checkpointDesktopEditSessionHandler } from "@/api/handlers/entities/checkpoint-desktop-edit-session";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
+import type readEndingText from "@/api/handlers/entities/ending-text/get";
 import readEntity from "@/api/handlers/entities/get";
 import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-session";
+import { deleteWorkspaceHandler } from "@/api/handlers/workspaces/delete";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { deleteDesktopEditSessionsAndHandoffs } from "@/api/lib/account-deletion-steps";
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
@@ -36,6 +45,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { completeWorkspaceDeletion } from "@/api/lib/organization-storage-teardown";
 import {
@@ -53,12 +63,14 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 import {
   readScalingViolations,
   writeScalingViolations,
 } from "@/api/tests/read-scaling/measurement";
 import {
+  endingTextScalingScenario,
   unsavedCopyDeleteScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,
@@ -142,6 +154,24 @@ const prepare = async () => {
       query: before ? { before } : {},
       params: { workspaceId: f.workspaceId, entityId },
     });
+  const endingInput = (as: Author) =>
+    createTestHandlerContext<Parameters<typeof readEndingText.handler>[0]>({
+      ...context(as),
+      body: { type: "items", entityIds: [entityId] },
+      params: { workspaceId: f.workspaceId },
+    });
+  const openInput = (as: Author, target = entityId) =>
+    createTestHandlerContext<
+      Parameters<typeof openDesktopEditSession.handler>[0]
+    >({
+      ...context(as),
+      body: {
+        entityId: target,
+        propertyId,
+        onExpiry: "finalize",
+        force: true,
+      },
+    });
   const downloadInput = (as: Author, copyId: CopyId, revision = 1) =>
     createTestHandlerContext<Parameters<typeof downloadCopy.handler>[0]>({
       ...copyInput(as, copyId),
@@ -201,7 +231,9 @@ const prepare = async () => {
     rows,
     keyOf,
     joinMatter,
+    endingInput,
     listInput,
+    openInput,
     hasCopies: async (as: Author) => {
       const answer = await readEntity.handler(
         createTestHandlerContext<Parameters<typeof readEntity.handler>[0]>({
@@ -248,19 +280,7 @@ const prepare = async () => {
     },
     /** Opens the document for editing and answers with a way to save it. */
     edit: async (as: Author) => {
-      const opened = await openDesktopEditSession.handler(
-        createTestHandlerContext<
-          Parameters<typeof openDesktopEditSession.handler>[0]
-        >({
-          ...context(as),
-          body: {
-            entityId,
-            propertyId,
-            onExpiry: "finalize",
-            force: true,
-          },
-        }),
-      );
+      const opened = await openDesktopEditSession.handler(openInput(as));
       if (isHttpStatusResponse(opened)) {
         return panic(`The edit session did not open: ${opened.code}`);
       }
@@ -604,6 +624,23 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect((await rows()).map(({ revision }) => revision)).toEqual([1]);
   });
 
+  test("a matter closed during the upload is a clear no", async () => {
+    const { colleagueId, f, keep, rows, store } = fixture;
+    const held = store.holdNext({ method: "PUT", keyIncludes: "/" });
+    const keeping = keep(colleagueId, copyId(), 1, first);
+    await held.reached;
+    try {
+      await rootDb
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.archived })
+        .where(eq(workspaces.id, f.workspaceId));
+    } finally {
+      held.release();
+    }
+    expect(await keeping).toBe(409);
+    expect(await rows()).toEqual([]);
+  });
+
   test("a file whose row never came is recorded for removal", async () => {
     const { colleagueId, keep, leaveMatter, rows, store } = fixture;
     // The access ends while the file is on its way.
@@ -783,19 +820,28 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(await fixture.seen(author)).toHaveLength(1);
     const keys = (await rows()).map(keyOf);
     expect(keys).toHaveLength(2);
-    const deleted = await Result.gen(() =>
-      deleteEntitiesHandler({
-        safeDb: safeDbFromScoped(scopedFor(colleagueId)),
-        organizationId: f.organizationId,
-        workspaceId: f.workspaceId,
-        deletedByUserId: colleagueId,
-        recordAuditEvent: f.recordAuditEvent,
-        body: { entityIds: [entityId] },
-        enqueueCleanup: async () => await Promise.resolve(),
-        flushSearchRepairs: async () =>
-          await Promise.resolve({ failed: 0, repaired: 0 }),
-      }),
-    );
+    const remove = async (confirmedUnsavedText?: string) =>
+      await Result.gen(() =>
+        deleteEntitiesHandler({
+          safeDb: safeDbFromScoped(scopedFor(colleagueId)),
+          organizationId: f.organizationId,
+          workspaceId: f.workspaceId,
+          deletedByUserId: colleagueId,
+          recordAuditEvent: f.recordAuditEvent,
+          body: { entityIds: [entityId], confirmedUnsavedText },
+          enqueueCleanup: async () => await Promise.resolve(),
+          flushSearchRepairs: async () =>
+            await Promise.resolve({ failed: 0, repaired: 0 }),
+        }),
+      );
+    const asked = await remove();
+    const error = asked.isErr() ? asked.error : null;
+    const refusal = HandlerError.is(error)
+      ? error
+      : panic("The unsaved copies were not asked about");
+    expect(refusal.code).toBe("unsaved_text_would_end");
+    expect((await rows()).map(keyOf)).toEqual(keys);
+    const deleted = await remove(refusal.endingText?.confirmation);
     expect(Result.isOk(deleted)).toBe(true);
     for (const reader of [author, colleagueId]) {
       const answer = await listCopies.handler(fixture.listInput(reader));
@@ -809,6 +855,134 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect(requests.flatMap(({ s3Keys }) => s3Keys)).toEqual(
       expect.arrayContaining(keys),
     );
+  });
+
+  test("no copy slips in between the question and the deletion", async () => {
+    const { author, colleagueId, entityId, f, keep, rows, scopedFor, store } =
+      fixture;
+    const objects = new Set(store.objects.keys());
+    const late: Promise<number>[] = [];
+    const deletions: Transaction[] = [];
+    const deleted = await Result.gen(() =>
+      deleteEntitiesHandler({
+        safeDb: safeDbFromScoped(
+          async (run) =>
+            await scopedFor(author)(async (tx) => {
+              deletions.push(tx);
+              return await run(tx);
+            }),
+        ),
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+        deletedByUserId: author,
+        // The deletion has asked, found nothing, and still holds its locks.
+        recordAuditEvent: async () => {
+          const holder =
+            deletions.at(-1) ?? panic("The deletion has no transaction");
+          if (late.length > 0) {
+            return;
+          }
+          late.push(
+            runInProcessScope(
+              async () => await keep(colleagueId, copyId(), 1, first),
+            ),
+          );
+          await waitForExternalState({
+            description: "the copy waits for the deletion",
+            read: async () =>
+              (await countHeldLockWaiters(
+                async (text) => await holder.execute(sql.raw(text)),
+              )) > 0,
+          });
+        },
+        body: { entityIds: [entityId] },
+        enqueueCleanup: async () => await Promise.resolve(),
+        flushSearchRepairs: async () =>
+          await Promise.resolve({ failed: 0, repaired: 0 }),
+      }),
+    );
+
+    expect(Result.isOk(deleted)).toBe(true);
+    expect(await Promise.all(late)).toEqual([404]);
+    expect(await rows()).toEqual([]);
+    expect(
+      [...store.objects.keys()].filter((key) => !objects.has(key)),
+    ).toEqual([]);
+  });
+
+  test("no copy slips in between the question and the deletion of its matter", async () => {
+    const { author, colleagueId, f, keep, rows, store } = fixture;
+    const objects = new Set(store.objects.keys());
+    const late: Promise<number>[] = [];
+    const deleted = await Result.gen(() =>
+      deleteWorkspaceHandler({
+        actorUserId: author,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+        confirmedUnsavedText: undefined,
+        // The deletion has asked, found nothing, and still holds its locks.
+        recordAuditEvent: async (holder) => {
+          if (late.length > 0) {
+            return;
+          }
+          late.push(
+            runInProcessScope(
+              async () => await keep(colleagueId, copyId(), 1, first),
+            ),
+          );
+          await waitForExternalState({
+            description: "the copy waits for the deletion",
+            read: async () =>
+              (await countHeldLockWaiters(
+                async (text) =>
+                  await holder
+                    .select({ waiters: sql<number>`held.waiters` })
+                    .from(sql`(${sql.raw(text)}) AS held`),
+              )) > 0,
+          });
+        },
+      }),
+    );
+
+    expect(Result.isOk(deleted)).toBe(true);
+    // A clear no, so that the editor offers the text as a download.
+    expect(await Promise.all(late)).toEqual([409]);
+    expect(await rows()).toEqual([]);
+    expect(
+      [...store.objects.keys()].filter((key) => !objects.has(key)),
+    ).toEqual([]);
+  });
+
+  test("a task holds neither an edit nor a copy, so its deletion never asks", async () => {
+    const { author, f, keepInput, openInput, rows } = fixture;
+    // Even with a file in it, which no request can give it.
+    const { entityId: taskId } = await f.addDocument({
+      fileName: "Call the landlord.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    await rootDb
+      .update(entities)
+      .set({ kind: "task" })
+      .where(eq(entities.id, taskId));
+
+    const input = keepInput(author, copyId(), 1, first);
+    const kept = await keepCopy.handler({
+      ...input,
+      params: { ...input.params, entityId: taskId },
+    });
+    const opened = await openDesktopEditSession.handler(
+      openInput(author, taskId),
+    );
+
+    expect(isHttpStatusResponse(kept) && kept.code).toBe(404);
+    expect(isHttpStatusResponse(opened) && opened.code).toBe(400);
+    expect(await rows()).toEqual([]);
+    expect(
+      await rootDb.$count(
+        desktopEditSessions,
+        eq(desktopEditSessions.entityId, taskId),
+      ),
+    ).toBe(0);
   });
 
   const deleteAccount = async () => {
@@ -906,6 +1080,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       author,
       deleteInput,
       downloadInput,
+      endingInput,
       entityId,
       f,
       keep,
@@ -934,6 +1109,7 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       );
       return {
         page: await unsavedCopyListScalingScenario.measure(listInput(author)),
+        question: await endingTextScalingScenario.measure(endingInput(author)),
         file: await unsavedCopyDownloadScalingScenario.measure(
           downloadInput(author, id),
         ),
@@ -953,6 +1129,14 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
       readScalingViolations({
         small: small.page,
         large: large.page,
+        budget: { maxStatements: 8, maxTransactionRoundTrips: 4 },
+      }),
+    ).toEqual([]);
+    expect(
+      readScalingViolations({
+        small: small.question,
+        large: large.question,
+        // The scope of the transaction, the items, the edits and the copies.
         budget: { maxStatements: 8, maxTransactionRoundTrips: 4 },
       }),
     ).toEqual([]);

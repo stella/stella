@@ -98,6 +98,17 @@ pre-push:
     changeset:
       use_stdin: true
       run: bash scripts/pre-push-checkout.sh --report bun scripts/changeset-guard.ts
+    source-guards:
+      files: git diff --no-renames --name-only origin/main...HEAD
+      glob: "{.github/workflows/**,.github/actions/**,.github/ci-checks/**,apps/api/docker/collab,**/*.{ts,sh},{apps,packages}/**/src/{*,**/*}.tsx}"
+      use_stdin: true
+      run: bash scripts/pre-push-checkout.sh bun scripts/pre-push-guards.ts
+    # Compare source blobs from the pushed commit, even in a dirty checkout.
+    ratchet:
+      files: git diff --no-renames --name-only origin/main...HEAD
+      glob: "{apps,packages,scripts}/{*,**/*}.{ts,tsx,js,jsx,cts,ctsx,cjs,cjsx,mts,mtsx,mjs,mjsx,css,astro}"
+      use_stdin: true
+      run: bash scripts/pre-push-checkout.sh bun scripts/ratchet.ts --check --changed --pushed
     # Same check as merge-queue admission: a branch that merged main must stamp
     # its new migrations after main's newest one. Reads git only.
     migration-order:
@@ -109,7 +120,7 @@ pre-push:
     # renewed replay parser fingerprint before pushing. Reads git trees only.
     parser-versions:
       files: git diff --no-renames --name-only origin/main...HEAD
-      glob: "{apps/api/src/lib/legal-search/parser-entries/*.json,packages/case-law-ingestion-core/src/parser-registry.gen.ts,apps/api/src/handlers/case-law/ingestion/replay-declarations.json,apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints/*.json,apps/api/src/handlers/case-law/ingestion/adapters/import-parser-versions.ts,apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/map.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-sentences.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-collections.ts}"
+      glob: "{apps/api/src/lib/legal-search/parser-entries/*.json,packages/case-law-ingestion-core/src/parser-registry.gen.ts,apps/api/src/handlers/case-law/ingestion/replay-declarations/*.json,apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints/*.json,apps/api/src/handlers/case-law/ingestion/adapters/import-parser-versions.ts,apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/map.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-sentences.ts,apps/api/src/handlers/case-law/ingestion/adapters/sk-collections.ts}"
       use_stdin: true
       run: bash scripts/pre-push-checkout.sh bun scripts/check-parser-versions.ts
     secrets:

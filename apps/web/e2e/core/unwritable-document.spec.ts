@@ -13,6 +13,7 @@ import {
   apiUploadDocx,
 } from "../helpers/api";
 import {
+  closeEditedDocument,
   findFileFieldForProperty,
   plainDocumentText,
   readDocumentVersionIds,
@@ -300,7 +301,7 @@ test(
 
 const saveAndReopen = async (opened: Opened, page: Page) => {
   await refuseWriting(page, false);
-  await opened.close();
+  await closeEditedDocument(page);
   await expect
     .poll(async () => await opened.storedText(), ready)
     .toContain(typed);

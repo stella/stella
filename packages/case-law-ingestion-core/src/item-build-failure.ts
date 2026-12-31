@@ -1,12 +1,17 @@
+// parser-output-unchanged: One more identity reason is named; only the source that returns it uses it, and parsed documents stay unchanged.
+// parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
+// parser-output-unchanged: Identity run planning partitions existing decisions after parsing and adds only crawl bookkeeping.
 // parser-output-unchanged: names why a listed item was not built; parsed decisions are unchanged.
-import { TaggedError } from "better-result";
+import { panic, TaggedError } from "better-result";
 
 import { declareFailureClass } from "@stll/errors";
 
 import { AdapterFetchError } from "./adapter-fetch-error";
+import type { IngestionResult } from "./ingestion-types";
 
 /** Why an adapter could not produce a listed item. */
 export const ITEM_BUILD_FAILURE_KIND = {
+  IDENTITY_UNPROVED: "identity_unproved",
   /** Built and refused; its typed rejected input is in the page's `decisions`. */
   REFUSED_TYPED: "refused_typed",
   /**
@@ -54,6 +59,12 @@ export type ItemRewalk = ReconciliationSliceBounds | typeof WALK_WINDOW_REWALK;
  * member states none.
  */
 export type ItemBuildFailure =
+  | {
+      kind: typeof ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED;
+      reference: string;
+      rewalk: ReconciliationSliceBounds;
+      reason: IdentityFailure["reason"];
+    }
   | {
       kind: typeof ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED;
       reference: string | null;
@@ -122,4 +133,90 @@ export const itemBuildFailureOf = (
     };
   }
   return { kind: ITEM_BUILD_FAILURE_KIND.BUILD_FAILED, reference };
+};
+
+export const DETAIL_IDENTITY = {
+  MISSING: "detail-identity-missing",
+  MISMATCH: "detail-identity-mismatch",
+  UNREADABLE_DOCKET: "detail-unreadable-docket",
+} as const;
+
+export type IdentityFailure = {
+  reason: (typeof DETAIL_IDENTITY)[keyof typeof DETAIL_IDENTITY];
+  slice: string;
+};
+
+// A symbol survives assembly spreads but stays out of serialized parser output.
+const unverifiedIdentity = Symbol("unverifiedIdentity");
+
+export const unverifiedListing = (
+  sourceDocumentId: string,
+  reason: IdentityFailure["reason"],
+) => {
+  if (!sourceDocumentId) {
+    return panic("An identity refusal requires a keyed listing");
+  }
+  return {
+    fields: {
+      sourceDocumentId,
+      isListingOnly: true,
+      [unverifiedIdentity]: reason,
+    },
+    metadata: { detailStatus: reason },
+  } as const;
+};
+
+type AdapterDecision =
+  | IngestionResult
+  | (IngestionResult & ReturnType<typeof unverifiedListing>["fields"]);
+
+/** Keep the listing in publisher order, including the slice that can recover it. */
+export const crawlDecision = (
+  decision: AdapterDecision,
+  slice: string,
+): IngestionResult => {
+  if (!(unverifiedIdentity in decision)) {
+    return decision;
+  }
+  const { [unverifiedIdentity]: reason, ...listing } = decision;
+  return { ...listing, identityFailure: { reason, slice } };
+};
+
+const IDENTITY_RUN_LIMIT = 10;
+
+/** A caught-up source can revisit the same page on every walk. Only
+ * consecutive refusals observed together can establish a source stop. */
+export const planIdentityFailures = (decisions: IngestionResult[]) => {
+  if (!decisions.some((decision) => decision.identityFailure)) {
+    return { stop: false, ready: decisions, held: [], unsettled: [] };
+  }
+  let run = 0;
+  let stop = false;
+  const ready: IngestionResult[] = [];
+  const held: IngestionResult[] = [];
+  const unsettled: ItemBuildFailure[] = [];
+  for (const decision of decisions) {
+    const failure = decision.identityFailure;
+    if (!failure) {
+      if (
+        !decision.isListingOnly &&
+        decision.plainTextOutcome.type === "accepted"
+      ) {
+        run = 0;
+      }
+      ready.push(decision);
+      continue;
+    }
+    run++;
+    stop ||= run >= IDENTITY_RUN_LIMIT;
+    held.push(decision);
+    unsettled.push({
+      kind: ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED,
+      reference:
+        decision.sourceDocumentId ?? panic("Missing refused listing identity"),
+      reason: failure.reason,
+      rewalk: { fromSlice: failure.slice, toSlice: failure.slice },
+    });
+  }
+  return { stop, ready, held, unsettled };
 };

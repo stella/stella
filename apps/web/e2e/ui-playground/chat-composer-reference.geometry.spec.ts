@@ -15,6 +15,7 @@ import { composerReferenceStates } from "../../src/routes/dev/-visual-metadata";
 import { findControlsOverText } from "../helpers/control-over-text";
 import {
   expect,
+  ROW_VIEWPORTS,
   stableBoundingBox,
   test,
   waitForStableGeometry,
@@ -120,6 +121,77 @@ test("the long draft scrolls above the composer's control row", async ({
     geometry.box.right - geometry.box.left - 20,
   );
   expect(await findControlsOverText(section)).toEqual([]);
+});
+
+const [PHONE_VIEWPORT, DESKTOP_VIEWPORT] = ROW_VIEWPORTS;
+
+// A skill's name says what the message asks for: it is cut only when it is
+// longer than its line, never at a fixed share of it.
+const UNCUT_SKILL_NAMES = [
+  {
+    where: "a docked chat's field",
+    section: "chat-composer-reference:short-skill",
+    name: "pravni-vyklad",
+    viewport: DESKTOP_VIEWPORT,
+  },
+  {
+    where: "a phone's field",
+    section: "chat-composer-reference:reply-skill",
+    name: "Navrhnout odpověď",
+    viewport: PHONE_VIEWPORT,
+  },
+  {
+    where: "a wide field",
+    section: "chat-composer-reference:long-skill",
+    name: "Posouzení nabídek ve veřejné zakázce 2026",
+    viewport: DESKTOP_VIEWPORT,
+  },
+  {
+    where: "a sent message",
+    section: "sent-skill",
+    name: "Posouzení nabídek ve veřejné zakázce 2026",
+    viewport: DESKTOP_VIEWPORT,
+  },
+];
+
+for (const { where, section, name, viewport } of UNCUT_SKILL_NAMES) {
+  test.describe(`a skill's name in ${where}`, () => {
+    test.use({ viewport });
+
+    test("is not cut", async ({ page }) => {
+      await page.goto("/dev?visual=chat-composer-reference", {
+        waitUntil: "domcontentloaded",
+      });
+      const bench = page.locator(`[data-playground-section="${section}"]`);
+      const label = bench.locator(`${CHIP} [data-slot="truncated-text"]`);
+      await expect(label).toHaveText(name);
+      await waitForStableGeometry(page, bench);
+      const widths = await label.evaluate((element) => ({
+        client: element.clientWidth,
+        scroll: element.scrollWidth,
+      }));
+      expect(widths.scroll).toBeLessThanOrEqual(widths.client);
+    });
+  });
+}
+
+test("an empty composer has nothing to scroll", async ({ page }) => {
+  await page.goto("/dev?visual=chat-composer-reference", {
+    waitUntil: "domcontentloaded",
+  });
+  const section = page.locator(
+    '[data-playground-section="chat-composer-reference:empty"]',
+  );
+  const viewport = section.locator('[data-slot="scroll-area-viewport"]');
+  await expect(
+    section.locator('[data-slot="composer-text"] [data-slot="truncated-text"]'),
+  ).toBeVisible();
+  await waitForStableGeometry(page, section);
+  const heights = await viewport.evaluate((element) => ({
+    client: element.clientHeight,
+    scroll: element.scrollHeight,
+  }));
+  expect(heights.scroll).toBe(heights.client);
 });
 
 // A chip clamped to the line still leaves room for the space and caret after
@@ -529,5 +601,176 @@ test("a history row's context chips keep their height and never overlap on a pho
     }
   } finally {
     await context.close();
+  }
+});
+
+const INLINE_SCALE_DIRECTIONS = ["ltr", "rtl"] as const;
+const INLINE_SCALE_ROWS = ["question", "bubble", "body"] as const;
+const INLINE_SCALE_SAMPLES = [
+  "skill",
+  "plain-pill",
+  "interactive-pill",
+  "linked-pill",
+  "pasted",
+] as const;
+const BASELINE_TOLERANCE_PX = 1;
+
+test("in-text chips match surrounding font, baseline, line height and diacritic clearance in LTR and RTL", async ({
+  page,
+}) => {
+  await page.goto("/dev?visual=chat-composer-reference", {
+    waitUntil: "domcontentloaded",
+  });
+  const section = page.locator('[data-playground-section="inline-chip-scale"]');
+  await expect(section).toBeVisible();
+  await waitForStableGeometry(page, section);
+
+  const measurements = await section.evaluate(
+    (root, { directions, rows, samples }) => {
+      const makeProbe = () => {
+        const probe = document.createElement("span");
+        probe.style.display = "inline-block";
+        probe.style.width = "0";
+        probe.style.height = "0";
+        probe.style.overflow = "hidden";
+        probe.style.verticalAlign = "baseline";
+        return probe;
+      };
+
+      const results: {
+        dir: string;
+        row: string;
+        sample: string;
+        sentenceFontSize: string;
+        sentenceFontWeight: string;
+        labelFontSize: string;
+        labelFontWeight: string;
+        plainLineHeight: number;
+        chipLineHeight: number;
+        baselineDiff: number;
+        labelScrollHeight: number;
+        labelClientHeight: number;
+        chipHeight: number;
+      }[] = [];
+
+      for (const dir of directions) {
+        const dirBox = root.querySelector(`[data-scale-dir="${dir}"]`);
+        if (!(dirBox instanceof HTMLElement)) {
+          throw new Error(`Missing scale direction ${dir}`);
+        }
+        for (const row of rows) {
+          const rowBox = dirBox.querySelector(`[data-scale-row="${row}"]`);
+          if (!(rowBox instanceof HTMLElement)) {
+            throw new Error(`Missing scale row ${dir}/${row}`);
+          }
+          const plain = rowBox.querySelector('[data-scale-sample="plain"]');
+          if (!(plain instanceof HTMLElement)) {
+            throw new Error(`Missing plain sample ${dir}/${row}`);
+          }
+          const plainLineHeight = plain.getBoundingClientRect().height;
+
+          for (const sample of samples) {
+            const sentence = rowBox.querySelector(
+              `[data-scale-sample="${sample}"]`,
+            );
+            if (!(sentence instanceof HTMLElement)) {
+              throw new Error(`Missing sample ${dir}/${row}/${sample}`);
+            }
+            const chip = sentence.querySelector("[data-chip-kind]");
+            const label = sentence.querySelector(
+              '[data-slot="truncated-text"]',
+            );
+            if (
+              !(chip instanceof HTMLElement) ||
+              !(label instanceof HTMLElement)
+            ) {
+              throw new Error(
+                `Missing chip or label in ${dir}/${row}/${sample}`,
+              );
+            }
+            const sentenceStyle = getComputedStyle(sentence);
+            const labelStyle = getComputedStyle(label);
+            const chipLineHeight = sentence.getBoundingClientRect().height;
+            const chipHeight = chip.getBoundingClientRect().height;
+            const labelScrollHeight = label.scrollHeight;
+            const labelClientHeight = label.clientHeight;
+
+            const sentenceProbe = makeProbe();
+            const labelProbe = makeProbe();
+            sentence.append(sentenceProbe);
+            label.append(labelProbe);
+            try {
+              const sentenceBaseline =
+                sentenceProbe.getBoundingClientRect().bottom;
+              const labelBaseline = labelProbe.getBoundingClientRect().bottom;
+              results.push({
+                dir,
+                row,
+                sample,
+                sentenceFontSize: sentenceStyle.fontSize,
+                sentenceFontWeight: sentenceStyle.fontWeight,
+                labelFontSize: labelStyle.fontSize,
+                labelFontWeight: labelStyle.fontWeight,
+                plainLineHeight,
+                chipLineHeight,
+                baselineDiff: Math.abs(labelBaseline - sentenceBaseline),
+                labelScrollHeight,
+                labelClientHeight,
+                chipHeight,
+              });
+            } finally {
+              sentenceProbe.remove();
+              labelProbe.remove();
+            }
+          }
+        }
+      }
+      return results;
+    },
+    {
+      directions: INLINE_SCALE_DIRECTIONS,
+      rows: INLINE_SCALE_ROWS,
+      samples: INLINE_SCALE_SAMPLES,
+    },
+  );
+
+  for (const item of measurements) {
+    const tag = `${item.dir}/${item.row}/${item.sample}`;
+    expect(item.labelFontSize, `${tag} font-size`).toBe(item.sentenceFontSize);
+    expect(item.labelFontWeight, `${tag} font-weight`).toBe(
+      item.sentenceFontWeight,
+    );
+    expect(
+      item.chipLineHeight,
+      `${tag} made its line taller than a plain sentence`,
+    ).toBeLessThanOrEqual(item.plainLineHeight + EPSILON_PX);
+    expect(
+      item.baselineDiff,
+      `${tag} baseline drifted from sentence`,
+    ).toBeLessThanOrEqual(BASELINE_TOLERANCE_PX);
+    expect(
+      item.labelScrollHeight,
+      `${tag} clipped descenders or diacritics`,
+    ).toBeLessThanOrEqual(item.labelClientHeight);
+  }
+
+  // Every chip kind in the same sentence scale shares one height.
+  for (const dir of INLINE_SCALE_DIRECTIONS) {
+    for (const row of INLINE_SCALE_ROWS) {
+      const group = measurements.filter(
+        (item) => item.dir === dir && item.row === row,
+      );
+      const first = group.at(0);
+      expect(first).toBeDefined();
+      if (first === undefined) {
+        continue;
+      }
+      for (const item of group) {
+        expect(
+          Math.abs(item.chipHeight - first.chipHeight),
+          `${dir}/${row} ${item.sample} height differs from ${first.sample}`,
+        ).toBeLessThanOrEqual(EPSILON_PX);
+      }
+    }
   }
 });

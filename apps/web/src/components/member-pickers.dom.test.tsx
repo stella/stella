@@ -526,6 +526,29 @@ describe("member pickers save the chosen member", () => {
     });
   });
 
+  test("correspondence assignee takes no second line while the members load", async () => {
+    // The members' read is not answered. The field stands over the subject, so
+    // a line of its own would push the subject down until they arrive.
+    reads = [roleRead];
+    const { container } = await mount(() => (
+      <CorrespondenceAssigneeField
+        assigneeId={HORAK.id}
+        correspondenceId={CORRESPONDENCE}
+        workspaceId={WORKSPACE}
+      />
+    ));
+    await testing.waitFor(() =>
+      expect(
+        readPaths.some((path) => path.endsWith(`/${WORKSPACE}/members`)),
+      ).toBe(true),
+    );
+    // Read out, not drawn.
+    expect(testing.screen.getByRole("status").className).toBe("sr-only");
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(
+      1,
+    );
+  });
+
   test("contact owner", async () => {
     reads = [organizationRead, roleRead];
     await mount(() => <ContactOwnersEditor contact={contactFixture} />);

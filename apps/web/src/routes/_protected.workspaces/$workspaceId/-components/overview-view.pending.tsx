@@ -1,12 +1,20 @@
+import type { ReactNode } from "react";
+
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import {
   List,
+  LIST_ITEM_ROW_CLASS,
   ListGroup,
   ListGroupHeader,
   ListGroupHeading,
-  ListGroupTitlePending,
+  ListGroupTitle,
   ListItemSkeleton,
 } from "@stll/ui/list-shell";
+import { cn } from "@stll/ui/utils";
+
+import { PendingText, PendingTextBar } from "@/components/pending-text";
+import { ActivityPanelPending } from "@/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.pending";
 
 /** The overview's page: its own scroll column, sized to the view's body. */
 export const OVERVIEW_VIEW_CLASS =
@@ -19,24 +27,146 @@ export const OVERVIEW_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-8";
 export const OVERVIEW_GRID_WITH_TIME_CLASS =
   "@4xl/overview:grid-cols-[minmax(0,1fr)_22rem]";
 
-/**
- * The overview before its data: the agenda's list. What stands beside and
- * below it depends on reads still in flight, so it joins once they load.
- */
-export const OverviewViewPending = () => (
-  <div aria-hidden="true" className={OVERVIEW_VIEW_CLASS}>
-    <ListGroup>
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitlePending />
-        </ListGroupHeading>
-        <FaceLabelPending className="h-7 w-14" />
-      </ListGroupHeader>
-      <List>
-        {[0, 1, 2].map((index) => (
-          <ListItemSkeleton index={index} key={index} media trailing="text" />
+/** The week's total over its days, in the first row of the hours. */
+export const OVERVIEW_WEEK_CLASS = "flex flex-1 flex-col gap-5 py-2.5";
+export const OVERVIEW_WEEK_DAYS_CLASS = "grid flex-1 grid-cols-7 gap-1.5";
+export const OVERVIEW_WEEK_DAY_CLASS = "flex h-full w-full flex-col gap-1.5";
+/** The hours fill the height of the work beside them. */
+export const OverviewTimeList = ({ children }: { children: ReactNode }) => (
+  <List className="flex-1 [&>li:first-child]:flex-1">{children}</List>
+);
+/** The documents share out the height the hours give them. */
+export const OverviewDocumentsList = ({
+  children,
+}: {
+  children: ReactNode;
+}) => <List className="flex-1 [&>li]:max-h-20 [&>li]:flex-1">{children}</List>;
+
+const WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/** Whose hours the overview shows: the team's to who reviews them. */
+export type OverviewTimeKind = "none" | "own" | "team";
+
+/** The hours before their data: the week's row, then the team's people. */
+export const OverviewTimeListPending = ({
+  kind,
+}: {
+  kind: Exclude<OverviewTimeKind, "none">;
+}) => (
+  <div aria-hidden="true" className="contents">
+    <OverviewTimeList>
+      <li className="flex">
+        <div className={cn(LIST_ITEM_ROW_CLASS, "items-stretch")}>
+          <div className={OVERVIEW_WEEK_CLASS}>
+            <div>
+              <Heading level={3} variant="title">
+                <PendingTextBar className="w-12" />
+              </Heading>
+              <p className="text-muted-foreground text-sm">
+                <PendingText id="workspaces.overview.totalThisWeek" />
+              </p>
+            </div>
+            {kind === "team" && (
+              <div className={OVERVIEW_WEEK_DAYS_CLASS}>
+                {WEEK_DAYS.map((day) => (
+                  <span className={OVERVIEW_WEEK_DAY_CLASS} key={day}>
+                    <span className="flex min-h-20 flex-1 flex-col items-center justify-end">
+                      <span className="bg-muted h-0.5 w-full max-w-6 rounded-sm" />
+                    </span>
+                    <span className="flex justify-center text-xs">
+                      <PendingTextBar className="w-5" />
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </li>
+      {kind === "team" &&
+        [0, 1, 2].map((index) => (
+          <ListItemSkeleton
+            description={false}
+            index={index}
+            key={index}
+            trailing="text"
+          />
         ))}
-      </List>
-    </ListGroup>
+    </OverviewTimeList>
   </div>
+);
+
+/**
+ * The overview before its data, in the page's own layout: the agenda and the
+ * documents, the hours beside them for who sees hours, and the activity.
+ */
+export const OverviewViewPending = ({ time }: { time: OverviewTimeKind }) => (
+  <div aria-hidden="true" className={OVERVIEW_VIEW_CLASS}>
+    <div
+      className={cn(
+        OVERVIEW_GRID_CLASS,
+        time !== "none" && OVERVIEW_GRID_WITH_TIME_CLASS,
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-8">
+        <ListGroup>
+          <OverviewGroupHeaderPending
+            title={<PendingText id="workspaces.overview.upcomingTasks" />}
+          />
+          <List>
+            {[0, 1, 2].map((index) => (
+              <ListItemSkeleton
+                description={false}
+                index={index}
+                key={index}
+                media
+                trailing="text"
+              />
+            ))}
+          </List>
+        </ListGroup>
+        <ListGroup className="flex-1">
+          <OverviewGroupHeaderPending
+            title={<PendingText id="search.recentDocuments" />}
+          />
+          <OverviewDocumentsList>
+            {[0, 1, 2].map((index) => (
+              <ListItemSkeleton
+                index={index}
+                key={index}
+                media
+                trailing="text"
+              />
+            ))}
+          </OverviewDocumentsList>
+        </ListGroup>
+      </div>
+      {time !== "none" && (
+        <ListGroup>
+          <OverviewGroupHeaderPending
+            title={
+              <PendingText
+                id={
+                  time === "team"
+                    ? "workspaces.overview.timeAndTeam"
+                    : "workspaces.overview.timeThisWeek"
+                }
+              />
+            }
+          />
+          <OverviewTimeListPending kind={time} />
+        </ListGroup>
+      )}
+    </div>
+    <ActivityPanelPending />
+  </div>
+);
+
+const OverviewGroupHeaderPending = ({ title }: { title: ReactNode }) => (
+  <ListGroupHeader>
+    <ListGroupHeading>
+      <ListGroupTitle>{title}</ListGroupTitle>
+    </ListGroupHeading>
+    <FaceLabelPending className="h-7 w-14" />
+  </ListGroupHeader>
 );

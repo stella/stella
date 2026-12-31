@@ -52,7 +52,9 @@ import {
   corpusIndexProjectionStates,
   relations,
 } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
+import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { huBhgyAdapter } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import {
@@ -97,6 +99,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attachment-erasure";
+import { readHeldDecisionAttachmentCensus } from "@/api/lib/case-law/held-decision-attachment-census";
 import { toPlainTextMetadataObject } from "@/api/lib/case-law/plain-text";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
@@ -105,7 +108,12 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
-import { plCourtsFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import {
+  czNsSbirkaRecordedPage,
+  plCourtsFixture,
+} from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -114,6 +122,7 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // One batch application behind two callers: a crawl page and a caller that
 // hands over records it already holds. Whatever stops a batch short of every
@@ -121,12 +130,14 @@ import {
 // and applying the same records again converges.
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
-let db: ReturnType<typeof drizzle>;
+let db: TestDatabase;
 let scopedDb: ScopedDb;
 
 beforeAll(async () => {
   client = await createTestPglite();
-  db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
+  db = markRlsDatabase(
+    drizzle({ client, relations: { ...relations, ...authRelationsPart } }),
+  );
   scopedDb = createIngestionRoleScopedDb(db);
 }, propertyTestTimeout(120_000));
 
@@ -652,6 +663,142 @@ const decisionRows = async (sourceId: SafeId<"caseLawSource">) =>
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.sourceId, sourceId))
     .orderBy(asc(caseLawDecisions.sourceDocumentId));
+
+/** One collection entry, read from its page with and without its own citation. */
+const collectionEntry = async () => {
+  // One source per adapter: an earlier test's goes with its entries.
+  await db
+    .delete(caseLawSources)
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.CZ_NS_SBIRKA));
+  const sourceId = await recordSource();
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA })
+    .where(eq(caseLawSources.id, sourceId));
+  const transfer = landingTransfer();
+  const page = czNsSbirkaRecordedPage("14098");
+  const read = (detailHtml: string) =>
+    buildCzNsSbirkaDecision({ postId: "14098", detailHtml }) ??
+    panic("Expected the recorded entry");
+  const inputs = {
+    stated: read(page),
+    // The heading names a court that cannot have decided this docket.
+    unstated: read(page.replaceAll("Vrchního soudu v Praze", "")),
+  };
+  const apply = async (input: keyof typeof inputs, order: bigint) =>
+    await applyDecisionBatch(
+      {
+        batch: prepareCaseLawIngestionBatch({
+          decisions: [inputs[input]],
+        }).unwrap(),
+        sourceId,
+        scopedDb,
+        observation: {
+          order,
+          observedAt: new Date(`2026-01-0${order}T00:00:00Z`),
+        },
+        refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+        corpus: transfer.corpus,
+        polarityRules: new Map(),
+        context: { adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA, cursor: "page-1" },
+      },
+      async () => sourceContractForAdapter(ADAPTER_KEYS.CZ_NS_SBIRKA),
+    );
+  const rows = async () =>
+    await db
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId));
+  const courtCounts = async (readDb = scopedDb) => {
+    const key = ADAPTER_KEYS.CZ_NS_SBIRKA;
+    const declaration =
+      heldDecisionAttachmentForAdapter(key) ?? panic("Expected a declaration");
+    const [census] = await readDb(
+      async (tx) =>
+        await readHeldDecisionAttachmentCensus(tx, [[key, declaration]]),
+    );
+    return census?.courtUnrecognized;
+  };
+  return { apply, rows, courtCounts, sourceId, landed: transfer.landed };
+};
+
+test("court counts share one snapshot when an entry arrives during the census", async () => {
+  const { sourceId, apply, courtCounts } = await collectionEntry();
+  expect((await apply("unstated", 1n)).halt).toBeNull();
+  const evidence = await db
+    .delete(caseLawIngestionFailureEvidence)
+    .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId))
+    .returning();
+  // Restore the entry immediately after the first court count reads its snapshot.
+  let courtQuery = "";
+  const cut = actBeforeStatement(db, {
+    matches: (statement) => {
+      if (courtQuery) {
+        return true;
+      }
+      if (statement.includes('"court_unrecognized"')) {
+        courtQuery = statement;
+      }
+      return false;
+    },
+    act: async (connection) =>
+      await connection.insert(caseLawIngestionFailureEvidence).values(evidence),
+  });
+  const during = await courtCounts(createIngestionRoleScopedDb(cut.database));
+  expect(cut.acted()).toBe(true);
+  expect(during).toEqual({ waiting: 0, stored: 0 });
+  expect(await courtCounts()).toEqual({ waiting: 1, stored: 0 });
+  const reading = evidence.at(0) ?? panic("Expected court evidence");
+  await db.insert(caseLawIngestionFailureEvidence).values([
+    { ...reading, recordIdentity: "another-reading" },
+    { ...reading, recordIdentity: "no-document", sourceDocumentId: null },
+  ]);
+  expect(await courtCounts()).toEqual({ waiting: 2, stored: 0 });
+  // Probe ownership once per distinct source record, even with repeated evidence.
+  expect(courtQuery).toMatch(
+    /select distinct [^()]+ from "case_law_ingestion_failure_evidence"/iu,
+  );
+});
+
+test("a stored collection entry keeps its row when a later page no longer states the court", async () => {
+  const { apply, rows, courtCounts, landed } = await collectionEntry();
+  const fakeS3 = startFakeS3();
+  try {
+    expect((await apply("stated", 1n)).halt).toBeNull();
+    const stored = await rows();
+    expect(stored.map(({ court }): string => court)).toEqual([
+      "Vrchní soud v Praze",
+    ]);
+    expect(landed.length).toBeGreaterThan(0);
+    expect(await courtCounts()).toEqual({ waiting: 0, stored: 0 });
+
+    const uploads = [fakeS3.versions.size, landed.length];
+    const waiting = await apply("unstated", 2n);
+    expect(waiting.halt).toBeNull();
+    expect(waiting.failureLedger).toEqual({ type: "written" });
+    expect(await rows()).toEqual(stored);
+    expect([fakeS3.versions.size, landed.length]).toEqual(uploads);
+    expect(await courtCounts()).toEqual({ waiting: 0, stored: 1 });
+  } finally {
+    fakeS3.stop();
+  }
+});
+
+test("a collection entry without a court is counted until a page states it", async () => {
+  const { apply, rows, courtCounts } = await collectionEntry();
+  const fakeS3 = startFakeS3();
+  try {
+    expect((await apply("unstated", 1n)).halt).toBeNull();
+    expect(await rows()).toEqual([]);
+    expect(await courtCounts()).toEqual({ waiting: 1, stored: 0 });
+
+    expect((await apply("stated", 2n)).halt).toBeNull();
+    expect(await rows()).toHaveLength(1);
+    expect(await courtCounts()).toEqual({ waiting: 0, stored: 1 });
+  } finally {
+    fakeS3.stop();
+  }
+});
 
 test("an ordinary write reports a takedown when text is withdrawn during transfer", async () => {
   const sourceId = await recordSource();

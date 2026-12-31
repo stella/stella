@@ -188,6 +188,17 @@
               "examples": ["document", "decision", "statute"],
               "type": "string"
             },
+            "missingText": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Names the pages of the file that text has nothing of; null when it is whole."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "charCount": {
               "type": "number"
             },
@@ -450,6 +461,9 @@
               },
               "headline": {
                 "type": ["string", "null"]
+              },
+              "missingText": {
+                "type": ["string", "null"]
               }
             },
             "required": [
@@ -458,7 +472,8 @@
               "workspaceName",
               "name",
               "kind",
-              "headline"
+              "headline",
+              "missingText"
             ]
           }
         }
@@ -1239,6 +1254,24 @@
         "asOf": {
           "type": "string"
         },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "stored": {
+              "type": "object",
+              "properties": {
+                "decisions": {
+                  "type": "number"
+                },
+                "asOf": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["decisions", "asOf"]
+            }
+          },
+          "required": ["stored"]
+        },
         "freshness": {
           "type": "object",
           "properties": {
@@ -1302,6 +1335,10 @@
                 "examples": ["complete", "incomplete", "unmeasured"],
                 "type": "string"
               },
+              "stored": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "decisions": {
                 "type": "number"
               },
@@ -1333,6 +1370,7 @@
               "latestSourceSyncAt",
               "sourcesBehind",
               "censusVerdict",
+              "stored",
               "decisions",
               "decisionYearFrom",
               "decisionYearTo",
@@ -1359,7 +1397,7 @@
       }
     },
     "name": "read_content_across_matters",
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -1406,6 +1444,9 @@
           "examples": ["document", "folder", "task", "message", "link"],
           "type": "string"
         },
+        "missingText": {
+          "type": ["string", "null"]
+        },
         "name": {
           "type": "string"
         },
@@ -1426,6 +1467,7 @@
         "charCount",
         "documentId",
         "kind",
+        "missingText",
         "name",
         "text",
         "truncated",
@@ -2415,7 +2457,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "verify_quote",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "inputSchema": {
       "type": "object",
       "required": ["decision_id", "text"],
@@ -2478,6 +2520,14 @@
           "type": "string"
         },
         "hint": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "onlyGapsDiffer": {
+          "examples": [true],
+          "type": "boolean"
+        },
+        "note": {
           "type": "string",
           "maxLength": 512
         }
@@ -8293,7 +8343,7 @@
       "scope": "read"
     },
     "name": "read_document",
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -8439,6 +8489,7 @@
               "examples": [
                 "not_applicable",
                 "ready",
+                "partial",
                 "pending",
                 "requires_processing",
                 "failed",
@@ -8455,6 +8506,29 @@
             },
             "updatedAt": {
               "type": "string"
+            },
+            "pagesWithoutText": {
+              "type": "string"
+            },
+            "unreadPages": {
+              "type": "string"
+            },
+            "recognition": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "examples": ["pending", "failed", "not_started"],
+                  "type": "string"
+                },
+                "retryable": {
+                  "type": "boolean"
+                },
+                "remediation": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "required": ["status"]
             },
             "processingKind": {
               "examples": ["document-processing"],
@@ -9841,6 +9915,11 @@
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     },
@@ -10282,7 +10361,7 @@
       "scope": "matters_write"
     },
     "name": "delete_matter",
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "inputSchema": {
       "type": "object",
       "required": ["matter_id"],
@@ -10296,6 +10375,11 @@
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     },

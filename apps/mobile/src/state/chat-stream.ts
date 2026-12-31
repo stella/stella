@@ -41,6 +41,8 @@ import {
 import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   type ChatCloudRunTarget,
+  chatLocalRunFailedHarnessOf,
+  type ChatLocalRunHarness,
   chatLocalRunSteerEventSchema,
   type ChatLocalRunSteerOutcome,
   chatLocalRunSteerOutcomeSchema,
@@ -280,6 +282,12 @@ const subagentLinkOf = (
     : { metadata: { [CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY]: parent } };
 };
 
+type ContinuedResult = {
+  readonly id: string;
+  readonly state: "complete" | "error";
+  readonly output: unknown;
+};
+
 /**
  * An answer as it arrives: its parts in order, where it stands, and what its
  * context left out.
@@ -287,6 +295,8 @@ const subagentLinkOf = (
 export type StreamedAnswer = {
   readonly messageId: string | undefined;
   readonly parts: readonly StreamedPart[];
+  /** Results of calls the paused message holds, which the turn continues. */
+  readonly continuedResults?: readonly ContinuedResult[];
   readonly status: AnswerStatus;
   readonly contextNotice: ChatContextNotice | null;
   /**
@@ -306,6 +316,8 @@ export type StreamedAnswer = {
   readonly failure?: AIErrorKind;
   /** The provider the failure names, if it names one. */
   readonly failureProvider?: string;
+  /** The agent on the computer the failure names, if it names one. */
+  readonly failureHarness?: ChatLocalRunHarness;
 };
 
 export const EMPTY_ANSWER: StreamedAnswer = {
@@ -507,29 +519,39 @@ export const applyChatEvent = (
       };
     }
     case "TOOL_CALL_RESULT": {
-      return {
-        ...answer,
-        parts: answer.parts.map((part): StreamedPart =>
-          part.type === "tool-call" && part.id === event.toolCallId
-            ? {
-                ...part,
-                state: event.state === "output-error" ? "error" : "complete",
-                output: resultOutput(event.content),
-              }
-            : part,
-        ),
+      const result: ContinuedResult = {
+        id: event.toolCallId,
+        state: event.state === "output-error" ? "error" : "complete",
+        output: resultOutput(event.content),
       };
+      const isItsCall = (part: StreamedPart) =>
+        part.type === "tool-call" && part.id === result.id;
+      return answer.parts.some(isItsCall)
+        ? {
+            ...answer,
+            parts: answer.parts.map((part): StreamedPart =>
+              part.type === "tool-call" && part.id === result.id
+                ? { ...part, ...result }
+                : part,
+            ),
+          }
+        : {
+            ...answer,
+            continuedResults: [...(answer.continuedResults ?? []), result],
+          };
     }
     case "RUN_FINISHED": {
       return { ...answer, status: finishedStatus(event.outcome?.type) };
     }
     case "RUN_ERROR": {
       const failureProvider = streamedFailureProvider(event.metadata);
+      const failureHarness = chatLocalRunFailedHarnessOf(event.metadata);
       return {
         ...answer,
         status: "failed",
         failure: streamedTurnFailure(event.message),
         ...(failureProvider === undefined ? {} : { failureProvider }),
+        ...(failureHarness === null ? {} : { failureHarness }),
       };
     }
     // A steer's outcome and the turn's steering are the turn's to act on,
@@ -581,6 +603,29 @@ const endedParts = ({
           : part,
       )
     : parts;
+
+/**
+ * What a turn that ended did: the parts of the paused message it continues,
+ * with the results that came since, then its own.
+ */
+export const turnParts = (
+  answer: StreamedAnswer,
+  continued: ChatEntry["answerParts"] = [],
+): NonNullable<ChatEntry["answerParts"]> => {
+  const results = new Map(
+    (answer.continuedResults ?? []).map((result) => [result.id, result]),
+  );
+  return [
+    ...continued.map((part) => {
+      const result =
+        part.type === "tool-call" && typeof part.id === "string"
+          ? results.get(part.id)
+          : undefined;
+      return result === undefined ? part : { ...part, ...result };
+    }),
+    ...endedParts(answer),
+  ];
+};
 
 /** The answer drawn as a thread entry, so it renders like a stored one. */
 export const answerEntry = (
@@ -741,7 +786,7 @@ export const queuedChatSend = ({
  */
 export const chatContinueBody = ({
   anonymized,
-  continuation: { messageId, parentRunId, parts, resume },
+  continuation: { messageId, parentRunId, parts, resume, shownCallInputs },
   matterId,
   runId,
   runTarget,
@@ -762,6 +807,7 @@ export const chatContinueBody = ({
     expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "assistant", parts },
+    ...(shownCallInputs.length === 0 ? {} : { shownCallInputs }),
     ...binding,
   };
   return {
@@ -867,6 +913,8 @@ type ChatContinuation = {
   readonly parentRunId: string | null;
   readonly parts: readonly unknown[];
   readonly resume: readonly { readonly interruptId: string }[];
+  /** The allowed calls whose card showed what is kept for them to send. */
+  readonly shownCallInputs: readonly string[];
 };
 
 /**

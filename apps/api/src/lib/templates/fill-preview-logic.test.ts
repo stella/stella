@@ -141,6 +141,7 @@ describe("fillPreviewLogic required fields (allow-partial)", () => {
       const { safeDb, scopedDb } = stubDb();
 
       const result = await fillPreviewLogic({
+        templateSkills: { type: "member" },
         safeDb,
         scopedDb,
         organizationId,
@@ -170,6 +171,7 @@ describe("fillPreviewLogic required fields (allow-partial)", () => {
       const { safeDb, scopedDb } = stubDb();
 
       const result = await fillPreviewLogic({
+        templateSkills: { type: "member" },
         safeDb,
         scopedDb,
         organizationId,
@@ -197,6 +199,7 @@ test("live preview preserves legacy markers with a typed warning", async () => {
       { text: "{% else %}", isDirective: true },
     ]);
     const result = await fillPreviewLogic({
+      templateSkills: { type: "member" },
       safeDb,
       scopedDb,
       organizationId,

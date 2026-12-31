@@ -33,6 +33,8 @@ const REQUEST_KEY_SEPARATOR = "\u001f";
 const REDIS_COMMAND_TIMEOUT_MS = 500;
 /** How long a closed client stays before a command connects a new one. */
 const REDIS_REPLACE_CLOSED_AFTER_MS = 5000;
+/** How long a socket may stay without replies after a timeout before replacement. */
+const REDIS_RETIRE_STALLED_AFTER_MS = 2000;
 const REFUND_PROVENANCE_CLEANUP_INTERVAL_MS = 60_000;
 const LOCAL_LIMIT_EXCEEDED_COUNT = Number.MAX_SAFE_INTEGER;
 
@@ -114,12 +116,17 @@ type RedisRateLimitContextOptions = {
   scheduleTimeout?: ScheduleTimeout;
 } &
   // Without a client factory the context counts in the process's store,
-  // whose replacement interval is the process's own.
+  // whose lifecycle intervals are the process's own.
   (
-    | { createRedis?: undefined; replaceClosedAfterMs?: undefined }
+    | {
+        createRedis?: undefined;
+        replaceClosedAfterMs?: undefined;
+        retireStalledAfterMs?: undefined;
+      }
     | {
         createRedis: () => RedisRateLimitClient;
         replaceClosedAfterMs?: number;
+        retireStalledAfterMs?: number;
       }
   );
 
@@ -143,6 +150,8 @@ type RedisConnectionState =
   { status: "connecting" } | { status: "ready" } | { status: "failed" };
 
 type RedisConnection = {
+  /** Cancels the pending stall-retirement timer, or null while healthy. */
+  cancelStallRetirement: (() => void) | null;
   client: RedisRateLimitClient;
   /** When the client closed for good, or null while it may still answer. */
   closedAt: number | null;
@@ -162,6 +171,7 @@ type RateLimitStoreOptions = {
   createRedis: () => RedisRateLimitClient;
   onConnectError: (error: unknown) => void;
   replaceClosedAfterMs: number;
+  retireStalledAfterMs: number;
   scheduleTimeout: ScheduleTimeout;
 };
 
@@ -196,6 +206,7 @@ class RateLimitStore {
     }
     const client = this.options.createRedis();
     const connection: RedisConnection = {
+      cancelStallRetirement: null,
       client,
       closedAt: null,
       state:
@@ -206,6 +217,7 @@ class RateLimitStore {
     this.connection = connection;
     client.onClose?.(() => {
       connection.closedAt = Temporal.Now.instant().epochMilliseconds;
+      this.cancelStallRetirement(connection);
     });
     this.open(connection);
   }
@@ -268,6 +280,9 @@ class RateLimitStore {
         message: "Rate-limit store is connecting",
       }),
     );
+    if (connection.closedAt !== null) {
+      return unavailable;
+    }
     if (connection.client.connected === true) {
       return Result.ok(connection.client);
     }
@@ -279,6 +294,7 @@ class RateLimitStore {
         // A client that reports its socket closed lost it after connecting:
         // the process opens it again, and commands meanwhile do not wait.
         if (connection.client.connected === false) {
+          this.cancelStallRetirement(connection);
           connection.state = { status: "connecting" };
           this.open(connection);
           return unavailable;
@@ -290,11 +306,62 @@ class RateLimitStore {
     }
   }
 
+  private cancelStallRetirement(connection: RedisConnection): void {
+    const cancel = connection.cancelStallRetirement;
+    if (cancel === null) {
+      return;
+    }
+    connection.cancelStallRetirement = null;
+    cancel();
+  }
+
+  /** A reply arrived on `client`, so the socket is making progress. */
+  recordReply(client: RedisRateLimitClient): void {
+    const { connection } = this;
+    if (connection === null || connection.client !== client) {
+      return;
+    }
+    this.cancelStallRetirement(connection);
+  }
+
+  /**
+   * A command timed out on `client`. Start one bounded stall-retirement timer
+   * for this connection generation; concurrent timeouts during the window share
+   * it, any reply cancels it, and firing retires only this connection.
+   */
+  recordTimeout(client: RedisRateLimitClient): void {
+    const { connection } = this;
+    if (
+      connection === null ||
+      connection.client !== client ||
+      connection.closedAt !== null ||
+      client.connected === false ||
+      connection.cancelStallRetirement !== null
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const cancelTimer = this.options.scheduleTimeout(() => {
+      if (cancelled || this.connection !== connection) {
+        return;
+      }
+      connection.cancelStallRetirement = null;
+      this.replace(client);
+    }, this.options.retireStalledAfterMs);
+    connection.cancelStallRetirement = () => {
+      cancelled = true;
+      cancelTimer();
+    };
+  }
+
   /** Drop a client that stopped answering; the next command connects anew. */
   replace(client: RedisRateLimitClient): void {
-    if (this.connection?.client === client) {
-      this.connection = null;
+    const { connection } = this;
+    if (connection?.client !== client) {
+      return;
     }
+    this.cancelStallRetirement(connection);
+    this.connection = null;
     client.close?.();
   }
 
@@ -304,7 +371,10 @@ class RateLimitStore {
     // connect must already see this client as replaced.
     const { connection } = this;
     this.connection = null;
-    connection?.client.close?.();
+    if (connection !== null) {
+      this.cancelStallRetirement(connection);
+      connection.client.close?.();
+    }
   }
 }
 
@@ -343,6 +413,7 @@ const getProcessStore = (): RateLimitStore =>
       reportRedisFailure(error, { operation: "connect" });
     },
     replaceClosedAfterMs: REDIS_REPLACE_CLOSED_AFTER_MS,
+    retireStalledAfterMs: REDIS_RETIRE_STALLED_AFTER_MS,
     scheduleTimeout: startTimeout,
   }));
 
@@ -417,6 +488,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     onLocalFallback,
     onRedisError,
     replaceClosedAfterMs = REDIS_REPLACE_CLOSED_AFTER_MS,
+    retireStalledAfterMs = REDIS_RETIRE_STALLED_AFTER_MS,
     scheduleTimeout = startTimeout,
   }: RedisRateLimitContextOptions) {
     this.commandTimeoutMs = commandTimeoutMs;
@@ -437,6 +509,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
             createRedis,
             onConnectError: (error) => this.onRedisError(error, "connect"),
             replaceClosedAfterMs,
+            retireStalledAfterMs,
             scheduleTimeout,
           });
     this.refundProvenanceCleanupTimer = setInterval(
@@ -619,13 +692,14 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     }
     // No handler refund can occur after the response is sent. The counter and
     // its expiry survive; long budgets retain only in-flight refund identities.
-    const result = await Result.tryPromise(
-      async () =>
+    const result = await Result.tryPromise({
+      try: async () =>
         await this.sendCommand("HDEL", [
           redisRateLimitKey(provenance.counterKey),
           `attempt:${provenance.attemptId}`,
         ]),
-    );
+      catch: (error: unknown) => error,
+    });
     if (Result.isError(result)) {
       this.onRedisError(result.error, "complete");
     }
@@ -646,15 +720,16 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     if (provenance.type === "local") {
       return;
     }
-    const result = await Result.tryPromise(
-      async () =>
+    const result = await Result.tryPromise({
+      try: async () =>
         await this.sendCommand("EVAL", [
           DECREMENT_SCRIPT,
           "1",
           redisRateLimitKey(provenance.counterKey),
           provenance.attemptId,
         ]),
-    );
+      catch: (error: unknown) => error,
+    });
     if (Result.isError(result)) {
       this.onRedisError(result.error, "decrement");
     }
@@ -670,10 +745,11 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
       return;
     }
     this.deleteRefundProvenanceForCounter(counterKey);
-    const result = await Result.tryPromise(
-      async () =>
+    const result = await Result.tryPromise({
+      try: async () =>
         await this.sendCommand("DEL", [redisRateLimitKey(counterKey)]),
-    );
+      catch: (error: unknown) => error,
+    });
     if (Result.isError(result)) {
       this.onRedisError(result.error, "reset");
     }
@@ -722,17 +798,17 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
             catch: (error: unknown) => error,
           });
     if (Result.isError(result)) {
-      // Replace a socket that stopped answering. A client that is still
-      // connecting keeps retrying by itself; its replacement would only start
-      // the same wait again, for every command of an outage.
-      if (
-        redis !== null &&
-        redis.connected !== false &&
-        TimeoutError.is(result.error)
-      ) {
-        store.replace(redis);
+      // A single timed-out command does not immediately close the shared
+      // socket while other commands are still answering. Start the
+      // connection's bounded stall-retirement window instead; any reply
+      // cancels it, and only a genuinely wedged socket is replaced.
+      if (redis !== null && TimeoutError.is(result.error)) {
+        store.recordTimeout(redis);
       }
       throw result.error;
+    }
+    if (redis !== null) {
+      store.recordReply(redis);
     }
     return result.value;
   }

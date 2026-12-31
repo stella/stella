@@ -1,4 +1,4 @@
-import { type Ref, useImperativeHandle, useRef } from "react";
+import { type Ref, type RefObject, useImperativeHandle, useRef } from "react";
 
 import { panic } from "better-result";
 import {
@@ -11,6 +11,7 @@ import {
   test,
 } from "bun:test";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -30,11 +31,19 @@ import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import {
+  DOCX_EDITOR_RELEASE_GRACE_MS,
+  DOCX_EDITOR_SLOT,
+  docxEditorHostKey,
+  EMPTY_DOCX_EDITOR_REGISTRY,
+} from "./docx-editor-host.logic";
 import type { SnapshotEditor } from "./editor-snapshot";
 import {
   changedEditor,
   createTypingEditor,
 } from "./editor-snapshot.test-fixtures";
+import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
+import { isStorageFull } from "./use-edit-session.logic";
 
 registerDomEnvironment({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -64,6 +73,13 @@ const { useSharepointPushAfterPublish } =
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { detached } = await import("@/lib/detached");
 const { stellaToast } = await import("@stll/ui/toast");
+const {
+  finishReleasedDocxEditors,
+  retryDocxEditorRelease,
+  useDocxEditorHostStore,
+} = await import("./docx-editor-host-store");
+const { useDocxBrowserEditorActions } =
+  await import("./use-docx-browser-editor-actions");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useReviewStore } =
@@ -84,6 +100,8 @@ const { acceptedDirectly } =
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession, useDocxSessionFinish } =
   await import("./use-docx-session-finish");
+const { useDocxUnlockTransition } =
+  await import("./use-docx-unlock-transition");
 const { activeDraft } = await import("./use-edit-session.logic");
 const { createCopiedEditor } = await import("./unsaved-copy.test-fixtures");
 const { useEndedSession } = await import("./use-ended-session");
@@ -116,7 +134,7 @@ type EditSession = ReturnType<typeof useDocxEditSession> &
   Pick<ReturnType<typeof useDocxEditOpening>, "handleLockedEditAttempt"> &
   Pick<
     ReturnType<typeof useDocxCheckpointAutosave>,
-    "flushPendingChanges" | "handleChange"
+    "flushPendingChanges" | "handleChange" | "isClosing"
   > &
   ReturnType<typeof useDocxSessionFinish>;
 
@@ -136,6 +154,7 @@ const DocumentEditor = ({
  *  beside the edit session. */
 const Editor = ({
   editor,
+  hostActionsRef,
   leave,
   onClose,
   onSaved,
@@ -143,6 +162,7 @@ const Editor = ({
   setAutosaveStatus,
 }: {
   editor: SnapshotEditor | null;
+  hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   leave: () => Promise<boolean>;
   onClose: () => void;
   onSaved: ((fieldId: string) => void) | undefined;
@@ -158,13 +178,12 @@ const Editor = ({
     entityId: ENTITY_ID,
     fieldId: "019a0000-0000-7000-8000-000000000006",
     finalizedBufferRef: { current: null },
-    onClose,
-    onSaved,
+    host: { onClose, onSaved, sharepoint },
     optimisticPreviewRef: { current: null },
     preservedLoadedBufferRef: { current: null },
     previewFile: null,
     propertyId: "019a0000-0000-7000-8000-000000000007",
-    sharepoint,
+    setAutosaveStatus,
     workspaceId: WORKSPACE_ID,
   });
   useEndedSession(editSession, leave);
@@ -182,7 +201,7 @@ const Editor = ({
     documentLoad: "shown",
     fieldId: "019a0000-0000-7000-8000-000000000006",
     isEditing: false,
-    onBlockedUnlock: undefined,
+    isOlderVersion: false,
     onClose,
     pendingEditRequestRef: useRef(false),
     previewFile: {
@@ -193,28 +212,37 @@ const Editor = ({
       buffer: new ArrayBuffer(4),
     },
   });
+  useDocxUnlockTransition({
+    editorRef: useRef(null),
+    isUnlocked,
+    setAutosaveStatus,
+  });
   const hasSessionChangesRef = useRef(false);
-  const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
-    useDocxCheckpointAutosave({
-      editorRef,
-      hasSessionChangesRef,
-      isCollaborativeEditing: false,
-      isUnlocked,
-      watchMember: editSession.watchMember,
-      keepUnwritten: async (buffer) =>
-        await editSession.keepUnwritten(
-          {
-            ...createCopiedEditor(TYPED),
-            ...editorRef.current,
-          },
-          buffer,
-        ),
-      record: editSession.record,
-      saveCheckpoint: editSession.saveCheckpoint,
-      draft: activeDraft(editSession.state),
-      setAutosaveStatus,
-      timingSurface: "inspector",
-    });
+  const {
+    finishAfterCheckpoints,
+    flushPendingChanges,
+    handleChange,
+    isClosing,
+  } = useDocxCheckpointAutosave({
+    editorRef,
+    hasSessionChangesRef,
+    isCollaborativeEditing: false,
+    isUnlocked,
+    watchMember: editSession.watchMember,
+    keepUnwritten: async (buffer) =>
+      await editSession.keepUnwritten(
+        {
+          ...createCopiedEditor(TYPED),
+          ...editorRef.current,
+        },
+        buffer,
+      ),
+    record: editSession.record,
+    saveCheckpoint: editSession.saveCheckpoint,
+    draft: activeDraft(editSession.state),
+    setAutosaveStatus,
+    timingSurface: "inspector",
+  });
   const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
     finishAfterCheckpoints,
     collaboration: {
@@ -235,10 +263,23 @@ const Editor = ({
     previewFile: null,
     setAutosaveStatus,
   });
+  useDocxBrowserEditorActions({
+    actionsKey: undefined,
+    actionsMapRef: undefined,
+    actionsRef: undefined,
+    hostActionsRef,
+    editSession,
+    editorRef: useRef(null),
+    flushPendingChanges,
+    handleFinalize,
+    isCollaborativeEditing: false,
+    requestEditMode: async () => panic("Unexpected edit request"),
+  });
   useImperativeHandle(sessionRef, () => ({
     ...editSession,
     flushPendingChanges,
     handleChange,
+    isClosing,
     leaveWithCopy,
     handleFinalize,
     handleLockedEditAttempt,
@@ -260,7 +301,9 @@ type FinalizeAnswer =
   | typeof FINALIZED
   | { outcome: "no_changes" }
   | { outcome: "diverged" }
-  | { outcome: "takenOver" };
+  | { outcome: "takenOver" }
+  /** The API opens no edit: the file is not the current version's. */
+  | { outcome: "olderVersion" };
 
 /**
  * A synced document whose editor may write its SharePoint file; `finalized`
@@ -278,12 +321,13 @@ const mount = (
   onSaved?: (fieldId: string) => void,
 ) => {
   const checkpoints: Request[] = [];
+  const opens: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
   const checkpointAnswers: (Response | Error | Promise<Response>)[] = [];
   const copies: Request[] = [];
   const copyAnswers: (Response | Error | Promise<Response>)[] = [];
   const autosaveStatuses: AutosaveStatus[] = [];
-  const finalizeFailures: Error[] = [];
+  const finalizeFailures: (Response | Error)[] = [];
   const releases: string[] = [];
   const finalizedRequests: {
     request: Request;
@@ -304,6 +348,13 @@ const mount = (
       }
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/desktop-edit-sessions/open")) {
+        opens.push(request);
+        if (finalized.outcome === "olderVersion") {
+          return Response.json(
+            { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Older." },
+            { status: 409 },
+          );
+        }
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
@@ -350,9 +401,12 @@ const mount = (
         if (holdFinalize) {
           await answerFinalize.promise;
         }
-        const lost = finalizeFailures.shift();
-        if (lost) {
-          throw lost;
+        const failure = finalizeFailures.shift();
+        if (failure instanceof Error) {
+          throw failure;
+        }
+        if (failure) {
+          return failure;
         }
         if (finalized.outcome === "diverged") {
           return finalizedRequests.length === 1
@@ -423,6 +477,9 @@ const mount = (
   const router = createRouter({ history, routeTree: createRootRoute() });
   const leave = mock(async () => false);
   const sessionRef: { current: EditSession | null } = { current: null };
+  const hostActionsRef: { current: DocxBrowserEditorActions | null } = {
+    current: null,
+  };
   const page = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -439,6 +496,7 @@ const mount = (
             <RouterContextProvider router={router}>
               <Editor
                 editor={editor}
+                hostActionsRef={hostActionsRef}
                 leave={leave}
                 onClose={onClose}
                 onSaved={onSaved}
@@ -484,6 +542,7 @@ const mount = (
   };
   return {
     sessionRef,
+    opens,
     checkpoints,
     checkpointAnswers,
     copies,
@@ -491,6 +550,7 @@ const mount = (
     autosaveStatuses,
     finalizeFailures,
     finalizedRequests,
+    hostActionsRef,
     releases,
     pushes,
     leave,
@@ -507,6 +567,25 @@ const settled = async (server: ReturnType<typeof mount>) => {
   await waitFor(() => expect(server.queryClient.isFetching()).toBe(0));
   await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
 };
+
+test("an edit asks for the file on screen, and says when it is an older version's", async () => {
+  const addToast = jest.spyOn(stellaToast, "add");
+  const server = mount({ outcome: "olderVersion" });
+  await act(async () => {
+    expect(await server.sessionRef.current?.open()).toBe(false);
+  });
+  expect(server.opens).toHaveLength(1);
+  expect(await server.opens[0]?.json()).toMatchObject({
+    shownFieldId: "019a0000-0000-7000-8000-000000000006",
+  });
+  expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+    expect.objectContaining({
+      description: messages.docxReview.blockedOlderVersion,
+    }),
+  ]);
+  addToast.mockRestore();
+  expect(server.checkpoints).toEqual([]);
+});
 
 test("a saved version of a synced document is written to SharePoint once", async () => {
   const server = mount();
@@ -804,6 +883,7 @@ for (const discard of [false, true]) {
     });
     await waitFor(() => expect(session().conflict).not.toBeNull());
     const conflict = session().conflict;
+    expect(conflict?.diverged).toBe(true);
     expect(await conflict?.file.arrayBuffer()).toEqual(bytes.buffer);
     await act(async () => {
       conflict?.resolve(discard);
@@ -901,22 +981,99 @@ test("bytes with a lost reply are sent again before newer ones", async () => {
   expect(session().state).toMatchObject({ sessionToken: "newer" });
 });
 
-for (const { status, next } of [
-  { status: 422, next: ["session-token", 17] },
-  { status: 429, next: ["session-token", 3] },
+const documentOf = (text: string) =>
+  Uint8Array.from(new TextEncoder().encode(text)).buffer;
+
+test("a document stored when it was sent again is not uploaded once more", async () => {
+  const server = mount();
+  const session = await server.opened();
+  server.checkpointAnswers.push(
+    lostReply(),
+    lostReply(),
+    confirmed("recovered"),
+    confirmed("needless"),
+  );
+  await act(async () => {
+    await session().saveCheckpoint(documentOf("draft"), []);
+    expect(await session().saveCheckpoint(documentOf("draft"), [])).toEqual({
+      type: "saved",
+    });
+  });
+  expect((await sentCheckpoints(server)).map(([token]) => token)).toEqual([
+    "session-token",
+    "session-token",
+    "session-token",
+  ]);
+  expect(session().state).toMatchObject({ sessionToken: "recovered" });
+});
+
+for (const { change, text, suggestions } of [
+  { change: "one letter", text: "drift", suggestions: [] },
+  {
+    change: "an accepted suggestion",
+    text: "draft",
+    suggestions: [{ id: "suggestion", appliedMode: "direct" as const }],
+  },
 ]) {
-  test(`an unanswered upload ${status === 422 ? "gives way once its bytes are refused" : "stays first until the server judges it"}`, async () => {
+  test(`${change} more than what was sent again is uploaded`, async () => {
     const server = mount();
     const session = await server.opened();
     server.checkpointAnswers.push(
       lostReply(),
       lostReply(),
-      Response.json({ message: "Refused." }, { status }),
+      confirmed("recovered"),
+      confirmed("newer"),
+    );
+    await act(async () => {
+      await session().saveCheckpoint(documentOf("draft"), []);
+      expect(
+        await session().saveCheckpoint(documentOf(text), suggestions),
+      ).toEqual({ type: "saved" });
+    });
+    expect((await sentCheckpoints(server)).at(3)).toEqual(["recovered", 5]);
+    expect(session().state).toMatchObject({ sessionToken: "newer" });
+  });
+}
+
+test("a document refused when it was sent again does not count as saved", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const refused = () => Response.json({ message: "Refused." }, { status: 422 });
+  server.checkpointAnswers.push(lostReply(), lostReply(), refused(), refused());
+  await act(async () => {
+    await session().saveCheckpoint(documentOf("draft"), []);
+    expect(
+      await session().saveCheckpoint(documentOf("draft"), []),
+    ).toMatchObject({ type: "refused" });
+  });
+  expect(session().state).toMatchObject({ sessionToken: "session-token" });
+});
+
+for (const { refusal, status, code, judged } of [
+  { refusal: "its content is refused", status: 422, judged: true },
+  { refusal: "it is too large", status: 413, judged: true },
+  { refusal: "too many are sent", status: 429, judged: false },
+  {
+    // The first attempt may be what took the last of the storage.
+    refusal: "the storage is full",
+    status: 413,
+    code: "FILE_USAGE_CAPACITY_EXCEEDED",
+    judged: false,
+  },
+]) {
+  test(`an unanswered upload ${judged ? "gives way" : "stays first"} when ${refusal}`, async () => {
+    const next = ["session-token", judged ? 17 : 3];
+    const server = mount();
+    const session = await server.opened();
+    server.checkpointAnswers.push(
+      lostReply(),
+      lostReply(),
+      Response.json({ message: "Refused.", code }, { status }),
     );
     await act(async () => {
       await session().saveCheckpoint(new ArrayBuffer(3), []);
       await session().saveCheckpoint(new ArrayBuffer(17), []);
-      if (status === 429) {
+      if (!judged) {
         await session().saveCheckpoint(new ArrayBuffer(17), []);
       }
     });
@@ -925,6 +1082,40 @@ for (const { status, next } of [
     expect(sent.at(-1)?.at(1)).toBe(17);
   });
 }
+
+test("while the storage stays full each save is asked once, and none is lost when there is room", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const full = () =>
+    Response.json(
+      { message: "Full.", code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+      { status: 413 },
+    );
+  server.checkpointAnswers.push(lostReply(), lostReply(), full(), full());
+  await act(async () => {
+    await session().saveCheckpoint(new ArrayBuffer(3), []);
+    for (const typed of [17, 23]) {
+      // db-await-in-loop: each save follows the answer to the one before
+      const outcome = await session().saveCheckpoint(
+        new ArrayBuffer(typed),
+        [],
+      );
+      expect(isStorageFull(outcome)).toBe(true);
+    }
+  });
+  expect(server.checkpoints).toHaveLength(4);
+  expect(session().state.status).toBe("editing");
+
+  server.checkpointAnswers.push(confirmed("first"), confirmed("newest"));
+  await act(async () => {
+    expect(await session().saveCheckpoint(new ArrayBuffer(29), [])).toEqual({
+      type: "saved",
+    });
+  });
+  const sent = await sentCheckpoints(server);
+  expect(sent.map((save) => save[1])).toEqual([3, 3, 3, 3, 3, 29]);
+  expect(session().state).toMatchObject({ sessionToken: "newest" });
+});
 
 test("a take-over during a lost reply keeps the newest text", async () => {
   const server = mount();
@@ -1560,6 +1751,229 @@ test("a save that fails as a leave waits is sent again before the document close
 const serverError = () =>
   Response.json({ message: "Unexpected" }, { status: 500 });
 
+describe("a document whose finish is still on its way when the page lets go of it", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    useDocxEditorHostStore.setState({ registry: EMPTY_DOCX_EDITOR_REGISTRY });
+  });
+
+  const DOCUMENT = {
+    workspaceId: WORKSPACE_ID,
+    entityId: ENTITY_ID,
+    fileFieldId: "019a0000-0000-7000-8000-000000000006",
+    propertyId: "019a0000-0000-7000-8000-000000000007",
+  };
+  const HOST_KEY = docxEditorHostKey(DOCUMENT);
+  const hosted = () => useDocxEditorHostStore.getState().registry[HOST_KEY];
+
+  /** The editor in the side panel, its finish sent and not answered. */
+  const finishOnItsWay = async () => {
+    const opened = await openLateEditor();
+    const { server, session, type } = opened;
+    useDocxEditorHostStore.getState().claimSlot(HOST_KEY, {
+      bindings: { onClose: () => undefined },
+      canUnlock: true,
+      document: DOCUMENT,
+      initialPosition: undefined,
+      isEditing: true,
+      scaleOffset: undefined,
+      sequence: 1,
+      slot: DOCX_EDITOR_SLOT.inspector,
+      surface: "inspector",
+    });
+    const entry = hosted() ?? panic("The host does not hold the editor");
+    useDocxEditorHostStore.setState({
+      registry: {
+        [HOST_KEY]: { ...entry, hostActionsRef: server.hostActionsRef },
+      },
+    });
+    const addToast = jest.spyOn(stellaToast, "add");
+    const closeToast = jest.spyOn(stellaToast, "close");
+    type(EARLIER);
+    const held = server.holdFinalizeAnswer();
+    const { finished } = await startLeave(session);
+    await act(async () => await held.sent());
+    expect(session().state.status).toBe("saving");
+    /**
+     * The panel moves on to another version, the person's own or somebody
+     * else's, and the time a slot may take to come back runs out.
+     */
+    const letGo = async () => {
+      useDocxEditorHostStore.getState().releaseSlot({
+        hostKey: HOST_KEY,
+        sequence: 1,
+        slot: DOCX_EDITOR_SLOT.inspector,
+      });
+      const releasedAt = hosted()?.releasedAt;
+      if (typeof releasedAt !== "number") {
+        return panic("The host did not note the release");
+      }
+      let left = Promise.resolve();
+      await act(async () => {
+        left = finishReleasedDocxEditors(
+          releasedAt + DOCX_EDITOR_RELEASE_GRACE_MS,
+        );
+        await Promise.resolve();
+      });
+      return { left };
+    };
+    const errors = () =>
+      addToast.mock.calls.filter(([toast]) => toast.type === "error");
+    return { ...opened, closeToast, errors, finished, held, letGo };
+  };
+
+  test.each([
+    { name: "that comes late", failures: () => [], sent: 1 },
+    {
+      name: "that only the second request brings",
+      failures: () => [lostReply()],
+      sent: 2,
+    },
+  ])("closes without a message on a good answer $name", async (given) => {
+    const { errors, finished, held, letGo, sentTexts, server } =
+      await finishOnItsWay();
+    server.finalizeFailures.push(...given.failures());
+
+    const { left } = await letGo();
+    expect(hosted()?.releasedAt).toBe("finishing");
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(true);
+      await left;
+    });
+
+    expect(hosted()).toBeUndefined();
+    expect(errors()).toEqual([]);
+    expect(await sentTexts()).toEqual([EARLIER]);
+    expect(server.finalizedRequests).toHaveLength(given.sent);
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    {
+      name: "is refused",
+      failures: () => [
+        Response.json({ message: "Not allowed." }, { status: 403 }),
+      ],
+      sent: 1,
+    },
+    {
+      name: "gets no answer, both times",
+      failures: () => [lostReply(), lostReply()],
+      sent: 2,
+    },
+  ])("says once that a finish failed that $name", async (given) => {
+    const {
+      closeToast,
+      errors,
+      finished,
+      held,
+      letGo,
+      sentTexts,
+      server,
+      session,
+      type,
+    } = await finishOnItsWay();
+    server.finalizeFailures.push(...given.failures());
+    // The last snapshot is taken with the input locked, so a finish that is
+    // joined covers all the person could type.
+    expect(session().isClosing).toBe(true);
+
+    const { left } = await letGo();
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(false);
+      await left;
+    });
+    expect(hosted()?.releasedAt).toBe("failed");
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(server.finalizedRequests).toHaveLength(given.sent);
+    expect(errors()).toHaveLength(1);
+    expect(session().state.status).toBe("editing");
+
+    // The document is open again, and "Try again" takes what was typed since.
+    type(LATE);
+    await act(async () => await retryDocxEditorRelease(HOST_KEY));
+    expect(hosted()).toBeUndefined();
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+    expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+    expect(errors()).toHaveLength(1);
+    // The message about the failure does not outlast it.
+    expect(closeToast.mock.calls).toContainEqual([errors().at(0)?.[0].id]);
+    expect(errors().at(0)?.[0].id).toBeString();
+  });
+
+  test("what is typed after the leave was asked for is in the finish the others join", async () => {
+    const { sentTexts, server, session, type } = await openLateEditor();
+    type(EARLIER);
+    const { decide } = sendDecision();
+    const { finished } = await startLeave(session);
+    type(LATE);
+    const joined =
+      server.hostActionsRef.current?.leave() ??
+      panic("The editor registered no actions");
+    await decide();
+    await act(async () => {
+      expect(await Promise.all([finished, joined])).toEqual([true, true]);
+    });
+    expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+    expect(server.finalizedRequests).toHaveLength(1);
+  });
+
+  test("a last save that failed says so until the finish succeeds", async () => {
+    const { server, session, type } = await openLateEditor();
+    const addToast = jest.spyOn(stellaToast, "add");
+    const closeToast = jest.spyOn(stellaToast, "close");
+    type(EARLIER);
+    server.checkpointAnswers.push(lostReply(), lostReply());
+    const refused = await startLeave(session);
+    await act(async () => {
+      expect(await refused.finished).toBe(false);
+    });
+    const id = addToast.mock.calls.at(-1)?.[0].id;
+    expect(id).toBeString();
+    expect(closeToast.mock.calls).not.toContainEqual([id]);
+
+    const again = await startLeave(session);
+    await act(async () => {
+      expect(await again.finished).toBe(true);
+    });
+    expect(closeToast.mock.calls).toContainEqual([id]);
+  });
+
+  test("a leave asked for right at a refusal finds the document open again", async () => {
+    const { finished, held, server, session } = await finishOnItsWay();
+    const refusal = () =>
+      Response.json({ message: "Not allowed." }, { status: 403 });
+    server.finalizeFailures.push(refusal(), refusal());
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(false);
+      expect(await server.hostActionsRef.current?.leave()).toBe(false);
+    });
+    expect(session().state.status).toBe("editing");
+  });
+
+  test("everyone who asks to leave meanwhile waits for that one finish", async () => {
+    const { finished, held, server } = await finishOnItsWay();
+    const leave = async () =>
+      await (server.hostActionsRef.current?.leave() ??
+        panic("The editor registered no actions"));
+    await act(async () => {
+      // A link pressed twice, or a sign-out given up and asked for again.
+      const asked = [leave(), leave()];
+      held.answer();
+      expect(await Promise.all([finished, ...asked])).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 const CLOCK_STEP_MS = 1000;
 
 /** Lets time pass; the digest lets the answers of each step arrive. */
@@ -1603,12 +2017,39 @@ describe("a save the server ended with an error", () => {
       "session-token",
       "session-token",
       "session-token",
-      "recovered",
     ]);
+    expect(session().state).toMatchObject({ sessionToken: "recovered" });
 
     const sent = server.checkpoints.length;
     await passTime(10 * SAVE_RETRY_MAX_MS);
     expect(server.checkpoints).toHaveLength(sent);
+
+    // Leaving right after publishes the text that was sent again.
+    const { finished } = await startLeave(session);
+    await passTime(CLOCK_STEP_MS);
+    expect(await finished).toBe(true);
+    expect((await sentTexts()).at(-1)).toBe(EARLIER);
+    expect(server.finalizedRequests).toHaveLength(1);
+  });
+
+  test("leaves what is typed while it is sent again to a save of its own", async () => {
+    const { sentTexts, server, session, type } = await failedSave();
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise, confirmed("newer"));
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect(await sentTexts()).toEqual([EARLIER, EARLIER, EARLIER]);
+
+    type(LATE);
+    act(() => session().handleChange());
+    expect(asksBeforeClosing()).toBe(true);
+    answer.resolve(confirmed("recovered"));
+    await passTime(SAVE_RETRY_MAX_MS);
+
+    expect((await sentTexts()).slice(3)).toEqual([`${EARLIER}${LATE}`]);
+    expect((await sentCheckpoints(server)).at(3)?.at(0)).toBe("recovered");
+    expect(session().state).toMatchObject({ sessionToken: "newer" });
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    expect(asksBeforeClosing()).toBe(false);
   });
 
   test("is followed by what was typed since", async () => {
@@ -2033,6 +2474,78 @@ test("a leave whose finish fails answers everyone who asked, and can be asked ag
   });
   expect(server.finalizedRequests).toHaveLength(3);
   expect(server.onClose).toHaveBeenCalledTimes(1);
+});
+
+test("a leave with no room for the version stays and says why, each time it is asked", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  type(EARLIER);
+  // The second leave has nothing new to save.
+  for (const attempt of [1, 2]) {
+    const addToast = jest.spyOn(stellaToast, "add");
+    try {
+      server.finalizeFailures.push(
+        Response.json(
+          { message: "Full.", code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+          { status: 413 },
+        ),
+      );
+      // db-await-in-loop: the second leave follows the refusal of the first
+      const refused = await startLeave(session);
+      await act(async () => {
+        expect(await refused.finished).toBe(false);
+      });
+      expect(server.finalizedRequests).toHaveLength(attempt);
+      expect(server.onClose).not.toHaveBeenCalled();
+      expect(session().state.status).toBe("editing");
+      expect(server.autosaveStatuses.at(-1)).toBe("storageFull");
+      // The text is stored: only the version is missing.
+      expect(await sentTexts()).toEqual([EARLIER]);
+      expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+        expect.objectContaining({
+          title: messages.folio.notSavedStorageFull,
+          description: messages.folio.storageFullVersionDescription,
+          type: "error",
+        }),
+      ]);
+    } finally {
+      addToast.mockRestore();
+    }
+  }
+
+  type(LATE);
+  const finished = await startLeave(session);
+  await act(async () => {
+    expect(await finished.finished).toBe(true);
+  });
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+  expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+});
+
+test("a leave refused as too large, without a word about storage, names no full storage", async () => {
+  const { server, session, type } = await openLateEditor();
+  type(EARLIER);
+  const addToast = jest.spyOn(stellaToast, "add");
+  try {
+    server.finalizeFailures.push(
+      Response.json({ message: "Too large." }, { status: 413 }),
+    );
+    const refused = await startLeave(session);
+    await act(async () => {
+      expect(await refused.finished).toBe(false);
+    });
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(session().state.status).toBe("editing");
+    expect(server.autosaveStatuses).not.toContain("storageFull");
+    expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+      expect.objectContaining({
+        title: messages.folio.editSaveFailedTitle,
+        type: "error",
+      }),
+    ]);
+  } finally {
+    addToast.mockRestore();
+  }
 });
 
 test("each save of a leave names the acceptances whose text it holds", async () => {
@@ -2602,6 +3115,55 @@ test.each(["account", "organization"])(
     }
   },
 );
+
+test("an open document keeps its text while no organization is open and stores it once its own is open again", async () => {
+  const {
+    claimPage,
+    currentPageHold,
+    memberOfSession,
+    readSessionForPage,
+    setPageHost,
+  } = await import("@/lib/account/page-document");
+  const { testPageHost } =
+    await import("@/lib/account/page-document.test-fixtures");
+  const { isTypedTextHeld } = await import("@/hooks/typed-text");
+  // Only a page with typed text stays without an organization.
+  setPageHost(testPageHost({ isTypedTextHeld }));
+  try {
+    claimPage(memberOfSession(MEMBER_SESSION));
+    const { sentTexts, server, session, type } = await openLateEditor();
+    const readSession = async (activeOrganizationId: string | null) => {
+      const shown = await readSessionForPage({
+        read: async () => ({
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId },
+        }),
+        shown: () => MEMBER_SESSION,
+      });
+      server.queryClient.setQueryData(sessionOptions.queryKey, shown);
+    };
+    type(EARLIER);
+    await act(async () => await readSession(null));
+    expect(currentPageHold()).toEqual({ reason: "no-organization" });
+    type(LATE);
+    await act(async () => await session().flushPendingChanges());
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+
+    await act(
+      async () =>
+        await readSession(MEMBER_SESSION.session.activeOrganizationId),
+    );
+    expect(currentPageHold()).toBeNull();
+    await act(async () => await session().flushPendingChanges());
+    await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("synced"));
+    const stored = (await sentTexts()).at(-1);
+    expect(stored).toContain(EARLIER);
+    expect(stored).toContain(LATE);
+  } finally {
+    setPageHost(null);
+  }
+});
 
 test("a held page still shows the original organization but waits for its return before saving", async () => {
   const {

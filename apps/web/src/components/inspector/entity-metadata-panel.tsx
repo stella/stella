@@ -1,7 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
 import {
-  lazy,
-  Suspense,
   useCallback,
   useOptimistic,
   useRef,
@@ -10,6 +8,7 @@ import {
 } from "react";
 
 import {
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -24,27 +23,36 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { CheckIcon, SparklesIcon as Sparkles } from "@stll/ui/icons";
+import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { FramePart } from "@/components/frame-part";
 import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   MetadataBlank,
+  MetadataFold,
+  MetadataGrid,
   MetadataRow,
   revealFold,
 } from "@/components/inspector/metadata-section";
 import { UnusualFileProperties } from "@/components/inspector/unusual-file-properties";
 import { useUnusualFileProperties } from "@/components/inspector/use-unusual-file-properties";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LoadingAnnouncement,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
 import { CreateProperty } from "@/components/workspaces/create-property";
 import { EditableField } from "@/components/workspaces/editable-field";
 import { Justification } from "@/components/workspaces/justification";
+import { LinksSection } from "@/components/workspaces/tasks/task-links";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -70,6 +78,7 @@ import {
 import { invalidateEveryEntity } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
+import { entityTaskLinksOptions } from "@/lib/workspaces/queries/tasks";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import {
   selectJustificationByFieldId,
@@ -78,10 +87,10 @@ import {
 
 // Off the startup path: the panel opens with every document, while the
 // section is a collapsed list most readers never expand.
-const SimilarDocumentsSection = lazy(async () => {
+const loadSimilarDocuments = async () => {
   const m = await import("@/components/inspector/similar-documents-section");
   return { default: m.SimilarDocumentsSection };
-});
+};
 
 type AiFieldClickArgs = {
   fieldId: string;
@@ -214,7 +223,24 @@ const EntityMetadataContent = ({
       workflowView satisfies never;
       panic("Unhandled workflow query state");
   }
-  const filePropertiesOpenState = useState(false);
+  // A property save gives the file a fresh field and remounts this panel.
+  // Keep the disclosure with its tab, while editor drafts stay field-local.
+  const propertiesOpen = useInspectorTabsStore((state) =>
+    state.tabs.some(
+      (tab) =>
+        tab.type === "pdf" && tab.id === fileFieldId && tab.filePropertiesOpen,
+    ),
+  );
+  const filePropertiesOpenState = [
+    propertiesOpen,
+    (open: boolean) => {
+      if (fileFieldId !== null) {
+        useInspectorTabsStore
+          .getState()
+          .setFilePropertiesOpen(fileFieldId, open);
+      }
+    },
+  ] as const;
   const hiddenTextOpenState = useState(false);
   const filePropertiesFold = useRef<HTMLDivElement>(null);
   const hiddenTextFold = useRef<HTMLDivElement>(null);
@@ -521,18 +547,21 @@ const EntityMetadataContent = ({
     if (handleJustifyClick) {
       return (
         <div
-          className={cn("rounded-md", isActive && "bg-accent")}
+          className={cn(
+            "col-span-full grid grid-cols-subgrid rounded-md",
+            isActive && "bg-accent",
+          )}
           key={field.id + field.propertyId}
         >
           <Button
             aria-pressed={isActive}
-            className="flex w-full"
+            className="col-span-full grid w-full grid-cols-subgrid"
             onClick={handleJustifyClick}
             variant="plain"
           >
             <span
               className={cn(
-                "block w-full rounded-md",
+                "col-span-full grid w-full grid-cols-subgrid rounded-md",
                 !isActive && "hover:bg-accent",
               )}
             >
@@ -540,7 +569,7 @@ const EntityMetadataContent = ({
             </span>
           </Button>
           {isActive && activeJustification && fileFieldId !== null && (
-            <div className="mx-2 mb-2 max-h-48 overflow-y-auto border-s-2 ps-3">
+            <div className="col-span-full mx-2 mb-2 max-h-48 overflow-y-auto ps-3">
               <div className="text-muted-foreground mb-1 text-xs font-medium">
                 {t("workspaces.justification")}
               </div>
@@ -558,13 +587,24 @@ const EntityMetadataContent = ({
         </div>
       );
     }
-    return <div key={field.id + field.propertyId}>{fieldBody}</div>;
+    return (
+      <div
+        className="col-span-full grid grid-cols-subgrid"
+        key={field.id + field.propertyId}
+      >
+        {fieldBody}
+      </div>
+    );
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <WorkflowQueryFeedback view={workflowView} />
-      <QueryViewFeedback view={versionsDataView} />
+      {/* The rows below are drawn already: only a failure stands over them. */}
+      {workflowView.type !== "pending" && (
+        <WorkflowQueryFeedback view={workflowView} />
+      )}
+      {versionsDataView.type === "pending" && <LoadingAnnouncement />}
+      <SettledQueryViewFeedback view={versionsDataView} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <UnusualFileProperties
           onOpen={({ type }) => {
@@ -579,51 +619,65 @@ const EntityMetadataContent = ({
           }}
           unusual={unusual}
         />
-        <div className="flex flex-col px-2 py-3">
-          {/* A person is shown as a person here, the same as everywhere else
+        <MetadataGrid>
+          <div className="grid grid-cols-subgrid px-2 py-3">
+            {/* A person is shown as a person here, the same as everywhere else
               in the app; a bare name in a panel of machine fields read as one
               more string. Version and its timestamp answer the same question
               ("which revision am I looking at, and when"), so they share a
               row instead of being read as two unrelated facts. */}
-          <PersonRow
-            label={t("inspector.metadata.lastUpdatedBy")}
-            person={currentVersion?.author ?? null}
-          />
-          <ReadOnlyRow
-            label={t("common.version")}
-            title={
-              updatedAtIso === null
-                ? undefined
-                : formatFullTimestamp(updatedAtIso)
-            }
-            trailing={
-              documentReference === null ? null : (
-                <DocumentReferenceChip reference={documentReference} />
-              )
-            }
-            value={
-              versionLabel === null || updatedAtIso === null
-                ? versionLabel
-                : `${versionLabel} · ${formatRelativeTime(updatedAtIso)}`
-            }
-          />
-          {currentVersion?.browserDownload ? (
-            <BrowserDownloadRows origin={currentVersion.browserDownload} />
-          ) : null}
-        </div>
+            <PersonRow
+              label={t("inspector.metadata.lastUpdatedBy")}
+              isPending={versionsDataView.type === "pending"}
+              person={currentVersion?.author ?? null}
+            />
+            <ReadOnlyRow
+              isPending={versionsDataView.type === "pending"}
+              label={t("common.version")}
+              title={
+                updatedAtIso === null
+                  ? undefined
+                  : formatFullTimestamp(updatedAtIso)
+              }
+              trailing={
+                documentReference === null ? null : (
+                  <DocumentReferenceChip reference={documentReference} />
+                )
+              }
+              value={
+                versionLabel === null || updatedAtIso === null
+                  ? versionLabel
+                  : `${versionLabel} · ${formatRelativeTime(updatedAtIso)}`
+              }
+            />
+            {currentVersion?.browserDownload ? (
+              <BrowserDownloadRows origin={currentVersion.browserDownload} />
+            ) : null}
+          </div>
 
-        {/* What the matter records about the document is what people come
+          {/* What the matter records about the document is what people come
             for, so it stands above what the file says about itself. One list:
             the sparkle says which columns AI filled. */}
-        {columnFields.length > 0 && (
-          <section className="border-t py-3">
-            <Heading className="mx-4 mb-1.5" level={3} variant="label">
-              {t("inspector.metadata.matterColumnsHeading")}
-            </Heading>
-            <div className="flex flex-col px-2">
-              {columnFields.map(renderField)}
-            </div>
-          </section>
+          {columnFields.length > 0 && (
+            <section className="grid grid-cols-subgrid border-t py-3">
+              <Heading
+                className="col-span-full mx-4 mb-1.5"
+                level={3}
+                variant="label"
+              >
+                {t("inspector.metadata.matterColumnsHeading")}
+              </Heading>
+              <div className="col-span-full grid grid-cols-subgrid px-2">
+                {columnFields.map(renderField)}
+              </div>
+            </section>
+          )}
+        </MetadataGrid>
+        {entity.kind === "document" && (
+          <DocumentTaskLinks
+            workspaceId={workspaceId}
+            entityId={entity.entityId}
+          />
         )}
         <DocumentCitationsPanelSection
           entity={entity}
@@ -632,12 +686,18 @@ const EntityMetadataContent = ({
         />
         {fileFieldId !== null && (
           <>
-            <Suspense fallback={null}>
-              <SimilarDocumentsSection
-                entityId={entity.entityId}
-                workspaceId={workspaceId}
-              />
-            </Suspense>
+            <FramePart
+              load={loadSimilarDocuments}
+              place="quiet"
+              pending={
+                <MetadataFold
+                  title={t("inspector.metadata.similarDocuments.heading")}
+                >
+                  {null}
+                </MetadataFold>
+              }
+              props={{ entityId: entity.entityId, workspaceId }}
+            />
             <HiddenTextSection
               entityId={entity.entityId}
               fieldId={fileFieldId}
@@ -664,6 +724,56 @@ const EntityMetadataContent = ({
         {extractionAction}
       </div>
     </div>
+  );
+};
+
+const DocumentTaskLinks = ({
+  workspaceId,
+  entityId,
+}: {
+  workspaceId: string;
+  entityId: string;
+}) => {
+  const t = useTranslations();
+  const links = useInfiniteQuery(entityTaskLinksOptions(workspaceId, entityId));
+  const view = queryView(links);
+  useQueryViewError(view, "DocumentTaskLinks:links");
+  if (view.type !== "items") {
+    return null;
+  }
+  const rows = view.items.pages.flatMap((page) => page.items);
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-label={t("tasks.links")}>
+      <Heading level={3} variant="label" className="mx-4 my-2">
+        {t("tasks.links")}
+      </Heading>
+      <LinksSection
+        workspaceId={workspaceId}
+        linkedTo={rows.flatMap(({ targetEntityId, sourceEntity }) =>
+          targetEntityId === entityId && sourceEntity ? [{ sourceEntity }] : [],
+        )}
+        linkedFrom={rows.flatMap(({ sourceEntityId, targetEntity }) =>
+          sourceEntityId === entityId && targetEntity ? [{ targetEntity }] : [],
+        )}
+      />
+      {links.hasNextPage && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={links.isFetching}
+          disabledReason={t("common.loading")}
+          loading={links.isFetchingNextPage}
+          onClick={() =>
+            detached(links.fetchNextPage(), "document-task-links.next-page")
+          }
+        >
+          {t("common.loadMore")}
+        </Button>
+      )}
+    </section>
   );
 };
 
@@ -711,28 +821,36 @@ const DocumentCitationsPanelSection = ({
   );
 };
 
+/** A value on its way, on the value's own line. */
+const ValuePending = () => <Skeleton className="h-5 w-28" />;
+
 type PersonRowProps = {
+  isPending: boolean;
   label: string;
   person: { id: string; name: string; image: string | null } | null;
 };
 
-const PersonRow = ({ label, person }: PersonRowProps) => (
-  <MetadataRow label={label}>
-    {person === null ? (
-      <MetadataBlank />
-    ) : (
-      <UserIdentity
-        avatarClassName="size-5 shrink-0 text-[0.5625rem]"
-        className="min-w-0"
-        image={person.image}
-        name={person.name}
-        nameClassName="text-sm"
-      />
-    )}
-  </MetadataRow>
-);
+const PersonRow = ({ isPending, label, person }: PersonRowProps) => {
+  const blank = isPending ? <ValuePending /> : <MetadataBlank />;
+  return (
+    <MetadataRow label={label}>
+      {person === null ? (
+        blank
+      ) : (
+        <UserIdentity
+          avatarClassName="size-5 shrink-0 text-(length:--avatar-initials-xs)"
+          className="min-w-0"
+          image={person.image}
+          name={person.name}
+          nameClassName="text-sm"
+        />
+      )}
+    </MetadataRow>
+  );
+};
 
 type ReadOnlyRowProps = {
+  isPending?: boolean;
   label: string;
   value: ReactNode;
   title?: string | undefined;
@@ -740,8 +858,14 @@ type ReadOnlyRowProps = {
   trailing?: ReactNode;
 };
 
-const ReadOnlyRow = ({ label, value, title, trailing }: ReadOnlyRowProps) => {
-  const content = value ?? <MetadataBlank />;
+const ReadOnlyRow = ({
+  isPending = false,
+  label,
+  value,
+  title,
+  trailing,
+}: ReadOnlyRowProps) => {
+  const content = value ?? (isPending ? <ValuePending /> : <MetadataBlank />);
   return (
     <MetadataRow label={label}>
       <span className="flex flex-wrap items-center gap-1.5">

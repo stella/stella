@@ -96,7 +96,7 @@ test("previews an e-akta dossier uploaded under a generic type, and search reads
         fileName: "végzés.pdf",
         text: expect.stringContaining(marker),
         status: "readable",
-        textFormat: "markdown",
+        textFormat: "plain",
         part: {
           part: "document:1",
           fileName: "végzés.pdf",
@@ -180,7 +180,7 @@ test("previews a ZEPf container stored as a generic ZIP", async () => {
       fileName: "rozhodnutie.pdf",
       text: expect.stringContaining(marker),
       status: "readable",
-      textFormat: "markdown",
+      textFormat: "plain",
       part: {
         part: "document:1",
         fileName: "rozhodnutie.pdf",

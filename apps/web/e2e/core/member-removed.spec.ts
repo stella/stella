@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
@@ -22,6 +23,7 @@ import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { nameSignedInUser, signInWithEmailOtp } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
 
@@ -140,16 +142,16 @@ test(
       await page
         .getByRole("menuitem", { name: "Remove member", exact: true })
         .click(ready);
-      const dialog = page.getByRole("alertdialog", { name: "Remove member" });
-      const confirm = dialog.getByRole("button", {
-        name: "Remove member",
-        exact: true,
+      const question = typedConfirmation({
+        action: "Remove member",
+        field: "member",
+        page,
+        text: COLLEAGUE,
       });
-      await expect(confirm).toBeDisabled(ready);
-      await dialog
-        .getByRole("textbox", { name: `Type ${email} to confirm` })
-        .fill(email);
-      await confirm.click(ready);
+      await expect(question.dialog).toContainText(email, ready);
+      await expect(question.confirm).toBeDisabled(ready);
+      await question.field.fill(COLLEAGUE);
+      await question.confirm.click(ready);
       await expect(page.getByText("Member removed").first()).toBeVisible(ready);
       await expect(memberRow).toHaveCount(0, ready);
       const remaining = await readOrganizationMembers(request);
@@ -159,9 +161,9 @@ test(
       // Their session ended with it, so what they save now is refused.
       browserErrors.expectCaptured(/status of 401 \(Unauthorized\)/u);
       await nameField.press("Enter");
-      await expect(theirs.getByText("Session expired").first()).toBeVisible(
-        ready,
-      );
+      await expect(
+        theirs.getByText(messages.session.expiredDescription).first(),
+      ).toBeVisible(ready);
       expect((await readTask()).name).toBe(RENAMED);
       const refused = await apiAnswer(member.api, {
         method: "GET",

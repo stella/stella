@@ -37,7 +37,7 @@ export const isReportExportErrorCode = (
  */
 export const SWITCHED_OFF_ON_COMPUTER = {
   [AI_FAILURE_CODES.local_runner_turned_off]:
-    "“Agents on your computer” was turned off, so the agent stopped. Turn it " +
+    "“AI on your computer” was turned off, so the work stopped. Turn it " +
     "on in Settings, then try again.",
   [CHAT_LOCAL_RUN_REFUSAL.organizationOff]:
     "Your organization does not allow AI to run on members' computers.",

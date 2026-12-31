@@ -15,7 +15,9 @@ import { SettingsPagePending } from "@/routes/_protected.settings/-components/se
  * the search field, then the groups. The page fills the search slot with
  * the live field and the groups with the live lists; the pending phase with
  * the field's face, each
- * group's real heading over placeholder rows, in the page's order.
+ * group's real heading over placeholder rows, in the page's order. How many
+ * apps are connected is not known yet, so what stands under them arrives with
+ * the page.
  */
 
 type ConnectionsPageShellProps = {
@@ -74,13 +76,6 @@ const ConnectionsPendingView = () => {
             />
           </RowsSection>
         ))}
-        <RowsSection title={label("settings.connections.computer")}>
-          <RowsSkeleton description={{ type: "skeleton" }} control="button" />
-          <RowsSkeleton
-            title={label("settings.connections.developerTitle")}
-            control="button"
-          />
-        </RowsSection>
       </ConnectionsPageShell>
     </SettingsPagePending>
   );

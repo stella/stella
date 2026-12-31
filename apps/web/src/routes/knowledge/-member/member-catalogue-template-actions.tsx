@@ -5,6 +5,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -25,7 +26,7 @@ import {
   TEMPLATE_INTENT_TITLE_KEYS,
   type TemplateIntent,
 } from "@/lib/knowledge/catalogue-intent";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { UseTemplateDialog } from "@/routes/knowledge/-components/use-template-dialog";
@@ -199,22 +200,29 @@ export const MemberCatalogueTemplateActions = ({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={confirming === null}
-              disabledReason={t("common.chooseAction")}
-              onClick={() => {
-                const act = confirming;
-                settle();
-                if (act !== null) {
-                  detached(run(act), "knowledge-catalogue.run");
-                }
-              }}
-            >
-              {t("common.confirm")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  disabled={confirming === null}
+                  disabledReason={t("common.chooseAction")}
+                  onClick={() => {
+                    const act = confirming;
+                    settle();
+                    if (act !== null) {
+                      detached(run(act), "knowledge-catalogue.run");
+                    }
+                  }}
+                >
+                  {t("common.confirm")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </DialogPopup>
       </Dialog>

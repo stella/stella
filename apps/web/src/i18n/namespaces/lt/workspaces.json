@@ -79,10 +79,12 @@
     "rotateAddress": "Pakeisti adresą",
     "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
     "rotateTitle": "Pakeisti {address}?",
+    "senderNotVerified": "nepatvirtintas",
     "senderUnconfirmed": "Šis laiškas iš tikrųjų gali būti ne iš <address>{sender}</address>.",
     "sentAt": "Išsiųsta",
     "sentTo": "Kam: <name>{recipients}</name>",
     "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
+    "sentWithShown": "Rodoma {shown, number} iš {total, number}",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
     "states": {
       "handled": "Sutvarkyta"
@@ -93,13 +95,19 @@
     "uploadedFile": "Įkeltas el. laiško failas"
   },
   "eInvoice": {
+    "adjustment": "Koregavimas",
+    "allowance": "Nuolaida",
+    "allowanceTotal": "Nuolaidų suma",
     "alreadyClaimedGross": "Jau išskaičiuota su PVM",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pridėti failai",
     "bankCode": "Banko kodas",
     "batchPosition": "Dokumentas {position, number} iš {count, number}",
     "bic": "BIC kodas",
+    "charge": "Priemoka",
+    "chargeTotal": "Priemokų suma",
     "customer": "Pirkėjas",
+    "documentAdjustments": "Dokumento koregavimai",
     "documentTitleNumbered": "{documentType, select, invoice {Sąskaita faktūra {number}} creditNote {Kreditinė sąskaita faktūra {number}} debitNote {Debetinė sąskaita faktūra {number}} advance {Išankstinė sąskaita faktūra {number}} other {Dokumentas {number}}}",
     "documentTypes": {
       "advance": "Išankstinė sąskaita faktūra",
@@ -114,6 +122,7 @@
     "issueDate": "Išrašymo data",
     "lineId": "Nr.",
     "lineItems": "Eilutės",
+    "lineNetTotal": "Eilučių suma be PVM",
     "linesShown": "Rodoma {shown, number} iš {count, plural, one {# eilutės} few {# eilučių} many {# eilutės} other {# eilučių}}",
     "netAmount": "Suma be PVM",
     "netTotal": "Iš viso be PVM",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Apmokėjimo terminas",
     "paymentMeansCode": "Mokėjimo būdo kodas",
     "paymentReference": "Mokėjimo paskirtis",
+    "paymentTermDate": "Mokėjimo sąlygose nurodyta data",
+    "precedingInvoice": "Ankstesnė sąskaita faktūra",
     "prepaidAmount": "Sumokėta avansu",
     "quantity": "Kiekis ir matavimo vienetas",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,11 +239,16 @@
     "deleteVersion": "Ištrinti versiją",
     "descriptionPlaceholder": "Pridėti pastabą apie šią versiją…",
     "displayFailed": "Šio failo nepavyko parodyti.",
+    "displayProtected": "Šis dokumentas apsaugotas slaptažodžiu. Pašalinkite slaptažodį programoje „Word“ ir iš naujo įkelkite failą.",
+    "displayTextPartial": "Programai stella pavyko perskaityti tik dalį teksto. Atsakymai gali būti neišsamūs.",
+    "displayTextPending": "Skaitomas tekstas…",
+    "displayTooLarge": "Šis dokumentas per didelis, kad jį būtų galima čia parodyti.",
+    "displayUnavailable": "Šio dokumento čia parodyti negalima. Failas nepakeistas.",
+    "displayWrongType": "Šis failas nėra „Word“ dokumentas (.docx).",
     "documentActions": "Veiksmai su dokumentu",
     "downloadRedline": "Atsisiųsti redline",
     "dropToUploadVersion": "Vilkite, kad įkeltumėte kaip naują versiją",
-    "editLatestVersionDescription": "Tai ne dabartinė versija. Norėdami redaguoti ją naršyklėje, pirma padarykite ją naujausia versija, tada atrakinkite redagavimui.",
-    "editLatestVersionTitle": "Padarykite šią naujausia versija, kad galėtumėte redaguoti",
+    "fileUnchanged": "Failas nepakeistas.",
     "generatingRedline": "Generuojamas pakeitimų palyginimas…",
     "hideVersionList": "Slėpti versijų istoriją",
     "inspectMode": "Tikrinti",
@@ -247,6 +263,8 @@
     "noFileInVersion": "Šioje versijoje failo nėra",
     "noFullScreenPreview": "Šio tipo failas neturi viso ekrano peržiūros.",
     "noLabel": "Nėra žymės",
+    "olderVersionShown": "{version, number} versija. Dabartinė yra {currentVersion, number} versija.",
+    "openCurrent": "Atidaryti dabartinę",
     "peopleInDocument": "{count, plural, one {Dokumente # žmogus} few {Dokumente # žmonės} many {Dokumente # žmogaus} other {Dokumente # žmonių}}",
     "recoveryDraftExpiry": "Kopiją galite atsisiųsti iki {expiresAt}.",
     "recoveryDraftKeptUntil": "Saugomas iki {keptUntil}",
@@ -270,8 +288,10 @@
     "uploadedAs": "Įkelta pavadinimu {name}",
     "uploadedBy": "Įkėlė",
     "versionHistory": "Versijų istorija",
+    "versionUnknown": "Nepavyko patikrinti, ar tai dabartinė versija.",
     "viewVersionHistory": "Rodyti informaciją ir istoriją",
     "viewing": "Peržiūrima",
+    "wordOpenFailed": "Šio dokumento čia nepavyko atidaryti.",
     "wordsAdded": "žodžių pridėta",
     "wordsRemoved": "žodžių pašalinta"
   },
@@ -400,7 +420,6 @@
     "conflict": {
       "changed": "Failas SharePoint pasikeitė anksčiau, nei ten pateko čia išsaugota versija. Ta versija lieka versijų istorijoje.",
       "changedInSharepoint": "Šis failas SharePoint pasikeitė. Naujesnė versija bus pridėta baigus redaguoti.",
-      "choose": "Pasirinkti",
       "compareDescription": "Išsaugoti SharePoint versijos ir čia išsaugotos versijos palyginimą kaip versiją peržiūrai. Dabartinė versija nesikeičia.",
       "compared": "Palyginimas išsaugotas kaip versija {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# sekamo pakeitimo nepavyko nei priimti, nei atmesti, todėl liko palygintose versijose.} few {# sekamų pakeitimų nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.} many {# sekamo pakeitimo nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.} other {# sekamų pakeitimų nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.}}",
@@ -619,7 +638,7 @@
       "high": "Aukštas",
       "low": "Žemas",
       "medium": "Vidutinis",
-      "none": "Nėra",
+      "none": "Be prioriteto",
       "urgent": "Skubu"
     },
     "queue": {
@@ -684,6 +703,7 @@
   "workspaces": {
     "alreadyVerified": "Šis šaltinis jau patikrintas.",
     "archivedReadOnly": "Ši byla archyvuota ir yra tik skaitoma.",
+    "byClient": "Pagal klientą",
     "calculations": {
       "choose": "Apskaičiuoti",
       "kinds": {
@@ -709,21 +729,51 @@
       "reasonPlaceholder": "Pakeitimo priežastis (neprivaloma)"
     },
     "copyToMatter": {
+      "alreadyMoved": "Jau perkelta: {name}",
+      "alreadyMovedMore": "Jau perkelta: {name} ir dar {count, number}",
       "copied": "Nukopijuota į bylą",
+      "copiedCount": "Į bylą „{matter}“ nukopijuota: {count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
+      "copiedTo": "Nukopijuota į bylą „{matter}“",
+      "copiedWithoutFiles": "Be {count, plural, =1 {failo} one {failų} few {failų} many {failų} other {failų}} {files}.",
+      "copiedWithoutValues": "Be {count, plural, =1 {šio stulpelio} one {šių stulpelių} few {šių stulpelių} many {šių stulpelių} other {šių stulpelių}} duomenų: {columns}.",
       "copyOption": "Kopijuoti (palikti originalą)",
       "description": "Kopijuoti arba perkelti \"{name}\" į kitą bylą",
       "descriptionCount": "Kopijuoti arba perkelti {count, plural, one {# elementą} few {# elementus} other {# elementų} many {# elementų}} į kitą bylą",
       "dragFolder": "Vilkite, kad perkeltumėte aplanką",
+      "fileInColumn": "{fileName} (stulpelyje „{columnName}“)",
+      "fileLost": "Failas „{fileName}“ būtų prarastas: byloje „{matter}“ nėra stulpelio „{columnName}“.",
+      "fileLostUnnamed": "Failas „{fileName}“ būtų prarastas: kitoje byloje nėra stulpelio „{columnName}“.",
+      "fileWithoutColumn": "Failo \"{fileName}\" negalima perkelti, nes kitoje byloje nėra failų stulpelio \"{columnName}\". Galite kopijuoti: kopijoje šio failo nebus, originale liks viskas.",
+      "filesGroup": "{count, plural, =1 {Šis failas būtų prarastas} one {Šie failai būtų prarasti} few {Šie failai būtų prarasti} many {Šie failai būtų prarasti} other {Šie failai būtų prarasti}}:",
+      "filesLost": "{count, plural, =1 {Šis failas būtų prarastas, nes byloje „{matter}“ nėra jam skirto stulpelio} one {Šie failai būtų prarasti, nes byloje „{matter}“ nėra jiems skirtų stulpelių} few {Šie failai būtų prarasti, nes byloje „{matter}“ nėra jiems skirtų stulpelių} many {Šie failai būtų prarasti, nes byloje „{matter}“ nėra jiems skirtų stulpelių} other {Šie failai būtų prarasti, nes byloje „{matter}“ nėra jiems skirtų stulpelių}}:",
+      "filesLostUnnamed": "{count, plural, =1 {Šis failas būtų prarastas, nes kitoje byloje nėra jam skirto stulpelio} one {Šie failai būtų prarasti, nes kitoje byloje nėra jiems skirtų stulpelių} few {Šie failai būtų prarasti, nes kitoje byloje nėra jiems skirtų stulpelių} many {Šie failai būtų prarasti, nes kitoje byloje nėra jiems skirtų stulpelių} other {Šie failai būtų prarasti, nes kitoje byloje nėra jiems skirtų stulpelių}}:",
+      "filesStay": "Kopijoje {count, plural, =1 {šio failo nebus, originale jis liks} one {šių failų nebus, originale jie liks} few {šių failų nebus, originale jie liks} many {šių failų nebus, originale jie liks} other {šių failų nebus, originale jie liks}}.",
+      "filesWithoutColumn": "{count, plural, one {# failo} few {# failų} many {# failo} other {# failų}} negalima perkelti, nes kitoje byloje nėra jų failų stulpelių: {files}. Galite kopijuoti: kopijoje šių failų nebus, originale liks viskas.",
       "goToMatter": "Eiti į bylą",
+      "lossReason": "Byloje „{matter}“ nėra šiems duomenims skirtų stulpelių.",
+      "lossReasonUnnamed": "Kitoje byloje nėra šiems duomenims skirtų stulpelių.",
+      "lossTitle": "Perkeliant bus ištrinti šie duomenys",
       "menuItem": "Kopijuoti/Perkelti į bylą",
+      "mixedTitle": "Kai kurių elementų negalima perkelti be nuostolių",
+      "moreNames": "dar {count, number}",
+      "moreRows": "ir dar {count, number}",
+      "moveAndDelete": "Perkelti ir ištrinti duomenis",
       "moveButton": "Perkelti",
+      "moveCount": "Perkelti {count, plural, one {# elementą} few {# elementus} many {# elemento} other {# elementų}}",
+      "moveCountAndDelete": "Perkelti {count, plural, one {# elementą} few {# elementus} many {# elemento} other {# elementų}} ir ištrinti duomenis",
       "moveFolder": "Perkelti aplanką",
       "moveFolderTo": "Perkelti aplanką į",
       "moveOption": "Perkelti (ištrinti originalą)",
       "moved": "Perkelta į bylą",
+      "movedCount": "Į bylą „{matter}“ perkelta: {count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
+      "movedTo": "Perkelta į bylą „{matter}“",
       "noOtherMatters": "Nėra kitų bylų",
       "notMovedCount": "{count, plural, one {Neperkeltas # elementas} few {Neperkelti # elementai} many {Neperkelta # elemento} other {Neperkelta # elementų}}",
       "operation": "Veiksmas",
+      "refusedDocument": "Šio dokumento negalima perkelti",
+      "refusedFolder": "Šio aplanko negalima perkelti",
+      "refusedItem": "Šio elemento negalima perkelti",
+      "refusedSeveral": "Kai kurių elementų negalima perkelti",
       "rootFolder": "(Šakninis aplankas)",
       "sourceChanged": "Perkeliant elementas buvo pakeistas. Bandykite dar kartą.",
       "sourceFolderHoldsListItems": "Šiame aplanke yra sąrašui priklausančių elementų. Išimkite juos iš aplanko ir perkelkite jį dar kartą.",
@@ -745,7 +795,11 @@
       "unsavedOwnDesktopEdit": "Jūsų dokumento \"{documentName}\" pakeitimai, atlikti stella darbalaukio programoje, neišsaugoti kaip versija. Užbaikite redagavimą programoje. Jei to padaryti negalite, įkelkite kopiją iš savo kompiuterio kaip naują versiją ir perkelkite dokumentą vėliau.",
       "unsavedOwnDraft": "Turite dokumento \"{documentName}\" pakeitimų, kurie neišsaugoti kaip versija. Atidarykite dokumentą, išsaugokite arba atmeskite juos, tada perkelkite jį dar kartą.",
       "unsavedRecoveryDraft": "Dokumentas \"{documentName}\" turi įrašytą juodraštį stulpelyje \"{columnName}\", kurio kitoje byloje nėra. Pridėkite ten šį failų stulpelį, tada perkelkite dokumentą dar kartą.",
-      "unsavedSharedEdit": "Dokumente \"{documentName}\" yra bendrų pakeitimų, kurie neišsaugoti kaip versija. Atidarykite dokumentą, išsaugokite juos kaip versiją, tada perkelkite jį dar kartą."
+      "unsavedSharedEdit": "Dokumente \"{documentName}\" yra bendrų pakeitimų, kurie neišsaugoti kaip versija. Atidarykite dokumentą, išsaugokite juos kaip versiją, tada perkelkite jį dar kartą.",
+      "valuesAndFilesStay": "Kopijoje šių duomenų ir {count, plural, =1 {failo} one {failų} few {failų} many {failų} other {failų}} nebus, originale jie liks.",
+      "valuesGroup": "Šie duomenys būtų ištrinti:",
+      "valuesNotConfirmed": "Šis elementas neperkeltas. Kitoje byloje nėra {count, plural, =1 {šio stulpelio, todėl perkeliant būtų ištrinti jo} one {šių stulpelių, todėl perkeliant būtų ištrinti jų} few {šių stulpelių, todėl perkeliant būtų ištrinti jų} many {šių stulpelių, todėl perkeliant būtų ištrinti jų} other {šių stulpelių, todėl perkeliant būtų ištrinti jų}} duomenys: {columns}. Perkelkite jį dar kartą ir patvirtinkite.",
+      "valuesStay": "Kopijoje šių duomenų nebus, originale jie liks."
     },
     "create": {
       "matterName": "Bylos pavadinimas",
@@ -756,9 +810,22 @@
     "deleteFromMatter": "Ištrinti iš bylos…",
     "deleteItem": "Ištrinti elementą",
     "deleteItems": "Ištrinti {count, plural, one {# elementą} few {# elementus} other {# elementų} many {# elementų}}",
+    "deleteMatter": {
+      "changed": "Sąrašas ką tik pasikeitė. Patikrinkite jį ir patvirtinkite dar kartą.",
+      "changedToNobody": "Kažkas ką tik pasikeitė. Patvirtinkite dar kartą.",
+      "checkFailed": "Nepavyko patikrinti, ar yra nepaskelbtų pakeitimų.",
+      "checking": "Tikrinama, ar yra nepaskelbtų pakeitimų…",
+      "nextName": "{names}, {name}",
+      "own": "Bus ištrinti ir jūsų nepaskelbti pakeitimai.",
+      "people": "Bus ištrinti ir nepaskelbti pakeitimai: {names}",
+      "peopleAndMore": "Bus ištrinti ir nepaskelbti pakeitimai: {names} <more>ir dar {count, plural, one {# asmuo} few {# asmenys} many {# asmens} other {# asmenų}}</more>",
+      "title": "Ištrinti bylą „{name}“?",
+      "typeName": "Patvirtinkite įvesdami bylos pavadinimą",
+      "unnamed": "{count, plural, one {Bus ištrinti ir # kito asmens nepaskelbti pakeitimai.} few {Bus ištrinti ir # kitų asmenų nepaskelbti pakeitimai.} many {Bus ištrinti ir # kito asmens nepaskelbti pakeitimai.} other {Bus ištrinti ir # kitų asmenų nepaskelbti pakeitimai.}}",
+      "yours": "jūsų"
+    },
     "deleteUndoHint": "Kol matomas pranešimas, ištrynimą galima atšaukti. Užvėrus pranešimą, ištrinama visam laikui.",
     "deleteWorkspace": "Ištrinti bylą",
-    "deleteWorkspaceConfirmDescription": "Ar tikrai norite ištrinti šią bylą? Šio veiksmo negalima atšaukti.",
     "deletedItem": "Ištrinta: {name}",
     "deletingWorkspace": "Byla trinama",
     "documentNaming": {
@@ -790,6 +857,18 @@
     "emptyMatters": {
       "description": "Viskas apie vieno kliento bylą vienoje vietoje: dokumentai, terminai, laikas ir sąskaitos.",
       "title": "Sukurkite pirmąją bylą"
+    },
+    "endingText": {
+      "deleteAnyway": "Vis tiek ištrinti",
+      "documents": "{count, plural, one {Tai paveiks # dokumentą.} few {Tai paveiks # dokumentus.} many {Tai paveiks # dokumento.} other {Tai paveiks # dokumentų.}}",
+      "failed": "Nepavyko patikrinti, ar yra nepaskelbtų pakeitimų.",
+      "kept": "Čia įrašyta nepaskelbtų pakeitimų ({count, plural, =1 {autorius: {names}} one {autoriai: {names}} few {autoriai: {names}} many {autoriai: {names}} other {autoriai: {names}}}). Jei tęsite, {count, plural, =1 {autorius galės} one {autoriai galės} few {autoriai galės} many {autoriai galės} other {autoriai galės}} atsisiųsti savo pakeitimus šios bylos skiltyje „Įrašyti juodraščiai“ dar {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}. Paskui pakeitimai bus ištrinti.",
+      "keptOwn": "Čia įrašyti jūsų nepaskelbti pakeitimai. Jei tęsite, galėsite juos atsisiųsti šios bylos skiltyje „Įrašyti juodraščiai“ dar {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}. Paskui pakeitimai bus ištrinti.",
+      "lost": "{count, plural, =1 {Neįrašyta kopija (autorius: {names}) bus ištrinta visam laikui. Ji neišsaugoma.} one {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} few {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} many {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.} other {Neįrašytos kopijos (autoriai: {names}) bus ištrintos visam laikui. Jos neišsaugomos.}}",
+      "lostOwn": "Jūsų neįrašyta kopija bus ištrinta visam laikui. Ji neišsaugoma.",
+      "more": "{count, plural, one {dar # asmuo} few {dar # asmenys} many {dar # asmens} other {dar # asmenų}}",
+      "nothingDeletedYet": "Dar niekas neištrinta.",
+      "unnamed": "{count, plural, =1 {kažkas kitas} one {# kitas asmuo} few {# kiti asmenys} many {# kito asmens} other {# kitų asmenų}}"
     },
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",
     "fields": {
@@ -824,7 +903,6 @@
         "action": "Redaguoti darbalaukio programoje",
         "authRequiredDescription": "Prieš redaguodami darbalaukyje atnaujinkite stella ir prisijunkite iš naujo.",
         "authRequiredTitle": "Sesija baigėsi",
-        "draftConflict": "Prieš atmesdami juodraštį, atsisiųskite jį ir patikrinkite, ar kopija atsidaro.",
         "editInApplication": "Redaguoti programoje <bdi>{application}</bdi>",
         "editLocallyPrompt": "Redaguokite šį failą vietoje ir sinchronizuokite pakeitimus su stella.",
         "notOpenedDescription": "stella desktop nepatvirtino, kad atsidarė <bdi>{application}</bdi>. Paleiskite stella desktop ir bandykite dar kartą.",
@@ -856,7 +934,6 @@
         "signReason": "Pasirašymas naudoja jūsų kompiuteryje esantį sertifikatą, todėl vyksta stella desktop.",
         "update": "Atnaujinti stella desktop"
       },
-      "docxInspection": "Prieš bendrindami patikrinkite šią kopiją. Paslėpto formatavimo atvejai: {hidden}. Komentarai: {comments}. Metaduomenų laukai: {metadata}.",
       "docxInspectionUnavailable": "Nepavyko išanalizuoti šios kopijos. Prieš bendrindami ją patikrinkite.",
       "downloadAs": "Atsisiųsti kaip…",
       "downloadAsZip": "Atsisiųsti .zip failą",
@@ -988,7 +1065,36 @@
         "uploadAsNewDocumentHere": "Įkelti čia kaip naują dokumentą"
       },
       "versionUploadFailed": "Nepavyko įkelti versijos",
-      "versionUploaded": "Nauja versija įkelta"
+      "versionUploaded": "Nauja versija įkelta",
+      "wordDownload": {
+        "open": "Atidaryti „Word“",
+        "places": {
+          "body": "pagrindinis tekstas",
+          "comment": "komentaras",
+          "endnote": "galinė išnaša",
+          "equation": "lygtis",
+          "footer": "puslapio poraštė",
+          "footnote": "išnaša",
+          "header": "puslapio antraštė",
+          "textBox": "teksto laukas"
+        },
+        "recipient": "Juos matys visi, kam išsiųsite failą.",
+        "recipientHidden": "Jį matys visi, kam išsiųsite failą.",
+        "title": {
+          "all": "Dokumente dar yra pakeitimų, komentarų ir paslėpto teksto",
+          "changes": "Dokumente dar yra sekamų pakeitimų",
+          "changesComments": "Dokumente dar yra pakeitimų ir komentarų",
+          "changesHidden": "Dokumente dar yra pakeitimų ir paslėpto teksto",
+          "comments": "Dokumente dar yra komentarų",
+          "commentsHidden": "Dokumente dar yra komentarų ir paslėpto teksto",
+          "hidden": "Dokumente dar yra paslėpto teksto"
+        },
+        "where": {
+          "changes": "Pakeitimai: {places}",
+          "comments": "Komentarai: {places}",
+          "hidden": "Paslėptas tekstas: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Sutraukti visus aplankus",
@@ -1160,6 +1266,7 @@
         "title": "Ką norite stebėti?"
       }
     },
+    "manualRedactionTitle": "Pažymėtos sritys",
     "matterActions": "Bylos veiksmai",
     "matterInfo": "Bylos informacija",
     "mattersCount": "{count, plural, one {# byla} few {# bylos} many {# bylos} other {# bylų}}",
@@ -1258,8 +1365,8 @@
         "provenance": {
           "connected": "Naudojant prijungtą prieigą",
           "connectedBy": "Prijungė {user}",
-          "delegated": "Perdavė kitas agentas",
-          "delegatedBy": "Agentas perdavė naudotojo {user} vardu",
+          "delegated": "Pradėjo kita DI užduotis",
+          "delegatedBy": "Pradėjo naudotojui {user} skirta DI užduotis",
           "dispatched": "Paleido naudotojas",
           "dispatchedBy": "Paleido {user}",
           "dispatchedInChatBy": "{user} paleido pokalbyje",
@@ -1315,6 +1422,8 @@
       "totalThisWeek": "Viso šią savaitę",
       "upcomingTasks": "Būsima agenda"
     },
+    "partLoadNamed": "Nepavyko įkelti: {name}",
+    "partSearch": "Paieška",
     "parties": {
       "addParty": "Pridėti šalį",
       "changeClient": "Keisti klientą",
@@ -1372,8 +1481,8 @@
           "unreadable": "Nepavyko patikrinti, ar šiame faile yra paslėpto teksto, nes nepavyko perskaityti jo turinio. Įkelkite failą dar kartą arba paprašykite kitos kopijos."
         },
         "notYetChecked": "Paslėptas tekstas dar netikrintas.",
-        "onPage": "{page} puslapyje yra teksto, kurio nematote. „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
-        "onPages": "{count, plural, one {# puslapyje yra teksto, kurio nematote.} few {# puslapiuose yra teksto, kurio nematote.} many {# puslapio yra teksto, kurio nematote.} other {# puslapių yra teksto, kurio nematote.}} „stella“ jo nenaudoja DI atsakymuose. Programavimo agentas jūsų kompiuteryje jį vis tiek skaito.",
+        "onPage": "{page} puslapyje yra teksto, kurio nematote. „stella“ jo nenaudoja DI atsakymuose. DI jūsų kompiuteryje jį vis tiek skaito.",
+        "onPages": "{count, plural, one {# puslapyje yra teksto, kurio nematote.} few {# puslapiuose yra teksto, kurio nematote.} many {# puslapio yra teksto, kurio nematote.} other {# puslapių yra teksto, kurio nematote.}} „stella“ jo nenaudoja DI atsakymuose. DI jūsų kompiuteryje jį vis tiek skaito.",
         "reasons": {
           "clipped": "Nukirptas rėmelio krašto",
           "covered": "Uždengtas kito elemento",
@@ -1498,6 +1607,9 @@
     "playbooks": {
       "autoRun": "Automatinis vykdymas",
       "autoRunHint": "Automatiškai aptinka ir vykdo kiekvieną peržiūros vadovą, atitinkantį dokumentų tipus",
+      "autoRunNoMatch": "Šios bylos dokumentų neatitinka joks peržiūros vadovas",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# peržiūros vadovas neįvykdytas} few {# peržiūros vadovai neįvykdyti} many {# peržiūros vadovo neįvykdyta} other {# peržiūros vadovų neįvykdyta}}",
       "autoRunStarted": "Vykdoma {count, plural, one {# peržiūros vadovas} few {# peržiūros vadovai} many {# peržiūros vadovo} other {# peržiūros vadovų}}",
       "projection": "Rodyti rezultatus kaip",
       "projectionColumns": "Lentelės stulpeliai",
@@ -1547,6 +1659,8 @@
       "extractEntityType": "Išgauti informaciją",
       "extractionPlaceholder": "Aprašykite, ko ieškoti. Rašykite @, kad nurodytumėte kitą stulpelį.",
       "fileColumnCannotBeDeleted": "Failų stulpelis yra privalomas ir jo negalima pašalinti.",
+      "formatInUse": "{columnCount, select, one {{optionCount, select, one {Formato negalima pakeisti, kol stulpelio {columns} sąlyga naudoja parinktį {options}.} other {Formato negalima pakeisti, kol stulpelio {columns} sąlyga naudoja parinktis {options}.}}} other {{optionCount, select, one {Formato negalima pakeisti, kol stulpelių {columns} sąlygos naudoja parinktį {options}.} other {Formato negalima pakeisti, kol stulpelių {columns} sąlygos naudoja parinktis {options}.}}}}",
+      "formatInUseRestore": "Atkurti pradinį formatą",
       "ifNoMatchFound": "Jei atitikmuo nerastas",
       "keepEmpty": "Palikti tuščią",
       "markAllAsLocked": "Užrakinti visus langelius",
@@ -1560,6 +1674,9 @@
       "newColumnName": "Stulpelio pavadinimas",
       "noPropertiesFound": "Savybių nerasta",
       "noRowsToProcess": "Nėra apdorotinų eilučių.",
+      "optionInUse": "{columnCount, select, one {Ją naudoja stulpelio {columns} sąlyga.} other {Ją naudoja stulpelių {columns} sąlygos.}}",
+      "optionInUseRestore": "Atkurti parinktį",
+      "optionInUseRestoreName": "Atkurti pradinį pavadinimą",
       "optionsLabel": "Parinktys",
       "person": "Asmuo",
       "readingFrom": "DI skaito iš",

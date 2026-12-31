@@ -352,6 +352,16 @@ describe("runner cycle and loop wiring", () => {
         "test-source": INGESTION_STOP_KIND.ADAPTER_ERROR,
       },
     });
+    const identity = await run(async () =>
+      pipelineStop(INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE),
+    );
+    expect(identity).toMatchObject({
+      stalledAdapterCount: 1,
+      adapterStuckCount: 1,
+      stalledAdapterStopKinds: {
+        "test-source": INGESTION_STOP_KIND.DETAIL_IDENTITY_FAILURE,
+      },
+    });
     const recovered = await run(async () => ({
       ...pipelineStop(INGESTION_STOP_KIND.INTERNAL_ERROR),
       pagesProcessed: 1,
