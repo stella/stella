@@ -346,6 +346,7 @@ test.each([
   "a X i Y w text",
   "body a i b i text",
   "proměnné x y z q text",
+  "Toto je a b c d text.",
   "lit. b i d w zw.",
   "lit. c i e w zw.",
   "zkratka P D P K T text",

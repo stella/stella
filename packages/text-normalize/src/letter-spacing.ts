@@ -445,8 +445,6 @@ const interruptsTracking = (
 };
 
 const VOWEL = /[aeiouy]/iu;
-/** Variables and labels (`x y z q`): every word writes `u` after a `q`. */
-const BARE_Q = /q(?!u)/iu;
 
 /**
  * Capitals tracked unevenly (`H A T Á R O ZA T`): the run is a word's part. A
@@ -475,12 +473,22 @@ const MIN_CAPITAL_WORD = 6;
  * one-letter words spell none; whatever else the published reading joined
  * stays joined.
  */
-const spellsWord = (word: string): boolean =>
-  (VOWEL.test(normalizeUnicode(word, "NFD")) ||
-    (word.length > STRONG_RUN_LETTERS && word !== word.toUpperCase())) &&
-  !BARE_Q.test(word) &&
-  isSingleHeading(word) &&
-  !isRowOfWords(Array.from(word.toLowerCase()));
+const spellsWord = (word: string): boolean => {
+  const voweled = VOWEL.test(normalizeUnicode(word, "NFD"));
+  // Four letters are as often variables (`x y z q`) or points in order
+  // (`a b c d`); only the longer runs join on their length.
+  const plausible =
+    word.length > STRONG_RUN_LETTERS
+      ? voweled || word !== word.toUpperCase()
+      : voweled &&
+        !/q/iu.test(word) &&
+        !LATIN_POINT_LABELS.includes(word.toUpperCase());
+  return (
+    plausible &&
+    isSingleHeading(word) &&
+    !isRowOfWords(Array.from(word.toLowerCase()))
+  );
+};
 
 type CapitalRun = {
   tokens: readonly Token[];
