@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
+import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -22,7 +23,6 @@ const { cleanSelectionText } =
   await import("@/components/legal-reader/annotations/reader-copy-text.logic");
 const { selectionAnchorsFrom } =
   await import("@/components/legal-reader/annotations/selection-anchor");
-const { assertProperty } = await import("@stll/property-testing");
 
 afterEach(async () => {
   mock.restore();
