@@ -17,8 +17,8 @@ import {
 import { type SafeDb, safeDbFromScoped, type ScopedDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
-import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
 import { GET_DOCUMENT_OUTLINE_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
+import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { SEARCH_ALL_PAST_CHATS_TOOL_NAME } from "@/api/handlers/chat/tools/past-chat-tools";
 import { WEB_SEARCH_TOOL_NAME } from "@/api/handlers/chat/tools/web-search-tools";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";

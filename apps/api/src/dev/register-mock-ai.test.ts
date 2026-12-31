@@ -33,14 +33,12 @@ import {
   registerMockAI,
 } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
-import {
-  COUNTERPARTY_CHECK_TOOL_NAME,
-  createCounterpartyCheckTools,
-} from "@/api/handlers/chat/tools/counterparty-check-tools";
+import { createCounterpartyCheckTools } from "@/api/handlers/chat/tools/counterparty-check-tools";
 import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   buildResearchAnswersSchema,

@@ -4,8 +4,8 @@ import { CHAT_TOOL_SCOPE } from "@stll/api-contract";
 import { SKILL_REQUIRED_TOOLS_METADATA_KEY } from "@stll/skills";
 
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
-import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
 import { DIRECT_ONLY_CHAT_READ_TOOLS } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
+import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import {
   type ChatSkillToolContext,
   chatToolNamesForSkills,

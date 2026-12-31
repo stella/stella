@@ -45,8 +45,10 @@ import {
   mockAiStreamKindOf,
 } from "@/api/dev/mock-ai-stream-kinds";
 import { env } from "@/api/env";
-import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
-import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
+import {
+  ASK_USER_TOOL_NAME,
+  COUNTERPARTY_CHECK_TOOL_NAME,
+} from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { logger } from "@/api/lib/observability/logger";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { generateBatchMock } from "@/api/lib/workflow/generate-batch-mock";
