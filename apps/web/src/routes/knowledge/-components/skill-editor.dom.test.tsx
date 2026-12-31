@@ -58,6 +58,7 @@ const { MEMBER_SESSION } =
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { createRealtimeRefreshScheduler } =
   await import("@/lib/workspaces/realtime-refresh");
+const { openWorkNow } = await import("@/hooks/open-work");
 const { roleOptions } = await import("@/lib/auth-queries");
 const {
   knowledgeKeys,
@@ -99,6 +100,7 @@ const { Route: skillRoute } =
   await import("@/routes/knowledge/tools_.skills.$skillId");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
+const OTHER_SKILL_ID = "019a0000-0000-7000-8000-000000000199";
 const user = {
   activeOrganizationId: "organization",
   email: "member@example.test",
@@ -357,6 +359,8 @@ type MountOptions = {
   proposal?: ProposalDetail;
   /** Opens the page at its address instead of the editor alone. */
   history?: ReturnType<typeof router.createMemoryHistory>;
+  /** What the page beside the skill waits for before it opens. */
+  nextPage?: Promise<undefined> | undefined;
 };
 
 const textOwners = new Set<ReturnType<typeof useSkillText>["owner"]>();
@@ -398,8 +402,16 @@ const InRouter = ({ children }: { children: ReactNode }) => {
   );
 };
 
+const ELSEWHERE = "/knowledge/tools_/other";
+const NEXT_PAGE = "The next page";
+const NEXT_PAGE_FAILED = "The next page did not open";
+
 /** The skill's page behind its own address, search included. */
-const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
+const SkillAt = ({
+  history,
+  nextPage,
+}: Pick<Required<MountOptions>, "history"> &
+  Pick<MountOptions, "nextPage">) => {
   const [app] = useState(() => {
     const root = router.createRootRoute();
     const page = router.createRoute({
@@ -418,9 +430,16 @@ const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
       path: "/knowledge/tools_/skills/$skillId",
       validateSearch: skillRoute.options.validateSearch,
     });
+    const next = router.createRoute({
+      component: () => <p>{NEXT_PAGE}</p>,
+      errorComponent: () => <p>{NEXT_PAGE_FAILED}</p>,
+      getParentRoute: () => root,
+      loader: async () => await nextPage,
+      path: ELSEWHERE,
+    });
     return router.createRouter({
       history,
-      routeTree: root.addChildren([page]),
+      routeTree: root.addChildren([page, next]),
     });
   });
   return <router.RouterProvider router={app} />;
@@ -482,6 +501,7 @@ const mount = ({
   publishedFiles,
   proposal,
   history,
+  nextPage,
   opensText = true,
   scope = "private",
 }: MountOptions = {}) => {
@@ -936,7 +956,11 @@ const mount = ({
   );
   spies.push(boundary);
   const view =
-    history === undefined ? <LocalEditor /> : <SkillAt history={history} />;
+    history === undefined ? (
+      <LocalEditor />
+    ) : (
+      <SkillAt history={history} nextPage={nextPage} />
+    );
   const closer: { current: (() => void) | null } = { current: null };
   const panel = (
     <InRouter>
@@ -3881,8 +3905,6 @@ test("the instructions stay on screen when they cannot be saved", async () => {
   expect(screen.getByDisplayValue("New instructions")).toBe(editor);
 });
 
-const ELSEWHERE = "/knowledge/tools_/other";
-
 test("leaving the page saves the text on the way", async () => {
   const history = router.createMemoryHistory({
     initialEntries: [skillAddress],
@@ -4317,6 +4339,264 @@ test("the page is not left with a description that cannot be saved, unless told 
     }),
   );
   await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+});
+
+const isReadOnly = (field: HTMLElement) => field.hasAttribute("readonly");
+
+/** The skill's page with a description typed into the focused field. */
+const typeDescriptionOnPage = async (options: MountOptions) => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  const page = mountWithEditor({ ...options, history });
+  await openTextOnPage();
+  const field = await descriptionField();
+  expect(isReadOnly(field)).toBe(false);
+  field.focus();
+  fireEvent.change(field, { target: { value: "Typed description" } });
+  return {
+    ...page,
+    field,
+    goElsewhere: async () =>
+      await act(async () => {
+        history.push(ELSEWHERE);
+      }),
+    history,
+  };
+};
+
+test("the details take no more text from the leaving save until the next page stands", async () => {
+  const saving = Promise.withResolvers<undefined>();
+  const loading = Promise.withResolvers<undefined>();
+  const { field, goElsewhere, history, patches } = await typeDescriptionOnPage({
+    holdDescription: saving.promise,
+    nextPage: loading.promise,
+  });
+  try {
+    await goElsewhere();
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(history.location.pathname).toBe(skillAddress);
+    expect(isReadOnly(field)).toBe(true);
+    expect(isDisabledControl(field)).toBe(false);
+    expect(document.activeElement).toBe(field);
+
+    await act(async () => saving.resolve(undefined));
+    await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+    expect(field.isConnected).toBe(true);
+    expect(isReadOnly(field)).toBe(true);
+    expect(document.activeElement).toBe(field);
+  } finally {
+    saving.resolve(undefined);
+    await act(async () => loading.resolve(undefined));
+  }
+  await screen.findByText(NEXT_PAGE);
+  expect(field.isConnected).toBe(false);
+  expect(patches.map(({ body }) => textIn(body, "description"))).toEqual([
+    "Typed description",
+  ]);
+});
+
+test("the name and the command take no more text while the next page loads", async () => {
+  const loading = Promise.withResolvers<undefined>();
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, nextPage: loading.promise });
+  await openSettings();
+  const fields = [
+    await screen.findByRole("textbox", { name: messages.common.name }),
+    screen.getByRole("textbox", {
+      name: messages.knowledge.skills.commandLabel,
+    }),
+  ];
+  expect(fields.map(isReadOnly)).toEqual([false, false]);
+  try {
+    await act(async () => {
+      history.push(ELSEWHERE);
+    });
+    await waitFor(() => expect(fields.map(isReadOnly)).toEqual([true, true]));
+    expect(fields.map((field) => field.isConnected)).toEqual([true, true]);
+  } finally {
+    await act(async () => loading.resolve(undefined));
+  }
+  await screen.findByText(NEXT_PAGE);
+});
+
+test.each([
+  {
+    ending: "is refused",
+    settle: ({ resolve }: PromiseWithResolvers<undefined>) =>
+      resolve(undefined),
+  },
+  {
+    ending: "runs into its time limit",
+    settle: ({ reject }: PromiseWithResolvers<undefined>) =>
+      reject(new DOMException("The request timed out", "TimeoutError")),
+  },
+])(
+  "the details take text again when the leaving save $ending",
+  async ({ settle }) => {
+    spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+    const saving = Promise.withResolvers<undefined>();
+    const { field, goElsewhere, history, patches } =
+      await typeDescriptionOnPage({
+        holdDescription: saving.promise,
+        // Nothing of it is stored in either case.
+        patchStatus: 500,
+      });
+    await goElsewhere();
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(isReadOnly(field)).toBe(true);
+    await act(async () => settle(saving));
+    const stay = await screen.findByRole("button", {
+      name: messages.common.goBackToEditing,
+    });
+    expect(isReadOnly(field)).toBe(false);
+    fireEvent.click(stay);
+    await waitFor(() =>
+      expect(
+        Boolean(screen.queryByText(messages.common.leaveUnsavedDescription)),
+      ).toBe(false),
+    );
+    expect(history.location.pathname).toBe(skillAddress);
+    expect(isReadOnly(field)).toBe(false);
+  },
+);
+
+test("the details take text again after Back while the next page loads", async () => {
+  const loading = Promise.withResolvers<undefined>();
+  const { field, goElsewhere, history } = await typeDescriptionOnPage({
+    nextPage: loading.promise,
+  });
+  try {
+    await goElsewhere();
+    await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+    await waitFor(() => expect(isReadOnly(field)).toBe(true));
+    await act(async () => history.back());
+    await waitFor(() => expect(isReadOnly(field)).toBe(false));
+    expect(history.location.pathname).toBe(skillAddress);
+    expect(field.isConnected).toBe(true);
+  } finally {
+    await act(async () => loading.resolve(undefined));
+  }
+  expect(isReadOnly(field)).toBe(false);
+});
+
+test("the details take text again on the way back from a page that failed", async () => {
+  const loading = Promise.withResolvers<undefined>();
+  const { field, goElsewhere, history } = await typeDescriptionOnPage({
+    nextPage: loading.promise,
+  });
+  await goElsewhere();
+  await waitFor(() => expect(isReadOnly(field)).toBe(true));
+  await act(async () =>
+    loading.reject(new DOMException("No connection", "NetworkError")),
+  );
+  await screen.findByText(NEXT_PAGE_FAILED);
+  expect(field.isConnected).toBe(false);
+  await act(async () => history.back());
+  await openTextOnPage();
+  const again = await descriptionField();
+  await waitFor(() => expect(isReadOnly(again)).toBe(false));
+});
+
+test("the details take text from the first moment on the way to the page", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?view=settings`],
+  });
+  mountWithEditor({ history });
+  const label = { name: messages.common.name };
+  await screen.findByRole("textbox", label);
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  await screen.findByText(NEXT_PAGE);
+  // A field drawn read-only would lose the attribute again.
+  const seen: MutationRecord[] = [];
+  const locks = new MutationObserver((records) => {
+    seen.push(...records);
+  });
+  locks.observe(document, {
+    attributeFilter: ["readonly"],
+    attributes: true,
+    subtree: true,
+  });
+  try {
+    await act(async () => {
+      history.back();
+    });
+    const field = await screen.findByRole("textbox", label);
+    expect(isReadOnly(field)).toBe(false);
+  } finally {
+    seen.push(...locks.takeRecords());
+    locks.disconnect();
+  }
+  expect(seen).toHaveLength(0);
+});
+
+test("the address of the same skill never locks the details, another skill's does", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}/?view=settings`],
+  });
+  mountWithEditor({ history });
+  const field = await screen.findByRole("textbox", {
+    name: messages.common.name,
+  });
+  expect(isReadOnly(field)).toBe(false);
+  await act(async () => {
+    history.push(`${skillAddress}?view=settings&draft=true`);
+  });
+  expect(isReadOnly(field)).toBe(false);
+  await act(async () => {
+    history.push(`/knowledge/tools_/skills/${OTHER_SKILL_ID}`);
+  });
+  await waitFor(() => expect(isReadOnly(field)).toBe(true));
+});
+
+test.each([
+  { ending: "refused", patchStatus: 500 },
+  { ending: "through", patchStatus: 200 },
+])(
+  "the details take no text while a session change saves them, and again once that is $ending",
+  async ({ patchStatus }) => {
+    spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+    const saving = Promise.withResolvers<undefined>();
+    const { field, patches } = await typeDescriptionOnPage({
+      holdDescription: saving.promise,
+      patchStatus,
+    });
+    const saves = openWorkNow().flatMap((work) =>
+      work.asks === "when-not-saved" && work.isUnsaved() ? [work.save] : [],
+    );
+    expect(saves).toHaveLength(1);
+    let isSaved: boolean[] = [];
+    const change = act(async () => {
+      isSaved = await Promise.all(saves.map(async (save) => await save()));
+    });
+    await waitFor(() => expect(patches).toHaveLength(1));
+    await waitFor(() => expect(isReadOnly(field)).toBe(true));
+    saving.resolve(undefined);
+    await change;
+    expect(isSaved).toEqual([patchStatus === 200]);
+    expect(isReadOnly(field)).toBe(false);
+  },
+);
+
+test("stays as today: the details take text while Publish saves them", async () => {
+  const saving = Promise.withResolvers<undefined>();
+  const { patches } = mountWithEditor({
+    holdDescription: saving.promise,
+    publication: "unpublished",
+  });
+  const field = await descriptionField();
+  fireEvent.change(field, { target: { value: "Typed description" } });
+  try {
+    fireEvent.click(screen.getByRole("button", { name: publishing.publish }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(isReadOnly(field)).toBe(false);
+  } finally {
+    await act(async () => saving.resolve(undefined));
+  }
 });
 
 test("a description that fails after its page closed is told in a toast, beside an open side panel", async () => {

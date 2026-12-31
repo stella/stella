@@ -305,6 +305,8 @@ type SkillEditorProps = {
   draftView?: SkillDraftView | undefined;
   fileNavigation?: SkillFileNavigation | undefined;
   fullScreen?: SkillFullScreen | undefined;
+  /** Another page is opening over this one. */
+  isLeaving?: boolean | undefined;
   proposalNavigation?: SkillProposalNavigation | undefined;
   skillId: string;
 };
@@ -506,9 +508,9 @@ const SkillTextGuard = ({
     guard: "decide-navigation",
     isDirty: work.isDirty,
     leavesWork: ({ current, next }) => current.pathname !== next.pathname,
-    onSessionChange: { type: "save", save: work.settle },
+    onSessionChange: { type: "save", save: work.settleToLeave },
     shouldBlockNavigation: async () => {
-      if (await work.settle()) {
+      if (await work.settleToLeave()) {
         return false;
       }
       const decision = Promise.withResolvers<boolean>();
@@ -706,6 +708,7 @@ export function SkillEditor({
   draftView,
   fileNavigation,
   fullScreen,
+  isLeaving,
   skillId,
   proposalNavigation,
 }: SkillEditorProps) {
@@ -1346,31 +1349,33 @@ export function SkillEditor({
   };
 
   // Details save when the person leaves the field, or with the page.
-  const { commitField, forgetEdit, noteEdit, work } = useTypedSkillWork({
-    bases,
-    draft: { command, description, name },
-    dropAllText: () => {
-      dropAllText();
-      clearRefused();
-    },
-    heldBack: refused,
-    isSwitching: patchMetadata.isPending,
-    save: async (request) => {
-      setTextWrites((writes) => ({
-        ...writes,
-        [request.field]: { write: request, status: { type: "pending" } },
-      }));
-      return (
-        await Result.tryPromise(
-          async () => await patchMetadata.mutateAsync(request),
-        )
-      ).isOk();
-    },
-    setCommandError,
-    stored: detail.data,
-    text,
-    writes: textWrites,
-  });
+  const { areDetailsReadOnly, commitField, forgetEdit, noteEdit, work } =
+    useTypedSkillWork({
+      bases,
+      draft: { command, description, name },
+      dropAllText: () => {
+        dropAllText();
+        clearRefused();
+      },
+      heldBack: refused,
+      isLeaving,
+      isSwitching: patchMetadata.isPending,
+      save: async (request) => {
+        setTextWrites((writes) => ({
+          ...writes,
+          [request.field]: { write: request, status: { type: "pending" } },
+        }));
+        return (
+          await Result.tryPromise(
+            async () => await patchMetadata.mutateAsync(request),
+          )
+        ).isOk();
+      },
+      setCommandError,
+      stored: detail.data,
+      text,
+      writes: textWrites,
+    });
   const commit = (field: SkillTextField) =>
     detached(commitField(field), "skill-editor.commit-field");
   const typeDetail = (field: SkillTextField, value: string) => {
@@ -1669,6 +1674,7 @@ export function SkillEditor({
                   typeDetail("description", event.currentTarget.value)
                 }
                 placeholder={t("common.description")}
+                readOnly={areDetailsReadOnly}
                 rows={1}
                 value={description}
                 inline
@@ -1733,6 +1739,7 @@ export function SkillEditor({
               icon={detail.data.icon}
               skill={detail.data}
               invocation={invocation}
+              isCommandReadOnly={areDetailsReadOnly}
               name={
                 canEditContent ? (
                   <Input
@@ -1743,6 +1750,7 @@ export function SkillEditor({
                     onChange={(event) =>
                       typeDetail("name", event.currentTarget.value)
                     }
+                    readOnly={areDetailsReadOnly}
                     value={name}
                   />
                 ) : (
