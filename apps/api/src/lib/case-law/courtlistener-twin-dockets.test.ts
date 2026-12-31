@@ -2196,14 +2196,6 @@ describe("twinDocketOf", () => {
     );
   });
 
-  // One reading leaves hundreds of megabytes of tokens behind, which the next
-  // reading, and the files after this one, would otherwise pile theirs on.
-  const readLarge = (text: string) => {
-    const docket = twinDocketOf(text);
-    Bun.gc(true);
-    return docket;
-  };
-
   // Read again for each part, 200,000 of them would take far longer.
   for (const [shape, print] of Object.entries({
     "a fraction after each number": (size) =>
@@ -2232,8 +2224,8 @@ describe("twinDocketOf", () => {
   } as const satisfies Record<string, (size: number) => string>)) {
     test(`200,000 parts are read and compared: ${shape}`, () => {
       const [one, other] = [
-        readLarge(print(200_000)),
-        readLarge(print(199_999)),
+        twinDocketOf(print(200_000)),
+        twinDocketOf(print(199_999)),
       ];
       expect(docketsDiffer(one, other)).toBe(docketsDiffer(other, one));
       expect(docketsProveOne(one, other)).toBe(docketsProveOne(other, one));
@@ -2243,6 +2235,9 @@ describe("twinDocketOf", () => {
       expect(docketsForbidMerge(one, other)).toBe(
         docketsForbidMerge(other, one),
       );
+      // A case leaves hundreds of megabytes of tokens behind, which the next
+      // case, and the files after this one, would otherwise pile theirs on.
+      Bun.gc(true);
     });
   }
 });
