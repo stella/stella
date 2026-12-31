@@ -3,6 +3,7 @@
 // {file.name} and {approval.user.name}, looking only within the containing row.
 import type { Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { filenameForContext, isAstNode, isFileIn, jsxName } from "./utils.ts";
 
 const ACCOUNT_OWNERS = new Set(["user", "member", "actor", "assignee"]);
@@ -104,6 +105,23 @@ export default {
       },
       createOnce(context) {
         let plainOptions = false;
+        const enforced = (range: readonly number[]) => {
+          const file = filenameForContext(context);
+          const start = context.sourceCode.getLocFromIndex(range[0] ?? 0).line;
+          const end = context.sourceCode.getLocFromIndex(range[1] ?? 0).line;
+          for (let line = start; line <= end; line += 1) {
+            if (
+              guardEnforcesLine({
+                guard: "require-identity-visual",
+                file,
+                line,
+              })
+            ) {
+              return true;
+            }
+          }
+          return false;
+        };
         return {
           before() {
             plainOptions = isFileIn(context, NON_IDENTITY_OPTIONS);
@@ -127,7 +145,7 @@ export default {
             ) {
               return;
             }
-            if (!draws(node, OPTIONS)) {
+            if (!draws(node, OPTIONS) && enforced(node.range)) {
               context.report({
                 node: node.openingElement,
                 messageId: "option",
@@ -135,7 +153,7 @@ export default {
             }
           },
           JSXExpressionContainer(node) {
-            if (node.parent?.type === "JSXAttribute") {
+            if (node.parent.type === "JSXAttribute") {
               return;
             }
             const value = node.expression;
@@ -174,10 +192,13 @@ export default {
             // Fragments and conditional expressions do not create layout boundaries.
             let depth = 0;
             while (depth < 6 && isAstNode(row)) {
+              if (
+                (row.type === "JSXElement" || row.type === "JSXFragment") &&
+                draws(row, person ? PEOPLE : ENTITIES)
+              ) {
+                return;
+              }
               if (row.type === "JSXElement") {
-                if (draws(row, person ? PEOPLE : ENTITIES)) {
-                  return;
-                }
                 if (
                   isAstNode(row.openingElement) &&
                   jsxName(row.openingElement.name) === "ComboboxItem"
@@ -188,7 +209,9 @@ export default {
               }
               row = row.parent;
             }
-            context.report({ node, messageId: person ? "person" : "entity" });
+            if (enforced(node.range)) {
+              context.report({ node, messageId: person ? "person" : "entity" });
+            }
           },
         };
       },

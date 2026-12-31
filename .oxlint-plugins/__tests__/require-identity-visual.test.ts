@@ -29,3 +29,16 @@ test("a named scalar picker still cannot print a raw account name", async () => 
     ),
   ).toEqual([2]);
 });
+
+test("recognizes file icons in standalone fragment rows", async () => {
+  expect(
+    await lintSingleRule(
+      "require-identity-visual",
+      [
+        "const created=<><DocumentThumbnail/><div><TruncatedText>{output.fileName}</TruncatedText></div></>;",
+        "const attached=<><FileGlyph file={file}/><TruncatedText>{file.name}</TruncatedText></>;",
+      ].join("\n"),
+      { sourcePath: "apps/web/src/components/chat/files.tsx" },
+    ),
+  ).toEqual([]);
+});

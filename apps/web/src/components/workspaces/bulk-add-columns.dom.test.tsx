@@ -186,7 +186,9 @@ test("member can change a manual bulk draft's content type and save while AI dra
   const reopenedName = await screen.findByPlaceholderText(
     messages.workspaces.properties.newColumnName,
   );
-  expect((reopenedName as HTMLInputElement).value).toBe("");
+  expect(reopenedName instanceof HTMLInputElement && reopenedName.value).toBe(
+    "",
+  );
   await act(async () => {
     fireEvent.change(reopenedName, { target: { value: "Manual count" } });
   });

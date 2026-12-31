@@ -722,7 +722,7 @@ const DocumentTaskLinks = ({
   const t = useTranslations();
   const links = useInfiniteQuery(entityTaskLinksOptions(workspaceId, entityId));
   const view = queryView(links);
-  useQueryViewError(view, "DocumentTaskLinks");
+  useQueryViewError(view, "DocumentTaskLinks:links");
   if (view.type !== "items") {
     return null;
   }

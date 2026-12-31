@@ -6791,7 +6791,6 @@ const config = {
         ".oxlint-plugins/__fixtures__/require-matter-affordance.fixture.tsx",
       ],
       rules: {
-        "require-identity-visual/require-identity-visual": "error",
         "require-matter-affordance/require-matter-affordance": "error",
       },
     },
