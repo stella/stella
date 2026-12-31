@@ -1,13 +1,11 @@
 import type { ComponentType, ReactElement } from "react";
 
-import {
-  Navigate,
-  useMatch,
-  useRouter,
-  useRouterState,
+import { Navigate, useRouter, useRouterState } from "@tanstack/react-router";
+import type {
+  AnyRoute,
+  RouteComponent,
+  StaticDataRouteOption,
 } from "@tanstack/react-router";
-import type { AnyRoute, RouteComponent } from "@tanstack/react-router";
-import { panic } from "better-result";
 
 import { DefaultPendingComponent } from "@/components/default-pending";
 import { InPlaceOfPage } from "@/components/page-main";
@@ -293,42 +291,22 @@ export const PendingViewOf = ({ view: View }: { view: RouteComponent }) => (
 export const redirectTarget = (to: FileRouteTypes["to"]): string => to;
 
 type RedirectRoute = {
-  /**
-   * Runs the navigation itself and renders nothing, for a target whose
-   * params are made at the time (a new chat's id) or one a read decides
-   * (the root, which sends a visitor without a session to sign in). Without
-   * it, the route navigates to its `redirectTarget`.
-   */
-  navigator?: ComponentType | undefined;
-};
-
-const RedirectNavigator = (): ReactElement => {
-  const { routesById } = useRouter();
-  // The match's own id: while another page loads, this route is not the leaf.
-  const routeId: string | undefined = useMatch({
-    strict: false,
-    select: (match): string | undefined => match.routeId,
-  });
-  const route =
-    routeId === undefined ? undefined : routeById(routesById, routeId);
-  const target = route === undefined ? undefined : redirectTargetOf(route);
-  return target === undefined ? (
-    panic("A route that only redirects names its `redirectTarget`.")
-  ) : (
-    <Navigate replace to={target} />
-  );
+  /** Runs the navigation itself and renders nothing. */
+  navigator: ComponentType;
 };
 
 /**
  * The component of a route whose only job is to send the visitor to another
- * route. The route names that page in `staticData.redirectTarget`, and while
- * the navigation runs its pending view (and its frame) stands, so the redirect
- * is no blank step on the way in. The `route-pending-component` rule accepts
- * it in place of a page.
+ * route, where the navigation takes more than an address: a target whose
+ * params are made at the time (a new chat's id) or one a read decides (the
+ * root, which sends a visitor without a session to sign in). The route names
+ * that page in `staticData.redirectTarget`, and while the navigation runs its
+ * pending view (and its frame) stands, so the redirect is no blank step on the
+ * way in. The `route-pending-component` rule accepts it in place of a page.
  */
 export const redirectRouteComponent = ({
-  navigator: Navigator = RedirectNavigator,
-}: RedirectRoute = {}): RouteComponent => {
+  navigator: Navigator,
+}: RedirectRoute): RouteComponent => {
   const RedirectRoute = () => (
     <>
       <Navigator />
@@ -337,3 +315,19 @@ export const redirectRouteComponent = ({
   );
   return RedirectRoute;
 };
+
+/**
+ * The options of a route that always leads to one address, spread into the
+ * route's own: `createFileRoute("/old")({ ...redirectRoute("/new") })`. The
+ * build splits only a component it reads in the route file, so this one stays
+ * with its route: the code that loads a chunk is longer than the redirect.
+ */
+export const redirectRoute = (
+  to: FileRouteTypes["to"],
+  staticData?: Omit<StaticDataRouteOption, "redirectTarget">,
+) => ({
+  staticData: { ...staticData, redirectTarget: to },
+  component: redirectRouteComponent({
+    navigator: () => <Navigate replace to={to} />,
+  }),
+});

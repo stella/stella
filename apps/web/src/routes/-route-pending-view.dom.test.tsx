@@ -21,8 +21,12 @@ const { IntlProvider } = await import("use-intl");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { RootPendingComponent } = await import("@/routes/-root-pending");
 const { framePendingView } = await import("@/routes/-pending-view.logic");
-const { LeafPendingView, leavesAppFrame, redirectRouteComponent } =
-  await import("@/routes/-route-pending-view");
+const {
+  LeafPendingView,
+  leavesAppFrame,
+  redirectRoute: redirectTo,
+  redirectRouteComponent,
+} = await import("@/routes/-route-pending-view");
 const { ProtectedPendingSkeleton } =
   await import("@/routes/-protected-pending-skeleton");
 const { PageNotFound } = await import("@/components/route-components");
@@ -104,11 +108,7 @@ const renderAt = async (
   const redirectRoute = router.createRoute({
     getParentRoute: () => memberRoute,
     path: "/go",
-    staticData: { redirectTarget: "/chat" },
-    // As the build hands it over: a wrapper that hides the component.
-    component: router.lazyRouteComponent(async () => ({
-      default: await Promise.resolve(redirectRouteComponent()),
-    })),
+    ...redirectTo("/chat"),
   });
   const navigatorRoute = router.createRoute({
     getParentRoute: () => memberRoute,
