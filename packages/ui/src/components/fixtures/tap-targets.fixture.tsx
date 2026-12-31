@@ -106,6 +106,14 @@ const TapTargetsFixture = () => {
             variant="plain"
           />
         </div>
+        <div className="relative border-b py-3">
+          <Button
+            className="static min-w-0 justify-start after:absolute after:inset-0"
+            variant="plain"
+          >
+            A row its title opens
+          </Button>
+        </div>
       </ScrollArea>
     </main>
   );
