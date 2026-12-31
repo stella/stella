@@ -67,7 +67,14 @@ const serveAccount = (tasks: readonly (typeof OPEN_TASK)[] = []) => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.url.endsWith("/me/delete/pending-tasks")) {
-        return Response.json({ tasks, members: [] });
+        return Response.json({
+          tasks,
+          members: tasks.map(({ workspaceId }) => ({
+            workspaceId,
+            userId: "user_2",
+            userName: "Eva Malá",
+          })),
+        });
       }
       if (request.url.endsWith("/me/delete/send-otp")) {
         return Response.json({ success: true });
@@ -359,25 +366,64 @@ test("deleting an account requires the full confirmation phrase", async () => {
   await waitFor(() => expect(document.activeElement === code).toBe(true));
 });
 
-test("with open tasks the dialog says what goes and what stays, then the tasks, then the phrase", async () => {
+test("open tasks are handed over in a step of their own, and going back keeps the choice", async () => {
   serveAccount([OPEN_TASK]);
   const view = await renderProfile("enabled");
   const { account } = messages.settings;
+  const continueName = messages.onboarding.continue;
+  const picker = () => view.getByRole("combobox", { name: OPEN_TASK.taskName });
+  const holdsFocus = (dialog: HTMLElement) =>
+    dialog.contains(document.activeElement);
   fireEvent.click(view.getByRole("button", { name: messages.common.delete }));
   await view.findByText(OPEN_TASK.taskName);
-  const dialog = view.getByRole("dialog", {
+
+  const tasksStep = view.getByRole("dialog", {
     name: account.deleteAccountTasksTitle,
   });
-  const text = dialog.textContent;
-  const places = [
-    account.deleteAccountConfirmDescription,
-    account.deleteAccountWarningExplanation,
+  expect(tasksStep.textContent).toContain(
     account.deleteAccountTasksDescription,
-    OPEN_TASK.taskName,
+  );
+  expect(tasksStep.textContent).not.toContain(
+    account.deleteAccountConfirmDescription,
+  );
+  expect(tasksStep.textContent).not.toContain(
     account.deleteAccountConfirmationPhrase,
-  ].map((part) => text.indexOf(part));
-  expect(places).not.toContain(-1);
-  expect(places).toEqual(places.toSorted((left, right) => left - right));
+  );
+  await act(async () => {
+    picker().focus();
+    fireEvent.input(picker(), {
+      target: { value: "Eva" },
+      inputType: "insertText",
+    });
+  });
+  await view.findByRole("option", { name: /Eva/u });
+  await act(async () => {
+    fireEvent.keyDown(picker(), { key: "ArrowDown" });
+  });
+  await act(async () => {
+    fireEvent.keyDown(picker(), { key: "Enter" });
+  });
+  await waitFor(() => expect(picker()).toHaveProperty("value", "Eva Malá"));
+  fireEvent.click(view.getByRole("button", { name: continueName }));
+
+  const confirmStep = await view.findByRole("dialog", {
+    name: account.deleteAccountTitle,
+  });
+  expect(confirmStep.textContent).toContain(
+    account.deleteAccountConfirmDescription,
+  );
+  expect(confirmStep.textContent).toContain(
+    account.deleteAccountConfirmationPhrase,
+  );
+  expect(confirmStep.textContent).not.toContain(OPEN_TASK.taskName);
+  await waitFor(() => expect(holdsFocus(confirmStep)).toBe(true));
+
+  fireEvent.click(view.getByRole("button", { name: messages.common.back }));
+  const again = await view.findByRole("dialog", {
+    name: account.deleteAccountTasksTitle,
+  });
+  expect(picker()).toHaveProperty("value", "Eva Malá");
+  await waitFor(() => expect(holdsFocus(again)).toBe(true));
 });
 
 test("the loading page offers no delete action", async () => {

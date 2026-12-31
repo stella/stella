@@ -48,11 +48,23 @@ const deletionDialog = (page: Page) =>
     has: page.getByRole("button", { exact: true, name: "Cancel" }),
   });
 
-/** Opens the deletion on the profile page and types the phrase it asks for. */
-const beginDeletion = async (page: Page) => {
+/**
+ * Opens the deletion on the profile page and types the phrase it asks for.
+ * Someone with open tasks hands them over first.
+ */
+const beginDeletion = async (
+  page: Page,
+  handOver?: (dialog: ReturnType<typeof deletionDialog>) => Promise<void>,
+) => {
   // The page has one action named Delete, in its danger zone.
   await page.getByRole("button", { exact: true, name: "Delete" }).click(ready);
   const dialog = deletionDialog(page);
+  if (handOver) {
+    await handOver(dialog);
+    await dialog
+      .getByRole("button", { exact: true, name: "Continue" })
+      .click(ready);
+  }
   const phrase = dialog.getByRole("textbox", {
     exact: true,
     name: catalogue.common.typeWordsToConfirm.replace("{words}", () => PHRASE),
@@ -192,16 +204,8 @@ test(
       const chooseSuccessor = async (
         dialog: ReturnType<typeof deletionDialog>,
       ) => {
-        const task = dialog
-          .locator("div")
-          .filter({ has: theirs.getByText(HANDED_OVER, { exact: true }) })
-          .filter({
-            has: theirs.getByRole("combobox", { name: "Select a member…" }),
-          })
-          // The task's own box is the innermost element that holds both.
-          .last();
-        await task
-          .getByRole("combobox", { name: "Select a member…" })
+        await dialog
+          .getByRole("combobox", { exact: true, name: HANDED_OVER })
           .click(ready);
         await theirs
           .getByRole("option")
@@ -209,14 +213,14 @@ test(
           .click(ready);
       };
       const sendCode = async () => {
-        const { dialog, send } = await beginDeletion(theirs);
+        const { dialog, send } = await beginDeletion(theirs, chooseSuccessor);
         for (const text of [
           catalogue.settings.account.deleteAccountConfirmDescription,
+          catalogue.settings.account.deleteAccountKeptByOrganization,
           catalogue.settings.account.deleteAccountWarningExplanation,
         ]) {
           await expect(dialog.getByText(text)).toBeVisible(ready);
         }
-        await chooseSuccessor(dialog);
         await send.click(ready);
         const code = dialog.getByRole("textbox", { name: "Verification code" });
         await expect(code).toBeVisible(ready);

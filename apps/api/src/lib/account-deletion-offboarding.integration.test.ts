@@ -912,6 +912,49 @@ describe("account deletion and the person's work", () => {
     expect(await erasedKeysOf(person)).not.toContain(document.key);
   });
 
+  test("keeps the person's time entries as they are, with their amounts", async () => {
+    const person = await createPerson();
+    await db.insert(timeEntries).values(
+      (["draft", "submitted", "approved"] as const).map((status) => ({
+        id: createSafeId<"timeEntry">(),
+        organizationId: ids.orgA,
+        workspaceId: person.matterId,
+        userId: person.userId,
+        dateWorked: WORKED_ON,
+        timezoneId: "UTC",
+        durationMinutes: 90,
+        billedMinutes: 90,
+        rateAtEntry: cents(12_500),
+        currency: "EUR",
+        narrative: `Reviewed the file (${status})`,
+        status,
+        ...(status === "approved" && {
+          approvedByUserId: ids.userA1,
+          approvedAt: STARTED_AT,
+        }),
+      })),
+    );
+    const stored = async () =>
+      await db
+        .select({ entry: timeEntries, person: user.name })
+        .from(timeEntries)
+        .innerJoin(user, eq(user.id, timeEntries.userId))
+        .where(eq(timeEntries.workspaceId, person.matterId))
+        .orderBy(timeEntries.id);
+    const before = await stored();
+    expect(before.map((row) => row.person)).toEqual([
+      PERSON_NAME,
+      PERSON_NAME,
+      PERSON_NAME,
+    ]);
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(await stored()).toEqual(
+      before.map(({ entry }) => ({ entry, person: "Deleted account" })),
+    );
+  });
+
   test("keeps a signed version with its signature details and audit entry", async () => {
     const person = await createPerson();
     const { matterId, userId } = person;

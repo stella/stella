@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   useMutation,
@@ -28,6 +28,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { ArrowLeftIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
@@ -75,10 +77,7 @@ import { CheckCitationsWhileWritingRow } from "@/routes/_protected.settings/-com
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 import type { DeletionTaskGroup } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 
-import {
-  accountDeletionLeavesTasksUnassigned,
-  validAccountDeletionReassignments,
-} from "./-components/account/deletion-reassignments.logic";
+import { validAccountDeletionReassignments } from "./-components/account/deletion-reassignments.logic";
 import {
   ProfileChoice,
   ProfileHint,
@@ -222,6 +221,13 @@ function ProfilePageBody() {
   const [reassignments, setReassignments] = useState<
     Record<string, string | null>
   >({});
+  const deleteDialog = useRef<HTMLDivElement>(null);
+  // The control in focus goes with its step; focus stays in the dialog, and a
+  // field of the next step may take it.
+  const goToStep = (next: typeof step) => {
+    deleteDialog.current?.focus();
+    setStep(next);
+  };
 
   const {
     data: pendingTasksData,
@@ -242,7 +248,7 @@ function ProfilePageBody() {
       );
     },
     onSuccess: () => {
-      setStep("otp");
+      goToStep("otp");
       stellaToast.add({
         title: t("settings.account.otpSentSuccess"),
         type: "success",
@@ -332,10 +338,6 @@ function ProfilePageBody() {
     members: activeTaskMembers,
     reassignments,
   });
-  const tasksLeftUnassigned = accountDeletionLeavesTasksUnassigned({
-    tasks: activeTasks,
-    reassignments,
-  });
   let dialogStep:
     "loading" | "tasks" | "confirm" | "otp" | "pendingTasksError" = step;
   if (step === "loading" && pendingTasksError) {
@@ -352,10 +354,15 @@ function ProfilePageBody() {
     dialogStep === "tasks"
       ? t("settings.account.deleteAccountTasksTitle")
       : t("settings.account.deleteAccountTitle");
-  const dialogDescription =
-    dialogStep === "otp"
-      ? t("settings.account.deleteAccountOtpDescription")
-      : t("settings.account.deleteAccountConfirmDescription");
+  const resolveDialogDescription = () => {
+    if (dialogStep === "tasks") {
+      return t("settings.account.deleteAccountTasksDescription");
+    }
+    if (dialogStep === "otp") {
+      return t("settings.account.deleteAccountOtpDescription");
+    }
+    return t("settings.account.deleteAccountConfirmDescription");
+  };
 
   const resolveDeleteAccountDisabledReason = () => {
     if (sendOtpMutation.isPending) {
@@ -372,6 +379,56 @@ function ProfilePageBody() {
     }
     return t("settings.account.checkTaskReassignments");
   };
+
+  const renderDeletionButton = () =>
+    dialogStep === "otp" ? (
+      <Button
+        variant="destructive"
+        onClick={() =>
+          verifyDeleteMutation.mutate({
+            code: otpCode,
+            reassignments: Object.entries(reassignments).flatMap(
+              ([entityId, reassignedUserId]) =>
+                reassignedUserId
+                  ? [
+                      {
+                        entityId: toSafeId<"entity">(entityId),
+                        reassignedUserId,
+                      },
+                    ]
+                  : [],
+            ),
+          })
+        }
+        disabled={
+          otpCode.length !== CONFIRMATION_OTP_LENGTH ||
+          verifyDeleteMutation.isPending
+        }
+        disabledReason={
+          verifyDeleteMutation.isPending
+            ? t("common.deleting")
+            : t("common.enterVerificationCode")
+        }
+        loading={verifyDeleteMutation.isPending}
+      >
+        {t("settings.account.confirmDelete")}
+      </Button>
+    ) : (
+      <Button
+        variant="destructive"
+        onClick={() => sendOtpMutation.mutate()}
+        disabled={
+          sendOtpMutation.isPending ||
+          dialogStep !== "confirm" ||
+          !deleteAccountConfirmation.confirmed ||
+          !selectedTaskReassignmentsAreValid
+        }
+        disabledReason={resolveDeleteAccountDisabledReason()}
+        loading={sendOtpMutation.isPending}
+      >
+        {t("settings.account.sendOtpCode")}
+      </Button>
+    );
 
   return (
     <ProfilePageShell
@@ -439,7 +496,7 @@ function ProfilePageBody() {
         }}
       >
         {/* Every step has Cancel, so there is no second way out in the corner. */}
-        <DialogPopup showCloseButton={false}>
+        <DialogPopup ref={deleteDialog} showCloseButton={false}>
           <DialogFormState
             dirty={otpCode !== "" || Object.keys(reassignments).length > 0}
             onDiscard={() => {
@@ -448,15 +505,38 @@ function ProfilePageBody() {
             }}
           />
           <DialogHeader>
-            <DialogTitle>
-              <span className="leading-snug">{dialogTitle}</span>
-            </DialogTitle>
+            <div className="flex items-center">
+              {dialogStep === "confirm" && activeTasks.length > 0 && (
+                <Button
+                  aria-label={t("common.back")}
+                  className="-ms-2"
+                  disabled={sendOtpMutation.isPending}
+                  disabledReason={t("common.sending")}
+                  onClick={() => {
+                    setOtpError(null);
+                    goToStep("loading");
+                  }}
+                  size="icon"
+                  variant="ghost"
+                >
+                  <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
+                </Button>
+              )}
+              <DialogTitle>
+                <span className="leading-snug">{dialogTitle}</span>
+              </DialogTitle>
+            </div>
             <DialogDescription>
-              {dialogDescription}
-              {(dialogStep === "tasks" || dialogStep === "confirm") && (
-                <span className="mt-2 block">
-                  {t("settings.account.deleteAccountWarningExplanation")}
-                </span>
+              {resolveDialogDescription()}
+              {dialogStep === "confirm" && (
+                <>
+                  <span className="mt-2 block">
+                    {t("settings.account.deleteAccountKeptByOrganization")}
+                  </span>
+                  <span className="mt-2 block">
+                    {t("settings.account.deleteAccountWarningExplanation")}
+                  </span>
+                </>
               )}
             </DialogDescription>
           </DialogHeader>
@@ -498,26 +578,15 @@ function ProfilePageBody() {
                 </div>
               )}
               {dialogStep === "tasks" && (
-                <div className="flex flex-col gap-4">
-                  <p className="text-muted-foreground text-sm">
-                    {t("settings.account.deleteAccountTasksDescription")}
-                  </p>
-                  {tasksLeftUnassigned && (
-                    <p className="text-sm" role="status">
-                      {t("settings.account.deleteAccountTasksUnassignedNotice")}
-                    </p>
-                  )}
-                  <DeletionTaskReassignments
-                    groups={activeTaskGroups}
-                    onReassignmentsChange={setReassignments}
-                    reassignments={reassignments}
-                  />
-                </div>
+                <DeletionTaskReassignments
+                  groups={activeTaskGroups}
+                  onReassignmentsChange={setReassignments}
+                  reassignments={reassignments}
+                />
               )}
-              {(dialogStep === "tasks" || dialogStep === "confirm") && (
+              {dialogStep === "confirm" && (
                 <DestructiveActionConfirmation
-                  // The tasks to hand over come before the typing.
-                  autoFocus={dialogStep === "confirm"}
+                  autoFocus
                   confirmation={deletionPhrase}
                   label={t("common.typeWordsToConfirm", {
                     words: deletionPhrase,
@@ -584,55 +653,18 @@ function ProfilePageBody() {
                 </Button>
               }
               main={
-                dialogStep === "otp" ? (
+                dialogStep === "tasks" ? (
                   <Button
-                    variant="destructive"
-                    onClick={() =>
-                      verifyDeleteMutation.mutate({
-                        code: otpCode,
-                        reassignments: Object.entries(reassignments).flatMap(
-                          ([entityId, reassignedUserId]) =>
-                            reassignedUserId
-                              ? [
-                                  {
-                                    entityId: toSafeId<"entity">(entityId),
-                                    reassignedUserId,
-                                  },
-                                ]
-                              : [],
-                        ),
-                      })
-                    }
-                    disabled={
-                      otpCode.length !== CONFIRMATION_OTP_LENGTH ||
-                      verifyDeleteMutation.isPending
-                    }
-                    disabledReason={
-                      verifyDeleteMutation.isPending
-                        ? t("common.deleting")
-                        : t("common.enterVerificationCode")
-                    }
-                    loading={verifyDeleteMutation.isPending}
+                    disabled={!selectedTaskReassignmentsAreValid}
+                    disabledReason={t(
+                      "settings.account.checkTaskReassignments",
+                    )}
+                    onClick={() => goToStep("confirm")}
                   >
-                    {t("settings.account.confirmDelete")}
+                    {t("onboarding.continue")}
                   </Button>
                 ) : (
-                  <Button
-                    variant="destructive"
-                    onClick={() => sendOtpMutation.mutate()}
-                    disabled={
-                      sendOtpMutation.isPending ||
-                      dialogStep === "loading" ||
-                      dialogStep === "pendingTasksError" ||
-                      !deleteAccountConfirmation.confirmed ||
-                      (dialogStep === "tasks" &&
-                        !selectedTaskReassignmentsAreValid)
-                    }
-                    disabledReason={resolveDeleteAccountDisabledReason()}
-                    loading={sendOtpMutation.isPending}
-                  >
-                    {t("settings.account.sendOtpCode")}
-                  </Button>
+                  renderDeletionButton()
                 )
               }
             />
