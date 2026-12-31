@@ -48,10 +48,6 @@ const fileContent = {
 } as const satisfies FieldContent;
 
 const dependencies = {
-  fetchInputFieldsForBatch: async () => [
-    { id: fileFieldId, propertyId, content: fileContent, aiSettlement: null },
-  ],
-  readDocumentTypeColumn: async () => null,
   fetchAndPrepareFiles,
   generateWorkflowData,
 };
@@ -72,6 +68,12 @@ const aiProperty = {
 const props = {
   abortSignal: new AbortController().signal,
   batch: { id: "batch_0", inputs: [propertyId], properties: [aiProperty] },
+  reading: {
+    inputFields: [
+      { id: fileFieldId, propertyId, content: fileContent, aiSettlement: null },
+    ],
+    documentTypes: null,
+  },
   entityVersionId: toSafeId<"entityVersion">("entity_version_test"),
   organizationId: toSafeId<"organization">("org_test"),
   usageMetering: {
@@ -374,17 +376,23 @@ describe.each(["original", "derived"] as const)(
               expect.stringContaining("declared no usable length"),
             );
           }
-          const result = await generateBatch(props, {
-            ...dependencies,
-            fetchInputFieldsForBatch: async () => [
-              {
-                id: fileFieldId,
-                propertyId,
-                content: fixture.content,
-                aiSettlement: null,
+          const result = await generateBatch(
+            {
+              ...props,
+              reading: {
+                inputFields: [
+                  {
+                    id: fileFieldId,
+                    propertyId,
+                    content: fixture.content,
+                    aiSettlement: null,
+                  },
+                ],
+                documentTypes: null,
               },
-            ],
-          });
+            },
+            dependencies,
+          );
           expect(Result.isError(result)).toBe(true);
           if (!Result.isError(result)) {
             expect.unreachable("Expected integration failure");

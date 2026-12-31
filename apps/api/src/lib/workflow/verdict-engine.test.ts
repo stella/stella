@@ -176,27 +176,9 @@ describe("computeVerdictBatch — pre-v2 verdict row without tiers", () => {
       },
     });
 
-    // fetchInputFieldsForBatch runs `tx.select().from().where()`; return a
-    // present ASK value so the positionMatch task reaches gradeTierMatch.
+    // The ASK value has no citations to grade from.
     const tx = {
-      select: () => ({
-        from: (table: unknown) => ({
-          where: async () =>
-            table === justifications
-              ? []
-              : [
-                  {
-                    id: toSafeId<"field">("field_1"),
-                    propertyId: askPropertyId,
-                    content: {
-                      type: "text",
-                      version: 1,
-                      value: "Some extracted clause value.",
-                    },
-                  },
-                ],
-        }),
-      }),
+      select: () => ({ from: () => ({ where: async () => [] }) }),
     };
     const scopedDb: ScopedDb = async (run) => await run(transactionDouble(tx));
 
@@ -211,7 +193,22 @@ describe("computeVerdictBatch — pre-v2 verdict row without tiers", () => {
       scopedDb,
       entityVersionId: toSafeId<"entityVersion">("ev_1"),
       verdictProperties: [preV2VerdictProperty],
-      inputPropertyIds: [askPropertyId],
+      // A present ASK value, so the positionMatch task reaches gradeTierMatch.
+      reading: {
+        inputFields: [
+          {
+            id: toSafeId<"field">("field_1"),
+            propertyId: askPropertyId,
+            content: {
+              type: "text",
+              version: 1,
+              value: "Some extracted clause value.",
+            },
+            aiSettlement: null,
+          },
+        ],
+        documentTypes: null,
+      },
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       promptCachingEnabled: false,
@@ -363,18 +360,9 @@ describe("computeVerdictBatch — passages for the grader", () => {
         from: (table: unknown) => ({
           where: async () => {
             readTables.push(table);
-            if (table === justifications) {
-              return justification === null
-                ? []
-                : [{ fieldId: askFieldId, content: justification }];
-            }
-            return [
-              {
-                id: askFieldId,
-                propertyId: askPropertyId,
-                content: { version: 1, type: "text", value: "30 days." },
-              },
-            ];
+            return table === justifications && justification !== null
+              ? [{ fieldId: askFieldId, content: justification }]
+              : [];
           },
         }),
       }),
@@ -391,7 +379,17 @@ describe("computeVerdictBatch — passages for the grader", () => {
       scopedDb,
       entityVersionId: toSafeId<"entityVersion">("ev_1"),
       verdictProperties: properties,
-      inputPropertyIds: [askPropertyId],
+      reading: {
+        inputFields: [
+          {
+            id: askFieldId,
+            propertyId: askPropertyId,
+            content: { version: 1, type: "text", value: "30 days." },
+            aiSettlement: null,
+          },
+        ],
+        documentTypes: null,
+      },
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       promptCachingEnabled: false,
@@ -811,20 +809,7 @@ describe("computeVerdictBatch — a failed extraction is not a missing clause", 
     abortSignal: AbortSignal = AbortSignal.abort(),
   ) => {
     const tx = {
-      select: () => ({
-        from: () => ({
-          where: async () =>
-            cell === undefined
-              ? []
-              : [
-                  {
-                    id: toSafeId<"field">("field"),
-                    propertyId: askPropertyId,
-                    ...cell,
-                  },
-                ],
-        }),
-      }),
+      select: () => ({ from: () => ({ where: async () => [] }) }),
     };
     const scopedDb: ScopedDb = async (run) => await run(transactionDouble(tx));
     return await computeVerdictBatch({
@@ -855,7 +840,19 @@ describe("computeVerdictBatch — a failed extraction is not a missing clause", 
           },
         }),
       ],
-      inputPropertyIds: [askPropertyId],
+      reading: {
+        inputFields:
+          cell === undefined
+            ? []
+            : [
+                {
+                  id: toSafeId<"field">("field"),
+                  propertyId: askPropertyId,
+                  ...cell,
+                },
+              ],
+        documentTypes: null,
+      },
       orgAIConfig: null,
       managedAIResidency: "eu",
       promptCachingEnabled: false,

@@ -78,39 +78,40 @@ export const isColumnUndecided = (gates: ColumnGates): boolean => {
     dependencies.some(
       ({ condition }) =>
         condition !== null &&
-        namesComparedWith(condition, propertyId).some(
-          (name) =>
-            name !== documentName &&
-            (meansNoType(documentName) || meansNoType(name)),
-        ),
+        foldCondition<boolean>(condition, {
+          leaf: (node) =>
+            namesComparedWith(node, propertyId).some(
+              (name) =>
+                name !== documentName &&
+                (meansNoType(documentName) || meansNoType(name)),
+            ),
+          group: (_node, children) => children.includes(true),
+        }) === true,
     ) && !areColumnGatesOpen(gates)
   );
 };
 
-/** The whole names the condition compares the column with. */
+/** The whole names this part of a condition compares the column with. */
 const namesComparedWith = (
-  condition: ConditionNode,
+  node: CompareNode | PredicateNode,
   propertyId: string,
 ): string[] => {
   const isColumn = (operand: Operand): boolean =>
     operand.type === "property" && operand.propertyId === propertyId;
-  const names = foldCondition<unknown[]>(condition, {
-    leaf: (node) => {
-      if (node.type === "predicate") {
-        return node.op === "in" && isColumn(node.operand)
-          ? [node.value].flat()
-          : [];
-      }
-      return (node.op === "eq" || node.op === "neq") &&
-        (isColumn(node.left) || isColumn(node.right))
-        ? [node.left, node.right].flatMap((operand) =>
-            operand.type === "literal" ? [operand.value] : [],
-          )
-        : [];
-    },
-    group: (_node, children) => children.flat(),
-  });
-  return (names ?? []).filter((name) => typeof name === "string");
+  const isText = (value: unknown) => typeof value === "string";
+  if (node.type === "predicate") {
+    return node.op === "in" && isColumn(node.operand)
+      ? [node.value].flat().filter(isText)
+      : [];
+  }
+  return (node.op === "eq" || node.op === "neq") &&
+    (isColumn(node.left) || isColumn(node.right))
+    ? [node.left, node.right]
+        .flatMap((operand) =>
+          operand.type === "literal" ? [operand.value] : [],
+        )
+        .filter(isText)
+    : [];
 };
 
 /** What a match of the condition does to the column: gives it, or keeps it

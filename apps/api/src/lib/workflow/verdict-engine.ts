@@ -38,11 +38,8 @@ import type { NamedPassage } from "@/api/lib/workflow/cited-passages";
 import type {
   AIJustification,
   AIResult,
+  BatchReading,
   InputFieldRow,
-} from "@/api/lib/workflow/generate-batch-shared";
-import {
-  fetchInputFieldsForBatch,
-  readDocumentTypeColumn,
 } from "@/api/lib/workflow/generate-batch-shared";
 import type { VerdictBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type {
@@ -884,9 +881,9 @@ export type ComputeVerdictBatchArgs = {
   scopedDb: ScopedDb;
   entityVersionId: SafeId<"entityVersion">;
   verdictProperties: VerdictBatchProperty[];
-  // The batch's input property ids — the ASK (and any constraint-referenced)
-  // properties whose values are read to grade each verdict.
-  inputPropertyIds: SafeId<"property">[];
+  // The values of the ASK (and any constraint-referenced) properties each
+  // verdict is graded from.
+  reading: BatchReading;
   orgAIConfig?: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
@@ -962,47 +959,6 @@ const tierMatchRecords = ({
 // rate limits or timeouts.
 const POSITION_MATCH_CONCURRENCY = 4;
 
-/** What the verdicts are decided from: the answers they grade, and what the
- *  names in the document type column mean. */
-const readVerdictInput = async ({
-  organizationId,
-  workspaceId,
-  scopedDb,
-  entityVersionId,
-  verdictProperties,
-  inputPropertyIds,
-}: Pick<
-  ComputeVerdictBatchArgs,
-  | "organizationId"
-  | "workspaceId"
-  | "scopedDb"
-  | "entityVersionId"
-  | "verdictProperties"
-  | "inputPropertyIds"
->) => {
-  const inputFields = await fetchInputFieldsForBatch({
-    entityVersionId,
-    inputPropertyIds,
-    scopedDb,
-  });
-  const documentTypes = await readDocumentTypeColumn({
-    organizationId,
-    workspaceId,
-    scopedDb,
-    properties: verdictProperties,
-    inputFields,
-  });
-  return {
-    documentTypes,
-    fieldContentByPropertyId: new Map<string, FieldContent>(
-      inputFields.map((field) => [field.propertyId, field.content]),
-    ),
-    inputFieldByPropertyId: new Map<string, InputFieldRow>(
-      inputFields.map((field) => [field.propertyId, field]),
-    ),
-  };
-};
-
 /**
  * Grade a batch of verdict properties for one entity version. Deterministic
  * rules (`presence`, `propertyConstraint`) are evaluated directly from the ASK
@@ -1019,7 +975,7 @@ export const computeVerdictBatch = async ({
   scopedDb,
   entityVersionId,
   verdictProperties,
-  inputPropertyIds,
+  reading: { inputFields, documentTypes },
   orgAIConfig,
   managedAIResidency,
   promptCachingEnabled,
@@ -1027,15 +983,12 @@ export const computeVerdictBatch = async ({
   usageMetering,
   gradeTierMatch: gradeTierMatchForVerdict = gradeTierMatch,
 }: ComputeVerdictBatchArgs): Promise<VerdictBatchOutput> => {
-  const { documentTypes, fieldContentByPropertyId, inputFieldByPropertyId } =
-    await readVerdictInput({
-      organizationId,
-      workspaceId,
-      scopedDb,
-      entityVersionId,
-      verdictProperties,
-      inputPropertyIds,
-    });
+  const fieldContentByPropertyId = new Map<string, FieldContent>(
+    inputFields.map((field) => [field.propertyId, field.content]),
+  );
+  const inputFieldByPropertyId = new Map<string, InputFieldRow>(
+    inputFields.map((field) => [field.propertyId, field]),
+  );
 
   const aiResults: AIResult[] = [];
   const aiJustifications: AIJustification[] = [];

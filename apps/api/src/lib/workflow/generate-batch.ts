@@ -31,11 +31,7 @@ import {
   validateAIOutput,
 } from "@/api/lib/workflow/ai-validators";
 import { withGradingSource } from "@/api/lib/workflow/cited-passages";
-import {
-  fetchInputFieldsForBatch,
-  prepareBatchInput,
-  readDocumentTypeColumn,
-} from "@/api/lib/workflow/generate-batch-shared";
+import { prepareBatchInput } from "@/api/lib/workflow/generate-batch-shared";
 import type {
   AIJustification,
   AIResult,
@@ -238,15 +234,11 @@ export const buildJustificationFilenames = (
 };
 
 export type GenerateBatchDependencies = {
-  fetchInputFieldsForBatch: typeof fetchInputFieldsForBatch;
-  readDocumentTypeColumn: typeof readDocumentTypeColumn;
   fetchAndPrepareFiles: typeof fetchAndPrepareFiles;
   generateWorkflowData: typeof generateWorkflowData;
 };
 
 const defaultGenerateBatchDependencies = {
-  fetchInputFieldsForBatch,
-  readDocumentTypeColumn,
   fetchAndPrepareFiles,
   generateWorkflowData,
 } satisfies GenerateBatchDependencies;
@@ -255,6 +247,7 @@ export const generateBatch = async (
   {
     abortSignal,
     batch,
+    reading,
     entityVersionId,
     organizationId,
     admission,
@@ -270,20 +263,8 @@ export const generateBatch = async (
   dependencies: GenerateBatchDependencies = defaultGenerateBatchDependencies,
 ): Promise<GenerateBatchResult> =>
   await Result.gen(async function* () {
-    const inputFields = await dependencies.fetchInputFieldsForBatch({
-      entityVersionId,
-      inputPropertyIds: batch.inputs,
-      scopedDb,
-    });
-    const documentTypes = await dependencies.readDocumentTypeColumn({
-      organizationId,
-      workspaceId,
-      scopedDb,
-      properties: batch.properties,
-      inputFields,
-    });
     const { inputProperties, resolvedFiles, textInputs, skippedPropertyIds } =
-      yield* prepareBatchInput(inputFields, batch, documentTypes);
+      yield* prepareBatchInput(batch, reading);
 
     // The LLM extraction path only handles ai-model columns; verdict columns
     // in the same level are graded by the verdict engine (dispatched upstream

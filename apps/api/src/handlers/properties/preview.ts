@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/load/request-time-limits";
 import { serializeAITool } from "@/api/lib/markdown/ai-tool";
 import { getBatchGenerator } from "@/api/lib/workflow/generate-batch-provider";
+import { readBatch } from "@/api/lib/workflow/generate-batch-shared";
 import type { AIResult } from "@/api/lib/workflow/generate-batch-shared";
 import type {
   BatchProperty,
@@ -278,6 +279,13 @@ const previewProperty = createSafeHandler(
       admission: configuredModelAdmission({ modelAdmission }),
       abortSignal: budget.signal,
       batch,
+      reading: await readBatch({
+        organizationId: session.activeOrganizationId,
+        workspaceId,
+        entityVersionId: currentVersionId,
+        scopedDb,
+        batch,
+      }),
       entityVersionId: currentVersionId,
       organizationId: session.activeOrganizationId,
       workspaceId,

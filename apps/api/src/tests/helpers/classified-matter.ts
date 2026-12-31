@@ -56,10 +56,6 @@ import * as workflowQueue from "@/api/lib/workflow-queue";
 import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import { generateBatch } from "@/api/lib/workflow/generate-batch";
 import * as batchGenerator from "@/api/lib/workflow/generate-batch-provider";
-import {
-  fetchInputFieldsForBatch,
-  readDocumentTypeColumn,
-} from "@/api/lib/workflow/generate-batch-shared";
 import { columnRunRefusal } from "@/api/lib/workflow/materialize-playbook-run";
 import type { PlaybookPositions } from "@/api/lib/workflow/playbook-positions";
 import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
@@ -120,8 +116,12 @@ const reviewPositions = (): PlaybookPositions => ({
   ],
 });
 
-/** The type name the model gives the next document it sorts. */
-type Sorting = { typeName: string };
+type Sorting = {
+  /** The type name the model gives the next document it sorts. */
+  typeName: string;
+  /** What others do once the next batch has claimed its cells. */
+  meanwhile: (() => Promise<void>) | null;
+};
 
 const replaceModel = (
   runState: ReturnType<typeof heldRunStates>["store"],
@@ -144,10 +144,11 @@ const replaceModel = (
     async () => await Promise.resolve(),
   ),
   spyOn(batchGenerator, "getBatchGenerator").mockReturnValue(
-    async (options) =>
-      await generateBatch(options, {
-        fetchInputFieldsForBatch,
-        readDocumentTypeColumn,
+    async (options) => {
+      const { meanwhile } = sorting;
+      sorting.meanwhile = null;
+      await meanwhile?.();
+      return await generateBatch(options, {
         fetchAndPrepareFiles: async () => await Promise.resolve([]),
         generateWorkflowData: async ({ files, properties: asked }) =>
           await Promise.resolve(
@@ -169,7 +170,8 @@ const replaceModel = (
               fit: { type: "whole" as const, files },
             }),
           ),
-      }),
+      });
+    },
   ),
   spyOn(modelTransport, "generateTanStackObjectForTask").mockImplementation(
     asTestRaw<typeof modelTransport.generateTanStackObjectForTask>(
@@ -439,6 +441,11 @@ const openMatter = async (
       }
       sorting.typeName = typeName;
       return await startDocuments([document.id]);
+    },
+    /** Lets `act` happen in the next run, after its first batch has claimed
+     *  its cells and before the model answers. */
+    onceClaimed: (act: () => Promise<void>) => {
+      sorting.meanwhile = act;
     },
     /** The type name each document has. */
     sorted: async () =>
@@ -846,7 +853,7 @@ export const withClassifiedMatter = async (
 ): Promise<void> => {
   await withContactParties(databaseUrl, async (fixture) => {
     const runState = heldRunStates().store;
-    const sorting: Sorting = { typeName: TYPES.lease };
+    const sorting: Sorting = { typeName: TYPES.lease, meanwhile: null };
     const spies = replaceModel(runState, sorting);
     try {
       const matter = await openMatter(fixture, runState, sorting, databaseUrl);

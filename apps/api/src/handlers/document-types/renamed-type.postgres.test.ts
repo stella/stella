@@ -680,6 +680,68 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
+    test("a type deleted while its columns run takes no answer from that run", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        await matter.offer(["Lease", "Tenancy", "NDA"]);
+        await matter.addDocument("Garage", "Tenancy");
+        await matter.run("lease");
+        const answered = await matter.answered();
+        expect(answered).toEqual(["Garage", "Office", "Warehouse"]);
+
+        let deleted = false;
+        matter.onceClaimed(async () => {
+          await matter.deleteType("lease");
+          deleted = true;
+        });
+        await matter.retryCell("lease", "Garage");
+        expect(deleted).toBe(true);
+        expect(await matter.answered()).toEqual(answered);
+      });
+    });
+
+    test("a type renamed while its columns run takes no answer from a document sorted under the new name", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await matter.addDocument("Office", "Lease");
+        await matter.run("lease");
+        expect(await matter.answered()).toEqual(["Office"]);
+
+        matter.onceClaimed(async () => {
+          await matter.rename("lease", "Tenancy");
+          await matter.sortAgain("Office", "Tenancy");
+        });
+        await matter.retryCell("lease", "Office");
+        expect(await matter.sorted()).toMatchObject({ Office: "Tenancy" });
+        expect(await matter.answered()).toEqual(["Office"]);
+      });
+    });
+
+    test("a review ends with its reason when a run leaves one of its verdicts as it is", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await matter.addDocument("Office", "Lease");
+        await matter.addDocument("Garage", "Lease");
+        await matter.run("lease");
+        const reviewed = (await matter.stored()).reviews.map(({ id }) => id);
+
+        matter.onceClaimed(async () => {
+          await matter.sortAgain("Office", "Memo");
+        });
+        await matter.run("lease");
+        const reviews = (await matter.stored()).reviews.filter(
+          ({ id }) => !reviewed.includes(id),
+        );
+        expect(
+          reviews
+            .map(({ status, errorCode }) => ({ status, errorCode }))
+            .toSorted((a, b) => (a.status < b.status ? -1 : 1)),
+        ).toEqual([
+          { status: "completed", errorCode: null },
+          { status: "failed", errorCode: "playbook_check_failed" },
+        ]);
+      });
+    });
+
     test("a playbook approved for a deleted type does not take a new type of the same name", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await answeredLeases(matter);

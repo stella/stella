@@ -38,6 +38,7 @@ import {
   recordTableRunDocumentRead,
   recordTableRunVerdicts,
 } from "@/api/lib/document-review/table-run-findings";
+import type { RecordTableRunVerdictsArgs } from "@/api/lib/document-review/table-run-findings";
 import {
   DocumentTooLargeError,
   TimeoutError,
@@ -97,6 +98,7 @@ import {
 } from "@/api/lib/workflow/extraction-start-authority";
 import type { ExtractionStartAuthority } from "@/api/lib/workflow/extraction-start-authority";
 import { getBatchGenerator } from "@/api/lib/workflow/generate-batch-provider";
+import { readBatch } from "@/api/lib/workflow/generate-batch-shared";
 import type {
   AIJustification,
   AIResult,
@@ -152,7 +154,7 @@ import {
 } from "@/api/lib/workflow/run-state-store";
 import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import type { PartialAnswerUpdate } from "@/api/lib/workflow/streaming-answer";
-import { leaveUndecidedAnswers } from "@/api/lib/workflow/undecided-cells";
+import { undecidedAnswers } from "@/api/lib/workflow/undecided-cells";
 import { prepareBatch } from "@/api/lib/workflow/utils";
 import { computeVerdictBatch } from "@/api/lib/workflow/verdict-engine";
 
@@ -2058,6 +2060,41 @@ const createBatchPreviewPublisher = ({
   return { clear, publish };
 };
 
+/**
+ * Commits a batch's verdicts as durable findings on this document's review run,
+ * if the playbook that started them created one. The cells are the table's
+ * projection; the findings are the record that outlives the columns, so a
+ * failure here must not fail the extraction that produced them: it is reported
+ * and the batch continues.
+ */
+const recordVerdictsOnReview = async ({
+  batchId,
+  ...verdicts
+}: RecordTableRunVerdictsArgs & { batchId: string }): Promise<void> => {
+  const { workspaceId, entityId } = verdicts;
+  const recorded = await Result.tryPromise({
+    try: async () => await recordTableRunVerdicts(verdicts),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(recorded)) {
+    captureError(
+      recorded.error,
+      handlerErrorContext("lib.processOneBatch.recorded_error", {
+        workspaceId,
+        entityId,
+        batchId,
+        operation: "document_review_run.table_findings",
+      }),
+    );
+  } else if (recorded.value.type === "failed") {
+    logger.warn("document_review_run.table_run_failed", {
+      entityId,
+      "error.code": recorded.value.errorCode,
+      workspaceId,
+    });
+  }
+};
+
 const processOneBatch = async ({
   actor,
   admission,
@@ -2139,19 +2176,48 @@ const processOneBatch = async ({
     }
   }
 
-  const batch = await leaveUndecidedAnswers({
+  const prepared = prepareBatch(
+    rawBatch,
+    fieldContentMap,
+    lockedPropertyIds,
+    forcedPropertyIds,
+  );
+  if (prepared.properties.length === 0) {
+    return;
+  }
+
+  const reading = await readBatch({
     organizationId,
     workspaceId,
     entityVersionId,
     scopedDb: actor.inputDb,
-    batch: prepareBatch(
-      rawBatch,
-      fieldContentMap,
-      lockedPropertyIds,
-      forcedPropertyIds,
-    ),
+    batch: prepared,
+  });
+  const undecided = undecidedAnswers({
+    batch: prepared,
+    reading,
     contentTypes: fieldContentMap,
   });
+  const batch: PropertyBatch = {
+    ...prepared,
+    properties: prepared.properties.filter(({ id }) => !undecided.has(id)),
+  };
+  const undecidedVerdicts = prepared.properties.filter(
+    ({ id, tool }) => tool.type === "playbook-verdict" && undecided.has(id),
+  );
+  if (undecidedVerdicts.length > 0) {
+    await recordVerdictsOnReview({
+      scopedDb: actor.writeDb,
+      organizationId,
+      workspaceId,
+      entityId,
+      entityVersionId,
+      batchId: prepared.id,
+      graded: [],
+      ungraded: [],
+      unresolvedPropertyIds: undecidedVerdicts.map(({ id }) => id),
+    });
+  }
 
   if (batch.properties.length === 0) {
     return;
@@ -2244,6 +2310,7 @@ const processOneBatch = async ({
             abortSignal: signal,
             admission,
             batch: aiBatch,
+            reading,
             entityVersionId,
             organizationId,
             workspaceId,
@@ -2378,7 +2445,7 @@ const processOneBatch = async ({
         scopedDb: actor.inputDb,
         entityVersionId,
         verdictProperties,
-        inputPropertyIds: batch.inputs,
+        reading,
         orgAIConfig,
         managedAIResidency,
         promptCachingEnabled,
@@ -2416,45 +2483,20 @@ const processOneBatch = async ({
         }
       }
 
-      // Commit the same verdicts as durable findings on this document's review
-      // run, if the playbook that started them created one. The cells above are
-      // the table's projection; the findings are the record that outlives the
-      // columns, so a failure here must not fail the extraction that produced
-      // them — it is reported and the batch continues.
-      const recorded = await Result.tryPromise({
-        try: async () =>
-          await recordTableRunVerdicts({
-            scopedDb: actor.writeDb,
-            organizationId,
-            workspaceId,
-            entityId,
-            entityVersionId,
-            graded: verdictOutput.gradedVerdicts,
-            ungraded: verdictOutput.ungradedVerdicts,
-            unresolvedPropertyIds: [
-              ...verdictOutput.skippedPropertyIds,
-              ...verdictOutput.erroredPropertyIds,
-            ],
-          }),
-        catch: (cause) => cause,
+      await recordVerdictsOnReview({
+        scopedDb: actor.writeDb,
+        organizationId,
+        workspaceId,
+        entityId,
+        entityVersionId,
+        batchId: batch.id,
+        graded: verdictOutput.gradedVerdicts,
+        ungraded: verdictOutput.ungradedVerdicts,
+        unresolvedPropertyIds: [
+          ...verdictOutput.skippedPropertyIds,
+          ...verdictOutput.erroredPropertyIds,
+        ],
       });
-      if (Result.isError(recorded)) {
-        captureError(
-          recorded.error,
-          handlerErrorContext("lib.processOneBatch.recorded_error", {
-            workspaceId,
-            entityId,
-            batchId: batch.id,
-            operation: "document_review_run.table_findings",
-          }),
-        );
-      } else if (recorded.value.type === "failed") {
-        logger.warn("document_review_run.table_run_failed", {
-          entityId,
-          "error.code": recorded.value.errorCode,
-          workspaceId,
-        });
-      }
     }
 
     const isStillCurrentRequest = await isCurrentWorkflowRequest({

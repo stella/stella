@@ -55,6 +55,17 @@ export type AIJustification = {
   fileFieldIds: SafeId<"field">[];
 };
 
+/**
+ * What a batch is decided from: the values its columns read, and what the
+ * names in the matter's document type column mean. Read once, before the batch
+ * claims its cells, and handed on: with a second reading, a type deleted or
+ * renamed meanwhile could close a column whose old answer is gone by then.
+ */
+export type BatchReading = {
+  inputFields: readonly InputFieldRow[];
+  documentTypes: DocumentTypeColumn | null;
+};
+
 export type GenerateBatchProps = {
   abortSignal: AbortSignal;
   organizationId: SafeId<"organization">;
@@ -62,6 +73,7 @@ export type GenerateBatchProps = {
   workspaceId: SafeId<"workspace">;
   scopedDb: ScopedDb;
   batch: PropertyBatch;
+  reading: BatchReading;
   entityVersionId: SafeId<"entityVersion">;
   orgAIConfig?: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
@@ -152,7 +164,7 @@ type FetchInputFieldsForBatchProps = {
   scopedDb: ScopedDb;
 };
 
-export const fetchInputFieldsForBatch = async ({
+const fetchInputFieldsForBatch = async ({
   entityVersionId,
   inputPropertyIds,
   scopedDb,
@@ -192,7 +204,7 @@ type ReadDocumentTypeColumnProps = {
  * conditions can ask for it. Read after the batch's fields: a rename in between
  * then only adds a name the type had, and none of those read is unknown.
  */
-export const readDocumentTypeColumn = async ({
+const readDocumentTypeColumn = async ({
   organizationId,
   workspaceId,
   scopedDb,
@@ -219,6 +231,35 @@ export const readDocumentTypeColumn = async ({
   });
 };
 
+type ReadBatchProps = Pick<
+  GenerateBatchProps,
+  "organizationId" | "workspaceId" | "entityVersionId" | "scopedDb" | "batch"
+>;
+
+export const readBatch = async ({
+  organizationId,
+  workspaceId,
+  entityVersionId,
+  scopedDb,
+  batch,
+}: ReadBatchProps): Promise<BatchReading> => {
+  const inputFields = await fetchInputFieldsForBatch({
+    entityVersionId,
+    inputPropertyIds: batch.inputs,
+    scopedDb,
+  });
+  return {
+    inputFields,
+    documentTypes: await readDocumentTypeColumn({
+      organizationId,
+      workspaceId,
+      scopedDb,
+      properties: batch.properties,
+      inputFields,
+    }),
+  };
+};
+
 export type ResolvedFile = {
   fileFieldId: SafeId<"field">;
   fileId: string;
@@ -229,9 +270,8 @@ export type ResolvedFile = {
 };
 
 export const prepareBatchInput = (
-  inputFields: Omit<InputFieldRow, "aiSettlement">[],
   batch: PropertyBatch,
-  documentTypes: DocumentTypeColumn | null,
+  { inputFields, documentTypes }: BatchReading,
 ): PrepareBatchInputResult => {
   const skippedPropertyIds: SafeId<"property">[] = [];
 
