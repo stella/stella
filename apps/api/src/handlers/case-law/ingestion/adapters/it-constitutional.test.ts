@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import * as v from "valibot";
 
@@ -48,6 +48,9 @@ import {
 } from "./it-constitutional";
 
 const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
+
+// The adapter keeps an archive it has read, so each test starts without one.
+beforeEach(resetItalianArchiveForTests);
 
 // Condensed CC BY-SA 3.0 fixtures, Corte costituzionale, CC_OpenPronunce and
 // CC_OpenMassime, https://dati.cortecostituzionale.it/Scarica_i_dati/Scarica_i_dati.
