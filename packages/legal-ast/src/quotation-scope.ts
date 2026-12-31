@@ -27,7 +27,9 @@
  * Known limits that leave it open although the mark is a true end: `”`, `"` or
  * `''` after a digit (`"§ 2"`), printed like the inch in
  * `"Der 15" Bildschirm zeigt:`; a hyphen behind (`"Kickback"-Zahlungen`); a
- * sign such as `%` before (`„mehr als 20 %“ sind`).
+ * sign such as `%` before (`„mehr als 20 %“ sind`); `”`, `"` or `''` after a
+ * single letter (`"Anlage B".`); a word end typed with a separate accent
+ * (`Cafe` + U+0301).
  */
 
 import { panic } from "better-result";
@@ -82,10 +84,11 @@ const CLOSING_PLACE_RE = /[\p{L}\p{N}*.,;!?)\]…]$/u;
 const UNIT_PLACE_RE = /[\p{N}*\]]$/u;
 /**
  * A Latin or Greek letter that is a word of its own may be a symbol, and the
- * mark behind it part of that symbol.
+ * mark behind it part of that symbol. A dash joins it to a word only when it
+ * stands behind one (`Typ-S`, not `Winkel -α`).
  */
 const LONE_LETTER_RE =
-  /(?:^|[^\p{L}\p{M}\p{N}\p{Pd}’'])(?=\p{L})[\p{Script=Latin}\p{Script=Greek}]$/u;
+  /(?<![\p{L}\p{M}\p{N}’']|[\p{L}\p{M}\p{N}]\p{Pd})[\p{Script=Latin}\p{Script=Greek}]$/u;
 const BEHIND_AN_END_RE = /^(?:$|[\s.,;:!?)\]}…])/u;
 /** An ellipsis stands behind an end as well as at the start of a quotation. */
 const ELLIPSIS_RE = /^(?:…|\.\.\.)/u;
@@ -140,7 +143,7 @@ const isApostrophe = (
   standsAlone: boolean,
 ): boolean =>
   BEHIND_AN_END_RE.test(behind)
-    ? GERMAN_APOSTROPHE_ENDING_RE.test(before)
+    ? GERMAN_APOSTROPHE_ENDING_RE.test(before) && !ELLIPSIS_RE.test(behind)
     : standsAlone &&
       LETTER_RE.test(before) &&
       STARTS_WITH_LETTER_RE.test(behind);

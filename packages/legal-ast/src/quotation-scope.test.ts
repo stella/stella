@@ -204,10 +204,13 @@ describe("quotation scope", () => {
     (mark) => {
       const read = (behind: readonly string[], word: string) =>
         behind.filter((text) => !leavesOpen(`Es gilt ${word}${mark}${text}`));
-      const ends = MAY_FOLLOW_AN_END;
+      // An ellipsis may as well start a quotation the mark opens.
+      const ellipses = ["…", "..."];
+      const ends = MAY_FOLLOW_AN_END.filter((text) => !ellipses.includes(text));
       // A German genitive or plural in s, x or z.
       for (const word of ["Hans", "Max", "Gesetz", "HANS", "MAX", "GESETZ"]) {
         expect(read(ends, word)).toEqual(ends);
+        expect(read(ellipses, word)).toEqual([]);
         // Known limit: glued between two letters it reads as an apostrophe.
         expect(read(FOLLOWS_NO_END, word)).toEqual(["Begriff"]);
       }
@@ -222,6 +225,9 @@ describe("quotation scope", () => {
     "Gesetz'§ 5 lautet:",
     "des’[…] Auszug:",
     "Satz'1 Auszug:",
+    "des'... Auszug:",
+    "Gesetz'… Auszug:",
+    "Gesetz'ª Auszug:",
   ])(
     "a mark after s, x or z that opens a quotation is no apostrophe: %s",
     (text) => {
@@ -265,6 +271,9 @@ describe("quotation scope", () => {
       for (const quoted of [
         ...["α", "Ω", "c", "C", "é"],
         "Winkel (α",
+        "Der Winkel -α",
+        "Der Winkel –α",
+        "-α",
         "Satz „eins“ und c",
         "Nach § 5 Abs. 1 ist der Winkel α",
       ]) {
@@ -275,6 +284,9 @@ describe("quotation scope", () => {
         "Wort",
         "Winkel α.",
         "Typ-S",
+        "Typ 5-S",
+        "Typ–S",
+        "Cafe\u0301-S",
         "geht’s",
         "it's",
         "Cafe\u0301s",
@@ -338,6 +350,8 @@ describe("quotation scope", () => {
     ["an inch in a quotation", '"Der 15" Bildschirm zeigt:'],
     ["a hyphen behind the mark", 'die "Kickback"-Zahlungen'],
     ["a percent sign before the mark", "„mehr als 20 %“ sind"],
+    ["a single letter before the mark", 'siehe "Anlage B".'],
+    ["a separate accent before the mark", "das „Cafe\u0301“ ist"],
   ])("stays open: %s, %s", (_name, text) => {
     expect(leavesOpen(text)).toBe(true);
   });

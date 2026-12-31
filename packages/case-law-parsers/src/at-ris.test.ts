@@ -1975,6 +1975,31 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       },
     );
 
+    it.each(
+      Object.entries(NUMBER_FORMS).flatMap(([form, number]) =>
+        [
+          'Mit "Der Winkel -α" gleich 5:',
+          "Mit „Der Winkel –α” gleich 5:",
+          "Nach des'... Auszug:",
+          "Nach Gesetz'… Auszug:",
+        ].map((text) => [form, text, number] as const),
+      ),
+    )(
+      "names no number behind an unclear mark: %s, %s",
+      (_form, text, number) => {
+        expect(
+          numbersOf(
+            [
+              p(`${number(1)}Eins.`),
+              p(`${number(2)}Zwei.`),
+              p(`${number(3)}${text}`),
+              p(`${number(4)}Fremd.`),
+            ].join(""),
+          ),
+        ).toEqual([1, 2]);
+      },
+    );
+
     const CLOSING_PAIRS = [
       ["„", "“"],
       ["„", "”"],
