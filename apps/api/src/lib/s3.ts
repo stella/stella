@@ -912,6 +912,14 @@ export const isMissingS3ObjectError = (error: unknown): boolean => {
 };
 
 /**
+ * Whether a read was told, in the store's own answer, that it holds no such
+ * key. Narrower than {@link isMissingS3ObjectError}, which also takes the
+ * `NotFound` the SDK names any 404 without a reason.
+ */
+export const isNoSuchS3KeyError = (error: unknown): boolean =>
+  isRecord(error) && error["name"] === "NoSuchKey";
+
+/**
  * A request's answer, or `null` when the store confirms the key holds
  * nothing. Every other failure is raised: see {@link isMissingS3ObjectError}.
  */

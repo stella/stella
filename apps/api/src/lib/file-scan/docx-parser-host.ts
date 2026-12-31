@@ -76,6 +76,7 @@ export type DocxLightOpResultMap = {
     ReturnType<typeof extractDocumentStyleSetFromDocx>
   >;
   readonly openCheck: { readonly ok: true };
+  readonly editCheck: { readonly editable: boolean };
 };
 
 export type DocxLightOp = keyof DocxLightOpResultMap;
@@ -702,6 +703,13 @@ const isDocxLightOpResult = <TOp extends DocxLightOp>(
     case "extractDocumentStyleSet":
     case "openCheck":
       return typeof value === "object" && value !== null;
+    case "editCheck":
+      return (
+        typeof value === "object" &&
+        value !== null &&
+        "editable" in value &&
+        typeof value.editable === "boolean"
+      );
     default: {
       op satisfies never;
       return panic("Unsupported DOCX light worker op");

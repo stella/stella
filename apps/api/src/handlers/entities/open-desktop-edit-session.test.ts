@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import { createTestClock } from "@stll/test-kit";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -14,13 +15,16 @@ import {
   fields,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createFileKey } from "@/api/lib/file-key";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import { changedRows } from "@/api/tests/helpers/changed-rows";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { insertsInto } from "@/api/tests/helpers/intercept-client";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
@@ -36,14 +40,21 @@ const clock = createTestClock();
 
 const ids = createTestIds();
 let database: TestDatabase;
+let store: ReturnType<typeof startFakeS3>;
+let documentBytes: Uint8Array;
 
 // timeout: migrates and seeds the shared test database on a first run.
 beforeAll(async () => {
   database = await getTestDb();
   await setupRlsTestData(database, ids);
+  store = startFakeS3();
+  documentBytes = new Uint8Array(
+    Result.unwrap(await markdownToStellaDocx("# Lease")),
+  );
 }, 120_000);
 
 afterAll(async () => {
+  store.stop();
   await releaseTestDb();
 });
 
@@ -154,6 +165,18 @@ type AddVersionOptions = {
 const addVersion = async ({ entityId, versionNumber }: AddVersionOptions) => {
   const versionId = createSafeId<"entityVersion">();
   const fieldId = createSafeId<"field">();
+  const fileId = createSafeId<"userFile">();
+  store.put(
+    envBase.S3_BUCKET,
+    createFileKey({
+      fileId,
+      mimeType: DOCX_MIME_TYPE,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+    }),
+    documentBytes,
+    DOCX_MIME_TYPE,
+  );
   await database.insert(entityVersions).values({
     entityId,
     id: versionId,
@@ -164,7 +187,7 @@ const addVersion = async ({ entityId, versionNumber }: AddVersionOptions) => {
     content: {
       encrypted: false,
       fileName: "Lease.docx",
-      id: Bun.randomUUIDv7(),
+      id: fileId,
       mimeType: DOCX_MIME_TYPE,
       pdfFileId: null,
       sha256Hex: String(versionNumber).repeat(64),

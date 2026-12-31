@@ -643,15 +643,20 @@ describe("version conflict decisions", () => {
         currentVersionId: typeof baseVersionId,
         onConflict?: "discard",
         sharedEdit: "editing" | "unsaved" | "replaceable" = "replaceable",
+        publishable = true,
       ) =>
         resolveEditVersionConflict({
           session,
           currentVersionId,
           sharedEdit,
           onConflict,
+          publishable,
         });
       expect(decide(baseVersionId)).toBe("continue");
       expect(decide(baseVersionId, "discard")).toBe("stale");
+      expect(decide(baseVersionId, undefined, "replaceable", false)).toBe(
+        "keep",
+      );
       expect(decide(newer)).toBe(onExpiry === "finalize" ? "retain" : "cancel");
       expect(decide(newer, "discard")).toBe(
         onExpiry === "finalize" ? "discard" : "stale",
