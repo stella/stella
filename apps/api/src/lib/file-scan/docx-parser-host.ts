@@ -609,28 +609,44 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   readonly effectiveTimeoutMs: number;
   readonly startedAt: number;
 }): Promise<DocxLightOpResultMap[TOp]> => {
-  const workerResult = await lifecycle.ensureWorker(signal);
-  if (Result.isError(workerResult)) {
-    if (WorkRefusal.is(workerResult.error)) {
-      recordOutcome(
-        op,
-        workerResult.error.reason === "aborted" ? "cancelled" : "busy",
-        performance.now() - startedAt,
-      );
+  const acquireLiveWorker = async (): Promise<ManagedWorker> => {
+    const workerResult = await lifecycle.ensureWorker(signal);
+    if (Result.isError(workerResult)) {
+      if (WorkRefusal.is(workerResult.error)) {
+        recordOutcome(
+          op,
+          workerResult.error.reason === "aborted" ? "cancelled" : "busy",
+          performance.now() - startedAt,
+        );
+        throw workerResult.error;
+      }
+      recordOutcome(op, "crashed", performance.now() - startedAt);
+      observeFailure(workerResult.error, {
+        sink: DOCX_PARSER_CRASH_SINK,
+        ctx: { operation: op },
+      });
       throw workerResult.error;
     }
-    recordOutcome(op, "crashed", performance.now() - startedAt);
-    observeFailure(workerResult.error, {
-      sink: DOCX_PARSER_CRASH_SINK,
-      ctx: { operation: op },
-    });
-    throw workerResult.error;
+    return workerResult.value;
+  };
+
+  let managed = await acquireLiveWorker();
+  if (managed.disposed) {
+    managed = await acquireLiveWorker();
   }
-  const managed = workerResult.value;
   lifecycle.clearIdleTimer(managed);
 
   const id = state.nextRequestId;
   state.nextRequestId += 1;
+  const framePayload = serialize({
+    id,
+    op,
+    docxBytes: new Uint8Array(bytes),
+    ...(options === undefined ? {} : { options }),
+  });
+
+  // If the idle worker died before sendFrame, replace it once immediately
+  // rather than waiting out the full call timeout.
   const callState = { timedOut: false, callerCancelled: false };
   const onAbort = () => {
     callState.callerCancelled = true;
@@ -643,18 +659,40 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   }, effectiveTimeoutMs);
 
   try {
-    const framePayload = serialize({
+    const pending = Promise.withResolvers<WorkerResponseEnvelope>();
+    if (managed.disposed) {
+      lifecycle.disposeManaged(managed);
+      managed = await acquireLiveWorker();
+      lifecycle.clearIdleTimer(managed);
+    }
+    managed.activeCall = {
       id,
       op,
-      docxBytes: new Uint8Array(bytes),
-      ...(options === undefined ? {} : { options }),
-    });
-    const response = await new Promise<WorkerResponseEnvelope>(
-      (resolve, reject) => {
-        managed.activeCall = { id, op, resolve, reject };
-        managed.worker.sendFrame(framePayload);
-      },
-    );
+      resolve: pending.resolve,
+      reject: pending.reject,
+    };
+    if (!managed.worker.sendFrame(framePayload)) {
+      managed.activeCall = null;
+      lifecycle.disposeManaged(managed);
+      managed = await acquireLiveWorker();
+      lifecycle.clearIdleTimer(managed);
+      managed.activeCall = {
+        id,
+        op,
+        resolve: pending.resolve,
+        reject: pending.reject,
+      };
+      if (!managed.worker.sendFrame(framePayload)) {
+        managed.activeCall = null;
+        lifecycle.disposeManaged(managed);
+        throw new SubprocessError({
+          exitCode: null,
+          message: "DOCX parser worker pipe closed before receiving request",
+          termination: null,
+        });
+      }
+    }
+    const response = await pending.promise;
     if (response.rssBytes > softRecycleRssBytes) {
       lifecycle.disposeManaged(managed);
     } else {

@@ -48,6 +48,7 @@ import {
   CLAUSE_DIRECTIVES_INVALID_CODE,
   CLAUSE_LIMIT_ERROR_CODE,
   CLAUSE_VERSION_LIMIT_ERROR_CODE,
+  DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
@@ -58,6 +59,7 @@ import {
   parseApiValidationIssues,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
+  SERVICE_BUSY_CODE,
 } from "@stll/api-contract/error";
 import { creditLimitSchema } from "@stll/api-contract/handler-refusal";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
@@ -858,6 +860,9 @@ const CODE_ERROR_KEYS = {
   [PREVIEW_UNAVAILABLE_ERROR_CODE]: "search.previewUnavailable",
   [API_FILE_SECURITY_REJECTED_ERROR_CODE]:
     "errors.apiCodes.fileSecurityRejected",
+  [DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE]:
+    "errors.apiCodes.documentProcessingLimitExceeded",
+  [SERVICE_BUSY_CODE]: "errors.apiCodes.serviceBusy",
   forbidden: "errors.apiCodes.forbidden",
   [HOSTED_CHECKOUT_REFUSAL_CODE.checkoutOpen]:
     "errors.apiCodes.hostedCheckoutOpen",

@@ -73,7 +73,7 @@ export const readDocxVersionMarkdown = async ({
               signal,
             }),
             undefined,
-            "background",
+            "interactive",
           ),
         {
           label: "read_content_across_matters:docx-to-markdown",

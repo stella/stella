@@ -106,6 +106,7 @@ import {
   createBilingualDocxFromScanned,
   readScannedBilingualDocx,
 } from "@/api/lib/file-scan/document-parsers";
+import { isTransientDocxParserError } from "@/api/lib/file-scan/docx-parser-errors";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
@@ -885,6 +886,9 @@ const translateBilingualWithAI = async (
     catch: (cause) => cause,
   });
   if (Result.isError(manifest)) {
+    if (isTransientDocxParserError(manifest.error)) {
+      throw manifest.error;
+    }
     return Result.err("unsupported_format");
   }
   const { units, dropped } = flattenBilingualRows(manifest.value);
@@ -1444,6 +1448,23 @@ export const processDocumentTranslationRun = async (
     catch: (cause) => cause,
   });
   if (Result.isError(result)) {
+    if (isTransientDocxParserError(result.error)) {
+      await actor.writeDb(async (tx) => {
+        // audit: skip — lifecycle bookkeeping on the run audited at create.
+        await tx
+          .update(documentTranslationRuns)
+          .set({ status: "queued" })
+          .where(
+            and(
+              eq(documentTranslationRuns.id, actor.runId),
+              inArray(documentTranslationRuns.status, [
+                ...DOCUMENT_TRANSLATION_RUN_ACTIVE_STATUSES,
+              ]),
+            ),
+          );
+      });
+      throw result.error;
+    }
     captureError(
       result.error,
       handlerErrorContext(

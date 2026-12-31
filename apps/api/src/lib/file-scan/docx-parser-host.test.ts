@@ -25,6 +25,7 @@ import {
   DOCUMENT_PARSER_LIMIT_CODE,
   DOCUMENT_PARSER_LIMIT_MESSAGE,
   DocumentParserLimitError,
+  isTransientDocxParserError,
 } from "@/api/lib/file-scan/docx-parser-errors";
 import {
   createDocxLightWorkerHost,
@@ -342,7 +343,10 @@ describe("docx-parser-host (binary light lane)", () => {
       });
       await waitFor(
         () =>
-          readChildWorkerBudgetMetrics().bytesInFlight === 512 * 1024 * 1024,
+          readChildWorkerBudgetMetrics().bytesInFlight === 512 * 1024 * 1024
+            ? true
+            : undefined,
+        { description: "light worker holds child RSS reservation" },
       );
 
       const contender = await acquireChildWorkerRss({
@@ -635,5 +639,80 @@ describe("docx-parser-host (binary light lane)", () => {
     } finally {
       await server.stop();
     }
+  });
+
+  test("worker killed while idle is immediately replaced before sendFrame instead of waiting out the call timeout", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 10_000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const first = v.parse(
+        echoResponseSchema,
+        await host.execute({ op: "parseDocx", bytes: toAb("WARM_IDLE") }),
+      );
+      expect(host.stats().workerAlive).toBe(true);
+
+      // Simulate OS/external kill while idle.
+      process.kill(first.pid, "SIGKILL");
+      await waitFor(() => (!host.stats().workerAlive ? true : undefined), {
+        description: "killed idle worker marked dead",
+      });
+
+      const second = v.parse(
+        echoResponseSchema,
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("AFTER_IDLE_DEATH"),
+        }),
+      );
+      expect(second.echoed).toBe("AFTER_IDLE_DEATH");
+      expect(second.pid).not.toBe(first.pid);
+      expect(host.stats().outcomes["parseDocx"]?.timeout ?? 0).toBe(0);
+      expect(host.stats().outcomes["parseDocx"]?.crashed ?? 0).toBe(0);
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("isTransientDocxParserError separates busy/timeout (retryable) from memory/size (terminal)", () => {
+    expect(
+      isTransientDocxParserError(
+        new WorkRefusal({
+          message: "Work capacity is unavailable",
+          reason: "busy",
+          retryAfterMs: 1000,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isTransientDocxParserError(
+        new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: "timeout",
+          op: "parseDocx",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isTransientDocxParserError(
+        new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: "memory",
+          op: "parseDocx",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isTransientDocxParserError(
+        new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: "size",
+          op: "parseDocx",
+        }),
+      ),
+    ).toBe(false);
   });
 });

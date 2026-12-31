@@ -2,6 +2,8 @@ import { TaggedError } from "better-result";
 
 import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
 
+import { WorkRefusal } from "@/api/lib/load/work-admission";
+
 export const DOCUMENT_PARSER_LIMIT_CODE =
   "document_processing_limit_exceeded" as const;
 
@@ -33,3 +35,12 @@ export class DocumentParserLimitError extends TaggedError(
 export const isDocumentParserLimitError = (
   error: unknown,
 ): error is DocumentParserLimitError => DocumentParserLimitError.is(error);
+
+/**
+ * Transient DOCX worker failures (`WorkRefusal` busy/queue-full or a
+ * `timeout` under load) are NOT properties of the document and must be retried
+ * by queues/ingestion rather than recorded as permanent parse failures.
+ */
+export const isTransientDocxParserError = (error: unknown): boolean =>
+  WorkRefusal.is(error) ||
+  (DocumentParserLimitError.is(error) && error.reason === "timeout");

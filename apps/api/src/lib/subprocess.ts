@@ -690,7 +690,7 @@ export const WORKER_FRAME_OVERFLOW_MESSAGE =
 
 export type BinaryMessageWorker = {
   readonly pid: number;
-  readonly sendFrame: (payload: Uint8Array) => void;
+  readonly sendFrame: (payload: Uint8Array) => boolean;
   readonly kill: () => void;
   readonly readToExit: () => Promise<Result<void, SubprocessError>>;
 };
@@ -823,16 +823,22 @@ export const openBinaryMessageWorker = ({
 
   return Result.ok({
     pid: subprocess.pid,
-    sendFrame: (payload) => {
+    sendFrame: (payload): boolean => {
+      if (input === null || killed) {
+        return false;
+      }
       const header = new Uint8Array(4);
       new DataView(header.buffer).setUint32(0, payload.byteLength, false);
+      const controller = input;
       const queued = Result.try(() => {
-        input?.enqueue(header);
-        input?.enqueue(payload);
+        controller.enqueue(header);
+        controller.enqueue(payload);
       });
       if (Result.isError(queued)) {
         input = null;
+        return false;
       }
+      return true;
     },
     kill,
     readToExit,

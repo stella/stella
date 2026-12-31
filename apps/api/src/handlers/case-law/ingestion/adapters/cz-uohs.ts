@@ -143,8 +143,12 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
-import { isDocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
+import {
+  isDocumentParserLimitError,
+  isTransientDocxParserError,
+} from "@/api/lib/file-scan/docx-parser-errors";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 
 import { czUohsInstanceOf } from "./cz-uohs-instance";
@@ -689,7 +693,8 @@ const readCzUohsDocumentText = async (
           ),
         };
       } catch (error) {
-        if (isDocumentParserLimitError(error)) {
+        if (isDocumentParserLimitError(error) && error.reason !== "timeout") {
+          logger.info("cz_uohs.parser_limit", { kind: "resource" });
           return { type: "parser-limit" };
         }
         throw error;
@@ -1304,14 +1309,19 @@ const readCzUohsFile = async ({
 }): Promise<CzUohsFileRead> => {
   const extracted = await Result.tryPromise({
     try: async () => await readCzUohsDocumentText(bytes, format),
-    catch: courtPdfFailure,
+    catch: (error) => ({
+      transientDocx: isTransientDocxParserError(error),
+      pdf: courtPdfFailure(error),
+    }),
   });
   if (Result.isError(extracted)) {
-    const reason = String(extracted.error);
+    const reason = String(extracted.error.pdf);
     return {
       type: "failed",
       failure: { index, type: "parse-failed", reason, url },
-      unsettled: unsettledCourtPdf(extracted.error),
+      unsettled: extracted.error.transientDocx
+        ? "document parser temporarily unavailable"
+        : unsettledCourtPdf(extracted.error.pdf),
     };
   }
   const document = extracted.value;

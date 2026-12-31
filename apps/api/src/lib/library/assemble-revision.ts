@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
+import { isTransientDocxParserError } from "@/api/lib/file-scan/docx-parser-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
 import type {
@@ -427,7 +428,10 @@ export const assembleMultiPartLibraryRevision = async ({
   });
   if (Result.isError(assembled)) {
     const failure = assembled.error;
-    if (failure.type === "unreadable") {
+    if (
+      failure.type === "unreadable" &&
+      !isTransientDocxParserError(failure.error.cause)
+    ) {
       const { errorCode, errorMessage } = failure;
       await markRevisionParseFailed({
         safeDb,

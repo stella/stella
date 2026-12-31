@@ -158,7 +158,12 @@ import {
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
+import {
+  isDocumentParserLimitError,
+  isTransientDocxParserError,
+} from "@/api/lib/file-scan/docx-parser-errors";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 
 // ── Publisher boundary ───────────────────────────────────
@@ -893,7 +898,15 @@ export const assembleHuBhgyDecision = async ({
               documentId: IndexId,
               statutes: statutes.map(({ raw }) => raw),
             }),
-          catch: errorTag,
+          catch: (error) => {
+            if (isTransientDocxParserError(error)) {
+              throw error;
+            }
+            if (isDocumentParserLimitError(error)) {
+              logger.info("hu_bhgy.parser_limit", { kind: "resource" });
+            }
+            return errorTag(error);
+          },
         });
   if (parsed !== null && Result.isError(parsed)) {
     logDocumentParseFailure({
@@ -1339,7 +1352,12 @@ const listHuBhgySourceFields = async (
   }
   const read = await Result.tryPromise({
     try: async () => await readHuBhgyDocument(document),
-    catch: errorTag,
+    catch: (error) => {
+      if (isTransientDocxParserError(error)) {
+        throw error;
+      }
+      return errorTag(error);
+    },
   });
   return Result.isError(read)
     ? listing
