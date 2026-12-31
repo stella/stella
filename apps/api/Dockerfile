@@ -487,7 +487,7 @@ COPY --from=ocr-models-fetch /ocr-models/ /
 FROM base AS darkline
 ARG TARGETARCH
 ADD --checksum=sha256:881444722db4beb1c3458979cf0052f166d6c2dc053e75b08ecb3ec9c259bb17 https://github.com/anomalyco/darkline/releases/download/v1.9.17/darkline-1.9.17-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
-ADD --checksum=sha256:160d19d92d6ba079c1c2f16ad0d72f99f4be054435e1444f1dec8d5e92e4675 https://github.com/anomalyco/darkline/releases/download/v1.9.17/darkline-1.9.17-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
+ADD --checksum=sha256:160d19d92d6dba079c1c2f16ad0d72f99f4be054435e1444f1dec8d5e92e4675 https://github.com/anomalyco/darkline/releases/download/v1.9.17/darkline-1.9.17-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
 RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
 
 FROM base AS document-worker-build
