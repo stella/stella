@@ -477,7 +477,7 @@ const spellsWord = (word: string): boolean =>
   (VOWEL.test(normalizeUnicode(word, "NFD")) ||
     (word.length > STRONG_RUN_LETTERS && word !== word.toUpperCase())) &&
   isSingleHeading(word) &&
-  !isRowOfWords([...word.toLowerCase()]);
+  !isRowOfWords(Array.from(word.toLowerCase()));
 
 type CapitalRun = {
   tokens: readonly Token[];
