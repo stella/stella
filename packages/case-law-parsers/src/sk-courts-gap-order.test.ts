@@ -261,6 +261,7 @@ describe("letter spacing across layout boundaries", () => {
       statutes: [],
       documentId: "t1",
       markup: PL_DECISION_MARKUP.COMMON_COURT,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     });
     const table = parsed.documentAst.blocks.find((b) => b.type === "table");
     expect(

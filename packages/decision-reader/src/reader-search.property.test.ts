@@ -137,7 +137,7 @@ const phraseScanResults = (
   index: ReturnType<typeof createReaderSearchIndex>,
   query: string,
 ): SearchResults => {
-  const phrase = queryFindPhrase(query);
+  const phrase = queryFindPhrase(query, "word-evidence");
   const rangesByPieceId: Record<string, ReaderSearchMatchRange[]> = {};
   let matchCount = 0;
   if (phrase.length < 2 || queryFindTokens(query).length === 0) {

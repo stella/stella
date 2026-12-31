@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { foldSearchMatchText, normalizeUnicode } from "@stll/text-normalize";
 
-import { buildSearchResults } from "./reader-search";
+import { buildSearchResults, type SearchPiece } from "./reader-search";
 
 /**
  * A decision's own spelling against what a reader types into the find bar,
@@ -106,7 +106,7 @@ describe("buildSearchResults", () => {
   // A docket typed into the find bar is the citation the reader is after; the
   // same digits standing alone in an article number or a date are noise.
   it("marks only the phrase where the text uses it", () => {
-    const pieces = [
+    const pieces: SearchPiece[] = [
       {
         id: "p1",
         spacing: "word-evidence",

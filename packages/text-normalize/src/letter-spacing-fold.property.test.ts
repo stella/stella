@@ -341,7 +341,11 @@ test("single lower-case words in prose retain the published join", async () => {
             fc.constantFrom(...WHOLE_WORDS),
             fc.array(letter, { minLength: 1, maxLength: 3 }),
           )
-          .map(([prefix, piece, ending]) => [...prefix, ...piece, ...ending]),
+          .map(([prefix, piece, ending]) => [
+            ...prefix,
+            ...Array.from(piece),
+            ...ending,
+          ]),
       ),
       (letters) => {
         const word = letters.join("");
