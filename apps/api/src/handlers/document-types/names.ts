@@ -1,11 +1,7 @@
-import { panic } from "better-result";
-import { asc, eq } from "drizzle-orm";
-
-import { documentTypes } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockOrganizationDocumentTypes } from "@/api/lib/db/aggregate-lock";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readDocumentTypes } from "@/api/lib/document-types/read-types";
 import { isDocumentTypeCalled } from "@/api/lib/document-types/type-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -20,23 +16,7 @@ export const lockDocumentTypeNames = async (
   organizationId: SafeId<"organization">,
 ) => {
   await lockOrganizationDocumentTypes(tx, organizationId);
-  const read = await readBounded(
-    tx
-      .select({
-        id: documentTypes.id,
-        key: documentTypes.key,
-        label: documentTypes.label,
-        formerNames: documentTypes.formerNames,
-        sortOrder: documentTypes.sortOrder,
-      })
-      .from(documentTypes)
-      .where(eq(documentTypes.organizationId, organizationId))
-      .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.id)),
-    LIMITS.documentTypesCount,
-  );
-  return read.type === "overflow"
-    ? panic("Document types exceed the organization's limit", { cap: read.cap })
-    : read.rows;
+  return await readDocumentTypes(tx, organizationId);
 };
 
 /** The name belongs to `holder`: it is called so, or it was before. */

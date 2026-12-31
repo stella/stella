@@ -21,6 +21,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { reviewerLanguageLine } from "@/api/lib/document-review/target-language";
+import { areColumnGatesOpen } from "@/api/lib/document-types/column-gate";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { recordText } from "@/api/lib/fields/record-text";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
@@ -39,7 +40,10 @@ import type {
   AIResult,
   InputFieldRow,
 } from "@/api/lib/workflow/generate-batch-shared";
-import { fetchInputFieldsForBatch } from "@/api/lib/workflow/generate-batch-shared";
+import {
+  fetchInputFieldsForBatch,
+  readDocumentTypeColumn,
+} from "@/api/lib/workflow/generate-batch-shared";
 import type { VerdictBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type {
   PositionRule,
@@ -958,6 +962,47 @@ const tierMatchRecords = ({
 // rate limits or timeouts.
 const POSITION_MATCH_CONCURRENCY = 4;
 
+/** What the verdicts are decided from: the answers they grade, and what the
+ *  names in the document type column mean. */
+const readVerdictInput = async ({
+  organizationId,
+  workspaceId,
+  scopedDb,
+  entityVersionId,
+  verdictProperties,
+  inputPropertyIds,
+}: Pick<
+  ComputeVerdictBatchArgs,
+  | "organizationId"
+  | "workspaceId"
+  | "scopedDb"
+  | "entityVersionId"
+  | "verdictProperties"
+  | "inputPropertyIds"
+>) => {
+  const inputFields = await fetchInputFieldsForBatch({
+    entityVersionId,
+    inputPropertyIds,
+    scopedDb,
+  });
+  const documentTypes = await readDocumentTypeColumn({
+    organizationId,
+    workspaceId,
+    scopedDb,
+    properties: verdictProperties,
+    inputFields,
+  });
+  return {
+    documentTypes,
+    fieldContentByPropertyId: new Map<string, FieldContent>(
+      inputFields.map((field) => [field.propertyId, field.content]),
+    ),
+    inputFieldByPropertyId: new Map<string, InputFieldRow>(
+      inputFields.map((field) => [field.propertyId, field]),
+    ),
+  };
+};
+
 /**
  * Grade a batch of verdict properties for one entity version. Deterministic
  * rules (`presence`, `propertyConstraint`) are evaluated directly from the ASK
@@ -982,17 +1027,15 @@ export const computeVerdictBatch = async ({
   usageMetering,
   gradeTierMatch: gradeTierMatchForVerdict = gradeTierMatch,
 }: ComputeVerdictBatchArgs): Promise<VerdictBatchOutput> => {
-  const inputFields = await fetchInputFieldsForBatch({
-    entityVersionId,
-    inputPropertyIds,
-    scopedDb,
-  });
-  const fieldContentByPropertyId = new Map<string, FieldContent>(
-    inputFields.map((field) => [field.propertyId, field.content]),
-  );
-  const inputFieldByPropertyId = new Map<string, InputFieldRow>(
-    inputFields.map((field) => [field.propertyId, field]),
-  );
+  const { documentTypes, fieldContentByPropertyId, inputFieldByPropertyId } =
+    await readVerdictInput({
+      organizationId,
+      workspaceId,
+      scopedDb,
+      entityVersionId,
+      verdictProperties,
+      inputPropertyIds,
+    });
 
   const aiResults: AIResult[] = [];
   const aiJustifications: AIJustification[] = [];
@@ -1031,9 +1074,11 @@ export const computeVerdictBatch = async ({
   const positionMatchTasks: PositionMatchTask[] = [];
 
   for (const property of verdictProperties) {
-    const conditionsMet = property.dependencies.every((dep) =>
-      evaluateGatingCondition(dep.condition, fieldContentByPropertyId),
-    );
+    const conditionsMet = areColumnGatesOpen({
+      dependencies: property.dependencies,
+      contents: fieldContentByPropertyId,
+      documentTypes,
+    });
     if (!conditionsMet) {
       skippedPropertyIds.push(property.id);
       settlements.set(property.id, "notStated");

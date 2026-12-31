@@ -311,6 +311,13 @@ describe("document-types write handlers", () => {
     });
     expect((await readRow(created.id))?.label).toBe("Name 0");
     expect(await readFormerNames(created.id)).toEqual(formerNames);
+
+    // The way on that the refusal names.
+    expect(getStatusCode(await rename("Former 3"))).toBeNull();
+    expect(await readFormerNames(created.id)).toEqual([
+      ...formerNames.filter((name) => name !== "Former 3"),
+      "Name 0",
+    ]);
   });
 
   test("delete: frees the names the type has and had", async () => {

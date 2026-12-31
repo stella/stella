@@ -177,6 +177,7 @@ const gradedPassages = async ({
   const { aiJustifications } = Result.unwrap(
     await generateBatch(props, {
       fetchInputFieldsForBatch: async () => [fileField, textInputField(input)],
+      readDocumentTypeColumn: async () => null,
       fetchAndPrepareFiles: async () => [...files],
       generateWorkflowData: async (options) =>
         await generateWorkflowData({

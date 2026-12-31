@@ -51,6 +51,7 @@ const dependencies = {
   fetchInputFieldsForBatch: async () => [
     { id: fileFieldId, propertyId, content: fileContent, aiSettlement: null },
   ],
+  readDocumentTypeColumn: async () => null,
   fetchAndPrepareFiles,
   generateWorkflowData,
 };

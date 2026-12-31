@@ -31,16 +31,22 @@ describe("what a document type's name means", () => {
     expect(isSameDocumentType(types, "Lease", "Loan")).toBe(false);
   });
 
-  test("today's name goes before a former one", () => {
-    const types = [type("a", "Tenancy", "Lease"), type("b", "Lease")];
+  test("a name two types share means both, also after one of them is renamed", () => {
+    const first = type("a", "Lease");
+    const second = type("b", "lease");
+    expect(idsNamed([first, second], "Lease")).toEqual(["a", "b"]);
 
-    expect(idsNamed(types, "Lease")).toEqual(["b"]);
-  });
-
-  test("a name two types share today means both", () => {
-    const types = [type("a", "Lease"), type("b", "lease")];
-
-    expect(idsNamed(types, "Lease")).toEqual(["a", "b"]);
+    const renamed = renameDocumentType([first, second], first, "Tenancy");
+    expect(renamed).toEqual({
+      type: "renamed",
+      label: "Tenancy",
+      formerNames: ["Lease"],
+    });
+    const types = [type("a", "Tenancy", "Lease"), second];
+    // The type called so today comes first.
+    expect(idsNamed(types, "Lease")).toEqual(["b", "a"]);
+    expect(isSameDocumentType(types, "Lease", "Tenancy")).toBe(true);
+    expect(idsNamed(types, "Tenancy")).toEqual(["a"]);
   });
 
   test("a name of no type is the same as itself only", () => {
@@ -115,9 +121,20 @@ describe("renaming a document type", () => {
       type: "former-names-full",
     });
     // A name it had before frees the place the old one takes.
-    expect(renameDocumentType([full], full, "Name 3")).toMatchObject({
+    expect(renameDocumentType([full], full, "Name 3")).toEqual({
       type: "renamed",
       label: "Name 3",
+      formerNames: [...former.filter((name) => name !== "Name 3"), "Lease"],
+    });
+  });
+
+  test("stores each name once, also where today's name is among the former", () => {
+    const repeated = type("a", "Lease", "lease", "Deed", "DEED");
+
+    expect(renameDocumentType([repeated], repeated, "Tenancy")).toEqual({
+      type: "renamed",
+      label: "Tenancy",
+      formerNames: ["lease", "Deed"],
     });
   });
 });

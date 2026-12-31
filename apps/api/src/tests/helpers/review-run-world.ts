@@ -83,7 +83,10 @@ import * as extraction from "@/api/lib/workflow/ai-generate-batch";
 import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import * as fileBatch from "@/api/lib/workflow/generate-batch";
 import * as batchGenerator from "@/api/lib/workflow/generate-batch-provider";
-import { fetchInputFieldsForBatch } from "@/api/lib/workflow/generate-batch-shared";
+import {
+  fetchInputFieldsForBatch,
+  readDocumentTypeColumn,
+} from "@/api/lib/workflow/generate-batch-shared";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 import * as rootRunStateStore from "@/api/lib/workflow/root-run-state-store";
@@ -1083,6 +1086,7 @@ const installScriptedModel = ({
       async (options) =>
         await fileBatch.generateBatch(options, {
           fetchInputFieldsForBatch,
+          readDocumentTypeColumn,
           fetchAndPrepareFiles: prepareFiles,
           generateWorkflowData: generateAnswers,
         }),

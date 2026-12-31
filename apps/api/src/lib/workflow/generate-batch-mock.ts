@@ -10,6 +10,7 @@ import { recordText } from "@/api/lib/fields/record-text";
 import {
   fetchInputFieldsForBatch,
   prepareBatchInput,
+  readDocumentTypeColumn,
 } from "@/api/lib/workflow/generate-batch-shared";
 import type {
   AIJustification,
@@ -126,7 +127,9 @@ export const generateBatchMock = async ({
   batch,
   entityVersionId,
   onPartialAnswer,
+  organizationId,
   scopedDb,
+  workspaceId,
 }: GenerateBatchProps): Promise<GenerateBatchResult> =>
   await Result.gen(async function* () {
     const inputFields = await fetchInputFieldsForBatch({
@@ -134,12 +137,19 @@ export const generateBatchMock = async ({
       inputPropertyIds: batch.inputs,
       scopedDb,
     });
+    const documentTypes = await readDocumentTypeColumn({
+      organizationId,
+      workspaceId,
+      scopedDb,
+      properties: batch.properties,
+      inputFields,
+    });
     const {
       inputProperties,
       inputFieldsForAI,
       resolvedFiles,
       skippedPropertyIds,
-    } = yield* prepareBatchInput(inputFields, batch);
+    } = yield* prepareBatchInput(inputFields, batch, documentTypes);
 
     // All properties were skipped due to conditions
     if (inputProperties.length === 0) {

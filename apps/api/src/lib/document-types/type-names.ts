@@ -25,20 +25,23 @@ export const isDocumentTypeCalled = (
 ): boolean => isSameName(label, name);
 
 /**
- * The types a name means: those called so today, and only where there is none
- * the one that was called so before. Two types may share today's name, then it
- * means both. Empty for a name that belongs to no type.
+ * The types a name means: those called so today, then those called so before.
+ * More than one only where two types shared a name, which older types may. The
+ * name then goes on meaning both after one of them is renamed: a document that
+ * carries it does not say which of the two was meant. Empty for a name that
+ * belongs to no type.
  */
 export const documentTypesNamed = <TType extends NamedDocumentType>(
   types: readonly TType[],
   name: string,
 ): TType[] => {
-  const current = types.filter((type) => isDocumentTypeCalled(type, name));
-  return current.length > 0
-    ? current
-    : types.filter(({ formerNames }) =>
-        formerNames.some((former) => isSameName(former, name)),
-      );
+  const today = types.filter((type) => isDocumentTypeCalled(type, name));
+  const before = types.filter(
+    (type) =>
+      !isDocumentTypeCalled(type, name) &&
+      type.formerNames.some((former) => isSameName(former, name)),
+  );
+  return [...today, ...before];
 };
 
 /**
@@ -89,8 +92,12 @@ export const renameDocumentType = <TType extends NamedDocumentType>(
   if (by !== undefined) {
     return { type: "name-taken", by };
   }
+  // Each name once: a stored list can hold today's name already, because
+  // `label` may have been written without it.
   const formerNames = [...renamed.formerNames, renamed.label].filter(
-    (former) => !isSameName(former, label),
+    (former, index, names) =>
+      !isSameName(former, label) &&
+      names.findIndex((name) => isSameName(name, former)) === index,
   );
   return formerNames.length > LIMITS.documentTypeFormerNamesCount
     ? { type: "former-names-full" }

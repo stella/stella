@@ -330,6 +330,35 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test("two types that shared a name keep their answers when one of them is renamed", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        // Named alike before a name could belong to one type only.
+        await matter.renameUnremembered("nda", "Lease");
+        expect(await matter.run("nda")).toMatchObject({ documentRunCount: 2 });
+        await matter.rename("lease", "Tenancy");
+        const before = await matter.stored();
+
+        await matter.addDocument("Garage", "Lease");
+        for (const key of ["lease", "nda"] as const) {
+          // db-await-in-loop: two starts of one test matter, one after another
+          expect(await matter.runColumnsOf(key)).toEqual({ status: "started" });
+        }
+        await matter.runDocument("Office", "Lease");
+        const after = await matter.stored();
+        expect(after.gates).toEqual(before.gates);
+        // A run writes its answers as new rows.
+        const cells = ({ answers }: typeof before) =>
+          answers.map(({ entityVersionId, propertyId, content }) => ({
+            entityVersionId,
+            propertyId,
+            content,
+          }));
+        expect(cells(after)).toEqual(expect.arrayContaining(cells(before)));
+        expect(after.answers.length).toBeGreaterThan(before.answers.length);
+      });
+    });
+
     test("a playbook given another type keeps the columns of the first one", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await answeredLeases(matter);
@@ -355,17 +384,17 @@ if (!databaseUrl || !runPostgresTests) {
         expect(await matter.run("lease")).toMatchObject(NOT_OFFERED);
 
         await matter.offer(["Lease", "Tenancy", "NDA"]);
-        // The documents still carry the former name until they are sorted again.
+        // The documents still carry the former name, which leads to the type.
         expect(await matter.run("lease")).toMatchObject({
-          documentRunCount: 0,
+          runPropertyCount: 2,
         });
-        expect(await matter.answered()).toEqual([]);
+        expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
 
         await matter.sortAgain("Office", "Tenancy");
         expect(await matter.run("lease")).toMatchObject({
-          documentRunCount: 1,
+          runPropertyCount: 2,
         });
-        expect(await matter.answered()).toEqual(["Office"]);
+        expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
       });
     });
 

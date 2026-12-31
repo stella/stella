@@ -54,7 +54,10 @@ import * as workflowQueue from "@/api/lib/workflow-queue";
 import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import { generateBatch } from "@/api/lib/workflow/generate-batch";
 import * as batchGenerator from "@/api/lib/workflow/generate-batch-provider";
-import { fetchInputFieldsForBatch } from "@/api/lib/workflow/generate-batch-shared";
+import {
+  fetchInputFieldsForBatch,
+  readDocumentTypeColumn,
+} from "@/api/lib/workflow/generate-batch-shared";
 import { columnRunRefusal } from "@/api/lib/workflow/materialize-playbook-run";
 import type { PlaybookPositions } from "@/api/lib/workflow/playbook-positions";
 import * as rootRunStateStore from "@/api/lib/workflow/root-run-state-store";
@@ -141,6 +144,7 @@ const replaceModel = (
     async (options) =>
       await generateBatch(options, {
         fetchInputFieldsForBatch,
+        readDocumentTypeColumn,
         fetchAndPrepareFiles: async () => await Promise.resolve([]),
         generateWorkflowData: async ({ files, properties: asked }) =>
           await Promise.resolve(

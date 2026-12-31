@@ -13,6 +13,9 @@ import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { ReviewWithheldSource } from "@/api/lib/document-review/contract";
+import { areColumnGatesOpen } from "@/api/lib/document-types/column-gate";
+import type { DocumentTypeColumn } from "@/api/lib/document-types/column-gate";
+import { readDocumentTypes } from "@/api/lib/document-types/read-types";
 import {
   Unreachable,
   WorkflowValidationError,
@@ -27,8 +30,8 @@ import type {
   BatchProperty,
   PropertyBatch,
 } from "@/api/lib/workflow/get-execution-plan";
+import { resolveDocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
 import type { PartialAnswerUpdate } from "@/api/lib/workflow/streaming-answer";
-import { evaluateGatingCondition } from "@/api/lib/workflow/utils";
 
 // Types shared between mock and real AI implementations
 export type FieldContentForAI = Exclude<
@@ -176,6 +179,48 @@ export const fetchInputFieldsForBatch = async ({
   );
 };
 
+type ReadDocumentTypeColumnProps = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  scopedDb: ScopedDb;
+  properties: readonly Pick<BatchProperty, "dependencies">[];
+  inputFields: readonly Pick<InputFieldRow, "content">[];
+};
+
+/**
+ * What the names in the matter's document type column mean, for a batch whose
+ * conditions can ask for it. Read after the batch's fields: a rename in between
+ * then only adds a name the type had, and none of those read is unknown.
+ */
+export const readDocumentTypeColumn = async ({
+  organizationId,
+  workspaceId,
+  scopedDb,
+  properties,
+  inputFields,
+}: ReadDocumentTypeColumnProps): Promise<DocumentTypeColumn | null> => {
+  const isAsked =
+    properties.some(({ dependencies }) =>
+      dependencies.some(({ condition }) => condition !== null),
+    ) &&
+    inputFields.some(
+      ({ content }) =>
+        content.type === "single-select" && content.value !== null,
+    );
+  if (!isAsked) {
+    return null;
+  }
+  return await scopedDb(async (tx) => {
+    const classifier = await resolveDocTypeClassifier(tx, workspaceId);
+    return classifier === null
+      ? null
+      : {
+          propertyId: classifier.id,
+          types: await readDocumentTypes(tx, organizationId),
+        };
+  });
+};
+
 export type ResolvedFile = {
   fileFieldId: SafeId<"field">;
   fileId: string;
@@ -188,6 +233,7 @@ export type ResolvedFile = {
 export const prepareBatchInput = (
   inputFields: Omit<InputFieldRow, "aiSettlement">[],
   batch: PropertyBatch,
+  documentTypes: DocumentTypeColumn | null,
 ): PrepareBatchInputResult => {
   const skippedPropertyIds: SafeId<"property">[] = [];
 
@@ -197,9 +243,11 @@ export const prepareBatchInput = (
 
   // Filter properties based on dependency conditions
   const inputProperties = batch.properties.filter((property) => {
-    const conditionsMet = property.dependencies.every((dep) =>
-      evaluateGatingCondition(dep.condition, fieldContentByPropertyId),
-    );
+    const conditionsMet = areColumnGatesOpen({
+      dependencies: property.dependencies,
+      contents: fieldContentByPropertyId,
+      documentTypes,
+    });
 
     if (!conditionsMet) {
       skippedPropertyIds.push(property.id);

@@ -54,6 +54,7 @@ describe("prepareBatchInput", () => {
         },
       ],
       batch,
+      null,
     );
 
     expect(Result.isOk(prepared) && prepared.value.textInputs).toEqual([
