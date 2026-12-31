@@ -10,8 +10,6 @@ import type { RowLabel, RowsSectionProps } from "./contract";
 
 type FrameProps<T> = Omit<T, "action"> & {
   action?: ReactNode;
-  /** For the controls the footnote describes. */
-  footnoteId?: string | undefined;
 };
 export const LabelText = ({
   label,
@@ -39,7 +37,6 @@ export const SectionFrame = ({
   count,
   description,
   footnote,
-  footnoteId,
   title,
 }: FrameProps<RowsSectionProps>) => {
   const titleId = useId();
@@ -87,10 +84,7 @@ export const SectionFrame = ({
         {children}
       </ul>
       {footnote !== undefined && (
-        <p
-          className="text-muted-foreground px-(--rows-inset-x) text-xs text-pretty"
-          id={footnoteId}
-        >
+        <p className="text-muted-foreground px-(--rows-inset-x) text-xs text-pretty">
           {footnote}
         </p>
       )}
@@ -110,7 +104,7 @@ export const ROW_TEXT_CLASS =
 // boxes beside it.
 const GRID_LINE_CLASS =
   "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--rows-inset-x)";
-export const GRID_HEADER_CLASS = `${GRID_LINE_CLASS} py-2`;
+export const GRID_HEADER_CLASS = `${GRID_LINE_CLASS} py-2 pointer-coarse:min-h-11`;
 export const GRID_ROW_CLASS = `${GRID_LINE_CLASS} min-h-(--rows-min-height) gap-y-2 py-(--rows-inset-y)`;
 export const GRID_COLUMN_LABEL_CLASS =
   "text-muted-foreground text-center text-xs leading-tight font-medium text-balance wrap-break-word";

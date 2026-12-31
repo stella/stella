@@ -23,6 +23,7 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import { DestructiveConfirmDialog } from "../destructive-confirm-dialog";
+import { DottedDetail } from "../dotted-detail";
 import { Input } from "../input";
 import { Kbd } from "../kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../menu";
@@ -1041,15 +1042,15 @@ type GridColumns = {
   columns: readonly RowsGridColumn[];
   /** The id of each column's label, in column order. */
   labelIds: readonly string[];
-  /** The id of the line that says why a column cannot change. */
-  reasonId: string;
+  /** The ids of what says why a column cannot change, in column order. */
+  reasonIds: readonly string[];
 };
 
 const GridColumnsContext = createContext<GridColumns | null>(null);
 
 /** A section of rows that each turn on two or three things side by side. The
- *  column labels head the surface once; why a column is disabled stands under
- *  the rows, so the rows start at the same place with and without it. */
+ *  column labels head the surface once; a disabled column's label opens its
+ *  reason, so the rows start at the same place with and without it. */
 const RowsGrid = ({
   children,
   columns,
@@ -1062,38 +1063,42 @@ const RowsGrid = ({
     () => ({
       columns,
       labelIds: columns.map((_column, index) => `${id}-column-${index}`),
-      reasonId: `${id}-disabled-reason`,
+      reasonIds: columns.map((_column, index) => `${id}-reason-${index}`),
     }),
     [columns, id],
   );
-  const { labelIds } = grid;
-  const notes = [
-    ...columns.map(({ disabledReason }) => disabledReason),
-    footnote,
-  ].filter((note) => note !== undefined);
+  const { labelIds, reasonIds } = grid;
   return (
-    <SectionFrame
-      description={description}
-      footnote={notes.length === 0 ? undefined : notes.join(" ")}
-      footnoteId={grid.reasonId}
-      title={title}
-    >
+    <SectionFrame description={description} footnote={footnote} title={title}>
       <li className={GRID_HEADER_CLASS} data-slot="rows-grid-header">
         <span aria-hidden="true" />
         <GridCells>
           {columns.map((column, index) => (
             <span
-              className={cn(
-                GRID_COLUMN_LABEL_CLASS,
-                column.disabledReason !== undefined && "opacity-64",
-              )}
+              className={GRID_COLUMN_LABEL_CLASS}
               id={labelIds[index]}
               key={column.label}
             >
-              {column.label}
+              {column.disabledReason === undefined ? (
+                column.label
+              ) : (
+                <DottedDetail
+                  detail={column.disabledReason}
+                  reach="line"
+                  title={column.label}
+                >
+                  {column.label}
+                </DottedDetail>
+              )}
             </span>
           ))}
         </GridCells>
+        {/* For the boxes, which name the reason without opening it. */}
+        {columns.map(({ disabledReason, label }, index) => (
+          <span hidden id={reasonIds[index]} key={label}>
+            {disabledReason}
+          </span>
+        ))}
       </li>
       <GridColumnsContext value={grid}>{children}</GridColumnsContext>
     </SectionFrame>
@@ -1137,9 +1142,11 @@ const GridRow = ({
             <Checkbox
               aria-describedby={describedBy([
                 description === undefined ? null : ids.description,
-                // A column that cannot change says why, once, under the
-                // rows; each of its boxes points there.
-                column.disabledReason === undefined ? null : grid.reasonId,
+                // A column that cannot change says why, once, at its label;
+                // each of its boxes names it.
+                column.disabledReason === undefined
+                  ? null
+                  : (grid.reasonIds[index] ?? null),
               ])}
               aria-labelledby={`${ids.title} ${grid.labelIds[index] ?? ""}`}
               checked={checked[index] ?? false}

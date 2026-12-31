@@ -1,6 +1,9 @@
 "use client";
 
-import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
+import {
+  TOUCH_TARGET_CLASS,
+  TOUCH_TARGET_LINE_CLASS,
+} from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import type { DottedDetailContract } from "./dotted-detail.shared";
 import {
@@ -28,6 +31,9 @@ type DottedDetailProps = DottedDetailContract & {
   /** Lists and other structured content are navigated item by item. Keep
    * them out of the flat description read when the card opens. */
   structured?: boolean;
+  /** `line` for a word alone in a line at least 44px tall on touch (a
+   * column's label): the whole height of that line takes the tap. */
+  reach?: "words" | "line";
 };
 
 /**
@@ -50,6 +56,7 @@ export const DottedDetail = ({
   title,
   detail,
   structured = false,
+  reach = "words",
   "data-slot": slot = "dotted-detail",
 }: DottedDetailProps) => (
   <Popover>
@@ -57,7 +64,7 @@ export const DottedDetail = ({
       className={cn(
         "relative max-w-full cursor-pointer text-start tracking-[inherit] text-inherit [font:inherit]",
         DOTTED_DETAIL_RULE_CLASS,
-        TOUCH_TARGET_CLASS,
+        reach === "line" ? TOUCH_TARGET_LINE_CLASS : TOUCH_TARGET_CLASS,
       )}
       closeDelay={DETAIL_CLOSE_DELAY_MS}
       data-slot={slot}

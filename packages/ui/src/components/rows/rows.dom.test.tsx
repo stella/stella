@@ -371,7 +371,7 @@ test("a grid names each box by its row and column, and a box changes only its ow
   expect(email.getAttribute("aria-checked")).toBe("false");
 });
 
-test("a disabled column disables its box in every row and says why once", async () => {
+test("a disabled column disables its box in every row and says why at its label", async () => {
   const changes: number[] = [];
   const view = render(
     <RowsGrid columns={GRID_COLUMNS} title="Notifications">
@@ -397,13 +397,22 @@ test("a disabled column disables its box in every row and says why once", async 
     });
   }
   expect(changes).toStrictEqual([]);
-  // Shown once, under the grid: getByText fails on none or several.
+  // Said once: getByText fails on none or several.
   const reason = view.getByText("Sign in on your phone to get alerts.");
   // Each disabled box points at the reason; the others do not.
   const describedBy = (name: string) =>
     view.getByRole("checkbox", { name }).getAttribute("aria-describedby") ?? "";
   expect(describedBy("Mention Push").split(" ")).toContain(reason.id);
   expect(describedBy("Mention Email").split(" ")).not.toContain(reason.id);
+  // To the eye it waits behind the column's label, and only behind that one.
+  expect(reason.hidden).toBe(true);
+  expect(view.queryByRole("button", { name: "Email" })).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Push" }));
+  });
+  expect((await view.findByRole("dialog")).textContent).toContain(
+    "Sign in on your phone to get alerts.",
+  );
 });
 
 test("a grid's rows stand on the same lines before their data", () => {
@@ -425,7 +434,7 @@ test("a grid's rows stand on the same lines before their data", () => {
   );
   const placeholder = lines(loading);
   loading.unmount();
-  // A disabled column's reason stands under the rows, so it moves none.
+  // A disabled column's reason waits behind its label, so it moves none.
   const ready = render(
     <RowsGrid columns={GRID_COLUMNS}>
       <GridRow {...row} checked={[true, true, true]} onChange={() => {}} />
@@ -435,9 +444,6 @@ test("a grid's rows stand on the same lines before their data", () => {
     "rows-grid-header",
     "grid-row",
   ]);
-  expect(
-    ready.container.querySelector("[data-slot=rows-surface]")?.textContent,
-  ).not.toContain("Sign in on your phone");
   expect(lines(ready)).toEqual(placeholder);
 });
 
