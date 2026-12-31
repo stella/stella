@@ -2148,6 +2148,7 @@ function renderFileTab(
       },
     }).queryKey,
     {
+      filePropertyId: null,
       threadExists: false,
       threadId: toChatThreadId("draft-file-thread"),
     },

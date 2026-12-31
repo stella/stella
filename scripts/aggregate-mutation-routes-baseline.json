@@ -635,11 +635,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/chat/workspaces/:workspaceId/file-thread",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/clause-categories/:categoryId",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."

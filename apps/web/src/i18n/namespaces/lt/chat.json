@@ -1356,6 +1356,8 @@
     },
     "uploadFailed": "Nepavyko apdoroti failo",
     "usageFallbackNotice": "Dienos DI kvota išnaudota; atsakymai toliau teikiami standartiniu modeliu.",
+    "versionFromHere": "Dokumento {version} versija",
+    "versionOpen": "Atidaryti dokumento {version} versiją",
     "videoContent": "Sugeneruotas vaizdo įrašas",
     "webSearch": {
       "answer": "Interneto paieškos santrauka",

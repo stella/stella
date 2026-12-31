@@ -1356,6 +1356,8 @@
     },
     "uploadFailed": "Error al procesar el archivo",
     "usageFallbackNotice": "Se agotó la asignación diaria de IA: las respuestas continúan con el modelo estándar.",
+    "versionFromHere": "Versión {version} del documento",
+    "versionOpen": "Abrir la versión {version} del documento",
     "videoContent": "Vídeo generado",
     "webSearch": {
       "answer": "Resumen de la búsqueda web",

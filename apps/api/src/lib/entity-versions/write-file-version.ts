@@ -11,7 +11,6 @@ import {
   entities,
   entityVersions,
   fields,
-  fileChatThreads,
   folioCollabRooms,
   properties,
   workspaces,
@@ -1132,19 +1131,6 @@ export const writeFileVersion = async ({
   }
   if (writePolicy.type === "automatic-docx-edit") {
     await writePolicy.linkedWrite.settle({ tx, workspaceId, entityVersionId });
-    // File-chat identity follows the logical document across automatic edits.
-    // Move every user's exact field mapping atomically with the version write.
-    await tx
-      .update(fileChatThreads)
-      .set({ fieldId })
-      .where(
-        and(
-          eq(fileChatThreads.organizationId, organizationId),
-          eq(fileChatThreads.workspaceId, workspaceId),
-          eq(fileChatThreads.entityId, entityId),
-          eq(fileChatThreads.fieldId, writePolicy.replacedFileFieldId),
-        ),
-      );
   }
   await tx
     .update(workspaces)

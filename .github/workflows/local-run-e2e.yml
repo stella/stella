@@ -58,6 +58,7 @@ on:
       - packages/api-contract/src/**/*desktop-runner*
       - apps/api/src/**/*chat*
       - apps/api/src/**/*chat*/**
+      - apps/api/src/**/*Chat*
       - apps/api/src/**/*local-run*
       - apps/api/src/**/*local-run*/**
       - apps/api/src/**/*desktop-runner*

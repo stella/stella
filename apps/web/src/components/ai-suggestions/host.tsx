@@ -20,7 +20,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEventHandler,
   ReactNode,
-  RefObject,
+  Ref,
 } from "react";
 
 import { Link } from "@tanstack/react-router";
@@ -54,6 +54,7 @@ import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CHAT_THREAD_SCROLL_SLOT } from "@/components/ai-suggestions/use-thread-scroll";
 import { useChatComposerWiring } from "@/components/chat-editor-provider";
 import type {
   ChatEditorController,
@@ -301,7 +302,7 @@ type PromptBarProps = {
 
 type ChatThreadCardProps = {
   /** Scroll container ref for the transcript inside the card. */
-  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollRef: Ref<HTMLDivElement>;
   onCollapse: () => void;
   onMoveToMain?: MouseEventHandler<HTMLAnchorElement> | undefined;
   /** Only offer a destination for saved chats outside the main view. */
@@ -384,6 +385,7 @@ export const ChatThreadCard = ({
           children get no definite size to base `size-full` on). */}
         <div
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-1 pb-3"
+          data-slot={CHAT_THREAD_SCROLL_SLOT}
           ref={scrollRef}
           style={{ scrollbarGutter: "stable" }}
         >

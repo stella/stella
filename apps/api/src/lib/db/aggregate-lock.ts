@@ -2378,6 +2378,11 @@ const workspaceKeyed = ({
   second: sql`hashtext(${id.workspaceId})`,
   order: [aggregate, id.workspaceId],
 });
+/** The second key and lock order of an aggregate several strings identify. */
+const partsKeyed = (aggregate: AggregateName, parts: readonly string[]) => ({
+  second: sql`hashtext(${JSON.stringify(parts)})`,
+  order: [aggregate, ...parts],
+});
 const LEGISLATION_ADDRESS_NAMESPACE = 0x0f_10_cc_ba;
 const LEGISLATION_WORK_NAMESPACE = 0x0f_10_cc_ad;
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
@@ -2396,13 +2401,11 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "legislationAmendmentWork":
       return {
         first: sql`${LEGISLATION_WORK_NAMESPACE}::integer`,
-        second: sql`hashtext(${JSON.stringify([options.id.sourceId, options.id.eli, options.id.language])})`,
-        order: [
-          options.aggregate,
+        ...partsKeyed(options.aggregate, [
           options.id.sourceId,
           options.id.eli,
           options.id.language,
-        ],
+        ]),
       };
     case "chatOwnerStoredContentEgress": {
       const key = chatOwnerStoredContentEgressKey(options.id);
@@ -2417,16 +2420,23 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         first: sql`${CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE}::integer`,
         ...hashedId(options),
       };
+    case "fileChatStart":
+      return {
+        first: sql`${0x0f_10_cc_bc}::integer`,
+        ...partsKeyed(options.aggregate, [
+          options.id.userId,
+          options.id.entityId,
+          options.id.propertyId,
+        ]),
+      };
     case "desktopBatch":
       return {
         first: sql`${0x0f_10_cc_ac}::integer`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId, options.id.idempotencyKey])})`,
-        order: [
-          options.aggregate,
+        ...partsKeyed(options.aggregate, [
           options.id.organizationId,
           options.id.userId,
           options.id.idempotencyKey,
-        ],
+        ]),
       };
     case "organizationDataBoxes":
       return {

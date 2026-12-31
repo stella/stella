@@ -7,7 +7,8 @@
  * whole point. Moving the container with `Node.append` keeps the ProseMirror
  * view, the edit session, the collaboration room and the chat overlay alive —
  * Folio holds no iframe or shadow root and binds its observers to its own
- * refs. The host restores focus and the place on the page after the move.
+ * refs. The host restores focus, the place on the page and the place in the
+ * chat after the move.
  */
 
 import { useState } from "react";
@@ -16,6 +17,7 @@ import { createPortal } from "react-dom";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { restoreThreadScroll } from "@/components/ai-suggestions/use-thread-scroll";
 import { DocxBrowserEditor } from "@/components/docx/docx-browser-editor";
 import { InspectorPdfErrorFallback } from "@/components/inspector/inspector-pdf-error-fallback";
 import { useIsOlderVersion } from "@/components/inspector/shown-version";
@@ -201,5 +203,6 @@ const moveHostedEditor = (container: HTMLElement, target: HTMLElement) => {
 
   target.append(container);
 
+  restoreThreadScroll(container);
   refocus?.focus({ preventScroll: true });
 };
