@@ -97,7 +97,7 @@ const DraftList = ({
   useQueryViewError(view, "RecoveryDrafts:list");
   if (entityId === null && view.type === "empty") {
     return (
-      <p className="text-muted-foreground text-sm">
+      <p className="text-muted-foreground p-8 text-center text-sm">
         {t("fileDetail.recoveryDraftsEmpty")}
       </p>
     );
