@@ -1321,6 +1321,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/chat/agent-permissions/:permissionId",
     },
   ],
+  removeStandingToolGrant: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/tool-grants/:grantId",
+    },
+  ],
   disconnectOAuthConnection: [
     {
       type: "handler-route",

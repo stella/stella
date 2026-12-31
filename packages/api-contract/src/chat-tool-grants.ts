@@ -86,6 +86,15 @@ const CHAT_TOOL_GRANT_POLICY = {
   ChatToolGrantPolicy
 >;
 
+/** The built-in tools a stored grant may cover, each by its own name. */
+export type GrantableBuiltInChatToolName = {
+  [
+    Name in keyof typeof CHAT_TOOL_GRANT_POLICY
+  ]: (typeof CHAT_TOOL_GRANT_POLICY)[Name] extends typeof CHAT_TOOL_GRANT_POLICY_KIND.grantable
+    ? Name
+    : never;
+}[keyof typeof CHAT_TOOL_GRANT_POLICY];
+
 /** Name prefix of tools served by an installed external MCP connector. */
 const EXTERNAL_MCP_TOOL_NAME_PREFIX = "mcp__";
 

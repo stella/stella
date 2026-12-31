@@ -728,14 +728,17 @@
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL do servidor",
       "permissions": {
-        "description": "O que a IA pode fazer no seu computador sem perguntar.",
-        "empty": "Nenhuma permissão salva.",
-        "limited": "Estas permissões estão inativas.",
+        "description": "Se você remover uma permissão, a IA voltará a perguntar a partir da sua próxima mensagem.",
+        "limited": "As permissões marcadas com “{label}” estão inativas no momento.",
         "loadFailed": "Não foi possível carregar as permissões.",
+        "more": "{count, plural, one {+ # outra} many {+ # outras} other {+ # outras}}",
         "open": "Pesquisar na web e abrir as páginas encontradas",
-        "remove": "Remover a permissão de {program}",
+        "remove": "Remover a permissão: {name}",
         "removeFailed": "Não foi possível remover a permissão. Tente novamente.",
-        "search": "Pesquisar na web"
+        "search": "Pesquisar na web",
+        "serviceEverything": "Qualquer coisa, inclusive enviar e excluir",
+        "serviceReading": "Somente o que o serviço marca como leitura",
+        "unknown": "Permissão desconhecida"
       },
       "privateCredentialOnly": "Somente credencial privada",
       "restricted": "Seu escritório só permite que determinados membros conectem aplicativos. Fale com um administrador.",

@@ -728,14 +728,17 @@
       "mcpTitle": "Serwer MCP",
       "mcpUrlLabel": "Adres URL serwera",
       "permissions": {
-        "description": "Co AI może robić na Twoim komputerze bez pytania o zgodę.",
-        "empty": "Brak zapisanych uprawnień.",
-        "limited": "Te uprawnienia są teraz nieaktywne.",
+        "description": "Jeśli cofniesz uprawnienie, AI zacznie znowu pytać od Twojej następnej wiadomości.",
+        "limited": "Uprawnienia oznaczone „{label}” są teraz nieaktywne.",
         "loadFailed": "Nie udało się wczytać uprawnień.",
+        "more": "{count, plural, one {+ jeszcze #} few {+ jeszcze #} many {+ jeszcze #} other {+ jeszcze #}}",
         "open": "Wyszukiwanie w internecie i otwieranie znalezionych stron",
-        "remove": "Cofnij uprawnienie dla programu {program}",
+        "remove": "Cofnij uprawnienie: {name}",
         "removeFailed": "Nie udało się cofnąć uprawnienia. Spróbuj ponownie.",
-        "search": "Wyszukiwanie w internecie"
+        "search": "Wyszukiwanie w internecie",
+        "serviceEverything": "Wszystko, także wysyłanie i usuwanie",
+        "serviceReading": "Tylko to, co usługa oznacza jako odczyt",
+        "unknown": "Nieznane uprawnienie"
       },
       "privateCredentialOnly": "Tylko prywatne dane dostępowe",
       "restricted": "Tylko wybrani członkowie kancelarii mogą łączyć aplikacje. Poproś administratora o dostęp.",
