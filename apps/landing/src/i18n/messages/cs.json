@@ -4,6 +4,45 @@
     "light": "Světlý",
     "toggle": "Přepnout vzhled"
   },
+  "apps": {
+    "agreement": "Dodavatelská smlouva",
+    "chatgptBody": "Vyhledejte judikaturu k ustanovení o doručování ve smlouvě a přečtěte si konkrétní rozhodnutí.",
+    "claudeBody": "Zkontrolujte nadcházející lhůty a ke každé najděte potřebné dokumenty.",
+    "close": "Zavřít",
+    "codeBody": "Vyhledejte metodické pokyny dozorových orgánů a seskupte je podle toho, kdo je vydal.",
+    "codePrompt": "Najdi pokyny k uchovávání personální dokumentace.",
+    "codexBody": "Pomocí stejného dotazu vyhledávejte neobvyklá ujednání v sadách dokumentů.",
+    "codexPrompt": "Vypiš smlouvy v projektu Atlas s výpovědní dobou delší než 30 dní.",
+    "connect": "Připojit {app}",
+    "consent": "Odeslat žádost o souhlas · út",
+    "copilotBody": "Zkuste připravit oznámení dodavateli podle vzoru ze spisu a údajů z obchodního rejstříku.",
+    "copilotPrompt": "Připrav oznámení dodavateli podle našeho vzoru. Použij adresu sídla z rejstříku.",
+    "copilotSetup": "Nastavení v Copilot Studio",
+    "days": "45 dní",
+    "deadlines": "Jaké lhůty nás tento týden čekají v projektu Atlas?",
+    "desktopBody": "V aplikaci stella využijete své předplatné ChatGPT nebo Claude. Čerpáte přitom limit svého stávajícího tarifu.",
+    "desktopSetup": "V aplikaci stella desktop otevřete Nastavení → Obecné → Předplatné AI. Vyberte ChatGPT nebo Claude Code a podle pokynů se přihlaste.",
+    "distribution": "Distribuční smlouva",
+    "explore": "Více o CLI a MCP",
+    "grouped": "Seskupeno podle orgánu",
+    "how": "Jak se připojit",
+    "inside": "AI v aplikaci stella",
+    "intro": "Využijte své předplatné v aplikaci stella desktop nebo propojte aplikaci stella se svým nástrojem AI. Pracujte s dokumenty, lhůtami a vzory ze spisu i s judikaturou, právními předpisy a údaji z obchodního rejstříku.",
+    "next": "Další aplikace",
+    "outside": "stella ve vašich nástrojích AI",
+    "permissions": "V rámci svých oprávnění v aplikaci stella určujete, co s každou aplikací sdílíte. Ukázky jsou ilustrativní.",
+    "previous": "Předchozí aplikace",
+    "register": "Obchodní rejstřík",
+    "related": "Související rozhodnutí",
+    "reply": "Prověřit odpověď dodavatele · pá",
+    "rulings": "Najdi rozhodnutí k ustanovení o doručování v naší dodavatelské smlouvě.",
+    "signIn": "Přihlásit se",
+    "signedIn": "Přihlášeno",
+    "sources": "Včetně odkazů na zdroje",
+    "subscriptions": "Předplatné AI",
+    "template": "Vzor oznámení",
+    "title": "Vaše AI a aplikace stella."
+  },
   "askAi": {
     "copy": "Kopírovat prompt",
     "label": "Zeptejte se AI na aplikaci stella"
@@ -44,7 +83,7 @@
     "title": "Zapojte AI do každého spisu."
   },
   "home": {
-    "ctaTitle": "Využijte AI ve své praxi."
+    "ctaTitle": "Začněte jedním spisem."
   },
   "mcpProof": {
     "contextBody": "Přeneste schválené spisy a právní data do nástroje Claude nebo do libovolného klienta kompatibilního s MCP.",
@@ -901,11 +940,11 @@
     "proofSelfHostTitle": "Na vlastní infrastruktuře",
     "selfHostGuide": "Přečíst návod k self-hostingu",
     "sourceOnGitHub": "Zdrojový kód na GitHubu",
-    "title": "Jeden spis. Od podkladů po odpověď.",
+    "title": "Vše ke spisu na jednom místě.",
     "velocityAll": "Celý seznam změn",
     "velocityTitle": "Co je nového v aplikaci stella.",
-    "workspaceBody": "Dokumenty, termíny, strukturovaná revize i koncepty zůstávají pohromadě a vyhledávat v nich můžete napříč všemi spisy.",
+    "workspaceBody": "U každého spisu vidíte dokumenty, termíny, výsledky revizí i rozpracované návrhy. Vyhledávat můžete napříč všemi spisy.",
     "workspaceEyebrow": "Pracovní prostor",
-    "workspaceTitle": "Veďte celý spis na jednom místě."
+    "workspaceTitle": "Mějte přehled o každém spisu."
   }
 }

@@ -181,7 +181,7 @@ describe("a filesystem view before its entities load", () => {
     );
     const header = byClass(container, FILESYSTEM_COLUMN_HEADER_CLASS);
     expect(header.style.gridTemplateColumns).toBe(
-      `300px ${YIELDING_TRACK} ${YIELDING_TRACK} 200px 2rem`,
+      `300px ${YIELDING_TRACK} ${YIELDING_TRACK} 200px 3.5rem`,
     );
   });
 

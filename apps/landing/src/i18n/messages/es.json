@@ -4,6 +4,45 @@
     "light": "Claro",
     "toggle": "Cambiar tema"
   },
+  "apps": {
+    "agreement": "Contrato de suministro",
+    "chatgptBody": "Busca jurisprudencia sobre la cláusula de notificaciones de tu contrato y consulta las resoluciones.",
+    "claudeBody": "Consulta los próximos plazos y encuentra los documentos que necesitas para cada uno.",
+    "close": "Cerrar",
+    "codeBody": "Busca directrices de los organismos reguladores y agrupa los resultados por organismo emisor.",
+    "codePrompt": "Busca directrices sobre la conservación de expedientes de personal.",
+    "codexBody": "Reutiliza la misma consulta para detectar cláusulas inusuales en un conjunto de documentos.",
+    "codexPrompt": "Enumera los contratos de Atlas con un plazo de preaviso superior a 30 días.",
+    "connect": "Conectar {app}",
+    "consent": "Enviar solicitud de consentimiento · mar.",
+    "copilotBody": "Redacta una notificación al proveedor con una plantilla del asunto y los datos del registro mercantil.",
+    "copilotPrompt": "Redacta una notificación al proveedor con nuestra plantilla y la dirección de su domicilio social.",
+    "copilotSetup": "Configurar Copilot Studio",
+    "days": "45 días",
+    "deadlines": "¿Qué plazos vencen esta semana en el proyecto Atlas?",
+    "desktopBody": "Usa tu suscripción de ChatGPT o Claude en stella. El consumo cuenta para los límites de tu plan actual.",
+    "desktopSetup": "Abre stella desktop y ve a Ajustes → General → Suscripciones de IA. Elige ChatGPT o Claude Code y sigue las instrucciones para iniciar sesión.",
+    "distribution": "Contrato de distribución",
+    "explore": "Explorar CLI y MCP",
+    "grouped": "Resultados agrupados por organismo",
+    "how": "Cómo conectarse",
+    "inside": "IA en stella",
+    "intro": "Usa tu suscripción en stella desktop o conecta stella a tu aplicación de IA. Combina los archivos, plazos y plantillas del asunto con jurisprudencia, leyes y datos del registro mercantil.",
+    "next": "Aplicación siguiente",
+    "outside": "stella en tus aplicaciones de IA",
+    "permissions": "Tú decides qué compartir con cada aplicación dentro de los límites de tus permisos en stella. Los ejemplos son ilustrativos.",
+    "previous": "Aplicación anterior",
+    "register": "Registro mercantil",
+    "related": "Resoluciones relacionadas",
+    "reply": "Revisar la respuesta del proveedor · vie.",
+    "rulings": "Busca resoluciones sobre la cláusula de notificaciones de nuestro contrato de suministro.",
+    "signIn": "Iniciar sesión",
+    "signedIn": "Sesión iniciada",
+    "sources": "Incluye enlaces a las fuentes",
+    "subscriptions": "Suscripciones de IA",
+    "template": "Plantilla de notificación",
+    "title": "Usa tu IA con stella."
+  },
   "askAi": {
     "copy": "Copiar instrucción",
     "label": "Pregunta a la IA sobre stella"
@@ -44,7 +83,7 @@
     "title": "Pon la IA a trabajar en cada asunto."
   },
   "home": {
-    "ctaTitle": "Lleva la IA a tu trabajo jurídico."
+    "ctaTitle": "Empieza con un asunto."
   },
   "mcpProof": {
     "contextBody": "Lleva los asuntos aprobados y los datos jurídicos a Claude o a cualquier cliente compatible con MCP.",

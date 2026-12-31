@@ -4,6 +4,45 @@
     "light": "Svetlý",
     "toggle": "Prepnúť vzhľad"
   },
+  "apps": {
+    "agreement": "Dodávateľská zmluva",
+    "chatgptBody": "Vyhľadajte judikatúru k ustanoveniu o doručovaní v zmluve a prečítajte si konkrétne rozhodnutia.",
+    "claudeBody": "Skontrolujte nadchádzajúce lehoty a ku každej nájdite potrebné dokumenty.",
+    "close": "Zavrieť",
+    "codeBody": "Vyhľadajte usmernenia orgánov dohľadu a zoskupte ich podľa toho, kto ich vydal.",
+    "codePrompt": "Nájdi usmernenia k uchovávaniu personálnej dokumentácie.",
+    "codexBody": "Pomocou rovnakého dopytu vyhľadávajte neobvyklé dojednania v súboroch dokumentov.",
+    "codexPrompt": "Vypíš zmluvy v projekte Atlas s výpovednou dobou dlhšou ako 30 dní.",
+    "connect": "Pripojiť {app}",
+    "consent": "Odoslať žiadosť o súhlas · ut",
+    "copilotBody": "Skúste pripraviť oznámenie dodávateľovi podľa vzoru zo spisu a údajov z obchodného registra.",
+    "copilotPrompt": "Priprav oznámenie dodávateľovi podľa nášho vzoru. Použi adresu sídla z registra.",
+    "copilotSetup": "Nastavenie v Copilot Studio",
+    "days": "45 dní",
+    "deadlines": "Aké lehoty nás tento týždeň čakajú v projekte Atlas?",
+    "desktopBody": "V aplikácii stella využijete svoje predplatné ChatGPT alebo Claude. Čerpáte pritom limit svojho aktuálneho programu.",
+    "desktopSetup": "V aplikácii stella desktop otvorte Nastavenia → Všeobecné → Predplatné AI. Vyberte ChatGPT alebo Claude Code a podľa pokynov sa prihláste.",
+    "distribution": "Distribučná zmluva",
+    "explore": "Viac o CLI a MCP",
+    "grouped": "Zoskupené podľa orgánu",
+    "how": "Ako sa pripojiť",
+    "inside": "AI v aplikácii stella",
+    "intro": "Využite svoje predplatné v aplikácii stella desktop alebo prepojte aplikáciu stella so svojím nástrojom AI. Pracujte s dokumentmi, lehotami a šablónami zo spisu aj s judikatúrou, právnymi predpismi a údajmi z obchodného registra.",
+    "next": "Ďalšia aplikácia",
+    "outside": "stella vo vašich nástrojoch AI",
+    "permissions": "V rámci svojich oprávnení v aplikácii stella rozhodujete, čo s každou aplikáciou zdieľate. Ukážky sú ilustračné.",
+    "previous": "Predchádzajúca aplikácia",
+    "register": "Obchodný register",
+    "related": "Súvisiace rozhodnutia",
+    "reply": "Preveriť odpoveď dodávateľa · pi",
+    "rulings": "Nájdi rozhodnutia k ustanoveniu o doručovaní v našej dodávateľskej zmluve.",
+    "signIn": "Prihlásiť sa",
+    "signedIn": "Prihlásené",
+    "sources": "Vrátane odkazov na zdroje",
+    "subscriptions": "Predplatné AI",
+    "template": "Vzor oznámenia",
+    "title": "Vaša AI a aplikácia stella."
+  },
   "askAi": {
     "copy": "Kopírovať prompt",
     "label": "Spýtajte sa AI na aplikáciu stella"
@@ -44,7 +83,7 @@
     "title": "Zapojte AI do každého spisu."
   },
   "home": {
-    "ctaTitle": "Nasaďte AI vo svojej praxi."
+    "ctaTitle": "Začnite jedným spisom."
   },
   "mcpProof": {
     "contextBody": "Preneste schválené spisy a právne dáta do nástroja Claude alebo do ľubovoľného klienta kompatibilného s MCP.",

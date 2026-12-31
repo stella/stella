@@ -339,3 +339,42 @@ for (const theme of ["light", "dark"] as const) {
       .toBe("ok");
   });
 }
+
+for (const { path, width } of [
+  { path: "/", width: 1440 },
+  { path: "/ar/", width: 390 },
+]) {
+  test(`AI apps keep desktop setup available while browsing at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    const section = page.locator("#ai-apps");
+    const controls = section.locator(".controls button");
+    const back = controls.first();
+    const next = controls.last();
+    await expect(back).toBeDisabled();
+    await next.click();
+    await expect(back).toBeEnabled();
+    await back.click();
+    await expect(back).toBeDisabled();
+    for (const app of ["desktop", "claude", "codex"]) {
+      const setup = section.locator(`.${app} > button`);
+      await setup.focus();
+      await setup.press("Enter");
+      const dialog = section.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      if (app !== "desktop") {
+        await expect(dialog.locator("code")).toContainText(
+          "https://api.stll.app/mcp",
+        );
+      }
+      await page.keyboard.press("Escape");
+      await expect(setup).toBeFocused();
+    }
+    expect(
+      await section.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  });
+}

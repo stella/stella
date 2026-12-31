@@ -4,6 +4,45 @@
     "light": "Hell",
     "toggle": "Design wechseln"
   },
+  "apps": {
+    "agreement": "Liefervertrag",
+    "chatgptBody": "Finden und lesen Sie Urteile zur Mitteilungsklausel in Ihrem Vertrag.",
+    "claudeBody": "Prüfen Sie anstehende Fristen und finden Sie zu jeder Frist die nötigen Unterlagen.",
+    "close": "Schließen",
+    "codeBody": "Durchsuchen Sie behördliche Leitlinien und ordnen Sie die Ergebnisse nach der herausgebenden Behörde.",
+    "codePrompt": "Suche nach Leitlinien zur Aufbewahrung von Personalakten.",
+    "codexBody": "Finden Sie mit derselben Abfrage ungewöhnliche Klauseln in mehreren Dokumenten.",
+    "codexPrompt": "Liste alle Verträge in Atlas mit einer Kündigungsfrist von mehr als 30 Tagen auf.",
+    "connect": "{app} verbinden",
+    "consent": "Einwilligung anfordern · Di.",
+    "copilotBody": "Entwerfen Sie eine Mitteilung an den Lieferanten mit einer Vorlage aus der Akte und den Angaben aus dem Handelsregister.",
+    "copilotPrompt": "Verfasse mit unserer Vorlage eine Mitteilung an den Lieferanten und verwende die Anschrift aus dem Handelsregister.",
+    "copilotSetup": "Copilot Studio einrichten",
+    "days": "45 Tage",
+    "deadlines": "Was steht diese Woche im Projekt Atlas an?",
+    "desktopBody": "Nutzen Sie Ihr ChatGPT- oder Claude-Abo in stella. Die Nutzung wird auf Ihr bestehendes Kontingent angerechnet.",
+    "desktopSetup": "Öffnen Sie stella desktop und wählen Sie Einstellungen → Allgemein → KI-Abos. Wählen Sie ChatGPT oder Claude Code und folgen Sie den Anweisungen zur Anmeldung.",
+    "distribution": "Vertriebsvertrag",
+    "explore": "CLI und MCP entdecken",
+    "grouped": "Nach Behörde gruppiert",
+    "how": "So stellen Sie die Verbindung her",
+    "inside": "KI in stella",
+    "intro": "Nutzen Sie Ihr Abo in stella desktop oder verbinden Sie stella mit Ihrer KI-App. Arbeiten Sie mit Dokumenten, Fristen und Vorlagen aus der Akte sowie mit Rechtsprechung, Gesetzen und Registerdaten.",
+    "next": "Nächste App",
+    "outside": "stella in Ihren KI-Apps",
+    "permissions": "Sie entscheiden im Rahmen Ihrer Berechtigungen in stella, was Sie mit jeder App teilen. Die Beispiele dienen der Veranschaulichung.",
+    "previous": "Vorherige App",
+    "register": "Handelsregister",
+    "related": "Ähnliche Entscheidungen",
+    "reply": "Antwort des Lieferanten prüfen · Fr.",
+    "rulings": "Suche Urteile zur Mitteilungsklausel in unserem Liefervertrag.",
+    "signIn": "Anmelden",
+    "signedIn": "Angemeldet",
+    "sources": "Mit Links zu den Quellen",
+    "subscriptions": "KI-Abos",
+    "template": "Vorlage für Mitteilungen",
+    "title": "Ihre KI mit stella nutzen."
+  },
   "askAi": {
     "copy": "Prompt kopieren",
     "label": "Eine KI zu stella befragen"
@@ -44,7 +83,7 @@
     "title": "Setzen Sie KI in jeder Akte ein."
   },
   "home": {
-    "ctaTitle": "Bringen Sie KI in Ihre juristische Praxis."
+    "ctaTitle": "Beginnen Sie mit einer Akte."
   },
   "mcpProof": {
     "contextBody": "Bringen Sie freigegebene Akten und Rechtsdaten in Claude oder einen beliebigen kompatiblen MCP-Client.",

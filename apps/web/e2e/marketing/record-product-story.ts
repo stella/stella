@@ -377,7 +377,7 @@ const waitForPassageHighlight = async (
 // tmpl-supply fixture in apps/api/src/dev/register-mock-ai.ts, frozen from a
 // real extraction hand-verified against the seeded document; it is not a
 // live model call (see that file's comment before touching either).
-const TEMPLATE_FILL_TEMPLATE_LABEL = "Supply Agreement";
+const SUPPLY_AGREEMENT_TEMPLATE_LABEL = "Supply Agreement";
 const TEMPLATE_FILL_SOURCE_DOCUMENT = "Supplier_Agreement.docx";
 const TEMPLATE_FILL_PREFILL_TOGGLE_LABEL = "Prefill from documents";
 const TEMPLATE_FILL_PREFILL_RUN_LABEL = "Prefill";
@@ -414,7 +414,7 @@ const openTemplateFillDialog = async (page: Page) => {
   await clickWithCursor(
     page,
     page.getByRole("button", {
-      name: new RegExp(`^${TEMPLATE_FILL_TEMPLATE_LABEL}\\b`, "u"),
+      name: new RegExp(`^${SUPPLY_AGREEMENT_TEMPLATE_LABEL}\\b`, "u"),
     }),
   );
   await page
@@ -423,11 +423,16 @@ const openTemplateFillDialog = async (page: Page) => {
 };
 
 const closeTemplateFillDialog = async (page: Page) => {
-  await page
-    .getByRole("button", { name: /^close$/iu })
-    .last()
-    .click();
-  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  const dialog = page.getByRole("dialog", {
+    name: SUPPLY_AGREEMENT_TEMPLATE_LABEL,
+    exact: true,
+  });
+  const close = dialog.getByRole("button", { name: /^close$/iu });
+  await close.click();
+  // Confirm discarding the prefilled values from the warm-up.
+  await dialog.getByRole("status").waitFor();
+  await close.click();
+  await dialog.waitFor({ state: "hidden" });
 };
 
 // Expand the panel, pick the matter's own Supplier_Agreement.docx (scrolled
@@ -485,6 +490,12 @@ const waitForTemplateFillPaint = async (page: Page, timeoutMs: number) => {
         `${timeoutMs}ms; refusing to ship footage with an unfilled form`,
     );
   }
+  // The dialog recentres when the success notice expires. Dismiss it before
+  // framing the drafted field so the final hold stays in one place.
+  const dismiss = page.locator('[data-slot="toast-close"]');
+  await dismiss.click({ trial: true });
+  await clickWithCursor(page, dismiss);
+  await dismiss.waitFor({ state: "hidden" });
 };
 
 const scenes = [
@@ -560,7 +571,12 @@ const scenes = [
     path: () => "/knowledge/templates",
     durationSeconds: 3.5,
     prepare: async (page) => {
-      await page.getByText("Supply Agreement", { exact: true }).first().click();
+      await page
+        .getByRole("button", {
+          name: SUPPLY_AGREEMENT_TEMPLATE_LABEL,
+          exact: true,
+        })
+        .click();
       await page.locator(".layout-run-text").first().waitFor();
       // Require the painted template directives so a build that lost the
       // field highlighting can never ship a plain-document recording.
