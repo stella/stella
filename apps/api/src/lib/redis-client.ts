@@ -452,6 +452,8 @@ type LazyRedisClientOptions = ColdStartRetryOptions & {
   };
 };
 
+export const REDIS_CLIENT_CONNECT_TIMEOUT_LABEL = "Redis client connect";
+
 /** A connect deadline belongs to one invocation, not the whole retry ladder. */
 const connectManagedClient = async (
   client: ManagedRedisClient,
@@ -465,7 +467,7 @@ const connectManagedClient = async (
   await withCommandTimeout({
     command,
     commandTimeoutMs: timeout.timeoutMs,
-    label: "Redis client connect",
+    label: REDIS_CLIENT_CONNECT_TIMEOUT_LABEL,
     ...(timeout.scheduleTimeout === undefined
       ? {}
       : { scheduleTimeout: timeout.scheduleTimeout }),

@@ -158,6 +158,8 @@ const doorbellHost = host<DoorbellHarness, Act, Reply, Snap>({
             h.reconnectHandlers.delete(handler);
           };
         },
+        connect: async () => await Promise.resolve(),
+        onClose: () => () => undefined,
         close: () => {
           h.closedClients += 1;
           h.activeSubscriptions.clear();
