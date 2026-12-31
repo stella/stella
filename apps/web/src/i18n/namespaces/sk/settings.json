@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "Zahrnuté v role",
       "changeRole": "Zmeniť rolu",
       "confirmRoleChangeDescription": "Rola používateľa {email} sa zmení {oldRole, select, owner {z vlastníka} admin {z administrátora} member {z člena} intern {zo stážistu} external {z externého spolupracovníka} other {}} {newRole, select, owner {na vlastníka} admin {na administrátora} member {na člena} intern {na stážistu} external {na externého spolupracovníka} other {}}.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeEndsAi": "Člen môže prísť o pripojené AI aplikácie. Vrátením roly sa samy nepripoja.",
       "confirmRoleChangeTitle": "Zmeniť rolu člena {member}?",
       "joined": "Pripojil/a sa",
       "moreActions": "Ďalšie akcie",
       "noMembersFound": "Neboli nájdení žiadni členovia",
-      "removeTitle": "Odstrániť {member} z organizácie?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "removeTitle": "Odstrániť člena {member} z organizácie?",
+      "typeNameToConfirm": "Na potvrdenie napíšte meno člena"
     },
     "newOrganization": "Nová organizácia",
     "newOrganizationDescription": "Vytvorte organizáciu, ktorej budete vlastníkom.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Naposledy overené {checkedAt}. Záznam sa zatiaľ nenašiel.",
           "pending": "Čaká sa na záznam DNS",
           "recordNotFound": "Záznam DNS TXT sa zatiaľ nenašiel. Šírenie môže trvať niekoľko minút.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Noví ľudia s adresou @{domain} sa cez SSO neprihlásia. Kto sa cez SSO už prihlasuje, môže ďalej. Keď doménu pridáte znova, bude potrebné ju znova overiť.",
           "removeTitle": "Odstrániť doménu {domain}?",
           "title": "Domény",
           "verified": "Doména bola overená"

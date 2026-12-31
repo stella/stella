@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "In Rolle enthalten",
       "changeRole": "Rolle ändern",
       "confirmRoleChangeDescription": "Die Rolle von {email} wird {oldRole, select, owner {von Eigentümer} admin {von Administrator} member {von Mitglied} intern {von Praktikant} external {von externem Mitarbeiter} other {}} {newRole, select, owner {auf Eigentümer} admin {auf Administrator} member {auf Mitglied} intern {auf Praktikant} external {auf externen Mitarbeiter} other {}} geändert.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeEndsAi": "Verbundene KI-Apps dieses Mitglieds können getrennt werden. Wenn Sie die Rolle zurückgeben, werden sie nicht wieder verbunden.",
       "confirmRoleChangeTitle": "Rolle von {member} ändern?",
       "joined": "Beigetreten",
       "moreActions": "Weitere Aktionen",
       "noMembersFound": "Keine Mitglieder gefunden",
       "removeTitle": "{member} aus der Organisation entfernen?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "typeNameToConfirm": "Geben Sie zur Bestätigung den Namen des Mitglieds ein"
     },
     "newOrganization": "Neue Organisation",
     "newOrganizationDescription": "Erstellen Sie eine Organisation, deren Eigentümer Sie sind.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Zuletzt geprüft: {checkedAt}. Der Eintrag wurde noch nicht gefunden.",
           "pending": "Warten auf DNS-Eintrag",
           "recordNotFound": "DNS-TXT-Eintrag noch nicht gefunden. Die Verbreitung kann einige Minuten dauern.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Neue Personen mit einer Adresse @{domain} können sich nicht über SSO anmelden. Wer sich bereits so anmeldet, kann das weiterhin tun. Wenn Sie die Domain erneut hinzufügen, müssen Sie sie erneut verifizieren.",
           "removeTitle": "Domain {domain} entfernen?",
           "title": "Domains",
           "verified": "Domain verifiziert"

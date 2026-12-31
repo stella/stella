@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "Inclus dans le rôle",
       "changeRole": "Modifier le rôle",
       "confirmRoleChangeDescription": "Le rôle de {email} passera {oldRole, select, owner {de propriétaire} admin {d'administrateur} member {de membre} intern {de stagiaire} external {de collaborateur externe} other {}} {newRole, select, owner {à propriétaire} admin {à administrateur} member {à membre} intern {à stagiaire} external {à collaborateur externe} other {}}.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeEndsAi": "Ce membre peut perdre ses applications d’IA connectées. Lui rendre son rôle ne les reconnecte pas.",
       "confirmRoleChangeTitle": "Modifier le rôle du membre {member} ?",
       "joined": "Membre depuis",
       "moreActions": "Autres actions",
       "noMembersFound": "Aucun membre trouvé",
       "removeTitle": "Retirer {member} de l’organisation ?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "typeNameToConfirm": "Saisissez le nom du membre pour confirmer"
     },
     "newOrganization": "Nouvelle organisation",
     "newOrganizationDescription": "Créez une organisation dont vous serez propriétaire.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Dernière vérification : {checkedAt}. L'enregistrement n'a pas encore été trouvé.",
           "pending": "En attente de l'enregistrement DNS",
           "recordNotFound": "Enregistrement DNS TXT introuvable pour le moment. La propagation peut prendre quelques minutes.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Les nouvelles personnes ayant une adresse @{domain} ne pourront pas se connecter via SSO. Celles qui le font déjà pourront continuer. Si vous ajoutez de nouveau le domaine, vous devrez le vérifier à nouveau.",
           "removeTitle": "Supprimer le domaine {domain} ?",
           "title": "Domaines",
           "verified": "Domaine vérifié"

@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "Incluido en el rol",
       "changeRole": "Cambiar rol",
       "confirmRoleChangeDescription": "El rol de {email} cambiará {oldRole, select, owner {de propietario} admin {de administrador} member {de miembro} intern {de pasante} external {de colaborador externo} other {}} {newRole, select, owner {a propietario} admin {a administrador} member {a miembro} intern {a pasante} external {a colaborador externo} other {}}.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeEndsAi": "Puede perder sus aplicaciones de IA conectadas. Devolverle el rol no las vuelve a conectar.",
       "confirmRoleChangeTitle": "¿Cambiar el rol de {member}?",
       "joined": "Se unió",
       "moreActions": "Más acciones",
       "noMembersFound": "No se encontraron miembros",
       "removeTitle": "¿Eliminar a {member} de la organización?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "typeNameToConfirm": "Escribe el nombre del miembro para confirmar"
     },
     "newOrganization": "Nueva organización",
     "newOrganizationDescription": "Crea una organización de la que serás propietario.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Última comprobación: {checkedAt}. El registro aún no se ha encontrado.",
           "pending": "Esperando el registro DNS",
           "recordNotFound": "Aún no se ha encontrado el registro DNS TXT. La propagación puede tardar unos minutos.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Las personas nuevas con una dirección @{domain} no podrán iniciar sesión mediante SSO. Quienes ya lo hacen podrán seguir haciéndolo. Si vuelves a añadir el dominio, tendrás que verificarlo de nuevo.",
           "removeTitle": "¿Eliminar el dominio {domain}?",
           "title": "Dominios",
           "verified": "Dominio verificado"

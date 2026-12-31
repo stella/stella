@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "Rollis sisalduv",
       "changeRole": "Muuda rolli",
       "confirmRoleChangeDescription": "Kasutaja {email} roll muutub: {oldRole, select, owner {omanikust} admin {administraatorist} member {liikmest} intern {praktikandist} external {välisest koostööpartnerist} other {}} saab {newRole, select, owner {omanik} admin {administraator} member {liige} intern {praktikant} external {väline koostööpartner} other {}}.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeEndsAi": "Liige võib kaotada oma ühendatud AI-rakendused. Rolli tagasiandmine neid uuesti ei ühenda.",
       "confirmRoleChangeTitle": "Kas muuta kasutaja {member} rolli?",
       "joined": "Liitunud",
       "moreActions": "Veel toiminguid",
       "noMembersFound": "Liikmeid ei leitud",
-      "removeTitle": "Kas eemaldada {member} organisatsioonist?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "removeTitle": "Kas eemaldada kasutaja {member} organisatsioonist?",
+      "typeNameToConfirm": "Kinnitamiseks sisestage liikme nimi"
     },
     "newOrganization": "Uus organisatsioon",
     "newOrganizationDescription": "Looge organisatsioon, mille omanikuks saate teie.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Viimati kontrollitud {checkedAt}. Kirjet pole veel leitud.",
           "pending": "Ootab DNS-kirjet",
           "recordNotFound": "DNS TXT-kirjet pole veel leitud. Levimine võib võtta mõne minuti.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Uued inimesed, kelle aadress on @{domain}, ei saa SSO kaudu sisse logida. Kes juba nii sisse logib, saab seda teha ka edaspidi. Kui lisate domeeni uuesti, tuleb see uuesti kinnitada.",
           "removeTitle": "Kas eemaldada domeen {domain}?",
           "title": "Domeenid",
           "verified": "Domeen kinnitatud"

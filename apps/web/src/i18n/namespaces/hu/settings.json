@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "A szerepkör tartalmazza",
       "changeRole": "Szerepkör módosítása",
       "confirmRoleChangeDescription": "{email} szerepköre {oldRole, select, owner {tulajdonosról} admin {adminisztrátorról} member {tagról} intern {gyakornokról} external {külső együttműködőről} other {}} {newRole, select, owner {tulajdonosra} admin {adminisztrátorra} member {tagra} intern {gyakornokra} external {külső együttműködőre} other {}} módosul.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeEndsAi": "A tag elveszítheti a csatlakoztatott AI-alkalmazásait. A szerepkör visszaadása nem csatlakoztatja őket újra.",
       "confirmRoleChangeTitle": "Módosítja {member} szerepkörét?",
       "joined": "Csatlakozott",
       "moreActions": "További műveletek",
       "noMembersFound": "Nincsenek tagok",
       "removeTitle": "Eltávolítja a szervezetből: {member}?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "typeNameToConfirm": "A megerősítéshez írja be a tag nevét"
     },
     "newOrganization": "Új szervezet",
     "newOrganizationDescription": "Hozzon létre egy szervezetet, amelynek Ön lesz a tulajdonosa.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Utolsó ellenőrzés: {checkedAt}. A rekord még nem található.",
           "pending": "DNS-rekordra vár",
           "recordNotFound": "A DNS TXT rekord még nem található. A propagálás néhány percig is eltarthat.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Új személyek @{domain} címmel nem tudnak SSO-val bejelentkezni. Aki már így jelentkezik be, továbbra is megteheti. Ha újra hozzáadja a domaint, ismét ellenőriznie kell.",
           "removeTitle": "Eltávolítja a(z) {domain} domaint?",
           "title": "Domainek",
           "verified": "Domain ellenőrizve"

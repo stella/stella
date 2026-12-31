@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "Iekļauts lomā",
       "changeRole": "Mainīt lomu",
       "confirmRoleChangeDescription": "{email} loma tiks mainīta {oldRole, select, owner {no īpašnieka lomas} admin {no administratora lomas} member {no dalībnieka lomas} intern {no praktikanta lomas} external {no ārējā sadarbības partnera lomas} other {}} {newRole, select, owner {uz īpašnieka lomu} admin {uz administratora lomu} member {uz dalībnieka lomu} intern {uz praktikanta lomu} external {uz ārējā sadarbības partnera lomu} other {}}.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
-      "confirmRoleChangeTitle": "Vai mainīt {member} lomu?",
+      "confirmRoleChangeEndsAi": "Dalībnieks var zaudēt savas savienotās AI lietotnes. Atdodot lomu, tās netiek savienotas no jauna.",
+      "confirmRoleChangeTitle": "Vai mainīt dalībnieka {member} lomu?",
       "joined": "Pievienojās",
       "moreActions": "Citas darbības",
       "noMembersFound": "Dalībnieki nav atrasti",
-      "removeTitle": "Vai noņemt {member} no organizācijas?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "removeTitle": "Vai noņemt dalībnieku {member} no organizācijas?",
+      "typeNameToConfirm": "Lai apstiprinātu, ierakstiet iepriekš redzamo vārdu"
     },
     "newOrganization": "Jauna organizācija",
     "newOrganizationDescription": "Izveidojiet organizāciju, kuras īpašnieks būsiet jūs.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Pēdējoreiz pārbaudīts {checkedAt}. Ieraksts vēl nav atrasts.",
           "pending": "Gaida DNS ierakstu",
           "recordNotFound": "DNS TXT ieraksts vēl nav atrasts. Izplatīšanās var aizņemt dažas minūtes.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Jauni cilvēki ar adresi @{domain} nevarēs pieslēgties ar SSO. Tie, kas to jau dara, varēs turpināt. Ja domēnu pievienosiet vēlreiz, tas būs jāapstiprina no jauna.",
           "removeTitle": "Vai noņemt domēnu {domain}?",
           "title": "Domēni",
           "verified": "Domēns apstiprināts"

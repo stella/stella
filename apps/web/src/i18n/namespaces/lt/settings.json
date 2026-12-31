@@ -444,13 +444,13 @@
       "billingAccessIncludedInRole": "Įtraukta į vaidmenį",
       "changeRole": "Keisti rolę",
       "confirmRoleChangeDescription": "{email} vaidmuo bus pakeistas {oldRole, select, owner {iš savininko vaidmens} admin {iš administratoriaus vaidmens} member {iš nario vaidmens} intern {iš praktikanto vaidmens} external {iš išorinio bendradarbio vaidmens} other {}} {newRole, select, owner {į savininko vaidmenį} admin {į administratoriaus vaidmenį} member {į nario vaidmenį} intern {į praktikanto vaidmenį} external {į išorinio bendradarbio vaidmenį} other {}}.",
-      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
-      "confirmRoleChangeTitle": "Keisti {member} rolę?",
+      "confirmRoleChangeEndsAi": "Narys gali netekti prijungtų DI programų. Grąžinus vaidmenį, jos savaime neprisijungs.",
+      "confirmRoleChangeTitle": "Keisti nario {member} vaidmenį?",
       "joined": "Prisijungė",
       "moreActions": "Daugiau veiksmų",
       "noMembersFound": "Narių nerasta",
-      "removeTitle": "Pašalinti {member} iš organizacijos?",
-      "typeNameToConfirm": "Type the member's name to confirm"
+      "removeTitle": "Pašalinti narį {member} iš organizacijos?",
+      "typeNameToConfirm": "Norėdami patvirtinti, įveskite aukščiau rodomą vardą"
     },
     "newOrganization": "Nauja organizacija",
     "newOrganizationDescription": "Sukurkite organizaciją, kurios savininkas būsite jūs.",
@@ -1371,7 +1371,7 @@
           "lastChecked": "Paskutinį kartą tikrinta {checkedAt}. Įrašas dar nerastas.",
           "pending": "Laukiama DNS įrašo",
           "recordNotFound": "DNS TXT įrašas dar nerastas. Sklaida gali užtrukti kelias minutes.",
-          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
+          "removeDescription": "Nauji žmonės, kurių adresas yra @{domain}, negalės prisijungti per SSO. Kas jau taip prisijungia, galės tai daryti ir toliau. Jei domeną pridėsite dar kartą, jį reikės patvirtinti iš naujo.",
           "removeTitle": "Pašalinti domeną {domain}?",
           "title": "Domenai",
           "verified": "Domenas patvirtintas"
