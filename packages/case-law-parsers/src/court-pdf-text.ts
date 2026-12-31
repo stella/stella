@@ -1,4 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
+// parser-output-unchanged: a failed engine load states a typed error; every file that is read gives the same text.
 // parser-output-unchanged: span bounds read in a loop (from Infinity and -Infinity) instead of spread Math.min/max arguments; same values.
 /** Shared court text layer. Preserve the font, position and baseline of
  * each printed character for the paragraph and footnote readers. */
@@ -356,12 +357,40 @@ export const courtPdfOutcome = async <T>(
   return panic("Reading a court PDF failed", attempted.error);
 };
 
-let initialized = false;
+/** The PDF engine did not load: no file was read, so none is at fault. */
+export class CourtPdfEngineError extends TaggedError("CourtPdfEngineError")<{
+  message: string;
+  cause: unknown;
+}> {}
+
+/** Loads the engine once; a load that failed is tried again at the next file. */
+export const courtPdfEngineLoader = (
+  readEngine: () => Promise<ArrayBuffer>,
+) => {
+  let loaded = false;
+  return async (): Promise<void> => {
+    if (loaded) {
+      return;
+    }
+    const load = await Result.tryPromise({
+      try: async () => initSync({ module: await readEngine() }),
+      catch: (cause) =>
+        new CourtPdfEngineError({
+          message: "The court PDF engine did not load",
+          cause,
+        }),
+    });
+    load.unwrap("The court PDF engine did not load.");
+    loaded = true;
+  };
+};
+
+const loadCourtPdfEngine = courtPdfEngineLoader(
+  async () => await Bun.file(enginePath).arrayBuffer(),
+);
+
 const openCourtPdf = async (pdfBytes: Uint8Array) => {
-  if (!initialized) {
-    initSync({ module: await Bun.file(enginePath).arrayBuffer() });
-    initialized = true;
-  }
+  await loadCourtPdfEngine();
   return Result.try({
     try: () => new PdfDocument(pdfBytes),
     catch: (cause) =>

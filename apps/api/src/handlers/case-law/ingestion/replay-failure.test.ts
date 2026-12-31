@@ -1,9 +1,14 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
+import {
+  courtPdfEngineLoader,
+  courtPdfOutcome,
+} from "@stll/case-law-parsers/court-pdf-text";
 
 import { createSafeId } from "@/api/lib/branded-types";
 import { PayloadBudgetError } from "@/api/lib/compression";
@@ -375,4 +380,52 @@ test("database log fields extract SQLSTATE and cancellation kind from Bun, plain
   expect(
     replayFailurePgLogFields(new TypeError("secret fixture text")),
   ).toEqual({ pgCode: null });
+});
+
+test("a PDF engine that did not load is an outage, and the next read loads it", async () => {
+  let reads = 0;
+  const load = courtPdfEngineLoader(async () => {
+    reads += 1;
+    if (reads === 1) {
+      throw new RangeError("fixture: no memory for the engine");
+    }
+    return await Bun.file(
+      Bun.resolveSync("@stll/pdf-engine/darkline.wasm", import.meta.dir),
+    ).arrayBuffer();
+  });
+  const failed = await Result.tryPromise({
+    try: async () => await courtPdfOutcome(load),
+    catch: (cause) =>
+      replayAdapterError({ stage: "reparse", message: "fixture", cause }),
+  });
+  expect(failed.isErr()).toBe(true);
+  expect(classifyReplayFailure(failed.isErr() ? failed.error : null)).toEqual(
+    replayFailure("unexpected"),
+  );
+  expect(replayFailure("unexpected").scope).toBe("systemic");
+  const passed = await courtPdfOutcome(load);
+  expect(passed.isOk()).toBe(true);
+  await courtPdfOutcome(load);
+  expect(reads).toBe(2);
+});
+
+test("a WebAssembly fault inside a re-parse is named, and stays the row's", () => {
+  for (const [cause, errorName] of [
+    [new WebAssembly.RuntimeError("fixture"), "RuntimeError"],
+    [new WebAssembly.CompileError("fixture"), "CompileError"],
+    [new WebAssembly.LinkError("fixture"), "LinkError"],
+  ] as const) {
+    const error = replayAdapterError({
+      stage: "reparse",
+      message: "fixture",
+      cause,
+    });
+    expect(replayAdapterFailureOrigin(error)).toEqual({
+      stage: "reparse",
+      errorName,
+    });
+    expect(classifyReplayFailure(error)).toEqual(
+      replayFailure("adapter-exception"),
+    );
+  }
 });

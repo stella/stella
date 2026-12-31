@@ -171,6 +171,7 @@ export const REPLAY_ADAPTER_ERROR_NAMES = [
   // What they read through, and what validating their result refuses.
   "BodyByteLimitError",
   "ConfigurationError",
+  "CourtPdfEngineError",
   "DecisionCourtIdentityError",
   "DocxArchiveError",
   "FetchBoundaryError",
@@ -192,6 +193,10 @@ export const REPLAY_ADAPTER_ERROR_NAMES = [
   "TypeError",
   "URIError",
   "UnhandledException",
+  // WebAssembly's own, from the PDF engine.
+  "CompileError",
+  "LinkError",
+  "RuntimeError",
 ] as const;
 
 type ReplayAdapterErrorName = (typeof REPLAY_ADAPTER_ERROR_NAMES)[number];
@@ -338,6 +343,26 @@ const unansweredStoreRead = (cause: unknown): ReplayFailure | null => {
   return unanswered;
 };
 
+/**
+ * Whether the chain holds a PDF engine that did not load. Every PDF after it
+ * would fail alike, so the row it met first is not at fault. A fault while a
+ * file is read is left to the row: that file may be what causes it.
+ */
+const isEngineLoadFailure = (cause: unknown): boolean => {
+  let current = cause;
+  for (
+    let depth = 0;
+    depth < ORIGIN_CAUSE_DEPTH && isRecord(current);
+    depth++
+  ) {
+    if (tagOf(current) === "CourtPdfEngineError") {
+      return true;
+    }
+    current = current["cause"];
+  }
+  return false;
+};
+
 /** Persist classes, never object keys, decision text or exception messages. */
 export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   // Adapter re-parsing may read metadata: a driver failure is an outage,
@@ -357,6 +382,9 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   const unanswered = unansweredStoreRead(subject);
   if (unanswered !== null) {
     return unanswered;
+  }
+  if (isEngineLoadFailure(subject)) {
+    return replayFailure("unexpected");
   }
   let current = subject;
   for (let depth = 0; depth < 6; depth++) {
