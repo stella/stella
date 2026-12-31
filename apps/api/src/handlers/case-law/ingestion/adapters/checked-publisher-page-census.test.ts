@@ -10,10 +10,13 @@ import {
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { DETAIL_IDENTITY } from "@stll/case-law-ingestion-core/item-build-failure";
 import { isExclusivePublisherGate } from "@stll/case-law-ingestion-core/publisher-gates";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { parsePlCommonCourtDecision } from "@stll/case-law-parsers/pl-courts";
+import { isRtf } from "@stll/case-law-parsers/rtf-reader";
 import { compareCodeUnit } from "@stll/collation";
+import { escapeRegExp } from "@stll/text-normalize";
 
 import {
   getAdapter,
@@ -56,6 +59,7 @@ import {
   euEcjFixture,
   huBhgyFixture,
   italianCrawlFixture,
+  PL_UOKIK_RULING_PDF,
   plKioFixture,
   plKisFixture,
   plNcourtFixture,
@@ -139,6 +143,8 @@ type PageCase = CheckedPageFixture & {
   listingCapture?: { path: string };
   /** Override when the stand-in targets a different stage or needs a constructed listing. */
   forbidden?: CheckedPageFixture;
+  /** Pair the enrolled document with its own listing when the recorded refusal capture differs. */
+  paired?: CheckedPageFixture;
   zero: ValidZero | "no-zero";
   expectOutcome?: (value: unknown, fault: PublisherPageFault) => void;
   requests?: (fault: PublisherPageFault) => number;
@@ -1956,6 +1962,12 @@ const risCaptures = new Map(
   ),
 );
 
+const cellarDocument = crawl(
+  "eu-ecj",
+  endpoint(/\/resource\/celex\//u),
+  "no-zero",
+  EU_ECJ_BINDING.date.value,
+);
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
     ...crawl(
@@ -2284,12 +2296,14 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
     },
   },
   {
-    ...crawl(
-      "eu-ecj",
-      endpoint(/\/resource\/celex\//u),
-      "no-zero",
-      EU_ECJ_BINDING.date.value,
-    ),
+    ...cellarDocument,
+    paired: {
+      ...cellarDocument,
+      prerequisite: (request) =>
+        cellarSearch(request)
+          ? Response.json({ results: { bindings: [EU_ECJ_BINDING] } })
+          : undefined,
+    },
     path: "eu-ecj/branch-notice",
     listingCapture: cellarCapture,
     forbidden: {
@@ -2347,19 +2361,8 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
     const first = atRisListingItem(key);
     const firstId = risFixtureId(first);
     const secondId = `${firstId.slice(0, -1)}1`;
-    return {
+    const paired = {
       ...document,
-      path: `${key}/document`,
-      listingCapture: capture,
-      forbidden: {
-        ...document,
-        prerequisite: ({ url }) =>
-          url.pathname === "/ris/api/v2.6/Judikatur"
-            ? new Response(capture.body, {
-                headers: { "content-type": "application/json" },
-              })
-            : undefined,
-      },
       prerequisite: ({ url }) =>
         url.pathname === "/ris/api/v2.6/Judikatur"
           ? Response.json({
@@ -2378,6 +2381,21 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
               },
             })
           : undefined,
+    } satisfies CheckedPageFixture;
+    return {
+      ...paired,
+      paired,
+      path: `${key}/document`,
+      listingCapture: capture,
+      forbidden: {
+        ...document,
+        prerequisite: ({ url }) =>
+          url.pathname === "/ris/api/v2.6/Judikatur"
+            ? new Response(capture.body, {
+                headers: { "content-type": "application/json" },
+              })
+            : undefined,
+      },
       requests: () => 2,
       expectOutcome: expectUnreadAtRisListings(firstId, secondId),
     };
@@ -2448,6 +2466,11 @@ const documentTransport = async (key: AdapterKey) => {
         }),
     );
   }
+  // Every replay reads the file again, so the long decision gives way to a one-page ruling.
+  const { buildDecision } =
+    key === "pl-uokik"
+      ? plUokikFixture({ file: PL_UOKIK_RULING_PDF })
+      : CASE_LAW_CONFORMANCE_FIXTURES[key]();
   let transport: typeof fetch | undefined;
   await withTestFetch(
     asFetchMock(async () => panic("Missing document mock")),
@@ -2455,7 +2478,7 @@ const documentTransport = async (key: AdapterKey) => {
       await withTestFetchInterceptor(async (input, init, delegate) => {
         transport = delegate;
         return await delegate(input, init);
-      }, CASE_LAW_CONFORMANCE_FIXTURES[key]().buildDecision),
+      }, buildDecision),
   );
   const enrolled = transport ?? panic(`Missing document transport for ${key}`);
   if (key === "cz-nss") {
@@ -2481,47 +2504,29 @@ const documentTransport = async (key: AdapterKey) => {
   return enrolled;
 };
 
-const expectListingDecisions = async (
-  key: AdapterKey,
-  fixture: CheckedPageFixture,
-) => {
-  const transport = await documentTransport(key);
-  resetPublisherGateFixtures();
-  resetCzNssSessionForTests();
-  const requests: PageRequest[] = [];
-  const result = await withTestFetch(
-    transport,
-    async () =>
-      await withTestFetchInterceptor(async (input, init, delegate) => {
-        const page = pageRequestOf(input, init);
-        const served = fixture.prerequisite?.(page);
-        if (served) {
-          return served;
-        }
-        requests.push(page);
-        return await delegate(input, init);
-      }, fixture.run),
-  );
-  expect(result, key).toMatchObject({ decisions: expect.any(Array) });
-  expect(capturedRows(result, "decisions").length, key).toBeGreaterThan(0);
-  expect(
-    requests.length,
-    `${key} / ${requests.length} document positions`,
-  ).toBeGreaterThan(0);
-  return { requests, result, transport };
-};
-
 const requestIdentity = ({ method, url, body }: PageRequest) => [
   method,
   url.href,
   body,
 ];
 
-async function* refusedDocuments(key: AdapterKey, fixture: CheckedPageFixture) {
-  const { requests, result, transport } = await expectListingDecisions(
-    key,
-    fixture,
-  );
+async function* refusedDocuments(
+  key: AdapterKey,
+  fixture: CheckedPageFixture,
+  paired?: CheckedPageFixture,
+) {
+  const transport = await documentTransport(key);
+  const { requests, result } = await withTestFetch(transport, async () => {
+    if (paired) {
+      const matching = await checkIdentities(key, paired);
+      expect(documentsById(matching.result).size, key).toBeGreaterThan(0);
+      return await captureCrawl(fixture);
+    }
+    return await checkIdentities(key, fixture);
+  });
+  expect(result, key).toMatchObject({ decisions: expect.any(Array) });
+  expect(capturedRows(result, "decisions").length, key).toBeGreaterThan(0);
+  expect(requests.length, key).toBeGreaterThan(0);
   const refused = new Set<number>();
   for (const [position, request] of requests.entries()) {
     resetPublisherGateFixtures();
@@ -2564,6 +2569,221 @@ async function* refusedDocuments(key: AdapterKey, fixture: CheckedPageFixture) {
   );
 }
 
+const documentsById = (successful: unknown) =>
+  new Map(
+    [...decisionRows(successful)].flatMap((row) => {
+      const id = row["sourceDocumentId"];
+      return typeof id === "string" && row["isListingOnly"] !== true
+        ? [[id, row] as const]
+        : [];
+    }),
+  );
+
+const untypedListings = (successful: unknown, changed: unknown) => {
+  const documents = documentsById(successful);
+  const retained = documentsById(changed);
+  const violations: string[] = [];
+  for (const row of decisionRows(changed)) {
+    const id = row["sourceDocumentId"];
+    if (
+      row["isListingOnly"] !== true ||
+      typeof id !== "string" ||
+      retained.has(id) ||
+      !documents.has(id)
+    ) {
+      continue;
+    }
+    const failure = row["identityFailure"];
+    if (
+      !isRecord(failure) ||
+      !Object.values(DETAIL_IDENTITY).some(
+        (reason) => failure["reason"] === reason,
+      )
+    ) {
+      violations.push(id);
+    }
+  }
+  return violations;
+};
+
+test("a metadata note alone cannot explain a document becoming a listing", () => {
+  const document = { sourceDocumentId: "one", fulltext: "Decision" };
+  const listing = {
+    sourceDocumentId: "one",
+    isListingOnly: true,
+    metadata: { unprovenIdentity: DETAIL_IDENTITY.MISMATCH },
+  };
+  expect(untypedListings(document, listing)).toEqual(["one"]);
+  expect(untypedListings(listing, listing)).toEqual([]);
+  expect(untypedListings(document, { decisions: [document, listing] })).toEqual(
+    [],
+  );
+});
+
+type IdentityFixture = Pick<CheckedPageFixture, "run" | "prerequisite">;
+type TextAnswer = {
+  position: number;
+  document: boolean;
+  text: string;
+  encoding: "utf16le" | "utf-8";
+};
+
+// A retry gets the same answer. Content negotiation and byte ranges can share a URL.
+const answerKey = (page: PageRequest) =>
+  JSON.stringify([
+    ...requestIdentity(page),
+    page.headers.get("accept"),
+    page.headers.get("range"),
+  ]);
+
+const captureCrawl = async (fixture: IdentityFixture) => {
+  resetPublisherGateFixtures();
+  resetCzNssSessionForTests();
+  const requests: PageRequest[] = [];
+  const answers = new Map<string, TextAnswer>();
+  let position = 0;
+  const result = await withTestFetchInterceptor(
+    async (input, init, delegate) => {
+      const page = pageRequestOf(input, init);
+      const served = fixture.prerequisite?.(page);
+      if (!served) {
+        requests.push(page);
+      }
+      const index = ++position;
+      const response = served ?? (await delegate(input, init));
+      const id = answerKey(page);
+      if (answers.has(id) || !response.ok || !response.body) {
+        return response;
+      }
+      const bytes = Buffer.from(await response.bytes());
+      // DOCX is a ZIP. Content types on the wire need not describe the payload.
+      const signature = bytes.toString("latin1", 0, 5);
+      if (
+        signature !== "%PDF-" &&
+        !signature.startsWith("PK\x03\x04") &&
+        !signature.startsWith("\x1f\x8b") &&
+        !signature.startsWith("PAR1") &&
+        !isRtf(bytes)
+      ) {
+        const encoding =
+          bytes[1] === 0 || (bytes[0] === 0xff && bytes[1] === 0xfe)
+            ? "utf16le"
+            : "utf-8";
+        answers.set(id, {
+          position: index,
+          document: !served,
+          text: bytes.toString(encoding),
+          encoding,
+        });
+      }
+      return new Response(bytes, response);
+    },
+    fixture.run,
+  );
+  return { requests, result, answers };
+};
+
+// Match printed, URL-encoded and compact forms without changing the separators on the wire.
+const identityPattern = (ids: ReadonlySet<string>) => {
+  const patterns = [...ids].flatMap((id) => {
+    const parts = id.split(/[\s/_.:-]+/u).map(escapeRegExp);
+    return [
+      parts.join(String.raw`(?:[\s/_.:+-]|%2[0FBE]|%3A|%5F|%2D)+`),
+      parts.join(""),
+    ];
+  });
+  return new RegExp(patterns.join("|"), "giu");
+};
+
+const otherIdentity = (id: string) =>
+  id.replace(/\d(?=\D*$)/u, (digit) => (digit === "8" ? "7" : "8"));
+
+test("identity substitution preserves the spelling of each docket", () => {
+  const pattern = identityPattern(new Set(["1 Ob 1/26a"]));
+  expect(
+    "1 Ob 1/26a 1_Ob_1_26a 1%20Ob%201%2F26a 1Ob126a".replace(
+      pattern,
+      otherIdentity,
+    ),
+  ).toBe("1 Ob 1/28a 1_Ob_1_28a 1%20Ob%201%2F28a 1Ob128a");
+});
+
+const changeIdentity = async (
+  key: AdapterKey,
+  fixture: IdentityFixture,
+  {
+    result,
+    answers,
+  }: Pick<Awaited<ReturnType<typeof captureCrawl>>, "result" | "answers">,
+) => {
+  const documents = documentsById(result);
+  if (!documents.size) {
+    return;
+  }
+  const identities = new Set<string>();
+  const sources = new Set<string>();
+  for (const [source, row] of documents) {
+    // A language suffix belongs to the stored expression, not the CELEX number.
+    sources.add(/^6\d{4}[A-Z]{2}\d{4}(?=:)/u.exec(source)?.at(0) ?? source);
+    for (const id of [row["caseNumber"], row["ecli"]]) {
+      if (typeof id === "string" && /\d/u.test(id)) {
+        identities.add(id);
+      }
+    }
+  }
+  const primary = identityPattern(identities);
+  const secondary = identityPattern(sources);
+  let changedDocument = false;
+  for (const [target, { position, document, text, encoding }] of answers) {
+    // Keep the listing key stable whenever a docket or ECLI is available.
+    const body = identities.size ? text.replace(primary, otherIdentity) : text;
+    const changed =
+      body === text ? text.replace(secondary, otherIdentity) : body;
+    if (changed === text) {
+      continue;
+    }
+    resetPublisherGateFixtures();
+    resetCzNssSessionForTests();
+    let reached: number | undefined;
+    let index = 0;
+    const value = await withTestFetchInterceptor(
+      async (input, init, delegate) => {
+        const page = pageRequestOf(input, init);
+        const current = ++index;
+        const response =
+          fixture.prerequisite?.(page) ?? (await delegate(input, init));
+        if (answerKey(page) !== target) {
+          return response;
+        }
+        reached ??= current;
+        return new Response(Buffer.from(changed, encoding), response);
+      },
+      fixture.run,
+    ).catch((error: unknown) => {
+      if (
+        error instanceof AdapterFetchError ||
+        error instanceof PublisherPageError
+      ) {
+        return error;
+      }
+      throw error;
+    });
+    const message = `${key} / identity answer ${position}`;
+    expect(reached, message).toBe(position);
+    expect(untypedListings(result, value), message).toEqual([]);
+    changedDocument ||= document;
+  }
+  if ([...answers.values()].some((answer) => answer.document)) {
+    expect(changedDocument, `${key} / no document identity changed`).toBe(true);
+  }
+};
+
+const checkIdentities = async (key: AdapterKey, fixture: IdentityFixture) => {
+  const good = await captureCrawl(fixture);
+  await changeIdentity(key, fixture, good);
+  return good;
+};
+
 const textFields = (row: Record<string, unknown>) => {
   const ast = row["documentAst"];
   return [
@@ -2575,21 +2795,15 @@ const textFields = (row: Record<string, unknown>) => {
 
 const unmarkedText = (value: unknown, successful: unknown) => {
   // A later refusal may preserve a document already read, but only its exact text for the same decision.
-  const documents = new Map(
-    [...decisionRows(successful)]
-      .filter(
-        (row) =>
-          typeof row["sourceDocumentId"] === "string" &&
-          row["isListingOnly"] !== true,
-      )
-      .map((row) => [row["sourceDocumentId"], new Map(textFields(row))]),
-  );
+  const documents = documentsById(successful);
   const violations: string[] = [];
   for (const row of decisionRows(value)) {
     if (row["isListingOnly"] === true) {
       continue;
     }
-    const document = documents.get(row["sourceDocumentId"]);
+    const id = row["sourceDocumentId"];
+    const previous = typeof id === "string" ? documents.get(id) : undefined;
+    const document = previous && new Map(textFields(previous));
     for (const [field, content] of textFields(row)) {
       if (
         (typeof content === "string" || Array.isArray(content)) &&
@@ -2689,16 +2903,19 @@ for (const [key, fixtures] of standInCasesBySource) {
           "it-constitutional": italianCrawlFixture,
           "pl-nsa": plNsaFixture,
         }[manifest.key];
+        const { result } = await checkIdentities(key, {
+          run: listing().buildDecision,
+        });
         expect(
-          (await listing().buildDecision()).sourceDocumentId,
+          isRecord(result) && result["sourceDocumentId"],
           `${key} / 0 refused positions (document in listing)`,
         ).toBeTruthy();
         continue;
       }
-      const crawlFixture = fixture.forbidden ?? fixture;
       for await (const { value, message, successful } of refusedDocuments(
         key,
-        crawlFixture,
+        fixture.forbidden ?? fixture,
+        fixture.paired,
       )) {
         if ("documentSource" in manifest) {
           const expected = parsePlCommonCourtDecision(

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
 // parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [at-findok] Crawl failures carry the manifest slice. The decision and its replay are unchanged.
 // parser-output-unchanged: [at-findok] a failed source total keeps the refusal behind it; no decision it builds changes.
@@ -72,6 +73,7 @@ import {
   crawlDecision,
   DETAIL_IDENTITY,
   ITEM_BUILD_FAILURE_KIND,
+  unverifiedListing,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
@@ -1412,11 +1414,18 @@ const buildListingOnly = (
   const partial = reason === DETAIL_STATUS.PARTIAL;
   const decisionDate = parseDate(item.appdat);
   const raw = storedRaw({ item, ...entries });
+  const { fields, metadata } =
+    reason === DETAIL_STATUS.IDENTITY_MISMATCH ||
+    reason === DETAIL_STATUS.IDENTITY_MISSING
+      ? unverifiedListing(item.dokumentId, reason)
+      : {
+          fields: { sourceDocumentId: item.dokumentId, isListingOnly: true },
+          metadata: { detailStatus: reason },
+        };
   return attributedDecision({
-    sourceDocumentId: item.dokumentId,
+    ...fields,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
     caseNumber: item.gz,
-    isListingOnly: true,
     court: item.behoerde,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_FINDOK].country,
     language: LANGUAGE,
@@ -1438,7 +1447,7 @@ const buildListingOnly = (
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
-      detailStatus: reason,
+      ...metadata,
       ...(headnoteStatus !== undefined
         ? { headnoteDetailStatus: headnoteStatus }
         : {}),
