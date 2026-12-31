@@ -210,6 +210,38 @@ const isSetApartRun = (tokens: readonly Token[], run: Run): boolean => {
 const INLINE_WORDS = new Set([
   "rozhodl",
   "rozhodol",
+  "odôvodnenie",
+  "zastavuje",
+  "nepriznáva",
+  "priznáva",
+  "povinný",
+  "povinná",
+  "povinní",
+  "zamieta",
+  "odmieta",
+  "potvrdzuje",
+  "schvaľuje",
+  "ukladá",
+  "rozvádza",
+  "určuje",
+  "vracia",
+  "mení",
+  "zaväzuje",
+  "obmedzuje",
+  "ustanovuje",
+  "upúšťa",
+  "ruší",
+  "zveruje",
+  "neupravuje",
+  "odkazuje",
+  "postupuje",
+  "uznáva",
+  "poučuje",
+  "nariaďuje",
+  "povoľuje",
+  "vyhlasuje",
+  "nemá",
+  "ítéli",
   "takto",
   "zamítá",
   "odmítá",
@@ -238,17 +270,24 @@ const MAX_UNWITNESSED_LINE = 20;
 
 // Isolated queries can be excerpts from a list of parties or points.
 const PARTY_LETTERS =
-  /^(?:[wz]?\p{Lu}(?:[aix][wz]?\p{Lu})+[aiwz]?|\p{Lu}{2,}[ai][wz])$/u;
+  /^(?:[wz]?\p{Lu}(?:[aix][wz]?\p{Lu})+[aiswz]?|\p{Lu}{2,}[ai][wz])$/u;
 const POINT_LETTERS = /^\p{Ll}i\p{Ll}[iwz]$/u;
 const TITLE_SEQUENCE = /^(?:\p{Lu}\p{Ll}{2,}){2,}$/u;
-const CLAUSE = /^(?:čím|tým)\p{Ll}{4,}|\p{Ll}{4,}saza\p{Ll}{3,}/u;
+// A missing gap after an auxiliary or a formula opener is ambiguous even
+// on a line of its own. Refuse the run without inferring a split point.
+const CLAUSE =
+  /^(?:čím|tým|podmienečne|zatosa|zatomu)\p{Ll}{4,}|\p{Ll}{4,}saza\p{Ll}{3,}/u;
+const PREDICATE =
+  /^(?:je(?:povinn|vinn)|súvinn|(?:nieje|bolo)prípust|sa(?:zastav|zamiet|zruš|vrac|uznáv))\p{Ll}+$/u;
 
 // With the word gap lost, a preposition and adjective, two auxiliaries
 // or a court word and a conjunction can look like one spaced heading.
 const hasExtraWord = (key: string): boolean => {
   const prefix = key.slice(0, -1);
   return (
-    /^(?:zane.+[áéý]|nie(?:je|sú))$/u.test(key) ||
+    /^(?:zane.+[áéý]|nie(?:je|sú)|nemá(?:právo|nárok))$/u.test(key) ||
+    CLAUSE.test(key) ||
+    PREDICATE.test(key) ||
     HEADING_WORDS.has(prefix) ||
     HEADING_WORDS.has(key.slice(1)) ||
     (INLINE_WORDS.has(prefix) && ONE_LETTER_WORDS.has(key.slice(-1)))
@@ -259,8 +298,7 @@ const isSingleHeading = (word: string): boolean =>
   !LATIN_POINT_LABELS.includes(word) &&
   !TITLE_SEQUENCE.test(word) &&
   !PARTY_LETTERS.test(word) &&
-  !POINT_LETTERS.test(word) &&
-  !CLAUSE.test(word.toLowerCase());
+  !POINT_LETTERS.test(word);
 
 const hasInlineEmphasis = (
   tokens: readonly Token[],

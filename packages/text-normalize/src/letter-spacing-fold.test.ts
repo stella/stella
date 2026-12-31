@@ -82,6 +82,16 @@ test.each([
   "Działa z polecenia R M i w ramach umowy.",
   "Wskazano osoby A B C D.",
   "A B C D",
+  "A a B s",
+  "č í m s p á ch a l",
+  "e lj á r á s t m e gs z ü n t e t i.",
+  "H A T Á R O ZA T",
+  "Z a t o s a o d s u d z u j e :",
+  "j e p o v i n n ý",
+  "s a z a s t a v u j e.",
+  "s ú v i n n í,",
+  "b o l o p r í p u s t n é.",
+  "p o d m i e n e č n e o d k l a d á.",
   "R M i w",
   "z E i D",
   "X i Y z",
@@ -122,3 +132,20 @@ test.each(["se", "nie", "je", "sú"])(
     ).toBe(`Text ${word} vrací.`);
   },
 );
+
+test.each([
+  "ítéli",
+  "rozhodol",
+  "odôvodnenie",
+  "zastavuje",
+  "nepriznáva",
+  "povinný",
+  "zamieta",
+  "nemá",
+  "teda",
+  "priznáva",
+])("reads the complete operative word %p between ordinary words", (word) => {
+  expect(collapseSpacedLetters(`Text ${[...word].join(" ")} ďalej.`)).toBe(
+    `Text ${word} ďalej.`,
+  );
+});

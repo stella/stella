@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 import { LIMITS } from "@/api/lib/limits";
 
 import { locateDecisionBlocks } from "./case-law-decision-outline";
@@ -396,5 +397,27 @@ test("a copied quotation keeps initials and locates spaced emphasis in either di
     expect(run(source, projected.replace("A B C D", "ABCD")).verified).toBe(
       false,
     );
+  }
+});
+
+test("quote positions follow the served block across a projection repair", () => {
+  const printed = "Strany A a B s právom konať.";
+  const stored = {
+    ...paragraph(printed, 1),
+    plainText: "Strany AaBs právom konať.",
+  };
+  const before = corpusBlockTextProjection([stored])(stored);
+  const repaired = corpusBlockTextProjection([stored], "index")(stored);
+  expect(before).toBe(stored.plainText);
+  expect(repaired).toBe(printed);
+  expect(run(before, printed).verified).toBe(false);
+  expect(run(repaired, printed).verified).toBe(true);
+  for (const text of [before, repaired]) {
+    expect(run(text, "právom konať.")).toMatchObject({
+      status: "exact",
+      segments: [
+        { occurrences: [{ start: text.indexOf("právom"), end: text.length }] },
+      ],
+    });
   }
 });
