@@ -1,5 +1,19 @@
 # @stll/ui
 
+## 0.146.0
+
+### Minor Changes
+
+- [#13834](https://github.com/stella/stella/pull/13834) [`9b32e01`](https://github.com/stella/stella/commit/9b32e013f4304c2468bcd95a31d9117d7495a190) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `RowsGridSkeleton` (from `@stll/ui/rows-shell`) draws a `RowsGrid` before its data on the same lines, so the rows stay where they are. A disabled column of `RowsGrid` opens its reason from its label (`DottedDetail`) instead of saying it beside the labels, where a long reason pushed the rows down on a phone. `DottedDetail` takes `reach="line"` for a word alone in a line that is 44px tall on touch. An empty composer `Textarea` keeps its placeholder on one line and ends it in "…". The loading box of `LandingBoxPending` has the height of the loaded one on touch.
+
+- [#13937](https://github.com/stella/stella/pull/13937) [`1fc9f31`](https://github.com/stella/stella/commit/1fc9f31ec9817cefd3d8587712930ef7489c6a95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inline `ColorPickerContent` accepts `size="sm"` for compact swatches. To enable the colour field and hex input, pass translated labels and the last custom colour (`lastValue`, initially `null`) in `custom`. Use `custom.finalFocus` to return focus to an active editor. Existing callers keep their preset choices.
+
+### Patch Changes
+
+- [#13834](https://github.com/stella/stella/pull/13834) [`9b32e01`](https://github.com/stella/stella/commit/9b32e013f4304c2468bcd95a31d9117d7495a190) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SearchFieldFace` has the height of `SearchField` on wide touch screens, so a page does not move when the field replaces it. Pressing the clear button of `SearchField` leaves the focus in the field.
+
+- [#13933](https://github.com/stella/stella/pull/13933) [`beaba9f`](https://github.com/stella/stella/commit/beaba9fa1f65fb9de9ef07c1573c5a25d129576f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Selected text leaves out the letter in a matter icon
+
 ## 0.145.0
 
 ### Minor Changes
