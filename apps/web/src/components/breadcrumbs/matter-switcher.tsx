@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import {
   Command,
   CommandInput,
@@ -12,14 +11,9 @@ import {
   CommandList,
   CommandSeparator,
 } from "@stll/ui/command";
-import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
+import { CheckIcon } from "@stll/ui/icons";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import {
-  Tooltip as TooltipRoot,
-  TooltipPopup,
-  TooltipTrigger,
-} from "@stll/ui/tooltip";
+import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -27,6 +21,7 @@ import {
   filterMattersByQuery,
   selectSiblingMatters,
 } from "@/components/breadcrumbs/matter-switcher.logic";
+import { SwitcherArrow } from "@/components/breadcrumbs/name-with-switcher";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -126,31 +121,17 @@ export const MatterSwitcher = ({
     <Popover onOpenChange={changeOpen} open={open}>
       {/* While more crumbs follow, the caret waits for a hover over its crumb
           (the `group/crumb` item), so at rest it never sits beside the
-          separator chevron. At rest it also takes no room, item gap
-          included, so the trail holds no blank where it will appear; it stays
-          focusable, and focus, an open popup and touch, which has no hover,
-          show it. */}
+          separator chevron. At rest it also takes no room, so the trail holds
+          no blank where it will appear; it stays focusable, and focus, an open
+          popup and touch, which has no hover, show it. */}
       <span
         className={cn(
-          "inline-flex",
+          "inline-flex shrink-0",
           revealOnHover &&
-            "-ms-1.5 w-0 overflow-hidden opacity-0 group-focus-within/crumb:ms-0 group-focus-within/crumb:w-auto group-focus-within/crumb:overflow-visible group-focus-within/crumb:opacity-100 group-hover/crumb:ms-0 group-hover/crumb:w-auto group-hover/crumb:overflow-visible group-hover/crumb:opacity-100 has-data-popup-open:ms-0 has-data-popup-open:w-auto has-data-popup-open:overflow-visible has-data-popup-open:opacity-100 pointer-coarse:ms-0 pointer-coarse:w-auto pointer-coarse:overflow-visible pointer-coarse:opacity-100",
+            "w-0 overflow-hidden opacity-0 group-focus-within/crumb:w-auto group-focus-within/crumb:overflow-visible group-focus-within/crumb:opacity-100 group-hover/crumb:w-auto group-hover/crumb:overflow-visible group-hover/crumb:opacity-100 has-data-popup-open:w-auto has-data-popup-open:overflow-visible has-data-popup-open:opacity-100 pointer-coarse:w-auto pointer-coarse:overflow-visible pointer-coarse:opacity-100",
         )}
       >
-        <TooltipRoot>
-          <PopoverTrigger
-            render={
-              <TooltipTrigger
-                render={
-                  <Button aria-label={label} size="icon-xs" variant="ghost" />
-                }
-              />
-            }
-          >
-            <ChevronDownIcon />
-          </PopoverTrigger>
-          <TooltipPopup>{label}</TooltipPopup>
-        </TooltipRoot>
+        <SwitcherArrow label={label} />
       </span>
       <PopoverPopup align="start" className="w-72" padding="none">
         <Command mode="none" onValueChange={setQuery} value={query}>

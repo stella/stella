@@ -15,6 +15,7 @@ import {
 } from "@/components/breadcrumbs/chat-breadcrumb.logic";
 import type { ChatCrumbThread } from "@/components/breadcrumbs/chat-breadcrumb.logic";
 import { ChatSwitcher } from "@/components/breadcrumbs/chat-switcher";
+import { NameWithSwitcher } from "@/components/breadcrumbs/name-with-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ChatTitleRename } from "@/features/chat/components/chat-title-rename";
@@ -132,11 +133,11 @@ export const ChatBreadcrumb = ({
         <ChatBreadcrumbTitle
           access={thread.value.access}
           hasSentMessages={thread.value.hasSentMessages}
+          switcher={<ChatSwitcher threadId={threadId} />}
           threadRef={threadRef}
           title={title.value}
           usedAnonymization={thread.value.usedAnonymization}
         />
-        <ChatSwitcher threadId={threadId} />
       </BreadcrumbPage>
       {feedbackView !== null && (
         <QueryViewFeedback layout="compact" view={feedbackView} />
@@ -149,14 +150,15 @@ export const ChatBreadcrumb = ({
 // its suggest button and the feedback beside them fit the bar side by side.
 const CHAT_CRUMB_PAGE_CLASS = cn(
   "flex min-w-0 items-center",
-  "max-md:has-[[data-slot=inline-rename]]:[&>[data-slot=popover-trigger]]:hidden",
+  "max-md:has-[[data-slot=inline-rename]]:[&_[data-slot=popover-trigger]]:hidden",
 );
 
 type ChatBreadcrumbTitleProps = Pick<
   Parameters<typeof ChatTitleRename>[0],
   "hasSentMessages" | "threadRef" | "title" | "usedAnonymization"
 > &
-  Pick<ChatCrumbThread, "access">;
+  Pick<ChatCrumbThread, "access"> &
+  Pick<Parameters<typeof NameWithSwitcher>[0], "switcher">;
 
 /**
  * The chat's title in the trail: the owner's rename affordance, or for a
@@ -167,6 +169,7 @@ type ChatBreadcrumbTitleProps = Pick<
 const ChatBreadcrumbTitle = ({
   access,
   hasSentMessages,
+  switcher,
   threadRef,
   title,
   usedAnonymization,
@@ -174,23 +177,27 @@ const ChatBreadcrumbTitle = ({
   const t = useTranslations();
   if (access === undefined || readerAccessOf(access) === null) {
     return (
-      <ChatTitleRename
-        hasSentMessages={hasSentMessages}
-        editClassName="w-full"
-        ownsRenameCommand
-        threadRef={threadRef}
-        title={title}
-        usedAnonymization={usedAnonymization}
-      />
+      <NameWithSwitcher switcher={switcher}>
+        <ChatTitleRename
+          hasSentMessages={hasSentMessages}
+          editClassName="w-full"
+          ownsRenameCommand
+          threadRef={threadRef}
+          title={title}
+          usedAnonymization={usedAnonymization}
+        />
+      </NameWithSwitcher>
     );
   }
   return (
-    <TruncatedText
-      className="text-sm font-medium"
-      render={<BidiText as="span" />}
-    >
-      {title === "" ? t("chat.newChat") : title}
-    </TruncatedText>
+    <NameWithSwitcher switcher={switcher}>
+      <TruncatedText
+        className="text-sm font-medium"
+        render={<BidiText as="span" />}
+      >
+        {title === "" ? t("chat.newChat") : title}
+      </TruncatedText>
+    </NameWithSwitcher>
   );
 };
 
