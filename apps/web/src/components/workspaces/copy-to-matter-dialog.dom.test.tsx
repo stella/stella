@@ -83,6 +83,10 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { workspacesOptions } = await import("@/lib/workspaces/queries");
+const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
+const { entitiesKeys } =
+  await import("@/lib/workspaces/queries/entities.logic");
+const { tasksQueryRoot } = await import("@/lib/resource-query-roots.logic");
 const { CopyToMatterDialog } = await import("./copy-to-matter-dialog");
 
 afterEach(() => {
@@ -1181,6 +1185,53 @@ test("what cannot move stays in question after the rest has moved", async () => 
     await closed(transfer);
     expect(transfers).toHaveLength(3);
     expect(add).toHaveBeenCalledTimes(1);
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("both matters are read anew as soon as a part of the items has moved", async () => {
+  const transfer = await renderTransfer(["first-item", "second-item"]);
+  const { view, queryClient } = transfer;
+  const readsOf = (workspaceId: string) => ({
+    files: [...entitiesKeys.all(workspaceId), { filters: [] }],
+    counts: [...entitiesKeys.all(workspaceId), "group-counts"],
+    tasks: tasksQueryRoot(workspaceId),
+    overview: workspacesKeys.overview(workspaceId),
+    activity: workspacesKeys.overviewActivityAll(workspaceId),
+  });
+  const matters = {
+    source: readsOf("source-matter"),
+    target: readsOf("target-matter"),
+    other: readsOf("other-matter"),
+  };
+  for (const reads of Object.values(matters)) {
+    for (const queryKey of Object.values(reads)) {
+      queryClient.setQueryData(queryKey, "read before the move");
+    }
+  }
+  const staleReads = (reads: ReturnType<typeof readsOf>) =>
+    Object.entries(reads)
+      .filter(
+        ([, queryKey]) => queryClient.getQueryState(queryKey)?.isInvalidated,
+      )
+      .map(([name]) => name);
+  const answers = [Response.json(TRANSFERRED), valuesRefusal(JUDGE)];
+  transferResponse = async () =>
+    answers.shift() ?? panic("One transfer too many");
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await startMove(transfer);
+    const asked = await secondStep(transfer);
+    expect(asked.textContent).toContain("Judge");
+    expect(transfers).toHaveLength(2);
+
+    const all = Object.keys(matters.source);
+    expect(staleReads(matters.source)).toEqual(all);
+    expect(staleReads(matters.target)).toEqual(all);
+    expect(staleReads(matters.other)).toEqual([]);
   } finally {
     add.mockRestore();
     view.unmount();

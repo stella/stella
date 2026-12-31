@@ -52,10 +52,12 @@ import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { queryView } from "@/lib/query-view.logic";
+import { tasksQueryRoot } from "@/lib/resource-query-roots.logic";
 import { type SafeId, toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { workspacesOptions } from "@/lib/workspaces/queries";
+import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type CopyToMatterDialogProps = {
@@ -292,91 +294,91 @@ type TransferItemsOptions = Omit<
   "destination" | "matterName"
 > & {
   target: RequestTransferOptions["target"];
+  targetIdFor: ReturnType<typeof useCopyTargetIds>;
+  refusalReason: ReturnType<typeof useTransferRefusalReason>;
+  /** The reason of an item whose request got no answer. */
+  noAnswerReason: string;
 };
 
 /** Sends the items one by one and sorts what became of each. */
-const useTransferItems = () => {
-  const t = useTranslations();
-  const targetIdFor = useCopyTargetIds();
-  const refusalReason = useTransferRefusalReason();
-  return async ({
-    workspaceId,
-    items,
-    action,
-    target,
-  }: TransferItemsOptions) => {
-    const moved: string[] = [];
-    const failures: CopyToMatterFailure[] = [];
-    const lossyItems: TransferItem[] = [];
-    const refused: RefusedFiles[] = [];
-    /** The items that wait for an answer, as failures. */
-    const unanswered: CopyToMatterFailure[] = [];
-    const leftOut: LeftOutAnswer[] = [];
-    let firstError: unknown;
-    let firstUnansweredError: unknown;
-    for (const item of items) {
-      const { entityId, entityName } = item;
-      const failed = (reason: string) => ({ entityId, entityName, reason });
-      // One at a time: a partial failure leaves a deterministic prefix
-      // transferred, and the run goes on to report every item that stayed.
-      const result = await requestTransfer({
-        workspaceId,
-        item,
-        action,
-        target,
-        targetEntityId: targetIdFor({ ...target, entityId, action }),
-      });
+const transferItems = async ({
+  workspaceId,
+  items,
+  action,
+  target,
+  targetIdFor,
+  refusalReason,
+  noAnswerReason,
+}: TransferItemsOptions) => {
+  const moved: string[] = [];
+  const failures: CopyToMatterFailure[] = [];
+  const lossyItems: TransferItem[] = [];
+  const refused: RefusedFiles[] = [];
+  /** The items that wait for an answer, as failures. */
+  const unanswered: CopyToMatterFailure[] = [];
+  const leftOut: LeftOutAnswer[] = [];
+  let firstError: unknown;
+  let firstUnansweredError: unknown;
+  for (const item of items) {
+    const { entityId, entityName } = item;
+    const failed = (reason: string) => ({ entityId, entityName, reason });
+    // One at a time: a partial failure leaves a deterministic prefix
+    // transferred, and the run goes on to report every item that stayed.
+    const result = await requestTransfer({
+      workspaceId,
+      item,
+      action,
+      target,
+      targetEntityId: targetIdFor({ ...target, entityId, action }),
+    });
 
-      if (Result.isError(result)) {
-        firstError ??= result.error;
-        failures.push(failed(t("errors.actionFailed")));
-        continue;
-      }
-      const { data, error } = result.value;
-      if (!error) {
-        leftOut.push(data);
-        if (action === "move") {
-          moved.push(entityId);
-        }
-        continue;
-      }
-      const failure = failed(refusalReason(error.value));
-      const refusal =
-        error.value && error.value.code !== API_VALIDATION_ERROR_CODE
-          ? error.value
-          : null;
-      const files =
-        refusal?.droppedColumns?.type === "files"
-          ? refusal.droppedColumns
-          : null;
-      const lossyItem = refusal === null ? null : itemWithLosses(item, refusal);
-      if (files === null && lossyItem === null) {
-        firstError ??= toAPIError(error);
-        failures.push(failure);
-        continue;
-      }
-      firstUnansweredError ??= toAPIError(error);
-      unanswered.push(failure);
-      if (files !== null) {
-        refused.push({ item, files });
-      } else if (lossyItem !== null) {
-        lossyItems.push(lossyItem);
-      }
+    if (Result.isError(result)) {
+      firstError ??= result.error;
+      failures.push(failed(noAnswerReason));
+      continue;
     }
-    return {
-      moved,
-      failures,
-      lossyItems,
-      refused,
-      unanswered,
-      leftOut,
-      firstError,
-      firstUnansweredError,
-    };
+    const { data, error } = result.value;
+    if (!error) {
+      leftOut.push(data);
+      if (action === "move") {
+        moved.push(entityId);
+      }
+      continue;
+    }
+    const failure = failed(refusalReason(error.value));
+    const refusal =
+      error.value && error.value.code !== API_VALIDATION_ERROR_CODE
+        ? error.value
+        : null;
+    const files =
+      refusal?.droppedColumns?.type === "files" ? refusal.droppedColumns : null;
+    const lossyItem = refusal === null ? null : itemWithLosses(item, refusal);
+    if (files === null && lossyItem === null) {
+      firstError ??= toAPIError(error);
+      failures.push(failure);
+      continue;
+    }
+    firstUnansweredError ??= toAPIError(error);
+    unanswered.push(failure);
+    if (files !== null) {
+      refused.push({ item, files });
+    } else if (lossyItem !== null) {
+      lossyItems.push(lossyItem);
+    }
+  }
+  return {
+    moved,
+    failures,
+    lossyItems,
+    refused,
+    unanswered,
+    leftOut,
+    firstError,
+    firstUnansweredError,
   };
 };
 
-type TransferRun = Awaited<ReturnType<ReturnType<typeof useTransferItems>>>;
+type TransferRun = Awaited<ReturnType<typeof transferItems>>;
 
 type ReportsOfOptions = Pick<
   TransferReport,
@@ -526,7 +528,8 @@ const CopyToMatterForm = ({
   const targetName = useMatterName(target);
   const [step, setStep] = useState<LossesStep | null>(null);
   const resolveTarget = useResolveMatterTarget();
-  const transferItems = useTransferItems();
+  const targetIdFor = useCopyTargetIds();
+  const refusalReason = useTransferRefusalReason();
   const report = useReportTransfer();
 
   const transferEntities = getCopyToMatterRootEntities(entities);
@@ -569,15 +572,26 @@ const CopyToMatterForm = ({
       items,
       action,
       target: resolved.value,
+      targetIdFor,
+      refusalReason,
+      noAnswerReason: t("errors.actionFailed"),
     });
 
     // The resource mutation refreshes the source. A partial batch can
     // also have committed items in the other matter.
-    await invalidateChangedEntities({
-      queryClient,
-      workspaceId: targetWorkspaceId,
-      entityIds: [],
-    });
+    await Promise.all([
+      invalidateChangedEntities({
+        queryClient,
+        workspaceId: targetWorkspaceId,
+        entityIds: [],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: tasksQueryRoot(targetWorkspaceId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: workspacesKeys.overview(targetWorkspaceId),
+      }),
+    ]);
 
     const { settled, unanswered } = reportsOf({
       run,
