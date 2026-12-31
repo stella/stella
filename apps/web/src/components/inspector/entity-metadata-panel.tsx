@@ -32,6 +32,7 @@ import { DocumentCitations } from "@/components/inspector/document-citations";
 import { DocumentPropertiesSection } from "@/components/inspector/document-properties-section";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { HiddenTextSection } from "@/components/inspector/hidden-text-section";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   MetadataBlank,
   MetadataFold,
@@ -220,7 +221,24 @@ const EntityMetadataContent = ({
       workflowView satisfies never;
       panic("Unhandled workflow query state");
   }
-  const filePropertiesOpenState = useState(false);
+  // A property save gives the file a fresh field and remounts this panel.
+  // Keep the disclosure with its tab, while editor drafts stay field-local.
+  const propertiesOpen = useInspectorTabsStore((state) =>
+    state.tabs.some(
+      (tab) =>
+        tab.type === "pdf" && tab.id === fileFieldId && tab.filePropertiesOpen,
+    ),
+  );
+  const filePropertiesOpenState = [
+    propertiesOpen,
+    (open: boolean) => {
+      if (fileFieldId !== null) {
+        useInspectorTabsStore
+          .getState()
+          .setFilePropertiesOpen(fileFieldId, open);
+      }
+    },
+  ] as const;
   const hiddenTextOpenState = useState(false);
   const filePropertiesFold = useRef<HTMLDivElement>(null);
   const hiddenTextFold = useRef<HTMLDivElement>(null);
