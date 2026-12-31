@@ -47,6 +47,56 @@ describe("quotation verification", () => {
     expect(run("Žalovaný ne splnil povinnost.", "ne").verified).toBe(true);
     expect(run("Soud ne-rozhodl.", "ne").verified).toBe(true);
   });
+  test("a raised index is quoted with a caret or a raised sign, never as plain digits", () => {
+    const text = "Zgodnie z art. 505^9 k.p.c. sąd oddala.";
+    for (const quote of [
+      "art. 505^9 k.p.c.",
+      "art. 505⁹ k.p.c.",
+      "art. 505⁹",
+    ]) {
+      const result = run(text, quote);
+      expect(result.status).toBe("exact");
+      if (result.status !== "exact") {
+        return;
+      }
+      const at = result.segments.at(0)?.occurrences.at(0);
+      expect(text.slice(at?.start, at?.end)).toBe(quote.replace("⁹", "^9"));
+    }
+    for (const quote of ["art. 5059 k.p.c.", "art. 505", "9 k.p.c.", "505⁸"]) {
+      expect(run(text, quote).verified).toBe(false);
+    }
+    expect(run("Zgodnie z art. 5059 k.p.c.", "art. 505^9").verified).toBe(
+      false,
+    );
+    expect(run("Podle art. 505^99 k.p.c.", "art. 505⁹").verified).toBe(false);
+    expect(run("Podle art. 505^\u{1D7E1} k.p.c.", "art. 505").verified).toBe(
+      false,
+    );
+    expect(run("Podle art. 505⁹ k.p.c.", "^").verified).toBe(false);
+    expect(run("Podle art. 505⁹⁹ k.p.c.", "art. 505⁹9").verified).toBe(false);
+    for (const quote of ["^", "^2", "m"]) {
+      expect(run("Plocha je m^2 celkem.", quote).verified).toBe(true);
+    }
+    expect(run("Podle art. 505⁹⁹ k.p.c.", "art. 505^").verified).toBe(false);
+    expect(normalizeQuote("505⁹")).toEqual({
+      text: "505^9",
+      starts: [0, 1, 2, 3, 3],
+      ends: [1, 2, 3, 4, 4],
+    });
+    const many = Array.from(
+      { length: LIMITS.caseLawQuoteMaxTokens },
+      () => "505⁹",
+    ).join(" ");
+    expect(quoteInputWithinBudget(many)).toBe(true);
+    expect(quoteInputWithinBudget(`${many} 505⁹`)).toBe(false);
+    const printed = "Podle art. 505⁹ a plochy 20 m².";
+    const result = run(printed, "505^9 a plochy 20 m²");
+    expect(result.status).toBe("exact");
+    if (result.status === "exact") {
+      const at = result.segments.at(0)?.occurrences.at(0);
+      expect(printed.slice(at?.start, at?.end)).toBe("505⁹ a plochy 20 m²");
+    }
+  });
   test("names how many occurrences there are and returns a bounded number", () => {
     const result = run("a ".repeat(LIMITS.caseLawQuoteMaxOccurrences + 5), "a");
     expect(result.status).toBe("exact");

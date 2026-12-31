@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { normalizeNumericIndices } from "@stll/text-normalize";
+
 import { LIMITS } from "@/api/lib/limits";
 
 import { decisionBlockDeepLink } from "./case-law-decision-link";
@@ -29,16 +31,23 @@ const normalizeChunk = (raw: string): string => {
   return raw;
 };
 
-/** Offsets address UTF-16 code units in the original served text. */
+/**
+ * Offsets address UTF-16 code units in the original served text. A raised
+ * index after a digit reads as the served text delimits it: "505⁹" is "505^9".
+ */
 export const normalizeQuote = (source: string) => {
   const characters: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   for (const match of source.matchAll(
-    /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|./gsu,
+    /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|(?<=\p{Nd})(?<index>[⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?![⁰¹²³⁴⁵⁶⁷⁸⁹\p{Nd}])|./gsu,
   )) {
     const raw = match[0];
-    const value = normalizeChunk(raw);
+    const { index: raisedIndex } = match.groups ?? {};
+    const value =
+      raisedIndex === undefined
+        ? normalizeChunk(raw)
+        : normalizeNumericIndices(`0${raw}`).slice(1);
     const docketSpacing = /^č\.\s*j\.$/u.test(raw);
     if (value === " " && characters.at(-1) === " ") {
       ends[ends.length - 1] = match.index + raw.length;
@@ -74,11 +83,13 @@ const quoteSegments = (text: string) =>
   rawQuoteSegments(text).map((segment) => normalizeQuote(segment).text.trim());
 
 const tokensOf = (text: string) =>
-  [...text.matchAll(/[\p{L}\p{N}\p{M}]+|[^\s]/gu)].map((match) => ({
-    text: match[0],
-    start: match.index,
-    end: match.index + match[0].length,
-  }));
+  [...text.matchAll(/[\p{L}\p{N}\p{M}]+(?:(?<=\p{Nd})\^\p{Nd}+)?|[^\s]/gu)].map(
+    (match) => ({
+      text: match[0],
+      start: match.index,
+      end: match.index + match[0].length,
+    }),
+  );
 
 export const quoteInputWithinBudget = (text: string) => {
   // The schema runs this after its length check whatever that check found, so
@@ -97,18 +108,34 @@ export const quoteInputWithinBudget = (text: string) => {
 
 type Span = { start: number; end: number };
 
-// Two code units: the neighbour may be a surrogate pair.
-const WORD_AT_END = /[\p{L}\p{N}\p{M}]$/u;
-const WORD_AT_START = /^[\p{L}\p{N}\p{M}]/u;
+// A neighbour may be a surrogate pair, beside the caret that ties a raised
+// index to its number: "505^9" is one word, not "505".
+const NEIGHBOUR_UNITS = 3;
+const ENDS_IN_WORD = /[\p{L}\p{N}\p{M}]$/u;
+const STARTS_IN_WORD = /^[\p{L}\p{N}\p{M}]/u;
+const ENDS_IN_NUMBER = /\p{Nd}$/u;
+const STARTS_IN_NUMBER = /^\p{Nd}/u;
+const ENDS_IN_OPEN_INDEX = /\p{Nd}\^$/u;
+const STARTS_IN_INDEX = /^\^\p{Nd}/u;
+
+/** Whether the border between `left` and `right` lies inside one word. */
+const cutsWord = (left: string, right: string) =>
+  (ENDS_IN_WORD.test(left) && STARTS_IN_WORD.test(right)) ||
+  (ENDS_IN_NUMBER.test(left) && STARTS_IN_INDEX.test(right)) ||
+  (ENDS_IN_OPEN_INDEX.test(left) && STARTS_IN_NUMBER.test(right));
 
 /**
  * Whether a match stops at the edges of the words it quotes. Without this, `ne`
  * would verify inside `nesplnil`, confirming a word the decision does not use.
  */
-const endsOnWordEdges = (text: string, query: string, { start, end }: Span) =>
-  (!WORD_AT_START.test(query) ||
-    !WORD_AT_END.test(text.slice(Math.max(0, start - 2), start))) &&
-  (!WORD_AT_END.test(query) || !WORD_AT_START.test(text.slice(end, end + 2)));
+const endsOnWordEdges = (text: string, { start, end }: Span) =>
+  [start, end].every(
+    (border) =>
+      !cutsWord(
+        text.slice(Math.max(0, border - NEIGHBOUR_UNITS), border),
+        text.slice(border, border + NEIGHBOUR_UNITS),
+      ),
+  );
 
 const exactSpans = (text: string, query: string): Span[] => {
   const spans: Span[] = [];
@@ -119,7 +146,7 @@ const exactSpans = (text: string, query: string): Span[] => {
       break;
     }
     const span = { start, end: start + query.length };
-    if (endsOnWordEdges(text, query, span)) {
+    if (endsOnWordEdges(text, span)) {
       spans.push(span);
     }
     offset = start + 1;
