@@ -38,11 +38,7 @@ export const NameWithSwitcher = ({
   const blank = useObservedValue(switcher ? row : null, observeBlank, [], 0);
   return (
     <span
-      className={cn(
-        "isolate inline-flex min-w-0 items-center",
-        // A whole name keeps its own taps up to its last letter.
-        blank === 0 && "*:first:relative *:first:z-10",
-      )}
+      className="isolate inline-flex min-w-0 items-center"
       data-slot="name-with-switcher"
       ref={setRow}
     >
@@ -50,8 +46,12 @@ export const NameWithSwitcher = ({
       {switcher ? (
         <span
           // On touch the arrow's box has a wider empty rim, which starts under
-          // the end of the name.
-          className="relative inline-flex shrink-0 pointer-coarse:-ms-1"
+          // the end of the name: a whole name keeps its own taps up to its
+          // last letter, whatever element it stands in.
+          className={cn(
+            "relative inline-flex shrink-0 pointer-coarse:-ms-1",
+            blank === 0 && "-z-10",
+          )}
           style={{ insetInlineEnd: blank }}
         >
           {switcher}
@@ -63,8 +63,8 @@ export const NameWithSwitcher = ({
 
 /**
  * Measured before the first paint, when the name's box changes (an arrow that
- * appears on hover narrows it inside the same row), and when the name or its
- * font does: a shortened name keeps its box then.
+ * appears on hover narrows it inside the same row), and when the name, its font
+ * or the page's writing direction does: a shortened name keeps its box then.
  */
 const observeBlank = (row: Element, emit: (blank: number) => void) => {
   const measure = () => {
@@ -80,13 +80,14 @@ const observeBlank = (row: Element, emit: (blank: number) => void) => {
     }
   };
   start();
-  const texts = new MutationObserver(start);
-  texts.observe(row, { characterData: true, childList: true, subtree: true });
+  const changes = new MutationObserver(start);
+  changes.observe(row, { characterData: true, childList: true, subtree: true });
+  changes.observe(document.documentElement, { attributeFilter: ["dir"] });
   const fonts = "fonts" in document ? document.fonts : undefined;
   fonts?.addEventListener("loadingdone", measure);
   return () => {
     sizes.disconnect();
-    texts.disconnect();
+    changes.disconnect();
     fonts?.removeEventListener("loadingdone", measure);
   };
 };

@@ -87,6 +87,20 @@ test("the arrow follows when the font of a shortened name arrives", () => {
   expect(arrowOffset()).toBe("7px");
 });
 
+test("the arrow follows when the page turns its writing direction", async () => {
+  const { arrowOffset } = renderName();
+  // Nothing is laid out here: another letter width stands for the turned row.
+  letterWidth = 9;
+  document.documentElement.dir = "rtl";
+  try {
+    await waitFor(() => {
+      expect(arrowOffset()).toBe("7px");
+    });
+  } finally {
+    document.documentElement.removeAttribute("dir");
+  }
+});
+
 test("the arrow follows when another name is shortened in the same box", async () => {
   const { arrowOffset, rename } = renderName();
   letterWidth = 9;

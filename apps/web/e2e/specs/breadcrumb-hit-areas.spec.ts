@@ -85,9 +85,12 @@ const overlappingControls = (crumb: Element) => {
   );
 };
 
+/** The button in a name's box that opens its switcher. */
+const OWN_ARROW =
+  "[data-slot=name-with-switcher] > :last-child:not(:first-child) button";
+
 /** The arrows go out of the picture, so what lies under one shows. */
-const WITHOUT_ARROWS =
-  "[data-slot=name-with-switcher] > :last-child:not(:first-child) svg { visibility: hidden !important; }";
+const WITHOUT_ARROWS = `${OWN_ARROW} svg { visibility: hidden !important; }`;
 
 type PaintedRow = {
   /** The arrow's own first and last column. */
@@ -241,6 +244,11 @@ const expectSeparateHitAreas = async (
           await crumb.evaluate(unreachableControls, undefined, CRUMB_ACTION),
           `controls out of reach at ${width} px`,
         ).toEqual([]);
+        // Read while the pointer is on this crumb, which shows its arrow.
+        for (const arrow of await crumb.locator(OWN_ARROW).all()) {
+          const label = await arrow.getAttribute("aria-label", CRUMB_ACTION);
+          await expectArrowBesideName(page, label ?? "");
+        }
       }
       // The last crumb is the one the pointer is still on.
       await expectArrowBesideName(page, switcher);
@@ -405,7 +413,74 @@ test.describe("on touch", () => {
       }
     });
   });
+
+  test("a tap on a name's last letter opens what it names", async ({
+    page,
+    request,
+  }) => {
+    const workspace = await createTestWorkspace(request, "Lease");
+    try {
+      const { entityId, fieldId } = await apiUploadDocx(
+        request,
+        workspace.id,
+        workspace.filePropertyId,
+        {
+          buffer: await readFile(DOCX_PATH),
+          mimeType: DOCX_MIME_TYPE,
+          name: "Annex.docx",
+        },
+      );
+      // Wide enough for the matter's whole name before its document, whose
+      // panel stands open beside it.
+      await page.setViewportSize({ height: 800, width: WIDTHS[0] });
+      const matter = `/workspaces/${workspace.id}/${workspace.viewId}`;
+      for (const address of [
+        matter,
+        `${matter}/document?entity=${entityId}&field=${fieldId}`,
+      ]) {
+        await page.goto(address, { waitUntil: "commit" });
+        const name = page
+          .getByRole("navigation", { name: "Breadcrumb" })
+          .locator("[data-slot=name-with-switcher]")
+          .filter({
+            has: page.getByRole("button", {
+              exact: true,
+              name: "Switch matter",
+            }),
+          })
+          .getByText(/^Lease/u);
+        await expect(name).toBeVisible({
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
+        // The header may still change while the page loads: read it again then.
+        await expect(async () => {
+          expect(
+            await name.evaluate(tapOnLastLetter, undefined, CRUMB_ACTION),
+          ).toBe("name");
+        }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
+      }
+    } finally {
+      await deleteTestWorkspace(request, workspace.id);
+    }
+  });
 });
+
+/** What a tap on the end of a name reaches; a shortened one draws no such end. */
+const tapOnLastLetter = (name: Element) => {
+  if (name.scrollWidth > name.clientWidth) {
+    return "shortened";
+  }
+  const letters = document.createRange();
+  letters.selectNodeContents(name);
+  const { bottom, right, top } = letters.getBoundingClientRect();
+  const hit = document.elementFromPoint(right - 0.5, (top + bottom) / 2);
+  const isName =
+    hit !== null &&
+    name
+      .closest("[data-slot=name-with-switcher]")
+      ?.firstElementChild?.contains(hit) === true;
+  return isName ? "name" : "something else";
+};
 
 type SkillFilePages = { filePage: string; skillPage: string };
 
