@@ -8,6 +8,7 @@ import {
 } from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
+import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
 import {
   assertProperty,
@@ -276,7 +277,6 @@ describe("Austrian RIS margin numbers (D1)", () => {
     }).unwrap();
 
     expect(parsed.textFidelity).toBeUndefined();
-    expect(parsed.marginNumberDoubt).toBe(false);
     const numbered = parsed.documentAst.blocks.filter(
       (b) => b.type === "paragraph" && b.number !== undefined,
     );
@@ -314,7 +314,6 @@ describe("Austrian RIS margin numbers (D1)", () => {
         '<absatz ct="rechtlichebeurteilung"> [3] <tab/>Dritter Absatz der Beurteilung.</absatz>',
     );
     expect(ogh.textFidelity).toBeUndefined();
-    expect(ogh.marginNumberDoubt).toBe(false);
     const stable = withStableBlockAnchors(ogh.documentAst);
     const numbered = stable.blocks.filter(
       (b) => b.type === "paragraph" && b.number !== undefined,
@@ -343,14 +342,13 @@ describe("Austrian RIS margin numbers (D1)", () => {
     ).toBe(false);
   });
 
-  it("refuses margin numbers and flags doubt on gaps or sequences not starting at 1", () => {
+  it("refuses margin numbers on gaps or sequences not starting at 1", () => {
     const gapped = parseBody(
       "<ueberschrift>Begründung</ueberschrift>" +
         '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>Erster Absatz.</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zweiter Absatz.</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">4<tab/>Vierter Absatz nach Lücke.</absatz>',
     );
-    expect(gapped.marginNumberDoubt).toBe(true);
     expect(
       gapped.documentAst.blocks.some(
         (b) => b.type === "paragraph" && b.number !== undefined,
@@ -362,7 +360,6 @@ describe("Austrian RIS margin numbers (D1)", () => {
         '<absatz style="text-indent:-47px;" ct="begruendung">7<tab/>Siebenter Absatz.</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">8<tab/>Achter Absatz.</absatz>',
     );
-    expect(lateStart.marginNumberDoubt).toBe(true);
     expect(
       lateStart.documentAst.blocks.some(
         (b) => b.type === "paragraph" && b.number !== undefined,
@@ -370,14 +367,13 @@ describe("Austrian RIS margin numbers (D1)", () => {
     ).toBe(false);
   });
 
-  it("keeps names before a multi-paragraph quotation and flags doubt from the open mark on", () => {
+  it("keeps names before a multi-paragraph quotation and gives none from the open mark on", () => {
     const unnumberedWithQuote = parseBody(
       "<ueberschrift>Begründung</ueberschrift>" +
         '<absatz ct="begruendung">Das Vorerkenntnis lautet wie folgt:</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>„Erster zitierter Absatz.</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zweiter zitierter Absatz.“</absatz>',
     );
-    expect(unnumberedWithQuote.marginNumberDoubt).toBe(true);
     expect(
       unnumberedWithQuote.documentAst.blocks.some(
         (b) => b.type === "paragraph" && b.number !== undefined,
@@ -392,7 +388,6 @@ describe("Austrian RIS margin numbers (D1)", () => {
         '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zitierter zweiter Absatz.“</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">3<tab/>Dritter eigener Absatz.</absatz>',
     );
-    expect(numberedWithQuote.marginNumberDoubt).toBe(true);
     const numbered = numberedWithQuote.documentAst.blocks.filter(
       (b) => b.type === "paragraph" && b.number !== undefined,
     );
@@ -545,13 +540,12 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     ]);
   });
 
-  it("flags doubt when an unclosed or mixed-mark quote precedes XML margin numbers", () => {
+  it("gives no names when an unclosed or mixed-mark quote precedes XML margin numbers", () => {
     const unclosed = parseBody(
       '<absatz ct="text">1<tab/>Der Kläger sagt „unbeendet</absatz>' +
         '<absatz ct="text">2<tab/>Zweiter Absatz.</absatz>' +
         '<absatz ct="text">3<tab/>Dritter Absatz.</absatz>',
     );
-    expect(unclosed.marginNumberDoubt).toBe(true);
     expect(
       unclosed.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -563,7 +557,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="text">2<tab/>Weiter im Text.</absatz>' +
         '<absatz ct="text">3<tab/>„Wörtliches Zitat“ am Beginn.</absatz>',
     );
-    expect(mixedMark.marginNumberDoubt).toBe(true);
     expect(
       mixedMark.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -571,13 +564,12 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     ).toBe(true);
   });
 
-  it("flags doubt when a non-sequential XML tab number follows an unclosed quote", () => {
+  it("gives no names when a non-sequential XML tab number follows an unclosed quote", () => {
     const parsed = parseBody(
       '<absatz ct="text">1<tab/>Erster Absatz.</absatz>' +
         '<absatz ct="text">2<tab/>Zweiter mit „offenem Zitat</absatz>' +
         '<absatz ct="text">7<tab/>Sprung im offenen Zitat.</absatz>',
     );
-    expect(parsed.marginNumberDoubt).toBe(true);
     expect(
       parsed.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -585,14 +577,13 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     ).toBe(true);
   });
 
-  it("never synthesizes a missing [N] number, ignores trailing [1]/[2] notes, and flags doubt on jumps or restarts", () => {
+  it("never synthesizes a missing [N] number, ignores trailing [1]/[2] notes, and gives no names on jumps or restarts", () => {
     const missingFirst = parseBody(
       "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
         '<absatz ct="rechtlichebeurteilung">Einleitender Absatz ohne Nummer.</absatz>' +
         '<absatz ct="rechtlichebeurteilung">[2] Zweiter Absatz.</absatz>' +
         '<absatz ct="rechtlichebeurteilung">[3] Dritter Absatz.</absatz>',
     );
-    expect(missingFirst.marginNumberDoubt).toBe(true);
     expect(
       missingFirst.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -606,7 +597,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="rechtlichebeurteilung">3. Kein Klammerabsatz.</absatz>' +
         '<absatz ct="rechtlichebeurteilung">[4] Vierter Absatz.</absatz>',
     );
-    expect(mixedDot.marginNumberDoubt).toBe(true);
     expect(
       mixedDot.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -634,7 +624,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="rechtlichebeurteilung">[3] Drei.</absatz>' +
         '<absatz ct="rechtlichebeurteilung">[9] Neun.</absatz>',
     );
-    expect(jumped.marginNumberDoubt).toBe(true);
     expect(
       jumped.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -648,7 +637,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="rechtlichebeurteilung">[1] Neustart eins.</absatz>' +
         '<absatz ct="rechtlichebeurteilung">[2] Neustart zwei.</absatz>',
     );
-    expect(restarted.marginNumberDoubt).toBe(true);
     expect(
       restarted.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -703,12 +691,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     ).toBe(true);
   });
 
-  it("does not fall back to [N] bracket numbering after XML margin-number doubt", () => {
+  it("does not fall back to [N] bracket numbering after refused XML margin numbers", () => {
     const parsed = parseBody(
       '<absatz ct="begruendung">2<tab/>[1] Erster Absatz.</absatz>' +
         '<absatz ct="begruendung">3<tab/>[2] Zweiter Absatz.</absatz>',
     );
-    expect(parsed.marginNumberDoubt).toBe(true);
     expect(
       parsed.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -788,7 +775,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     expect(fifth?.type === "paragraph" ? fifth.listDepth : undefined).toBe(4);
   });
 
-  it("keeps names before an open cross-block quotation and flags doubt for later XML numbers", () => {
+  it("keeps names before an open cross-block quotation and gives none to later XML numbers", () => {
     const quotedContinuation = parseBody(
       '<absatz ct="begruendung">1<tab/>Eigener erster Absatz.</absatz>' +
         '<absatz ct="begruendung">2<tab/>Eigener zweiter Absatz:</absatz>' +
@@ -798,7 +785,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">4<tab/>Zitiert vier.“</absatz>' +
         '<absatz ct="begruendung">Unnummerierter Schluss.</absatz>',
     );
-    expect(quotedContinuation.marginNumberDoubt).toBe(true);
     expect(
       quotedContinuation.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
@@ -813,7 +799,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">3<tab/>Zitiert drei.“</absatz>' +
         '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
     );
-    expect(quotedThenHost.marginNumberDoubt).toBe(true);
     expect(
       quotedThenHost.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
@@ -827,7 +812,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">4<tab/>Zitiert vier.”</absatz>' +
         '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
     );
-    expect(closedByTypographic.marginNumberDoubt).toBe(true);
     expect(
       closedByTypographic.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
@@ -841,7 +825,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">4<tab/>Zitiert vier."</absatz>' +
         '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
     );
-    expect(closedByStraight.marginNumberDoubt).toBe(true);
     expect(
       closedByStraight.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
@@ -849,14 +832,13 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     ).toEqual([1, 2]);
   });
 
-  it("ignores quoted [N] runs, flags endnotes after 1+ unnumbered paragraphs as doubt, and enforces [N] role/empty/wrap/fallback guards", () => {
+  it("ignores quoted [N] runs, refuses endnotes after 1+ unnumbered paragraphs, and enforces [N] role/empty/wrap/fallback guards", () => {
     const quotedBrackets = parseBody(
       "<ueberschrift>Begründung</ueberschrift>" +
         '<absatz ct="begruendung">Das Gericht führte aus: „Zitat:</absatz>' +
         '<absatz ct="begruendung">[1] Erster zitierter Absatz.</absatz>' +
         '<absatz ct="begruendung">[2] Zweiter zitierter Absatz.“</absatz>',
     );
-    expect(quotedBrackets.marginNumberDoubt).toBe(true);
     expect(
       quotedBrackets.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -869,7 +851,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">[1] Erste Fußnote.</absatz>' +
         '<absatz ct="begruendung">[2] Zweite Fußnote.</absatz>',
     );
-    expect(endnotesAfterOne.marginNumberDoubt).toBe(true);
     expect(
       endnotesAfterOne.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -910,16 +891,15 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ),
     ).toEqual([1, 2]);
 
-    // XML doubt prevents fallback to separate [1]/[2] paragraphs
-    const xmlDoubtBlocksBracket = parseBody(
+    // Refused XML numbers prevent fallback to separate [1]/[2] paragraphs
+    const refusedXmlBlocksBracket = parseBody(
       "<ueberschrift>Begründung</ueberschrift>" +
         '<absatz ct="begruendung">2<tab/>XML ohne Eins.</absatz>' +
         '<absatz ct="begruendung">[1] Erster Klammerabsatz.</absatz>' +
         '<absatz ct="begruendung">[2] Zweiter Klammerabsatz.</absatz>',
     );
-    expect(xmlDoubtBlocksBracket.marginNumberDoubt).toBe(true);
     expect(
-      xmlDoubtBlocksBracket.documentAst.blocks.every(
+      refusedXmlBlocksBracket.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
       ),
     ).toBe(true);
@@ -931,7 +911,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">2<tab/>Zwei.</absatz>' +
         '<table><tr><td><absatz ct="begruendung">3<tab/>EUR 100</absatz></td></tr></table>',
     );
-    expect(layoutTab.marginNumberDoubt).toBe(false);
     expect(
       layoutTab.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
@@ -982,12 +961,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     const numbersOf = (body: string) => {
       const parsed = parseBody(body);
       expect(parsed.textFidelity).toBeUndefined();
-      return {
-        numbers: parsed.documentAst.blocks.flatMap((b) =>
-          b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
-        ),
-        doubt: parsed.marginNumberDoubt,
-      };
+      return parsed.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      );
     };
 
     const p = (text: string, ct = "begruendung") =>
@@ -1001,7 +977,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
 
     it.each([
       [
-        "tab: odd straight-sign quotation keeps prior names and sets doubt",
+        "tab: odd straight-sign quotation keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p('"Zitat:') +
@@ -1009,17 +985,15 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p('4<tab/>Fremd zwei."') +
           p("Schluss ohne Nummer."),
         [1, 2],
-        true,
       ],
       [
-        "tab: straight-sign unclosed quotation keeps prior names and sets doubt",
+        "tab: straight-sign unclosed quotation keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p('"Zitat:') +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei."),
         [1, 2],
-        true,
       ],
       [
         "tab: open „ in block 2 drops from 2 on (single prefix stays unnumbered)",
@@ -1029,7 +1003,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("3<tab/>Fremd.") +
           p('4<tab/>Ende."'),
         [],
-        true,
       ],
       [
         "tab: open straight quote in block 2 drops from 2 on",
@@ -1039,10 +1012,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("3<tab/>Fremd.") +
           p('4<tab/>Ende."'),
         [],
-        true,
       ],
       [
-        "tab: unclosed straight outer quote with nested „ opener keeps prior names and sets doubt",
+        "tab: unclosed straight outer quote with nested „ opener keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p('"Aus einem Urteil:') +
@@ -1050,90 +1022,80 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("3<tab/>Fremd.") +
           p("4<tab/>Ende."),
         [1, 2],
-        true,
       ],
       [
-        "tab: French guillemets «...» across blocks keeps prior names and sets doubt",
+        "tab: French guillemets «...» across blocks keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("«Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.»"),
         [1, 2],
-        true,
       ],
       [
-        "tab: German guillemets »...« across blocks keeps prior names and sets doubt",
+        "tab: German guillemets »...« across blocks keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("»Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.«"),
         [1, 2],
-        true,
       ],
       [
-        "tab: German single quotes ‚...‘ across blocks keeps prior names and sets doubt",
+        "tab: German single quotes ‚...‘ across blocks keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("‚Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.‘"),
         [1, 2],
-        true,
       ],
       [
-        "tab: broken „ in own 1 then inner „3 ... 4“ sets doubt with no names",
+        "tab: broken „ in own 1 then inner „3 ... 4“ gives no names",
         p("1<tab/>Offenes „Zitat ohne Schluss.") +
           p("2<tab/>Zweiter eigener Absatz.") +
           p("„Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.“"),
         [],
-        true,
       ],
       [
-        "tab: host 3 opening a cross-block quote at text start keeps prior names and sets doubt",
+        "tab: host 3 opening a cross-block quote at text start keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("3<tab/>„Die Partei.") +
           p("Sie hat Recht.“"),
         [1, 2],
-        true,
       ],
       [
-        "tab: host 3 opening a cross-block quote in its middle keeps prior names and sets doubt",
+        "tab: host 3 opening a cross-block quote in its middle keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("3<tab/>Es heißt: „Satz A.") +
           p("Satz B.“"),
         [1, 2],
-        true,
       ],
       [
-        "tab: host 3 opening a cross-block quote before host 4 keeps prior names and sets doubt",
+        "tab: host 3 opening a cross-block quote before host 4 keeps prior names",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("3<tab/>Es heißt: „Satz A.") +
           p("Satz B.“") +
           p("4<tab/>Vierter eigener Absatz."),
         [1, 2],
-        true,
       ],
       [
         "tab: own paragraph that is one whole same-block quotation keeps 1..3",
         p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p("3<tab/>„Satz.“"),
         [1, 2, 3],
-        false,
       ],
       [
         'tab: balanced straight "word" inside own paragraph keeps 1..3',
         p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Mit "Wort" im Satz.'),
         [1, 2, 3],
-        false,
       ],
       [
-        "bracket: odd straight-sign quotation keeps prior names and sets doubt",
+        "bracket: odd straight-sign quotation keeps prior names",
         p("Begründung:") +
           p("[1] Eins.") +
           p("[2] Zwei.") +
@@ -1141,10 +1103,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[3] Fremd eins.") +
           p('[4] Fremd zwei."'),
         [1, 2],
-        true,
       ],
       [
-        "bracket: straight-sign unclosed quotation keeps prior names and sets doubt",
+        "bracket: straight-sign unclosed quotation keeps prior names",
         p("Begründung:") +
           p("[1] Eins.") +
           p("[2] Zwei.") +
@@ -1152,50 +1113,43 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[3] Fremd eins.") +
           p("[4] Fremd zwei."),
         [1, 2],
-        true,
       ],
       [
-        "bracket: host [3] opening a cross-block quote keeps prior names and sets doubt",
+        "bracket: host [3] opening a cross-block quote keeps prior names",
         p("Begründung:") +
           p("[1] Eins.") +
           p("[2] Zwei.") +
           p("[3] Es heißt: „Satz A.") +
           p("Satz B.“"),
         [1, 2],
-        true,
       ],
       [
         "bracket: closed reasons heading list allows Gründe:, Begründung:, Entscheidungsgründe:",
         p("Gründe:") + p("[1] Eins.") + p("[2] Zwei."),
         [1, 2],
-        false,
       ],
       [
-        "bracket: Zitat: before [1], [2] is refused with doubt",
+        "bracket: Zitat: before [1], [2] is refused",
         p("Zitat:") + p("[1] Fremd A.") + p("[2] Fremd B."),
         [],
-        true,
       ],
       [
-        "bracket: Anmerkungen: before [1], [2] is refused with doubt",
+        "bracket: Anmerkungen: before [1], [2] is refused",
         p("Anmerkungen:") + p("[1] Fußnote A.") + p("[2] Fußnote B."),
         [],
-        true,
       ],
       [
         "bracket: borderless layout table with [1] EUR, [2] CHF stays text",
         `<table><tr><td>${p("[1] EUR")}</td></tr><tr><td>${p("[2] CHF")}</td></tr></table>`,
         [],
-        false,
       ],
       [
         "bracket: empty [1] body with whitespace only is not numbered",
         p("Begründung:") + p("[1]    ") + p("[2] Zweiter Absatz."),
         [],
-        true,
       ],
       [
-        "tab: heading opening a quotation keeps prior names and sets doubt",
+        "tab: heading opening a quotation keeps prior names",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1205,10 +1159,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "bracket: heading opening a quotation keeps prior names and sets doubt",
+        "bracket: heading opening a quotation keeps prior names",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1219,10 +1172,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "tab: nested guillemets «...» with inner »...« keeps prior names and sets doubt",
+        "tab: nested guillemets «...» with inner »...« keeps prior names",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1233,10 +1185,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.»"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "bracket: nested guillemets «...» with inner »...« keeps prior names and sets doubt",
+        "bracket: nested guillemets «...» with inner »...« keeps prior names",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1248,10 +1199,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.»"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "tab: reversed nested guillemets »...« with inner «...» keeps prior names and sets doubt",
+        "tab: reversed nested guillemets »...« with inner «...» keeps prior names",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1262,10 +1212,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.«"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "bracket: reversed nested guillemets »...« with inner «...» keeps prior names and sets doubt",
+        "bracket: reversed nested guillemets »...« with inner «...» keeps prior names",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1277,10 +1226,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.«"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "tab: host 3 opening an excerpt before quoted 1, 2 keeps prior names and sets doubt",
+        "tab: host 3 opening an excerpt before quoted 1, 2 keeps prior names",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1289,10 +1237,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("2<tab/>Ende.“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "bracket: host [3] opening an excerpt before quoted [1], [2] keeps prior names and sets doubt",
+        "bracket: host [3] opening an excerpt before quoted [1], [2] keeps prior names",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1302,20 +1249,18 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[2] Ende.“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "tab: mid-line opener that never closes at EOF keeps prior names and sets doubt",
+        "tab: mid-line opener that never closes at EOF keeps prior names",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
           p("3<tab/>Die Partei sagt „Hallo."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "bracket: mid-line opener that never closes at EOF keeps prior names and sets doubt",
+        "bracket: mid-line opener that never closes at EOF keeps prior names",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1323,7 +1268,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[3] Die Partei sagt „Hallo."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: nested guillemets with section sign after inner opener",
@@ -1337,7 +1281,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.»"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: nested guillemets with section sign after inner opener",
@@ -1352,7 +1295,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.»"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: reversed nested guillemets with heading inner opener »§ 5.",
@@ -1366,7 +1308,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.»"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: reversed nested guillemets with heading inner opener »§ 5.",
@@ -1381,7 +1322,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("Schluss.»"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: nested guillemets with digit, bracket, ellipsis, quote, or space after inner opener",
@@ -1392,7 +1332,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("3<tab/>Fremd."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: nested guillemets with digit, bracket, ellipsis, quote, or space after inner opener",
@@ -1404,7 +1343,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[3] Fremd."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: apostrophe in later paragraph does not close open ‚",
@@ -1417,7 +1355,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.’"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: apostrophe in later paragraph does not close open ‚",
@@ -1431,7 +1368,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.’"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: apostrophe in later paragraph with trailing single closer paragraph",
@@ -1445,7 +1381,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("‘"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: apostrophe in later paragraph with trailing single closer paragraph",
@@ -1460,7 +1395,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("‘"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: valid apostrophes between letters and after s/x/z keep all names",
@@ -1472,7 +1406,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("3<tab/>Drei mit „wie geht’s“."),
         ].join(""),
         [1, 2, 3],
-        false,
       ],
       [
         "bracket: valid apostrophes between letters and after s/x/z keep all names",
@@ -1483,10 +1416,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[3] Drei mit „wie geht’s“."),
         ].join(""),
         [1, 2, 3],
-        false,
       ],
       [
-        "tab: bordered table cell opening „ quotation stops later numbering with doubt",
+        "tab: bordered table cell opening „ quotation stops later numbering",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1496,10 +1428,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "bracket: bordered table cell opening „ quotation stops later numbering with doubt",
+        "bracket: bordered table cell opening „ quotation stops later numbering",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1510,7 +1441,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: bordered table cell with unclosed straight quote stops later numbering",
@@ -1522,7 +1452,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: bordered table cell with unclosed straight quote stops later numbering",
@@ -1535,7 +1464,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: quotation split across two cells of one bordered table counts as open",
@@ -1546,7 +1474,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("3<tab/>Drei."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: quotation split across two cells of one bordered table counts as open",
@@ -1558,7 +1485,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[3] Drei."),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: two straight openers in one paragraph count as open",
@@ -1570,7 +1496,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p('4<tab/>Ende.""'),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: two straight openers in one paragraph count as open",
@@ -1583,7 +1508,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p('[4] Ende.""'),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: single straight quotes across blocks count as open",
@@ -1595,7 +1519,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.'"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: single straight quotes across blocks count as open",
@@ -1608,7 +1531,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.'"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: single guillemets ‹...› across blocks count as open",
@@ -1620,7 +1542,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.›"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: single guillemets ‹...› across blocks count as open",
@@ -1633,7 +1554,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.›"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: reversed single guillemets ›...‹ across blocks count as open",
@@ -1645,7 +1565,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.‹"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: reversed single guillemets ›...‹ across blocks count as open",
@@ -1658,7 +1577,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.‹"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: right single quotes ’...’ across blocks count as open",
@@ -1670,7 +1588,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.’"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: right single quotes ’...’ across blocks count as open",
@@ -1683,7 +1600,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.’"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: typed double quotes ,,...'' across blocks count as open",
@@ -1695,7 +1611,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.''"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "bracket: typed double quotes ,,...'' across blocks count as open",
@@ -1708,10 +1623,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.''"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "tab: host 3 opening „Auszug: before continuing 4, 5 keeps 1..2 and sets doubt",
+        "tab: host 3 opening „Auszug: before continuing 4, 5 keeps 1..2",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1720,10 +1634,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("5<tab/>Ende.“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
-        "bracket: host [3] opening „Auszug: before continuing [4], [5] keeps 1..2 and sets doubt",
+        "bracket: host [3] opening „Auszug: before continuing [4], [5] keeps 1..2",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1733,7 +1646,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[5] Ende.“"),
         ].join(""),
         [1, 2],
-        true,
       ],
       [
         "tab: closed same-block pairs of every listed style keep all names",
@@ -1744,7 +1656,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("3<tab/>Drei."),
         ].join(""),
         [1, 2, 3],
-        false,
       ],
       [
         "bracket: closed same-block pairs of every listed style keep all names",
@@ -1756,12 +1667,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[3] Drei."),
         ].join(""),
         [1, 2, 3],
-        false,
       ],
-    ])("%s", (_name, body, expectedNumbers, expectedDoubt) => {
-      const actual = numbersOf(body);
-      expect(actual.numbers).toEqual(expectedNumbers);
-      expect(actual.doubt).toBe(expectedDoubt);
+    ])("%s", (_name, body, expectedNumbers) => {
+      expect(numbersOf(body)).toEqual(expectedNumbers);
     });
 
     // The true closing mark stands after the numbers, so every number below is
@@ -1806,7 +1714,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
             `<ueberschrift>${opening}</ueberschrift>`,
             borderedTable(opening),
           ]) {
-            const { numbers } = numbersOf(
+            const numbers = numbersOf(
               [
                 "<ueberschrift>Begründung</ueberschrift>",
                 p(`${number(1)}Eins.`),
@@ -1827,7 +1735,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ["paragraphs", '„Erster</absatz><absatz ct="text">Zweiter.“'],
       ["lines", "„Erster<br/>Zweiter.“"],
     ])("pairs no marks across two %s of a table cell", (_name, cell) => {
-      const { numbers } = numbersOf(
+      const numbers = numbersOf(
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1847,7 +1755,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           .slice(from, from + 2)
           .map((text) => `<td><absatz ct="text">${text}</absatz></td>`)
           .join("")}</tr>`;
-      const { numbers } = numbersOf(
+      const numbers = numbersOf(
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1867,9 +1775,38 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       expect(
         numbersOf(
           p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p(text) + p("3<tab/>Drei."),
-        ).numbers,
+        ),
       ).toEqual([1, 2]);
     });
+
+    it.each([
+      ["tab", (n: number) => `${String(n)}<tab/>`],
+      ["bracket", (n: number) => `[${String(n)}] `],
+    ])(
+      "resolves a citation of paragraph 30 after an open quotation to no paragraph (%s)",
+      (_name, number) => {
+        const paragraphs = Array.from({ length: 40 }, (_, index) =>
+          p(`${number(index + 1)}Absatz ${String(index + 1)}.`),
+        );
+        const ast = withStableBlockAnchors(
+          parseBody(
+            [
+              "<ueberschrift>Begründung</ueberschrift>",
+              ...paragraphs.slice(0, 24),
+              p("„Begriffsbestimmungen"),
+              ...paragraphs.slice(24),
+              p("Schluss.“"),
+            ].join(""),
+          ).documentAst,
+        );
+        expect(
+          resolveDecisionParagraphRange(ast, { from: 30, to: 30 }),
+        ).toEqual({ type: "not-found", missing: [30] });
+        expect(
+          resolveDecisionParagraphRange(ast, { from: 24, to: 24 }),
+        ).toEqual({ type: "found", anchorIds: ["n24"], firstAnchorId: "n24" });
+      },
+    );
 
     it("reads the text of an image block for an open mark", () => {
       expect(
@@ -1984,7 +1921,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ).toBe("holding");
     });
 
-    it("property: a number inside or after an open quotation never has a name with doubt=false", async () => {
+    it("property: a number inside or after an open quotation never has a name", async () => {
       const CLOSED_MARKS = [
         "„",
         "“",
@@ -2251,7 +2188,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
               const numbered = parsed.documentAst.blocks.filter(
                 (b) => b.type === "paragraph" && b.number !== undefined,
               );
-              expect(parsed.marginNumberDoubt).toBe(false);
               expect(
                 numbered.map((b) =>
                   b.type === "paragraph" ? b.number : undefined,
@@ -2272,7 +2208,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
                 (b) => b.type === "paragraph" && b.number !== undefined,
               );
               expect(numbered.length).toBeLessThan(printedCount);
-              expect(parsed.marginNumberDoubt).toBe(true);
               return;
             }
 
@@ -2377,10 +2312,6 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
                 b.type === "paragraph" ? b.number : undefined,
               ),
             ).toEqual(Array.from({ length: leadHost }, (_, k) => k + 1));
-            // Invariant 3 (Rules 5 & 6): any printed number left in text gives doubt = true.
-            expect(parsed.marginNumberDoubt).toBe(
-              numbered.length < printedCount,
-            );
           },
         ),
         propertyConfig({ numRuns: 1000, seed: propertySeed() }),

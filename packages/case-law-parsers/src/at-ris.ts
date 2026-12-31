@@ -69,8 +69,6 @@ export type ParseRisDecisionOutput = {
   unknownElements: readonly string[];
   /** Files the document embeds; the text holds a marker for each. */
   embeddedFiles: readonly RisEmbeddedFile[];
-  /** True when margin-number candidates had a gap or did not start at 1. */
-  marginNumberDoubt: boolean;
   /** Borderless layout tables read as paragraphs instead of TableBlocks. */
   layoutTables: number;
   fulltext: string;
@@ -539,7 +537,6 @@ type MarginNumberingArgs = {
 
 type MarginNumberingResult = {
   readonly blocks: Block[];
-  readonly doubt: boolean;
   readonly strippedPrefixes: ReadonlyMap<number, string>;
   readonly stripSections: boolean;
 };
@@ -547,8 +544,8 @@ type MarginNumberingResult = {
 /**
  * Resolve XML `N<tab/>` or OGH `[N]` margin numbers through one shared rule:
  * from the first visible block with an open quotation mark on, no numbered
- * paragraph receives a name, while clean names strictly before it stay; any
- * printed candidate that remains in text sets `doubt: true`.
+ * paragraph receives a name, up to the end of the document; clean names
+ * strictly before it stay. A number without a name stays in the text.
  */
 const applyMarginNumbering = ({
   blocks,
@@ -597,7 +594,6 @@ const applyMarginNumbering = ({
   if (candidates.length === 0) {
     return {
       blocks: [...blocks],
-      doubt: false,
       strippedPrefixes: new Map(),
       stripSections,
     };
@@ -613,12 +609,10 @@ const applyMarginNumbering = ({
     isStrictSequenceFromOne(beforeOpen.map(({ number }) => number))
       ? beforeOpen
       : [];
-  const doubt = kept.length < candidates.length;
 
   if (kept.length === 0) {
     return {
       blocks: [...blocks],
-      doubt,
       strippedPrefixes: new Map(),
       stripSections,
     };
@@ -645,7 +639,7 @@ const applyMarginNumbering = ({
       plainText: plainTextOf(inlines),
     };
   });
-  return { blocks: numbered, doubt, strippedPrefixes, stripSections };
+  return { blocks: numbered, strippedPrefixes, stripSections };
 };
 
 const SPRUCH_HEADING_RE = /^spruch\b/iu;
@@ -903,7 +897,6 @@ export const parseRisDecisionXml = (
 
   const {
     blocks: finalBlocks,
-    doubt: marginNumberDoubt,
     strippedPrefixes,
     stripSections,
   } = applyMarginNumbering({
@@ -950,7 +943,6 @@ export const parseRisDecisionXml = (
     ),
     unknownElements,
     embeddedFiles,
-    marginNumberDoubt,
     layoutTables,
     textFidelity,
   });
