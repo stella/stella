@@ -1,17 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { TextSeparator } from "@stll/ui/separator";
 
 import type { AskedVersion } from "@/components/chat/version-change.logic";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { useShowVersionFile } from "@/components/inspector/use-show-version-file";
+import {
+  useIsVersionFileInSight,
+  useShowVersionFile,
+} from "@/components/inspector/use-show-version-file";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { fieldFileOptions } from "@/lib/workspaces/queries/entity-versions";
-import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 
 type VersionStartLineProps = {
   /** The version the chat goes by from here; `undefined` draws nothing. */
@@ -53,26 +53,6 @@ const VersionName = ({ version }: { version: AskedVersion }) => {
   return t("chat.versionFromHere", { version: String(version.versionNumber) });
 };
 
-/** The file of a document that is on screen beside a chat, if any. */
-const useFileBeside = (entityId: string): string | undefined => {
-  const addressed = useRouterState({
-    select: ({ matches }) => {
-      const document = getCurrentWorkspaceDocument(matches);
-      return document?.entityId === entityId ? document.fieldId : undefined;
-    },
-  });
-  const inTab = useInspectorTabsStore(
-    ({ activeId, tabs }) =>
-      tabs.find(
-        (tab) =>
-          tab.type === "pdf" &&
-          tab.entityId === entityId &&
-          tab.id === activeId,
-      )?.id,
-  );
-  return addressed ?? inTab;
-};
-
 type VersionLinkProps = VersionStartLineProps & {
   version: AskedVersion;
   workspaceId: string;
@@ -85,8 +65,8 @@ const VersionLink = ({
 }: VersionLinkProps) => {
   const t = useTranslations();
   const { entityId, fieldId, versionNumber } = version;
-  const fileBeside = useFileBeside(entityId);
-  const isOpen = (openFileFieldId ?? fileBeside) === fieldId;
+  const isInSight = useIsVersionFileInSight({ workspaceId, entityId, fieldId });
+  const isOpen = openFileFieldId === fieldId || isInSight;
   // A version that was deleted, or that this person may not open, has no file.
   const stored = queryView(
     useQuery(
@@ -106,7 +86,12 @@ const VersionLink = ({
     <Button
       aria-label={t("chat.versionOpen", { version: String(versionNumber) })}
       className="pointer-coarse:min-h-11"
-      onClick={() => detached(showVersionFile(file), "version-start-line.open")}
+      onClick={() =>
+        detached(
+          showVersionFile(file, { sidePanel: "front" }),
+          "version-start-line.open",
+        )
+      }
       size="inline"
       variant="link"
     >

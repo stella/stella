@@ -1,6 +1,4 @@
-import { useNavigate, useRouter } from "@tanstack/react-router";
-
-import type { FileFacet } from "@stll/api-contract/inspector-file-facet";
+import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 
 import { isEntityActiveInMainRoute } from "@/components/chat/entity-route-detect";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -21,9 +19,53 @@ type VersionFile = Pick<
 >;
 
 type ShowVersionFileOptions = {
-  /** What the side panel turns to where it alone shows the version. Beside the
-   * document page it keeps what it shows. */
-  sidePanelFacet?: FileFacet;
+  /** Where the side panel alone can show the version: `front` ends with the
+   * version in sight, whatever the panel showed; `keep` is for a control in
+   * the document's own tab, which stays on what it shows. Beside the document
+   * page the panel always keeps what it shows. */
+  sidePanel?: "front" | "keep";
+};
+
+type VersionFileInSight = UseShowVersionFileOptions & { fieldId: string };
+
+/** Whether the person sees this version's file now, on the document's page or
+ * in the side panel. */
+export const useIsVersionFileInSight = ({
+  workspaceId,
+  entityId,
+  fieldId,
+}: VersionFileInSight): boolean => {
+  const page = useRouterState({
+    select: ({ matches }) => {
+      const document = getCurrentWorkspaceDocument(matches);
+      if (
+        document === undefined ||
+        !isEntityActiveInMainRoute({ entityId, workspaceId }, document)
+      ) {
+        return "elsewhere";
+      }
+      if (document.fieldId === undefined) {
+        return "unnamed";
+      }
+      return document.fieldId === fieldId ? "shown" : "another-version";
+    },
+  });
+  const inPanel = useInspectorTabsStore(({ activeId, minimized, tabs }) => {
+    const tab = tabs.find(({ id }) => id === fieldId && id === activeId);
+    if (tab?.type !== "pdf") {
+      return false;
+    }
+    // The address names no version: the document's tab says which one it is.
+    if (page === "unnamed") {
+      return true;
+    }
+    return (
+      !minimized &&
+      (tab.facet ?? "preview") === "preview" &&
+      tab.metadataLane !== "expanded"
+    );
+  });
+  return page === "shown" || inPanel;
 };
 
 /** Puts another version's file in the place of the one on screen. */
@@ -35,10 +77,11 @@ export const useShowVersionFile = ({
   const router = useRouter();
   const viewParams = useWorkspaceViewParams(workspaceId);
   const openFileForEntity = useInspectorTabsStore((s) => s.openFileForEntity);
+  const setActive = useInspectorTabsStore((s) => s.setActive);
 
   return async (
     file: VersionFile,
-    { sidePanelFacet }: ShowVersionFileOptions = {},
+    { sidePanel = "keep" }: ShowVersionFileOptions = {},
   ) => {
     // On the document's own page the URL follows, so a reload and back/forward
     // keep the version. Anywhere else, another document's page included, the
@@ -47,6 +90,7 @@ export const useShowVersionFile = ({
       { entityId, workspaceId },
       getCurrentWorkspaceDocument(router.state.matches),
     );
+    const bringsToFront = !onDocumentRoute && sidePanel === "front";
     openFileForEntity({
       id: file.fieldId,
       entityId,
@@ -58,10 +102,13 @@ export const useShowVersionFile = ({
       workspaceId,
       // The main pane shows the file: the panel must not draw it first, or the
       // document would open at the panel's width and move over from there.
-      ...(onDocumentRoute
-        ? { metadataLane: "expanded" as const }
-        : { facet: sidePanelFacet }),
+      ...(onDocumentRoute ? { metadataLane: "expanded" as const } : {}),
+      ...(bringsToFront ? { facet: "preview" as const } : {}),
     });
+    if (bringsToFront) {
+      // An open tab of this document stays behind another one until activated.
+      setActive(file.fieldId);
+    }
     if (onDocumentRoute) {
       // The route stays under whichever view the user opened it from.
       await navigate({

@@ -48,7 +48,7 @@ const ShowButton = () => {
   return (
     <button
       onClick={() => {
-        void showVersionFile(VERSION_1, { sidePanelFacet: "preview" });
+        void showVersionFile(VERSION_1, { sidePanel: "front" });
       }}
       type="button"
     >

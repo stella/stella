@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { AnyRouter } from "@tanstack/react-router";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -13,6 +14,7 @@ const { QueryClient, QueryClientProvider } =
 const {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterContextProvider,
 } = await import("@tanstack/react-router");
@@ -27,7 +29,11 @@ const { VersionStartLine } = await import("./version-start-line");
 
 afterEach(() => {
   cleanup();
-  useInspectorTabsStore.setState({ tabs: [], activeId: null });
+  useInspectorTabsStore.setState({
+    tabs: [],
+    activeId: null,
+    minimized: false,
+  });
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -54,6 +60,7 @@ const FILE = {
 type LineOptions = {
   file: typeof FILE | null;
   openFileFieldId?: string;
+  router?: AnyRouter;
   version?: AskedVersion | undefined;
 };
 
@@ -69,10 +76,12 @@ const renderLine = (options: LineOptions) => {
       file: options.file,
     },
   );
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routeTree: createRootRoute(),
-  });
+  const router =
+    options.router ??
+    createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute(),
+    });
   return render(
     <QueryClientProvider client={client}>
       <RouterContextProvider router={router}>
@@ -119,6 +128,159 @@ test("a version without a file to open keeps its name", () => {
   expect(
     line.getByText("Document version 2").getAttribute("aria-current"),
   ).toBeNull();
+});
+
+const MATTER_VIEW = `/workspaces/${WORKSPACE_ID}/view`;
+const DOCUMENT_PAGE = `${MATTER_VIEW}/document?entity=${VERSION_2.entityId}`;
+
+/** The line on a page of the app, under the app's own route ids. */
+const renderLineAt = async (address: string) => {
+  const root = createRootRoute();
+  const signedIn = createRoute({
+    getParentRoute: () => root,
+    id: "_protected",
+  });
+  const view = createRoute({
+    getParentRoute: () => signedIn,
+    path: "workspaces/$workspaceId/$viewId",
+  });
+  const document = createRoute({
+    getParentRoute: () => view,
+    path: "document",
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: [address] }),
+    routeTree: root.addChildren([
+      signedIn.addChildren([view.addChildren([document])]),
+    ]),
+  });
+  await router.load();
+  return { router, line: renderLine({ file: FILE, router }) };
+};
+
+type PanelTab = Parameters<
+  ReturnType<typeof useInspectorTabsStore.getState>["openFile"]
+>[0];
+
+/** The file's tab in the side panel, in front and on its preview. */
+const openInPanel = (tab: Partial<PanelTab> = {}) => {
+  useInspectorTabsStore.getState().openFile({
+    id: VERSION_2.fieldId,
+    entityId: VERSION_2.entityId,
+    label: FILE.fileName,
+    fileName: FILE.fileName,
+    mimeType: FILE.mimeType,
+    pdfFileId: null,
+    propertyId: FILE.propertyId,
+    workspaceId: WORKSPACE_ID,
+    ...tab,
+  });
+};
+
+const ANNEX = {
+  id: "annex-file",
+  entityId: "annex",
+  label: "annex.docx",
+  fileName: "annex.docx",
+};
+
+test.each([
+  ["is not open", () => undefined],
+  [
+    "is behind another document",
+    () => {
+      openInPanel();
+      openInPanel(ANNEX);
+    },
+  ],
+  ["is on its history", () => openInPanel({ facet: "versions" })],
+  ["is on its details alone", () => openInPanel({ metadataLane: "expanded" })],
+  [
+    "is put away",
+    () => {
+      openInPanel();
+      useInspectorTabsStore.getState().setMinimized(true);
+    },
+  ],
+  ["shows another version", () => openInPanel({ id: "version-1" })],
+])(
+  "where the panel %s, the words bring the version to the front",
+  async (_state, arrange) => {
+    arrange();
+    const { line, router } = await renderLineAt(MATTER_VIEW);
+
+    fireEvent.click(
+      line.getByRole("button", { name: "Open version 2 of the document" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        line.getByText("Document version 2").getAttribute("aria-current"),
+      ).toBe("true"),
+    );
+    const { activeId, minimized, tabs } = useInspectorTabsStore.getState();
+    const inFront = tabs.find(({ id }) => id === activeId);
+    expect(minimized).toBe(false);
+    expect(inFront?.id).toBe(VERSION_2.fieldId);
+    // A tab that names no facet draws the document.
+    expect(inFront).not.toHaveProperty("facet", "versions");
+    expect(inFront).not.toHaveProperty("metadataLane", "expanded");
+    expect(router.state.location.href).toBe(MATTER_VIEW);
+  },
+);
+
+test.each([
+  ["in front in the panel", MATTER_VIEW, () => openInPanel()],
+  [
+    "on its own page, the panel put away",
+    `${DOCUMENT_PAGE}&field=${VERSION_2.fieldId}`,
+    () => {
+      openInPanel({ metadataLane: "expanded" });
+      useInspectorTabsStore.getState().setMinimized(true);
+    },
+  ],
+  [
+    "on its own page, whose address names no version",
+    DOCUMENT_PAGE,
+    () => openInPanel({ metadataLane: "expanded", facet: "versions" }),
+  ],
+])("the version %s is on screen", async (_place, address, arrange) => {
+  arrange();
+  const { line } = await renderLineAt(address);
+
+  expect(line.queryByRole("button")).toBeNull();
+  expect(
+    line.getByText("Document version 2").getAttribute("aria-current"),
+  ).toBe("true");
+});
+
+test("on the document's own page the page turns and the panel keeps its history", async () => {
+  openInPanel({
+    id: "version-1",
+    facet: "versions",
+    metadataLane: "expanded",
+  });
+  const { line, router } = await renderLineAt(
+    `${DOCUMENT_PAGE}&field=version-1`,
+  );
+
+  fireEvent.click(
+    line.getByRole("button", { name: "Open version 2 of the document" }),
+  );
+
+  await waitFor(() =>
+    expect(
+      line.getByText("Document version 2").getAttribute("aria-current"),
+    ).toBe("true"),
+  );
+  expect(router.state.location.searchStr).toContain(VERSION_2.fieldId);
+  expect(useInspectorTabsStore.getState().tabs).toMatchObject([
+    {
+      id: VERSION_2.fieldId,
+      facet: "versions",
+      metadataLane: "expanded",
+    },
+  ]);
 });
 
 test("no line stands where the version stays the same", () => {
