@@ -689,6 +689,8 @@ if (!databaseUrl || !runPostgresTests) {
         await matter.run("lease");
         const answered = await matter.answered();
         expect(answered).toEqual(["Garage", "Office", "Warehouse"]);
+        const verdicts = await matter.verdictsOf("Garage");
+        expect(verdicts).toMatchObject([{ type: "single-select" }]);
 
         let deleted = false;
         matter.onceClaimed(async () => {
@@ -698,6 +700,7 @@ if (!databaseUrl || !runPostgresTests) {
         await matter.retryCell("lease", "Garage");
         expect(deleted).toBe(true);
         expect(await matter.answered()).toEqual(answered);
+        expect(await matter.verdictsOf("Garage")).toEqual(verdicts);
       });
     });
 
@@ -723,11 +726,14 @@ if (!databaseUrl || !runPostgresTests) {
         await matter.addDocument("Garage", "Lease");
         await matter.run("lease");
         const reviewed = (await matter.stored()).reviews.map(({ id }) => id);
+        const verdicts = await matter.verdictsOf("Office");
+        expect(verdicts).toMatchObject([{ type: "single-select" }]);
 
         matter.onceClaimed(async () => {
           await matter.sortAgain("Office", "Memo");
         });
         await matter.run("lease");
+        expect(await matter.verdictsOf("Office")).toEqual(verdicts);
         const reviews = (await matter.stored()).reviews.filter(
           ({ id }) => !reviewed.includes(id),
         );

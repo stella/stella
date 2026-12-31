@@ -537,6 +537,23 @@ const openMatter = async (
         )
         .map(({ name }) => name)
         .toSorted(),
+    /** What the playbook's verdict cell of one document holds. */
+    verdictsOf: async (name: string) => {
+      const columns = await database
+        .select({ id: properties.id, tool: properties.tool })
+        .from(properties)
+        .where(eq(properties.workspaceId, workspaceId));
+      const verdictIds = new Set(
+        columns
+          .filter(({ tool }) => tool.type === "playbook-verdict")
+          .map(({ id }) => id),
+      );
+      return (await readAnswers())
+        .filter(
+          (answer) => answer.name === name && verdictIds.has(answer.propertyId),
+        )
+        .map(({ content }) => content);
+    },
     /** Every row a playbook run may write in the matter, as stored. */
     stored: async () => ({
       answers: await database
