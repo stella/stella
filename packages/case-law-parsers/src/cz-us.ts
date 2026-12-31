@@ -131,6 +131,15 @@ import {
   separateOpinionHeading,
   separateOpinionHeadingNamesAuthor,
 } from "@stll/legal-ast/separate-opinion-heading";
+import type { LetterSpacingOptions } from "@stll/text-normalize";
+
+/**
+ * The court's stored decisions carry the published reading, and this version
+ * of the parser keeps it: both of its spacing passes ask for it by name.
+ */
+const CZ_US_SPACING = {
+  reading: "published",
+} as const satisfies LetterSpacingOptions;
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -170,7 +179,7 @@ export const parseUsDecisionHtml = (
 
   const lines = extractLines($, docContent);
   const blocks = courtParagraphNumbers(
-    withAttestedLetterSpacing(classifyUsDocumentLines(lines)),
+    withAttestedLetterSpacing(classifyUsDocumentLines(lines), CZ_US_SPACING),
     {
       parser: "cz-us",
       caseNumber: input.caseNumber,
@@ -543,7 +552,7 @@ const reflowUsLines = (
       reading === null ? inlines : mapInlineText(inlines, reading.clean),
     );
   const spelled = (inlines: readonly Inline[]): Inline[] =>
-    readInlineLetterSpacing(inlines);
+    readInlineLetterSpacing(inlines, CZ_US_SPACING);
 
   const lines: ParsedLine[] = [];
   let paragraph: Inline[] | null = null;

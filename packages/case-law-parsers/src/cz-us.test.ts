@@ -332,7 +332,7 @@ describe("parseUsDecisionHtml", () => {
       expect(takto).toMatchObject({ type: "paragraph", role: "intro" });
     });
 
-    test("uses whole-word evidence for unevenly spaced lines", () => {
+    test("reads unevenly spaced lines as its stored decisions do", () => {
       const lines = usDocumentLinesOf(
         readRtfString(
           "{\\rtf1\\ansi \\pard N á v r h  s e  o d mít á .\\par Od ů v o d n ě n í :}",
@@ -341,8 +341,8 @@ describe("parseUsDecisionHtml", () => {
       const texts = lines.flatMap((line) =>
         line.kind === "body" ? [line.value.plainText] : [],
       );
-      expect(texts).toContain("Návrh se o d mít á .");
-      expect(texts).toContain("Od ů v o d n ě n í :");
+      expect(texts).toContain("Návrh se od mít á .");
+      expect(texts).toContain("Od ůvodnění:");
     });
 
     test("detects Odůvodnění separator (spaced variant)", () => {
@@ -1629,11 +1629,9 @@ test.each([
   },
 );
 
-test("cz-us keeps uncased fragments separate despite an intact witness", () => {
+test("cz-us joins an uncased fragment its text prints intact", () => {
   const { documentAst } = parseUsDecisionHtml(
     baseInput('<div class="DocContent">中abc. 中 abc.</div>'),
   );
-  expect(documentAst.blocks.map((b) => b.plainText)).toContain(
-    "中abc. 中 abc.",
-  );
+  expect(documentAst.blocks.map((b) => b.plainText)).toContain("中abc. 中abc.");
 });

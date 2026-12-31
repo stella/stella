@@ -39,6 +39,7 @@ export const readInlineLetterSpacing = (
  */
 export const withAttestedLetterSpacing = (
   blocks: readonly Block[],
+  options: Pick<LetterSpacingOptions, "reading"> = {},
 ): Block[] => {
   const documentWords = documentWordCounts(
     blocks.map(({ plainText }) => plainText),
@@ -48,7 +49,7 @@ export const withAttestedLetterSpacing = (
       return block;
     }
     const inlines = mapInlineText(block.inlines, (text) =>
-      collapseLetterSpacing(text, { documentWords }),
+      collapseLetterSpacing(text, { ...options, documentWords }),
     );
     // The block's text is derived from its repaired inlines, never repaired
     // apart from them: a word split across formatting nodes stays as printed
