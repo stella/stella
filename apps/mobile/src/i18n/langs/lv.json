@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Bloķēt ar biometriju vai piekļuves kodu",
-    "appLockHint": "Pieprasa autentifikāciju, atgriežoties lietotnē stella pēc tās atstāšanas.",
+    "appLockHint": "Atgriežoties lietotnē stella.",
+    "lockWith": "{method, select, face {Pieprasīt Face ID} touch {Pieprasīt Touch ID} passcode {Pieprasīt piekļuves kodu} fingerprint {Pieprasīt pirksta nospiedumu} other {Pieprasīt ekrāna bloķēšanu}}",
     "lockedHint": "Autentificējieties, lai turpinātu.",
     "lockedTitle": "Lietotne stella ir bloķēta",
     "privacyBlur": "Aizmiglot lietotņu pārslēdzējā",
     "privacyBlurHint": "Slēpj jūsu lietas un tērzēšanas vairākuzdevumu priekšskatījumos.",
     "sectionTitle": "Ierīces privātums",
     "unlock": "Atbloķēt",
-    "unlockReason": "Atbloķējiet lietotni stella, lai turpinātu."
+    "unlockReason": "Atbloķējiet lietotni stella, lai turpinātu.",
+    "verifyWith": "{method, select, face {Apstipriniet savu identitāti ar Face ID.} touch {Apstipriniet savu identitāti ar Touch ID.} passcode {Apstipriniet savu identitāti ar piekļuves kodu.} fingerprint {Apstipriniet savu identitāti ar pirksta nospiedumu.} other {Apstipriniet savu identitāti ar tālruņa ekrāna bloķēšanu.}}"
   },
   "document": {
     "appearance": {

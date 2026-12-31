@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Užrakinti biometriniais duomenimis arba kodu",
-    "appLockHint": "Reikalauja tapatybės patvirtinimo grįžus į programą stella iš jos išėjus.",
+    "appLockHint": "Grįžus į programą stella.",
+    "lockWith": "{method, select, face {Reikalauti Face ID} touch {Reikalauti Touch ID} passcode {Reikalauti kodo} fingerprint {Reikalauti piršto atspaudo} other {Reikalauti ekrano užrakto}}",
     "lockedHint": "Patvirtinkite tapatybę, kad tęstumėte.",
     "lockedTitle": "Programa stella užrakinta",
     "privacyBlur": "Sulieti programų perjungiklyje",
     "privacyBlurHint": "Paslepia jūsų bylas ir pokalbius kelių užduočių peržiūrose.",
     "sectionTitle": "Įrenginio privatumas",
     "unlock": "Atrakinti",
-    "unlockReason": "Atrakinkite programą stella, kad tęstumėte."
+    "unlockReason": "Atrakinkite programą stella, kad tęstumėte.",
+    "verifyWith": "{method, select, face {Patvirtinkite tapatybę naudodami Face ID.} touch {Patvirtinkite tapatybę naudodami Touch ID.} passcode {Patvirtinkite tapatybę naudodami kodą.} fingerprint {Patvirtinkite tapatybę naudodami piršto atspaudą.} other {Patvirtinkite tapatybę naudodami telefono ekrano užraktą.}}"
   },
   "document": {
     "appearance": {

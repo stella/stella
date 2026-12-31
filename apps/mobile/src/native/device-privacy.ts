@@ -5,6 +5,7 @@ import type { UiLocale } from "@stll/locales";
 
 type DevicePrivacyModule = {
   readonly setShieldLanguage?: (language: UiLocale) => void;
+  readonly lockMethod?: () => string;
   readonly canAuthenticate: () => boolean;
   readonly authenticate: (reason: string) => Promise<boolean>;
   readonly setPrivacyBlurEnabled: (enabled: boolean) => void;
@@ -19,6 +20,9 @@ export const DEVICE_PRIVACY_AVAILABLE = devicePrivacy !== null;
 /** Whether Face ID, Touch ID or a device passcode is configured on this device. */
 export const canAuthenticateDevice = (): boolean =>
   devicePrivacy?.canAuthenticate() ?? false;
+
+/** Older builds identify no method, so keep their generic wording. */
+export const deviceLockMethod = () => devicePrivacy?.lockMethod?.();
 
 /** Prompts the device owner with Face ID, Touch ID or passcode. */
 export const authenticateDevice = async (reason: string): Promise<boolean> => {

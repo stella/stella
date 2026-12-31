@@ -12,6 +12,18 @@ public class DevicePrivacyModule: Module {
       return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
     }
 
+    Function("lockMethod") { () -> String in
+      let context = LAContext()
+      guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+        return "passcode"
+      }
+      switch context.biometryType {
+      case .faceID: return "face"
+      case .touchID: return "touch"
+      default: return "passcode"
+      }
+    }
+
     AsyncFunction("authenticate") { (reason: String, promise: Promise) in
       let context = LAContext()
       var error: NSError?
