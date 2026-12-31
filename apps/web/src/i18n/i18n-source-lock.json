@@ -860,7 +860,7 @@
   "billing.invoiceComposer.xmlFormats": "Cash and card in XML",
   "billing.invoiceComposer.xmlLimits": "Choose a different format, save a PDF or spreadsheet, or leave these invoices out.",
   "billing.invoiceComposer.xmlNumber": "This format would change the invoice number.",
-  "billing.invoiceComposer.xmlPaymentLimits": "Some XML formats are unavailable.",
+  "billing.invoiceComposer.xmlPaymentLimits": "Unavailable XML formats",
   "billing.invoiceComposer.xmlReference": "This format cannot keep the invoice reference in a separate field.",
   "billing.invoiceComposer.xmlSellerRegistration": "This format needs the seller’s registration number because it must omit VAT IDs for these items.",
   "billing.invoiceComposer.xmlSlovakInvoice": "This Slovak Peppol export supports only euro invoices between Slovak sellers and buyers.",

@@ -255,7 +255,7 @@
       "xmlFormats": "Bar- und Kartenzahlung in XML",
       "xmlLimits": "Wählen Sie ein anderes Format, speichern Sie eine PDF-Datei oder Tabelle oder lassen Sie diese Rechnungen aus.",
       "xmlNumber": "Dieses Format würde die Rechnungsnummer ändern.",
-      "xmlPaymentLimits": "Einige XML-Formate sind nicht verfügbar.",
+      "xmlPaymentLimits": "Nicht verfügbare XML-Formate",
       "xmlReference": "Dieses Format kann die Rechnungsreferenz nicht in einem eigenen Feld erhalten.",
       "xmlSellerRegistration": "Für diese Positionen muss das Format die USt-IdNr. weglassen und benötigt deshalb die Registernummer des Verkäufers.",
       "xmlSlovakInvoice": "Dieser Peppol-Export für die Slowakei unterstützt nur Rechnungen in Euro zwischen slowakischen Verkäufern und Käufern.",

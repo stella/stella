@@ -255,7 +255,7 @@
       "xmlFormats": "Gotówka i karta w XML",
       "xmlLimits": "Wybierz inny format, zapisz PDF lub arkusz albo pomiń te faktury.",
       "xmlNumber": "Ten format zmieniłby numer faktury.",
-      "xmlPaymentLimits": "Niektóre formaty XML są niedostępne.",
+      "xmlPaymentLimits": "Niedostępne formaty XML",
       "xmlReference": "Ten format nie pozwala zachować oznaczenia referencyjnego faktury w osobnym polu.",
       "xmlSellerRegistration": "Dla tych pozycji format wymaga pominięcia numerów VAT, dlatego potrzebny jest numer rejestrowy sprzedawcy.",
       "xmlSlovakInvoice": "Ten eksport Peppol dla Słowacji obsługuje tylko faktury w euro między słowackim sprzedawcą a słowackim nabywcą.",

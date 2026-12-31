@@ -93,7 +93,7 @@ test(
     await expect(review).toContainText("no bank details or payment QR code");
     await expect(review).toContainText("Issuing it won’t record a payment.");
     const limits = review.getByRole("button", {
-      name: "Some XML formats are unavailable.",
+      name: "Unavailable XML formats",
     });
     await limits.press("Enter", ready);
     await expect(formatList).toContainText("ABRA Flexi", ready);

@@ -255,7 +255,7 @@
       "xmlFormats": "Skaidra nauda un karte XML failā",
       "xmlLimits": "Izvēlieties citu formātu, saglabājiet PDF vai izklājlapu vai izlaidiet šos rēķinus.",
       "xmlNumber": "Šis formāts mainītu rēķina numuru.",
-      "xmlPaymentLimits": "Daži XML formāti nav pieejami.",
+      "xmlPaymentLimits": "Nepieejamie XML formāti",
       "xmlReference": "Šajā formātā nevar saglabāt rēķina atsauci atsevišķā laukā.",
       "xmlSellerRegistration": "Šajā formātā šīm rindām jāizlaiž PVN maksātāju numuri, tāpēc ir nepieciešams pārdevēja reģistrācijas numurs.",
       "xmlSlovakInvoice": "Šis Slovākijas Peppol eksports atbalsta tikai eiro izrakstītus rēķinus starp Slovākijas pārdevēju un pircēju.",

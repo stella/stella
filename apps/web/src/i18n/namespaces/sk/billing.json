@@ -255,7 +255,7 @@
       "xmlFormats": "Hotovosť a karta v XML",
       "xmlLimits": "Vyberte iný formát, uložte PDF alebo tabuľku, prípadne tieto faktúry vynechajte.",
       "xmlNumber": "Tento formát by zmenil číslo faktúry.",
-      "xmlPaymentLimits": "Niektoré formáty XML nemožno použiť.",
+      "xmlPaymentLimits": "Nedostupné formáty XML",
       "xmlReference": "V tomto formáte nemožno zachovať referenciu faktúry v samostatnom poli.",
       "xmlSellerRegistration": "Pri týchto položkách musí súbor vynechať IČ DPH, preto potrebuje IČO dodávateľa.",
       "xmlSlovakInvoice": "Pre slovenský Peppol tu možno uložiť iba faktúru v eurách medzi slovenským dodávateľom a odberateľom.",

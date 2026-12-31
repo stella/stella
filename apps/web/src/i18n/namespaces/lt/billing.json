@@ -255,7 +255,7 @@
       "xmlFormats": "Grynieji ir kortelė XML faile",
       "xmlLimits": "Pasirinkite kitą formatą, išsaugokite PDF ar skaičiuoklės failą arba praleiskite šias sąskaitas.",
       "xmlNumber": "Šis formatas pakeistų sąskaitos numerį.",
-      "xmlPaymentLimits": "Kai kurie XML formatai nepasiekiami.",
+      "xmlPaymentLimits": "Nepasiekiami XML formatai",
       "xmlReference": "Šiuo formatu negalima išsaugoti sąskaitos nuorodos atskirame lauke.",
       "xmlSellerRegistration": "Šioms eilutėms PVM mokėtojo kodai turi būti praleisti, todėl šiam formatui reikia pardavėjo registracijos numerio.",
       "xmlSlovakInvoice": "Šis Slovakijos „Peppol“ eksportas tinka tik Slovakijos pardavėjo Slovakijos pirkėjui eurais išrašytoms sąskaitoms faktūroms.",

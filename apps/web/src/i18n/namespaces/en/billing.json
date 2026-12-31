@@ -255,7 +255,7 @@
       "xmlFormats": "Cash and card in XML",
       "xmlLimits": "Choose a different format, save a PDF or spreadsheet, or leave these invoices out.",
       "xmlNumber": "This format would change the invoice number.",
-      "xmlPaymentLimits": "Some XML formats are unavailable.",
+      "xmlPaymentLimits": "Unavailable XML formats",
       "xmlReference": "This format cannot keep the invoice reference in a separate field.",
       "xmlSellerRegistration": "This format needs the seller’s registration number because it must omit VAT IDs for these items.",
       "xmlSlovakInvoice": "This Slovak Peppol export supports only euro invoices between Slovak sellers and buyers.",

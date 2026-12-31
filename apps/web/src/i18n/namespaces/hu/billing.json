@@ -255,7 +255,7 @@
       "xmlFormats": "Készpénz és bankkártya az XML-ben",
       "xmlLimits": "Válasszon másik formátumot, mentse a számlákat PDF-ként vagy táblázatként, vagy hagyja ki ezeket a számlákat.",
       "xmlNumber": "Ez a formátum megváltoztatná a számlaszámot.",
-      "xmlPaymentLimits": "Egyes XML-formátumok nem érhetők el.",
+      "xmlPaymentLimits": "Nem elérhető XML-formátumok",
       "xmlReference": "Ez a formátum nem tudja külön mezőben megőrizni a számla hivatkozását.",
       "xmlSellerRegistration": "Ezeknél a tételeknél a formátum nem tartalmazhat áfaazonosítókat, ezért az eladó nyilvántartási száma szükséges.",
       "xmlSlovakInvoice": "Ez a szlovák Peppol-export csak szlovák eladó és vevő közötti, euróban kiállított számlákat támogat.",

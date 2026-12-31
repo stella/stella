@@ -255,7 +255,7 @@
       "xmlFormats": "Sularaha ja kaardimakse XML-is",
       "xmlLimits": "Valige muu vorming, salvestage PDF või arvutustabel või jätke need arved valikust välja.",
       "xmlNumber": "See vorming muudaks arve numbrit.",
-      "xmlPaymentLimits": "Mõnda XML-vormingut ei saa kasutada.",
+      "xmlPaymentLimits": "Kättesaamatud XML-vormingud",
       "xmlReference": "Selles vormingus ei saa arve viidet eraldi väljal säilitada.",
       "xmlSellerRegistration": "Nende ridade puhul tuleb käibemaksukohustuslaste numbrid välja jätta, seega vajab see vorming müüja registrikoodi.",
       "xmlSlovakInvoice": "See Slovakkia Peppoli eksport toetab ainult Slovakkia müüja ja ostja vahelisi euroarveid.",
