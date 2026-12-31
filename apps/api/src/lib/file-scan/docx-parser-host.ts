@@ -56,6 +56,35 @@ import rootManifest from "../../../../../package.json" with { type: "json" };
  */
 export const DOCX_PARSER_VERSION = `folio-core@${rootManifest.catalog["@stll/folio-core"]}`;
 
+/**
+ * Increment whenever worker code or parsing behavior in `docx-parser-host.ts`
+ * or `docx-parser-worker.ts` changes so court rows parked by the brake wake up
+ * automatically without a bulk write.
+ */
+export const DOCX_PARSER_WORKER_REVISION = 1;
+
+/**
+ * Full version string stored on court reconciliation rows parked by the brake.
+ * Encodes folio-core version, worker revision, and the active memory/time/size
+ * limits so raising a limit or upgrading folio/worker wakes parked rows once.
+ */
+export const buildDocxParserBrakeVersion = ({
+  parserVersion = DOCX_PARSER_VERSION,
+  workerRevision = DOCX_PARSER_WORKER_REVISION,
+  maxRssBytes = LIMITS.docxLightWorkerRssMaxBytes,
+  timeoutMs = LIMITS.docxLightTimeoutMs,
+  maxOutputBytes = LIMITS.docxLightMaxOutputBytes,
+}: {
+  readonly parserVersion?: string | undefined;
+  readonly workerRevision?: number | undefined;
+  readonly maxRssBytes?: number | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly maxOutputBytes?: number | undefined;
+} = {}): string =>
+  `${parserVersion}+w${String(workerRevision)}+m${String(Math.round(maxRssBytes / (1024 * 1024)))}+t${String(Math.round(timeoutMs / 1000))}+o${String(Math.round(maxOutputBytes / (1024 * 1024)))}`;
+
+export const DOCX_PARSER_BRAKE_VERSION = buildDocxParserBrakeVersion();
+
 const DEFAULT_WORKER_PATH = resolveRuntimeWorkerPath({
   outputFile: RUNTIME_WORKER_FILES.docxParser,
   sourceDir: import.meta.dir,
@@ -81,6 +110,7 @@ export type DocxLightOpResultMap = {
 
 export type DocxLightOp = keyof DocxLightOpResultMap;
 export type DocxLightPriority = "interactive" | "background";
+export type DocxLightCaller = "product" | "court";
 
 export type DocxParserOutcome =
   | "ok"
@@ -1164,7 +1194,16 @@ export const createDocxLightWorkerHost = ({
     op: string,
     outcome: DocxParserOutcome,
     durationMs: number,
+    caller: DocxLightCaller = "product",
   ): void => {
+    if (caller === "court") {
+      logger.info("docx_parser.court_outcome", {
+        op,
+        outcome,
+        durationMs: Math.round(durationMs),
+      });
+      return;
+    }
     let counts = outcomeCounts.get(op);
     if (counts === undefined) {
       counts = {
@@ -1193,6 +1232,7 @@ export const createDocxLightWorkerHost = ({
     options,
     signal,
     priority = "interactive",
+    caller = "product",
     callTimeoutMs,
     deadlineAtMs,
   }: {
@@ -1201,10 +1241,18 @@ export const createDocxLightWorkerHost = ({
     readonly options?: unknown;
     readonly signal?: AbortSignal | undefined;
     readonly priority?: DocxLightPriority | undefined;
+    readonly caller?: DocxLightCaller | undefined;
     readonly callTimeoutMs?: number | undefined;
     readonly deadlineAtMs?: number | undefined;
   }): Promise<Result<DocxLightOpResultMap[TOp], DocxHostError>> => {
     const startedAt = performance.now();
+    const recordCallOutcome = (
+      callOp: string,
+      outcome: DocxParserOutcome,
+      durationMs: number,
+    ): void => {
+      recordOutcome(callOp, outcome, durationMs, caller);
+    };
     const baseTimeoutMs = callTimeoutMs ?? timeoutMs;
     const interactiveDeadlineAt =
       priority === "interactive"
@@ -1215,7 +1263,7 @@ export const createDocxLightWorkerHost = ({
         ? undefined
         : Math.max(0, Math.floor(interactiveDeadlineAt - performance.now()));
     if (queueWaitLimitMs !== undefined && queueWaitLimitMs <= 0) {
-      recordOutcome(op, "busy", performance.now() - startedAt);
+      recordCallOutcome(op, "busy", performance.now() - startedAt);
       return Result.err(
         new WorkRefusal({
           message: "Work capacity is unavailable",
@@ -1227,7 +1275,7 @@ export const createDocxLightWorkerHost = ({
     }
     const turn = await gate.acquire(priority, signal, queueWaitLimitMs);
     if (Result.isError(turn)) {
-      recordOutcome(
+      recordCallOutcome(
         op,
         turn.error.reason === "aborted" ? "cancelled" : "busy",
         performance.now() - startedAt,
@@ -1242,7 +1290,7 @@ export const createDocxLightWorkerHost = ({
         interactiveDeadlineAt,
         op,
         startedAt,
-        recordOutcome,
+        recordOutcome: recordCallOutcome,
       });
       if (Result.isError(budget)) {
         return budget;
@@ -1252,7 +1300,7 @@ export const createDocxLightWorkerHost = ({
         state,
         lifecycle,
         softRecycleRssBytes,
-        recordOutcome,
+        recordOutcome: recordCallOutcome,
         op,
         bytes,
         options,

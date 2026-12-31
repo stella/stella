@@ -29,6 +29,7 @@ import {
 } from "@stll/folio-core/server";
 
 import {
+  type DocxLightCaller,
   type DocxLightPriority,
   getDocxLightWorkerHost,
 } from "@/api/lib/file-scan/docx-parser-host";
@@ -68,20 +69,6 @@ export type ReadOnlyParsedDocx = Awaited<ReturnType<typeof parseDocx>> & {
   readonly [READ_ONLY_PARSED_DOCX]: true;
 };
 
-/**
- * In-process DOCX parse retained in Part 1 exclusively for court ingestion
- * adapters (`cz-uohs`, `hu-bhgy`) so scheduled dry-run replay (`replay-tick.js`)
- * is untouched until Part 2 lands court-specific parking. Product/user callers
- * must use {@link parseScannedDocxReadOnly}.
- */
-export const parseScannedDocx = async (
-  file: ScannedFile,
-  options?: Parameters<typeof parseDocx>[1],
-): Promise<Awaited<ReturnType<typeof parseDocx>>> => {
-  recordReadWork("astParses");
-  return await parseDocx(file.bytes, options);
-};
-
 const unwrapHostResult = <T>(result: Result<T, unknown>): T => {
   if (Result.isError(result)) {
     throw result.error;
@@ -93,7 +80,12 @@ export const parseScannedDocxReadOnly = async (
   file: ScannedFile,
   options: Parameters<typeof parseDocx>[1] | undefined,
   priority: DocxLightPriority,
-  signal?: AbortSignal,
+  control?:
+    | AbortSignal
+    | {
+        readonly signal?: AbortSignal | undefined;
+        readonly caller?: DocxLightCaller | undefined;
+      },
 ): Promise<ReadOnlyParsedDocx> => {
   recordReadWork("astParses");
   if (isDocxParserInProcessFallback()) {
@@ -102,6 +94,8 @@ export const parseScannedDocxReadOnly = async (
       [READ_ONLY_PARSED_DOCX]: true as const,
     };
   }
+  const signal = control instanceof AbortSignal ? control : control?.signal;
+  const caller = control instanceof AbortSignal ? undefined : control?.caller;
   return {
     ...unwrapHostResult(
       await getDocxLightWorkerHost().execute({
@@ -110,6 +104,7 @@ export const parseScannedDocxReadOnly = async (
         options,
         priority,
         signal,
+        caller,
       }),
     ),
     [READ_ONLY_PARSED_DOCX]: true as const,

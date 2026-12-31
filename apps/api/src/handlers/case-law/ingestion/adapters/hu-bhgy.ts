@@ -146,6 +146,10 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import {
+  isCourtDocxBrakeError,
+  parseCourtDocxWithBrake,
+} from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
 import { arrayOrEmpty } from "@/api/lib/array";
 // parser-output-unchanged: Census court evidence is carried beside listing identity and payload; parsed decisions and persisted reconciliation keys are unchanged.
 import { observedCensusCourt } from "@/api/lib/case-law/census-listing-identity";
@@ -157,7 +161,6 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -810,7 +813,7 @@ const readHuBhgyDocument = async (
   if (document.contentType === RTF_MIME_TYPE) {
     return readRtf(document.bytes);
   }
-  return await parseScannedDocx(
+  return await parseCourtDocxWithBrake(
     publisherDocument({
       bytes: document.bytes,
       mimeType: DOCX_MIME_TYPE,
@@ -892,13 +895,21 @@ export const assembleHuBhgyDecision = async ({
               documentId: IndexId,
               statutes: statutes.map(({ raw }) => raw),
             }),
-          catch: errorTag,
+          catch: (cause) => {
+            if (isCourtDocxBrakeError(cause)) {
+              return { brake: true as const, cause };
+            }
+            return { brake: false as const, tag: errorTag(cause) };
+          },
         });
   if (parsed !== null && Result.isError(parsed)) {
+    if (parsed.error.brake) {
+      throw parsed.error.cause;
+    }
     logDocumentParseFailure({
       adapterKey: ADAPTER_KEYS.HU_BHGY,
       caseNumber,
-      error: parsed.error,
+      error: parsed.error.tag,
     });
   }
   const read = parsed !== null && Result.isOk(parsed) ? parsed.value : null;

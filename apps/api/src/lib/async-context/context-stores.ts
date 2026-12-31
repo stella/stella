@@ -36,6 +36,7 @@ const CONTEXT_STORES = {
   "case-law-ingestion.publisher-limit": PROCESS,
   "case-law-ingestion.publisher-read": PROCESS,
   "case-law.held-publisher-part-source": PROCESS,
+  "case-law.reconciliation-docx-brake-scope": PROCESS,
   "case-law.read-transaction": REQUEST,
   "case-law.search-call": REQUEST,
   "case-law.search-caller-slot-wait": REQUEST,

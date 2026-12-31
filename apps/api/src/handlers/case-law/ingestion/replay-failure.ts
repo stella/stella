@@ -4,6 +4,9 @@ import type { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ReplaySourceKey } from "@/api/lib/case-law/replay-policy";
+import { SubprocessError } from "@/api/lib/errors/tagged-errors";
+import { DocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 import {
   getPgDriverErrorCode,
   getPgErrorCode,
@@ -412,6 +415,13 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
     }
     if (isStoredPayloadBudgetTag(tagOf(current))) {
       return replayFailure("stored-raw-too-large");
+    }
+    if (
+      DocumentParserLimitError.is(current) ||
+      (WorkRefusal.is(current) && current.pool === "docx-light") ||
+      SubprocessError.is(current)
+    ) {
+      return replayFailure("adapter-exception");
     }
     if (
       current["name"] === "TimeoutError" ||

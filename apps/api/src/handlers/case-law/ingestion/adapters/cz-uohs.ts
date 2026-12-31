@@ -133,6 +133,10 @@ import {
   type CzUohsListedNumbers,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-letterhead";
 import {
+  isCourtDocxBrakeError,
+  parseCourtDocxWithBrake,
+} from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
+import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
@@ -143,7 +147,6 @@ import {
   type StoredReadOutcome,
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -674,7 +677,7 @@ const readCzUohsDocumentText = async (
         type: "read",
         headersRead: false,
         value: readCzUohsFolio(
-          await parseScannedDocx(
+          await parseCourtDocxWithBrake(
             publisherDocument({
               bytes,
               mimeType: CZ_UOHS_DOCUMENT_FORMAT.DOCX,
@@ -1293,6 +1296,9 @@ const readCzUohsFile = async ({
     async () => await readCzUohsDocumentText(bytes, format),
   );
   if (Result.isError(extracted)) {
+    if (isCourtDocxBrakeError(extracted.error)) {
+      throw extracted.error;
+    }
     const reason = String(extracted.error);
     return {
       type: "failed",

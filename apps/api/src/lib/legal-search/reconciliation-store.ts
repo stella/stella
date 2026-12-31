@@ -18,6 +18,7 @@ import {
   count,
   eq,
   gt,
+  gte,
   inArray,
   isNull,
   like,
@@ -78,6 +79,13 @@ import {
 } from "@/api/lib/db/transitions";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
+import { DOCX_PARSER_BRAKE_VERSION } from "@/api/lib/file-scan/docx-parser-host";
+import {
+  PARSER_BRAKE_REASON,
+  PARSER_BRAKE_THRESHOLDS,
+  type ParserBrakeReason,
+  type TerminalParserBrakeReason,
+} from "@/api/lib/legal-search/parser-brake-constants";
 import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
@@ -333,9 +341,18 @@ export type ParkReconciliationItemInput = ReconciliationLease &
     isolatedPart?: CanaryPublisherPart | null | undefined;
     unsettledPart?: CanaryPublisherPart | undefined;
     waitingOnPartHold?: string | undefined;
+    /** Parser brake state to record on this park, or `null` to clear it. */
+    parserBrake?: ParserBrakeState | null | undefined;
     now: Date;
     listingObservedAt?: Date | undefined;
   };
+
+export type ParserBrakeState = {
+  readonly reason: ParserBrakeReason;
+  readonly attempts: number;
+  readonly version: string;
+  readonly sha256: string;
+};
 
 export type ParkReconciliationItemResult =
   | { outcome: "lease-lost" }
@@ -665,6 +682,7 @@ const planReconciliationPark = (
 
   return {
     outcome: "write" as const,
+    sameRevision,
     revived,
     status,
     attempts,
@@ -672,6 +690,52 @@ const planReconciliationPark = (
     lastError,
     becameTerminal,
   };
+};
+
+const resolveBrakeColumnsUpdate = (
+  parserBrake: ParserBrakeState | null | undefined,
+  sameRevision: boolean,
+) => {
+  if (parserBrake !== undefined) {
+    return {
+      parserBrakeReason: parserBrake?.reason ?? null,
+      parserBrakeAttempts: parserBrake?.attempts ?? null,
+      parserBrakeVersion: parserBrake?.version ?? null,
+      parserBrakeSha256: parserBrake?.sha256 ?? null,
+    };
+  }
+  if (!sameRevision) {
+    return {
+      parserBrakeReason: null,
+      parserBrakeAttempts: null,
+      parserBrakeVersion: null,
+      parserBrakeSha256: null,
+    };
+  }
+  return {};
+};
+
+const resolveFinishBrakePatch = (
+  outcome: FinishParserBrakeOutcome,
+  previous: ParserBrakeState | null,
+) => {
+  if (outcome.type === "succeeded") {
+    return {
+      parserBrakeReason: null,
+      parserBrakeAttempts: null,
+      parserBrakeVersion: null,
+      parserBrakeSha256: null,
+    };
+  }
+  if (outcome.type === "rollback") {
+    return {
+      parserBrakeReason: previous?.reason ?? null,
+      parserBrakeAttempts: previous?.attempts ?? null,
+      parserBrakeVersion: previous?.version ?? null,
+      parserBrakeSha256: previous?.sha256 ?? null,
+    };
+  }
+  return { parserBrakeReason: outcome.reason };
 };
 
 /**
@@ -724,6 +788,7 @@ export const parkReconciliationItem = async (
       return plan;
     }
     const {
+      sameRevision,
       revived,
       status,
       attempts,
@@ -731,6 +796,10 @@ export const parkReconciliationItem = async (
       lastError,
       becameTerminal,
     } = plan;
+    const brakeUpdate = resolveBrakeColumnsUpdate(
+      input.parserBrake,
+      sameRevision,
+    );
 
     const write = replayWrite(caseLawReconciliationItems, {
       // A later listing may place the same decision in another slice;
@@ -743,6 +812,7 @@ export const parkReconciliationItem = async (
       attempts,
       nextAttemptAt,
       waitingOnPartHold: waitingOnPartHold ?? null,
+      ...brakeUpdate,
       lastError,
       lastAttemptAt: now,
       listingObservedAt:
@@ -764,6 +834,10 @@ export const parkReconciliationItem = async (
         attempts,
         nextAttemptAt,
         waitingOnPartHold: waitingOnPartHold ?? null,
+        parserBrakeReason: input.parserBrake?.reason ?? null,
+        parserBrakeAttempts: input.parserBrake?.attempts ?? null,
+        parserBrakeVersion: input.parserBrake?.version ?? null,
+        parserBrakeSha256: input.parserBrake?.sha256 ?? null,
         lastError,
         lastAttemptAt: now,
         listingObservedAt,
@@ -1484,12 +1558,86 @@ export const resolveReconciliationItems = async (
 type DeferParkedSliceRetriesInput = ReconciliationLease & {
   slice: string;
   retryAt: Date;
+  runningParserVersion?: string | undefined;
 };
+
+/**
+ * Shared predicate for rows currently held back by the DOCX parser brake.
+ * A row is held only while its stored version matches the running parser
+ * version AND its brake attempt count reached the threshold for its reason
+ * (1 for memory/size, 3 for timeout/crash/started). A version bump or limit
+ * raise wakes held rows automatically without a bulk write or revival count.
+ */
+export const isHeldByParserBrake = (
+  runningParserVersion: string = DOCX_PARSER_BRAKE_VERSION,
+) =>
+  and(
+    eq(caseLawReconciliationItems.parserBrakeVersion, runningParserVersion),
+    or(
+      and(
+        inArray(caseLawReconciliationItems.parserBrakeReason, [
+          PARSER_BRAKE_REASON.MEMORY,
+          PARSER_BRAKE_REASON.SIZE,
+        ]),
+        gte(
+          caseLawReconciliationItems.parserBrakeAttempts,
+          PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.MEMORY],
+        ),
+      ),
+      and(
+        inArray(caseLawReconciliationItems.parserBrakeReason, [
+          PARSER_BRAKE_REASON.TIMEOUT,
+          PARSER_BRAKE_REASON.CRASH,
+          PARSER_BRAKE_REASON.STARTED,
+        ]),
+        gte(
+          caseLawReconciliationItems.parserBrakeAttempts,
+          PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.TIMEOUT],
+        ),
+      ),
+    ),
+  );
+
+/** Shared predicate for every reader of due or owed reconciliation items. */
+export const notHeldByParserBrake = (
+  runningParserVersion: string = DOCX_PARSER_BRAKE_VERSION,
+) =>
+  or(
+    isNull(caseLawReconciliationItems.parserBrakeVersion),
+    ne(caseLawReconciliationItems.parserBrakeVersion, runningParserVersion),
+    and(
+      inArray(caseLawReconciliationItems.parserBrakeReason, [
+        PARSER_BRAKE_REASON.MEMORY,
+        PARSER_BRAKE_REASON.SIZE,
+      ]),
+      lt(
+        caseLawReconciliationItems.parserBrakeAttempts,
+        PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.MEMORY],
+      ),
+    ),
+    and(
+      inArray(caseLawReconciliationItems.parserBrakeReason, [
+        PARSER_BRAKE_REASON.TIMEOUT,
+        PARSER_BRAKE_REASON.CRASH,
+        PARSER_BRAKE_REASON.STARTED,
+      ]),
+      lt(
+        caseLawReconciliationItems.parserBrakeAttempts,
+        PARSER_BRAKE_THRESHOLDS[PARSER_BRAKE_REASON.TIMEOUT],
+      ),
+    ),
+  );
 
 /** One failed listing affects every queued retry for that slice, across batches. */
 export const deferParkedSliceRetries = async (
   scopedDb: ScopedDb,
-  { sourceId, leaseToken, slice, retryAt }: DeferParkedSliceRetriesInput,
+  {
+    sourceId,
+    leaseToken,
+    slice,
+    retryAt,
+    runningParserVersion,
+  }: DeferParkedSliceRetriesInput,
 ): Promise<void> => {
   await scopedDb(async (tx) => {
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
@@ -1508,6 +1656,7 @@ export const deferParkedSliceRetries = async (
             eq(caseLawReconciliationItems.sourceId, sourceId),
             eq(caseLawReconciliationItems.slice, slice),
             isNull(caseLawReconciliationItems.waitingOnPartHold),
+            notHeldByParserBrake(runningParserVersion),
             // Owed items wait too: they stay owed, with no attempt spent.
             inArray(caseLawReconciliationItems.status, [
               ...RECONCILIATION_OPEN_ITEM_STATUSES,
@@ -1545,6 +1694,7 @@ export type SelectDueReconciliationItemsInput = {
   heldSlices?: readonly string[] | undefined;
   onlySlice?: string | undefined;
   publicationOnly?: boolean | undefined;
+  runningParserVersion?: string | undefined;
 };
 
 // A waiter is already due by timestamp. The source's exact hold owns its
@@ -1577,6 +1727,7 @@ export const selectDueReconciliationItems = async (
     heldSlices,
     onlySlice,
     publicationOnly,
+    runningParserVersion,
   }: SelectDueReconciliationItemsInput,
 ): Promise<ParkedReconciliationItem[]> =>
   await scopedDb(
@@ -1607,6 +1758,7 @@ export const selectDueReconciliationItems = async (
             // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- both sides are millisecond-precision JS Dates this module wrote and reads; a retry due within a microsecond of the cutoff simply comes due on the next turn
             lte(caseLawReconciliationItems.nextAttemptAt, now),
             notWaitingOnActivePartHold(sourceId),
+            notHeldByParserBrake(runningParserVersion),
             exceptSlice === undefined
               ? undefined
               : ne(caseLawReconciliationItems.slice, exceptSlice),
@@ -1674,6 +1826,174 @@ export const countReconciliationItems = async (
   }
   return counts;
 };
+
+/** Census of rows currently held by the parser brake, grouped by brake reason (never `last_error`). */
+export const countParserBrakeHeldByReason = async (
+  scopedDb: ScopedDb,
+  sourceId: SafeId<"caseLawSource">,
+  runningParserVersion: string = DOCX_PARSER_BRAKE_VERSION,
+): Promise<Partial<Record<ParserBrakeReason, number>>> => {
+  const rows = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          reason: caseLawReconciliationItems.parserBrakeReason,
+          total: count(),
+        })
+        .from(caseLawReconciliationItems)
+        .where(
+          and(
+            eq(caseLawReconciliationItems.sourceId, sourceId),
+            inArray(caseLawReconciliationItems.status, [
+              ...RECONCILIATION_OPEN_ITEM_STATUSES,
+            ]),
+            isHeldByParserBrake(runningParserVersion),
+          ),
+        )
+        .groupBy(caseLawReconciliationItems.parserBrakeReason),
+  );
+  return Object.fromEntries(
+    rows
+      .filter(
+        (row): row is { reason: ParserBrakeReason; total: number } =>
+          row.reason !== null,
+      )
+      .map(({ reason, total }) => [reason, total]),
+  );
+};
+
+export type BeginParserBrakeAttemptResult =
+  | { outcome: "lease-lost" }
+  | { outcome: "untracked" }
+  | {
+      outcome: "recorded";
+      attempts: number;
+      previous: ParserBrakeState | null;
+    };
+
+/**
+ * Write-before-start for a DOCX parser call on a tracked reconciliation item.
+ * Records `reason = 'started'` and increments `attempts` (resetting to 1 when
+ * the parser version or file sha256 changed) BEFORE the worker runs, so a hard
+ * process crash still counts toward the 3-crash parking threshold.
+ */
+export const beginReconciliationParserBrakeAttempt = async (
+  scopedDb: ScopedDb,
+  {
+    sourceId,
+    leaseToken,
+    identityKey,
+    parserVersion,
+    sha256,
+    now,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    leaseToken: SafeId<"caseLawSourceIngestionLease">;
+    identityKey: string;
+    parserVersion: string;
+    sha256: string;
+    now: Date;
+  },
+): Promise<BeginParserBrakeAttemptResult> =>
+  await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
+      return { outcome: "lease-lost" as const };
+    }
+    const existing = await lockCaseLawReconciliationItem({
+      tx,
+      items: caseLawReconciliationItems,
+      sourceId,
+      identityKey,
+      currentHashPrefix: null,
+    });
+    if (existing === undefined) {
+      return { outcome: "untracked" as const };
+    }
+    const previous: ParserBrakeState | null =
+      existing.parserBrakeReason !== null &&
+      existing.parserBrakeAttempts !== null &&
+      existing.parserBrakeVersion !== null &&
+      existing.parserBrakeSha256 !== null
+        ? {
+            reason: existing.parserBrakeReason,
+            attempts: existing.parserBrakeAttempts,
+            version: existing.parserBrakeVersion,
+            sha256: existing.parserBrakeSha256,
+          }
+        : null;
+    const sameSubject =
+      previous !== null &&
+      previous.version === parserVersion &&
+      previous.sha256 === sha256;
+    const nextAttempts = sameSubject ? previous.attempts + 1 : 1;
+    const plan = replayWrite(caseLawReconciliationItems, {
+      parserBrakeReason: PARSER_BRAKE_REASON.STARTED,
+      parserBrakeAttempts: nextAttempts,
+      parserBrakeVersion: parserVersion,
+      parserBrakeSha256: sha256,
+      lastAttemptAt: now,
+    });
+    // audit: skip — ingestion bookkeeping for public source data
+    await tx
+      .update(caseLawReconciliationItems)
+      .set(plan.set)
+      .where(
+        and(
+          plan.setWhere,
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(caseLawReconciliationItems.identityKey, identityKey),
+        ),
+      );
+    return { outcome: "recorded" as const, attempts: nextAttempts, previous };
+  });
+
+export type FinishParserBrakeOutcome =
+  | { type: "succeeded" }
+  | { type: "rollback" }
+  | { type: "failed"; reason: TerminalParserBrakeReason };
+
+/**
+ * Finalize a write-before-start brake attempt on a tracked reconciliation item:
+ * - `succeeded`: clears all four brake columns.
+ * - `rollback` (busy / machine memory pressure / orderly shutdown): restores
+ *   the exact previous brake state so transient unavailability never counts.
+ * - `failed`: replaces `'started'` with the classified `docx-brake:*` reason.
+ */
+export const finishReconciliationParserBrakeAttempt = async (
+  scopedDb: ScopedDb,
+  {
+    sourceId,
+    leaseToken,
+    identityKey,
+    outcome,
+    previous,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    leaseToken: SafeId<"caseLawSourceIngestionLease">;
+    identityKey: string;
+    outcome: FinishParserBrakeOutcome;
+    previous: ParserBrakeState | null;
+  },
+): Promise<ReconciliationMutationOutcome> =>
+  await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
+      return { outcome: "superseded" as const };
+    }
+    const patch = resolveFinishBrakePatch(outcome, previous);
+    const plan = replayWrite(caseLawReconciliationItems, patch);
+    // audit: skip — ingestion bookkeeping for public source data
+    await tx
+      .update(caseLawReconciliationItems)
+      .set(plan.set)
+      .where(
+        and(
+          plan.setWhere,
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(caseLawReconciliationItems.identityKey, identityKey),
+        ),
+      );
+    return { outcome: "recorded" as const };
+  });
 
 const LISTING_REVISION_BATCH_SIZE = 250;
 
@@ -1856,6 +2176,10 @@ export const refreshTrackedReconciliationItems = async (
             nextAttemptAt: sql`CASE WHEN incoming.reschedule THEN ${now}::timestamptz ELSE tracked.next_attempt_at END`,
             lastError: sql`CASE WHEN incoming.restart_part THEN ${RECONCILIATION_PART_RETRY.PENDING} WHEN incoming.reschedule THEN NULL ELSE tracked.last_error END`,
             lastAttemptAt: sql`CASE WHEN incoming.reschedule THEN NULL ELSE tracked.last_attempt_at END`,
+            parserBrakeReason: sql`CASE WHEN incoming.revived THEN NULL ELSE tracked.parser_brake_reason END`,
+            parserBrakeAttempts: sql`CASE WHEN incoming.revived THEN NULL ELSE tracked.parser_brake_attempts END`,
+            parserBrakeVersion: sql`CASE WHEN incoming.revived THEN NULL ELSE tracked.parser_brake_version END`,
+            parserBrakeSha256: sql`CASE WHEN incoming.revived THEN NULL ELSE tracked.parser_brake_sha256 END`,
           },
           operation: { kind: "update", from: sql`incoming` },
           predicate: sql`tracked.id = incoming.id AND tracked.source_id = ${sourceId}
