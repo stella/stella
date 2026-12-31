@@ -637,7 +637,7 @@
       "high": "Vysoká",
       "low": "Nízka",
       "medium": "Stredná",
-      "none": "Žiadna",
+      "none": "Bez priority",
       "urgent": "Urgentná"
     },
     "queue": {

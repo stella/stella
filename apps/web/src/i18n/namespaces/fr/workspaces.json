@@ -637,7 +637,7 @@
       "high": "Haute",
       "low": "Basse",
       "medium": "Moyenne",
-      "none": "Aucune",
+      "none": "Sans priorité",
       "urgent": "Urgent"
     },
     "queue": {

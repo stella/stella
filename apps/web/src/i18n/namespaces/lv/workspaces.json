@@ -637,7 +637,7 @@
       "high": "Augsta",
       "low": "Zema",
       "medium": "Vidēja",
-      "none": "Nav",
+      "none": "Bez prioritātes",
       "urgent": "Steidzams"
     },
     "queue": {

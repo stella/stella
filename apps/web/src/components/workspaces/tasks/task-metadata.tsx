@@ -46,33 +46,18 @@ import type {
   WorkType,
 } from "./task-detail-constants";
 
-// -- Layout helper --
-
-export const MetadataRow = ({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) => (
-  <div className="flex min-h-8 items-center gap-2">
-    <span className="text-muted-foreground w-16 shrink-0 text-sm wrap-break-word">
-      {label}
-    </span>
-    <div className="min-w-0 flex-1">{children}</div>
-  </div>
-);
-
 // -- Icon helpers --
 
 const StatusIcon = ({ status }: { status: TaskStatus }) => {
   const Icon = STATUS_ICONS[status];
-  return <Icon className={cn("size-3.5", STATUS_COLORS[status])} />;
+  return <Icon className={cn("size-3.5 self-center", STATUS_COLORS[status])} />;
 };
 
 const PriorityIcon = ({ priority }: { priority: TaskPriority }) => {
   const Icon = PRIORITY_ICONS[priority];
-  return <Icon className={cn("size-3.5", PRIORITY_COLORS[priority])} />;
+  return (
+    <Icon className={cn("size-3.5 self-center", PRIORITY_COLORS[priority])} />
+  );
 };
 
 // -- Status select --
@@ -97,8 +82,10 @@ export const StatusSelect = ({
         className="w-fit min-w-0 gap-1.5"
         size="sm"
       >
-        <StatusIcon status={value} />
-        <TruncatedText>{t(`statusValues.${value}`)}</TruncatedText>
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <StatusIcon status={value} />
+          <TruncatedText>{t(`statusValues.${value}`)}</TruncatedText>
+        </span>
       </SelectTrigger>
       <SelectPopup>
         {TASK_STATUSES.map((s) => (
@@ -136,8 +123,10 @@ export const PrioritySelect = ({
         className="w-fit min-w-0 gap-1.5"
         size="sm"
       >
-        <PriorityIcon priority={value} />
-        <TruncatedText>{t(`priorityValues.${value}`)}</TruncatedText>
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <PriorityIcon priority={value} />
+          <TruncatedText>{t(`priorityValues.${value}`)}</TruncatedText>
+        </span>
       </SelectTrigger>
       <SelectPopup>
         {TASK_PRIORITIES.map((p) => (
@@ -169,7 +158,7 @@ export const WorkTypeSelect = ({ value, onChange }: WorkTypeSelectProps) => {
       <SelectTrigger
         aria-label={tCommon("type")}
         align="start"
-        className="h-7 min-h-7 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
+        className="h-7 min-h-7 min-w-0 gap-1 border-none bg-transparent px-0 shadow-none"
         size="sm"
       >
         <TruncatedText>{t(`workTypeValues.${value}`)}</TruncatedText>
@@ -363,8 +352,8 @@ export const AssigneePicker = ({
             key={a.user.id}
           >
             <UserIdentity
-              avatarClassName="size-4 text-3xs"
-              className="flex-1 gap-1.5"
+              avatarClassName="size-4 self-center text-3xs"
+              className="flex-1 items-baseline gap-1.5"
               deleted={note !== null}
               image={a.user.image}
               name={a.user.name?.trim() || tCommon("unknownUser")}

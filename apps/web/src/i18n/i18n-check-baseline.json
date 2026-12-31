@@ -43,7 +43,6 @@
     "tasks.priorityValues.high",
     "tasks.priorityValues.low",
     "tasks.priorityValues.medium",
-    "tasks.priorityValues.none",
     "tasks.status",
     "tasks.statusValues.done",
     "tasks.statusValues.open",

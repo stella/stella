@@ -9,26 +9,39 @@ import {
   AccordionPanel,
   AccordionTrigger,
 } from "@stll/ui/accordion";
+import { cn } from "@stll/ui/utils";
 
-/**
- * One fact about a document: its name at the start, its value beside it. Every
- * row of the tab shares these two edges. A row with a control inside passes
- * phrasing content only, so the row may stand inside a button.
- */
+/** Share the widest label up to two fifths of the available space. */
+export const MetadataGrid = ({ children }: { children: ReactNode }) => (
+  <div className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 *:col-span-full">
+    {children}
+  </div>
+);
+
+/** Document rows can sit inside a button, task rows hold block controls. */
 export const MetadataRow = ({
   children,
   label,
   marked = false,
+  as: Tag = "span",
 }: {
   children: ReactNode;
   label: ReactNode;
+  as?: "div" | "span";
   /** Whether the tab's opening lines point at this row. */
   marked?: boolean;
 }) => {
   const t = useTranslations();
   return (
-    <span className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-start gap-x-3 px-2 py-1.5 text-start text-sm leading-5">
-      <span className="text-muted-foreground min-w-0 wrap-break-word">
+    <Tag
+      className={cn(
+        "col-span-full grid grid-cols-subgrid text-sm",
+        Tag === "div"
+          ? "min-h-8 content-center items-baseline"
+          : "items-start px-2 py-1.5 text-start leading-5",
+      )}
+    >
+      <span className="text-muted-foreground min-w-0 wrap-anywhere">
         {label}
         {marked && (
           <>
@@ -42,10 +55,8 @@ export const MetadataRow = ({
           </>
         )}
       </span>
-      <span className="text-foreground min-w-0 wrap-break-word">
-        {children}
-      </span>
-    </span>
+      <Tag className="text-foreground min-w-0 wrap-anywhere">{children}</Tag>
+    </Tag>
   );
 };
 
