@@ -3454,6 +3454,15 @@ const config = {
             // still fails.
             allowedFiles: [
               {
+                path: "apps/web/src/routes/law/-law-home/law-entry-box.tsx",
+                reason:
+                  "The browser draws a text field's placeholder; the field stays one line until something is typed.",
+                utilities: [
+                  "[&_textarea:placeholder-shown]:truncate",
+                  "[&_textarea]:placeholder:truncate",
+                ],
+              },
+              {
                 path: "packages/ui/src/components/select.tsx",
                 reason:
                   "Base UI's Select.Value renders the chosen label itself; the open list shows it in full.",
