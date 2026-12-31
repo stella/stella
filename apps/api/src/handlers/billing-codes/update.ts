@@ -6,6 +6,7 @@ import { resultTx } from "@/api/db/safe-db";
 import { billingCodes } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { billingCodeWriteFailure } from "@/api/handlers/billing-codes/create";
+import { isBillingCodeReferenced } from "@/api/handlers/billing-codes/delete";
 import { billingCodeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -35,6 +36,23 @@ type UpdateBillingCodeOptions = {
   body: v.InferOutput<typeof updateBillingCodeBodySchema>;
   recordAuditEvent: AuditRecorder;
 };
+
+const FIXED_NAME = {
+  status: 409,
+  code: "billing_code_referenced",
+  hint: "Add a new code with that name instead. The label, sort order and active flag of this one can still change.",
+} as const;
+
+const NAME_IN_USE_ERROR = {
+  ...FIXED_NAME,
+  message: "This code keeps its name because rates use it",
+} as const;
+
+const FIRM_NAME_FIXED_ERROR = {
+  ...FIXED_NAME,
+  message:
+    "A firm-wide activity code keeps its name because rates in any matter may use it",
+} as const;
 
 /** One code update for any owner; the matter and firm handlers share it. */
 export const updateBillingCodeInTx = async ({
@@ -69,6 +87,20 @@ export const updateBillingCodeInTx = async ({
     return Result.ok({ id: existing.id });
   }
   const changes = Object.fromEntries(changeEntries);
+
+  // Recorded time names its activity code by this string, and pricing looks
+  // the rate up through it. The row lock above holds off a rate line naming
+  // this code, so one saved at the same moment is seen here or finds the new
+  // name. A firm code can be named by lines in matters the caller cannot
+  // read, so its name never changes.
+  if (changeEntries.has("code") && existing.type === "activity") {
+    if (owner.scope === "organization") {
+      return Result.err(new HandlerError(FIRM_NAME_FIXED_ERROR));
+    }
+    if (await isBillingCodeReferenced(tx, existing.id)) {
+      return Result.err(new HandlerError(NAME_IN_USE_ERROR));
+    }
+  }
 
   // As on create: until the online firm code key exists, the rate-card lock
   // the caller holds and this read keep a firm literal unique per type.
@@ -127,7 +159,9 @@ const config = {
     "flag in a matter. Only the fields you pass are written, the code string " +
     "must stay unique within the matter for its type, and deactivating a " +
     "code stops it " +
-    "being offered without rewriting entries already recorded under it.",
+    "being offered without rewriting entries already recorded under it. An " +
+    "activity code that rates use keeps its code string: add a new code " +
+    "with that string instead.",
   permissions: { billingCode: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
