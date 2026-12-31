@@ -23,6 +23,9 @@ testRlsWriteWorkflow(
         const request = () =>
           createTestHandlerContext<Parameters<typeof suggest.handler>[0]>({
             ...context,
+            request: new Request("http://localhost/prompt/suggest", {
+              headers: { "Accept-Language": "cs" },
+            }),
             body: v.parse(suggest.config.body, {
               name: "Notice period",
               contentType: "int",
@@ -41,6 +44,7 @@ testRlsWriteWorkflow(
               name: message.includes("Column name: Notice period"),
               type: message.includes("Result type: int"),
               draft: message.includes("Find the notice."),
+              interfaceLanguage: message.includes("write in Czech"),
               instruction: message.includes(
                 "Requested adjustment: Ask for days",
               ),
@@ -60,7 +64,15 @@ testRlsWriteWorkflow(
           retry: request(),
           success: { prompt, ranOn: RAN_ON_COMPUTER },
           after: {
-            asked: [{ name: true, type: true, draft: true, instruction: true }],
+            asked: [
+              {
+                name: true,
+                type: true,
+                draft: true,
+                interfaceLanguage: true,
+                instruction: true,
+              },
+            ],
             cloudCalls: [],
             columns,
           },

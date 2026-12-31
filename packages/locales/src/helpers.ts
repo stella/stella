@@ -40,11 +40,14 @@ export const resolveUiLocale = (value: string): UiLocale | null => {
 
 type NegotiatedLocale = { locale: UiLocale; region: string };
 
-/** Selects a catalogue and its browser region together using quality weights. */
-export const negotiateAcceptLanguage = (
+/**
+ * Matches a catalogue and its browser region together using quality weights;
+ * null when the header accepts no shipped catalogue.
+ */
+export const matchAcceptLanguage = (
   header: string | undefined,
-): NegotiatedLocale => {
-  let selected: NegotiatedLocale = { locale: "en", region: "" };
+): NegotiatedLocale | null => {
+  let selected: NegotiatedLocale | null = null;
   let highestQuality = "0000";
   for (const part of (header ?? "").split(",")) {
     const [range, ...parameters] = part.trim().split(";");
@@ -80,6 +83,12 @@ export const negotiateAcceptLanguage = (
   }
   return selected;
 };
+
+/** Like `matchAcceptLanguage`, with English when nothing matches. */
+export const negotiateAcceptLanguage = (
+  header: string | undefined,
+): NegotiatedLocale =>
+  matchAcceptLanguage(header) ?? { locale: "en", region: "" };
 
 /** Selects a shipped catalogue using browser quality weights; exclusions never win. */
 export const resolveAcceptLanguage = (header: string | undefined): UiLocale =>
