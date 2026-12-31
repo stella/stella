@@ -61,6 +61,15 @@ for (const file of inputs) {
     report(file, "text", text);
     continue;
   }
+  // An empty stored tree has no inline text. Its separately served text
+  // is a different projection, so identify that file on every result.
+  if (text.trim() === "{}") {
+    const companion = file.replace(/\.a\.zst$/u, ".t.zst");
+    const plain = await Bun.file(path.join(directory, companion)).bytes();
+    console.error(`Empty tree in ${file}, reading ${companion}`);
+    report(companion, "text", decoder.decode(Bun.zstdDecompressSync(plain)));
+    continue;
+  }
   const ast =
     parseDocumentAst(text) ?? panic(`Invalid decision tree in ${file}`);
   for (const edition of [ast, ...(ast.furtherEditions ?? [])]) {
