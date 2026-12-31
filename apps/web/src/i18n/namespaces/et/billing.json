@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Lisa kulu: {date}",
       "closed": "Suletud kuu",
-      "expensesDescription": "Pange kirja, mille eest selles toimikus maksate, näiteks riigilõiv või sõidukulu, ja esitage see kliendile",
+      "expensesDescription": "Pange kirja, mille eest selles toimikus maksate, näiteks riigilõiv või sõidukulu, ja esitage see kliendile.",
       "lastExpense": "Viimane kulu: {date}",
       "lastLogged": "Viimane kanne: {date}",
       "logTimeOn": "Salvesta aeg: {date}",

@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Añadir gasto: {date}",
       "closed": "Mes cerrado",
-      "expensesDescription": "Registre lo que paga por este asunto, como tasas judiciales o viajes, y repercútalo al cliente",
+      "expensesDescription": "Registre lo que paga por este asunto, como tasas judiciales o viajes, y repercútalo al cliente.",
       "lastExpense": "Último gasto: {date}",
       "lastLogged": "Último registro: {date}",
       "logTimeOn": "Registrar tiempo: {date}",

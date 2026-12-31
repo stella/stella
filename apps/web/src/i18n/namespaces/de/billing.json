@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Ausgabe hinzufügen: {date}",
       "closed": "Abgeschlossener Monat",
-      "expensesDescription": "Erfassen Sie, was Sie für diese Akte bezahlen, etwa Gerichtsgebühren oder Reisekosten, und berechnen Sie es dem Mandanten",
+      "expensesDescription": "Erfassen Sie, was Sie für diese Akte bezahlen, etwa Gerichtsgebühren oder Reisekosten, und berechnen Sie es dem Mandanten.",
       "lastExpense": "Letzte Ausgabe am {date}",
       "lastLogged": "Zuletzt erfasst am {date}",
       "logTimeOn": "Zeit erfassen: {date}",

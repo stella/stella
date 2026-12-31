@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Aggiungi spesa: {date}",
       "closed": "Mese chiuso",
-      "expensesDescription": "Registri ciò che paga per questa pratica, come contributi giudiziari o viaggi, e lo addebiti al cliente",
+      "expensesDescription": "Registri ciò che paga per questa pratica, come contributi giudiziari o viaggi, e lo addebiti al cliente.",
       "lastExpense": "Ultima spesa: {date}",
       "lastLogged": "Ultima registrazione: {date}",
       "logTimeOn": "Registra tempo: {date}",

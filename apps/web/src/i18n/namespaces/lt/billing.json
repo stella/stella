@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Pridėti išlaidas: {date}",
       "closed": "Uždarytas mėnuo",
-      "expensesDescription": "Įrašykite, už ką mokate šioje byloje, pavyzdžiui, žyminį mokestį ar keliones, ir perkelkite tai klientui",
+      "expensesDescription": "Įrašykite, už ką mokate šioje byloje, pavyzdžiui, žyminį mokestį ar keliones, ir perkelkite tai klientui.",
       "lastExpense": "Paskutinės išlaidos: {date}",
       "lastLogged": "Paskutinis įrašas: {date}",
       "logTimeOn": "Registruoti laiką: {date}",

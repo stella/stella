@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Pievienot izdevumus: {date}",
       "closed": "Slēgts mēnesis",
-      "expensesDescription": "Ierakstiet, par ko maksājat šajā lietā, piemēram, valsts nodevu vai ceļa izdevumus, un iekļaujiet to klienta rēķinā",
+      "expensesDescription": "Ierakstiet, par ko maksājat šajā lietā, piemēram, valsts nodevu vai ceļa izdevumus, un iekļaujiet to klienta rēķinā.",
       "lastExpense": "Pēdējie izdevumi: {date}",
       "lastLogged": "Pēdējais ieraksts: {date}",
       "logTimeOn": "Reģistrēt laiku: {date}",

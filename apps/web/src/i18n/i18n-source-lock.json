@@ -1066,7 +1066,7 @@
   "billing.minutes": "Minutes",
   "billing.month.addExpenseOn": "Add expense: {date}",
   "billing.month.closed": "Closed month",
-  "billing.month.expensesDescription": "Record what you pay for on this matter, such as court fees or travel, and pass it on to the client",
+  "billing.month.expensesDescription": "Record what you pay for on this matter, such as court fees or travel, and pass it on to the client.",
   "billing.month.lastExpense": "Last expense on {date}",
   "billing.month.lastLogged": "Last logged on {date}",
   "billing.month.logTimeOn": "Log time: {date}",

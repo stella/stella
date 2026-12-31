@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Pridať výdavok: {date}",
       "closed": "Uzavretý mesiac",
-      "expensesDescription": "Zaznamenávajte, čo ste v tomto spise zaplatili, napríklad súdne poplatky alebo cestovné, a vyfakturujte to klientovi",
+      "expensesDescription": "Zaznamenávajte, čo ste v tomto spise zaplatili, napríklad súdne poplatky alebo cestovné, a vyfakturujte to klientovi.",
       "lastExpense": "Posledný výdavok {date}",
       "lastLogged": "Posledný záznam {date}",
       "logTimeOn": "Zaznamenať čas: {date}",

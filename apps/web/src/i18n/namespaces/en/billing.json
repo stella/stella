@@ -489,7 +489,7 @@
     "month": {
       "addExpenseOn": "Add expense: {date}",
       "closed": "Closed month",
-      "expensesDescription": "Record what you pay for on this matter, such as court fees or travel, and pass it on to the client",
+      "expensesDescription": "Record what you pay for on this matter, such as court fees or travel, and pass it on to the client.",
       "lastExpense": "Last expense on {date}",
       "lastLogged": "Last logged on {date}",
       "logTimeOn": "Log time: {date}",
