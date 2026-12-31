@@ -191,6 +191,7 @@ export const FAILURE_TAGS = [
   "CorruptProvisionStorageError",
   "CourtListenerRawDecodeError",
   "CourtListenerRecordRejectedError",
+  "CourtPdfEngineError",
   "CourtVocabularyNotCurrent",
   "CoverageCatalogueUnreadable",
   "CoverageError",
