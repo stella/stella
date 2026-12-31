@@ -929,7 +929,7 @@ const LibraryCatalogueList = ({
 
   if (isLibraryEmpty) {
     return (
-      <div className="bg-muted/15 mx-4 my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center sm:mx-auto">
+      <div className="bg-muted-subtle mx-4 my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center sm:mx-auto">
         <div className="bg-muted flex size-11 items-center justify-center rounded-full">
           <LibraryIcon className="text-muted-foreground size-5" />
         </div>
