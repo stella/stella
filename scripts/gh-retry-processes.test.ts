@@ -117,6 +117,14 @@ stop_before_pid_assignment() {
 trap stop_before_pid_assignment DEBUG
 `;
 
+// Bash can miss a TERM that lands just before `wait` blocks. Dropping every
+// TERM the helper sends makes that rare loss certain.
+const LOST_TERM = `kill() {
+  [[ "$1" == -* ]] || return 0
+  builtin kill "$@"
+}
+`;
+
 type ProcessRecord = { pid: number; parent: number };
 const isProcessRecord = (value: unknown): value is ProcessRecord =>
   typeof value === "object" &&
@@ -181,6 +189,7 @@ const scenarios = [
   { name: "pretrap", exit: 0 },
   { name: "exit-startup", exit: 0 },
   { name: "ignored-timer", exit: 0 },
+  { name: "lost-term", exit: 0 },
 ];
 
 for (const scenario of scenarios) {
@@ -191,14 +200,19 @@ for (const scenario of scenarios) {
     await chmod(path.join(directory, "gh"), 0o700);
     await chmod(path.join(directory, "sleep"), 0o700);
     const startup = path.join(directory, "startup.sh");
-    await writeFile(startup, WATCHDOG_STARTUP);
+    await writeFile(
+      startup,
+      scenario.name === "lost-term" ? LOST_TERM : WATCHDOG_STARTUP,
+    );
     const child = Bun.spawn(["bash", HELPER, "api", "repos/example/project"], {
       env: {
         ...Bun.env,
         PATH: `${directory}:${Bun.env["PATH"] ?? ""}`,
         FAKE_ROOT: directory,
         FAKE_LIFECYCLE: scenario.name,
-        ...(scenario.name.endsWith("startup") || scenario.name === "pretrap"
+        ...(scenario.name.endsWith("startup") ||
+        scenario.name === "pretrap" ||
+        scenario.name === "lost-term"
           ? { BASH_ENV: startup }
           : {}),
       },
