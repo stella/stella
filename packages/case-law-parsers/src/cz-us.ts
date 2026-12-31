@@ -100,6 +100,7 @@ import {
   type DecisionDocumentAst,
   hasInlineChildren,
   type Inline,
+  NALUS_SPACING,
   type ParagraphRole,
   plainTextOf,
 } from "@stll/legal-ast/document-ast";
@@ -131,12 +132,8 @@ import {
   separateOpinionHeading,
   separateOpinionHeadingNamesAuthor,
 } from "@stll/legal-ast/separate-opinion-heading";
-import type { LetterSpacingOptions } from "@stll/text-normalize";
 
 // parser-output-unchanged: [cz-us] Keep the v53 output unchanged in this change for both printed lines and document-wide word evidence.
-const CZ_US_SPACING = {
-  reading: "cz-us-v53",
-} as const satisfies LetterSpacingOptions;
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -176,7 +173,7 @@ export const parseUsDecisionHtml = (
 
   const lines = extractLines($, docContent);
   const blocks = courtParagraphNumbers(
-    withAttestedLetterSpacing(classifyUsDocumentLines(lines), CZ_US_SPACING),
+    withAttestedLetterSpacing(classifyUsDocumentLines(lines), NALUS_SPACING),
     {
       parser: "cz-us",
       caseNumber: input.caseNumber,
@@ -208,7 +205,7 @@ export const parseUsDecisionHtml = (
   const ast: DecisionDocumentAst = {
     version: 1,
     source: {
-      system: "nalus.usoud.cz",
+      system: NALUS_SPACING.system,
       documentId: hiddenMeta.docId ?? input.caseNumber,
       webUrl: "",
       printUrl: "",
@@ -549,7 +546,7 @@ const reflowUsLines = (
       reading === null ? inlines : mapInlineText(inlines, reading.clean),
     );
   const spelled = (inlines: readonly Inline[]): Inline[] =>
-    readInlineLetterSpacing(inlines, CZ_US_SPACING);
+    readInlineLetterSpacing(inlines, NALUS_SPACING);
 
   const lines: ParsedLine[] = [];
   let paragraph: Inline[] | null = null;

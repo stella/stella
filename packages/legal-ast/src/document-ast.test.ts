@@ -1442,3 +1442,31 @@ describe("head matter ordering", () => {
     ).toBe(true);
   });
 });
+
+test("wire reads retain the original projection across spacing revisions", () => {
+  const text = "Text x y z q text";
+  const sparse = {
+    ...documentAst,
+    blocks: [
+      {
+        type: "paragraph",
+        id: "p1",
+        anchorId: "p-1",
+        inlines: [{ type: "text", text }],
+      },
+    ],
+  };
+  const old = parseDocumentAst(sparse);
+  expect(old?.blocks.at(0)?.plainText).toBe("Text xyzq text");
+  if (old === null) {
+    return;
+  }
+  for (const ast of [old, withProjectedPlainText(old)]) {
+    expect(parseDocumentAst(omitDerivablePlainText(ast))).toEqual(ast);
+  }
+  const nalus = withProjectedPlainText({
+    ...old,
+    source: { ...old.source, system: "nalus.usoud.cz" },
+  });
+  expect(nalus.blocks.at(0)?.plainText).toBe("Text xyzq text");
+});

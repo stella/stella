@@ -61,7 +61,11 @@ import * as v from "valibot";
 // parser-output-unchanged: a stored document may hold the statute text gap, an inline no decision parser writes; every other block is read as before.
 // parser-output-unchanged: [case-law-citations] the gap is written for statutes only; citation extraction reads decisions, which refuse it.
 import { pushEach } from "@stll/collections";
-import { collapsePrintedSpacing } from "@stll/text-normalize";
+import {
+  collapsePrintedSpacing,
+  collapseSpacedLetters,
+  type LetterSpacingOptions,
+} from "@stll/text-normalize";
 
 import type { AppliedAnchor } from "./applied-anchor.js";
 import {
@@ -641,6 +645,16 @@ export type DecisionDocumentAst = DocumentAst<DecisionMetadata>;
 export const plainTextOf = (inlines: readonly Inline[]): string =>
   flattenInlineText(inlines, "rendered");
 
+export const NALUS_SPACING = {
+  system: "nalus.usoud.cz",
+  reading: "cz-us-v53",
+} as const;
+
+export const documentSpacingReading = (ast: DocumentAst) =>
+  ast.source.system === NALUS_SPACING.system
+    ? NALUS_SPACING.reading
+    : undefined;
+
 /**
  * Trailing spaces and tabs before a line break, which carry no meaning
  * in rendered text and would otherwise survive into the search text.
@@ -663,11 +677,26 @@ const SPACE_BEFORE_NEWLINE = /(?<![ \t])[ \t]+\n/gu;
  * function, so a stored value is always rebuildable from the `inlines`
  * stored beside it.
  */
-export const projectPlainText = (inlines: readonly Inline[]): string =>
-  // A no-break space still distinguishes words while reading emphasis.
-  collapsePrintedSpacing(flattenInlineText(inlines))
+export const projectPlainText = (
+  inlines: readonly Inline[],
+  reading?: LetterSpacingOptions["reading"],
+): string => {
+  const text = flattenInlineText(inlines);
+  if (reading === NALUS_SPACING.reading) {
+    return collapseSpacedLetters(
+      text.replaceAll("\u00a0", " ").replace(SPACE_BEFORE_NEWLINE, "\n").trim(),
+      reading,
+    );
+  }
+  return collapsePrintedSpacing(text)
     .replace(SPACE_BEFORE_NEWLINE, "\n")
     .trim();
+};
+
+// Version-one wire rows without a derived field predate word evidence.
+// Only omit a field if that same decoder will reconstruct its exact value.
+const wirePlainText = (inlines: readonly Inline[]) =>
+  projectPlainText(inlines, NALUS_SPACING.reading);
 
 /**
  * A table cell on the wire, with the rebuildable `plainText` absent.
@@ -701,13 +730,13 @@ const fillBlockPlainText = (block: WireBlock): Block => {
     case "heading": {
       return {
         ...block,
-        plainText: block.plainText ?? projectPlainText(block.inlines),
+        plainText: block.plainText ?? wirePlainText(block.inlines),
       };
     }
     case "paragraph": {
       return {
         ...block,
-        plainText: block.plainText ?? projectPlainText(block.inlines),
+        plainText: block.plainText ?? wirePlainText(block.inlines),
       };
     }
     case "image": {
@@ -722,7 +751,7 @@ const fillBlockPlainText = (block: WireBlock): Block => {
         rows: block.rows.map((row) =>
           row.map((cell) => ({
             ...cell,
-            plainText: cell.plainText ?? projectPlainText(cell.inlines),
+            plainText: cell.plainText ?? wirePlainText(cell.inlines),
           })),
         ),
       };
@@ -763,15 +792,16 @@ const TABLE_ROW_SEPARATOR = "\n";
  * reprojected, so a parser-built join would describe the text they used
  * to hold.
  */
-export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
-  mapDocumentBlocks(ast, (blocks) =>
+export const withProjectedPlainText = (ast: DocumentAst): DocumentAst => {
+  const reading = documentSpacingReading(ast);
+  return mapDocumentBlocks(ast, (blocks) =>
     blocks.map((block): Block => {
       switch (block.type) {
         case "table": {
           const rows = block.rows.map((row) =>
             row.map((cell) => ({
               ...cell,
-              plainText: projectPlainText(cell.inlines),
+              plainText: projectPlainText(cell.inlines, reading),
             })),
           );
           return {
@@ -789,7 +819,10 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
         }
         case "heading":
         case "paragraph": {
-          return { ...block, plainText: projectPlainText(block.inlines) };
+          return {
+            ...block,
+            plainText: projectPlainText(block.inlines, reading),
+          };
         }
         default: {
           block satisfies never;
@@ -798,6 +831,7 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
       }
     }),
   );
+};
 
 /**
  * The same AST with every rebuildable `plainText` dropped.
@@ -811,9 +845,12 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
 export const omitDerivablePlainText = (ast: DocumentAst): WireDocumentAst =>
   mapDocumentBlocks(ast, (blocks) =>
     blocks.map((block): WireBlock => {
-      // Every branch drops `plainText` and keeps the rest of the block by
-      // spreading it. Listing the fields to keep instead would silently
-      // drop each one added later.
+      if (
+        (block.type === "heading" || block.type === "paragraph") &&
+        block.plainText !== wirePlainText(block.inlines)
+      ) {
+        return block;
+      }
       switch (block.type) {
         case "heading":
         case "paragraph":
@@ -825,7 +862,11 @@ export const omitDerivablePlainText = (ast: DocumentAst): WireDocumentAst =>
           return {
             ...block,
             rows: block.rows.map((row) =>
-              row.map(({ plainText: _cellDerived, ...cell }) => cell),
+              row.map(({ plainText, ...cell }) =>
+                plainText === wirePlainText(cell.inlines)
+                  ? cell
+                  : { ...cell, plainText },
+              ),
             ),
           };
         }
@@ -1073,7 +1114,7 @@ const unreadRowsShape = v.array(v.array(unreadPartShape));
 const unreadText = (part: Record<string, unknown>, depth: number): string => {
   const inlines = v.safeParse(persistedInlineArraySchema, part["inlines"]);
   if (inlines.success && inlines.output.length > 0) {
-    return projectPlainText(inlines.output);
+    return wirePlainText(inlines.output);
   }
   const rows = v.safeParse(unreadRowsShape, part["rows"]);
   if (rows.success && rows.output.length > 0) {
@@ -1173,7 +1214,7 @@ const unreadBlock = (draft: UnreadBlockDraft, index: number): UnreadBlock => {
     role: "unknown",
     storedType: draft.storedType,
     inlines,
-    plainText: projectPlainText(inlines),
+    plainText: wirePlainText(inlines),
   };
 };
 

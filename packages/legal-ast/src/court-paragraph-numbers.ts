@@ -21,6 +21,7 @@
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { maxOf } from "@stll/collections";
+import type { LetterSpacingOptions } from "@stll/text-normalize";
 
 import { closedQuotationParagraphStarts } from "./closed-quotation-paragraphs";
 import {
@@ -1070,6 +1071,7 @@ const readNumbering = (blocks: readonly Block[]): Reading => {
 const withNumber = (
   block: ParagraphBlock,
   { style, candidate }: NumberAssignment,
+  spacing: LetterSpacingOptions["reading"],
 ): ParagraphBlock => {
   if (candidate.source === "structured") {
     return block;
@@ -1088,13 +1090,14 @@ const withNumber = (
     ...block,
     number: candidate.number,
     inlines: line.inlines,
-    plainText: projectPlainText(line.inlines),
+    plainText: projectPlainText(line.inlines, spacing),
   };
 };
 
 /** Move each scope's proven printed labels without discarding other labels. */
 export const extractCourtParagraphNumbers = (
   blocks: readonly Block[],
+  spacing?: LetterSpacingOptions["reading"],
 ): CourtParagraphNumbering => {
   const reading = readNumbering(blocks);
   if (reading.numbers.size === 0) {
@@ -1106,7 +1109,7 @@ export const extractCourtParagraphNumbers = (
       const assignment = reading.numbers.get(index);
       return assignment === undefined || block.type !== "paragraph"
         ? block
-        : withNumber(block, assignment);
+        : withNumber(block, assignment, spacing);
     }),
     numbered: reading.numbers.size,
     style: reading.style,

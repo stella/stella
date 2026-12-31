@@ -665,6 +665,15 @@ const letterCount = (text: string): number =>
 const isFragment = (letters: string): boolean =>
   LOWERCASE_LETTER_RE.test(letters) && !ONE_LETTER_WORDS.has(wordKey(letters));
 
+// The published witness rule also accepts uncased single letters.
+const isWitnessFragment = (
+  normalized: string,
+  reading: LetterSpacingOptions["reading"],
+) =>
+  reading === "cz-us-v53"
+    ? LETTER_RE.test(normalized) && !ONE_LETTER_WORDS.has(normalized)
+    : isFragment(normalized);
+
 /** Fewest chunks an unattested uneven word has; `x denně` is two words. */
 const MIN_UNATTESTED_CHUNKS = 3;
 
@@ -782,7 +791,7 @@ const readChunks = (
     // word (lit. c oraz / coraz). Require a marked fragment (m ů že)
     // or multiple fragments (sú l ad e). A single fragment can also
     // open a tracked word ending in a separate vowel (b ol o).
-    if (isFragment(normalized)) {
+    if (isWitnessFragment(normalized, options.reading)) {
       fragments++;
     }
     markedFragment ||=
@@ -1127,7 +1136,23 @@ let lastResult: string | undefined;
  * index side and the query side are folded at different times, the query
  * side often over text the index side already folded.
  */
-export const collapseSpacedLetters = (text: string): string => {
+export const collapseSpacedLetters = (
+  text: string,
+  reading?: LetterSpacingOptions["reading"],
+): string => {
+  if (reading === "cz-us-v53") {
+    let current = text;
+    for (;;) {
+      const next = collapseLetterSpacing(current, { reading }).replaceAll(
+        SPACES_RE,
+        " ",
+      );
+      if (next === current) {
+        return next;
+      }
+      current = next;
+    }
+  }
   if (text === lastInput && lastResult !== undefined) {
     return lastResult;
   }

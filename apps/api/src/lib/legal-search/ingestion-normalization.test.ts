@@ -308,3 +308,12 @@ describe("document AST block identities at the write boundary", () => {
     );
   });
 });
+
+test("NALUS text-only fallback retains the published reading", () => {
+  const result = sanitizeResult({
+    ...decision,
+    spacingReading: "cz-us-v53",
+    fulltext: "Text x y z q text",
+  }).unwrap();
+  expect(result.fulltext).toBe("Text xyzq text");
+});

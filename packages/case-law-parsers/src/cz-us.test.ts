@@ -1617,3 +1617,20 @@ describe("CZ printed lines read as paragraphs", () => {
     ).toEqual(sentences);
   });
 });
+
+test.each([
+  '<div class="DocContent">1. Toto je a&nbsp;b&nbsp;c&nbsp;d text.<br>2. Druhy.</div>',
+  '<input id="docContentHidden" value="{\\rtf1\\ansi\\ansicpg1250 1. Toto je a\\~b\\~c\\~d text.\\par 2. Druhy.\\par}"><div class="DocContent">Fallback.</div>',
+])("cz-us keeps v53 through numbering and projection for %s", (html) => {
+  const { documentAst } = parseUsDecisionHtml({ ...baseInput(""), html });
+  expect(documentAst.blocks.map((b) => b.plainText)).toContain(
+    "Toto je abcd text.",
+  );
+});
+
+test("cz-us keeps uncased fragments with an intact witness", () => {
+  const { documentAst } = parseUsDecisionHtml(
+    baseInput('<div class="DocContent">中abc. 中 abc.</div>'),
+  );
+  expect(documentAst.blocks.map((b) => b.plainText)).toContain("中abc. 中abc.");
+});

@@ -2,6 +2,7 @@ import { inDocumentTarget } from "@stll/case-law-parsers/note-call-links";
 import {
   hasInlineChildren,
   type Inline,
+  NALUS_SPACING,
   plainTextOf,
   projectPlainText,
 } from "@stll/legal-ast/document-ast";
@@ -106,6 +107,7 @@ export const projectCorpusFulltext = (
 export const corpusBlockTextProjection = (
   blocks: readonly CorpusPlainTextBlock[],
   purpose: "read" | "index" = "read",
+  reading?: typeof NALUS_SPACING.reading,
 ): ((block: CorpusPlainTextBlock) => string) => {
   const noteLabels = new Map(
     blocks.flatMap(({ anchorId, note }) =>
@@ -121,9 +123,18 @@ export const corpusBlockTextProjection = (
     const projected = noteLabels.size
       ? noteCallsAsText(inlines, noteLabels)
       : undefined;
-    return projected !== undefined || purpose === "index"
-      ? projectPlainText(projected ?? inlines)
-      : plainText;
+    if (purpose === "index") {
+      return projectPlainText(projected ?? inlines, reading);
+    }
+    if (projected === undefined) {
+      return plainText;
+    }
+    // A note adds brackets, but cannot change the spacing already served.
+    const storedReading =
+      projectPlainText(inlines, NALUS_SPACING.reading) === plainText
+        ? NALUS_SPACING.reading
+        : undefined;
+    return projectPlainText(projected, storedReading);
   };
   return (block) => {
     if (purpose === "read" && noteLabels.size === 0) {

@@ -134,3 +134,19 @@ test("stored full text matches publisher printed runs when block plainText uses 
     "Title\nv roce 2016[5] rozhodl\nSee file.\nFooter",
   );
 });
+
+test("adding note brackets preserves the stored spacing reading", () => {
+  const note = { anchorId: "note", note: { label: "5" }, plainText: "Note." };
+  for (const word of ["xyzq", "x y z q"]) {
+    const body = {
+      plainText: `Text ${word} text 5`,
+      inlines: [
+        { type: "text", text: "Text x y z q text " },
+        noteCall("5"),
+      ] satisfies Inline[],
+    };
+    expect(corpusBlockTextProjection([body, note])(body)).toBe(
+      `Text ${word} text [5]`,
+    );
+  }
+});
