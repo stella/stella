@@ -383,36 +383,68 @@ describe("quotation verification", () => {
   });
 });
 
-test("a copied quotation keeps initials and locates spaced emphasis in either direction", () => {
-  const printed = "Osoby A B C D oraz   p r á v a   stron";
-  const projected = "Osoby A B C D oraz práva stron";
-  for (const [source, quote] of [
-    [printed, projected],
-    [projected, printed],
-  ] as const) {
-    expect(run(source, quote)).toMatchObject({
-      status: "exact",
-      segments: [{ occurrences: [{ start: 0, end: source.length }] }],
-    });
-    expect(run(source, projected.replace("A B C D", "ABCD")).verified).toBe(
-      false,
-    );
-  }
+test.each([
+  ["Súd vydal rozsudok.", "v y d a l"],
+  ["bod abcd", "a b c d"],
+  ["A B C D", "ABCD"],
+  ["Body  A B C D  platia.", "Body ABCD platia."],
+  ["Osoby A B C D oraz   p r á v a   stron", "Osoby A B C D oraz práva stron"],
+])("changing gaps in %s to quote %s stays fuzzy", (text, quote) => {
+  expect(run(text, quote)).toMatchObject({
+    status: "fuzzy",
+    verified: false,
+    onlyGapsDiffer: true,
+  });
 });
 
-test("quote positions follow the served block across a projection repair", () => {
+test("exact quotations preserve every gap between served letters", async () => {
+  const spacing = fc.constantFrom(
+    "",
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\u00a0",
+    "\u2009",
+    "\u202f",
+  );
+  await assertProperty(
+    "exact quotations preserve every gap between served letters",
+    fc.property(
+      fc.array(fc.constantFrom("A", "B", "s", "v", "á", "í", "š"), {
+        minLength: 4,
+        maxLength: 16,
+      }),
+      spacing,
+      spacing,
+      spacing,
+      (letters, left, right, edge) => {
+        const served = letters.join(left);
+        const quote = letters.join(right);
+        const text = edge ? `Súd${edge}${served}${edge}dnes` : served;
+        const sameGaps = Boolean(left) === Boolean(right);
+        const result = run(text, quote);
+        expect(result.status).toBe(sameGaps ? "exact" : "fuzzy");
+        expect(result.verified).toBe(sameGaps);
+        if (!sameGaps) {
+          expect(result).toHaveProperty("onlyGapsDiffer", true);
+        }
+      },
+    ),
+  );
+});
+
+test("quote positions follow the served reading of each stored block", () => {
   const printed = "Strany A a B s právom konať.";
-  const stored = {
-    ...paragraph(printed, 1),
-    plainText: "Strany AaBs právom konať.",
-  };
-  const before = corpusBlockTextProjection([stored])(stored);
-  const repaired = corpusBlockTextProjection([stored], "index")(stored);
-  expect(before).toBe(stored.plainText);
-  expect(repaired).toBe(printed);
-  expect(run(before, printed).verified).toBe(false);
-  expect(run(repaired, printed).verified).toBe(true);
-  for (const text of [before, repaired]) {
+  const joined = "Strany AaBs právom konať.";
+  for (const plainText of [joined, printed]) {
+    const block = { ...paragraph(printed, 1), plainText };
+    const text = corpusBlockTextProjection([block])(block);
+    expect(text).toBe(plainText);
+    expect(run(text, plainText).verified).toBe(true);
+    expect(run(text, plainText === joined ? printed : joined).verified).toBe(
+      false,
+    );
     expect(run(text, "právom konať.")).toMatchObject({
       status: "exact",
       segments: [
@@ -427,7 +459,7 @@ test.each([
   ["N á v r h   s e   –   z a m í t á .", "s e -"],
   ["Soud\nv   m e n e   r e p u b l i k y", "Soud v m e n e"],
   ["Text x y z q text", "x y z q"],
-])("checks both readings of %s against %s", (text, quote) => {
+])("checks the served spacing of %s against %s", (text, quote) => {
   expect(run(text, quote).status).toBe("exact");
   expect(run(text, `${quote}X`).verified).toBe(false);
 });

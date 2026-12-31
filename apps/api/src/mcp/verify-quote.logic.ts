@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { letterSpacingJoins, normalizeNumericIndices } from "@stll/text-normalize";
+import { normalizeNumericIndices } from "@stll/text-normalize";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -31,27 +31,17 @@ const normalizeChunk = (raw: string): string => {
   return raw;
 };
 
-type QuoteReading = "emphasis" | "printed";
-
 /**
  * Offsets address UTF-16 code units in the original served text. A raised
  * index after a digit reads as the served text delimits it: "505⁹" is "505^9".
  */
-export const normalizeQuote = (
-  source: string,
-  reading: QuoteReading = "emphasis",
-) => {
-  const joins =
-    reading === "emphasis" ? new Set(letterSpacingJoins(source)) : undefined;
+export const normalizeQuote = (source: string) => {
   const characters: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   for (const match of source.matchAll(
     /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|(?<=\p{Nd})(?<index>[⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?![⁰¹²³⁴⁵⁶⁷⁸⁹\p{Nd}])|./gsu,
   )) {
-    if (joins?.has(match.index)) {
-      continue;
-    }
     const raw = match[0];
     const { index: raisedIndex } = match.groups ?? {};
     const value =
@@ -350,41 +340,15 @@ export const verifyQuote = ({
   positionOffset = 0,
   otherEdition = null,
 }: VerifyQuoteOptions) => {
+  const normalized = normalizeQuote(text);
+  const queries = quoteSegments(quote);
   if (!quoteInputWithinBudget(quote)) {
     return panic("Quote must pass the shared input schema");
   }
-  const raw = rawQuoteSegments(quote);
-  const read = (reading: QuoteReading) => {
-    const normalized = normalizeQuote(text, reading);
-    const queries = raw.map((segment) =>
-      normalizeQuote(segment, reading).text.trim(),
-    );
-    const originalSpan = ({ start, end }: Span) => ({
-      start: normalized.starts[start] ?? panic("Match starts in stored text"),
-      end: normalized.ends[end - 1] ?? panic("Match ends in stored text"),
-    });
-    const exact = orderedSpans(
-      queries.map((query, index) => {
-        const printed = raw.at(index) ?? panic("Raw segment exists");
-        const spans = new Map<string, Span>();
-        // A literal copy remains exact even at a line-end hyphen.
-        for (const span of [
-          ...exactSpans(normalized.text, query).map(originalSpan),
-          ...exactSpans(text, printed),
-        ]) {
-          spans.set(`${span.start}:${span.end}`, span);
-        }
-        return [...spans.values()].toSorted(
-          (left, right) => left.start - right.start || left.end - right.end,
-        );
-      }),
-    );
-    return { normalized, queries, originalSpan, exact };
-  };
-  const primary = read("emphasis");
-  // Retry the entire chain on one axis. A word cut from a paragraph
-  // can look like a heading when read in isolation.
-  const match = primary.exact === null ? read("printed") : primary;
+  const originalSpan = ({ start, end }: Span) => ({
+    start: normalized.starts[start] ?? panic("Match starts in stored text"),
+    end: normalized.ends[end - 1] ?? panic("Match ends in stored text"),
+  });
   const locate = ({ start: originalStart, end: originalEnd }: Span) => {
     let low = 0;
     let high = located.length;
@@ -427,12 +391,30 @@ export const verifyQuote = ({
       paragraphs,
     };
   };
-  const { exact } = match;
+  const exact = orderedSpans(
+    queries.map((query, index) => {
+      const spans = new Map<string, Span>();
+      for (const span of exactSpans(normalized.text, query).map(originalSpan)) {
+        spans.set(`${span.start}:${span.end}`, span);
+      }
+      // A literal substring remains exact even at a normalization boundary,
+      // e.g. a quote ending immediately before a line-end hyphen's next word.
+      for (const span of exactSpans(
+        text,
+        rawQuoteSegments(quote).at(index) ?? panic("Raw segment exists"),
+      )) {
+        spans.set(`${span.start}:${span.end}`, span);
+      }
+      return [...spans.values()].toSorted(
+        (left, right) => left.start - right.start || left.end - right.end,
+      );
+    }),
+  );
   if (exact !== null) {
     return {
       status: "exact" as const,
       verified: true as const,
-      segments: match.queries.map((query, index) => {
+      segments: queries.map((query, index) => {
         const all = exact[index] ?? panic("Segment occurrences exist");
         return {
           text: query,
@@ -444,7 +426,6 @@ export const verifyQuote = ({
       }),
     };
   }
-  const { normalized, queries, originalSpan } = primary;
   const sameLetters = gapOnlySpans(normalized.text, queries);
   if (sameLetters !== null) {
     const answer = {
