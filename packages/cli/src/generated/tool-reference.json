@@ -4096,7 +4096,7 @@
   {
     "access": "read",
     "command": ["capability", "tasks", "entity-links-list"],
-    "description": "List the links one task has, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
+    "description": "List task links for a task or linked item, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
     "name": "capability:tasks.entity-links.list",
     "title": "tasks.entity-links.list"
   },
