@@ -34,7 +34,8 @@ type TransferRefusal = {
 const useNameList = () => {
   const t = useTranslations();
   const format = useFormatter();
-  return (names: readonly string[], count = names.length): string => {
+  return (names: readonly string[], total?: number): string => {
+    const count = total ?? names.length;
     const named = names.slice(0, MAX_LISTED_NAMES);
     return formatListWithMore({
       items: named.map((name) => isolatedText(name)),
