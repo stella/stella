@@ -22,6 +22,7 @@ const tags = {
   answerAgain: "@core-chat-answer-again",
   editMessage: "@core-chat-edit-message",
   regenerate: "@core-chat-regenerate",
+  answerEdit: "@core-chat-answer-edit",
   chatShare: "@core-chat-share",
   chatAboutDocument: "@core-chat-about-document",
   chatCreatesDocument: "@core-chat-creates-document",
@@ -160,6 +161,15 @@ export const chatArea = {
       "send",
       "send",
       "send-regenerate",
+      "messages",
+      "navigation",
+      "messages",
+    ],
+    [tags.answerEdit]: [
+      "send",
+      "edit-answer",
+      "messages",
+      "send",
       "messages",
       "navigation",
       "messages",
@@ -309,6 +319,11 @@ export const chatArea = {
       ),
     },
     send: { pattern: /^POST \/v1\/chat$/u, domain: "chat" },
+    "edit-answer": {
+      pattern:
+        /^POST \/v1\/chat\/threads\/(?<threadId>[^/]+)\/messages\/[^/]+\/revisions$/u,
+      domain: "chat",
+    },
     "rename-chat": {
       pattern: /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u,
       domain: "chat",
