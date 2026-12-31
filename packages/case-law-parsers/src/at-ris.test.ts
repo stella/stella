@@ -300,7 +300,7 @@ describe("Austrian RIS margin numbers (D1)", () => {
     const ogh = parseBody(
       '<ueberschrift>Spruch</ueberschrift><absatz ct="spruch">Die Revision wird zurückgewiesen.</absatz>' +
         "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
-        '<absatz ct="rechtlichebeurteilung"> [1] <tab/>Erster Absatz der Beurteilung.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung"> [1] <tab/><b>Zu den Freisprüchen</b></absatz>' +
         '<absatz ct="rechtlichebeurteilung"><gs sperrweite="18"> [2] </gs><tab/>Zweiter Absatz der Beurteilung.</absatz>' +
         '<absatz ct="rechtlichebeurteilung"> [3] <tab/>Dritter Absatz der Beurteilung.</absatz>',
     );
@@ -317,7 +317,7 @@ describe("Austrian RIS margin numbers (D1)", () => {
         b.plainText,
       ]),
     ).toEqual([
-      [1, "n1", "Erster Absatz der Beurteilung."],
+      [1, "n1", "Zu den Freisprüchen"],
       [2, "n2", "Zweiter Absatz der Beurteilung."],
       [3, "n3", "Dritter Absatz der Beurteilung."],
     ]);

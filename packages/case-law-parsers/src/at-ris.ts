@@ -229,7 +229,7 @@ const SENTENCE_END_RE = /[.!?:;]["'’“”»«)\]]*$/u;
  * that wrapped (`nach Nummer` / `5.3.3 oder …`) is not one.
  */
 const STRUCTURAL_START_RE =
-  /^(?:\(?\d{1,3}[.)](?!\d)|\(?[IVXLC]{1,6}[.)]|\(?\p{L}\)|[-–•*]|\p{Lu}[\p{L}/ ]{1,30}:\s)/u;
+  /^(?:\[\d{1,4}\]|\(?\d{1,3}[.)](?!\d)|\(?[IVXLC]{1,6}[.)]|\(?\p{L}\)|[-–•*]|\p{Lu}[\p{L}/ ]{1,30}:\s)/u;
 
 /** No sentence opens on a lowercase letter or a digit. */
 const CONTINUATION_START_RE = /^[\p{Ll}\d]/u;
@@ -261,7 +261,10 @@ const joinsLine = (
   item: RisParagraphItem,
   { below, spaced }: { below: string; spaced: boolean },
 ): boolean => {
-  if (item.contentType !== current.item.contentType) {
+  if (
+    item.contentType !== current.item.contentType ||
+    item.marginNumber !== undefined
+  ) {
     return false;
   }
   if (current.item.element === "listelem") {
