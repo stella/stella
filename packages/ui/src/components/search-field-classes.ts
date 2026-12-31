@@ -27,7 +27,7 @@ export type SearchFieldFaceSize = "default" | "sm";
 /** The face's box: the face drops the coarse-pointer floor of a text field's
  *  box where the live group has none. */
 export const SEARCH_FIELD_FACE_BOX_CLASS = {
-  default: SEARCH_FIELD_GROUP_CLASS,
+  default: `${SEARCH_FIELD_GROUP_CLASS} sm:pointer-coarse:min-h-0`,
   sm: "pointer-coarse:min-h-0",
 } as const satisfies Record<SearchFieldFaceSize, string>;
 
