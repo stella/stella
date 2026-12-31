@@ -528,10 +528,11 @@ export const readUnlessOffline = async <T>(
     }
   };
   const unsubscribe = onlineManager.subscribe(failWhenOffline);
-  const answer = Promise.race([read(), offline.promise]);
-  failWhenOffline();
   try {
-    return await answer;
+    const answer = read();
+    failWhenOffline();
+    // The lost connection first: a refetch that is held back resolves at once.
+    return await Promise.race([offline.promise, answer]);
   } finally {
     unsubscribe();
   }

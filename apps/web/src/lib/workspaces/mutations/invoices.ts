@@ -285,6 +285,8 @@ export const transitionInvoice = async ({
     };
   }
   const { error } = reply;
+  await settleInvoiceReads(queryClient, workspaceId, invoiceId);
+  const readBefore = invoiceLastReadAt(queryClient, workspaceId, invoiceId);
   const read = await Result.tryPromise({
     try: async () =>
       await readCurrentInvoice({
@@ -295,21 +297,30 @@ export const transitionInvoice = async ({
       }),
     catch: (cause) => cause,
   });
-  if (Result.isError(read)) {
-    reportUserVisibleError(read.error, undefined, undefined);
+  const lastReadAt = invoiceLastReadAt(queryClient, workspaceId, invoiceId);
+  // The answer can arrive just as the connection goes: it counts, and
+  // `reportWhenUndone` would wait for another.
+  const arrived =
+    lastReadAt === readBefore
+      ? undefined
+      : queryClient.getQueryData(
+          invoiceByIdOptions(grant, { workspaceId, invoiceId }).queryKey,
+        );
+  const invoice = Result.isOk(read) ? read.value : arrived;
+  if (invoice === undefined) {
+    if (Result.isError(read)) {
+      reportUserVisibleError(read.error, undefined, undefined);
+    }
     reportWhenUndone({
       queryClient,
       grant,
       target,
       report: () => onFoundUndone(error),
     });
-    return {
-      type: "unconfirmed",
-      lastReadAt: invoiceLastReadAt(queryClient, workspaceId, invoiceId),
-    };
+    return { type: "unconfirmed", lastReadAt };
   }
-  return hasReached(action, read.value)
-    ? { type: "applied", invoice: read.value }
+  return hasReached(action, invoice)
+    ? { type: "applied", invoice }
     : { type: "not_applied", error };
 };
 

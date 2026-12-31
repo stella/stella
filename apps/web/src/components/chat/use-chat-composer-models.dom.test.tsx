@@ -382,14 +382,15 @@ test("a send right after the connection is back does not go where the lost write
     await server.loseNext();
     expect(await lost).toBeNull();
   } finally {
-    storedReads.set(
-      queryKey[2],
-      Promise.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX }),
-    );
     onlineManager.setOnline(true);
   }
 
-  expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
+  // The answer comes only once the send asked for it.
+  const stored = Promise.withResolvers<StoredChoice>();
+  storedReads.set(queryKey[2], stored.promise);
+  const next = result.current.awaitRunTarget(canRunAnywhere);
+  stored.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX });
+  expect(await next).toBeNull();
   await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
   expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
 });

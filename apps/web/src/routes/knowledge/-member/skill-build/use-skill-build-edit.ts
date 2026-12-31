@@ -88,7 +88,9 @@ export const useSkillBuildEdit = ({
     queryClient,
     scope: { type: "organization" },
     mutationFn: async (edit: SkillBuildEdit) => {
-      const current = await queryClient.query(options);
+      const current = await readUnlessOffline(
+        async () => await queryClient.query(options),
+      );
       const first = await queryResultWithExpectedRefusal({
         run: async () =>
           await writeEdit({ build: current.build, edit, threadId }),

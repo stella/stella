@@ -542,6 +542,14 @@ describe("a read somebody waits for", () => {
     },
   );
 
+  test("fails without a connection though a held refetch resolves at once", async () => {
+    onlineManager.setOnline(false);
+    const resolved = Promise.resolve("held back");
+    // oxlint-disable-next-line typescript/promise-function-async -- the already settled promise itself is the case
+    const failure = await rejectionOf(readUnlessOffline(() => resolved));
+    expect(failure).toMatchObject({ transportKind: "network" });
+  });
+
   test("answers with what was read, or with its own failure", async () => {
     const { answer, read } = heldRead();
     answer.resolve("stored");

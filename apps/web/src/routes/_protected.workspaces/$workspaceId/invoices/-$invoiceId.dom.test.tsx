@@ -1257,6 +1257,49 @@ describe("finalising while the connection goes", () => {
     }
   });
 
+  test.each([
+    { lostReply: "after_commit", shown: "finalized", notices: 0 },
+    { lostReply: "before_commit", shown: "draft", notices: 1 },
+  ] as const)(
+    "lost just as the $shown invoice arrives still counts that answer",
+    async ({ lostReply, shown, notices }) => {
+      const page = await mountStatusActions("draft");
+      page.server.lostReply = lostReply;
+      const { queryKey } = invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      });
+      const cache = page.client.getQueryCache();
+      const unsubscribe = cache.subscribe((event) => {
+        if (
+          event.type === "updated" &&
+          event.action.type === "success" &&
+          event.query === cache.find({ queryKey })
+        ) {
+          onlineManager.setOnline(false);
+        }
+      });
+      try {
+        await page.press(messages.billing.invoices.finalize);
+        await page.settled();
+
+        expect(
+          await page.view.findByText(STATUS_LABELS[shown], {
+            selector: STATUS,
+          }),
+        ).toBeDefined();
+        await waitFor(() =>
+          expect(page.view.queryAllByRole("alert").length).toBe(0),
+        );
+        expect(onlineManager.isOnline()).toBe(false);
+        expect(page.toast).toHaveBeenCalledTimes(notices);
+      } finally {
+        unsubscribe();
+        page.close();
+      }
+    },
+  );
+
   test.each([{ moment: "write" }, { moment: "read" }] as const)(
     "lost during the $moment says so at once, then shows the new status",
     async ({ moment }) => {
