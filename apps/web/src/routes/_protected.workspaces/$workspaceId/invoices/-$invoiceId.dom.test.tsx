@@ -1469,9 +1469,27 @@ test("review the buyer, amount and requested method before issuing", async () =>
     expect(
       review.queryByText(messages.billing.invoiceComposer.instructionNotice),
     ).toBeNull();
-    expect(
-      review.getByText(messages.billing.invoiceComposer.instructionReview),
-    ).toBeDefined();
+    const copy = messages.billing.invoiceComposer;
+    expect(review.getByText(copy.instructionReview)).toBeDefined();
+    const limits = review.getByRole("button", { name: copy.xmlPaymentLimits });
+    await act(async () => {
+      fireEvent.click(limits);
+    });
+    const details = within(
+      await page.view.findByRole("dialog", {
+        name: copy.xmlFormats,
+      }),
+    );
+    expect(details.getByText(copy.xmlCompanyMethod)).toBeDefined();
+    expect(details.getByText(copy.xmlSlovakInvoice)).toBeDefined();
+    await act(async () => {
+      fireEvent.click(limits);
+    });
+    await waitFor(() =>
+      expect(
+        page.view.queryByRole("dialog", { name: copy.xmlFormats }) === null,
+      ).toBe(true),
+    );
     expect(page.server.requests).toEqual([]);
     await act(async () => {
       fireEvent.click(
@@ -1543,6 +1561,9 @@ test.each([true, false])(
       ).toBeNull();
       expect(
         changed.queryByText(messages.billing.invoiceComposer.instructionReview),
+      ).toBeNull();
+      expect(
+        changed.queryByText(messages.billing.invoiceComposer.xmlPaymentLimits),
       ).toBeNull();
       expect(page.server.status).toBe("draft");
       await waitFor(() =>

@@ -90,11 +90,18 @@ test(
     await button("Issue invoice").click(ready);
     const review = page.getByRole("alertdialog", { name: "Cash" });
     await expect(review).toBeVisible(ready);
-    await expect(review).toContainText(
-      "Confirm the payment method saved on this draft.",
-    );
     await expect(review).toContainText("no bank details or payment QR code");
     await expect(review).toContainText("Issuing it won’t record a payment.");
+    const limits = review.getByRole("button", {
+      name: "Some XML formats are unavailable.",
+    });
+    await limits.press("Enter", ready);
+    await expect(formatList).toContainText("ABRA Flexi", ready);
+    await expect(formatList).toContainText("Slovak Peppol");
+    await page.keyboard.press("Escape");
+    await expect(formatList).toBeHidden();
+    await expect(limits).toBeFocused();
+    await expect(review).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(review).toBeHidden();
     await expect(button("Issue invoice")).toBeFocused();

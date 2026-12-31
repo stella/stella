@@ -21,6 +21,7 @@ import {
 import { useKeyedState } from "@stll/ui/effects";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { InvoicePaymentXml } from "@/features/billing/invoice-payment-xml";
 import { detached } from "@/lib/detached";
 import { isVersionConflict } from "@/lib/errors/api";
 import { describeUserError } from "@/lib/errors/user-toast";
@@ -306,7 +307,10 @@ export const InvoiceTransitionConfirm = ({
         action === "finalize" ? (
           <>
             {question.description}
-            {t("billing.invoiceComposer.instructionReview")}
+            {t("billing.invoiceComposer.instructionReview")}{" "}
+            <InvoicePaymentXml
+              label={t("billing.invoiceComposer.xmlPaymentLimits")}
+            />
           </>
         ) : (
           question.description

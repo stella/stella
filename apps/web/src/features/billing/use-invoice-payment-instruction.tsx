@@ -6,10 +6,9 @@ import {
   INVOICE_PAYMENT_INSTRUCTIONS,
   type InvoicePaymentInstruction,
 } from "@stll/api-contract/billing";
-import { DottedDetail } from "@stll/ui/dotted-detail";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 
-import { PAYMENT_XML_RESTRICTIONS } from "@/features/billing/invoice-export-formats";
+import { InvoicePaymentXml } from "@/features/billing/invoice-payment-xml";
 
 type InvoicePaymentInstructionOptions = {
   offeredCurrency: string | undefined;
@@ -102,23 +101,7 @@ export const useInvoicePaymentInstruction = ({
                     : "billing.invoiceComposer.instructionPrint",
                 )}{" "}
                 {text("billing.invoiceComposer.instructionLock")}{" "}
-                <DottedDetail
-                  structured
-                  title={text("billing.invoiceComposer.xmlFormats")}
-                  detail={
-                    <div className="flex flex-col gap-2">
-                      <p>{text("billing.invoiceComposer.xmlChoices")}</p>
-                      <ul className="flex list-disc flex-col gap-1 ps-4">
-                        {PAYMENT_XML_RESTRICTIONS.map(({ format, message }) => (
-                          <li key={format}>{text(message)}</li>
-                        ))}
-                      </ul>
-                      <p>{text("billing.invoiceComposer.xmlAlternatives")}</p>
-                    </div>
-                  }
-                >
-                  {text("billing.invoiceComposer.xmlFormats")}
-                </DottedDetail>
+                <InvoicePaymentXml />
               </>
             )}
           </p>
