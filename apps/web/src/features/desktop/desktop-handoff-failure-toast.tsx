@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/desktop-handoff";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 
+import { pageStays } from "@/lib/account/page-stays";
 import {
   detectDesktopPlatform,
   MACOS_DMG_URL,
@@ -30,6 +31,7 @@ export const desktopHandoffFailureToastOptions = (
           href={sanitizeHref(
             detectDesktopPlatform() === "mac" ? MACOS_DMG_URL : WINDOWS_EXE_URL,
           )}
+          onClick={() => pageStays("download")}
         >
           {messages.updateRequiredTitle}
         </a>

@@ -11,6 +11,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import { accountDataExportLatestOptions } from "@/lib/account/account-data-export-queries";
 import type { AccountDataExportStatus as AccountDataExportStatusData } from "@/lib/account/account-data-export-queries";
+import { pageStays } from "@/lib/account/page-stays";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { apiUrl } from "@/lib/api-url";
@@ -121,6 +122,7 @@ export const PersonalDataExportCard = () => {
                 `/me/data-exports/${encodeURIComponent(state.id)}/download`,
               ),
             ) ?? panic("Invalid export download URL"),
+          onClick: () => pageStays("download"),
           label: t("common.download"),
           icon: DownloadIcon,
         };

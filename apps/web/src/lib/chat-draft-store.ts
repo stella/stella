@@ -428,6 +428,12 @@ export const useHasUnsentChatDraft = (): boolean =>
     ),
   );
 
+/** Whether any unsent draft holds a file. */
+export const hasFileInChatDraft = (): boolean =>
+  Object.values(useChatDraftStore.getState().draftsByThreadKey).some(
+    ({ attachments }) => attachments.length > 0,
+  );
+
 /** Whether any unsent draft holds words of the person's own: not only chips,
  *  files or what the app filled in. */
 export const hasTypedChatDraft = (): boolean => {

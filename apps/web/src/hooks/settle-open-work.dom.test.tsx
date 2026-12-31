@@ -302,7 +302,7 @@ test("work that another guard's save has stored is not asked about", async () =>
 const PARKED = { surface: "playbook-editor", guard: "unload" } as const;
 const MESSAGE = {
   surface: "chat-draft",
-  guard: "silent-reload",
+  guard: "unload",
   isDirty: true,
 } as const;
 const SAVING = {
@@ -340,6 +340,15 @@ for (const {
   {
     name: "a message the app filled in",
     options: { ...MESSAGE, isOwnWork: () => false },
+    isAsked: false,
+  },
+  {
+    name: "a message that holds only a file",
+    options: {
+      ...MESSAGE,
+      isOwnWork: () => false,
+      isLostOnClose: () => true,
+    },
     isAsked: false,
   },
   {

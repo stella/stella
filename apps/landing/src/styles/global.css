@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@stll/ui/soft-surface.css";
 @import "@stll/ui/shadows-theme.css";
+@import "@stll/ui/text-scale-theme.css";
 
 @source "../**/*.{astro,html,js,jsx,md,mdx,ts,tsx}";
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";
@@ -142,10 +143,6 @@
    The landing does not import that theme: its base layer and surface tokens
    would restyle the whole site. */
 @theme inline {
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: 0.875rem;
   --color-destructive: var(--destructive);
   --color-info: var(--info);
   --color-foreground-disabled: var(--foreground-disabled);

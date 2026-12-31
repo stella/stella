@@ -20,6 +20,7 @@
 /* `soft-surface.css` imports `shadows.css`, so every shadow token loads once. */
 @import "./soft-surface.css";
 @import "./shadows-theme.css";
+@import "./text-scale-theme.css";
 @import "../components/animated-preview.css";
 @import "../components/brand-opening.css";
 @import "../components/rows/rows.css";
@@ -31,15 +32,6 @@
   --font-sans:
     "DM Sans", "Noto Sans Arabic", ui-sans-serif, system-ui, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  /* Below Tailwind's `text-xs`: badges, counts, and captions. */
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: 0.875rem;
-  /* A row's description: consequences about privacy, recording and
-     security read at 13px, not 12px (`@stll/ui/rows`). */
-  --text-desc: 0.8125rem;
-  --text-desc--line-height: 1.125rem;
   /* A small tile that stands on the page by itself (OutcomeScreen): a hairline
      ring, a contact shadow and a soft drop, each light enough to read as
      one crisp edge; the dark scheme swaps in a faint top highlight. */

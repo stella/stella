@@ -88,7 +88,7 @@ const isTyped = () => typed !== "";
 const ChatText = () => {
   useUnsavedWork({
     surface: "chat-draft",
-    guard: "silent-reload",
+    guard: "unload",
     isDirty: false,
     isOwnWork: isTyped,
   });

@@ -72,6 +72,7 @@ import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
+import { pageStays } from "@/lib/account/page-stays";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -624,7 +625,10 @@ const ContactCell = ({
         <a
           className="text-muted-foreground hover:text-foreground inline-block max-w-xs align-middle hover:underline"
           href={`mailto:${primaryEmail.address}`}
-          onClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            pageStays("other-app");
+          }}
         >
           <TruncatedText>{primaryEmail.address}</TruncatedText>
         </a>

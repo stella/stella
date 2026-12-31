@@ -4,6 +4,7 @@ import {
   additionalColorsOf,
   authSkyColorsOf,
   declarationsOf,
+  extraTextSizesOf,
   mobileUiTheme,
   semanticColorsOf,
   substitute,
@@ -54,6 +55,15 @@ test("spells Tailwind's --alpha() as the color-mix() it compiles to", () => {
 
 test("refuses a variable nothing defines", () => {
   expect(() => substitute("var(--missing)", [new Map()])).toThrow("--missing");
+});
+
+test("refuses a text-scale stylesheet without a @theme block or --text-* sizes", () => {
+  expect(() => extraTextSizesOf(":root { --text-2xs: 0.6875rem; }\n")).toThrow(
+    "no @theme block",
+  );
+  expect(() =>
+    extraTextSizesOf("@theme static {\n  --foo: 1rem;\n}\n"),
+  ).toThrow("no --text-* sizes");
 });
 
 test("lowers oklch and color-mix() to sRGB hex", () => {

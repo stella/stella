@@ -188,9 +188,10 @@ readers and email show their own headings.
 At most one `display`, `reader` or `title` leads a screen. Hierarchy comes from size
 and space: no heading is bold, uppercase or coloured.
 
-Two tokens extend the scale downwards for badges, counts, and
-captions: `text-2xs` (11px) and `text-3xs` (10px). Use them instead
-of arbitrary values such as `text-[10px]`.
+Three tokens extend the scale in `@stll/ui/text-scale-theme.css`: `text-desc`
+(13px, line-height 18px) for row descriptions and compact UI copy, and
+`text-2xs` (11px) and `text-3xs` (10px) for badges, counts, and captions. Use
+them instead of arbitrary values such as `text-[13px]` or `text-[10px]`.
 
 ### Elevation
 

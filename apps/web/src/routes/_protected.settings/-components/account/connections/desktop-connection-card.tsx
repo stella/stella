@@ -27,6 +27,7 @@ import { DESKTOP_LINK_REFUSAL_MESSAGE } from "@/features/desktop/desktop-link-re
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
+import { pageStays } from "@/lib/account/page-stays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   captureDesktopAccountLink,
@@ -266,8 +267,18 @@ export const DesktopConnectionGroup = ({
         <ItemRow
           title={t("common.download")}
           actions={[
-            { kind: "link", icon: DownloadIcon, ...primary },
-            { kind: "link", icon: DownloadIcon, ...secondary },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...primary,
+            },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...secondary,
+            },
           ]}
         />
       ) : null}
