@@ -220,49 +220,53 @@ const standsInScrollingText = (field: HTMLElement | null) => {
   return text ? text.scrollHeight > text.clientHeight : false;
 };
 
+/**
+ * What the dialog says and holds, as it was, while it fades out: a caller lets
+ * go of the item as the dialog closes, and the typed text starts anew.
+ */
+const KeptWhileClosing = React.memo(
+  ({
+    children,
+  }: {
+    children: React.ReactNode;
+    open: boolean;
+  }): React.ReactNode => children,
+  (_, next) => !next.open,
+);
+
 type ConfirmTitleProps = {
   confirmation: string;
   field: React.RefObject<HTMLInputElement | null>;
-  open: boolean;
   phrase: ConfirmationPhrase;
   title: React.ReactNode;
 };
 
-/**
- * The question, and the Copy of a name in it. A caller lets go of the item as
- * the dialog closes, so the title keeps its last words while it fades out.
- */
-const ConfirmTitle = React.memo(
-  ({ confirmation, field, phrase, title }: ConfirmTitleProps) => {
-    const titleId = React.useId();
-    return (
-      // Beside the heading, not in it: the dialog is named by the title.
-      <div className="wrap-anywhere">
-        <AlertDialogTitle className="inline leading-snug" id={titleId}>
-          {title}
-        </AlertDialogTitle>{" "}
-        {phrase === "in-title" ? (
-          <ConfirmationCopy
-            // Another name has not been copied yet.
-            key={confirmation}
-            describedBy={titleId}
-            field={field}
-            text={textToType(confirmation)}
-          />
-        ) : null}
-      </div>
-    );
-  },
-  (_, next) => !next.open,
-);
-
-/** The field's label, which can hold the text to type: kept like the title. */
-const ConfirmLabel = React.memo(
-  ({ children }: { children: React.ReactNode; open: boolean }) => (
-    <span>{children}</span>
-  ),
-  (_, next) => !next.open,
-);
+/** The question, and the Copy of a name in it. */
+const ConfirmTitle = ({
+  confirmation,
+  field,
+  phrase,
+  title,
+}: ConfirmTitleProps) => {
+  const titleId = React.useId();
+  return (
+    // Beside the heading, not in it: the dialog is named by the title.
+    <div className="wrap-anywhere">
+      <AlertDialogTitle className="inline leading-snug" id={titleId}>
+        {title}
+      </AlertDialogTitle>{" "}
+      {phrase === "in-title" ? (
+        <ConfirmationCopy
+          // Another name has not been copied yet.
+          key={confirmation}
+          describedBy={titleId}
+          field={field}
+          text={textToType(confirmation)}
+        />
+      ) : null}
+    </div>
+  );
+};
 
 type DestructiveConfirmDialogProps = {
   cancelLabel: React.ReactNode;
@@ -341,36 +345,37 @@ const DestructiveConfirmDialog = ({
         }
       >
         <ConfirmText>
-          {/* One edge for the title, a long name in it and the lines below. */}
-          <AlertDialogHeader className="max-sm:text-start">
-            <ConfirmTitle
-              confirmation={confirmation}
-              field={nameField}
-              open={open}
-              phrase={phrase}
-              title={title}
-            />
-            {description === undefined ? null : (
-              <AlertDialogDescription>{description}</AlertDialogDescription>
-            )}
-            {children}
-          </AlertDialogHeader>
-          <AlertDialogPanel
-            className={
-              hasMessage
-                ? "in-[[data-slot=alert-dialog-popup]:has([data-slot=alert-dialog-footer])]:pb-1"
-                : undefined
-            }
-          >
-            <DestructiveActionConfirmation
-              confirmation={confirmation}
-              label={<ConfirmLabel open={open}>{inputLabel}</ConfirmLabel>}
-              onValueChange={setTyped}
-              phrase={phrase}
-              ref={nameField}
-              value={typed}
-            />
-          </AlertDialogPanel>
+          <KeptWhileClosing open={open}>
+            {/* One edge for the title, a long name in it and the lines below. */}
+            <AlertDialogHeader className="max-sm:text-start">
+              <ConfirmTitle
+                confirmation={confirmation}
+                field={nameField}
+                phrase={phrase}
+                title={title}
+              />
+              {description === undefined ? null : (
+                <AlertDialogDescription>{description}</AlertDialogDescription>
+              )}
+              {children}
+            </AlertDialogHeader>
+            <AlertDialogPanel
+              className={
+                hasMessage
+                  ? "in-[[data-slot=alert-dialog-popup]:has([data-slot=alert-dialog-footer])]:pb-1"
+                  : undefined
+              }
+            >
+              <DestructiveActionConfirmation
+                confirmation={confirmation}
+                label={inputLabel}
+                onValueChange={setTyped}
+                phrase={phrase}
+                ref={nameField}
+                value={typed}
+              />
+            </AlertDialogPanel>
+          </KeptWhileClosing>
         </ConfirmText>
         {hasMessage ? (
           <AlertDialogPanel className="space-y-3 pt-2">
@@ -441,28 +446,6 @@ type DestructiveConfirmProps = DestructiveConfirmContentProps &
       }
   );
 
-type ConfirmWordsProps = {
-  description: React.ReactNode | undefined;
-  open: boolean;
-  title: React.ReactNode;
-};
-
-/** The question and what follows from it, kept as they were while the dialog
- *  fades out: callers forget the item as it closes. */
-const ConfirmWords = React.memo(
-  ({ description, title }: ConfirmWordsProps) => (
-    <AlertDialogHeader>
-      <AlertDialogTitle className="leading-snug wrap-anywhere">
-        {title}
-      </AlertDialogTitle>
-      {description === undefined ? null : (
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-      )}
-    </AlertDialogHeader>
-  ),
-  (_, next) => !next.open,
-);
-
 /**
  * Asks once before one item is deleted. `DestructiveConfirmDialog` is for the
  * removals where the person types the name.
@@ -512,7 +495,16 @@ const DestructiveConfirm = ({
         }}
       >
         <ConfirmText>
-          <ConfirmWords description={description} open={isOpen} title={title} />
+          <KeptWhileClosing open={isOpen}>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="leading-snug wrap-anywhere">
+                {title}
+              </AlertDialogTitle>
+              {description === undefined ? null : (
+                <AlertDialogDescription>{description}</AlertDialogDescription>
+              )}
+            </AlertDialogHeader>
+          </KeptWhileClosing>
         </ConfirmText>
         {phase.type === "failed" ? (
           <AlertDialogPanel>

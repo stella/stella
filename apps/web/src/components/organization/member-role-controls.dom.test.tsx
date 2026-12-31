@@ -91,7 +91,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { act, useState } = await import("react");
+const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, useQuery } =
@@ -478,42 +478,6 @@ describe("mounted membership role controls", () => {
       expect(view.queryByRole("combobox")).toBeNull();
     });
   }
-
-  test("the question stays the same when the saved role arrives under it", async () => {
-    const cell = (memberRole: Role) => (
-      <RoleCell
-        currentUserRole="owner"
-        isSelf={false}
-        memberEmail="member@example.com"
-        memberId="member-row"
-        memberName="Eva Example"
-        memberRole={memberRole}
-      />
-    );
-    const Saved = () => {
-      const [role, setRole] = useState<Role>("admin");
-      return (
-        <>
-          {cell(role)}
-          <button onClick={() => setRole("member")} type="button">
-            {messages.common.save}
-          </button>
-        </>
-      );
-    };
-    mount("owner", <Saved />);
-    await chooseRole(await openPicker(), "member");
-    const field = await screen.findByRole("textbox");
-    const asked = screen.getByRole("alertdialog").textContent;
-    await act(async () => {
-      fireEvent.click(screen.getByText(messages.common.save));
-    });
-    expect(
-      screen.getByRole("combobox", { hidden: true }).textContent,
-    ).toContain(messages.organization.roles.member);
-    expect(screen.getByRole("textbox") === field).toBe(true);
-    expect(screen.getByRole("alertdialog").textContent).toBe(asked);
-  });
 
   for (const [from, to, memberName, asks] of [
     ["member", "admin", "Eva Example", "plain"],

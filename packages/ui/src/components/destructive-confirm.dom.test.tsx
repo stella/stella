@@ -674,7 +674,7 @@ describe("DestructiveConfirmDialog", () => {
       >
         <DestructiveConfirmDialog
           cancelLabel="Cancel"
-          confirmation={"Example\nmatter"}
+          confirmation={" Example \n matter "}
           confirmLabel="Delete matter"
           description="Its documents go with it."
           describeFailure={() => "It was not deleted."}
@@ -743,12 +743,17 @@ describe("DestructiveConfirmDialog", () => {
       configurable: true,
       value: () => [{ finished: fading.promise }],
     });
+    const field = () => within(popup).getByRole("textbox", { hidden: true });
+    fireEvent.change(field(), { target: { value: "First" } });
     rerender(dialog(null));
     expect(popup.isConnected).toBe(true);
     expect(within(popup).queryAllByText("Delete “First”?").length).toBe(1);
+    // The field keeps what was typed, so no hint comes back in it.
+    expect(field()).toHaveProperty("value", "First");
 
     rerender(dialog("Second"));
     expect(page().queryAllByText("Delete “Second”?").length).toBe(1);
+    expect(field()).toHaveProperty("value", "");
     await act(async () => {
       fading.resolve(undefined);
       await fading.promise;

@@ -479,6 +479,28 @@ test("required SSO with another provider offers no return by email code", async 
   expect(dialog.textContent).not.toContain(copy.providerRemovalCode);
 });
 
+test("a provider whose name is only spaces counts as one without a name", async () => {
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  serve(() => Response.json({}));
+  await mount({
+    ...SETTINGS,
+    providers: [{ ...provider, displayName: "  " }],
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.delete }),
+  );
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.textContent).toContain(
+    t("settings.organization.sso.active.removeProviderTitle", {
+      name: isolatedText(provider.providerId),
+    }),
+  );
+  const fields = within(dialog).queryAllByRole("textbox", {
+    name: t("common.typeWordsToConfirm", { words: messages.common.remove }),
+  });
+  expect(fields.length).toBe(1);
+});
+
 test("removing a provider members still need says to make SSO an option first", async () => {
   const provider = SETTINGS.providers.at(0) ?? panic("no provider");
   serve(() =>

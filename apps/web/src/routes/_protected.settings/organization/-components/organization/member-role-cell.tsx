@@ -47,9 +47,8 @@ export const RoleCell = ({
 }: RoleCellProps) => {
   const t = useTranslations();
   const [asking, setAsking] = useState(false);
-  // Both roles as they were asked about: the member's own changes under the
-  // open question once the new one is saved.
-  const [asked, setAsked] = useState({ from: memberRole, to: memberRole });
+  const [newRole, setNewRole] = useState(memberRole);
+  const change = { from: memberRole, to: newRole };
 
   const offeredRoles = assignableRoles(currentUserRole);
   const editable = !isSelf && offeredRoles.includes(memberRole);
@@ -80,10 +79,10 @@ export const RoleCell = ({
       <>
         {t("organization.members.confirmRoleChangeDescription", {
           email: memberEmail,
-          oldRole: asked.from,
-          newRole: asked.to,
+          oldRole: memberRole,
+          newRole,
         })}
-        {endsOrganizationManagement(asked) && (
+        {endsOrganizationManagement(change) && (
           <span className="mt-1 block">
             {t("organization.members.confirmRoleChangeEndsAi")}
           </span>
@@ -91,7 +90,7 @@ export const RoleCell = ({
       </>
     ),
     onConfirm: async (): Promise<DestructiveConfirmOutcome> => {
-      await updateRole.mutateAsync(asked.to);
+      await updateRole.mutateAsync(newRole);
       return "done";
     },
     onOpenChange: setAsking,
@@ -110,7 +109,7 @@ export const RoleCell = ({
         disabled={updateRole.isPending}
         onValueChange={(value) => {
           if (value && offeredRoles.includes(value) && value !== memberRole) {
-            setAsked({ from: memberRole, to: value });
+            setNewRole(value);
             setAsking(true);
           }
         }}
@@ -139,7 +138,7 @@ export const RoleCell = ({
         </SelectPopup>
       </Select>
 
-      {nameToType !== null && isLastingRoleChange(asked) ? (
+      {nameToType !== null && isLastingRoleChange(change) ? (
         <DestructiveConfirmDialog
           {...question}
           confirmation={nameToType}

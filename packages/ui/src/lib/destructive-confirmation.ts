@@ -1,12 +1,12 @@
 import { stripDirectionalControls } from "../components/bidi-text";
 
 /**
- * What the person types to confirm `confirmation`, as a one-line field can
- * hold it: a name copied from an isolated label can include its direction
- * controls, and a line break never survives in the field.
+ * What the person types to confirm `confirmation`, as they read it: a name
+ * copied from an isolated label can include its direction controls, and the
+ * page shows any run of spaces and line breaks as one space, none at the ends.
  */
 export const textToType = (confirmation: string): string =>
-  stripDirectionalControls(confirmation).replaceAll(/[\r\n]+/gu, " ");
+  stripDirectionalControls(confirmation).replaceAll(/\s+/gu, " ").trim();
 
 /**
  * What takes the focus where typing comes first. On a touch screen the field
