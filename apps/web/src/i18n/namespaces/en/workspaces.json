@@ -1571,6 +1571,9 @@
     "playbooks": {
       "autoRun": "Auto run",
       "autoRunHint": "Auto-detect and run every playbook matching the documents' types",
+      "autoRunNoMatch": "No playbook matches the documents in this matter",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook did not run} other {# playbooks did not run}}",
       "autoRunStarted": "Running {count, plural, one {# playbook} other {# playbooks}}",
       "projection": "Show results as",
       "projectionColumns": "Table columns",

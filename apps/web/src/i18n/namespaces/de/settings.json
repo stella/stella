@@ -1190,6 +1190,7 @@
         "updated": "Einstellung für Dokumenttexterkennung aktualisiert"
       },
       "documentTypes": {
+        "addFailed": "Dokumentart konnte nicht hinzugefügt werden",
         "addPlaceholder": "Dokumentart hinzufügen (z. B. Arbeitsvertrag)",
         "deleteFailed": "Dokumentart konnte nicht gelöscht werden",
         "description": "stella ordnet Dokumente diesen Arten zu; Playbooks gelten für sie.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Name der Dokumentart",
         "orderChanged": "Die Liste wurde geändert. Die Verschiebung wurde nicht gespeichert.",
         "orderFailed": "Die Verschiebung wurde nicht gespeichert.",
+        "renameFailed": "Dokumentart konnte nicht umbenannt werden",
         "reorder": "Dokumentart neu anordnen",
         "title": "Dokumentarten"
       },

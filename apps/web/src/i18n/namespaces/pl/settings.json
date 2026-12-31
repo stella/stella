@@ -1190,6 +1190,7 @@
         "updated": "Ustawienie rozpoznawania tekstu dokumentów zaktualizowane"
       },
       "documentTypes": {
+        "addFailed": "Nie udało się dodać typu dokumentu",
         "addPlaceholder": "Dodaj typ dokumentu (np. umowa o pracę)",
         "deleteFailed": "Nie udało się usunąć typu dokumentu",
         "description": "stella przypisuje dokumenty do tych typów, a playbooki odnoszą się do nich.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Nazwa typu dokumentu",
         "orderChanged": "Lista się zmieniła. Nie zapisano zmiany położenia.",
         "orderFailed": "Nie zapisano zmiany położenia.",
+        "renameFailed": "Nie udało się zmienić nazwy typu dokumentu",
         "reorder": "Zmień kolejność typu dokumentu",
         "title": "Typy dokumentów"
       },

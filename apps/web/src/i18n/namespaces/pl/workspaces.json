@@ -1571,6 +1571,9 @@
     "playbooks": {
       "autoRun": "Automatyczne uruchamianie",
       "autoRunHint": "Automatycznie wykrywa i uruchamia każdy playbook pasujący do typów dokumentów",
+      "autoRunNoMatch": "Żaden playbook nie pasuje do dokumentów w tej sprawie",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook nie został uruchomiony} few {# playbooki nie zostały uruchomione} many {# playbooków nie zostało uruchomionych} other {# playbooka nie zostało uruchomione}}",
       "autoRunStarted": "Uruchamianie {count, plural, one {# playbook} few {# playbooki} many {# playbooków} other {# playbooka}}",
       "projection": "Pokaż wyniki jako",
       "projectionColumns": "Kolumny tabeli",

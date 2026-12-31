@@ -1190,6 +1190,7 @@
         "updated": "Nastavení rozpoznávání textu aktualizováno"
       },
       "documentTypes": {
+        "addFailed": "Typ dokumentu se nepodařilo přidat",
         "addPlaceholder": "Přidat typ dokumentu (např. pracovní smlouva)",
         "deleteFailed": "Typ dokumentu se nepodařilo smazat",
         "description": "stella řadí dokumenty do těchto typů a podle nich se používají playbooky.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Název typu dokumentu",
         "orderChanged": "Seznam se změnil. Přesunutí se neuložilo.",
         "orderFailed": "Přesunutí se neuložilo.",
+        "renameFailed": "Typ dokumentu se nepodařilo přejmenovat",
         "reorder": "Změnit pořadí typu dokumentu",
         "title": "Typy dokumentů"
       },

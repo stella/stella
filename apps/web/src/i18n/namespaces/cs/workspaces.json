@@ -1571,6 +1571,9 @@
     "playbooks": {
       "autoRun": "Automatické spuštění",
       "autoRunHint": "Automaticky rozpozná a spustí každý playbook odpovídající typům dokumentů",
+      "autoRunNoMatch": "Dokumentům v tomto spisu neodpovídá žádný playbook",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook se nespustil} few {# playbooky se nespustily} many {# playbooku se nespustilo} other {# playbooků se nespustilo}}",
       "autoRunStarted": "Spouští se {count, plural, one {# playbook} few {# playbooky} other {# playbooků} many {# playbooku}}",
       "projection": "Zobrazit výsledky jako",
       "projectionColumns": "Sloupce tabulky",

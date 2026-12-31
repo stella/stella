@@ -1571,6 +1571,9 @@
     "playbooks": {
       "autoRun": "Automatikus futtatás",
       "autoRunHint": "Automatikusan felismeri és futtatja az összes playbookot, amely megfelel a dokumentumok típusainak",
+      "autoRunNoMatch": "Egyetlen playbook sem felel meg az ügy dokumentumainak",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook nem indult el} other {# playbook nem indult el}}",
       "autoRunStarted": "{count, plural, one {# playbook futtatása} other {# playbook futtatása}}",
       "projection": "Eredmények megjelenítése",
       "projectionColumns": "Táblázatoszlopok",
