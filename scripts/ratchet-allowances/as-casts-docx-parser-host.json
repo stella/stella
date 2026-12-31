@@ -1,5 +1,0 @@
-{
-  "metric": "as-casts",
-  "delta": 1,
-  "reason": "Structured-clone IPC deserialization boundary in docx-parser-host.ts narrows the worker's v8-deserialized result to DocxLightOpResultMap[TOp]."
-}

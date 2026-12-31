@@ -120,12 +120,20 @@ export const scannedDocxToMarkdown = async (
   file: ScannedFile,
   options: Parameters<typeof docxToMarkdown>[1] | undefined,
   priority: DocxLightPriority,
-  signal?: AbortSignal,
+  control?:
+    | AbortSignal
+    | {
+        readonly signal?: AbortSignal | undefined;
+        readonly deadlineAtMs?: number | undefined;
+      },
 ): Promise<Awaited<ReturnType<typeof docxToMarkdown>>> => {
   recordReadWork("documentConversions");
   if (isDocxParserInProcessFallback()) {
     return await docxToMarkdown(file.bytes, options);
   }
+  const signal = control instanceof AbortSignal ? control : control?.signal;
+  const deadlineAtMs =
+    control instanceof AbortSignal ? undefined : control?.deadlineAtMs;
   return unwrapHostResult(
     await getDocxLightWorkerHost().execute({
       op: "docxToMarkdown",
@@ -133,6 +141,7 @@ export const scannedDocxToMarkdown = async (
       options,
       priority,
       signal,
+      deadlineAtMs,
     }),
   );
 };

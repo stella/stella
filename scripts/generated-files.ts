@@ -102,8 +102,11 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
     "packages/ui/src/skill-icon.ts",
+    "apps/api/src/lib/file-scan/docx-parser-errors.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
+    "apps/api/src/lib/load/request-time-limits.ts",
+    "apps/api/src/lib/load/work-refusal.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "apps/api/src/lib/web-search/tool-services/ids.ts",
     "apps/api/src/lib/system-audit/actors.ts",
@@ -767,8 +770,11 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "status-tables": [
     "packages/ui/src/skill-icon.ts",
+    "apps/api/src/lib/file-scan/docx-parser-errors.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
+    "apps/api/src/lib/load/request-time-limits.ts",
+    "apps/api/src/lib/load/work-refusal.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "apps/api/src/lib/web-search/tool-services/ids.ts",
     "apps/api/src/lib/system-audit/actors.ts",
@@ -907,8 +913,11 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "transition-triggers": [
     "packages/ui/src/skill-icon.ts",
+    "apps/api/src/lib/file-scan/docx-parser-errors.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
+    "apps/api/src/lib/load/request-time-limits.ts",
+    "apps/api/src/lib/load/work-refusal.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
     "apps/api/src/lib/web-search/tool-services/ids.ts",
     "packages/case-law-parsers/src/parser-logger.ts",

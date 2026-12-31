@@ -6,11 +6,17 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { MalformedXmlReferenceError, XmlReadError } from "@stll/docx-core/xml";
+import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
+import { ZipArchive, ZipError } from "@stll/docx-core/zip";
 import { DocxArchiveError } from "@stll/docx-utils";
 import {
   docxToMarkdown,
   extractDocumentStyleSetFromDocx,
   extractDocxText,
+  FolioDocxPackageInspectionError,
+  InvalidBilingualDocumentOptionsError,
+  InvalidFolioOptionsError,
   parseDocx,
   readBilingualDocx,
 } from "@stll/folio-core/server";
@@ -24,7 +30,6 @@ import {
   ACCOUNT_ACCESS,
   createSafePublicHandler,
 } from "@/api/lib/api-handlers";
-import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import {
   docxParserRefusalHandlerError,
@@ -32,6 +37,7 @@ import {
 } from "@/api/lib/errors/handler-error-resolution";
 import { httpFailureAnswer } from "@/api/lib/errors/http-failure-answer";
 import { HandlerError, SubprocessError } from "@/api/lib/errors/tagged-errors";
+import { createBinaryFrameReader } from "@/api/lib/file-scan/binary-frame-reader";
 import { parseScannedDocxReadOnly } from "@/api/lib/file-scan/document-parsers";
 import {
   DOCUMENT_PARSER_LIMIT_CODE,
@@ -44,8 +50,15 @@ import {
   DOCX_PARSER_VERSION,
   type DocxLightOp,
   type DocxLightPriority,
+  type DocxTypedRefusalError,
+  reconstructRefusal,
 } from "@/api/lib/file-scan/docx-parser-host";
+import {
+  type SerializedDocxRefusal,
+  serializeRefusal,
+} from "@/api/lib/file-scan/docx-parser-worker";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
+import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import {
   acquireChildWorkerRss,
@@ -57,6 +70,7 @@ import * as observeFailureModule from "@/api/lib/observability/observe-failure";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { internalFailureResult } from "@/api/mcp/tool-utils";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import rootManifest from "../../../../../package.json" with { type: "json" };
 
@@ -215,7 +229,7 @@ describe("docx-parser-host (binary light lane)", () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
     const host = createDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 300,
+      timeoutMs: 300, // timeout under test
       maxRssBytes: 256 * 1024 * 1024,
     });
     try {
@@ -477,7 +491,7 @@ describe("docx-parser-host (binary light lane)", () => {
     let now = 1_000_000;
     const host = createDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 120,
+      timeoutMs: 120, // timeout under test
       maxRssBytes: 256 * 1024 * 1024,
       openCheckTimeoutTtlMs: 60_000,
       nowMs: () => now,
@@ -791,7 +805,7 @@ describe("docx-parser-host (binary light lane)", () => {
     const budget = LIMITS.childWorkerRssBudgetBytes;
     const host = createDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 80,
+      timeoutMs: 80, // timeout under test
       maxRssBytes: budget,
     });
     // Hold the entire child RSS budget so ensureWorker must wait.
@@ -1069,7 +1083,7 @@ describe("docx-parser-host (binary light lane)", () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
     const host = createDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 120,
+      timeoutMs: 120, // timeout under test
       interactiveMaxWaitMs: 2000,
       interactiveTotalDeadlineMs: 180,
       maxRssBytes: 256 * 1024 * 1024,
@@ -1212,7 +1226,7 @@ describe("docx-parser-host (binary light lane)", () => {
     }
     const host = createDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 2000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       interactiveMaxWaitMs: 50,
       interactiveTotalDeadlineMs: 2000,
       maxRssBytes: 256 * 1024 * 1024,
@@ -1248,7 +1262,7 @@ describe("docx-parser-host (binary light lane)", () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
     const host = createDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 2000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       interactiveMaxWaitMs: 40,
       interactiveTotalDeadlineMs: 2000,
       maxRssBytes: 256 * 1024 * 1024,
@@ -1327,7 +1341,7 @@ describe("docx-parser-host (binary light lane)", () => {
     const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
     const host = createRawDocxLightWorkerHost({
       workerPath,
-      timeoutMs: 200,
+      timeoutMs: 200, // timeout under test
       maxRssBytes: 256 * 1024 * 1024,
     });
     try {
@@ -1403,6 +1417,285 @@ describe("docx-parser-host (binary light lane)", () => {
         const parsed = v.parse(echoResponseSchema, next.value);
         expect(parsed.echoed).toBe("AFTER_UNCLONEABLE");
         expect(parsed.pid).toBe(warmPid);
+      }
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("preserves XmlResourceLimitError, XmlReadError, and MalformedXmlReferenceError identically between in-process and real worker", async () => {
+    const contentTypes =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+    const rels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+
+    const buildZipAb = async (documentXml: string): Promise<ArrayBuffer> => {
+      const zip = new ZipArchive();
+      zip.set("[Content_Types].xml", contentTypes);
+      zip.set("_rels/.rels", rels);
+      zip.set("word/document.xml", documentXml);
+      const bytes = await zip.generate({ compression: "store" });
+      return bytes.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength,
+      );
+    };
+
+    const malformedXmlAb = await buildZipAb(
+      '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>unclosed',
+    );
+    const badEntityAb = await buildZipAb(
+      '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&nbsp;</w:t></w:r></w:p></w:body></w:document>',
+    );
+
+    const host = createRawDocxLightWorkerHost();
+    try {
+      // 1. XmlResourceLimitError (malformed markup via extractDocxText)
+      const inProcMalformed = await Result.tryPromise({
+        try: async () => await extractDocxText(malformedXmlAb),
+        catch: (error) => error,
+      });
+      const workerMalformed = await host.execute({
+        op: "extractDocxText",
+        bytes: malformedXmlAb,
+      });
+      expect(Result.isError(inProcMalformed)).toBe(true);
+      expect(Result.isError(workerMalformed)).toBe(true);
+      if (Result.isError(inProcMalformed) && Result.isError(workerMalformed)) {
+        expect(XmlResourceLimitError.is(inProcMalformed.error)).toBe(true);
+        expect(XmlResourceLimitError.is(workerMalformed.error)).toBe(true);
+        if (
+          XmlResourceLimitError.is(inProcMalformed.error) &&
+          XmlResourceLimitError.is(workerMalformed.error)
+        ) {
+          expect(workerMalformed.error._tag).toBe(inProcMalformed.error._tag);
+          expect(workerMalformed.error.limit).toBe(inProcMalformed.error.limit);
+          expect(workerMalformed.error.message).toBe(
+            inProcMalformed.error.message,
+          );
+        }
+      }
+
+      // 2. MalformedXmlReferenceError (undeclared entity via parseDocx)
+      const inProcEntity = await Result.tryPromise({
+        try: async () => await parseDocx(badEntityAb),
+        catch: (error) => error,
+      });
+      const workerEntity = await host.execute({
+        op: "parseDocx",
+        bytes: badEntityAb,
+      });
+      expect(Result.isError(inProcEntity)).toBe(true);
+      expect(Result.isError(workerEntity)).toBe(true);
+      if (Result.isError(inProcEntity) && Result.isError(workerEntity)) {
+        expect(MalformedXmlReferenceError.is(inProcEntity.error)).toBe(true);
+        expect(MalformedXmlReferenceError.is(workerEntity.error)).toBe(true);
+        if (
+          MalformedXmlReferenceError.is(inProcEntity.error) &&
+          MalformedXmlReferenceError.is(workerEntity.error)
+        ) {
+          expect(workerEntity.error._tag).toBe(inProcEntity.error._tag);
+          expect(workerEntity.error.kind).toBe(inProcEntity.error.kind);
+          expect(workerEntity.error.part).toBe(inProcEntity.error.part);
+        }
+      }
+
+      // 3. XmlReadError (undeclared entity via extractDocxText)
+      const inProcXmlRead = await Result.tryPromise({
+        try: async () => await extractDocxText(badEntityAb),
+        catch: (error) => error,
+      });
+      const workerXmlRead = await host.execute({
+        op: "extractDocxText",
+        bytes: badEntityAb,
+      });
+      expect(Result.isError(inProcXmlRead)).toBe(true);
+      expect(Result.isError(workerXmlRead)).toBe(true);
+      if (Result.isError(inProcXmlRead) && Result.isError(workerXmlRead)) {
+        expect(XmlReadError.is(inProcXmlRead.error)).toBe(true);
+        expect(XmlReadError.is(workerXmlRead.error)).toBe(true);
+        if (
+          XmlReadError.is(inProcXmlRead.error) &&
+          XmlReadError.is(workerXmlRead.error)
+        ) {
+          expect(workerXmlRead.error._tag).toBe(inProcXmlRead.error._tag);
+        }
+      }
+
+      // Exhaustive compile-time table covering every non-unknown kind of
+      // SerializedDocxRefusal through serializeRefusal + reconstructRefusal:
+      // adding a new refusal kind without a test case fails to compile.
+      const refusalCases: Record<
+        Exclude<SerializedDocxRefusal["kind"], "unknown">,
+        {
+          readonly error: unknown;
+          readonly check: (rebuilt: DocxTypedRefusalError | null) => void;
+        }
+      > = {
+        DocxArchiveError: {
+          error: new DocxArchiveError({
+            reason: "load-failed",
+            message: "corrupt",
+          }),
+          check: (rebuilt) => {
+            expect(DocxArchiveError.is(rebuilt)).toBe(true);
+            if (DocxArchiveError.is(rebuilt)) {
+              expect(rebuilt.reason).toBe("load-failed");
+            }
+          },
+        },
+        DocxEncryptionError: {
+          error: Object.assign(new Error("encrypted"), {
+            _tag: "DocxEncryptionError",
+            code: "PASSWORD_PROTECTED",
+          }),
+          check: (rebuilt) => {
+            expect(DocxArchiveError.is(rebuilt)).toBe(true);
+            if (DocxArchiveError.is(rebuilt)) {
+              expect(rebuilt.reason).toBe("load-failed");
+            }
+          },
+        },
+        DocxParseError: {
+          error: Object.assign(new Error("parse failed"), {
+            _tag: "DocxParseError",
+          }),
+          check: (rebuilt) => {
+            expect(DocxArchiveError.is(rebuilt)).toBe(true);
+            if (DocxArchiveError.is(rebuilt)) {
+              expect(rebuilt.reason).toBe("load-failed");
+            }
+          },
+        },
+        FolioDocxPackageInspectionError: {
+          error: new FolioDocxPackageInspectionError({
+            code: "part-not-found",
+            message: "missing",
+          }),
+          check: (rebuilt) => {
+            expect(FolioDocxPackageInspectionError.is(rebuilt)).toBe(true);
+            if (FolioDocxPackageInspectionError.is(rebuilt)) {
+              expect(rebuilt.code).toBe("part-not-found");
+            }
+          },
+        },
+        InvalidBilingualDocumentOptionsError: {
+          error: new InvalidBilingualDocumentOptionsError({
+            option: "tableLayout",
+            message: "invalid",
+          }),
+          check: (rebuilt) => {
+            expect(InvalidBilingualDocumentOptionsError.is(rebuilt)).toBe(true);
+            if (InvalidBilingualDocumentOptionsError.is(rebuilt)) {
+              expect(rebuilt.option).toBe("tableLayout");
+            }
+          },
+        },
+        InvalidFolioOptionsError: {
+          error: new InvalidFolioOptionsError({
+            entry: "parseDocx",
+            path: "options",
+            reason: "invalid",
+            message: "invalid",
+          }),
+          check: (rebuilt) => {
+            expect(InvalidFolioOptionsError.is(rebuilt)).toBe(true);
+            if (InvalidFolioOptionsError.is(rebuilt)) {
+              expect(rebuilt.entry).toBe("parseDocx");
+              expect(rebuilt.path).toBe("options");
+              expect(rebuilt.reason).toBe("invalid");
+            }
+          },
+        },
+        XmlResourceLimitError: {
+          error: new XmlResourceLimitError({
+            message:
+              "XML resource preflight could not safely scan malformed markup",
+            limit: "syntax",
+            partPath: "word/document.xml",
+            observed: 1,
+            allowed: 0,
+          }),
+          check: (rebuilt) => {
+            expect(XmlResourceLimitError.is(rebuilt)).toBe(true);
+            if (XmlResourceLimitError.is(rebuilt)) {
+              expect(rebuilt.limit).toBe("syntax");
+              expect(rebuilt.partPath).toBe("word/document.xml");
+            }
+          },
+        },
+        XmlReadError: {
+          error: new XmlReadError({ message: "bad", reason: "markup" }),
+          check: (rebuilt) => {
+            expect(XmlReadError.is(rebuilt)).toBe(true);
+            if (XmlReadError.is(rebuilt)) {
+              expect(rebuilt.reason).toBe("markup");
+            }
+          },
+        },
+        MalformedXmlReferenceError: {
+          error: new MalformedXmlReferenceError({
+            message: "bad ref",
+            kind: "undeclaredEntity",
+            part: "word/document.xml",
+            offset: 12,
+            reference: "nbsp",
+          }),
+          check: (rebuilt) => {
+            expect(MalformedXmlReferenceError.is(rebuilt)).toBe(true);
+            if (MalformedXmlReferenceError.is(rebuilt)) {
+              expect(rebuilt.kind).toBe("undeclaredEntity");
+              expect(rebuilt.part).toBe("word/document.xml");
+              expect(rebuilt.offset).toBe(12);
+              expect(rebuilt.reference).toBe("nbsp");
+            }
+          },
+        },
+        ZipError: {
+          error: new ZipError({
+            message: "bad zip",
+            reason: "malformed",
+            path: "word/document.xml",
+          }),
+          check: (rebuilt) => {
+            expect(ZipError.is(rebuilt)).toBe(true);
+            if (ZipError.is(rebuilt)) {
+              expect(rebuilt.reason).toBe("malformed");
+              expect(rebuilt.path).toBe("word/document.xml");
+            }
+          },
+        },
+      };
+
+      for (const [kind, entry] of Object.entries(refusalCases)) {
+        const serialized = serializeRefusal(entry.error);
+        expect(String(serialized.kind)).toBe(kind);
+        entry.check(reconstructRefusal(serialized));
+      }
+      expect(
+        reconstructRefusal(serializeRefusal(new Error("boom"))),
+      ).toBeNull();
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("cold worker started inside a transaction scope answers without deadlocking on afterTransactionsEnd", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 2000, // timeout under test
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const result = await withDeferredCommitEffects(
+        async () =>
+          await host.execute({ op: "parseDocx", bytes: toAb("IN_TX") }),
+        () => false,
+      );
+      expect(Result.isOk(result)).toBe(true);
+      if (Result.isOk(result)) {
+        expect(v.parse(echoResponseSchema, result.value).echoed).toBe("IN_TX");
       }
     } finally {
       host.shutdown();

@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 import { deserialize, serialize } from "node:v8";
 
+import { MalformedXmlReferenceError, XmlReadError } from "@stll/docx-core/xml";
+import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
+import { ZipError } from "@stll/docx-core/zip";
 import { DocxArchiveError as DocxUtilsArchiveError } from "@stll/docx-utils";
 import {
   DocxArchiveError,
@@ -15,7 +18,7 @@ import {
   readBilingualDocx,
 } from "@stll/folio-core/server";
 
-import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
+import { createBinaryFrameReader } from "@/api/lib/file-scan/binary-frame-reader";
 
 /**
  * Persistent binary-framed worker for single-document DOCX parsing operations.
@@ -26,9 +29,10 @@ import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
  * payload (raw binary ArrayBuffer/Uint8Array, zero base64 inflation, lossless
  * `FolioDocument` structured clone).
  *
- * Known folio-core / docx-utils refusal errors are encoded into a closed
- * discriminated union (never echoing document text); unknown errors are sent
- * as `{ kind: "unknown" }` so the host reports them as 500 crashes.
+ * Known folio-core / docx-core / docx-utils refusal errors are encoded into a
+ * closed discriminated union carrying the same error fields as in-process
+ * folio-core, nothing more; unknown errors are sent as `{ kind: "unknown" }`
+ * so the host reports them as 500 crashes.
  */
 
 type WorkerRequest =
@@ -87,6 +91,30 @@ export type SerializedDocxRefusal =
       readonly path: string;
       readonly reason: string;
     }
+  | {
+      readonly kind: "XmlResourceLimitError";
+      readonly limit: XmlResourceLimitError["limit"];
+      readonly partPath?: string | undefined;
+      readonly observed: number;
+      readonly allowed: number;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "XmlReadError";
+      readonly reason: string;
+    }
+  | {
+      readonly kind: "MalformedXmlReferenceError";
+      readonly refKind: MalformedXmlReferenceError["kind"];
+      readonly part: string;
+      readonly offset: number;
+      readonly reference: string;
+    }
+  | {
+      readonly kind: "ZipError";
+      readonly reason: ZipError["reason"];
+      readonly path?: string | undefined;
+    }
   | { readonly kind: "unknown" };
 
 type WorkerResponse =
@@ -103,7 +131,7 @@ type WorkerResponse =
       readonly rssBytes: number;
     };
 
-const serializeRefusal = (error: unknown): SerializedDocxRefusal => {
+export const serializeRefusal = (error: unknown): SerializedDocxRefusal => {
   let candidate: unknown = error;
   for (let depth = 0; depth < 3 && candidate !== undefined; depth += 1) {
     if (DocxArchiveError.is(candidate)) {
@@ -151,6 +179,40 @@ const serializeRefusal = (error: unknown): SerializedDocxRefusal => {
         entry: candidate.entry,
         path: candidate.path,
         reason: candidate.reason,
+      };
+    }
+    if (XmlResourceLimitError.is(candidate)) {
+      return {
+        kind: "XmlResourceLimitError",
+        limit: candidate.limit,
+        ...(candidate.partPath === undefined
+          ? {}
+          : { partPath: candidate.partPath }),
+        observed: candidate.observed,
+        allowed: candidate.allowed,
+        message: candidate.message,
+      };
+    }
+    if (XmlReadError.is(candidate)) {
+      return {
+        kind: "XmlReadError",
+        reason: candidate.reason,
+      };
+    }
+    if (MalformedXmlReferenceError.is(candidate)) {
+      return {
+        kind: "MalformedXmlReferenceError",
+        refKind: candidate.kind,
+        part: candidate.part,
+        offset: candidate.offset,
+        reference: candidate.reference,
+      };
+    }
+    if (ZipError.is(candidate)) {
+      return {
+        kind: "ZipError",
+        reason: candidate.reason,
+        ...(candidate.path === undefined ? {} : { path: candidate.path }),
       };
     }
     candidate = candidate instanceof Error ? candidate.cause : undefined;
@@ -284,4 +346,6 @@ const main = async (): Promise<void> => {
   }
 };
 
-await main();
+if (import.meta.main) {
+  await main();
+}

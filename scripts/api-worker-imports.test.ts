@@ -193,7 +193,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:77",
+  "scripts/image-smoke-workers.ts:79",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );
@@ -332,7 +332,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:500",
+  "lib/subprocess.ts:501",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );

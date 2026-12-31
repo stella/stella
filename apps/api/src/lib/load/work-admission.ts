@@ -14,9 +14,9 @@ import {
 } from "./work-admission-test-state";
 import { createWorkBudget, type WorkBudget } from "./work-budget";
 import { WORK_POOL_LIMITS, type WorkPool } from "./work-pools";
-import { WorkRefusal, type WorkRefusalPool } from "./work-refusal";
+import { WorkRefusal } from "./work-refusal";
 
-export { WorkRefusal, type WorkRefusalPool };
+export { WorkRefusal };
 
 const ADMITTED = Symbol("work-admission");
 type WorkHold = { status: "held" | "settled" };

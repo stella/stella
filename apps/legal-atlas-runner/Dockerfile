@@ -57,7 +57,7 @@ RUN bun build \
       apps/api/src/lib/file-scan/docx-parser-worker.ts
 # hadolint ignore=DL4006
 RUN status=0; printf 'not a pdf' | bun dist/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }
-RUN bun -e 'import { serialize } from "node:v8"; const p = serialize({ id: 1, op: "extractDocxText", docxBytes: new Uint8Array([1,2,3]) }); const h = new Uint8Array(4); new DataView(h.buffer).setUint32(0, p.byteLength, false); const proc = Bun.spawn(["bun", "dist/workers/docx-parser-worker.js"], { stdin: new Blob([h, p]), stdout: "pipe", stderr: "pipe" }); const out = new Uint8Array(await new Response(proc.stdout).arrayBuffer()); const code = await proc.exited; if (code !== 0 || out.byteLength < 8) { console.error("ERROR: docx worker smoke failed", code, out.byteLength); process.exit(1); }'
+RUN bun apps/legal-atlas-runner/src/smoke-docx-worker.ts
 RUN DATABASE_URL=postgres://smoke:smoke@localhost:5432/smoke \
     S3_ENDPOINT=http://localhost \
     S3_BUCKET=smoke \

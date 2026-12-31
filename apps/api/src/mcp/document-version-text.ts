@@ -12,6 +12,7 @@ import { isDocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-erro
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import { describeMissingText } from "@/api/lib/search/missing-text";
@@ -62,6 +63,9 @@ export const readDocxVersionMarkdown = async ({
     recordReadWork("cacheHits");
     return { kind: "markdown", text: cached };
   }
+  const deadlineAtMs =
+    performance.now() +
+    requestBoundedTimeoutMs(LIMITS.docxMarkdownConversionTimeoutMs);
   const markdown = await Result.tryPromise({
     try: async () =>
       await withTimeout(
@@ -79,11 +83,13 @@ export const readDocxVersionMarkdown = async ({
             }),
             undefined,
             "interactive",
-            signal,
+            { signal, deadlineAtMs },
           ),
         {
           label: "read_content_across_matters:docx-to-markdown",
-          timeoutMs: LIMITS.docxMarkdownConversionTimeoutMs,
+          timeoutMs: requestBoundedTimeoutMs(
+            LIMITS.docxMarkdownConversionTimeoutMs,
+          ),
         },
       ),
     catch: (cause) => cause,
@@ -218,7 +224,7 @@ export const readEarlierVersionText = async ({
           ),
         {
           label: "read_content_across_matters:earlier-version",
-          timeoutMs: LIMITS.extractionTimeoutMs,
+          timeoutMs: requestBoundedTimeoutMs(LIMITS.extractionTimeoutMs),
         },
       ),
     catch: (cause) => cause,

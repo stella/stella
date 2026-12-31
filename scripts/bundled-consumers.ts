@@ -807,7 +807,7 @@ export const BUNDLED_CONSUMERS = [
     bootCheck: {
       type: "docker-run",
       dockerfile: "apps/legal-atlas-runner/Dockerfile",
-      run: 'RUN bun -e \'import { serialize } from "node:v8"; const p = serialize({ id: 1, op: "extractDocxText", docxBytes: new Uint8Array([1,2,3]) }); const h = new Uint8Array(4); new DataView(h.buffer).setUint32(0, p.byteLength, false); const proc = Bun.spawn(["bun", "dist/workers/docx-parser-worker.js"], { stdin: new Blob([h, p]), stdout: "pipe", stderr: "pipe" }); const out = new Uint8Array(await new Response(proc.stdout).arrayBuffer()); const code = await proc.exited; if (code !== 0 || out.byteLength < 8) { console.error("ERROR: docx worker smoke failed", code, out.byteLength); process.exit(1); }\'',
+      run: "RUN bun apps/legal-atlas-runner/src/smoke-docx-worker.ts",
     },
   },
   {

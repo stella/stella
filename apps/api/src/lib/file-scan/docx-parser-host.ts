@@ -1,6 +1,9 @@
 import { panic, Result } from "better-result";
 import { deserialize, serialize } from "node:v8";
 
+import { MalformedXmlReferenceError, XmlReadError } from "@stll/docx-core/xml";
+import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
+import { ZipError } from "@stll/docx-core/zip";
 import { DocxArchiveError } from "@stll/docx-utils";
 import {
   type docxToMarkdown,
@@ -15,7 +18,7 @@ import {
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
-import { detached } from "@/api/lib/analytics/capture";
+import { captureDetachedRejection } from "@/api/lib/analytics/capture";
 import {
   SUBPROCESS_TERMINATION_REASON,
   SubprocessError,
@@ -142,7 +145,25 @@ type OpenCheckCacheEntry =
   | { readonly kind: "timeout"; readonly expiresAtMs: number };
 const DEFAULT_OPEN_CHECK_CACHE_MAX = 2000;
 
-const reconstructRefusal = (refusal: SerializedDocxRefusal): Error | null => {
+export type DocxTypedRefusalError =
+  | DocxArchiveError
+  | FolioDocxPackageInspectionError
+  | InvalidBilingualDocumentOptionsError
+  | InvalidFolioOptionsError
+  | XmlResourceLimitError
+  | XmlReadError
+  | MalformedXmlReferenceError
+  | ZipError;
+
+export type DocxHostError =
+  | DocxTypedRefusalError
+  | DocumentParserLimitError
+  | WorkRefusal
+  | SubprocessError;
+
+export const reconstructRefusal = (
+  refusal: SerializedDocxRefusal,
+): DocxTypedRefusalError | null => {
   switch (refusal.kind) {
     case "DocxArchiveError":
       return new DocxArchiveError({
@@ -175,6 +196,35 @@ const reconstructRefusal = (refusal: SerializedDocxRefusal): Error | null => {
         path: refusal.path,
         reason: refusal.reason,
         message: "Invalid document parser options",
+      });
+    case "XmlResourceLimitError":
+      return new XmlResourceLimitError({
+        message: refusal.message,
+        limit: refusal.limit,
+        ...(refusal.partPath === undefined
+          ? {}
+          : { partPath: refusal.partPath }),
+        observed: refusal.observed,
+        allowed: refusal.allowed,
+      });
+    case "XmlReadError":
+      return new XmlReadError({
+        message: "XML part could not be read",
+        reason: refusal.reason,
+      });
+    case "MalformedXmlReferenceError":
+      return new MalformedXmlReferenceError({
+        message: "Document part contains a malformed XML reference",
+        kind: refusal.refKind,
+        part: refusal.part,
+        offset: refusal.offset,
+        reference: refusal.reference,
+      });
+    case "ZipError":
+      return new ZipError({
+        message: "Invalid ZIP archive",
+        reason: refusal.reason,
+        ...(refusal.path === undefined ? {} : { path: refusal.path }),
       });
     case "unknown":
       return null;
@@ -230,10 +280,21 @@ const classifyWorkerFailure = ({
     outcome: DocxParserOutcome,
     durationMs: number,
   ) => void;
-}): unknown => {
+}): DocxHostError => {
   if (callerCancelled) {
     recordOutcome(op, "cancelled", durationMs);
-    return error;
+    if (SubprocessError.is(error) || WorkRefusal.is(error)) {
+      return error;
+    }
+    return new SubprocessError({
+      exitCode: null,
+      message: "DOCX parser worker cancelled",
+      termination: {
+        reason: SUBPROCESS_TERMINATION_REASON.cancelled,
+        signalCode: "SIGKILL",
+      },
+      cause: error,
+    });
   }
   if (timedOut) {
     if (deadlineShortened) {
@@ -293,14 +354,20 @@ const classifyWorkerFailure = ({
       op,
     });
   }
-  if (SubprocessError.is(error)) {
-    recordOutcome(op, "crashed", durationMs);
-    observeFailure(error, {
-      sink: DOCX_PARSER_CRASH_SINK,
-      ctx: { operation: op },
-    });
-  }
-  return error;
+  const crash = SubprocessError.is(error)
+    ? error
+    : new SubprocessError({
+        exitCode: null,
+        message: "DOCX parser worker failed unexpectedly",
+        termination: null,
+        cause: error,
+      });
+  recordOutcome(op, "crashed", durationMs);
+  observeFailure(crash, {
+    sink: DOCX_PARSER_CRASH_SINK,
+    ctx: { operation: op },
+  });
+  return crash;
 };
 
 type ManagedWorker = {
@@ -498,6 +565,7 @@ const createWorkerLifecycle = ({
         disposeManaged(managed);
       }
     }, idleMs);
+    managed.idleTimer.unref();
   };
 
   const evictIfIdle = (): boolean => {
@@ -587,7 +655,10 @@ const createWorkerLifecycle = ({
     };
     managedRef = managed;
     state.current = managed;
-    detached(async () => {
+    // Start reading stdout immediately — never defer via `detached()` /
+    // `afterTransactionsEnd()`, or a cold worker start inside a transaction
+    // deadlocks waiting for its own response frame.
+    const watchWorkerExit = async (): Promise<void> => {
       const exitResult = await managed.worker.readToExit();
       disposeManaged(managed);
       const pending = managed.activeCall;
@@ -603,7 +674,8 @@ const createWorkerLifecycle = ({
               }),
         );
       }
-    }, "docx-parser.worker-exit");
+    };
+    captureDetachedRejection(watchWorkerExit(), "docx-parser.worker-exit");
     return Result.ok(managed);
   };
 
@@ -616,11 +688,36 @@ const createWorkerLifecycle = ({
   };
 };
 
-const isTypedFolioRefusal = (error: unknown): boolean =>
+const isDocxLightOpResult = <TOp extends DocxLightOp>(
+  op: TOp,
+  value: unknown,
+): value is DocxLightOpResultMap[TOp] => {
+  switch (op) {
+    case "docxToMarkdown":
+      return typeof value === "string";
+    case "readBilingualDocx":
+      return Array.isArray(value);
+    case "parseDocx":
+    case "extractDocxText":
+    case "extractDocumentStyleSet":
+    case "openCheck":
+      return typeof value === "object" && value !== null;
+    default: {
+      op satisfies never;
+      return panic("Unsupported DOCX light worker op");
+    }
+  }
+};
+
+const isTypedFolioRefusal = (error: unknown): error is DocxTypedRefusalError =>
   DocxArchiveError.is(error) ||
   FolioDocxPackageInspectionError.is(error) ||
   InvalidBilingualDocumentOptionsError.is(error) ||
-  InvalidFolioOptionsError.is(error);
+  InvalidFolioOptionsError.is(error) ||
+  XmlResourceLimitError.is(error) ||
+  XmlReadError.is(error) ||
+  MalformedXmlReferenceError.is(error) ||
+  ZipError.is(error);
 
 const acquireLiveWorkerForCall = async ({
   lifecycle,
@@ -696,7 +793,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   readonly effectiveTimeoutMs: number;
   readonly deadlineShortened: boolean;
   readonly startedAt: number;
-}): Promise<Result<DocxLightOpResultMap[TOp], unknown>> => {
+}): Promise<Result<DocxLightOpResultMap[TOp], DocxHostError>> => {
   const callState = { timedOut: false, callerCancelled: false };
   const callAbort = new AbortController();
   const waitSignal =
@@ -720,7 +817,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   const acquireLiveWorker = async () =>
     await acquireLiveWorkerForCall({ lifecycle, waitSignal, callState });
 
-  const mapWorkerFailure = (error: unknown): unknown =>
+  const mapWorkerFailure = (error: unknown): DocxHostError =>
     isTypedFolioRefusal(error)
       ? error
       : classifyWorkerFailure({
@@ -844,9 +941,19 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
       });
       return Result.err(mapWorkerFailure(crash));
     }
+    if (!isDocxLightOpResult(op, response.result)) {
+      return Result.err(
+        mapWorkerFailure(
+          new SubprocessError({
+            exitCode: 0,
+            message: "DOCX parser worker returned unexpected result shape",
+            termination: null,
+          }),
+        ),
+      );
+    }
     recordOutcome(op, "ok", performance.now() - startedAt);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- typed by DocxLightOpResultMap[TOp]
-    return Result.ok(response.result as DocxLightOpResultMap[TOp]);
+    return Result.ok(response.result);
   } finally {
     clearTimeout(callTimer);
     signal?.removeEventListener("abort", onAbort);
@@ -913,7 +1020,7 @@ const createOpenCheckVerifier =
       readonly signal?: AbortSignal | undefined;
       readonly priority?: DocxLightPriority | undefined;
       readonly callTimeoutMs?: number | undefined;
-    }) => Promise<Result<{ readonly ok: true }, unknown>>;
+    }) => Promise<Result<{ readonly ok: true }, DocxHostError>>;
     openCheckCache: Map<string, OpenCheckCacheEntry>;
     openCheckCacheMaxEntries: number;
     openCheckTimeoutTtlMs: number;
@@ -924,7 +1031,7 @@ const createOpenCheckVerifier =
   async (
     bytes: ArrayBuffer,
     signal?: AbortSignal,
-  ): Promise<Result<void, unknown>> => {
+  ): Promise<Result<void, DocxHostError>> => {
     const hash = sha256Hex(new Uint8Array(bytes));
     const key = `${parserVersion}:${hash}`;
     const cached = openCheckCache.get(key);
@@ -1088,7 +1195,7 @@ export const createDocxLightWorkerHost = ({
     readonly priority?: DocxLightPriority | undefined;
     readonly callTimeoutMs?: number | undefined;
     readonly deadlineAtMs?: number | undefined;
-  }): Promise<Result<DocxLightOpResultMap[TOp], unknown>> => {
+  }): Promise<Result<DocxLightOpResultMap[TOp], DocxHostError>> => {
     const startedAt = performance.now();
     const baseTimeoutMs = callTimeoutMs ?? timeoutMs;
     const interactiveDeadlineAt =
