@@ -216,17 +216,20 @@ describe("RIS markup read as text", () => {
     expect(sachwalter).toContain("Morbus-Down");
   });
 
-  test("a tab after a number keeps the number apart from the text", async () => {
+  test("a tab after a number keeps the number apart from the text and moves sequential margin numbers into structure", async () => {
     const blocks = (await parseFixture("at-ris-vwgh-randnummern")).documentAst
       .blocks;
-    expect(
-      blocks
-        .map(({ plainText }) => plainText)
-        .filter((text) => /^\d+ [A-Z]/u.test(text)),
-    ).toHaveLength(10);
-    expect(textOf(blocks)).toContain(
-      "1 Mit dem nunmehr angefochtenen Erkenntnis",
+    const numbered = blocks.filter(
+      (block) => block.type === "paragraph" && block.number !== undefined,
     );
+    expect(numbered).toHaveLength(10);
+    expect(textOf(blocks)).toContain(
+      "Mit dem nunmehr angefochtenen Erkenntnis",
+    );
+    const single = parseXml(
+      wrapped('<absatz ct="text">1<tab/>Einzelzeile</absatz>'),
+    ).unwrap();
+    expect(single.documentAst.blocks[0]?.plainText).toBe("1 Einzelzeile");
   });
 
   test("a superscript stays a superscript inline", async () => {

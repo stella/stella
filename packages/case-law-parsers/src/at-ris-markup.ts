@@ -112,6 +112,8 @@ export type RisItem =
       contentType: string | undefined;
       /** The publisher's layout class; `pre` keeps its lines. */
       layout: string | undefined;
+      /** Positive margin number when `<absatz>` opens with `N<tab/>`. */
+      marginNumber?: number | undefined;
       inlines: Inline[];
     }
   | { type: "break" };
@@ -314,6 +316,67 @@ const trimEnd = (nodes: Inline[]): Inline[] => {
   return nodes;
 };
 
+const isWhitespaceText = (node: AnyNode | undefined): boolean =>
+  node !== undefined && isText(node) && node.data.trim() === "";
+
+const simpleInlineText = (node: AnyNode): string | undefined => {
+  if (isText(node)) {
+    return node.data;
+  }
+  if (!isTag(node)) {
+    return undefined;
+  }
+  const spec = specOf(node.name);
+  if (spec?.type !== "transparent" && spec?.type !== "mark") {
+    return undefined;
+  }
+  let text = "";
+  for (const child of node.children) {
+    const part = simpleInlineText(child);
+    if (part === undefined) {
+      return undefined;
+    }
+    text += part;
+  }
+  return text;
+};
+
+/**
+ * Leading positive integer immediately followed by `<tab/>` and non-empty
+ * body content inside an `<absatz>` (e.g. VwGH/OLG `1<tab/>Mit dem...`).
+ */
+const extractTabMarginNumber = (
+  children: readonly AnyNode[],
+): number | undefined => {
+  let index = 0;
+  while (index < children.length && isWhitespaceText(children[index])) {
+    index += 1;
+  }
+  const first = children[index];
+  if (first === undefined) {
+    return undefined;
+  }
+  const raw = simpleInlineText(first)?.trim();
+  if (raw === undefined || !/^[1-9]\d{0,3}$/u.test(raw)) {
+    return undefined;
+  }
+  index += 1;
+  while (index < children.length && isWhitespaceText(children[index])) {
+    index += 1;
+  }
+  const sep = children[index];
+  if (sep === undefined || !isTag(sep) || sep.name !== "tab") {
+    return undefined;
+  }
+  const hasRest = children
+    .slice(index + 1)
+    .some(
+      (node) =>
+        !(isTag(node) && node.name === "tab") && !isWhitespaceText(node),
+    );
+  return hasRest ? Number(raw) : undefined;
+};
+
 const pushBlock = (items: RisItem[], item: RisItem): void => {
   if (item.type === "break") {
     items.push(item);
@@ -412,6 +475,10 @@ const readRisBlocks = (
       case "paragraph": {
         flushRun();
         const element = node.name;
+        const marginNumber =
+          element === "absatz"
+            ? extractTabMarginNumber(node.children)
+            : undefined;
         pushBlock(items, {
           type: "paragraph",
           element:
@@ -420,6 +487,7 @@ const readRisBlocks = (
               : "absatz",
           contentType: attr(node, "ct"),
           layout: attr(node, "typ"),
+          ...(marginNumber === undefined ? {} : { marginNumber }),
           inlines: readInlineNodes(node.children, reader),
         });
         break;

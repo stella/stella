@@ -4,6 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
+import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
@@ -235,4 +236,164 @@ it("a numbered point and a capitalised closing text still open their own paragra
       '<liste><strichliste ebene="1"><listelem ct="text"><symbol stellen="1">-</symbol>Aufgrund eines aktuellen Auszugs des KSV wird die Zahlweise</listelem></strichliste><schluss typ="Abs" ct="text">Die Zahlungen erfolgen fristgerecht.</schluss></liste>',
     ),
   ).toHaveLength(2);
+});
+
+describe("Austrian RIS margin numbers (D1)", () => {
+  const parseBody = (body: string) =>
+    parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "VwGH",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml: `<risdok><nutzdaten><abschnitt>${body}</abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+
+  it("extracts XML N<tab/> margin numbers on real at-ris-vwgh-randnummern.xml and anchors them as n1..n10", async () => {
+    const xml = await Bun.file(
+      new URL("at-ris-vwgh-randnummern.xml", PARSER_FIXTURES_DIR),
+    ).text();
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "JWT_2023070182_20240201L00",
+      caseNumber: "Ra 2023/07/0182",
+      ecli: "ECLI:AT:VWGH:2024:RA2023070182.L00",
+      court: "VwGH",
+      decisionDate: "2024-02-01",
+      decisionType: "beschluss",
+      sourceUrl: undefined,
+      xml,
+    }).unwrap();
+
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.marginNumberDoubt).toBe(false);
+    const numbered = parsed.documentAst.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(
+      numbered.map((b) => (b.type === "paragraph" ? b.number : undefined)),
+    ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(numbered[0]?.plainText).toStartWith(
+      "Mit dem nunmehr angefochtenen Erkenntnis",
+    );
+
+    const stable = withStableBlockAnchors(parsed.documentAst);
+    const stableNumbered = stable.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(stableNumbered.map((b) => b.anchorId)).toEqual([
+      "n1",
+      "n2",
+      "n3",
+      "n4",
+      "n5",
+      "n6",
+      "n7",
+      "n8",
+      "n9",
+      "n10",
+    ]);
+  });
+
+  it("extracts OGH [N] bracketed margin numbers only (ignoring dot-numbered lists)", () => {
+    const ogh = parseBody(
+      '<ueberschrift>Spruch</ueberschrift><absatz ct="spruch">Die Revision wird zurückgewiesen.</absatz>' +
+        "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung"> [1] <tab/>Erster Absatz der Beurteilung.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung"><gs sperrweite="18"> [2] </gs><tab/>Zweiter Absatz der Beurteilung.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung"> [3] <tab/>Dritter Absatz der Beurteilung.</absatz>',
+    );
+    expect(ogh.textFidelity).toBeUndefined();
+    expect(ogh.marginNumberDoubt).toBe(false);
+    const stable = withStableBlockAnchors(ogh.documentAst);
+    const numbered = stable.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(
+      numbered.map((b) => [
+        b.type === "paragraph" ? b.number : undefined,
+        b.anchorId,
+        b.plainText,
+      ]),
+    ).toEqual([
+      [1, "n1", "Erster Absatz der Beurteilung."],
+      [2, "n2", "Zweiter Absatz der Beurteilung."],
+      [3, "n3", "Dritter Absatz der Beurteilung."],
+    ]);
+
+    const dotted = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">1.<tab/>Erster Punkt.</absatz>' +
+        '<absatz ct="begruendung">2.<tab/>Zweiter Punkt.</absatz>',
+    );
+    expect(
+      dotted.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses margin numbers and flags doubt on gaps or sequences not starting at 1", () => {
+    const gapped = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>Erster Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zweiter Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">4<tab/>Vierter Absatz nach Lücke.</absatz>',
+    );
+    expect(gapped.marginNumberDoubt).toBe(true);
+    expect(
+      gapped.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+
+    const lateStart = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz style="text-indent:-47px;" ct="begruendung">7<tab/>Siebenter Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">8<tab/>Achter Absatz.</absatz>',
+    );
+    expect(lateStart.marginNumberDoubt).toBe(true);
+    expect(
+      lateStart.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+  });
+
+  it("does not number margin numbers inside a quoted judgment", () => {
+    const unnumberedWithQuote = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Das Vorerkenntnis lautet wie folgt:</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>„Erster zitierter Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zweiter zitierter Absatz.“</absatz>',
+    );
+    expect(
+      unnumberedWithQuote.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+
+    const numberedWithQuote = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>Erster eigener Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Im Vorerkenntnis heißt es:</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>„Zitierter erster Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zitierter zweiter Absatz.“</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">3<tab/>Dritter eigener Absatz.</absatz>',
+    );
+    const numbered = numberedWithQuote.documentAst.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(
+      numbered.map((b) => [
+        b.type === "paragraph" ? b.number : undefined,
+        b.plainText,
+      ]),
+    ).toEqual([
+      [1, "Erster eigener Absatz."],
+      [2, "Im Vorerkenntnis heißt es:"],
+      [3, "Dritter eigener Absatz."],
+    ]);
+  });
 });

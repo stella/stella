@@ -21,10 +21,12 @@ import { pushEach } from "@stll/collections";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 /** Parse the publisher-structured XML served by Austria's RIS. */
 import { load } from "@stll/html";
+import { extractCourtParagraphNumbers } from "@stll/legal-ast/court-paragraph-numbers";
 import {
   type Block,
   type DocumentAst,
   type HeadingBlock,
+  type Inline,
   isApparatusRole,
   type ParagraphBlock,
   type ParagraphRole,
@@ -32,6 +34,10 @@ import {
   startsDecisionBody,
 } from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import {
+  normalizeInlineLine,
+  stripInlineLinePrefix,
+} from "@stll/legal-ast/inline-line";
 import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 
 export type ParseRisDecisionInput = {
@@ -63,6 +69,8 @@ export type ParseRisDecisionOutput = {
   unknownElements: readonly string[];
   /** Files the document embeds; the text holds a marker for each. */
   embeddedFiles: readonly RisEmbeddedFile[];
+  /** True when margin-number candidates had a gap or did not start at 1. */
+  marginNumberDoubt: boolean;
   fulltext: string;
   sections: RisDocumentSections;
 };
@@ -359,6 +367,97 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
   return isApparatusRole(role) || role === "intro" || role === "case-number";
 };
 
+const OPENING_QUOTE_RE = /^[„"»«]/u;
+const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
+
+const quoteDelta = (text: string): number => {
+  let delta = 0;
+  for (const ch of text) {
+    if (ch === "„" || ch === "»") {
+      delta += 1;
+    } else if (ch === "“" || ch === "«") {
+      delta -= 1;
+    }
+  }
+  return delta;
+};
+
+type ResolvedMarginNumbers = {
+  readonly numbers: ReadonlyMap<number, number>;
+  readonly doubt: boolean;
+};
+
+const isStrictSequenceFromOne = (values: readonly number[]): boolean =>
+  values.length >= 2 && values.every((value, index) => value === index + 1);
+
+/**
+ * Resolve XML `N<tab/>` margin numbers in court body sections. Excludes
+ * paragraphs inside a quoted judgment, and flags doubt (leaving all blocks
+ * unnumbered) on any gap or sequence not starting at 1.
+ */
+const resolveXmlMarginNumbers = (
+  units: readonly RisItem[],
+  rendered: readonly (
+    { inlines: readonly Inline[]; text: string } | undefined
+  )[],
+): ResolvedMarginNumbers => {
+  const candidates: { unitIndex: number; number: number }[] = [];
+  let quoteDepth = 0;
+
+  for (const [index, unit] of units.entries()) {
+    const line = rendered[index];
+    if (unit.type !== "paragraph" || line === undefined) {
+      continue;
+    }
+    const inBody = courtTextSection(unit.contentType) !== undefined;
+    const text = line.text;
+    const postNumber =
+      unit.marginNumber === undefined
+        ? text
+        : text.replace(LEADING_MARGIN_NUMBER_RE, "");
+    const opensQuote = OPENING_QUOTE_RE.test(postNumber);
+    const isQuoted = quoteDepth > 0 || opensQuote;
+    const nextDepth = Math.max(0, quoteDepth + quoteDelta(postNumber));
+
+    if (inBody && unit.marginNumber !== undefined && !isQuoted) {
+      candidates.push({ unitIndex: index, number: unit.marginNumber });
+    }
+    quoteDepth = nextDepth;
+  }
+
+  if (candidates.length === 0) {
+    return { numbers: new Map(), doubt: false };
+  }
+  const values = candidates.map(({ number }) => number);
+  if (!isStrictSequenceFromOne(values)) {
+    return { numbers: new Map(), doubt: true };
+  }
+  return {
+    numbers: new Map(
+      candidates.map(({ unitIndex, number }) => [unitIndex, number]),
+    ),
+    doubt: false,
+  };
+};
+
+const applyBracketMarginNumbers = (
+  blocks: readonly Block[],
+): { blocks: Block[]; doubt: boolean } => {
+  const numbering = extractCourtParagraphNumbers(blocks);
+  if (numbering.type !== "numbered" || numbering.style !== "bracket") {
+    return { blocks: [...blocks], doubt: false };
+  }
+  const values = numbering.blocks.flatMap((block) =>
+    block.type === "paragraph" && block.number !== undefined
+      ? [block.number]
+      : [],
+  );
+  if (!isStrictSequenceFromOne(values)) {
+    return { blocks: [...blocks], doubt: true };
+  }
+  return { blocks: numbering.blocks, doubt: false };
+};
+
 export const parseRisDecisionXml = (
   input: ParseRisDecisionInput,
 ): Result<ParseRisDecisionOutput, ParseXmlError> => {
@@ -416,12 +515,13 @@ export const parseRisDecisionXml = (
       ),
     ],
   );
+  const xmlMargin = resolveXmlMarginNumbers(units, rendered);
   for (const [index, item] of units.entries()) {
     const line = rendered[index];
     if (item.type === "break" || line === undefined) {
       continue;
     }
-    const { inlines, text } = line;
+    const { inlines: rawInlines, text: rawText } = line;
     blockIndex += 1;
     if (item.type === "heading") {
       const heading = {
@@ -436,13 +536,22 @@ export const parseRisDecisionXml = (
           )
             ? "publisher-heading"
             : "section-heading",
-        inlines,
-        plainText: text,
+        inlines: rawInlines,
+        plainText: rawText,
       } satisfies HeadingBlock;
       blocks.push(heading);
       bodyStarted ||= startsDecisionBody(heading);
       continue;
     }
+    const marginNumber = xmlMargin.numbers.get(index);
+    const inlines =
+      marginNumber === undefined
+        ? rawInlines
+        : stripInlineLinePrefix(
+            normalizeInlineLine(rawInlines),
+            LEADING_MARGIN_NUMBER_RE,
+          ).line.inlines;
+    const text = marginNumber === undefined ? rawText : plainTextOf(inlines);
     if (item.contentType !== undefined) {
       const sectionText = sections.get(item.contentType);
       if (sectionText === undefined) {
@@ -459,6 +568,7 @@ export const parseRisDecisionXml = (
       id: `b${blockIndex}`,
       anchorId: `p-${blockIndex}`,
       type: "paragraph",
+      ...(marginNumber === undefined ? {} : { number: marginNumber }),
       ...(role
         ? {
             role:
@@ -474,6 +584,13 @@ export const parseRisDecisionXml = (
   if (blocks.length === 0) {
     return parseFailure("no-blocks");
   }
+
+  const bracket =
+    xmlMargin.numbers.size === 0 && !xmlMargin.doubt
+      ? applyBracketMarginNumbers(blocks)
+      : { blocks, doubt: false };
+  const finalBlocks = bracket.blocks;
+  const marginNumberDoubt = xmlMargin.doubt || bracket.doubt;
 
   return Result.ok({
     documentAst: {
@@ -493,9 +610,9 @@ export const parseRisDecisionXml = (
         keywords: [],
         statutes: [],
       },
-      blocks,
+      blocks: finalBlocks,
     },
-    fulltext: blocks.map((block) => block.plainText).join("\n\n"),
+    fulltext: finalBlocks.map((block) => block.plainText).join("\n\n"),
     sections: Object.fromEntries(
       [...sections].map(([contentType, printed]) => [
         contentType,
@@ -504,6 +621,7 @@ export const parseRisDecisionXml = (
     ),
     unknownElements,
     embeddedFiles,
+    marginNumberDoubt,
     textFidelity,
   });
 };
