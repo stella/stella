@@ -11,6 +11,8 @@ import {
 } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
 
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
 import { envBaseServerSchema } from "../../env-base-schema";
 import {
   createEbsBalanceReader,
@@ -510,7 +512,7 @@ test("a shared provider requests a fresh interval after the first scheduler run 
   const forRun = (claimedAt: number) =>
     shared({
       instanceIdentifier: "scheduler",
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       maxStalenessMs: 600_000,
       clock: () => claimedAt,
     });
