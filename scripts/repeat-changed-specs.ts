@@ -44,7 +44,7 @@ type Suite = {
   specs?: v.InferOutput<typeof specSchema>[] | undefined;
   suites?: Suite[] | undefined;
 };
-const suiteSchema: v.GenericSchema<Suite> = v.looseObject({
+const suiteSchema: v.GenericSchema<unknown, Suite> = v.looseObject({
   title: v.string(),
   specs: v.optional(v.array(specSchema)),
   suites: v.optional(v.array(v.lazy(() => suiteSchema))),
@@ -193,24 +193,20 @@ if (import.meta.main) {
   });
   const usage =
     "Usage: bun scripts/repeat-changed-specs.ts select --base <commit> | report --results <file>";
-  switch (positionals.at(0)) {
-    case "select": {
-      const specs = specsToRepeat(changedSince(values.base ?? panic(usage)));
-      appendTo("GITHUB_OUTPUT", `specs=${specs.join(" ")}\n`);
-      break;
+  const command = positionals.at(0);
+  if (command === "select") {
+    const specs = specsToRepeat(changedSince(values.base ?? panic(usage)));
+    appendTo("GITHUB_OUTPUT", `specs=${specs.join(" ")}\n`);
+  } else if (command === "report") {
+    const file = values.results ?? panic(usage);
+    const tests = existsSync(file)
+      ? repeatedTests(JSON.parse(readFileSync(file, "utf-8")))
+      : undefined;
+    appendTo("GITHUB_STEP_SUMMARY", report(tests).join("\n"));
+    for (const line of annotations(tests ?? [])) {
+      process.stdout.write(`${line}\n`);
     }
-    case "report": {
-      const file = values.results ?? panic(usage);
-      const tests = existsSync(file)
-        ? repeatedTests(JSON.parse(readFileSync(file, "utf-8")))
-        : undefined;
-      appendTo("GITHUB_STEP_SUMMARY", report(tests).join("\n"));
-      for (const line of annotations(tests ?? [])) {
-        process.stdout.write(`${line}\n`);
-      }
-      break;
-    }
-    default:
-      panic(usage);
+  } else {
+    panic(usage);
   }
 }
