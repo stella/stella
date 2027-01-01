@@ -31,7 +31,11 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
-import { CASE_LAW_CONFORMANCE_FIXTURES } from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import {
+  CASE_LAW_CONFORMANCE_FIXTURES,
+  PL_UOKIK_RULING_PDF,
+  plUokikFixture,
+} from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { buildCaseLawFixture } from "@/api/tests/helpers/case-law-parity";
 
 const HELD_TEXTS = {
@@ -161,12 +165,17 @@ const REPLAYED_SOURCES = listSourceRegistrations().flatMap(
   },
 );
 
+const METADATA_FIXTURES = {
+  ...CASE_LAW_CONFORMANCE_FIXTURES,
+  // The file is read again for every shape, so one page stands in for sixteen;
+  // `court-pdf-refusal.test.ts` re-parses the long one.
+  [ADAPTER_KEYS.PL_UOKIK]: () => plUokikFixture({ file: PL_UOKIK_RULING_PDF }),
+} as const satisfies typeof CASE_LAW_CONFORMANCE_FIXTURES;
+
 describe("a stored row's own metadata never fails its re-parse", () => {
   for (const { key, reparseStoredRaw } of REPLAYED_SOURCES) {
     test(`${key}: re-parses every shape the writer stores`, async () => {
-      const decision = await buildCaseLawFixture(
-        CASE_LAW_CONFORMANCE_FIXTURES[key](),
-      );
+      const decision = await buildCaseLawFixture(METADATA_FIXTURES[key]());
       const clean = await reparseStoredRaw(
         storedInput(decision, decision.metadata),
       );
