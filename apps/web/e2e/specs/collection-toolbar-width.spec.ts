@@ -2,17 +2,16 @@
 /// <reference lib="dom" />
 import type { Page } from "@playwright/test";
 
-import { toSafeId } from "@stll/api-contract/safe-id";
-
 import { getStorageKey } from "../../src/consts";
+import {
+  fillCollections,
+  FILLED_ROW,
+  FILLED_TEMPLATE_TAG,
+} from "../helpers/filled-collections";
 import { watchApiActivity } from "../helpers/network";
-import { apiJson, respond } from "../helpers/route-mock";
-import type { ApiOk } from "../helpers/route-mock";
 import { waitForStableGeometry } from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
 import { sweepViewSwitch } from "../helpers/view-switch-sweep";
-
-type Templates = ApiOk<"v1/templates", "get">;
 
 /** Room for the magnifier and a few typed characters. */
 const MIN_SEARCH_WIDTH = 80;
@@ -22,15 +21,50 @@ const MIN_SEARCH_BUTTON_WIDTH = 28;
 /** From here on a search beside a chosen filter is as wide as any other. */
 const FILTERED_ROW_WIDTH = 592;
 
-const PAGES = [
-  { path: "/knowledge", minSearchWidth: MIN_SEARCH_WIDTH },
-  { path: "/knowledge/library", minSearchWidth: MIN_SEARCH_WIDTH },
-  { path: "/knowledge/tools", minSearchWidth: MIN_SEARCH_WIDTH },
-  { path: "/knowledge/templates", minSearchWidth: MIN_SEARCH_WIDTH },
-  { path: "/knowledge/playbooks", minSearchWidth: MIN_SEARCH_WIDTH },
-  { path: "/knowledge/clauses", minSearchWidth: MIN_SEARCH_WIDTH },
-  { path: "/chat/history", minSearchWidth: MIN_SEARCH_WIDTH },
-  { path: "/workspaces", minSearchWidth: MIN_SEARCH_BUTTON_WIDTH },
+type CollectionPage = {
+  path: string;
+  minSearchWidth: number;
+  /** The name of a row the page lists; `null` for stella's own catalogue. */
+  row: string | null;
+};
+
+const PAGES: CollectionPage[] = [
+  {
+    path: "/knowledge",
+    minSearchWidth: MIN_SEARCH_WIDTH,
+    row: FILLED_ROW.template,
+  },
+  {
+    path: "/knowledge/library",
+    minSearchWidth: MIN_SEARCH_WIDTH,
+    row: FILLED_ROW.book,
+  },
+  { path: "/knowledge/tools", minSearchWidth: MIN_SEARCH_WIDTH, row: null },
+  {
+    path: "/knowledge/templates",
+    minSearchWidth: MIN_SEARCH_WIDTH,
+    row: FILLED_ROW.template,
+  },
+  {
+    path: "/knowledge/playbooks",
+    minSearchWidth: MIN_SEARCH_WIDTH,
+    row: FILLED_ROW.playbook,
+  },
+  {
+    path: "/knowledge/clauses",
+    minSearchWidth: MIN_SEARCH_WIDTH,
+    row: FILLED_ROW.clause,
+  },
+  {
+    path: "/chat/history",
+    minSearchWidth: MIN_SEARCH_WIDTH,
+    row: FILLED_ROW.chat,
+  },
+  {
+    path: "/workspaces",
+    minSearchWidth: MIN_SEARCH_BUTTON_WIDTH,
+    row: FILLED_ROW.matter,
+  },
 ];
 // Labels appear when the row's content box reaches 448, 576 and 672; the row
 // is 16 wider (its padding), so 464, 592 and 688 are the tightest widths.
@@ -116,6 +150,58 @@ const misfits = async (page: Page, rows: Row[]) =>
       return found;
     }, rows);
 
+/** Controls of the row, and menus at the end of the list's rows, that a
+ *  clipping ancestor or the window cuts off from sight, at the row's own
+ *  width. */
+const outOfSight = async (page: Page) =>
+  await page
+    .locator("[data-collection-toolbar-end]:visible")
+    .evaluate((end) => {
+      const row = end.parentElement;
+      if (row === null) {
+        throw new TypeError("The toolbar's end slot has no row");
+      }
+      const cut = (control: Element) => {
+        const box = control.getBoundingClientRect();
+        let left = 0;
+        let right = document.documentElement.clientWidth;
+        for (
+          let ancestor = control.parentElement;
+          ancestor !== null;
+          ancestor = ancestor.parentElement
+        ) {
+          if (getComputedStyle(ancestor).overflowX !== "visible") {
+            const clip = ancestor.getBoundingClientRect();
+            left = Math.max(left, clip.left);
+            right = Math.min(right, clip.right);
+          }
+        }
+        return box.left < left - 1 || box.right > right + 1;
+      };
+      const shown = (control: Element) =>
+        control.getClientRects().length > 0 &&
+        control.closest("[inert]") === null;
+      return [
+        ...row.querySelectorAll('button, a, [data-slot="input-group"]'),
+        ...document.querySelectorAll("main li button[aria-haspopup]"),
+      ]
+        .filter((control) => shown(control) && cut(control))
+        .map(
+          (control) =>
+            control.getAttribute("aria-label") ?? control.textContent,
+        );
+    });
+
+const expectInSight = async (page: Page, state: string) => {
+  await expect
+    .configure({ soft: true })
+    .poll(async () => await outOfSight(page), {
+      message: `${state}: controls out of sight`,
+      timeout: 5000,
+    })
+    .toEqual([]);
+};
+
 /** Every action in the row's end slot is named at every width, also where
  *  only its icon shows. */
 const expectNamedActions = async (page: Page, path: string) => {
@@ -140,51 +226,53 @@ const expectNamedActions = async (page: Page, path: string) => {
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-const openSidePanel = async (page: Page, lang: string) => {
+const setLanguage = async (page: Page, lang: string) => {
   await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [
     getStorageKey("i18n"),
     JSON.stringify({ state: { lang }, version: 0 }),
   ] as const);
+};
+
+const openSidePanel = async (page: Page, lang: string) => {
+  await setLanguage(page, lang);
   await page.goto("/knowledge", { waitUntil: "domcontentloaded" });
   await page.locator('[data-slot="inspector-rail"] button').last().click();
 };
 
-const toolbarReady = async (page: Page) => {
+const toolbarReady = async (
+  page: Page,
+  path: string,
+  panel: "open" | "closed" = "open",
+) => {
   await expect(
     page.locator('[data-slot="inspector-panel-header"]'),
-  ).toBeVisible();
+    `${path}: side panel ${panel}`,
+  ).toBeVisible({ visible: panel === "open" });
   await expect(
     page
       .locator("[data-collection-toolbar-end]:visible")
       .locator("button, a")
       .first(),
+    `${path}: toolbar`,
   ).toBeVisible();
 };
 
-const LONG_TAG = "Commercial leases and related guarantees";
-
-const TAGGED_TEMPLATE: Templates["items"][number] = {
-  id: toSafeId<"template">("00000000-0000-4000-8000-000000000001"),
-  name: "Lease",
-  fileName: "lease.docx",
-  fieldCount: 0,
-  sizeBytes: 1,
-  categoryId: null,
-  createdAt: "2026-01-01T00:00:00.000Z",
-  updatedAt: "2026-01-01T00:00:00.000Z",
-  tags: [LONG_TAG],
-  languages: ["en"],
-  whenToUse: null,
-  whenNotToUse: null,
-  authorName: null,
-  authorImage: null,
-  usage: {
-    uses: 0,
-    people: 0,
-    weekly: Array.from({ length: 13 }, () => 0),
-    allTime: { uses: 0, lastUsedAt: null },
-  },
-  updatedBy: null,
+/** Open a page and wait for its toolbar and its rows: a list column can only
+ *  grow once the rows are in it. */
+const openCollection = async (
+  page: Page,
+  { path, row }: CollectionPage,
+  panel: "open" | "closed",
+) => {
+  await page.goto(path, { waitUntil: "domcontentloaded" });
+  await toolbarReady(page, path, panel);
+  const list = page.getByRole("main");
+  await expect(
+    (row === null ? list.getByRole("listitem") : list.getByText(row))
+      .filter({ visible: true })
+      .first(),
+    `${path}: rows`,
+  ).toBeVisible();
 };
 
 const CHOSEN_JURISDICTIONS = 4;
@@ -193,17 +281,34 @@ for (const lang of ["cs", "de"]) {
   test(`collection toolbars fit beside the open side panel (${lang})`, async ({
     page,
   }) => {
+    await fillCollections(page);
     await openSidePanel(page, lang);
-    for (const { path, minSearchWidth } of PAGES) {
-      await page.goto(path, { waitUntil: "domcontentloaded" });
-      await toolbarReady(page);
-      expect
-        .soft(await misfits(page, rowsWithSearch(minSearchWidth)), path)
-        .toEqual([]);
-      await expectNamedActions(page, path);
+    for (const collection of PAGES) {
+      const { path, minSearchWidth } = collection;
+      await test.step(path, async () => {
+        await openCollection(page, collection, "open");
+        await expectInSight(page, path);
+        expect
+          .soft(await misfits(page, rowsWithSearch(minSearchWidth)), path)
+          .toEqual([]);
+        await expectNamedActions(page, path);
+      });
     }
   });
 }
+
+test("collection toolbars are in sight with the side panel closed", async ({
+  page,
+}) => {
+  await fillCollections(page);
+  await setLanguage(page, "cs");
+  for (const collection of PAGES) {
+    await test.step(collection.path, async () => {
+      await openCollection(page, collection, "closed");
+      await expectInSight(page, collection.path);
+    });
+  }
+});
 
 // A kind with a long name in each language, as the view menu shows it.
 for (const { lang, kind } of [
@@ -214,26 +319,13 @@ for (const { lang, kind } of [
   test(`collection toolbars fit with filters chosen (${lang})`, async ({
     page,
   }) => {
-    await page.route(
-      ({ pathname }) => pathname.replace(/\/$/u, "") === "/v1/templates",
-      async (route) => {
-        await respond(
-          route,
-          apiJson("v1/templates", "get", {
-            items: [TAGGED_TEMPLATE],
-            nextCursor: null,
-            limit: 50,
-            templatesCountLimit: 50,
-          }),
-        );
-      },
-    );
+    await fillCollections(page);
     await openSidePanel(page, lang);
 
     await page.goto(`/knowledge/tools?kind=${kind}`, {
       waitUntil: "domcontentloaded",
     });
-    await toolbarReady(page);
+    await toolbarReady(page, "/knowledge/tools");
     await page
       .locator('[data-slot="tools-toolbar"] button[aria-haspopup="dialog"]')
       .click();
@@ -245,19 +337,24 @@ for (const { lang, kind } of [
       await unchosen.first().click();
     }
     await page.keyboard.press("Escape");
+    await expectInSight(page, "tools");
     expect.soft(await misfits(page, FILTERED_ROWS), "tools").toEqual([]);
 
     await page.goto("/knowledge/templates", { waitUntil: "domcontentloaded" });
-    await toolbarReady(page);
+    await toolbarReady(page, "/knowledge/templates");
     await page
-      .getByRole("button", { name: LONG_TAG, exact: true })
+      .getByRole("button", { name: FILLED_TEMPLATE_TAG, exact: true })
       .first()
       .click();
     await expect(
       page
         .locator('[data-slot="templates-toolbar"]')
-        .getByRole("button", { name: LONG_TAG }),
+        .getByRole("button", { name: FILLED_TEMPLATE_TAG }),
     ).toBeVisible();
+    await expect(
+      page.locator("main li button[aria-haspopup]").first(),
+    ).toBeVisible();
+    await expectInSight(page, "templates");
     expect.soft(await misfits(page, FILTERED_ROWS), "templates").toEqual([]);
   });
 }
@@ -271,9 +368,10 @@ for (const path of ["/knowledge", "/knowledge/library", "/knowledge/tools"]) {
     page,
   }) => {
     const api = watchApiActivity(page);
+    await fillCollections(page);
     await openSidePanel(page, "de");
     await page.goto(path, { waitUntil: "domcontentloaded" });
-    await toolbarReady(page);
+    await toolbarReady(page, path);
     // A count that arrives later widens its tab, which would move the change.
     expect(
       await api.waitForQuiet({
