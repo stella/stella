@@ -51,8 +51,10 @@ import {
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 /**
  * A RIS decision stored with its text stays as it is when a later parser
@@ -75,7 +77,7 @@ let db: ReturnType<typeof connect>;
 let fake: FakeS3;
 
 const scopedDb: ScopedDb = async (callback) =>
-  await transactionScopedDb(db)(callback);
+  await createIngestionRoleScopedDb(db)(callback);
 
 beforeAll(async () => {
   client = await createTestPglite();
