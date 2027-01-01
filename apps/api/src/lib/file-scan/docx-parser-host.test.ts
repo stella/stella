@@ -24,6 +24,11 @@ import {
 import { settledWithin, waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
+import { classifyCourtDocxBrakeError } from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
+import {
+  classifyReplayFailure,
+  replayAdapterError,
+} from "@/api/handlers/case-law/ingestion/replay-failure";
 import { ChatError } from "@/api/handlers/chat/errors";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
@@ -138,6 +143,8 @@ const writeFrame = (obj: unknown) => {
   frame.set(payload, 4);
   process.stdout.write(frame);
 };
+
+writeFrame({ ready: true });
 
 let buffered = new Uint8Array(0);
 for await (const chunk of Bun.stdin.stream()) {
@@ -829,9 +836,10 @@ describe("docx-parser-host (binary light lane)", () => {
       } catch (error) {
         err = error;
       }
-      expect(DocumentParserLimitError.is(err)).toBe(true);
-      if (DocumentParserLimitError.is(err)) {
-        expect(err.reason).toBe("timeout");
+      expect(WorkRefusal.is(err)).toBe(true);
+      if (WorkRefusal.is(err)) {
+        expect(err.reason).toBe("busy");
+        expect(err.pool).toBe("docx-light");
       }
       expect(host.stats().workerAlive).toBe(false);
     } finally {
@@ -1414,6 +1422,18 @@ describe("docx-parser-host (binary light lane)", () => {
       expect(Result.isError(failed)).toBe(true);
       if (Result.isError(failed)) {
         expect(SubprocessError.is(failed.error)).toBe(true);
+        if (SubprocessError.is(failed.error)) {
+          expect(failed.error.workerStarted).toBe(false);
+        }
+        expect(
+          classifyReplayFailure(
+            replayAdapterError({
+              stage: "reparse",
+              message: "adapter threw",
+              cause: failed.error,
+            }),
+          ).code,
+        ).toBe("unexpected");
       }
 
       const next = await host.execute({
@@ -1763,6 +1783,197 @@ describe("docx-parser-host (binary light lane)", () => {
         const handlerError = docxParserRefusalHandlerError(result.error);
         expect(handlerError?.status).toBe(503);
         expect(handlerError?.code).toBe("service_busy");
+      }
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("worker that sleeps before ready until timeout answers busy (503 service_busy), not document timeout", async () => {
+    const workerPath = makeTempWorker(`
+      // Never sends { ready: true }; stalls during cold start.
+      await new Promise(() => {});
+    `);
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 150, // timeout under test
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const result = await host.execute({
+        op: "parseDocx",
+        bytes: toAb("SLOW_START"),
+        priority: "interactive",
+      });
+      expect(Result.isError(result)).toBe(true);
+      if (Result.isError(result)) {
+        expect(WorkRefusal.is(result.error)).toBe(true);
+        if (WorkRefusal.is(result.error)) {
+          expect(result.error.reason).toBe("busy");
+          expect(result.error.pool).toBe("docx-light");
+        }
+        const handlerError = docxParserRefusalHandlerError(result.error);
+        expect(handlerError?.status).toBe(503);
+        expect(handlerError?.code).toBe("service_busy");
+        expect(classifyCourtDocxBrakeError(result.error)).toEqual({
+          kind: "rollback",
+        });
+        expect(
+          classifyReplayFailure(
+            replayAdapterError({
+              stage: "reparse",
+              message: "adapter threw",
+              cause: result.error,
+            }),
+          ).code,
+        ).toBe("writer-retryable");
+      }
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("worker that exceeds memory limit before ready answers busy, while ready worker over memory stays document memory limit", async () => {
+    const preReadyOomPath = makeTempWorker(`
+      // Never sends { ready: true }; exhausts memory during boot.
+      const sink: Uint8Array[] = [];
+      while (true) {
+        const block = new Uint8Array(8 * 1024 * 1024);
+        block.fill(1);
+        sink.push(block);
+      }
+    `);
+    const preReadyHost = createRawDocxLightWorkerHost({
+      workerPath: preReadyOomPath,
+      timeoutMs: 10_000,
+      maxRssBytes: 192 * 1024 * 1024,
+    });
+    try {
+      const preResult = await preReadyHost.execute({
+        op: "parseDocx",
+        bytes: toAb("BOOT_OOM"),
+        priority: "background",
+      });
+      expect(Result.isError(preResult)).toBe(true);
+      if (Result.isError(preResult)) {
+        expect(WorkRefusal.is(preResult.error)).toBe(true);
+        if (WorkRefusal.is(preResult.error)) {
+          expect(preResult.error.reason).toBe("busy");
+          expect(preResult.error.pool).toBe("docx-light");
+        }
+        expect(classifyCourtDocxBrakeError(preResult.error)).toEqual({
+          kind: "rollback",
+        });
+      }
+    } finally {
+      preReadyHost.shutdown();
+    }
+
+    // Ready worker over memory stays the document's fault.
+    const readyOomPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const readyHost = createRawDocxLightWorkerHost({
+      workerPath: readyOomPath,
+      timeoutMs: 10_000,
+      maxRssBytes: 192 * 1024 * 1024,
+    });
+    try {
+      const readyResult = await readyHost.execute({
+        op: "parseDocx",
+        bytes: toAb("OOM"),
+        priority: "background",
+      });
+      expect(Result.isError(readyResult)).toBe(true);
+      if (Result.isError(readyResult)) {
+        expect(DocumentParserLimitError.is(readyResult.error)).toBe(true);
+        if (DocumentParserLimitError.is(readyResult.error)) {
+          expect(readyResult.error.reason).toBe("memory");
+        }
+        expect(classifyCourtDocxBrakeError(readyResult.error)).toEqual({
+          kind: "failed",
+          reason: "docx-brake:memory",
+        });
+      }
+    } finally {
+      readyHost.shutdown();
+    }
+  });
+
+  test("worker that closes input at once without ready carries workerStarted false and stops replay as infrastructure", async () => {
+    const workerPath = makeTempWorker(`
+      process.stdin.destroy();
+      process.exit(0);
+    `);
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const result = await host.execute({
+        op: "parseDocx",
+        bytes: toAb("CLOSED_STDIN"),
+        priority: "background",
+        caller: "court",
+      });
+      expect(Result.isError(result)).toBe(true);
+      if (Result.isError(result)) {
+        expect(SubprocessError.is(result.error)).toBe(true);
+        if (SubprocessError.is(result.error)) {
+          expect(result.error.workerStarted).toBe(false);
+        }
+        expect(classifyCourtDocxBrakeError(result.error)).toEqual({
+          kind: "rollback",
+        });
+        expect(
+          classifyReplayFailure(
+            replayAdapterError({
+              stage: "reparse",
+              message: "adapter threw",
+              cause: result.error,
+            }),
+          ).code,
+        ).toBe("unexpected");
+      }
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("worker that sends ready then exits 1 immediately always reports workerStarted true across repeated runs", async () => {
+    const workerPath = makeTempWorker(`
+      import { serialize } from "node:v8";
+      const payload = serialize({ ready: true });
+      const frame = new Uint8Array(4 + payload.byteLength);
+      new DataView(frame.buffer).setUint32(0, payload.byteLength, false);
+      frame.set(payload, 4);
+      process.stdout.write(frame, () => {
+        process.exit(1);
+      });
+    `);
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      for (let i = 0; i < 8; i += 1) {
+        const result = await host.execute({
+          op: "parseDocx",
+          bytes: toAb(`READY_EXIT_${String(i)}`),
+          priority: "background",
+          caller: "court",
+        });
+        expect(Result.isError(result)).toBe(true);
+        if (Result.isError(result)) {
+          expect(SubprocessError.is(result.error)).toBe(true);
+          if (SubprocessError.is(result.error)) {
+            expect(result.error.workerStarted).toBe(true);
+          }
+          expect(classifyCourtDocxBrakeError(result.error)).toEqual({
+            kind: "failed",
+            reason: "docx-brake:crash",
+          });
+        }
       }
     } finally {
       host.shutdown();

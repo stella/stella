@@ -5,7 +5,12 @@ import path from "node:path";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { classifyReplayFailure } from "@/api/handlers/case-law/ingestion/replay-failure";
+import { classifyCourtDocxBrakeError } from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
+import {
+  classifyReplayFailure,
+  replayAdapterError,
+  ReplayWriteError,
+} from "@/api/handlers/case-law/ingestion/replay-failure";
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import { DocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
 import {
@@ -34,7 +39,7 @@ const hashFiles = (files: readonly string[]): string => {
 // are never stranded on an unchanged version string.
 const EXPECTED_WORKER_CODE_FINGERPRINT = {
   revision: 1,
-  sha256: "87a12f3aaa41e32bc35aff89b5fed0cf234012de5fdbbd8f22e8ab9785ae5c58",
+  sha256: "f67a2f00779adbbdb38f5fe056d09ab47117af8c394fe6320f10d212699a23b1",
 } as const;
 
 describe("DOCX parser brake version, replay classification, and court metric isolation", () => {
@@ -97,16 +102,88 @@ describe("DOCX parser brake version, replay classification, and court metric iso
       expect(classified.scope).toBe("row");
     }
 
-    const busyClassified = classifyReplayFailure(
-      new WorkRefusal({
-        message: "busy",
-        reason: "busy",
-        retryAfterMs: 1000,
-        pool: "docx-light",
-      }),
-    );
+    const busy = new WorkRefusal({
+      message: "busy",
+      reason: "busy",
+      retryAfterMs: 1000,
+      pool: "docx-light",
+    });
+    const busyClassified = classifyReplayFailure(busy);
     expect(busyClassified.code).toBe("writer-retryable");
     expect(busyClassified.scope).toBe("systemic");
+
+    // Through the real replay stage wrapper (and write wrapper), a busy worker
+    // must still classify as systemic writer-retryable, never row adapter-exception.
+    const wrappedBusy = replayAdapterError({
+      stage: "reparse",
+      message: "Stored replay adapter threw while re-parsing a decision",
+      cause: busy,
+    });
+    expect(classifyReplayFailure(wrappedBusy).code).toBe("writer-retryable");
+    expect(classifyReplayFailure(wrappedBusy).scope).toBe("systemic");
+
+    const writeWrappedBusy = new ReplayWriteError({
+      message: "write",
+      cause: wrappedBusy,
+    });
+    expect(classifyReplayFailure(writeWrappedBusy).code).toBe(
+      "writer-retryable",
+    );
+    expect(classifyReplayFailure(writeWrappedBusy).scope).toBe("systemic");
+
+    // A document limit wrapped in replayAdapterError remains row-scoped adapter-exception.
+    const wrappedLimit = replayAdapterError({
+      stage: "reparse",
+      message: "Stored replay adapter threw while re-parsing a decision",
+      cause: new DocumentParserLimitError({
+        op: "parseDocx",
+        reason: "memory",
+        message: "memory limit",
+      }),
+    });
+    expect(classifyReplayFailure(wrappedLimit).code).toBe("adapter-exception");
+    expect(classifyReplayFailure(wrappedLimit).scope).toBe("row");
+  });
+
+  test("missing worker script sets workerStarted false, rolls back court brake, and stops replay as infrastructure", async () => {
+    const host = createDocxLightWorkerHost({
+      workerPath: path.join(FILE_SCAN_DIR, "nonexistent-docx-worker-file.js"),
+    });
+    try {
+      const result = await host.execute({
+        op: "parseDocx",
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        priority: "background",
+        caller: "court",
+      });
+      expect(Result.isError(result)).toBe(true);
+      if (Result.isError(result)) {
+        expect(SubprocessError.is(result.error)).toBe(true);
+        if (SubprocessError.is(result.error)) {
+          expect(result.error.workerStarted).toBe(false);
+        }
+        // Court brake rolls back instead of holding the document.
+        expect(classifyCourtDocxBrakeError(result.error)).toEqual({
+          kind: "rollback",
+        });
+        // Replay stops as systemic infrastructure (even through replayAdapterError).
+        const bareReplay = classifyReplayFailure(result.error);
+        expect(bareReplay.code).toBe("unexpected");
+        expect(bareReplay.scope).toBe("systemic");
+
+        const wrappedReplay = classifyReplayFailure(
+          replayAdapterError({
+            stage: "reparse",
+            message: "Stored replay adapter threw while re-parsing a decision",
+            cause: result.error,
+          }),
+        );
+        expect(wrappedReplay.code).toBe("unexpected");
+        expect(wrappedReplay.scope).toBe("systemic");
+      }
+    } finally {
+      host.shutdown();
+    }
   });
 
   test("caller: court does not increment product outcome counters", async () => {
