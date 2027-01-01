@@ -186,35 +186,51 @@ test("a failed export offers a replacement request", async () => {
   expect(requestedPaths).toContain("POST /v1/me/data-exports");
 });
 
-const LATEST_EXPORTS = {
-  none: null,
+const EXPORT_ID = "0199d851-071b-7000-8000-000000000004";
+
+/** The whole quiet line of the row, for every state an export can be in. */
+const ROW_LINES = {
+  none: {
+    latest: null,
+    line: `The personal data from your account in one file. Preparing it takes a few minutes; the link works for an hour. ${OTHER_CHATS}`,
+  },
   requested: {
-    id: "0199d851-071b-7000-8000-000000000004",
-    status: "requested",
+    latest: { id: EXPORT_ID, status: "requested" },
+    line: PREPARING,
   },
   processing: {
-    id: "0199d851-071b-7000-8000-000000000004",
-    status: "processing",
+    latest: { id: EXPORT_ID, status: "processing" },
+    line: PREPARING,
   },
   ready: {
-    id: "0199d851-071b-7000-8000-000000000004",
-    status: "ready",
-    expiresAt: "2099-01-01T12:00:00.000Z",
+    latest: {
+      id: EXPORT_ID,
+      status: "ready",
+      expiresAt: "2099-01-01T12:00:00.000Z",
+    },
+    line: /^Your export is ready; the link works until [^.]+\. What you write in other people's chats is not in this copy\.$/u,
   },
-  failed: { id: "0199d851-071b-7000-8000-000000000004", status: "failed" },
-  expired: { id: "0199d851-071b-7000-8000-000000000004", status: "expired" },
+  // The failure itself stands once, in the alert under this line.
+  failed: {
+    latest: { id: EXPORT_ID, status: "failed" },
+    line: OTHER_CHATS,
+  },
+  expired: {
+    latest: { id: EXPORT_ID, status: "expired" },
+    line: `The link has expired. ${OTHER_CHATS}`,
+  },
 } as const satisfies Record<
   AccountDataExportStatus["status"] | "none",
-  AccountDataExportStatus | null
+  { latest: AccountDataExportStatus | null; line: string | RegExp }
 >;
 
-test.each(Object.entries(LATEST_EXPORTS))(
+test.each(Object.entries(ROW_LINES))(
   "the row says what the copy leaves out: %s",
-  async (_, latest) => {
+  async (_, { latest, line }) => {
     latestExport = latest;
     renderAccountCard();
 
-    expect(await screen.findByText(OTHER_CHATS, { exact: false })).toBeTruthy();
+    expect(await screen.findByText(line)).toBeTruthy();
   },
 );
 
