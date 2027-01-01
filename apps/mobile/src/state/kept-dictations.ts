@@ -165,8 +165,10 @@ type Entry = {
   inFlight: Promise<void> | null;
   /** The field the person asked that retry from, which its text goes to. */
   askedFrom: string | null;
-  /** Its text is open on a screen, and not offered anywhere else. */
-  opened: boolean;
+  /** On its way to a screen that will show it. */
+  handed: boolean;
+  /** How many screens show its text, which is then offered nowhere else. */
+  screens: number;
 };
 
 /** An open field. */
@@ -372,11 +374,27 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
      * A screen shows this text, so no field offers it, until the returned
      * function is called: then it is offered again, unless it was discarded.
      */
-    showing: (id: string) => {
-      setOpened(store, id, true);
-      return () => {
-        setOpened(store, id, false);
-      };
+    showing: (id: string) => showOn(store, id),
+
+    /**
+     * A chat put the text into its draft: it goes once that is `written`,
+     * and is offered again when it could not be.
+     */
+    draftedIn: async (id: string, written: () => Promise<boolean>) => {
+      const close = showOn(store, id);
+      if (await written()) {
+        drop(store, id);
+      }
+      close();
+    },
+
+    /** The screen that shows this text passes it to the next one, which says so with `showing`. */
+    handOn: (id: string) => {
+      const entry = store.entries.get(id);
+      if (entry !== undefined) {
+        entry.handed = true;
+        store.publish();
+      }
     },
 
     stop: () => {
@@ -486,23 +504,40 @@ const recoveredText = (store: Store, id: string): Dictated | undefined => {
     : undefined;
 };
 
-const setOpened = (store: Store, id: string, opened: boolean) => {
+const showOn = (store: Store, id: string) => {
   const entry = store.entries.get(id);
-  if (entry !== undefined && entry.opened !== opened) {
-    entry.opened = opened;
-    store.publish();
+  if (entry === undefined) {
+    return () => undefined;
   }
+  entry.handed = false;
+  entry.screens += 1;
+  store.publish();
+  let over = false;
+  return () => {
+    if (!over) {
+      over = true;
+      entry.screens -= 1;
+      store.publish();
+    }
+  };
 };
 
 const viewsOf = (store: Store): KeptView[] =>
   [...store.entries.values()].flatMap((entry) => {
     const { owners, ownerOf } = store;
-    const { askedFrom, kept, opened, retrying, needsPerson, refusedAgain } =
-      entry;
+    const {
+      askedFrom,
+      kept,
+      retrying,
+      needsPerson,
+      refusedAgain,
+      handed,
+      screens,
+    } = entry;
     const where = standing(store, entry);
     const unbound = where === "unknown";
     const status =
-      opened || where === "elsewhere"
+      handed || screens > 0 || where === "elsewhere"
         ? null
         : statusOf(kept.state, retrying, needsPerson || unbound);
     const owner = askedFrom ?? ownerOf.get(kept.id);
@@ -541,7 +576,8 @@ const newEntry = (kept: KeptDictation, failures: number): Entry => ({
   cancelTimer: null,
   inFlight: null,
   askedFrom: null,
-  opened: false,
+  handed: false,
+  screens: 0,
 });
 
 /** How long a sign-out waits for the phone's files before it asks anyway. */
@@ -785,9 +821,9 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
     store.deps.files.removeRecordings(recovered.id);
   }
   expire(store, entry);
-  entry.opened =
-    owner?.opens === true &&
-    owner.deliver({ ...dictated, keptId: recovered.id }, "kept");
+  if (owner?.opens === true) {
+    entry.handed = owner.deliver({ ...dictated, keptId: recovered.id }, "kept");
+  }
 };
 
 /** Deletes the recordings `before` had that `after` no longer needs. */

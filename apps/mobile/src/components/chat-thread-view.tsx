@@ -142,6 +142,8 @@ const EMPTY_PAGE: Omit<ChatMessagesPage, "place"> = {
 type ThreadProps = {
   /** Dictated text a new conversation's message starts with (`src/app/dictation.tsx`). */
   dictated: string | undefined;
+  /** The kept dictation `dictated` is, if it was one. */
+  keptId?: string | undefined;
   fresh: boolean;
   /** The thread's matter; the server refuses a matter's thread read without it. */
   matterId: string | undefined;
@@ -237,6 +239,7 @@ type ThreadLoad = Load<ChatMessagesPage> & {
 
 const ThreadVisit = ({
   dictated,
+  keptId,
   fresh,
   matterId,
   shareId,
@@ -309,6 +312,7 @@ const ThreadVisit = ({
         fresh: opensNew,
       }}
       dictated={opensNew ? dictated : undefined}
+      keptId={keptId}
       refreshing={refreshing}
       shareId={opensNew ? shareId : undefined}
     >

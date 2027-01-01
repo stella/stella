@@ -19,19 +19,29 @@ const ThreadScreen = () => {
   const colors = useAppColors();
   const t = useTranslations("tabs");
   const { state } = useSession();
-  const { commentId, dictated, fresh, matterId, shareId, threadId, title } =
-    useLocalSearchParams<{
-      /** The comment a notification opened the chat at. */
-      commentId?: string;
-      /** Dictated text the new conversation's message starts with. */
-      dictated?: string;
-      fresh?: string;
-      matterId?: string;
-      /** A share from another app the new conversation starts with. */
-      shareId?: string;
-      threadId: string;
-      title?: string;
-    }>();
+  const {
+    commentId,
+    dictated,
+    fresh,
+    keptId,
+    matterId,
+    shareId,
+    threadId,
+    title,
+  } = useLocalSearchParams<{
+    /** The comment a notification opened the chat at. */
+    commentId?: string;
+    /** Dictated text the new conversation's message starts with. */
+    dictated?: string;
+    fresh?: string;
+    /** The kept dictation `dictated` is. */
+    keptId?: string;
+    matterId?: string;
+    /** A share from another app the new conversation starts with. */
+    shareId?: string;
+    threadId: string;
+    title?: string;
+  }>();
 
   return (
     <SafeAreaView
@@ -59,6 +69,7 @@ const ThreadScreen = () => {
           <ChatThreadView
             dictated={dictated}
             fresh={fresh === "1"}
+            keptId={keptId}
             matterId={matterId}
             shareId={shareId}
             shareInHeader

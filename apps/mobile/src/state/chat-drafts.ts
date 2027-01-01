@@ -32,6 +32,8 @@ export const ownerOf = ({ serverUrl, userId, signInId }: Owner) =>
 export type DraftSnapshot = {
   drafts: ComposerDrafts;
   accepted: () => void;
+  /** Whether the draft as it stands is on the phone, once its write is through. */
+  written: () => Promise<boolean>;
   storage: "available" | "failed" | "unreadable";
 };
 type Slot = {
@@ -71,6 +73,14 @@ export const createChatDrafts = (storage: DraftStorage) => {
   let tail = Promise.resolve();
   const schedule = (operation: () => Promise<void>) => {
     tail = tail.then(operation);
+  };
+
+  const settled = async () => {
+    let pending;
+    do {
+      pending = tail;
+      await pending;
+    } while (pending !== tail);
   };
 
   const forget: BeforeSessionEnd = async (_reason, session) => {
@@ -140,6 +150,7 @@ export const createChatDrafts = (storage: DraftStorage) => {
           publish(created, {
             drafts,
             accepted,
+            written,
             storage: saved ? "available" : "unreadable",
           });
         });
@@ -177,6 +188,11 @@ export const createChatDrafts = (storage: DraftStorage) => {
     };
 
     let newest = 0;
+    let lastWritten = 0;
+    const written = async () => {
+      await settled();
+      return newest > 0 && lastWritten === newest;
+    };
     const save = (entry: Slot, event: "edit" | "accepted") => {
       if (event === "accepted") {
         if (destination === savedThread) {
@@ -217,6 +233,9 @@ export const createChatDrafts = (storage: DraftStorage) => {
             await storage.write(scratch, "");
           }
         });
+        if (saved.isOk()) {
+          lastWritten = version;
+        }
         if (current() !== entry || version !== newest) {
           return;
         }
@@ -246,12 +265,5 @@ export const createChatDrafts = (storage: DraftStorage) => {
     threadId,
   }: Pick<OpenDraft, "fresh" | "session"> & { threadId: string }): boolean =>
     fresh === true && taken.get(ownerOf(session))?.has(threadId) !== true;
-  const settled = async () => {
-    let pending;
-    do {
-      pending = tail;
-      await pending;
-    } while (pending !== tail);
-  };
   return { open, forget, isStartedHere, settled };
 };

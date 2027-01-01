@@ -611,15 +611,8 @@ const NO_KEPT: readonly KeptView[] = [];
 const NO_SUBSCRIPTION = () => () => undefined;
 
 /**
- * A field's part in the kept dictations while it is open, as `owner`: the
- * texts of those it keeps go to `onText`, as `deliver` hands them; it shows
- * its own waiting ones, else those of closed fields of its kind, with a
- * retry and a discard; and it offers the oldest text recovered from a
- * closed field of its kind.
- */
-/**
- * Asks before a recording of no known organization is transcribed in the
- * one signed in to, which it then belongs to.
+ * Asks before a dictation of no known organization is transcribed or pasted
+ * in the one signed in to, which it then belongs to.
  *
  * Only for those kept by an app from before `organizationId` was written.
  * Remove it, with `unbound` and `adopt`, once the oldest app version the
@@ -628,14 +621,25 @@ const NO_SUBSCRIPTION = () => () => undefined;
 const useAskOrganization = () => {
   const t = useTranslations("chat");
   const link = useTranslations("link");
-  return (onYes: () => void) => {
-    Alert.alert(t("dictationAdoptTitle"), t("dictationAdoptMessage"), [
+  return (what: "recording" | "text", onYes: () => void) => {
+    const [title, yes] =
+      what === "recording"
+        ? [t("dictationAdoptTitle"), t("dictationAdopt")]
+        : [t("dictationAdoptPasteTitle"), t("dictationAdoptPaste")];
+    Alert.alert(title, t("dictationAdoptMessage"), [
       { style: "cancel", text: link("cancel") },
-      { onPress: onYes, text: t("dictationAdopt") },
+      { onPress: onYes, text: yes },
     ]);
   };
 };
 
+/**
+ * A field's part in the kept dictations while it is open, as `owner`: the
+ * texts of those it keeps go to `onText`, as `deliver` hands them; it shows
+ * its own waiting ones, else those of closed fields of its kind, with a
+ * retry and a discard; and it offers the oldest text recovered from a
+ * closed field of its kind.
+ */
 const useKeptControls = ({
   kept,
   field,
@@ -728,7 +732,7 @@ const useKeptControls = ({
         retry();
         return;
       }
-      askOrganization(() => {
+      askOrganization("recording", () => {
         kept?.adopt(id);
         retry();
       });
@@ -749,10 +753,21 @@ const useKeptControls = ({
       if (offered === undefined) {
         return;
       }
-      const text = takesOne ? kept?.open(offered.id) : kept?.take(offered.id);
-      if (text !== undefined) {
-        deliver.current(text);
+      const { id, unbound } = offered;
+      const paste = () => {
+        const text = takesOne ? kept?.open(id) : kept?.take(id);
+        if (text !== undefined) {
+          deliver.current(text);
+        }
+      };
+      if (!unbound) {
+        paste();
+        return;
       }
+      askOrganization("text", () => {
+        kept?.adopt(id);
+        paste();
+      });
     },
   };
 };

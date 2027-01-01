@@ -110,6 +110,12 @@ const useDraftDismissal = ({
   });
 
   return {
+    /** The chat takes it over, and lets go once its draft is written. */
+    handOn: () => {
+      if (keptId !== undefined) {
+        kept?.handOn(keptId);
+      }
+    },
     letGo,
     markSending: () => {
       sending.current = true;
@@ -226,7 +232,7 @@ export const DictationText = ({
   });
   const empty = text.trim() === "" || cleaning || preparing;
 
-  const { letGo, markSending } = useDraftDismissal({
+  const { handOn, letGo, markSending } = useDraftDismissal({
     keptId: initial.keptId,
     source,
     unsaved: losesText(draft),
@@ -235,12 +241,13 @@ export const DictationText = ({
 
   const sendToChat = () => {
     markSending();
-    letGo();
+    handOn();
     router.replace({
       pathname: "/thread/[threadId]",
       params: {
         dictated: text.trim(),
         fresh: "1",
+        ...(initial.keptId === undefined ? {} : { keptId: initial.keptId }),
         threadId: randomUUID(),
         title: chat("newChat"),
       },

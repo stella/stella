@@ -70,6 +70,8 @@
   "chat.dictateHoldHint": "Tap to dictate, or hold to dictate until you let go.",
   "chat.dictationAdopt": "Transcribe",
   "chat.dictationAdoptMessage": "It was made before the app was updated. The text will belong to the organization you are signed in to.",
+  "chat.dictationAdoptPaste": "Paste",
+  "chat.dictationAdoptPasteTitle": "Paste this dictation?",
   "chat.dictationAdoptTitle": "Transcribe this recording?",
   "chat.dictationBack": "Back to the dictation",
   "chat.dictationCancel": "Cancel dictation",

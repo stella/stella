@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { TokenError } from "@/connection/errors";
 import { ApiRequestError } from "@/state/api-request";
+import { createChatDrafts } from "@/state/chat-drafts";
 import type { Dictated } from "@/state/dictation";
 
 import { keptDictationSchema, SILENT_NOTICE_MS } from "./dictation-kept";
@@ -391,6 +392,66 @@ describe("a text open on a screen", () => {
     expect(await store.held()).toBe(1);
     release();
     expect(await store.held()).toBe(0);
+  });
+
+  describe("sent to a chat", () => {
+    const destination = {
+      session: ACCOUNT,
+      matterId: undefined,
+      threadId: "thread-1",
+      fresh: true,
+    };
+    /** The chat as it opens with the text, its draft written by `write`. */
+    const sendTo = async (
+      store: ReturnType<typeof setUp>["store"],
+      write: () => Promise<void>,
+    ) => {
+      const chats = createChatDrafts({
+        read: async () => await Promise.resolve(""),
+        write,
+        forget: async () => await Promise.resolve(),
+      });
+      const leave = store.showing("kept-1");
+      store.handOn("kept-1");
+      leave();
+      expect(store.views()).toEqual([]);
+      const editor = chats.open(destination);
+      editor.subscribe(() => undefined);
+      await chats.settled();
+      const chat = editor.snapshot();
+      chat?.drafts.receiveShare({ text: "Once.", attachments: [] });
+      return store.draftedIn(
+        "kept-1",
+        chat?.written ?? (async () => await Promise.resolve(false)),
+      );
+    };
+
+    test("goes once the chat's draft is written", async () => {
+      const { disk, store } = await openedOnScreen();
+      const write = Promise.withResolvers<undefined>();
+      const reached = Promise.withResolvers<undefined>();
+      const done = sendTo(store, async () => {
+        reached.resolve(undefined);
+        await write.promise;
+      });
+      await reached.promise;
+      // The app may end here: a later run still finds it.
+      expect(readBack(disk)).toMatchObject([{ id: "kept-1" }]);
+      expect(store.views()).toEqual([]);
+      write.resolve(undefined);
+      await done;
+      expect(disk.described.size).toBe(0);
+      expect(store.views()).toEqual([]);
+    });
+
+    test("is offered again when that cannot be written", async () => {
+      const { disk, store } = await openedOnScreen();
+      await sendTo(store, async () => {
+        await Promise.reject(new TypeError("synthetic full disk"));
+      });
+      expect(readBack(disk)).toMatchObject([{ id: "kept-1" }]);
+      expect(store.views()).toMatchObject([{ status: "recovered" }]);
+    });
   });
 
   test("is offered when the screen takes none", async () => {

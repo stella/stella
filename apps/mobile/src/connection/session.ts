@@ -289,7 +289,10 @@ export const createAccessTokenSource = ({
       successor !== undefined &&
       sameSessionIdentity(successor, current);
     if (!adopted && sameSession && successor.refreshToken !== presented) {
-      current = successor;
+      current = {
+        ...successor,
+        organizationId: current.organizationId ?? successor.organizationId,
+      };
       return await refresh(true);
     }
     // Only a keychain read as empty or still holding the refused token is

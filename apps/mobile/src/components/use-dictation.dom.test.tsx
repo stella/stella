@@ -266,26 +266,30 @@ const open = async (run: string) => {
   await settled();
 };
 
-test("a recording from before the update is sent only after a yes", async () => {
+/** What an app from before the organization was kept left on the phone. */
+const unbound = (state: object) =>
+  JSON.stringify({
+    id: "old",
+    serverUrl: device.session?.serverUrl,
+    userId: device.session?.userId,
+    field: "document",
+    matterId: null,
+    modelId: null,
+    locale: "en",
+    cleanup: false,
+    keptAt: 1,
+    state,
+  });
+
+test("a recording of no known organization is sent only after a yes", async () => {
   earlier.push(
-    JSON.stringify({
-      id: "old",
-      serverUrl: device.session?.serverUrl,
-      userId: device.session?.userId,
-      field: "document",
-      matterId: null,
-      modelId: null,
-      locale: "en",
-      cleanup: false,
-      keptAt: 1,
-      state: {
-        type: "waiting",
-        refused: false,
-        pieces: [{ type: "audio", file: "0.m4a" }],
-      },
+    unbound({
+      type: "waiting",
+      refused: false,
+      pieces: [{ type: "audio", file: "0.m4a" }],
     }),
   );
-  await open("updated");
+  await open("recording-from-before");
   expect(answers).toHaveLength(0);
   await press(chat.retry);
   expect(answers).toHaveLength(0);
@@ -298,6 +302,28 @@ test("a recording from before the update is sent only after a yes", async () => 
   await settled();
   await settled();
   expect(texts.splice(0)).toEqual(["From before."]);
+  device.agrees = false;
+  earlier.length = 0;
+});
+
+test("a text of no known organization is shown only after a yes", async () => {
+  earlier.push(
+    unbound({
+      type: "recovered",
+      text: "From before.",
+      names: [],
+      recoveredAt: 1,
+    }),
+  );
+  await open("text-from-before");
+  await press(chat.dictationPaste);
+  expect(texts).toEqual([]);
+  expect(await counted()).toBe("1");
+
+  device.agrees = true;
+  await press(chat.dictationPaste);
+  expect(texts.splice(0)).toEqual(["From before."]);
+  device.agrees = false;
   earlier.length = 0;
 });
 

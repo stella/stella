@@ -117,6 +117,32 @@ const token = async (source: ReturnType<typeof createAccessTokenSource>) => {
 };
 
 describe("access tokens", () => {
+  test("a stored session adopted after a refusal does not unlearn the organization", async () => {
+    const memory = memoryStore({ ...SESSION, refreshToken: "refresh-2" });
+    const source = createAccessTokenSource({
+      fetch: async (_input, init) =>
+        await Promise.resolve(
+          String(init?.body).includes("refresh-1")
+            ? Response.json({ error: "invalid_grant" }, { status: 400 })
+            : Response.json({
+                access_token: "opaque",
+                expires_in: 900,
+                token_type: "Bearer",
+              }),
+        ),
+      initialAccess: undefined,
+      now: () => 0,
+      session: { ...SESSION, organizationId: "org-a" },
+      generation: memory.store.generation(),
+      store: memory.store,
+    });
+    expect(await token(source)).toBe("opaque");
+    expect(source.session()).toMatchObject({
+      refreshToken: "refresh-2",
+      organizationId: "org-a",
+    });
+  });
+
   test("the organization is learned once and never replaced", async () => {
     const inOrganization = (organization: string, sub = "user-1") =>
       `e30.${Buffer.from(JSON.stringify({ sub, org_id: organization })).toString("base64url")}.`;
