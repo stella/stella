@@ -156,12 +156,12 @@ export const LocalRunQuestionCard = ({
                 ...questions.map(({ prompt }) => prompt),
               ].join(" "),
             },
-      )}
-      className={cn(
-        "my-1 rounded-lg border text-sm",
-        isDone
-          ? "bg-muted-subtle border-transparent"
-          : "border-border bg-muted-subtle",
+        cn(
+          "my-1 rounded-lg border text-sm",
+          isDone
+            ? "bg-muted-subtle border-transparent"
+            : "border-border bg-muted-subtle",
+        ),
       )}
       data-local-run-question={pause.interruptId}
     >

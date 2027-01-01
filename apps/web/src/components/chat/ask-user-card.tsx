@@ -751,12 +751,12 @@ export const AskUserCard = ({
                 ...input.questions.map((_, index) => questionId(index)),
               ].join(" "),
             },
-      )}
-      className={cn(
-        "my-1 rounded-lg border text-sm",
-        isDone
-          ? "bg-muted-subtle border-transparent"
-          : "border-border bg-muted-subtle",
+        cn(
+          "my-1 rounded-lg border text-sm",
+          isDone
+            ? "bg-muted-subtle border-transparent"
+            : "border-border bg-muted-subtle",
+        ),
       )}
     >
       {/* Header */}

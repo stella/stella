@@ -160,7 +160,7 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
-import { awaitsReader, firstAnswer } from "@/hooks/chat-question-focus";
+import { awaitsReader } from "@/hooks/chat-question-focus";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -799,12 +799,14 @@ const ApprovalCardFrame = ({
   labelledBy: string;
 }) => (
   <div
-    {...awaitsReader(awaits === null ? null : { id: awaits, labelledBy })}
-    className={cn(
-      "my-1 rounded-lg border text-sm",
-      asksForDecision
-        ? "border-border bg-muted-subtle"
-        : "bg-muted-subtle border-transparent",
+    {...awaitsReader(
+      awaits === null ? null : { id: awaits, labelledBy },
+      cn(
+        "my-1 rounded-lg border text-sm",
+        asksForDecision
+          ? "border-border bg-muted-subtle"
+          : "bg-muted-subtle border-transparent",
+      ),
     )}
   >
     {children}
@@ -1152,18 +1154,17 @@ export const ToolApprovalCard = ({
         )}
       </div>
 
-      <div id={askedId}>
-        <ToolApprovalSummary
-          activeFileName={activeFileName}
-          browserSite={browserApproval.site}
-          externalInput={showsExternalInput ? externalInput : undefined}
-          waitingInput={waitingInput}
-          isAwaitingDecision={isAwaitingDecision}
-          part={part}
-          scope={scope}
-          providerName={externalMcpProviderName ?? label}
-        />
-      </div>
+      <ToolApprovalSummary
+        activeFileName={activeFileName}
+        askedId={askedId}
+        browserSite={browserApproval.site}
+        externalInput={showsExternalInput ? externalInput : undefined}
+        waitingInput={waitingInput}
+        isAwaitingDecision={isAwaitingDecision}
+        part={part}
+        scope={scope}
+        providerName={externalMcpProviderName ?? label}
+      />
       <ApprovalReason asked={asked} />
       {scope !== null && (
         <ApprovalScope answers={answersSentTo(offered)} scope={scope} />
@@ -1304,7 +1305,6 @@ const ApprovalAnswers = ({
             <Button
               disabled={blockReason !== null}
               disabledReason={blockReason}
-              {...firstAnswer}
               onClick={containedEventHandler(() => {
                 handleApprove(approvalId, name);
               })}
@@ -1380,6 +1380,7 @@ const ValidatedInputSummary = ({
 
 const ToolApprovalSummary = ({
   activeFileName,
+  askedId,
   browserSite,
   externalInput,
   isAwaitingDecision,
@@ -1389,6 +1390,8 @@ const ToolApprovalSummary = ({
   waitingInput,
 }: {
   activeFileName: string | undefined;
+  /** The id for what the card asks, which names it. */
+  askedId: string;
   browserSite: string | null;
   externalInput: unknown;
   waitingInput: WaitingInputView;
@@ -1419,8 +1422,10 @@ const ToolApprovalSummary = ({
   // so its summary shows also where the conversation holds no arguments.
   const waitsForService =
     isAwaitingDecision && !isRunToolCall && isExternalMcpToolName(name);
+  const showsSentInput = externalInput !== undefined || waitsForService;
   return (
-    <>
+    // Beside what a call sends, its question alone says what the card asks.
+    <div id={showsSentInput ? undefined : askedId}>
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
       {!isRunToolCall && (
         <ValidatedInputSummary activeFileName={activeFileName} part={part} />
@@ -1438,8 +1443,9 @@ const ToolApprovalSummary = ({
           site={browserSite}
         />
       )}
-      {(externalInput !== undefined || waitsForService) && (
+      {showsSentInput && (
         <SentInputSummary
+          askedId={askedId}
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
           isRunToolCall={isRunToolCall}
@@ -1458,7 +1464,7 @@ const ToolApprovalSummary = ({
         <LocalRunInputSummary input={input} />
       )}
       <LocalRunToolSummary input={input} name={name} scope={scope} />
-    </>
+    </div>
   );
 };
 
@@ -2343,6 +2349,7 @@ const SentInputSummary = ({
   waitingInput,
   ...call
 }: {
+  askedId: string;
   input: unknown;
   isAwaitingDecision: boolean;
   isRunToolCall: boolean;
@@ -2371,6 +2378,7 @@ const SentInputSummary = ({
 };
 
 const ExternalMcpInputSummary = ({
+  askedId,
   input,
   isAwaitingDecision,
   isRunToolCall,
@@ -2378,6 +2386,7 @@ const ExternalMcpInputSummary = ({
   placeholders = "none",
   providerName,
 }: {
+  askedId: string;
   input: unknown;
   isAwaitingDecision: boolean;
   /** A run sends every argument to the tool as given, whatever its name. */
@@ -2402,7 +2411,7 @@ const ExternalMcpInputSummary = ({
   return (
     <div className="border-border-subtle space-y-2 border-t px-3 py-2">
       {isAwaitingDecision && (
-        <div>
+        <div id={askedId}>
           <p className="text-sm font-medium">
             {toolName === null
               ? t("chat.approval.externalMcpQuestion", {

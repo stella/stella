@@ -433,12 +433,12 @@ export const RequestSecretCard = ({
   return (
     <section
       aria-label={t("chat.requestSecret.title")}
-      className="bg-muted-subtle my-3 max-w-xl rounded-xl p-4"
       data-slot="request-secret-card"
       {...awaitsReader(
         asksInput
           ? { id: part.id, labelledBy: `${titleId} ${purposeId}` }
           : null,
+        "bg-muted-subtle my-3 max-w-xl rounded-xl p-4",
       )}
     >
       <div className="flex items-center gap-2 text-sm font-medium">

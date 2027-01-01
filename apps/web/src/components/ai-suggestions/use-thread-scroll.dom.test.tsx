@@ -61,6 +61,7 @@ const Chat = ({
                   question === null
                     ? null
                     : { id: question, labelledBy: "asks" },
+                  "",
                 )}
               />
             </div>

@@ -23,6 +23,8 @@ const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 const { ConversationContent, ConversationScrollProvider } =
   await import("@/components/ai-elements/conversation");
+const { awaitsReader, giveFocusToQuestions } =
+  await import("@/hooks/chat-question-focus");
 const { CHAT_THREAD_SCROLL_SLOT, useThreadScroll } =
   await import("@/components/ai-suggestions/use-thread-scroll");
 
@@ -46,13 +48,39 @@ const pending = (id: string) =>
 const asksToSearch = (name: string) =>
   name.includes(messages.chat.approval.externalMcpDescription);
 
-/** A key goes to the focused element; Enter and space press a button. */
-const press = (key: string) => {
+/** A key goes to the focused element; Enter and space press a button, also
+ *  each time a key that is held repeats. */
+const press = (key: string, { repeat = false } = {}) => {
   const target = document.activeElement ?? document.body;
-  fireEvent.keyDown(target, { key });
-  if (target instanceof HTMLButtonElement && (key === "Enter" || key === " ")) {
+  const goesOn = fireEvent.keyDown(target, { key, repeat });
+  if (
+    goesOn &&
+    target instanceof HTMLButtonElement &&
+    (key === "Enter" || key === " ")
+  ) {
     fireEvent.click(target);
   }
+};
+
+const cardsIn = (chat: HTMLElement) =>
+  within(chat).getAllByRole("group", { name: asksToSearch });
+
+const allowIn = (chat: HTMLElement) =>
+  within(chat).getByRole("button", { name: messages.chat.approval.allowOnce });
+
+/** Takes the focus along the stops of the Tab key to "Allow once". */
+const tabToAllow = (card: HTMLElement | undefined) => {
+  if (card === undefined) {
+    throw new TypeError("No question waits");
+  }
+  expect(document.activeElement).toBe(card);
+  const stops = Array.from(
+    card.querySelectorAll<HTMLElement>("button, a[href], input, textarea"),
+  ).filter(({ tabIndex }) => tabIndex >= 0);
+  const allow = allowIn(card);
+  expect(stops).toContain(allow);
+  act(() => allow.focus());
+  expect(document.activeElement).toBe(allow);
 };
 
 /** The chat gives the focus once the commit that drew its cards is over. */
@@ -102,7 +130,7 @@ const chatWith = (field: ReactNode, held?: () => boolean) => {
   const view = render(page(null));
   return {
     answered,
-    ask: async (call: string) => {
+    ask: async (call: string | null) => {
       view.rerender(page(call));
       await settled();
     },
@@ -141,22 +169,78 @@ for (const [name, field] of Object.entries(FIELDS)) {
   });
 }
 
-test("with no field in use, the question takes the focus", async () => {
-  const { ask, view } = chatWith(FIELDS["a text field"]);
+test("with no field in use, the question's card takes the focus, and Tab and Enter allow", async () => {
+  const { answered, ask, view } = chatWith(FIELDS["a text field"]);
   await ask("first");
-  expect(document.activeElement).toBe(
-    view.getByRole("button", { name: messages.chat.approval.allowOnce }),
-  );
+  const [card] = cardsIn(view.container);
+  tabToAllow(card);
+  press("Enter");
+  expect(answered).toEqual([engineApprovalId("first")]);
 });
 
-test("a question that cannot be allowed yet takes the focus too, and allows nothing", async () => {
+test("the name of the question leaves out its controls", async () => {
+  const { ask, view } = chatWith(FIELDS["a text field"]);
+  await ask("first");
+  const details = view.getByRole("button", {
+    name: messages.common.showDetails,
+  });
+  const [card] = cardsIn(view.container);
+  expect(card?.contains(details)).toBe(true);
+  expect(
+    view.queryByRole("group", {
+      name: (name) => name.includes(messages.common.showDetails),
+    }),
+  ).toBeNull();
+});
+
+for (const key of ["Enter", " "]) {
+  const keyName = key === " " ? "Space" : key;
+  test(`${keyName} on the focused card answers nothing, held or pressed again`, async () => {
+    const { answered, ask, view } = chatWith(FIELDS["a text field"]);
+    press(key);
+    await ask("first");
+    for (let repeat = 0; repeat < 3; repeat++) {
+      press(key, { repeat: true });
+    }
+    press(key);
+    expect(answered).toEqual([]);
+    const [card] = cardsIn(view.container);
+    expect(document.activeElement).toBe(card ?? null);
+  });
+
+  test(`a repeated ${keyName} answers nothing, a new press does`, async () => {
+    const { answered, ask, view } = chatWith(FIELDS["a text field"]);
+    await ask("first");
+    const [first] = cardsIn(view.container);
+    tabToAllow(first);
+    press(key);
+    expect(answered).toEqual([engineApprovalId("first")]);
+
+    // The next question comes once the first one is gone.
+    await ask(null);
+    expect(document.activeElement).toBe(document.body);
+    press(key, { repeat: true });
+    await ask("second");
+    press(key, { repeat: true });
+    const [second] = cardsIn(view.container);
+    tabToAllow(second);
+    press(key, { repeat: true });
+    expect(answered).toEqual([engineApprovalId("first")]);
+
+    press(key);
+    expect(answered).toEqual(["first", "second"].map(engineApprovalId));
+  });
+}
+
+test("a question that cannot be allowed yet gives its card the focus too, and allows nothing", async () => {
   const { answered, ask, view } = chatWith(FIELDS["a text field"], () => true);
   await ask("first");
   const allow = view.getByRole("button", {
     name: messages.chat.approval.allowOnce,
   });
   expect(isDisabledControl(allow)).toBe(true);
-  expect(document.activeElement).toBe(allow);
+  const [card] = cardsIn(view.container);
+  tabToAllow(card);
   press("Enter");
   expect(answered).toEqual([]);
 });
@@ -187,12 +271,11 @@ const scrollingChat = () => {
   );
 };
 
-test("a chat opened with a question that waits gives it the focus", async () => {
+test("a chat opened with a question that waits gives its card the focus", async () => {
   const view = render(scrollingChat()("first"));
   await settled();
-  expect(document.activeElement).toBe(
-    view.getByRole("button", { name: messages.chat.approval.allowOnce }),
-  );
+  const [card] = cardsIn(view.container);
+  tabToAllow(card);
 });
 
 for (const [name, shown] of [
@@ -209,11 +292,9 @@ for (const [name, shown] of [
       view.rerender(chat(...calls));
       await settled();
     }
-    const [first, second] = view.getAllByRole("button", {
-      name: messages.chat.approval.allowOnce,
-    });
+    const [first, second] = cardsIn(view.container);
     expect(second).toBeDefined();
-    expect(document.activeElement).toBe(first ?? null);
+    tabToAllow(first);
   });
 }
 
@@ -233,9 +314,6 @@ test("a question the reader is not taken to leaves the focus where it is", async
   fireEvent.wheel(box, { deltaY: -20 });
   view.rerender(chat("first"));
   await settled();
-  const allow = view.getByRole("button", {
-    name: messages.chat.approval.allowOnce,
-  });
   expect(document.activeElement).toBe(document.body);
 
   // Back at the end, the next one takes it.
@@ -243,14 +321,9 @@ test("a question the reader is not taken to leaves the focus where it is", async
   fireEvent.scroll(box);
   view.rerender(chat("second"));
   await settled();
-  expect(document.activeElement).not.toBe(allow);
-  expect(document.activeElement).toBe(
-    view.getByRole("button", { name: messages.chat.approval.allowOnce }),
-  );
+  const [card] = cardsIn(view.container);
+  tabToAllow(card);
 });
-
-const allowIn = (chat: HTMLElement) =>
-  within(chat).getByRole("button", { name: messages.chat.approval.allowOnce });
 
 const VIEW_HEIGHT = 300;
 
@@ -371,14 +444,12 @@ test("a chat that opens beside another one gives its own question the focus", as
   );
   const view = render(page("one"));
   await settled();
-  expect(document.activeElement).toBe(
-    allowIn(view.getByRole("region", { name: "one" })),
-  );
+  const [one] = cardsIn(view.getByRole("region", { name: "one" }));
+  tabToAllow(one);
   view.rerender(page("one", "two"));
   await settled();
-  expect(document.activeElement).toBe(
-    allowIn(view.getByRole("region", { name: "two" })),
-  );
+  const [two] = cardsIn(view.getByRole("region", { name: "two" }));
+  tabToAllow(two);
 });
 
 test("a message that takes the reader to the end gives its question the focus", async () => {
@@ -392,9 +463,8 @@ test("a message that takes the reader to the end gives its question the focus", 
     }
     view.rerender(dockedChat({ calls: ["first"], lastMessageId: "sent" }));
     await settled();
-    expect(document.activeElement).toBe(
-      view.getByRole("button", { name: messages.chat.approval.allowOnce }),
-    );
+    const [card] = cardsIn(view.container);
+    tabToAllow(card);
   } finally {
     restore();
   }
@@ -411,10 +481,8 @@ const answerFirst = async (before: () => void) => {
   );
   const view = render(page("first", "second"));
   await settled();
-  const [first] = view.getAllByRole("button", {
-    name: messages.chat.approval.allowOnce,
-  });
-  expect(document.activeElement).toBe(first ?? null);
+  const [first] = cardsIn(view.container);
+  tabToAllow(first);
   await act(async () => before());
   view.rerender(page("second"));
   await settled();
@@ -446,7 +514,7 @@ test("the next question takes no focus the reader let go of", async () => {
   expect(document.activeElement).toBe(document.body);
 });
 
-test("a key still held down as the first question is answered allows nothing on the next one", async () => {
+test("a key that repeats as the first question is answered allows nothing on the next one", async () => {
   const answered: string[] = [];
   const queryClient = new QueryClient();
   const Chat = () => {
@@ -483,8 +551,10 @@ test("a key still held down as the first question is answered allows nothing on 
   };
   const view = render(<Chat />);
   await settled();
-  for (let repeat = 0; repeat < 5; repeat++) {
-    press("Enter");
+  const [first] = cardsIn(view.container);
+  tabToAllow(first);
+  for (let presses = 0; presses < 5; presses++) {
+    press("Enter", { repeat: presses > 0 });
     await settled();
   }
   expect(answered).toEqual([engineApprovalId("first")]);
@@ -551,22 +621,30 @@ for (const [name, steps, focused] of [
       );
       await settled();
     }
-    expect(document.activeElement).toBe(
-      allowIn(view.getByRole("region", { name: `Chat ${focused}` })),
+    const [card] = cardsIn(
+      view.getByRole("region", { name: `Chat ${focused}` }),
     );
+    tabToAllow(card);
   });
 }
 
 test("a chat closed before it gave the focus gives none", async () => {
-  const chat = scrollingChat();
-  const view = render(chat());
-  await settled();
-  // The card goes out of the page in the same breath, but stays in reach.
-  view.rerender(chat("first"));
-  const allow = allowIn(view.container);
-  view.unmount();
-  document.body.append(allow);
+  const view = render(
+    <div>
+      <div {...awaitsReader({ id: "first", label: "Question" }, "")} />
+    </div>,
+  );
+  const card = view.getByRole("group", { name: "Question" });
+  const content = card.parentElement ?? document.body;
+  const open = () =>
+    giveFocusToQuestions({ content, showsQuestion: () => true });
+  // The card stays in the chat's content.
+  open()();
   await settled();
   expect(document.activeElement).toBe(document.body);
-  allow.remove();
+
+  const close = open();
+  await settled();
+  expect(document.activeElement).toBe(card);
+  close();
 });

@@ -26,6 +26,7 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AskUserCard } = await import("@/components/chat/ask-user-card");
+const { giveFocusToQuestions } = await import("@/hooks/chat-question-focus");
 const { createShownQuestionAnswers } =
   await import("@/components/chat/chat-question-answers.test-fixtures");
 const { askUserCardDrafts, createQuestionPicks } =
@@ -150,7 +151,7 @@ const selectedCount = (count: number) =>
   count === 1 ? "1 selected" : `${String(count)} selected`;
 
 test("the card waits on the reader, by its questions, until it is answered", async () => {
-  const { show } = mountCard(pendingPart(input.questions));
+  const { show, view } = mountCard(pendingPart(input.questions));
   const card = screen.getByRole("group", {
     name: [
       messages.chat.tool["ask-user"],
@@ -160,6 +161,14 @@ test("the card waits on the reader, by its questions, until it is answered", asy
   });
   expect(card.dataset["awaitsReader"]).toBe("tool-call-ask-user");
   expect(card.tabIndex).toBe(-1);
+
+  const closeChat = giveFocusToQuestions({
+    content: view.container,
+    showsQuestion: () => true,
+  });
+  await act(async () => {});
+  expect(document.activeElement).toBe(card);
+  closeChat();
 
   await show(
     answeredPart([

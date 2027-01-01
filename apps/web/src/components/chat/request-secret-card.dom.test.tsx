@@ -30,6 +30,7 @@ const { ChatApprovalContext } =
   await import("@/components/chat/chat-approval-context");
 const { RequestSecretCard } =
   await import("@/components/chat/request-secret-card");
+const { giveFocusToQuestions } = await import("@/hooks/chat-question-focus");
 
 type RequestSecretPart = Extract<
   RegisteredChatUIToolCallPart,
@@ -151,6 +152,14 @@ describe("request secret card", () => {
     });
     expect(card.dataset["awaitsReader"]).toBe("sample-request-call");
     expect(card.tabIndex).toBe(-1);
+
+    const closeChat = giveFocusToQuestions({
+      content: view.container,
+      showsQuestion: () => true,
+    });
+    await act(async () => {});
+    expect(document.activeElement).toBe(card);
+    closeChat();
 
     await act(async () =>
       view.rerender(

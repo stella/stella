@@ -1,8 +1,15 @@
 import { focusUnlessWriting } from "@stll/ui/editable-target";
+import { cn } from "@stll/ui/utils";
 
 const AWAITS_READER = "data-awaits-reader";
-const FIRST_ANSWER = "data-first-answer";
 const CHAT_END = "data-chat-end";
+
+/** What a key presses inside a card. */
+const PRESSED_BY_KEYS = "a, button, [role='button'], [role='checkbox']";
+
+/** The ring of every control of @stll/ui, which a card shows after a key. */
+const QUESTION_RING_CLASS =
+  "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
 
 /** Tells the chat around a card that the card started or stopped waiting. */
 const WAITING_CHANGED = "stll:waiting-changed";
@@ -15,11 +22,14 @@ type WaitingCard = {
   | { /** The ids of the elements that say so. */ labelledBy: string }
 );
 
-/** Spread on a card while it waits on the reader. The chat stops at it, and
- *  can give it the focus; the Tab key passes it by. */
-export const awaitsReader = (waiting: WaitingCard | null) => {
+/** Spread on a card, with its `className`. While it waits on the reader, the
+ *  chat stops at it and can give it the focus; the Tab key passes it by. */
+export const awaitsReader = (
+  waiting: WaitingCard | null,
+  className: string,
+) => {
   if (waiting === null) {
-    return {};
+    return { className };
   }
   const tellChat = (card: HTMLElement | null) => {
     card?.dispatchEvent(new Event(WAITING_CHANGED, { bubbles: true }));
@@ -35,13 +45,11 @@ export const awaitsReader = (waiting: WaitingCard | null) => {
         tellChat(card);
       };
     },
+    className: cn(className, QUESTION_RING_CLASS),
     role: "group" as const,
     tabIndex: -1,
   };
 };
-
-/** Spread on the answer that takes the focus as its question starts to wait. */
-export const firstAnswer = { [FIRST_ANSWER]: "" } as const;
 
 /** Spread on an empty box right after the chat's content. */
 export const chatEnd = { [CHAT_END]: "", tabIndex: -1 } as const;
@@ -73,10 +81,10 @@ type QuestionFocusOptions = {
 };
 
 /**
- * Gives the focus to the first question that waits in `content`, unless the
- * person writes: to its first answer as it starts to wait, and to the card
- * itself once the question that held the focus is answered, so that a key
- * still held down answers nothing.
+ * Gives the focus to the card of the first question that waits in `content`,
+ * unless the person writes: as it starts to wait, and once the question that
+ * held the focus is answered. The card itself does nothing on Enter or space,
+ * and its controls take a new press only, no repeated key.
  *
  * The chat does this, not the card: only the chat knows its reader. It decides
  * once the commit that drew the card is over, when it knows them for sure.
@@ -136,13 +144,8 @@ export const giveFocusToQuestions = ({
     ) {
       return;
     }
-    focusUnlessWriting(
-      isAnswered
-        ? first.card
-        : first.card.querySelector<HTMLElement>(`[${FIRST_ANSWER}]`),
-      // The chat brings its card into view.
-      { preventScroll: true },
-    );
+    // The chat brings its card into view.
+    focusUnlessWriting(first.card, { preventScroll: true });
   };
   const decideAfterCommit = () => {
     queueMicrotask(decide);
@@ -171,14 +174,30 @@ export const giveFocusToQuestions = ({
       }
     });
   };
+  const onKeyDown = (event: Event) => {
+    if (
+      event instanceof KeyboardEvent &&
+      event.repeat &&
+      (event.key === "Enter" || event.key === " ") &&
+      event.target instanceof Element &&
+      event.target.closest(PRESSED_BY_KEYS) !== null &&
+      cardAround(event.target) !== null
+    ) {
+      event.preventDefault();
+      // A control may answer on the key itself.
+      event.stopPropagation();
+    }
+  };
   page.addEventListener("focusin", onFocusIn);
   page.addEventListener("focusout", onFocusOut);
   content.addEventListener(WAITING_CHANGED, decideAfterCommit);
+  content.addEventListener("keydown", onKeyDown, { capture: true });
   decideAfterCommit();
   return () => {
     stage = "closed";
     page.removeEventListener("focusin", onFocusIn);
     page.removeEventListener("focusout", onFocusOut);
     content.removeEventListener(WAITING_CHANGED, decideAfterCommit);
+    content.removeEventListener("keydown", onKeyDown, { capture: true });
   };
 };

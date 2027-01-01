@@ -996,3 +996,139 @@ for (const [what, { after, before, names }] of Object.entries(
     });
   }
 }
+
+/** The question that waits, as the chat gives it the focus. */
+const waitingCard = (chat: Locator) => chat.locator("[data-awaits-reader]");
+
+/** The Tab key from the card to `control`. */
+const tabTo = async (control: Locator) => {
+  const focused = async () =>
+    await control.evaluate((element) => element === document.activeElement);
+  for (let presses = 0; presses < 8 && !(await focused()); presses++) {
+    await control.page().keyboard.press("Tab");
+  }
+  await expect(control).toBeFocused();
+};
+
+/** How far the ring of a focused control reaches outside its box. */
+const RING_PX = 3;
+
+/** What is left of the room around `card` in each box that cuts it off. */
+const roomForRing = async (card: Locator) =>
+  await card.evaluate((element) => {
+    const own = element.getBoundingClientRect();
+    const rooms: number[] = [];
+    for (
+      let box = element.parentElement;
+      box !== null;
+      box = box.parentElement
+    ) {
+      const style = getComputedStyle(box);
+      const area = box.getBoundingClientRect();
+      if (style.overflowX !== "visible") {
+        rooms.push(own.left - area.left, area.right - own.right);
+      }
+      if (style.overflowY !== "visible") {
+        rooms.push(own.top - area.top, area.bottom - own.bottom);
+      }
+    }
+    return Math.min(...rooms);
+  });
+
+const shadowOf = async (control: Locator) =>
+  await control.evaluate((element) => getComputedStyle(element).boxShadow);
+
+for (const key of ["Space", "Enter"] as const) {
+  for (const name of ["full page", "document chat"] as const) {
+    test(`${name}: a question gives its card the focus, where ${key} answers nothing; Tab and Enter allow`, async ({
+      chatIds,
+      page,
+      world,
+    }) => {
+      const { open, ownChatId } = CHATS[name];
+      await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
+      const askNow = await holdQuestion(page);
+      const chat = await open(page, world);
+      await askIn(chat);
+      const sent = chat.getByText(MOCK_CHAT_PROMPT.askApproval);
+      await expect(sent).toBeInViewport(ready);
+      // Nobody writes now.
+      await sent.click();
+      await expect(messageField(chat)).not.toBeFocused();
+
+      await page.keyboard.down(key);
+      await askNow();
+      const card = waitingCard(chat);
+      await expect(card).toBeFocused(ready);
+      const chatId = await ownChatId?.(page);
+      if (chatId) {
+        chatIds.add(chatId);
+      }
+      const allow = chat.getByRole("button", { name: allowOnce, exact: true });
+      // Playwright repeats a key that is down already.
+      await page.keyboard.down(key);
+      await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      await page.keyboard.press(key);
+      await settled(page);
+      await expect(card).toBeFocused();
+      await expect(allow).toBeVisible();
+
+      // The key was the last thing used, so the card shows the ring of every
+      // control, and nothing cuts it off.
+      const scroller = await scrollerOf(card);
+      await scroller.atRest();
+      expect(await roomForRing(card)).toBeGreaterThanOrEqual(RING_PX);
+      const ring = await shadowOf(card);
+
+      await page.keyboard.down(key);
+      await tabTo(allow);
+      expect(ring).not.toBe("none");
+      expect(await shadowOf(card)).not.toBe(ring);
+      await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      await settled(page);
+      await expect(allow).toBeFocused();
+
+      await page.keyboard.press("Enter");
+      await expect(allow).toHaveCount(0, ready);
+      await expect(
+        chat.getByRole("button", {
+          name: messages.common.regenerate,
+          exact: true,
+        }),
+      ).toBeVisible(ready);
+    });
+  }
+}
+
+test("full page: the next question gives its card the focus once the first one is answered, and a repeated key answers nothing", async ({
+  chatIds,
+  page,
+}) => {
+  const chat = await CHATS["full page"].open(page);
+  await askIn(chat, MOCK_CHAT_PROMPT.twoQuestions);
+  const card = waitingCard(chat);
+  await expect(card).toBeVisible(ready);
+  chatIds.add(await CHATS["full page"].ownChatId(page));
+  const answer = chat.getByPlaceholder("Your answer");
+  await answer.fill("Buyer");
+  const first = await card.getAttribute("data-awaits-reader");
+
+  await page.keyboard.down("Enter");
+  await expect(card).not.toHaveAttribute(
+    "data-awaits-reader",
+    first ?? "",
+    ready,
+  );
+  await expect(card).toBeFocused(ready);
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await settled(page);
+  await expect(card).toBeFocused();
+
+  await tabTo(answer);
+  await page.keyboard.type("Czech law");
+  await page.keyboard.press("Enter");
+  await expect(chat.getByText("Done.", { exact: true })).toBeVisible(ready);
+});
