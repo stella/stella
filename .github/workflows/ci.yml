@@ -5571,7 +5571,7 @@ jobs:
       )
     runs-on: ubuntu-24.04
     # Passing runs take 7 to 9 min (the three bundles about 5 to 7). The
-    # Android project and its keyboard's tests add up to 10 min each.
+    # Android project and its modules add up to 10 min each.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -5604,7 +5604,7 @@ jobs:
         run: bash apps/mobile/scripts/configure-android.sh
 
       # A pinned run may select a commit that predates this script.
-      - name: Test the Android keyboard
+      - name: Compile the Android modules and test the keyboard
         if: >-
           needs.ci-plan.outputs.android_configure_required == 'true'
           && (github.event_name != 'workflow_dispatch' || hashFiles('apps/mobile/scripts/test-android-keyboard.sh') != '')
