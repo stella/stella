@@ -29,6 +29,9 @@ const USER_ID = toSafeId<"user">("00000000-0000-4000-8000-000000000002");
 const MATTER_ID = brandPersistedWorkspaceId(
   "01a0df7d-c93a-7105-99f9-c66cf1b14d01",
 );
+const UNSHOWN_MATTER_ID = brandPersistedWorkspaceId(
+  "01a0df7d-c93a-7105-99f9-c66cf1b14d02",
+);
 
 const snapshot = createFeatureAccessSnapshot({
   organizationId: ORGANIZATION_ID,
@@ -214,6 +217,17 @@ describe(SEARCH_MEMORY_TOOL_NAME, () => {
               workspaceId: null,
               sourceDataWorkspaceIds: [MATTER_ID],
               content: "Use OSCOLA for the lease.",
+              updatedAt: new Date("2026-12-14T12:00:00.000Z"),
+            },
+            {
+              id: toSafeId<"aiMemory">("mem_empty"),
+              scope: "user" as const,
+              kind: "preference" as const,
+              status: "active" as const,
+              pinned: false,
+              workspaceId: null,
+              sourceDataWorkspaceIds: [UNSHOWN_MATTER_ID],
+              content: "\u0000 \n",
               updatedAt: new Date("2026-12-14T12:00:00.000Z"),
             },
           ]);

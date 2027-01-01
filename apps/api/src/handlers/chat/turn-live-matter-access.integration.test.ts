@@ -1,5 +1,5 @@
 import type { AnyTextAdapter } from "@tanstack/ai";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -9,8 +9,9 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
@@ -348,7 +349,7 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
     }
   });
 
-  test("reads nothing more of it in a script and keeps its other chosen matter", async () => {
+  test("reads nothing of it in a script and keeps its other chosen matter", async () => {
     // Usable by the sender, but not one of the chat's matters.
     const unchosen = createSafeId<"workspace">();
     await testDb.insert(workspaces).values({
@@ -371,6 +372,36 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
     try {
       chat.harness.script(chat.threadId, [
         {
+          pause: { at: "before-tool-end", wait: endMembership },
+          toolCalls: [scriptCall("read-after", READ_MATTER_SCRIPT)],
+          type: "step",
+        },
+        { finishReason: "stop", text: "Read.", type: "text" },
+      ]);
+      await ask(chat, "What is in my matters?");
+
+      const after = await outputOf(chat, "read-after");
+      expect(after).not.toContain("WS A1");
+      expect(after).not.toContain("entityA1");
+      expect(after).toContain("WS A2");
+      expect(after).toContain("entityA2");
+      expect(after).not.toContain("Not chosen");
+    } finally {
+      await chat.harness.close();
+      await testDb.delete(workspaces).where(eq(workspaces.id, unchosen));
+    }
+  });
+
+  test("closes its chat to them once the chat holds what it read of a chosen matter", async () => {
+    const model = installScriptedProvider({ testState });
+    const chat = await openMatterChat({
+      model,
+      sources: { contextMatterIds: [ids.wsA1, ids.wsA2] },
+      workspaceId: ids.wsA2,
+    });
+    try {
+      chat.harness.script(chat.threadId, [
+        {
           toolCalls: [scriptCall("read-before", READ_MATTER_SCRIPT)],
           type: "step",
         },
@@ -381,20 +412,44 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
         },
         { finishReason: "stop", text: "Read.", type: "text" },
       ]);
-      await ask(chat, "What is in my matters?");
+      // The sender's own run can no longer write the chat.
+      expect(
+        await rejectionOf(ask(chat, "What is in my matters?")),
+      ).toMatchObject({
+        message: expect.stringContaining("chat.persisted.turn-settles"),
+      });
+      const handedOver = model.handedOverTo(chat.threadId);
+      expect(handedOver.at(1)).toContain("WS A1");
+      // Its second read ends the turn: no model is asked again.
+      expect(handedOver).toHaveLength(2);
 
-      const before = await outputOf(chat, "read-before");
-      expect(before).toContain("WS A1");
-      expect(before).toContain("WS A2");
-      const after = await outputOf(chat, "read-after");
-      expect(after).not.toContain("WS A1");
-      expect(after).not.toContain("entityA1");
-      expect(after).toContain("WS A2");
-      expect(after).toContain("entityA2");
-      expect(before + after).not.toContain("Not chosen");
+      expect(
+        await createMembershipSafeDb(
+          markRlsDatabase(executeRowsDatabase(testDb)),
+          {
+            organizationId: ids.orgA,
+            serverValidatedWorkspaceIds: [ids.wsA2],
+            userId: ids.userA1,
+          },
+        )(
+          async (tx) =>
+            await tx
+              .select({ id: chatThreads.id })
+              .from(chatThreads)
+              .where(eq(chatThreads.id, chat.threadId)),
+        ),
+      ).toEqual(Result.ok([]));
+
+      await testDb
+        .update(chatTurns)
+        .set({
+          leaseExpiresAt: sql`${chatTurns.createdAt} + interval '1 millisecond'`,
+        })
+        .where(eq(chatTurns.threadId, chat.threadId));
+      await chat.harness.reapOwnerlessTurns();
+      expect(await turnStatuses(chat.threadId)).toEqual(["interrupted"]);
     } finally {
       await chat.harness.close();
-      await testDb.delete(workspaces).where(eq(workspaces.id, unchosen));
     }
   });
 
