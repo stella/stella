@@ -311,6 +311,12 @@ class Entry {
   write() {
     return undefined;
   }
+  writeSync() {
+    return undefined;
+  }
+  moveSync() {
+    return undefined;
+  }
 }
 void mock.module("expo-file-system", () => ({
   Directory: Entry,
@@ -342,7 +348,7 @@ void mock.module("expo-router", () => ({
       device.leaves = prevented ? asks : null;
     }, [prevented, asks]);
   },
-  useRouter: () => ({}),
+  useRouter: () => ({ replace: () => undefined }),
   useSegments: () => [],
 }));
 void mock.module("expo-secure-store", () => ({

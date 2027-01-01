@@ -133,6 +133,7 @@ const offline = (): RetryOutcome => ({
 /** An open field that is told of no empty dictation in this test. */
 const takes = (deliver: (dictated: Dictated) => boolean) => ({
   field: SETUP.field,
+  opens: false,
   deliver,
   onNothing: () => {
     throw new TypeError("a field was told of an empty dictation");
@@ -158,11 +159,95 @@ const keepOne = (
   });
 };
 
+/** A screen that opened the text of a dictation it had asked to try again. */
+const openedOnScreen = async () => {
+  const kept = setUp({
+    outcomes: [{ type: "transcribed", dictated: { text: "Once.", names: [] } }],
+  });
+  const got: Dictated[] = [];
+  const close = kept.store.own("screen", {
+    ...takes((dictated) => {
+      got.push(dictated);
+      return true;
+    }),
+    opens: true,
+  });
+  keepOne(kept, [{ type: "audio", uri: "file:///tmp/piece.m4a" }]);
+  await kept.store.retry("kept-1", "screen");
+  return { ...kept, got, close };
+};
+
 /** What a later run of the app reads back from the phone. */
 const readBack = (disk: ReturnType<typeof memoryFiles>) =>
   [...disk.described.values()].map((kept) =>
     v.parse(keptDictationSchema, structuredClone(kept)),
   );
+
+describe("a text open on a screen", () => {
+  test("stays on the phone, offered nowhere else, until it is let go", async () => {
+    const { disk, got, store } = await openedOnScreen();
+    expect(got).toEqual([
+      { text: "Once.", names: [], partly: false, keptId: "kept-1" },
+    ]);
+    const end = store.showing("kept-1");
+    expect(readBack(disk)).toMatchObject([
+      { id: "kept-1", state: { type: "recovered", text: "Once." } },
+    ]);
+    expect(disk.recordings.get("kept-1")?.size).toBe(0);
+    expect(store.views()).toEqual([]);
+    store.discard("kept-1");
+    expect(disk.described.size).toBe(0);
+    end();
+    expect(store.views()).toEqual([]);
+  });
+
+  test("is offered again when the screen goes without letting it go", async () => {
+    const { store } = await openedOnScreen();
+    store.showing("kept-1")();
+    expect(store.views()).toMatchObject([
+      { id: "kept-1", status: "recovered" },
+    ]);
+  });
+
+  test("is offered again when the app ends under it", async () => {
+    const { disk } = await openedOnScreen();
+    const later = setUp({ initial: readBack(disk), outcomes: [] });
+    await later.store.load();
+    expect(later.store.views()).toMatchObject([
+      { id: "kept-1", status: "recovered" },
+    ]);
+    expect(later.store.open("kept-1")).toEqual({
+      text: "Once.",
+      names: [],
+      partly: false,
+      keptId: "kept-1",
+    });
+    expect(later.disk.described.size).toBe(1);
+  });
+
+  test("counts once in what signing out deletes, edited after a copy too", async () => {
+    const { store } = await openedOnScreen();
+    await store.load();
+    const release = store.hold("kept-1");
+    expect(await store.held()).toBe(1);
+    store.discard("kept-1");
+    expect(await store.held()).toBe(1);
+    release();
+    expect(await store.held()).toBe(0);
+  });
+
+  test("is offered when the screen takes none", async () => {
+    const kept = setUp({
+      outcomes: [
+        { type: "transcribed", dictated: { text: "Once.", names: [] } },
+      ],
+    });
+    kept.store.own("screen", { ...takes(() => false), opens: true });
+    keepOne(kept, [{ type: "audio", uri: "file:///tmp/piece.m4a" }]);
+    await kept.store.retry("kept-1", "screen");
+    expect(kept.store.views()).toMatchObject([{ status: "recovered" }]);
+  });
+});
 
 describe("kept dictations", () => {
   const whole = { text: "First. Third.", names: [] };
@@ -228,6 +313,7 @@ describe("kept dictations", () => {
       state,
       owner: {
         field,
+        opens: false,
         deliver: () => state.taking,
         onNothing: (notice: string) => {
           if (state.taking) {

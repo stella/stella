@@ -9,6 +9,7 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 
+import type { Dictated } from "@/state/dictation";
 import type { HeldDictations } from "@/state/kept-dictations";
 import { device } from "@/test-support/device-modules";
 
@@ -113,6 +114,63 @@ const Engine = ({ onChange, readMarkdown }: EditorProps) => {
   );
 };
 
+/** The screen with a text that waited on the phone, and what is offered there. */
+const Reopened = () => {
+  const { state } = useSession();
+  const kept = useKeptDictations();
+  const [text, setText] = useState<Dictated>();
+  const [offered, setOffered] = useState<number>();
+  if (state.status !== "signed-in") {
+    return null;
+  }
+  return (
+    <>
+      {text === undefined ? null : (
+        <DictationText Editor={WebView} initial={text} source={state.source} />
+      )}
+      <button
+        onClick={() => {
+          kept?.deliver({
+            owner: "closed",
+            setup: {
+              field: "document",
+              matterId: null,
+              modelId: null,
+              modelClass: null,
+              locale: "en",
+              cleanup: false,
+              style: "polished",
+              translateTo: null,
+            },
+            dictated: { text: "It waited.", names: [], partly: false },
+          });
+          setText(kept?.open(kept.views().at(0)?.id ?? ""));
+        }}
+        type="button"
+      >
+        reopen
+      </button>
+      <button
+        onClick={() => {
+          setText(undefined);
+        }}
+        type="button"
+      >
+        close
+      </button>
+      <button
+        onClick={() => {
+          setOffered(kept?.views().length);
+        }}
+        type="button"
+      >
+        offered
+      </button>
+      <data value={offered} />
+    </>
+  );
+};
+
 /** The screen, and how many dictations signing out would say it deletes. */
 const Screen = () => {
   const { state } = useSession();
@@ -157,15 +215,13 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const open = async () => {
+const open = async (screen = <Screen />) => {
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <Suspense>
           <SessionProvider>
-            <KeptDictationsProvider>
-              <Screen />
-            </KeptDictationsProvider>
+            <KeptDictationsProvider>{screen}</KeptDictationsProvider>
           </SessionProvider>
         </Suspense>
       </IntlProvider>,
@@ -243,5 +299,60 @@ test.each([
     await press(messages.link.share);
     expect(await counted()).toBe(left);
     expect(device.leaves === null).toBe(left === "0");
+  },
+);
+
+const leave = async () => {
+  await act(async () => {
+    device.leaves?.({ repeat: () => undefined });
+  });
+};
+test.each([
+  { how: "closing it", step: async () => undefined, offered: "1" },
+  {
+    how: "a dismissed share",
+    step: async () => {
+      device.share = "dismissed";
+      await press(messages.tabs.more);
+      await press(messages.link.share);
+    },
+    offered: "1",
+  },
+  {
+    how: "a finished share",
+    step: async () => {
+      await press(messages.tabs.more);
+      await press(messages.link.share);
+    },
+    offered: "0",
+  },
+  {
+    how: "a copy",
+    step: async () => {
+      await press(t.copy);
+    },
+    offered: "0",
+  },
+  {
+    how: "sending it to a chat",
+    step: async () => {
+      await press(messages.tabs.more);
+      await press(t.sendToChat);
+    },
+    offered: "0",
+  },
+  { how: "discarding it", step: leave, offered: "0" },
+])(
+  "a text opened again: after $how the phone holds $offered",
+  async ({ step, offered }) => {
+    await open(<Reopened />);
+    await press("reopen");
+    await press("offered");
+    const count = () => host.querySelector("data")?.getAttribute("value");
+    expect(count()).toBe("0");
+    await step();
+    await press("close");
+    await press("offered");
+    expect(count()).toBe(offered);
   },
 );

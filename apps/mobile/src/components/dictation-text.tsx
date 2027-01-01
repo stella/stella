@@ -46,10 +46,13 @@ const VERSIONS = ["polished", "raw"] as const satisfies readonly Version[];
 type Version = DictationDraft["version"];
 
 const useDraftDismissal = ({
+  keptId,
   source,
   unsaved,
   busy,
 }: {
+  /** The kept dictation the text came from. */
+  keptId: string | undefined;
   source: AccessTokenSource;
   /** Leaving would lose the text, or a correction to it. */
   unsaved: boolean;
@@ -59,9 +62,19 @@ const useDraftDismissal = ({
   // Signing out from under the screen would lose it just as well.
   const inHand = unsaved || busy;
   useExternalSyncEffect(
-    () => (inHand ? kept?.hold() : undefined),
-    [inHand, kept],
+    () => (inHand ? kept?.hold(keptId) : undefined),
+    [inHand, kept, keptId],
   );
+  useExternalSyncEffect(
+    () => (keptId === undefined ? undefined : kept?.showing(keptId)),
+    [kept, keptId],
+  );
+  /** The text is somewhere else, or not wanted: the phone need not keep it. */
+  const letGo = () => {
+    if (keptId !== undefined) {
+      kept?.discard(keptId);
+    }
+  };
   const navigation = useNavigation();
   const chat = useTranslations("chat");
   const sending = useRef(false);
@@ -88,13 +101,19 @@ const useDraftDismissal = ({
       {
         style: "destructive",
         text: chat("dictationDiscard"),
-        onPress: leave,
+        onPress: () => {
+          letGo();
+          leave();
+        },
       },
     ]);
   });
 
-  return () => {
-    sending.current = true;
+  return {
+    letGo,
+    markSending: () => {
+      sending.current = true;
+    },
   };
 };
 
@@ -142,7 +161,7 @@ export const DictationText = ({
   /** What the cleaned-up text is corrected in. */
   Editor?: ComponentType<DictationEditorProps>;
   source: AccessTokenSource;
-  initial: Pick<Dictated, "text" | "raw">;
+  initial: Pick<Dictated, "text" | "raw" | "keptId">;
 }) => {
   const t = useTranslations("quickDictation");
   const scan = useTranslations("scan");
@@ -165,6 +184,9 @@ export const DictationText = ({
   const text = shownText(draft);
   const takeWhole = () => {
     setTaken((earlier) => [...earlier, text]);
+    if (!losesText({ ...draft, taken: [...taken, text] })) {
+      letGo();
+    }
   };
   const [copied, setCopied] = useState<string>();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -195,13 +217,17 @@ export const DictationText = ({
   const plain =
     shown === null ? raw : blocksToText(parseCleanedMarkdown(shown.text));
   const { exportFile, failed, preparing } = useDictationExport({
-    onShared: takeWhole,
+    keptId: initial.keptId,
+    onShared: () => {
+      takeWhole();
+    },
     plain,
     text,
   });
   const empty = text.trim() === "" || cleaning || preparing;
 
-  const markSending = useDraftDismissal({
+  const { letGo, markSending } = useDraftDismissal({
+    keptId: initial.keptId,
     source,
     unsaved: losesText(draft),
     busy: cleaning || preparing,
@@ -209,6 +235,7 @@ export const DictationText = ({
 
   const sendToChat = () => {
     markSending();
+    letGo();
     router.replace({
       pathname: "/thread/[threadId]",
       params: {

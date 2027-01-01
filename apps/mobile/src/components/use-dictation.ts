@@ -662,6 +662,7 @@ const useKeptControls = ({
           return true;
         },
         field,
+        opens: takesOne,
         onNothing: (notice) => {
           if (taking.current) {
             setNotice(notice);
@@ -715,9 +716,12 @@ const useKeptControls = ({
     },
     /** Adds the offered text to this field, through `onText`. */
     pasteOffered: () => {
-      const taken = offered === undefined ? undefined : kept?.take(offered.id);
-      if (taken !== undefined) {
-        deliver.current(taken);
+      if (offered === undefined) {
+        return;
+      }
+      const text = takesOne ? kept?.open(offered.id) : kept?.take(offered.id);
+      if (text !== undefined) {
+        deliver.current(text);
       }
     },
   };

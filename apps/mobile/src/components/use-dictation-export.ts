@@ -54,10 +54,13 @@ const withDictationFile = async ({
  * one, or to another app through the share sheet.
  */
 export const useDictationExport = ({
+  keptId,
   onShared,
   plain,
   text,
 }: {
+  /** The kept dictation the text came from, which goes once a matter has it. */
+  keptId: string | undefined;
   /** Another app took the whole text as a file. */
   onShared: () => void;
   /** The text without its formatting marks, for a plain text file. */
@@ -126,6 +129,7 @@ export const useDictationExport = ({
             router.push({
               pathname: "/scan/save",
               params: {
+                ...(keptId === undefined ? {} : { keptId }),
                 mimeType: document.mimeType,
                 name: `${title}.${extension}`,
                 origin: UPLOAD_ORIGIN.dictation,

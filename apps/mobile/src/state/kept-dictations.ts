@@ -155,6 +155,8 @@ type Entry = {
   inFlight: Promise<void> | null;
   /** The field the person asked that retry from, which its text goes to. */
   askedFrom: string | null;
+  /** Its text is open on a screen, and not offered anywhere else. */
+  opened: boolean;
 };
 
 /** An open field. */
@@ -165,6 +167,11 @@ type KeptOwner = {
    */
   readonly deliver: (dictated: Dictated, from: "dictated" | "kept") => boolean;
   readonly field: DictationField;
+  /**
+   * It shows the text on a screen of its own, which keeps nothing: the text
+   * stays kept until that screen says it went somewhere (`discard`).
+   */
+  readonly opens: boolean;
   /** Tells the person of a dictation that came to no text; false while the field takes none. */
   readonly onNothing: (notice: NothingNotice) => boolean;
 };
@@ -178,7 +185,7 @@ type Store = {
   readonly ownerOf: Map<string, string>;
   readonly publish: () => void;
   /** Dictations in the app that are not kept: being recorded, on their way to text, or unsaved on a screen. */
-  readonly inHand: Set<symbol>;
+  readonly inHand: Map<symbol, string | undefined>;
   /** The phone's files being read, and whether all of them could be. */
   reading: Promise<boolean> | null;
   stopped: boolean;
@@ -206,7 +213,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
         listener();
       }
     },
-    inHand: new Set(),
+    inHand: new Map(),
     reading: null,
     stopped: false,
   };
@@ -220,11 +227,12 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
 
     /**
      * A dictation in hand, which no file holds: it counts as `held` until the
-     * returned function is called.
+     * returned function is called. One opened from the kept ones (`keptId`)
+     * counts once.
      */
-    hold: () => {
+    hold: (keptId?: string) => {
       const mark = Symbol("dictation in hand");
-      store.inHand.add(mark);
+      store.inHand.set(mark, keptId);
       return () => {
         store.inHand.delete(mark);
       };
@@ -232,7 +240,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
 
     /** What signing out now would delete, once the phone's files are read. */
     held: async (): Promise<HeldDictations> =>
-      (await allRead(store)) ? views.length + store.inHand.size : "unknown",
+      (await allRead(store)) ? views.length + outsideViews(store) : "unknown",
 
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -323,16 +331,31 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       store.publish();
     },
 
-    /** The recovered text, gone from the offer once taken. */
+    /** The recovered text, gone from the phone: for a field that keeps its draft. */
     take: (id: string): Dictated | undefined => {
-      const kept = store.entries.get(id)?.kept;
-      if (kept?.state.type !== "recovered") {
-        return undefined;
+      const text = recoveredText(store, id);
+      if (text !== undefined) {
+        drop(store, id);
+        store.publish();
       }
-      drop(store, id);
-      store.publish();
-      const { text, names, partly } = kept.state;
-      return { text, names, partly };
+      return text;
+    },
+
+    /** The recovered text, for a screen that keeps nothing: it stays kept. */
+    open: (id: string): Dictated | undefined => {
+      const text = recoveredText(store, id);
+      return text === undefined ? undefined : { ...text, keptId: id };
+    },
+
+    /**
+     * A screen shows this text, so no field offers it, until the returned
+     * function is called: then it is offered again, unless it was discarded.
+     */
+    showing: (id: string) => {
+      setOpened(store, id, true);
+      return () => {
+        setOpened(store, id, false);
+      };
     },
 
     stop: () => {
@@ -398,10 +421,33 @@ export const keptForField = (
   };
 };
 
+/** Dictations the phone would lose that no view stands for. */
+const outsideViews = ({ entries, inHand }: Store): number =>
+  [...entries.values()].filter(({ opened }) => opened).length +
+  [...inHand.values()].filter((id) => id === undefined || !entries.has(id))
+    .length;
+
+const recoveredText = (store: Store, id: string): Dictated | undefined => {
+  const state = store.entries.get(id)?.kept.state;
+  return state?.type === "recovered"
+    ? { text: state.text, names: state.names, partly: state.partly }
+    : undefined;
+};
+
+const setOpened = (store: Store, id: string, opened: boolean) => {
+  const entry = store.entries.get(id);
+  if (entry !== undefined && entry.opened !== opened) {
+    entry.opened = opened;
+    store.publish();
+  }
+};
+
 const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
   [...entries.values()].flatMap(
-    ({ askedFrom, kept, retrying, needsPerson, refusedAgain }) => {
-      const status = statusOf(kept.state, retrying, needsPerson);
+    ({ askedFrom, kept, opened, retrying, needsPerson, refusedAgain }) => {
+      const status = opened
+        ? null
+        : statusOf(kept.state, retrying, needsPerson);
       const owner = askedFrom ?? ownerOf.get(kept.id);
       return status === null
         ? []
@@ -438,6 +484,7 @@ const newEntry = (kept: KeptDictation, failures: number): Entry => ({
   cancelTimer: null,
   inFlight: null,
   askedFrom: null,
+  opened: false,
 });
 
 /** How long a sign-out waits for the phone's files before it asks anyway. */
@@ -638,10 +685,14 @@ const tellNothing = (store: Store) => {
   }
 };
 
-/** A transcribed text goes to its open field, else it is offered. */
+/**
+ * A transcribed text goes to its open field, else it is offered. A screen
+ * that keeps nothing gets it once it is written, and it stays written.
+ */
 const settle = (store: Store, entry: Entry, dictated: Dictated) => {
   const previous = entry.kept;
-  if (openOwner(store, previous.id)?.deliver(dictated, "kept") === true) {
+  const owner = openOwner(store, previous.id);
+  if (owner?.opens === false && owner.deliver(dictated, "kept")) {
     drop(store, previous.id);
     return;
   }
@@ -674,6 +725,9 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
     store.deps.files.removeRecordings(recovered.id);
   }
   expire(store, entry);
+  entry.opened =
+    owner?.opens === true &&
+    owner.deliver({ ...dictated, keptId: recovered.id }, "kept");
 };
 
 /** Deletes the recordings `before` had that `after` no longer needs. */

@@ -383,6 +383,8 @@ export type Dictated = {
   readonly names: readonly string[];
   /** Whether something said is missing from it, which the person hears of. */
   readonly partly: boolean;
+  /** The kept dictation this is the text of, while the phone still holds it. */
+  readonly keptId?: string | undefined;
 };
 
 type FinishDictationOptions = {
