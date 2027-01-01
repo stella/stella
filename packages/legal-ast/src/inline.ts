@@ -613,7 +613,7 @@ const raisedNumberOf = (inline: Inline): string | null => {
  * of its own makes a digit the call of a note, and longer numbers side by
  * side stay two.
  */
-export const secondRaisedDigitsOf = (
+const secondRaisedDigitsOf = (
   inlines: readonly Inline[],
 ): ReadonlySet<Inline> => {
   const seconds = new Set<Inline>();
@@ -664,6 +664,85 @@ export const secondRaisedDigitsOf = (
  */
 const isOneRun = (before: string, after: string): boolean =>
   !(/\p{Nd}$/u.test(before) && /^\p{Nd}/u.test(after)) || /^[.,]/u.test(before);
+
+type PrintedRunsOptions = {
+  /** The text printed so far; only ever added to. */
+  parts: readonly string[];
+  line: PrintedPiece;
+  appendText: (text: string, script?: ScriptDelimiter) => void;
+  appendScript: (text: string, raised: boolean) => void;
+};
+
+/** Gathers what is printed at one height before it is written as one number. */
+const printedRuns = ({
+  appendScript,
+  appendText,
+  line,
+  parts,
+}: PrintedRunsOptions) => {
+  const pending = { piece: line, text: "", lastText: "", isContinued: true };
+  const flushRun = (): void => {
+    const { isContinued, piece, text } = pending;
+    if (text.length === 0) {
+      return;
+    }
+    pending.text = "";
+    if (!isContinued) {
+      appendScript(text, piece.level.endsWith(SCRIPT_LEVELS.superscript));
+      return;
+    }
+    // Back from a script or a note: its number ends where this one begins.
+    if (/\p{Nd}$/u.test(parts.at(-1) ?? "") && /^\p{Nd}/u.test(text)) {
+      appendText(" ", { at: 0, spacesAfterSign: 0 });
+    }
+    appendText(text);
+  };
+  const print = (text: string, piece: PrintedPiece): void => {
+    if (text.length === 0) {
+      return;
+    }
+    const isSameRun =
+      pending.text.length > 0 &&
+      (pending.piece === piece ||
+        (pending.piece.level === piece.level &&
+          isOneRun(pending.lastText, text)));
+    if (!isSameRun) {
+      flushRun();
+      pending.isContinued = piece.isOpened;
+    }
+    if (!isSameRun || pending.piece !== piece) {
+      pending.lastText = "";
+    }
+    pending.piece = piece;
+    piece.isOpened = true;
+    pending.text += text;
+    pending.lastText += text;
+  };
+  // One link to a note calls one note, in however many pieces it is raised.
+  const lastNote: { link: Inline | null; end: number } = { link: null, end: 0 };
+  const printNote = (text: string, link: Inline | null): void => {
+    flushRun();
+    const isContinued =
+      link !== null && lastNote.link === link && lastNote.end === parts.length;
+    if (
+      !isContinued &&
+      /\p{Nd}$/u.test(parts.at(-1) ?? "") &&
+      /^\S/u.test(text)
+    ) {
+      appendText(" ", { at: 0, spacesAfterSign: 0 });
+    }
+    appendText(text);
+    lastNote.link = link;
+    lastNote.end = parts.length;
+  };
+  return {
+    flushRun,
+    print,
+    printNote,
+    /** Prints on in the piece printed last. */
+    printOn: (): PrintedPiece => pending.piece,
+  };
+};
 
 /** The rendered axis keeps offsets; search text marks numeric superscripts. */
 export const flattenInlineText = (
@@ -755,55 +834,21 @@ export const flattenInlineText = (
     // Law text arrives in whole runs: a number beside this one is its own.
     adjacentNumericSuperscript = raised && numeric && !law;
   };
-  // Law text reads a number raised in pieces, however they are wrapped, as one.
   const line: PrintedPiece = { level: "", isOpened: true };
-  const pending = { piece: line, text: "", lastText: "", isContinued: true };
   const secondDigits =
     projection === "law" ? secondRaisedDigitsOf(inlines) : new Set<Inline>();
-  const flushRun = (): void => {
-    const { isContinued, piece, text } = pending;
-    if (text.length === 0) {
+  // Law text reads a number raised in pieces, however they are wrapped, as one.
+  const runs = printedRuns({ appendScript, appendText, line, parts });
+  const print = (text: string, piece: PrintedPiece): void => {
+    if (projection === "law") {
+      runs.print(text, piece);
       return;
-    }
-    pending.text = "";
-    if (!isContinued) {
-      appendScript(text, piece.level.endsWith(SCRIPT_LEVELS.superscript));
-      return;
-    }
-    // Back from a script or a note: its number ends where this one begins.
-    if (/\p{Nd}$/u.test(parts.at(-1) ?? "") && /^\p{Nd}/u.test(text)) {
-      appendText(" ", { at: 0, spacesAfterSign: 0 });
     }
     appendText(text);
   };
-  const print = (text: string, piece: PrintedPiece): void => {
-    if (projection !== "law") {
-      appendText(text);
-      return;
-    }
-    if (text.length === 0) {
-      return;
-    }
-    const isSameRun =
-      pending.text.length > 0 &&
-      (pending.piece === piece ||
-        (pending.piece.level === piece.level &&
-          isOneRun(pending.lastText, text)));
-    if (!isSameRun) {
-      flushRun();
-      pending.isContinued = piece.isOpened;
-    }
-    if (!isSameRun || pending.piece !== piece) {
-      pending.lastText = "";
-    }
-    pending.piece = piece;
-    piece.isOpened = true;
-    pending.text += text;
-    pending.lastText += text;
-  };
   const walk = (
     nodes: readonly Inline[],
-    callsNote = false,
+    noteLink: Inline | null = null,
     piece = line,
   ): void => {
     for (const inline of nodes) {
@@ -821,15 +866,14 @@ export const flattenInlineText = (
       const isNote =
         inline.type === "superscript"
           ? isNoteMark(inline) ||
-            (projection === "law" && (callsNote || holdsNoteLink(inline)))
+            (projection === "law" &&
+              (noteLink !== null || holdsNoteLink(inline)))
           : piece !== line && isNoteLink(inline);
       if (searchable && isNote) {
-        flushRun();
-        const text = flattenInlineText(inline.children, "rendered");
-        if (/\p{Nd}$/u.test(parts.at(-1) ?? "") && /^\S/u.test(text)) {
-          appendText(" ", { at: 0, spacesAfterSign: 0 });
-        }
-        appendText(text);
+        runs.printNote(
+          flattenInlineText(inline.children, "rendered"),
+          projection === "law" ? noteLink : null,
+        );
         continue;
       }
       if (inline.type === "superscript" && projection === "search") {
@@ -837,14 +881,14 @@ export const flattenInlineText = (
         continue;
       }
       if (secondDigits.has(inline)) {
-        walk(inline.children, callsNote, pending.piece);
+        walk(inline.children, noteLink, runs.printOn());
         continue;
       }
       const isScript =
         inline.type === "superscript" || inline.type === "subscript";
       walk(
         inline.children,
-        callsNote || isNoteLink(inline),
+        isNoteLink(inline) ? inline : noteLink,
         isScript && projection === "law"
           ? {
               level: piece.level + SCRIPT_LEVELS[inline.type],
@@ -855,7 +899,7 @@ export const flattenInlineText = (
     }
   };
   walk(inlines);
-  flushRun();
+  runs.flushRun();
   const text = parts.join("");
   if (!searchable) {
     return text;

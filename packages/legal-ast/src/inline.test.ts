@@ -974,6 +974,117 @@ test.each<[string, Inline[], string]>([
   expect(flattenInlineText(nodes, "law")).toBe(law);
 });
 
+const noteLink = (...children: Inline[]): Inline => ({
+  type: "link",
+  href: "#note-14",
+  children,
+});
+
+test.each<[string, Inline[], string]>([
+  [
+    "behind a word",
+    [line("height"), noteLink(superscript("1"), superscript("4")), line(" m")],
+    "height14 m",
+  ],
+  [
+    "behind a number",
+    [line("art. 5"), noteLink(superscript("1"), superscript("4"))],
+    "art. 5 14",
+  ],
+  [
+    "in bold",
+    [
+      line("art. 5"),
+      noteLink(
+        { type: "bold", children: [superscript("1")] },
+        { type: "bold", children: [superscript("4")] },
+      ),
+    ],
+    "art. 5 14",
+  ],
+  [
+    "in brackets of the link",
+    [
+      line("art. 5"),
+      noteLink(line("("), superscript("1"), superscript("4"), line(")")),
+    ],
+    "art. 5(14)",
+  ],
+  [
+    "in three pieces",
+    [line("art. 5"), noteLink(...["1", "0", "2"].map(superscript))],
+    "art. 5 102",
+  ],
+  [
+    "with a number behind it",
+    [line("art. 5"), noteLink(superscript("1"), superscript("4")), line("6")],
+    "art. 5 14 6",
+  ],
+])(
+  "a note printed in pieces inside one link is one note %s",
+  (_, nodes, law) => {
+    expect(flattenInlineText(nodes, "law")).toBe(law);
+  },
+);
+
+test("the stored search text keeps its reading of note marks in one link", () => {
+  const nodes = [line("art. 5"), noteLink(noteMark("1"), noteMark("4"))];
+  expect(flattenInlineText(nodes, "law")).toBe("art. 5 14");
+  expect(flattenInlineText(nodes)).toBe("art. 5 1 4");
+});
+
+test("two note links side by side stay two notes", () => {
+  expect(
+    flattenInlineText(
+      [line("art. 5"), noteLink(superscript("1")), noteLink(superscript("4"))],
+      "law",
+    ),
+  ).toBe("art. 5 1 4");
+});
+
+test("inline/scripts a note link is one note, however it is cut", async () => {
+  const digits = fc.array(fc.constantFrom("1", "4", "20"), {
+    minLength: 1,
+    maxLength: 4,
+  });
+  const notes = fc.array(fc.tuple(digits, fc.boolean()), {
+    minLength: 1,
+    maxLength: 3,
+  });
+  await assertProperty(
+    "inline/scripts a note link is one note, however it is cut",
+    fc.property(notes, fc.constantFrom("5", "m"), (calls, before) => {
+      const inlines = [
+        line(before),
+        ...calls.map(([pieces, isBold]) =>
+          noteLink(
+            ...pieces.map((piece): Inline =>
+              isBold
+                ? { type: "bold", children: [superscript(piece)] }
+                : superscript(piece),
+            ),
+          ),
+        ),
+        line("7"),
+      ];
+      const numbers = [
+        before,
+        ...calls.map(([pieces]) => pieces.join("")),
+        "7",
+      ];
+      const offsets: number[] = [];
+      const law = flattenInlineText(inlines, "law", offsets);
+      expect(law).toBe(numbers.join(" ").replace(/^m /u, "m"));
+      const rendered = flattenInlineText(inlines, "rendered");
+      for (const [index, character] of [...law.matchAll(/\S/gu)].map(
+        (match) => [match.index, match[0]] as const,
+      )) {
+        expect(rendered[offsets[index] ?? index]).toBe(character);
+      }
+    }),
+  );
+});
+
 test("known limit: a year with two bare notes of one digit reads as one number", () => {
   expect(
     flattenInlineText(
