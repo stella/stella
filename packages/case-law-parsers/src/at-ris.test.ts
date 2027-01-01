@@ -3,7 +3,11 @@ import { describe, expect, it } from "bun:test";
 
 import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
-import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
+import {
+  headMatterPrecedesBody,
+  withProjectedPlainText,
+} from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
 import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
@@ -507,6 +511,13 @@ describe("Austrian RIS marked lists (D2)", () => {
 });
 
 describe("Austrian RIS tables and emphasis (D3)", () => {
+  /** One row is layout; a second one makes it a table of its own. */
+  const dataTable = (text: string): string =>
+    '<table style="border: solid 1px black">' +
+    '<tr><td><absatz ct="text">Kopf</absatz></td><td><absatz ct="text">Kopf</absatz></td></tr>' +
+    `<tr><td><absatz ct="text">${text}</absatz></td><td><absatz ct="text">Wert</absatz></td></tr>` +
+    "</table>";
+
   const parseBody = (body: string) =>
     parseRisDecisionXml({
       sourceDocumentId: "doc",
@@ -2079,10 +2090,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       "bold paragraph": (text: string) =>
         `<absatz ct="text"><b>${text}</b></absatz>`,
       heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
-      "table cell": (text: string) =>
+      "layout table": (text: string) =>
         '<table style="border: solid 1px black"><tr>' +
         `<td><absatz ct="text">${text}</absatz></td><td><absatz ct="text">Wert</absatz></td>` +
         "</tr></table>",
+      "table cell": dataTable,
     } as const;
 
     it.each(
@@ -2186,6 +2198,176 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       expect(
         parsed.documentAst.blocks.map(({ plainText }) => plainText),
       ).toEqual(["wird nicht Folge gegeben, des A S A A, in W"]);
+    });
+  });
+
+  describe("raised and lowered signs in the document's text", () => {
+    const SIGNS = {
+      "a power": "Fläche 10<super>2</super> m",
+      "a negative power": "Wert 10<super>-3</super> m",
+      "a lowered index": "Ausstoß von CO<sub>2</sub> im Jahr",
+      "a note mark behind a word": "laut Gutachten<super>1)</super> und",
+      // No saved page marks a note call, so nothing tells an edition, a note
+      // and a power apart here: the number stays raised, as printed.
+      "an unexplained raised number behind a number":
+        "Meldegesetz 1991<super>5</super> und",
+    } as const;
+    const PLACES = {
+      paragraph: (text: string) => `<absatz ct="text">${text}</absatz>`,
+      "table cell": dataTable,
+    } as const;
+
+    it.each(
+      Object.entries(PLACES).flatMap(([place, render]) =>
+        Object.entries(SIGNS).map(
+          ([sign, text]) => [sign, place, render(text)] as const,
+        ),
+      ),
+    )("reads as the stored blocks do: %s in a %s", (_sign, _place, printed) => {
+      const parsed = parseBody(
+        `<absatz ct="text">Vortext.</absatz>${printed}<absatz ct="text">Schluss.</absatz>`,
+      );
+      const { blocks } = parsed.documentAst;
+      const stored = blocks.map(({ plainText }) => plainText).join("\n\n");
+      expect(blocks).toEqual(withProjectedPlainText(parsed.documentAst).blocks);
+      expect(parsed.textFidelity).toBeUndefined();
+      expect(parsed.fulltext).toBe(stored);
+      expect(parsed.sections["text"]).toBe(stored);
+    });
+
+    it.each(Object.entries(PLACES))(
+      "keeps a power apart from its base in a %s",
+      (_place, render) => {
+        const parsed = parseBody(render(SIGNS["a power"]));
+        for (const text of [parsed.fulltext, parsed.sections["text"]]) {
+          expect(text).toContain("Fläche 10^2 m");
+        }
+      },
+    );
+
+    it.each([
+      ["tab", (n: number, text: string) => `${n}<tab/>${text}`],
+      ["bracket", (n: number, text: string) => `[${n}] ${text}`],
+    ] as const)(
+      "the sections leave out a %s margin number the blocks store apart",
+      (_kind, line) => {
+        const printed = ["Die Fläche misst 10<super>2</super> m.", "Zwei."];
+        const parsed = parseBody(
+          `<ueberschrift>Entscheidungsgründe</ueberschrift>${printed
+            .map(
+              (text, index) =>
+                `<absatz ct="text">${line(index + 1, text)}</absatz>`,
+            )
+            .join("")}`,
+        );
+        const numbered = parsed.documentAst.blocks.filter(
+          (block) => block.type === "paragraph",
+        );
+        expect(numbered.map(({ number }) => number)).toEqual([1, 2]);
+        const text = "Die Fläche misst 10^2 m.\n\nZwei.";
+        expect(parsed.sections["text"]).toBe(text);
+        expect(parsed.fulltext).toBe(`Entscheidungsgründe\n\n${text}`);
+      },
+    );
+  });
+
+  describe("rows that only set the column widths", () => {
+    const border = 'style="border:solid windowtext 0.5pt"';
+    const row = (...cells: string[]) =>
+      `<tr>${cells
+        .map(
+          (cell) =>
+            `<td ${border}><absatz typ="tabtext" ct="text">${cell}</absatz></td>`,
+        )
+        .join("")}</tr>`;
+    const widths = (first = "", height = "0") =>
+      `<tr height="${height}"><td width="98" style="border:none;">${first}</td><td width="257" style="border:none;" /></tr>`;
+    const table = (...rows: string[]) => `<table>${rows.join("")}</table>`;
+    const tableRows = (body: string) => {
+      const parsed = parseBody(body);
+      return {
+        parsed,
+        rows: parsed.documentAst.blocks.flatMap((block) =>
+          block.type === "table"
+            ? block.rows.map((cells) => cells.map(({ plainText }) => plainText))
+            : [],
+        ),
+      };
+    };
+    const DATA = [row("Land", "Zahl"), row("Kroatien", "460")];
+    const READ = [
+      ["Land", "Zahl"],
+      ["Kroatien", "460"],
+    ];
+
+    it("is no row of the table", () => {
+      const { parsed, rows } = tableRows(table(...DATA, widths()));
+      expect(rows).toEqual(READ);
+      expect(parsed.fulltext).toBe("Land\tZahl\nKroatien\t460");
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
+    });
+
+    it.each([
+      ["a word", "Summe", "Summe"],
+      ["a number", '<absatz ct="text">7</absatz>', "7"],
+      ["a character element", "<gdash/>", "-"],
+      [
+        "a picture",
+        "<binary><src>/a.png</src></binary>",
+        IMAGE_PLACEHOLDER.text,
+      ],
+    ])("stays and is counted when it carries %s", (_what, first, text) => {
+      const { parsed, rows } = tableRows(table(...DATA, widths(first)));
+      expect(rows).toEqual([...READ, [text, ""]]);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, kept: 0, printed: 1 });
+      expect(parsed.textFidelity).toBeUndefined();
+    });
+
+    it("goes by its height, never by its empty cells", () => {
+      const blank = row("<nbsp/>", "<nbsp/>");
+      const { parsed, rows } = tableRows(
+        table(blank, ...DATA, widths("", "20")),
+      );
+      expect(rows).toEqual([["", ""], ...READ, ["", ""]]);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, kept: 0, printed: 0 });
+    });
+
+    it("stays in the middle, so a cell that runs through it shifts no column", () => {
+      const through = `<tr><td rowspan="3" ${border}><absatz typ="tabtext" ct="text">Land</absatz></td><td ${border}><absatz typ="tabtext" ct="text">Zahl</absatz></td></tr>`;
+      const middle = `<tr height="0"><td width="257" style="border:none;" /></tr>`;
+      const { parsed, rows } = tableRows(
+        table(through, middle, row("460"), row("Italien", "84"), widths()),
+      );
+      expect(rows).toEqual([
+        ["Land", "Zahl"],
+        [""],
+        ["460"],
+        ["Italien", "84"],
+      ]);
+      const block = parsed.documentAst.blocks.find(
+        ({ type }) => type === "table",
+      );
+      expect(block).toMatchObject({
+        rows: [[{ rowSpan: 3 }, {}], [{}], [{}], [{}, {}]],
+      });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 1, printed: 0 });
+      expect(parsed.textFidelity).toBeUndefined();
+    });
+
+    it("does not make a table of one printed row", () => {
+      const { parsed, rows } = tableRows(table(row("A", "B"), widths()));
+      expect(rows).toEqual([]);
+      expect(parsed.fulltext).toBe("A\n\nB");
+      expect(parsed.layoutTables).toBe(1);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
+    });
+
+    it("is counted once in a table inside a layout table", () => {
+      const inner = table(...DATA, widths());
+      const { parsed } = tableRows(
+        `<table><tr><td>${inner}</td><td ${border}><absatz ct="text">X</absatz></td></tr></table>`,
+      );
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
     });
   });
 });

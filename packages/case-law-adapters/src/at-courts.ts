@@ -82,7 +82,10 @@ import {
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { parseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import type { RisDocumentSections } from "@stll/case-law-parsers/at-ris";
-import type { RisEmbeddedFile } from "@stll/case-law-parsers/at-ris-markup";
+import type {
+  RisEmbeddedFile,
+  ZeroHeightRows,
+} from "@stll/case-law-parsers/at-ris-markup";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
@@ -129,6 +132,14 @@ const RIS_UNKNOWN_ELEMENT = "case_law.ingestion.ris_unknown_element";
 /** Printed margin numbers the parser gave no name, so nothing cites them. */
 const RIS_MARGIN_NUMBERS_UNNAMED =
   "case_law.ingestion.ris_margin_numbers_unnamed";
+
+/** Blank rows at the end of a table that only set its column widths. */
+const RIS_ZERO_HEIGHT_ROWS_REMOVED =
+  "case_law.ingestion.ris_zero_height_rows_removed";
+
+/** Rows printed with no height that stay in their table. */
+const RIS_ZERO_HEIGHT_ROWS_KEPT =
+  "case_law.ingestion.ris_zero_height_rows_kept";
 
 /** The decision has pictures or other files of its own that the row lacks. */
 const RIS_EMBEDDED_FILES_NOT_HELD =
@@ -1876,6 +1887,30 @@ const resolveRisIdentityDecision = ({
   }
 };
 
+/** The court groups the lines; a docket would only name the parties' case. */
+const reportZeroHeightRows = (
+  subject: {
+    adapterKey: string;
+    court: string;
+    decisionDate: string | undefined;
+  },
+  { blank, kept, printed }: ZeroHeightRows,
+): void => {
+  if (blank > 0) {
+    getIngestionDiagnosticsSink().info(RIS_ZERO_HEIGHT_ROWS_REMOVED, {
+      ...subject,
+      rows: blank,
+    });
+  }
+  if (kept > 0 || printed > 0) {
+    getIngestionDiagnosticsSink().warn(RIS_ZERO_HEIGHT_ROWS_KEPT, {
+      ...subject,
+      blank: kept,
+      printed,
+    });
+  }
+};
+
 /**
  * Build one decision from the payloads the publisher served for it.
  *
@@ -1947,6 +1982,14 @@ export const assembleAtRisDecision = (
       paragraphs: parsed.unnamedMarginNumbers.paragraphs,
     });
   }
+  reportZeroHeightRows(
+    {
+      adapterKey: source.key,
+      court: data.court,
+      decisionDate: data.decisionDate,
+    },
+    parsed.zeroHeightRows,
+  );
 
   const embeddedFiles = embeddedFilesNotHeld(
     data.documentParts,

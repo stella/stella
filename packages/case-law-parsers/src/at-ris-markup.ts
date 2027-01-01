@@ -1,5 +1,6 @@
 // parser-output-unchanged: [at-findok] The fiscal reader uses only the layout and comparison functions, which stay as they are.
 // parser-output-unchanged: [at-findok] Margin numbers, list depth, tables, and em handling only affect readRisContent, not compareTextFidelity or normalizeInlineLayout.
+// parser-output-unchanged: [at-findok] Zero-height table rows only affect readRisContent, which the fiscal reader does not use.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
@@ -158,7 +159,17 @@ export type RisReading = {
   unknownElements: string[];
   /** Borderless layout tables read as paragraphs instead of TableBlocks. */
   layoutTables: number;
+  zeroHeightRows: ZeroHeightRows;
 };
+
+/**
+ * Rows the publisher prints with no height. A word processor ends a table with
+ * one to set the column widths: `blank` counts those, which are no row of the
+ * table. The others stay: `kept` counts the blank ones above the last row, so
+ * a cell that runs through one shifts no column, and `printed` the ones that
+ * carry text or a picture.
+ */
+export type ZeroHeightRows = { blank: number; kept: number; printed: number };
 
 const attr = (element: Element, name: string): string | undefined => {
   const value = element.attribs[name];
@@ -169,6 +180,7 @@ type Reader = {
   unknown: Set<string>;
   embeddedFiles: RisEmbeddedFile[];
   layoutTables: number;
+  zeroHeightRows: ZeroHeightRows;
 };
 
 /**
@@ -502,6 +514,34 @@ const collectTableRows = (element: Element): Element[] => {
   return rows;
 };
 
+const hasZeroHeight = (row: Element): boolean =>
+  attr(row, "height")?.trim() === "0";
+
+const printsNothing = (row: Element, reader: Reader): boolean =>
+  nonSpaceChars(
+    plainTextOf(
+      readInlineNodes(row.children, { ...reader, embeddedFiles: [] }),
+    ),
+  ) === "";
+
+/** The table's rows, without those that only set the column widths. */
+const collectPrintedRows = (table: Element, reader: Reader): Element[] =>
+  collectTableRows(table).filter((row, index, rows) => {
+    if (!hasZeroHeight(row)) {
+      return true;
+    }
+    if (!printsNothing(row, reader)) {
+      reader.zeroHeightRows.printed += 1;
+      return true;
+    }
+    if (index < rows.length - 1) {
+      reader.zeroHeightRows.kept += 1;
+      return true;
+    }
+    reader.zeroHeightRows.blank += 1;
+    return false;
+  });
+
 const parsePositiveSpan = (raw: string | undefined): number | undefined => {
   if (raw === undefined) {
     return undefined;
@@ -640,6 +680,7 @@ const collectLeadingCaptionsAndCheckTable = (
 
 const readDataTable = (
   table: Element,
+  rowEls: readonly Element[],
   reader: Reader,
 ):
   | {
@@ -652,7 +693,6 @@ const readDataTable = (
   if (hasLooseContent) {
     return undefined;
   }
-  const rowEls = collectTableRows(table);
   if (!hasVisibleTableBorder(table, rowEls)) {
     return undefined;
   }
@@ -812,9 +852,12 @@ const readRisBlocks = (
       case "table": {
         flushRun();
         const savedEmbeddedCount = reader.embeddedFiles.length;
-        const tableResult = readDataTable(node, reader);
+        const rowEls = collectPrintedRows(node, reader);
+        const savedZeroHeightRows = { ...reader.zeroHeightRows };
+        const tableResult = readDataTable(node, rowEls, reader);
         if (tableResult === undefined) {
           reader.embeddedFiles.length = savedEmbeddedCount;
+          reader.zeroHeightRows = savedZeroHeightRows;
           reader.layoutTables += 1;
           readRisBlocks(node.children, reader, items, {
             listDepth,
@@ -899,6 +942,7 @@ export const readRisContent = (content: Element): RisReading => {
     unknown: new Set(),
     embeddedFiles: [],
     layoutTables: 0,
+    zeroHeightRows: { blank: 0, kept: 0, printed: 0 },
   };
   const items: RisItem[] = [];
   readRisBlocks(content.children, reader, items);
@@ -907,6 +951,7 @@ export const readRisContent = (content: Element): RisReading => {
     embeddedFiles: reader.embeddedFiles,
     unknownElements: [...reader.unknown],
     layoutTables: reader.layoutTables,
+    zeroHeightRows: reader.zeroHeightRows,
   };
 };
 

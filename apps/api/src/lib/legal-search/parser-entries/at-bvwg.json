@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_BVWG",
   "key": "at-bvwg",
-  "parserVersion": 18,
+  "parserVersion": 19,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read RIS margin numbers, marked list depth, data tables, and emphasis."
+    "reason": "Build the full text and the sections from the stored block text."
   }
 }

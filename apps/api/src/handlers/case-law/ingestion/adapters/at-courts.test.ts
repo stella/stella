@@ -1544,6 +1544,65 @@ describe("Austrian RIS detail identity verification", () => {
     }
   });
 
+  it("reports rows printed with no height: those left out by court, those that stay as a warning", () => {
+    const cells = (tag: string, texts: readonly string[]) =>
+      `<tr${tag}>${texts
+        .map(
+          (text) =>
+            `<td style="border:solid windowtext 0.5pt"><absatz typ="tabtext" ct="text">${text}</absatz></td>`,
+        )
+        .join("")}</tr>`;
+    const DATA = cells("", ["Land", "Zahl"]) + cells("", ["Kroatien", "460"]);
+    const BLANK = cells(' height="0"', ["", ""]);
+    const PRINTED = cells(' height="0"', ["Summe", ""]);
+    const xml = (rows: string) =>
+      xmlFor().replace(
+        "</abschnitt>",
+        () => `<table>${rows}</table></abschnitt>`,
+      );
+    const sink = getIngestionDiagnosticsSink();
+    const infoSpy = spyOn(sink, "info");
+    const warnSpy = spyOn(sink, "warn");
+    const REMOVED = "case_law.ingestion.ris_zero_height_rows_removed";
+    const KEPT = "case_law.ingestion.ris_zero_height_rows_kept";
+    const subject = {
+      adapterKey: "at-courts",
+      court: "OGH",
+      decisionDate: "2026-01-15",
+    };
+    const reported = (rows: string) => {
+      infoSpy.mockClear();
+      warnSpy.mockClear();
+      const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+        documentXml: xml(rows),
+      });
+      expect(decision.isListingOnly).not.toBe(true);
+      expect(JSON.stringify(decision)).not.toContain("zeroHeightRows");
+      return {
+        info: infoSpy.mock.calls.filter(([name]) => name === REMOVED),
+        warn: warnSpy.mock.calls.filter(([name]) => name === KEPT),
+      };
+    };
+    try {
+      expect(reported(DATA)).toEqual({ info: [], warn: [] });
+      expect(reported(DATA + BLANK)).toEqual({
+        info: [[REMOVED, { ...subject, rows: 1 }]],
+        warn: [],
+      });
+      expect(reported(DATA + PRINTED)).toEqual({
+        info: [],
+        warn: [[KEPT, { ...subject, blank: 0, printed: 1 }]],
+      });
+      expect(reported(DATA + BLANK + PRINTED + BLANK)).toEqual({
+        info: [[REMOVED, { ...subject, rows: 1 }]],
+        warn: [[KEPT, { ...subject, blank: 1, printed: 1 }]],
+      });
+    } finally {
+      infoSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
+
   it("archives already-fetched headnote listing on refusal and returns all three identity failures", async () => {
     const otherXml = await rawFixtureXml();
     const headnoteJson = JSON.stringify({
