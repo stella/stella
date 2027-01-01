@@ -13,6 +13,8 @@ import { threadDay } from "@/state/chat-threads";
 import { isOffline, subscribeConnectivity } from "@/state/connectivity";
 import { readDictationChoice } from "@/state/dictation-preferences";
 import type { TriedModel } from "@/state/kept-dictations";
+import { wayOnOf } from "@/state/kept-way-on";
+import type { WayOn } from "@/state/kept-way-on";
 
 /** Minutes and seconds, as a recorder counts: 0:07, 1:00. */
 export const dictationClock = (milliseconds: number): string => {
@@ -92,26 +94,8 @@ export const useKeptStamp = ({
 export const takesOtherModel = ({ status }: WaitingRecording): boolean =>
   status === "needs-model" || status === "unanswered";
 
-/**
- * The way on a recording offers openly, its main button last. A model no
- * longer offered cannot succeed, so there only another one leads on, until
- * the person has picked one.
- */
-export type WayOn = "retry" | "model-or-retry" | "model";
-
-export const useWayOn = (recording: WaitingRecording): WayOn => {
-  const { status, refusedAgain, triedModel } = recording;
-  const withdrawn = status === "needs-model";
-  const picked = usePickedModel(withdrawn);
-  if (withdrawn) {
-    return picked !== undefined &&
-      (picked.modelId !== triedModel.modelId ||
-        picked.modelClass !== triedModel.modelClass)
-      ? "retry"
-      : "model";
-  }
-  return status === "unanswered" && refusedAgain ? "model-or-retry" : "retry";
-};
+export const useWayOn = (recording: WaitingRecording): WayOn =>
+  wayOnOf(recording, usePickedModel(recording.status === "needs-model"));
 
 /** The model picked for dictation, read again as the person comes back from choosing it. */
 const usePickedModel = (needed: boolean): TriedModel | undefined => {

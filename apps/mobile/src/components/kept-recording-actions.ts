@@ -3,8 +3,8 @@ import { ActionSheetIOS, Alert, Platform } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { takesOtherModel } from "@/components/kept-recording-words";
-import type { WayOn } from "@/components/kept-recording-words";
 import type { WaitingRecording } from "@/components/use-dictation";
+import type { WayOn } from "@/state/kept-way-on";
 
 type Action = {
   readonly text: string;
