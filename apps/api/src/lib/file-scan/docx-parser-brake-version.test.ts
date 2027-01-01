@@ -34,7 +34,7 @@ const hashFiles = (files: readonly string[]): string => {
 // are never stranded on an unchanged version string.
 const EXPECTED_WORKER_CODE_FINGERPRINT = {
   revision: 1,
-  sha256: "b722a8cd8ea95bd74de84a82a97b657a18b9bee56f364fe5ea10175713aab33b",
+  sha256: "87a12f3aaa41e32bc35aff89b5fed0cf234012de5fdbbd8f22e8ab9785ae5c58",
 } as const;
 
 describe("DOCX parser brake version, replay classification, and court metric isolation", () => {

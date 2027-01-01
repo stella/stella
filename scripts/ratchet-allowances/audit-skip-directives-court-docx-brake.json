@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Updates the per-version parser brake columns on case_law_reconciliation_items, which is public court-source ingestion bookkeeping matching the existing audit-skip updates in reconciliation-store.ts."
+}

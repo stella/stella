@@ -103,43 +103,6 @@ const readRow = async (
 
 beforeAll(async () => {
   client = await createTestPglite();
-  // Apply the additive Part 2 DDL on the test database before the stamped
-  // migration lands so every store query and constraint check runs against real
-  // Postgres columns and constraints.
-  await client.exec(`
-    ALTER TABLE "case_law_reconciliation_items"
-      ADD COLUMN IF NOT EXISTS "parser_brake_reason" text,
-      ADD COLUMN IF NOT EXISTS "parser_brake_attempts" integer,
-      ADD COLUMN IF NOT EXISTS "parser_brake_version" text,
-      ADD COLUMN IF NOT EXISTS "parser_brake_sha256" text;
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'case_law_reconciliation_items_parser_brake_complete'
-      ) THEN
-        ALTER TABLE "case_law_reconciliation_items"
-          ADD CONSTRAINT "case_law_reconciliation_items_parser_brake_complete"
-          CHECK (
-            (
-              "parser_brake_reason" IS NULL
-              AND "parser_brake_attempts" IS NULL
-              AND "parser_brake_version" IS NULL
-              AND "parser_brake_sha256" IS NULL
-            ) OR (
-              "parser_brake_reason" IS NOT NULL
-              AND "parser_brake_reason" IN ('started', 'docx-brake:memory', 'docx-brake:size', 'docx-brake:timeout', 'docx-brake:crash')
-              AND "parser_brake_attempts" IS NOT NULL
-              AND "parser_brake_attempts" >= 0
-              AND "parser_brake_version" IS NOT NULL
-              AND "parser_brake_sha256" IS NOT NULL
-            )
-          ) NOT VALID;
-        ALTER TABLE "case_law_reconciliation_items"
-          VALIDATE CONSTRAINT "case_law_reconciliation_items_parser_brake_complete";
-      END IF;
-    END $$;
-  `);
   db = connect(client);
 });
 

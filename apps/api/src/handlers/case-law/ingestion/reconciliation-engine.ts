@@ -4587,14 +4587,6 @@ const runParkedRetryBatch = async ({
   return Result.ok(summary);
 };
 
-/**
- * Attempt the owed and parked items that have come due, as the shared load
- * governor admits them. Under its hold every one stays due, its backoff
- * unchanged.
- *
- * Revision-aware sources verify the current listing before resolving a held
- * identity or rebuilding a decision. Other sources use the queued payload.
- */
 const lastReportedBrakeHeldTotal = new Map<SafeId<"caseLawSource">, number>();
 
 const reportDocxBrakeHeldCensus = async ({
@@ -4627,6 +4619,14 @@ const reportDocxBrakeHeldCensus = async ({
   }
 };
 
+/**
+ * Attempt the owed and parked items that have come due, as the shared load
+ * governor admits them. Under its hold every one stays due, its backoff
+ * unchanged.
+ *
+ * Revision-aware sources verify the current listing before resolving a held
+ * identity or rebuilding a decision. Other sources use the queued payload.
+ */
 const retryParkedItems = async (
   options: RetryParkedOptions,
 ): Promise<Result<ReconciliationUnitSummary, unknown>> => {

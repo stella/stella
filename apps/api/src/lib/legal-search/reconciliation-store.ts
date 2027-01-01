@@ -1864,6 +1864,38 @@ export type BeginParserBrakeAttemptResult =
       previous: ParserBrakeState | null;
     };
 
+const writeParserBrakeColumns = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+  identityKey: string,
+  patch: {
+    parserBrakeReason: ParserBrakeReason | null;
+    parserBrakeAttempts?: number | null;
+    parserBrakeVersion?: string | null;
+    parserBrakeSha256?: string | null;
+    lastAttemptAt?: Date;
+  },
+): Promise<void> => {
+  const plan = replayWrite(caseLawReconciliationItems, {
+    parserBrakeReason: patch.parserBrakeReason,
+    parserBrakeAttempts: patch.parserBrakeAttempts,
+    parserBrakeVersion: patch.parserBrakeVersion,
+    parserBrakeSha256: patch.parserBrakeSha256,
+    lastAttemptAt: patch.lastAttemptAt,
+  });
+  // audit: skip — ingestion bookkeeping for public source data
+  await tx
+    .update(caseLawReconciliationItems)
+    .set(plan.set)
+    .where(
+      and(
+        plan.setWhere,
+        eq(caseLawReconciliationItems.sourceId, sourceId),
+        eq(caseLawReconciliationItems.identityKey, identityKey),
+      ),
+    );
+};
+
 /**
  * Write-before-start for a DOCX parser call on a tracked reconciliation item.
  * Records `reason = 'started'` and increments `attempts` (resetting to 1 when
@@ -1919,24 +1951,13 @@ export const beginReconciliationParserBrakeAttempt = async (
       previous.version === parserVersion &&
       previous.sha256 === sha256;
     const nextAttempts = sameSubject ? previous.attempts + 1 : 1;
-    const plan = replayWrite(caseLawReconciliationItems, {
+    await writeParserBrakeColumns(tx, sourceId, identityKey, {
       parserBrakeReason: PARSER_BRAKE_REASON.STARTED,
       parserBrakeAttempts: nextAttempts,
       parserBrakeVersion: parserVersion,
       parserBrakeSha256: sha256,
       lastAttemptAt: now,
     });
-    // audit: skip — ingestion bookkeeping for public source data
-    await tx
-      .update(caseLawReconciliationItems)
-      .set(plan.set)
-      .where(
-        and(
-          plan.setWhere,
-          eq(caseLawReconciliationItems.sourceId, sourceId),
-          eq(caseLawReconciliationItems.identityKey, identityKey),
-        ),
-      );
     return { outcome: "recorded" as const, attempts: nextAttempts, previous };
   });
 
@@ -1982,18 +2003,7 @@ export const finishReconciliationParserBrakeAttempt = async (
       sha256,
       parserVersion,
     );
-    const plan = replayWrite(caseLawReconciliationItems, patch);
-    // audit: skip — ingestion bookkeeping for public source data
-    await tx
-      .update(caseLawReconciliationItems)
-      .set(plan.set)
-      .where(
-        and(
-          plan.setWhere,
-          eq(caseLawReconciliationItems.sourceId, sourceId),
-          eq(caseLawReconciliationItems.identityKey, identityKey),
-        ),
-      );
+    await writeParserBrakeColumns(tx, sourceId, identityKey, patch);
     return { outcome: "recorded" as const };
   });
 

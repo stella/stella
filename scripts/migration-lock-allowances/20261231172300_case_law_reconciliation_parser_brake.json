@@ -1,0 +1,4 @@
+{
+  "add-column": "The four nullable parser brake columns have no defaults, so adding them to case_law_reconciliation_items (a small table) is metadata-only with no table rewrite. Lock acquisition is bounded by 1s and the statement by 5s.",
+  "add-constraint": "The check is NOT VALID and applies to the four new nullable columns. The online repair validates existing rows after deployment, outside the 1s migration lock budget."
+}

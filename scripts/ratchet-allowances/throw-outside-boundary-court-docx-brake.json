@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 4,
+  "reason": "Court ingestion adapters propagate parser brake refusals (limit, worker crash, busy) to reconciliation-engine.ts and replay-failure.ts by rejection from buildDecision; docx-parser-brake-scope.ts raises budget/brake refusals (2) and hu-bhgy.ts / cz-uohs.ts rethrow only brake refusals past their per-document Result.tryPromise catches (1 each)."
+}

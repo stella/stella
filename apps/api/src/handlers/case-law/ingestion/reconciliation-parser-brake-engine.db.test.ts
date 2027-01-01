@@ -84,6 +84,7 @@ const makeFixtureDecision = (
   id: string,
   caseNumber: string,
   fulltext: string,
+  metadata: Record<string, unknown> = {},
 ) =>
   plainTextIngestionResult({
     caseNumber,
@@ -92,7 +93,7 @@ const makeFixtureDecision = (
     language: "hu",
     sourceDocumentId: id,
     sourceUrl: `https://case-law.example.test/${id}`,
-    metadata: {},
+    metadata,
     textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
     rawHash: id.padEnd(64, "0").slice(0, 64),
     fulltext,
@@ -197,13 +198,6 @@ const seedOwedItems = async (
 beforeAll(async () => {
   registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
   client = await createTestPglite();
-  await client.exec(`
-    ALTER TABLE "case_law_reconciliation_items"
-      ADD COLUMN IF NOT EXISTS "parser_brake_reason" text,
-      ADD COLUMN IF NOT EXISTS "parser_brake_attempts" integer,
-      ADD COLUMN IF NOT EXISTS "parser_brake_version" text,
-      ADD COLUMN IF NOT EXISTS "parser_brake_sha256" text;
-  `);
   db = connect(client);
 });
 
@@ -347,7 +341,9 @@ test("real engine: held file lets later items proceed, stays unpicked next tick,
       await Promise.resolve();
       return {
         type: "built",
-        decision: makeFixtureDecision(rereadId, "CASE-REREAD-1", originalText),
+        decision: makeFixtureDecision(rereadId, "CASE-REREAD-1", originalText, {
+          revision: "rev-1",
+        }),
       };
     }),
   });
@@ -390,8 +386,8 @@ test("real engine: held file lets later items proceed, stays unpicked next tick,
     sourceId,
     reconciliation: {
       ...reconciliation,
-      listingRevisionKey: () => "rev-2",
-      storedListingRevisionKey: () => "rev-1",
+      storedListingRevisionKey: "revision",
+      revisionOf: () => "rev-2",
       listSlicePage: async () =>
         await Promise.resolve({
           items: [
