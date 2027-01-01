@@ -613,7 +613,10 @@ async fn disk_pressure_refuses_only_new_runs_and_preserves_journal_decisions() {
   let mut connection = gateway.accept().await;
   connection.hello().await;
   connection
-    .welcome_with_capabilities(&[], &[crate::runner_protocol::SERVER_CAP_DISK_FULL_REJECTION])
+    .welcome_with_capabilities(
+      &[],
+      &[crate::runner_protocol::SERVER_CAP_DISK_FULL_REJECTION],
+    )
     .await;
   let completion = Uuid::new_v4().to_string();
   let starts = [

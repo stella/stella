@@ -180,7 +180,7 @@
       "aiUnknown": "Żądanie AI nie powiodło się. Spróbuj ponownie.",
       "errorAccessEnded": "Twój dostęp do sprawy w tym czacie lub do AI na Twoim komputerze wygasł, więc praca została przerwana. Jeśli nadal go potrzebujesz, zwróć się do administratora.",
       "errorActionsUnchecked": "AI na Twoim komputerze nie mogła sprawdzić niektórych swoich działań, więc nie zostały wykonane. Wybierz inną opcję w menu Uprawnienia, aby pytała Cię o nie, i wyślij to ponownie.",
-      "errorDiskFull": "Na Twoim komputerze kończy się miejsce na dysku, więc nie udało się uruchomić tej odpowiedzi. Zwolnij miejsce na tym komputerze i spróbuj ponownie.",
+      "errorDiskFull": "Na Twoim komputerze kończy się miejsce na dysku, więc nie udało się uruchomić tej odpowiedzi. Zwolnij na nim miejsce i spróbuj ponownie.",
       "errorFailed": "AI na Twoim komputerze zakończyła tę odpowiedź bez podania przyczyny. Spróbuj ponownie.",
       "errorFolderUnavailable": "Folder powiązany z tym czatem jest niedostępny na Twoim komputerze. Sprawdź go w stella desktop, a potem wyślij to ponownie.",
       "errorLimitReached": "AI na Twoim komputerze osiągnęła limit użycia. Spróbuj ponownie po odnowieniu limitu.",

@@ -858,6 +858,17 @@ describe("with no usable cloud model", () => {
       },
       "busy",
     ],
+    [
+      {
+        type: "ended",
+        view: {
+          state: "rejected",
+          rejectReason: "disk_full",
+          lostReason: null,
+        },
+      },
+      "disk_full",
+    ],
     [{ type: "finished", outcome: "needs_login" }, "needs_login"],
     [{ type: "finished", outcome: "failed" }, "failed"],
     [{ type: "finished", outcome: "limit_reached" }, "limited"],

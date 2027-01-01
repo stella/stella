@@ -616,7 +616,7 @@
       "desktopSettingsSteps": "V aplikaci stella desktop ve svém počítači otevřete Nastavení › Obecné › Předplatné AI.",
       "errorAccessEnded": "Váš přístup ke spisu v tomto chatu nebo k AI ve vašem počítači skončil, takže se práce zastavila. Pokud ho stále potřebujete, obraťte se na správce.",
       "errorActionsUnchecked": "Některé kroky AI se ve vašem počítači nepodařilo zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, ať se vás na ně AI zeptá, a pošlete to znovu.",
-      "errorDiskFull": "Na vašem počítači dochází místo na disku, takže tuto odpověď nešlo spustit. Uvolněte na tomto počítači místo a zkuste to znovu.",
+      "errorDiskFull": "Na vašem počítači dochází místo na disku, takže tuto odpověď nešlo spustit. Uvolněte na něm místo a zkuste to znovu.",
       "errorFailed": "Odpověď AI ve vašem počítači skončila bez udání důvodu. Zkuste to znovu.",
       "errorFolderUnavailable": "Složka propojená s tímto chatem není ve vašem počítači dostupná. Zkontrolujte ji v aplikaci stella desktop a pak to odešlete znovu.",
       "errorLimitReached": "Limit využití AI ve vašem počítači je vyčerpaný. Zkuste to znovu, až se limit obnoví.",

@@ -616,7 +616,7 @@
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
       "errorAccessEnded": "Jūsų prieiga prie šio pokalbio bylos arba prie DI jūsų kompiuteryje baigėsi, todėl DI sustojo. Jei jos vis dar reikia, kreipkitės į administratorių.",
       "errorActionsUnchecked": "DI jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad DI jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
-      "errorDiskFull": "Jūsų kompiuteryje beveik baigėsi disko vieta, todėl šio atsakymo nepavyko pradėti. Atlaisvinkite vietos šiame kompiuteryje ir bandykite dar kartą.",
+      "errorDiskFull": "Jūsų kompiuteryje beveik baigėsi disko vieta, todėl šio atsakymo nepavyko pradėti. Atlaisvinkite jame vietos ir bandykite dar kartą.",
       "errorFailed": "Jūsų kompiuterio DI užbaigė šį atsakymą nenurodęs priežasties. Bandykite dar kartą.",
       "errorFolderUnavailable": "Su šiuo pokalbiu susietas aplankas jūsų kompiuteryje nepasiekiamas. Patikrinkite jį stella desktop, tada išsiųskite tai dar kartą.",
       "errorLimitReached": "DI jūsų kompiuteryje pasiekė naudojimo limitą. Bandykite dar kartą, kai limitas atsinaujins.",

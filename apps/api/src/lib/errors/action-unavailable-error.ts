@@ -130,6 +130,13 @@ const COMPUTER_ANSWERS = {
     message:
       "This is too long to hand to your computer. Shorten it, then try again.",
   },
+  disk_full: {
+    kind: "local_runner_disk_full",
+    status: 409,
+    message:
+      "Your computer is almost out of disk space, so this could not start. " +
+      "Free up some space on it, then try again.",
+  },
   timed_out: {
     kind: "deadline_exceeded",
     status: 409,
@@ -241,6 +248,7 @@ export const refusedByComputer = (
     case "stopped_by_member":
     case "failed":
     case "too_large":
+    case "disk_full":
     case "timed_out":
     case "invalid_answer": {
       const { kind, message, status } = COMPUTER_ANSWERS[gap.type];

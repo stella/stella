@@ -366,6 +366,15 @@ export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
 
 /**
+ * Server capabilities advertised in `welcome` so a desktop can tell whether
+ * the API understands newer closed values (and fall back to an older value
+ * when talking to an older server). Unknown entries are ignored by both sides.
+ */
+export const DESKTOP_RUNNER_SERVER_CAPABILITIES = [
+  "disk_full_rejection",
+] as const;
+
+/**
  * Why a desktop refused a run command. `harness_unavailable` matches a harness
  * reported `unavailable`; `run_too_large` is a `run.start` the desktop cannot
  * hand to its harness host whole, which no retry on that computer fixes. The
@@ -376,15 +385,6 @@ export type DesktopRunnerHarnessCapability =
  * harness does not report `network_policy` (or, for an `ask` network,
  * `network_ask`).
  */
-/**
- * Server capabilities advertised in `welcome` so a desktop can tell whether
- * the API understands newer closed values (and fall back to an older value
- * when talking to an older server). Unknown entries are ignored by both sides.
- */
-export const DESKTOP_RUNNER_SERVER_CAPABILITIES = [
-  "disk_full_rejection",
-] as const;
-
 export const DESKTOP_RUNNER_REJECT_REASONS = [
   "harness_not_installed",
   "harness_needs_login",

@@ -43,6 +43,7 @@ const COMPUTER_GAPS = {
   stopped_by_member: { type: "stopped_by_member" },
   failed: { type: "failed" },
   too_large: { type: "too_large" },
+  disk_full: { type: "disk_full" },
   timed_out: { type: "timed_out" },
   invalid_answer: { type: "invalid_answer" },
 } as const satisfies {

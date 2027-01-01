@@ -720,8 +720,7 @@ impl Runner {
     }
   }
 
-  /// Trim what the API stored, forget runs it no longer holds, and resend
-  /// the rest in position order.
+  /// The reason as the connected API knows it.
   fn wire_reject_reason(&self, reason: RejectReason) -> RejectReason {
     match reason {
       RejectReason::DiskFull if !self.server_accepts_disk_full => {
@@ -731,6 +730,8 @@ impl Runner {
     }
   }
 
+  /// Trim what the API stored, forget runs it no longer holds, and resend
+  /// the rest in position order.
   async fn resume(&mut self, socket: &mut Socket, welcome: Welcome) -> Result<(), ()> {
     self.server_accepts_disk_full = welcome
       .capabilities

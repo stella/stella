@@ -76,6 +76,7 @@ import {
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_PROTOCOL,
+  DESKTOP_RUNNER_SERVER_CAPABILITIES,
   type DesktopRunnerApprovalMode,
   type DesktopRunnerHarnessCapability,
   desktopRunnerHarnessReportSchema,
@@ -1473,6 +1474,7 @@ describe("command delivery", () => {
       type: "welcome",
       protocol: DESKTOP_RUNNER_PROTOCOL.current,
       resume: [{ runId, ackSeq: 1 }],
+      capabilities: [...DESKTOP_RUNNER_SERVER_CAPABILITIES],
     });
     const token = await reconnected.receive("run.token");
     expect(token.runId).toBe(runId);
