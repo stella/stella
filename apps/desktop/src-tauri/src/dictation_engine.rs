@@ -5918,17 +5918,24 @@ mod tests {
   }
 
   #[test]
-  fn bluetooth_start_cue_plays_when_this_system_times_it() {
-    match CUE_TIMING {
-      CueTiming::AfterFirstAudio => bluetooth_start_cue_waits_for_audio(),
-      CueTiming::AtHold => bluetooth_start_cue_plays_at_the_hold(),
-    }
+  fn bluetooth_start_cue_follows_each_timing() {
+    // Both timings, whichever one this system uses.
+    bluetooth_start_cue_waits_for_audio();
+    bluetooth_start_cue_plays_at_the_hold();
   }
 
   fn bluetooth_start_cue_plays_at_the_hold() {
     let go = |opening, event, tape: &Tape, keying| {
       let at = BLUETOOTH_FIRST_AUDIO_CAP;
-      opening_from_tape(opening, event, tape, 16_000 * 60, keying, at, CUE_TIMING)
+      opening_from_tape(
+        opening,
+        event,
+        tape,
+        16_000 * 60,
+        keying,
+        at,
+        CueTiming::AtHold,
+      )
     };
     let quiet = [0.00005_f32, -0.00005].repeat(800);
     // Before any audio, in near-silence and with sound: at the hold, no
@@ -5943,8 +5950,8 @@ mod tests {
         go(Opening::Pressed, HOLD, &tape, Keying::Held),
         (Opening::Begun, None)
       );
-      // Nothing waits for the microphone's level, so nothing measures it.
-      assert!(!tape.audible && tape.silence_dbfs.is_none());
+      // The bar needs the level to show real sound; the cue never waits for it.
+      assert_eq!(tape.audible, data == [0.1, -0.1]);
     }
     assert_eq!(
       start_action(Opening::Pressed, Opening::Begun, Keying::Held, false, false),
@@ -6108,10 +6115,9 @@ mod tests {
 
   #[test]
   fn queued_pause_in_tick_never_plays_the_bluetooth_start_cue_late() {
-    match CUE_TIMING {
-      CueTiming::AfterFirstAudio => queued_pause_retires_a_waiting_start_cue(),
-      CueTiming::AtHold => queued_pause_leaves_a_played_start_cue(),
-    }
+    // Both timings, whichever one this system uses.
+    queued_pause_retires_a_waiting_start_cue();
+    queued_pause_leaves_a_played_start_cue();
   }
 
   fn queued_pause_leaves_a_played_start_cue() {
@@ -6129,7 +6135,7 @@ mod tests {
         &mut opening,
         &mut bluetooth_start,
         &tape,
-        CUE_TIMING,
+        CueTiming::AtHold,
       );
       assert_eq!((opening, bluetooth_start), (Opening::Begun, None));
       let after = opening_from_tape(
@@ -6139,7 +6145,7 @@ mod tests {
         16_000 * 60,
         *keying,
         BLUETOOTH_FIRST_AUDIO_CAP,
-        CUE_TIMING,
+        CueTiming::AtHold,
       );
       assert_eq!(after, (Opening::Begun, None));
       assert_eq!(
@@ -6276,10 +6282,9 @@ mod tests {
   #[test]
   fn cloud_failed_at_a_bluetooth_start_plays_the_stop_sound_only_after_the_start_sound()
   {
-    match CUE_TIMING {
-      CueTiming::AfterFirstAudio => cloud_failed_while_the_start_cue_waits(),
-      CueTiming::AtHold => cloud_failed_after_the_start_cue_played(),
-    }
+    // Both timings, whichever one this system uses.
+    cloud_failed_while_the_start_cue_waits();
+    cloud_failed_after_the_start_cue_played();
   }
 
   fn cloud_failed_after_the_start_cue_played() {
@@ -6293,7 +6298,7 @@ mod tests {
       16_000 * 60,
       Keying::Locked,
       millis(800),
-      CUE_TIMING,
+      CueTiming::AtHold,
     );
     let start = start_action(Opening::Pressed, opening, Keying::Locked, false, false);
     let taken = stop_recording_for_finish(
@@ -6309,7 +6314,7 @@ mod tests {
           panic!("CloudFailed must not run the key-release tail");
         },
         close_recorder: |(opening, tape): (Opening, Tape)| {
-          bluetooth_ended_from_tape(opening, &tape, CUE_TIMING)
+          bluetooth_ended_from_tape(opening, &tape, CueTiming::AtHold)
         },
         restore_media: |_: &mut Option<BluetoothStart>| {},
         play_stop: |cue| cue_seen.set(Some(cue)),
