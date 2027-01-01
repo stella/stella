@@ -632,6 +632,7 @@ const InspectorPdfViewer = ({
         fieldId={tab.id}
         mimeType={tab.mimeType ?? undefined}
         workspaceId={tab.workspaceId}
+        savedPdfFieldId={activeSession?.receipt?.fieldId}
         inlineEditor={inlineEditor}
       />
     </>

@@ -47,6 +47,7 @@ import {
   shouldSurfaceEmailResolutionAlert,
 } from "@/components/inspector/file-tab-panel.logic";
 import { FileTabViewer } from "@/components/inspector/file-tab-viewer";
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import { InspectorPdfErrorFallback } from "@/components/inspector/inspector-pdf-error-fallback";
 import { InspectorTabHeader } from "@/components/inspector/inspector-tab-header";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -147,6 +148,7 @@ const getFileTabEditorState = ({
   isNativeDocxDisplay,
   isOfficeDisplay,
   isPdfDisplay,
+  shownFieldId,
   isTextDisplay,
   readsDocumentInInspector,
   tab,
@@ -161,6 +163,7 @@ const getFileTabEditorState = ({
   isNativeDocxDisplay: boolean;
   isOfficeDisplay: boolean;
   isPdfDisplay: boolean;
+  shownFieldId: string;
   isTextDisplay: boolean;
   readsDocumentInInspector: boolean;
   tab: FileTabPanelProps["tab"];
@@ -175,7 +178,8 @@ const getFileTabEditorState = ({
   const isCurrentFileField =
     filePropertyId !== undefined &&
     entityData?.fields.some(
-      (field) => field.id === tab.id && field.propertyId === filePropertyId,
+      (field) =>
+        field.id === shownFieldId && field.propertyId === filePropertyId,
     ) === true;
   const desktopEditTarget =
     canUpdateEntity &&
@@ -202,7 +206,7 @@ const getFileTabEditorState = ({
         entityId: tab.entityId,
         file: isPdfDisplay
           ? {
-              fieldId: tab.id,
+              fieldId: shownFieldId,
               mimeType: PDF_MIME_TYPE,
               propertyId: filePropertyId,
             }
@@ -298,6 +302,9 @@ export const FileTabPanel = ({
     workspaceId: tab.workspaceId,
     entityId: tab.entityId,
   });
+  const pdfSession = useInlinePdfTabs((state) => state[tab.id]);
+  const savedFieldId = pdfSession?.receipt?.fieldId;
+  const shownTab = savedFieldId ? { ...tab, id: savedFieldId } : tab;
   const entity = useFileTabEntity({
     canUpdateEntity,
     desktopEditFileType,
@@ -307,7 +314,7 @@ export const FileTabPanel = ({
     minimized,
     needsConversionStatus: display.needsConversionStatus,
     needsPropertyResolution: display.needsPropertyResolution,
-    tab,
+    tab: shownTab,
   });
   const { emailChatMode, filePropertyId } = entity;
   const emailAttachments = useEmailAttachmentSelection({
@@ -366,7 +373,8 @@ export const FileTabPanel = ({
     filePropertyId,
     isNativeDocxDisplay,
     isOfficeDisplay,
-    isPdfDisplay,
+    isPdfDisplay: isPdfDisplay && !pdfSession?.dirty,
+    shownFieldId: shownTab.id,
     isTextDisplay:
       isMarkdownDisplay ||
       isPlainTextDisplay ||

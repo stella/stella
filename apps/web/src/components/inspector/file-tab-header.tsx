@@ -168,8 +168,9 @@ export const fileTabHeaderActions = ({
               workspaceId: tab.workspaceId,
             }
           : null,
-        fieldId:
-          useInlinePdfTabs.getState()[tab.id]?.receipt?.fieldId ?? tab.id,
+        fieldId: tab.id,
+        pdfDownloadField:
+          useInlinePdfTabs.getState()[tab.id]?.editorRef.current?.downloadField,
         fileName: tab.fileName,
         variant,
         workspaceId: tab.workspaceId,

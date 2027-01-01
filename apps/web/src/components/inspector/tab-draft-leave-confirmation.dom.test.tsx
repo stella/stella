@@ -184,7 +184,9 @@ test("a PDF draft stays on its opening field through version refresh and can ret
     propertyId: "property",
     versionId: "v1",
   };
-  const editorRef = { current: { dirty: true, flush } };
+  const editorRef = {
+    current: { dirty: true, flush, downloadField: async () => null },
+  };
   useInlinePdfTabs.setState({
     first: { source, editorRef, dirty: true, receipt: null },
   });

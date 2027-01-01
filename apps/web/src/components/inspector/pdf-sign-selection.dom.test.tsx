@@ -25,6 +25,8 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { useInlinePdfTabs, releaseInlinePdfTab } =
+  await import("@/components/inspector/inline-pdf-tabs");
 const { usePdfSignFlow } =
   await import("@/components/inspector/pdf-sign-action");
 const { confirmPdfSignPlacement, endPdfSignPlacement } =
@@ -275,6 +277,32 @@ describe("signing on the document page follows the address", () => {
 });
 
 describe("signing in the inspector follows the tab in front", () => {
+  test("only the confirmed field of a clean inline edit can be signed", () => {
+    openTab(fieldId);
+    const original = { entityId, fieldId, workspaceId };
+    const saved = { entityId, fieldId: otherFieldId, workspaceId };
+    const session = {
+      source: {
+        ...original,
+        propertyId: "file",
+        fileName: "lease.pdf",
+        versionId: "first",
+      },
+      editorRef: { current: null },
+      receipt: { fieldId: otherFieldId, versionId: "second" },
+      dirty: false,
+    };
+    try {
+      useInlinePdfTabs.setState({ [fieldId]: session });
+      expect(isPdfInFrontInspectorTab(original)).toBe(false);
+      expect(isPdfInFrontInspectorTab(saved)).toBe(true);
+      useInlinePdfTabs.setState({ [fieldId]: { ...session, dirty: true } });
+      expect(isPdfInFrontInspectorTab(saved)).toBe(false);
+    } finally {
+      releaseInlinePdfTab(fieldId);
+    }
+  });
+
   const signInInspector = async (
     options?: Parameters<typeof stubSigningApi>[0],
   ) => {

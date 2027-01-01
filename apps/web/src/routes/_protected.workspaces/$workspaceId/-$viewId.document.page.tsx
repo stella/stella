@@ -919,6 +919,10 @@ function RouteComponentInner({
               }
               fieldId={fieldId}
               file={activeFile}
+              pdfDownloadField={async () => {
+                const editor = pdfEditor.current;
+                return editor ? await editor.downloadField() : fieldId;
+              }}
               onEditContent={
                 pdfSignTarget !== null && pdfEditable
                   ? () => pdfEditor.current?.toggleTools()

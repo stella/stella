@@ -98,6 +98,7 @@ export type InlinePdfEditorHandle = {
   toggleTools: () => void;
   history: ContentHistory;
   flush: () => Promise<boolean>;
+  downloadField: () => Promise<string | null>;
   dirty: boolean;
 };
 export type InlinePdfBindings = Parameters<typeof useInlinePdfSave>[0] & {
@@ -223,6 +224,8 @@ const useInlineEditor = ({
     toggleTools,
     dirty,
     flush,
+    downloadField: async () =>
+      (await flush()) ? save.savedFieldId.current : null,
     history: session.history,
   }));
   const requestSave = () => detached(flush(), "pdf.inline-save");

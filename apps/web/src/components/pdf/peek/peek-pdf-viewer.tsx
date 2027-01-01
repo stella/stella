@@ -136,6 +136,7 @@ type PeekPdfViewerProps = {
   entityId: string;
   activePropertyId: string;
   filePurpose?: "display" | "native-display" | undefined;
+  savedPdfFieldId?: string | undefined;
   inlineEditor?:
     | Pick<
         ComponentProps<typeof InlinePdfViewer>,
@@ -233,6 +234,7 @@ const PeekPdfViewerContent = ({
   mimeType,
   interactionMode = "with-ai",
   inlineEditor,
+  savedPdfFieldId,
   searchText = "",
   underOverlayBar,
   filePending = null,
@@ -288,7 +290,7 @@ const PeekPdfViewerContent = ({
       />
       {pdfPageOverlay?.(pageId)}
       {interactionMode === "preview-only" ? null : (
-        <PdfSignPlacementLayer pageId={pageId} />
+        <PdfSignPlacementLayer pageId={pageId} savedFieldId={savedPdfFieldId} />
       )}
     </>
   );
@@ -380,7 +382,7 @@ const PeekPdfViewerContent = ({
     <PdfSelectionActions
       entityId={entityId}
       file={file}
-      fileFieldId={fieldId}
+      fileFieldId={savedPdfFieldId ?? fieldId}
       fileName={file.fileName}
       underOverlayBar={underOverlayBar}
       workspaceId={workspaceId}

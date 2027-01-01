@@ -55,6 +55,7 @@ export const useInlinePdfSave = ({
     () => new Set([source.versionId]),
   );
   const confirmedVersions = useRef(ownVersions);
+  const savedFieldId = useRef(source.fieldId);
   const expectedVersion = useRef(source.versionId);
   const latest = useRef<Uint8Array | null>(null);
   const uploaded = useRef<Uint8Array | null>(null);
@@ -141,6 +142,7 @@ export const useInlinePdfSave = ({
       return false;
     }
     awaitingReadback.current = null;
+    savedFieldId.current = field.fieldId;
     onSaved({ fieldId: field.fieldId, versionId: receipt.entityVersionId });
     return true;
   });
@@ -211,6 +213,7 @@ export const useInlinePdfSave = ({
   return {
     commit,
     flush,
+    savedFieldId,
     dirty: status !== "saved",
     status,
     saveBlockedReason,

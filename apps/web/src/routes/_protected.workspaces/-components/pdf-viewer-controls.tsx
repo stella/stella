@@ -51,6 +51,7 @@ type PdfViewerControlsProps = {
   file: PdfViewerControlsFile | null;
   currentPage: number;
   downloadRenditions: readonly DownloadRendition[];
+  pdfDownloadField?: (() => Promise<string | null>) | undefined;
   onEditContent?: (() => void) | undefined;
   onEditPages?: (() => void) | undefined;
   /** The current PDF the viewer may sign; `null` offers no signing. */
@@ -64,6 +65,7 @@ export const PdfViewerControls = ({
   file,
   currentPage,
   downloadRenditions,
+  pdfDownloadField,
   onEditContent,
   onEditPages,
   pdfSignTarget,
@@ -214,6 +216,7 @@ export const PdfViewerControls = ({
             detached(
               downloadTabFile({
                 fieldId,
+                pdfDownloadField,
                 fileName: file.fileName,
                 variant: downloadVariant,
                 workspaceId,

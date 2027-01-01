@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -170,6 +171,11 @@ test(
     });
     await draft.fill(EDITED);
     await draft.press("Enter");
+    const downloading = page.waitForEvent("download", ready);
+    await inspector
+      .getByRole("button", { name: messages.common.download, exact: true })
+      .click(ready);
+    const downloaded = await readFile(await (await downloading).path());
     const readSavedVersion = async (versionCount: number) => {
       await expect
         .poll(
@@ -184,6 +190,7 @@ test(
       return await apiDownloadFileField(request, matter.id, savedField);
     };
     const edited = await readSavedVersion(2);
+    expect(downloaded.equals(edited)).toBe(true);
     expect((await readPdfPages(edited)).map(({ text }) => text.trim())).toEqual(
       [EDITED],
     );

@@ -11,7 +11,10 @@ import type {
 type PdfTabSession = {
   dirty: boolean;
   source: InlinePdfSource;
-  editorRef: RefObject<Pick<InlinePdfEditorHandle, "dirty" | "flush"> | null>;
+  editorRef: RefObject<Pick<
+    InlinePdfEditorHandle,
+    "dirty" | "flush" | "downloadField"
+  > | null>;
   receipt: InlinePdfReceipt | null;
 };
 

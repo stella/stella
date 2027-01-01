@@ -27,6 +27,7 @@ const useIsPlacing = (fieldId: string) =>
   usePdfSignPlacementStore((state) => state.session?.fieldId === fieldId);
 
 type PdfSignPlacementLayerProps = {
+  savedFieldId?: string | undefined;
   pageId: string;
 };
 
@@ -37,11 +38,12 @@ type PdfSignPlacementLayerProps = {
  */
 export const PdfSignPlacementLayer = ({
   pageId,
+  savedFieldId,
 }: PdfSignPlacementLayerProps) => {
   const fieldId = usePDFStore((state) => state.fieldId);
   const pageInfo = usePDFStore((state) => state.pages.get(pageId));
   const showsOwnPages = useShowsOwnPages();
-  const isPlacing = useIsPlacing(fieldId);
+  const isPlacing = useIsPlacing(savedFieldId ?? fieldId);
 
   if (!isPlacing || !showsOwnPages || pageInfo === undefined) {
     return null;

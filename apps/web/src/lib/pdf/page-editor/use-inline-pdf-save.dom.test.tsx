@@ -117,6 +117,7 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
   });
   await act(async () => expect(await hook.result.current.flush()).toBe(false));
   expect(hook.result.current.status).toBe("failed");
+  expect(hook.result.current.savedFieldId.current).toBe(source.fieldId);
   expect(bases).toEqual([source.versionId]);
   readbackAvailable = true;
   await act(async () => expect(await hook.result.current.flush()).toBe(true));
@@ -134,6 +135,7 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
   hook.rerender({ ...props, currentVersionId: id(11) });
   await act(async () => expect(await hook.result.current.flush()).toBe(true));
   expect(bases).toEqual([source.versionId, id(11)]);
+  expect(hook.result.current.savedFieldId.current).toBe(id(32));
   expect(uploaded).toEqual([[2], [1]]);
   expect(onSaved).toHaveBeenLastCalledWith({
     fieldId: id(32),
