@@ -7,6 +7,7 @@ import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
 import {DestructiveConfirm, DestructiveConfirmDialog} from "../destructive-confirm-dialog";
 import {DialogFooter} from "../dialog";
+import {DialogProvider} from "../dialog-context";
 import {Input} from "../input";
 import {Menu, MenuItem, MenuPopup, MenuTrigger} from "../menu";
 import {Popover, PopoverTrigger, PopoverPopup} from "../popover";
@@ -101,6 +102,52 @@ const LongConfirmations = () => {
   );
 };
 
+/** A list far down the page that drops an item well after its dialog closed. */
+const DeletableItems = () => {
+  const [items, setItems] = useState(["First", "Second", "Third"]);
+  const [asked, setAsked] = useState<string | null>(null);
+  return (
+    <DialogProvider
+      labels={{ close: "Close", unsavedChanges: "", unsavedChangesClose: "" }}
+    >
+      <main>
+        <div style={{ height: 1200 }} />
+        <h2>Items</h2>
+        <ul>
+          {items.map((item) => (
+            <li className="flex gap-2" key={item}>
+              <Input aria-label={`Note ${item}`} />
+              <Button onClick={() => setAsked(item)}>{`Delete ${item}`}</Button>
+              <Menu>
+                <MenuTrigger render={<Button />}>{`More ${item}`}</MenuTrigger>
+                <MenuPopup>
+                  <MenuItem onClick={() => setAsked(item)}>Delete</MenuItem>
+                </MenuPopup>
+              </Menu>
+            </li>
+          ))}
+        </ul>
+        <div style={{ height: 1200 }} />
+      </main>
+      <DestructiveConfirm
+        cancelLabel="Cancel"
+        confirmLabel="Delete item"
+        describeFailure={() => "Could not delete"}
+        onConfirm={async () => {
+          setTimeout(
+            () => setItems((current) => current.filter((i) => i !== asked)),
+            1000,
+          );
+          return await Promise.resolve("done" as const);
+        }}
+        onOpenChange={() => setAsked(null)}
+        open={asked !== null}
+        title="Delete item?"
+      />
+    </DialogProvider>
+  );
+};
+
 const Fixture=()=>{
  const saveLabel=rtl?"حفظ":"Save";
  const [busy,setBusy]=useState(false);
@@ -139,6 +186,9 @@ const Shown = () => {
   const params = new URLSearchParams(location.search);
   if (params.has("long")) {
     return <LongConfirmations />;
+  }
+  if (params.has("items")) {
+    return <DeletableItems />;
   }
   return params.has("confirm") ? <Confirmation /> : <Fixture/>;
 };

@@ -509,3 +509,75 @@ for (const width of [390, 1280]) {
     }
   });
 }
+
+test.describe("the focus after an item is deleted", () => {
+  const scrolled = async (page: Page) =>
+    await page.evaluate(() => Math.round(window.scrollY));
+
+  for (const { touch, ...screen } of [
+    { width: 390, height: 844, touch: true },
+    { width: 1280, height: 820, touch: false },
+  ]) {
+    test.describe(`at ${screen.width}`, () => {
+      test.use({ hasTouch: touch, isMobile: touch, viewport: screen });
+
+      test("@webkit goes back to the button, then to the next item, and the page stays put", async ({
+        page,
+      }) => {
+        await page.goto(`${path}?items`);
+        const opener = page.getByRole("button", { name: "Delete First" });
+        await opener.scrollIntoViewIfNeeded();
+        const before = await scrolled(page);
+        await opener.click();
+        await page.getByRole("button", { name: "Delete item" }).click();
+        await expect(opener).toBeFocused();
+        await expect(opener).toBeHidden();
+        await expect(
+          page.getByRole("button", { name: "Delete Second" }),
+        ).toBeFocused();
+        expect(await scrolled(page)).toBe(before);
+      });
+    });
+  }
+
+  test("@webkit follows an item deleted from its menu by key, down to the heading", async ({
+    page,
+  }) => {
+    await page.goto(`${path}?items`);
+    for (const [item, lands] of [
+      ["Third", "Delete Second"],
+      ["Second", "Delete First"],
+      ["First", "Items"],
+    ] as const) {
+      const more = page.getByRole("button", { name: `More ${item}` });
+      await more.press("Enter");
+      await expect(
+        page.getByRole("menuitem", { name: "Delete" }),
+      ).toBeFocused();
+      await page.keyboard.press("Enter");
+      const confirm = page.getByRole("button", { name: "Delete item" });
+      await confirm.press("Enter");
+      await expect(more).toBeFocused();
+      await expect(more).toBeHidden();
+      await expect(
+        page
+          .getByRole("button", { name: lands })
+          .or(page.getByRole("heading", { name: lands })),
+      ).toBeFocused();
+    }
+  });
+
+  test("@webkit stays where the person went in the meantime", async ({
+    page,
+  }) => {
+    await page.goto(`${path}?items`);
+    const opener = page.getByRole("button", { name: "Delete First" });
+    await opener.click();
+    await page.getByRole("button", { name: "Delete item" }).click();
+    await expect(opener).toBeFocused();
+    const field = page.getByRole("textbox", { name: "Note Third" });
+    await field.click();
+    await expect(opener).toBeHidden();
+    await expect(field).toBeFocused();
+  });
+});

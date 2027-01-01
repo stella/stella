@@ -540,6 +540,10 @@ error next to the field.
   why, through `describeFailure` for a thrown error, so the write raises no
   toast of its own.
   [test: packages/ui/src/components/destructive-confirm.dom.test.tsx]
+- **The confirm dialog hands the focus on.** It goes back to what opened the
+  dialog, or near to where a deleted item stood, also when the item leaves
+  later. Callers do not move it.
+  [test: packages/ui/src/components/focus-after-deletion.dom.test.tsx]
 - **Escape belongs to the open dialog.** A page-wide Escape listener asks
   `isPageEscape`. [test: apps/web/src/components/page-escape.dom.test.ts]
 - **The confirm button names the action** ("Delete rate table"), never "OK",
