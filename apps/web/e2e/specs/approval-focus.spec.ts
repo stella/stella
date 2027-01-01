@@ -823,6 +823,24 @@ for (const [name, width] of [
         .poll(async () => await scroller.hiddenBelow(bar, field))
         .toBe(0);
       await expect(toEnd).toHaveCount(0);
+
+      // A mouse leaves the focus alone; a key takes it along, to the question
+      // itself and no answer to it.
+      const card = chat.locator("[data-awaits-reader]");
+      await expect(card).not.toBeFocused();
+      await bar.hover();
+      await page.mouse.wheel(0, -120);
+      await expect(toEnd).toBeVisible();
+      await toEnd.press("Enter");
+      await expect(card).toBeFocused();
+      await expect(card).toHaveRole("group");
+      await expect(card).toHaveAccessibleName(
+        new RegExp(messages.chat.tool.counterparty_check, "u"),
+      );
+      await expect
+        .poll(async () => await scroller.hiddenBelow(bar, field))
+        .toBe(0);
+      await expect(bar).toBeAttached();
     });
   });
 }
