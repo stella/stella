@@ -99,6 +99,7 @@ import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: dot-notation property access on LANGUAGE_STOPWORDS preserves identical runtime output
+// parser-output-unchanged: [cz-ns-sbirka] a page without the text row is unread; the decision built from any page is unchanged.
 /**
  * The Supreme Court's official collection, the Sbírka soudních rozhodnutí a
  * stanovisek, from sbirka.nsoud.cz.
@@ -1092,7 +1093,12 @@ export const readCzNsSbirkaEntry = async (
           page.fields.size === 0 && $('form input[type="password"]').length > 0;
         // Every captured entry places the heading in the detail section.
         const heading = visibleHtmlText($(".detail-section h1").first()).trim();
-        return heading !== "" && page.title !== undefined && !signIn
+        // Every entry page also has the text row, even where its cell is empty:
+        // a page without the row was served incomplete.
+        return heading !== "" &&
+          page.title !== undefined &&
+          page.textHtml !== undefined &&
+          !signIn
           ? Result.ok(body)
           : Result.err({ type: "expected-content-missing" });
       },
