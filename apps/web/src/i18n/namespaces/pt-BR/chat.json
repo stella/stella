@@ -616,6 +616,7 @@
       "desktopSettingsSteps": "No stella desktop do seu computador, abra Configurações › Geral › Assinaturas de IA.",
       "errorAccessEnded": "Seu acesso a um caso deste chat ou à IA no seu computador terminou, então a IA parou. Fale com um administrador se ainda precisar dele.",
       "errorActionsUnchecked": "A IA do seu computador não conseguiu verificar algumas das próprias ações, então elas não foram executadas. Escolha outra opção em Permissões para que ela pergunte a você sobre elas e envie de novo.",
+      "errorDiskFull": "Seu computador está quase sem espaço em disco, por isso não foi possível iniciar esta resposta. Libere espaço neste computador e tente de novo.",
       "errorFailed": "A IA no seu computador encerrou esta resposta sem dizer o motivo. Tente de novo.",
       "errorFolderUnavailable": "A pasta vinculada a este chat não está disponível no seu computador. Verifique-a no stella desktop e envie isto de novo.",
       "errorLimitReached": "A IA do seu computador atingiu o limite de uso. Tente de novo quando o limite for renovado.",

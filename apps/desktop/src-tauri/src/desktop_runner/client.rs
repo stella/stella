@@ -40,8 +40,9 @@ use crate::runner_protocol::{
   ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopCapability, DesktopMessage,
   HELLO_TIMEOUT, HarnessReport, HarnessStatus, Hello, LinkedFolderReport,
   LinkedFoldersStatus, MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE,
-  PROTOCOL, RunRef, RunRejected, RunStartCommand, ServerMessage, SiteGrantsRevision,
-  UNACCEPTED_RUN, Welcome,
+  PROTOCOL, RejectReason, RunRef, RunRejected, RunStartCommand,
+  SERVER_CAP_DISK_FULL_REJECTION, ServerMessage, SiteGrantsRevision, UNACCEPTED_RUN,
+  Welcome,
 };
 
 /// How long a connection waits for the first probes before its hello.
@@ -212,6 +213,8 @@ pub(crate) struct Runner {
   /// The linked folders the API last received, in `hello` or
   /// `linked_folders.status`.
   sent_linked_folders: Vec<LinkedFolderReport>,
+  /// Whether the connected API advertised `disk_full_rejection` in `welcome`.
+  server_accepts_disk_full: bool,
 }
 
 impl Runner {
@@ -227,6 +230,7 @@ impl Runner {
       report_changes,
       sent_reports: Vec::new(),
       sent_linked_folders: Vec::new(),
+      server_accepts_disk_full: false,
       config: parts.config,
       auth: parts.auth,
       journals: parts.journals,
@@ -718,7 +722,20 @@ impl Runner {
 
   /// Trim what the API stored, forget runs it no longer holds, and resend
   /// the rest in position order.
+  fn wire_reject_reason(&self, reason: RejectReason) -> RejectReason {
+    match reason {
+      RejectReason::DiskFull if !self.server_accepts_disk_full => {
+        RejectReason::AtCapacity
+      }
+      other => other,
+    }
+  }
+
   async fn resume(&mut self, socket: &mut Socket, welcome: Welcome) -> Result<(), ()> {
+    self.server_accepts_disk_full = welcome
+      .capabilities
+      .iter()
+      .any(|capability| capability == SERVER_CAP_DISK_FULL_REJECTION);
     let resume: HashMap<String, u32> = welcome
       .resume
       .into_iter()
@@ -916,9 +933,10 @@ impl Runner {
         };
         let answer = match decision {
           Decision::Accepted => DesktopMessage::RunAccepted(RunRef { run_id }),
-          Decision::Rejected { reason } => {
-            DesktopMessage::RunRejected(RunRejected { run_id, reason })
-          }
+          Decision::Rejected { reason } => DesktopMessage::RunRejected(RunRejected {
+            run_id,
+            reason: self.wire_reject_reason(reason),
+          }),
         };
         send(socket, &answer).await
       }

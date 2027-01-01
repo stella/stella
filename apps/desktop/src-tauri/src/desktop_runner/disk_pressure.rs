@@ -97,7 +97,7 @@ impl DiskPressure {
       }
     }
     if available <= critical {
-      return Err(RejectReason::AtCapacity);
+      return Err(RejectReason::DiskFull);
     }
     Ok(())
   }
@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(
           result,
           if available <= critical {
-            Err(RejectReason::AtCapacity)
+            Err(RejectReason::DiskFull)
           } else {
             Ok(())
           }
@@ -173,7 +173,7 @@ mod tests {
         total: 100,
       })
     });
-    assert_eq!(result, Err(RejectReason::AtCapacity));
+    assert_eq!(result, Err(RejectReason::DiskFull));
   }
 
   #[test]

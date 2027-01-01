@@ -196,6 +196,25 @@ impl Connection {
       .await;
   }
 
+  pub(super) async fn welcome_with_capabilities(
+    &mut self,
+    resume: &[(&str, u32)],
+    capabilities: &[&str],
+  ) {
+    let resume: Vec<Value> = resume
+      .iter()
+      .map(|(run_id, ack_seq)| json!({"runId": run_id, "ackSeq": ack_seq}))
+      .collect();
+    self
+      .send(json!({
+        "type": "welcome",
+        "protocol": PROTOCOL,
+        "resume": resume,
+        "capabilities": capabilities,
+      }))
+      .await;
+  }
+
   async fn close(&mut self, code: u16, reason: &'static str) {
     self
       .socket
@@ -292,7 +311,7 @@ impl RecordingHost {
 impl HarnessHost for RecordingHost {
   fn check_storage(&self) -> Result<(), RejectReason> {
     if self.disk_full.load(Ordering::SeqCst) {
-      return Err(RejectReason::AtCapacity);
+      return Err(RejectReason::DiskFull);
     }
     Ok(())
   }
@@ -593,7 +612,9 @@ async fn disk_pressure_refuses_only_new_runs_and_preserves_journal_decisions() {
   let runner = setup.start(&gateway);
   let mut connection = gateway.accept().await;
   connection.hello().await;
-  connection.welcome(&[]).await;
+  connection
+    .welcome_with_capabilities(&[], &[crate::runner_protocol::SERVER_CAP_DISK_FULL_REJECTION])
+    .await;
   let completion = Uuid::new_v4().to_string();
   let starts = [
     run_start(RUN, "2026-10-28T13:00:00.000Z"),
@@ -604,12 +625,14 @@ async fn disk_pressure_refuses_only_new_runs_and_preserves_journal_decisions() {
     connection.send(start.clone()).await;
     assert_eq!(
       connection.receive().await,
-      json!({"type": "run.rejected", "runId": start["runId"], "reason": "at_capacity"})
+      json!({"type": "run.rejected", "runId": start["runId"], "reason": "disk_full"})
     );
   }
   assert!(host.calls().is_empty());
   runner.stop().await;
 
+  // An older server that sends no `disk_full_rejection` capability receives
+  // `at_capacity` for the same journaled disk-full refusal.
   host.disk_full.store(false, Ordering::SeqCst);
   setup.journal = Arc::new(SharedJournal::default());
   let runner = setup.start(&gateway);

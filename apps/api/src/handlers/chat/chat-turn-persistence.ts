@@ -121,6 +121,8 @@ export const AI_ERROR_RETRYABLE = {
   local_runner_needs_login: false,
   local_runner_limit_reached: false,
   local_runner_unavailable: true,
+  // The turn runs when sent again once the member frees disk space.
+  local_runner_disk_full: true,
   local_runner_lost: true,
   local_runner_failed: true,
   // The same conversation never fits; only a shorter one does.
@@ -175,6 +177,7 @@ export const AI_ERROR_FAILURE_CODE = {
   local_runner_needs_login: "provider-error",
   local_runner_limit_reached: "provider-error",
   local_runner_unavailable: "provider-error",
+  local_runner_disk_full: "provider-error",
   local_runner_lost: "provider-error",
   local_runner_failed: "provider-error",
   local_runner_turn_too_large: "provider-error",

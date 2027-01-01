@@ -9,6 +9,7 @@ import {
   DESKTOP_RUNNER_NETWORK_POLICIES,
   DESKTOP_RUNNER_NETWORK_REQUIREMENTS,
   DESKTOP_RUNNER_PROTOCOL,
+  DESKTOP_RUNNER_SERVER_CAPABILITIES,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerClose,
   type DesktopRunnerDesktopMessage,
@@ -1081,6 +1082,7 @@ const onHello = async (
     type: DESKTOP_RUNNER_SERVER_MESSAGE.welcome,
     protocol: hello.protocol,
     resume: claim.held.map(({ runId, ackSeq }) => ({ runId, ackSeq })),
+    capabilities: [...DESKTOP_RUNNER_SERVER_CAPABILITIES],
   });
   if (hello.harnesses.length > 0) {
     context.announceComputerReady(state.binding);

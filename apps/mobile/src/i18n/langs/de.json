@@ -180,6 +180,7 @@
       "aiUnknown": "Die KI-Anfrage ist fehlgeschlagen. Versuchen Sie es erneut.",
       "errorAccessEnded": "Ihr Zugriff auf eine Akte in diesem Chat oder auf die KI auf Ihrem Computer ist beendet, daher wurde die KI angehalten. Wenden Sie sich an die Organisationsadministration, wenn Sie ihn weiterhin benötigen.",
       "errorActionsUnchecked": "Die KI auf Ihrem Computer konnte einige ihrer Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit sie Sie dazu fragt, und senden Sie dies erneut.",
+      "errorDiskFull": "Auf Ihrem Computer ist fast kein Speicherplatz mehr frei, sodass diese Antwort nicht gestartet werden konnte. Geben Sie Speicherplatz auf diesem Computer frei und versuchen Sie es erneut.",
       "errorFailed": "Die KI auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",
       "errorFolderUnavailable": "Der mit diesem Chat verknüpfte Ordner ist auf Ihrem Computer nicht verfügbar. Prüfen Sie ihn in stella desktop und senden Sie dies dann erneut.",
       "errorLimitReached": "Die KI auf Ihrem Computer hat ihr Nutzungslimit erreicht. Versuchen Sie es erneut, sobald das Limit zurückgesetzt ist.",

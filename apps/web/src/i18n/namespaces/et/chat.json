@@ -616,6 +616,7 @@
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
       "errorAccessEnded": "Teie juurdepääs selle vestluse toimikule või teie arvutis töötavale AI-le lõppes, seega AI peatus. Kui vajate seda endiselt, pöörduge administraatori poole.",
       "errorActionsUnchecked": "Teie arvutis töötav AI ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et AI küsiks nende kohta teie luba, ning saatke see uuesti.",
+      "errorDiskFull": "Teie arvutis hakkab kettaruum otsa saama, seega ei saanud seda vastust alustada. Vabastage selles arvutis ruumi ja proovige uuesti.",
       "errorFailed": "Teie arvutis töötav AI lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
       "errorLimitReached": "Teie arvutis töötav AI jõudis kasutuslimiidini. Proovige uuesti, kui limiit lähtestub.",

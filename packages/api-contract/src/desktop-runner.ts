@@ -376,6 +376,15 @@ export type DesktopRunnerHarnessCapability =
  * harness does not report `network_policy` (or, for an `ask` network,
  * `network_ask`).
  */
+/**
+ * Server capabilities advertised in `welcome` so a desktop can tell whether
+ * the API understands newer closed values (and fall back to an older value
+ * when talking to an older server). Unknown entries are ignored by both sides.
+ */
+export const DESKTOP_RUNNER_SERVER_CAPABILITIES = [
+  "disk_full_rejection",
+] as const;
+
 export const DESKTOP_RUNNER_REJECT_REASONS = [
   "harness_not_installed",
   "harness_needs_login",
@@ -387,6 +396,7 @@ export const DESKTOP_RUNNER_REJECT_REASONS = [
   "policy_unsupported",
   "network_policy_unsupported",
   "at_capacity",
+  "disk_full",
   "run_too_large",
   "unknown_run",
   "folder_busy",
@@ -1254,6 +1264,16 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
       v.check(
         (runs) => listsOnce(runs.map(({ runId }) => runId)),
         "Each run is listed once",
+      ),
+    ),
+    /**
+     * Capabilities this API understands; absent in older servers, so a desktop
+     * falls back to older closed values when a capability is missing.
+     */
+    capabilities: v.optional(
+      v.pipe(
+        v.array(v.pipe(v.string(), v.nonEmpty(), v.maxLength(64))),
+        v.maxLength(32),
       ),
     ),
   }),

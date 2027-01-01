@@ -29,6 +29,7 @@ export const AI_FAILURE_ERROR_KEYS = {
   [AI_FAILURE_CODES.local_runner_limit_reached]:
     "chat.localRun.errorLimitReached",
   [AI_FAILURE_CODES.local_runner_unavailable]: "chat.localRun.errorUnavailable",
+  [AI_FAILURE_CODES.local_runner_disk_full]: "chat.localRun.errorDiskFull",
   [AI_FAILURE_CODES.local_runner_lost]: "chat.localRun.errorLost",
   [AI_FAILURE_CODES.local_runner_failed]: "chat.localRun.errorFailed",
   [AI_FAILURE_CODES.local_runner_turn_too_large]:

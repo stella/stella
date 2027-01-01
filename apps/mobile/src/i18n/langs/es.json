@@ -180,6 +180,7 @@
       "aiUnknown": "La solicitud de IA ha fallado. Inténtalo de nuevo.",
       "errorAccessEnded": "Tu acceso a un asunto de este chat o a la IA en tu ordenador ha terminado, así que la IA se detuvo. Consulta a un administrador si todavía lo necesitas.",
       "errorActionsUnchecked": "La IA de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
+      "errorDiskFull": "Tu ordenador se está quedando sin espacio en el disco, por lo que no se pudo iniciar esta respuesta. Libera espacio en este ordenador y vuelve a intentarlo.",
       "errorFailed": "La IA de tu ordenador terminó esta respuesta sin indicar el motivo. Vuelve a intentarlo.",
       "errorFolderUnavailable": "La carpeta vinculada a este chat no está disponible en tu ordenador. Revísala en stella desktop y vuelve a enviarlo.",
       "errorLimitReached": "La IA de tu ordenador ha alcanzado su límite de uso. Vuelve a intentarlo cuando se restablezca el límite.",

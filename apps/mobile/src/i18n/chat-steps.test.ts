@@ -197,6 +197,7 @@ const WEB_FAILURE_KEYS = {
   aiPromptBlocked: ["errors", "apiCodes", "aiPromptBlocked"],
   aiUnknown: ["errors", "apiCodes", "aiUnknown"],
   errorActionsUnchecked: ["chat", "localRun", "errorActionsUnchecked"],
+  errorDiskFull: ["chat", "localRun", "errorDiskFull"],
   errorFailed: ["chat", "localRun", "errorFailed"],
   errorFolderUnavailable: ["chat", "localRun", "errorFolderUnavailable"],
   errorLimitReached: ["chat", "localRun", "errorLimitReached"],
