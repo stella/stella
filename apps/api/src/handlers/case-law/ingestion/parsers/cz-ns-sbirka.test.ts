@@ -11,6 +11,11 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { isExcludedHtmlTag } from "@stll/case-law-parsers/shared-inlines";
 import { load } from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";
+import {
+  hasBlockInlines,
+  hasInlineChildren,
+  type Inline,
+} from "@stll/legal-ast/document-ast";
 
 import {
   CZ_NS_SBIRKA_RECORDINGS,
@@ -799,22 +804,11 @@ describe("the collection's text", () => {
     expect(firstPara?.plainText).toBe(
       "Viz sbírka, nsoud, hlavní web, bod 1, relativní, prázdný, cizí odkaz, subdoména, podvržený, schéma, jiný soud, podatelna@nsoud.cz a https://example.com/tisk.",
     );
-    const collectLinks = (
-      inlines: readonly { type: string; href?: string; children?: unknown }[],
-    ): string[] =>
+    const collectLinks = (inlines: readonly Inline[]): string[] =>
       inlines.flatMap((inline) => {
-        const own =
-          inline.type === "link" && typeof inline.href === "string"
-            ? [inline.href]
-            : [];
-        const nested = Array.isArray(inline.children)
-          ? collectLinks(
-              inline.children as readonly {
-                type: string;
-                href?: string;
-                children?: unknown;
-              }[],
-            )
+        const own = inline.type === "link" ? [inline.href] : [];
+        const nested = hasInlineChildren(inline)
+          ? collectLinks(inline.children)
           : [];
         return [...own, ...nested];
       });
@@ -871,12 +865,14 @@ describe("the collection's text", () => {
         throw doc.error;
       }
       for (const block of doc.value.documentAst.blocks) {
-        const hrefs =
-          block.type === "table"
-            ? block.rows.flatMap((row) =>
-                row.flatMap((cell) => collectLinks(cell.inlines)),
-              )
-            : collectLinks(block.inlines);
+        let hrefs: string[] = [];
+        if (block.type === "table") {
+          hrefs = block.rows.flatMap((row) =>
+            row.flatMap((cell) => collectLinks(cell.inlines)),
+          );
+        } else if (hasBlockInlines(block)) {
+          hrefs = collectLinks(block.inlines);
+        }
         for (const href of hrefs) {
           if (!href.startsWith("#") && !href.startsWith("/")) {
             const host = new URL(href).hostname;

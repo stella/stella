@@ -30,6 +30,7 @@ import { collectionDocumentPartReadSchema } from "@/api/lib/legal-search/collect
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
 import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
+import { logger } from "@/api/lib/observability/logger";
 
 import {
   collectionBodySourceOf,
@@ -38,6 +39,7 @@ import {
 import {
   composeCollectionDocument,
   planCollectionDocument,
+  selectCoherentSectionPublications,
 } from "./compose-collection-document";
 import type {
   CollectionDocumentPlan,
@@ -53,6 +55,8 @@ export const COLLECTION_EMPTY_EVIDENCE_KIND = {
   SNAPSHOT: "snapshot-empty",
   PUBLISHER_PAGE: "publisher-page-empty",
 } as const;
+export const COLLECTION_BODY_COMPOSITION_CONFLICT_EVENT =
+  "case_law.collection_body.composition_conflict";
 
 type CollectionIdentity = Pick<
   CzNsSbirkaDocumentIdentity,
@@ -291,6 +295,75 @@ const loadCollectionSnapshots = async ({
   return { status: "loaded", publications: loaded } as const;
 };
 
+const composeLoadedCollection = ({
+  decisionId,
+  identity,
+  publications,
+}: {
+  decisionId: SafeId<"caseLawDecision">;
+  identity: CollectionIdentity;
+  publications: readonly LoadedCollectionSnapshot[];
+}) => {
+  const composeIdentity = {
+    caseNumber: identity.caseNumber,
+    court: identity.court,
+    ecli: identity.ecli ?? null,
+    decisionDate: identity.decisionDate ?? null,
+    decisionType: identity.decisionType ?? null,
+  };
+  const composed = composeCollectionDocument({
+    decisionId,
+    identity: composeIdentity,
+    publications,
+  });
+  if (Result.isOk(composed)) {
+    return composed;
+  }
+  let conflictReason: "common-context-conflict" | "section-conflict";
+  switch (composed.error.reason) {
+    case "common-context-conflict":
+      conflictReason = "common-context-conflict";
+      break;
+    case "section-conflict":
+      conflictReason = "section-conflict";
+      break;
+    case "missing-publication":
+    case "duplicate-publication":
+    case "invalid-section":
+    case "empty-complete":
+    case "document-kind":
+      return composed;
+    default:
+      composed.error.reason satisfies never;
+      return panic("Unhandled collection composition error reason");
+  }
+  const selectedCoherent = selectCoherentSectionPublications(publications);
+  if (selectedCoherent === null) {
+    return composed;
+  }
+  const fallback = composeCollectionDocument({
+    decisionId,
+    identity: composeIdentity,
+    publications: selectedCoherent.coherent,
+  });
+  if (Result.isError(fallback)) {
+    return composed;
+  }
+  const primarySource = publications[0]?.publication.source;
+  logger.warn(COLLECTION_BODY_COMPOSITION_CONFLICT_EVENT, {
+    decisionId,
+    sourceId: primarySource?.id ?? null,
+    adapterKey: primarySource?.adapterKey ?? null,
+    reason: conflictReason,
+    publicationCount: publications.length,
+    servedCount: fallback.value.plan.publications.length,
+    omittedSourceDocumentIds: selectedCoherent.omitted.map(
+      ({ publication }) => publication.sourceDocumentId,
+    ),
+  });
+  return fallback;
+};
+
 /**
  * Only retained, exact-owned objects are read; no publisher access or writes.
  * The caller reads the selection, so no transaction is open while the store answers.
@@ -324,15 +397,9 @@ export const readCollectionBody = async ({
     if (loaded.status === "unavailable") {
       return loaded;
     }
-    const composed = composeCollectionDocument({
+    const composed = composeLoadedCollection({
       decisionId,
-      identity: {
-        caseNumber: identity.caseNumber,
-        court: identity.court,
-        ecli: identity.ecli ?? null,
-        decisionDate: identity.decisionDate ?? null,
-        decisionType: identity.decisionType ?? null,
-      },
+      identity,
       publications: loaded.publications,
     });
     if (Result.isError(composed)) {
