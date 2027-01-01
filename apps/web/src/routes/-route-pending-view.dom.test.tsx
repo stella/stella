@@ -8,6 +8,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { createTestState } from "@stll/test-state";
 
 import messages from "@/i18n/langs/en.json";
+import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
+import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
@@ -338,6 +340,56 @@ test("the server's paint of the frame's nav follows the presentation cookie", ()
   };
   expect(serverNav(true)).toContain('data-nav-item="timesheets"');
   expect(serverNav(false)).not.toContain('data-nav-item="timesheets"');
+});
+
+test("the server's paint of the frame stands as the cookie says it last stood", () => {
+  const serverFrame = (hints: Partial<PresentationPrefs>) => {
+    const prefs = { ...defaultPresentationPrefs, ...hints };
+    const frame = document.createElement("div");
+    // safe-html: React's own static markup of the component under test.
+    frame.innerHTML = renderToStaticMarkup(
+      <PresentationPrefsProvider
+        initialPrefs={prefs}
+        sync={createTestPresentationPrefsSync(prefs)}
+      >
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <ProtectedPendingSkeleton />
+        </IntlProvider>
+      </PresentationPrefsProvider>,
+    );
+    const dock = frame.querySelector<HTMLElement>(
+      '[data-slot="inspector-pending-dock"]',
+    );
+    return {
+      hasPaneWidth: (dock?.getAttribute("style") ?? "").includes("width"),
+      coversPhone:
+        frame.querySelector('[data-slot="inspector-pending-sheet"]') !== null,
+      strip: frame.querySelectorAll("[data-strip-row]").length,
+      matters: frame.querySelectorAll('[data-pending-place="matter"]').length,
+      unfolded: frame.innerHTML.includes("margin-bottom:132px"),
+    };
+  };
+  expect(serverFrame({})).toEqual({
+    hasPaneWidth: false,
+    coversPhone: false,
+    strip: 0,
+    matters: 3,
+    unfolded: false,
+  });
+  expect(
+    serverFrame({
+      paneOpen: true,
+      paneStrip: "gtt",
+      matterRows: "pPrrrr",
+      matterRoom: 132,
+    }),
+  ).toEqual({
+    hasPaneWidth: true,
+    coversPhone: true,
+    strip: 3,
+    matters: 6,
+    unfolded: true,
+  });
 });
 
 test("a page in the server's frame stands in its one main landmark", () => {

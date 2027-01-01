@@ -3,8 +3,12 @@ import { lazy, Suspense } from "react";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { panic } from "better-result";
 
+import { useMountEffect } from "@stll/ui/effects";
+
 import { SIGN_IN_MODE } from "@/components/auth/sign-in-mode";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
+import { forgetFrameHints } from "@/lib/account/presentation-prefs/frame-hints";
+import { detached } from "@/lib/detached";
 import { isAcceptInvitationRedirect } from "@/lib/redirect";
 
 import {
@@ -25,6 +29,10 @@ const DevQuickStartButton = import.meta.env.DEV
   : null;
 
 export function SignInPage() {
+  // Another account may sign in here while this one still is.
+  useMountEffect(() => {
+    detached(forgetFrameHints(), "sign-in.forget-frame-hints");
+  });
   const defaultRedirectTo = route.useSearch({
     select: (s) => s.redirectTo ?? "/",
   });

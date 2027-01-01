@@ -37,6 +37,8 @@ import { FramePart, framePart } from "@/components/frame-part";
 import { WordDownloadHost } from "@/components/inspector/word-download-host";
 import "@/components/inspector/workspace-inspector-views";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import { createObservedSystem, useObservedValue } from "@stll/ui/effects-dom";
+import type { ObservedSystem } from "@stll/ui/effects-dom";
 
 import { AppBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs";
 import { ChatEditorProvider } from "@/components/chat-editor-provider";
@@ -49,7 +51,10 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import type {
+  InspectorBroadcastScope,
+  InspectorTab,
+} from "@/components/inspector/inspector-tabs-store";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
@@ -59,7 +64,10 @@ import {
 } from "@/components/inspector/route-inspector-entry";
 import { TabDraftLeaveConfirmation } from "@/components/inspector/tab-draft-leave-confirmation";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
-import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
+import {
+  isInspectorScopeAttached,
+  useInspectorScopeAttached,
+} from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
@@ -92,6 +100,7 @@ import { GlobalTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
+import { rememberFrameHints } from "@/lib/account/presentation-prefs/frame-hints";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
@@ -273,6 +282,11 @@ const ProtectedAppFrameInner = ({
   const inspectorPaneOpen = useInspectorTabsStore(
     (state) => state.tabs.length > 0 && !state.minimized,
   );
+  useExternalSyncEffect(() => {
+    if (inspectorTabsRestored) {
+      rememberFrameHints({ paneOpen: inspectorPaneOpen });
+    }
+  }, [inspectorPaneOpen, inspectorTabsRestored]);
   const viewportWidth = useViewportWidth();
   const forceSidebarCollapsed = shouldForceSidebarCollapsed({
     inspectorPaneOpen: inspectorPaneOpen || reserveInspectorPane,
@@ -331,6 +345,10 @@ const ProtectedAppFrameInner = ({
                     endDock={
                       <WorkspaceInspectorSidePanel
                         reservePane={reserveInspectorPane}
+                        scope={{
+                          organizationId: inspectorBroadcastOrganizationId,
+                          userId: inspectorBroadcastUserId,
+                        }}
                         routeMatterChromeStyle={routeMatterChromeStyle}
                         routeMatterColor={activeMatterColor}
                       />
@@ -594,6 +612,48 @@ const resolveInspectorWorkspaceId = ({
 };
 
 /**
+ * Whether the phone's sheet is open because it was at the last page load. It
+ * then stands there from the first paint on, so it neither slides in nor takes
+ * the focus, which would name its Back button in a tooltip. Once it has been
+ * closed, opening it is the reader's own act.
+ */
+const useSheetCameWithPage = ({
+  open,
+  scope,
+}: {
+  open: boolean;
+  scope: InspectorBroadcastScope;
+}): boolean => {
+  const [inspector] = useState(createObservedSystem);
+  const sinceRestore = useObservedValue<
+    ObservedSystem,
+    "waiting" | "open" | "closed"
+  >(
+    inspector,
+    (_inspector, emit) => {
+      const look = () => {
+        const state = useInspectorTabsStore.getState();
+        if (!isInspectorScopeAttached(state, scope)) {
+          return;
+        }
+        if (state.tabs.length === 0 || state.minimized) {
+          unsubscribe();
+          emit("closed");
+          return;
+        }
+        emit("open");
+      };
+      const unsubscribe = useInspectorTabsStore.subscribe(look);
+      look();
+      return unsubscribe;
+    },
+    [scope.organizationId, scope.userId],
+    "waiting",
+  );
+  return open && sinceRestore === "open";
+};
+
+/**
  * Workspace inspector pane — file viewers + chat tabs. Mounted at
  * the protected layout level (next to `TemplateAssistantSidePanel`)
  * so its mount survives matter→matter switches without the
@@ -607,10 +667,12 @@ function WorkspaceInspectorSidePanel({
   reservePane,
   routeMatterChromeStyle,
   routeMatterColor,
+  scope,
 }: {
   reservePane: boolean;
   routeMatterChromeStyle: MatterChromeStyle;
   routeMatterColor: string | null;
+  scope: InspectorBroadcastScope;
 }) {
   const t = useTranslations();
   const { isMobile } = useSidebar();
@@ -632,6 +694,10 @@ function WorkspaceInspectorSidePanel({
       tabCount: tabs.length,
       minimized,
     });
+  const sheetCameWithPage = useSheetCameWithPage({
+    open: sheetOpen,
+    scope,
+  });
   const activeWorkspaceId = resolveInspectorWorkspaceId({
     activeId,
     routeWorkspaceId,
@@ -710,7 +776,11 @@ function WorkspaceInspectorSidePanel({
         open={sheetOpen}
       >
         <SheetPopup
-          className="h-dvh w-full max-w-none md:hidden"
+          className={cn(
+            "h-dvh w-full max-w-none md:hidden",
+            sheetCameWithPage && "transition-none",
+          )}
+          {...(sheetCameWithPage && { initialFocus: false })}
           showCloseButton={false}
           side="inline-end"
           style={routeMatterChromeStyle}
