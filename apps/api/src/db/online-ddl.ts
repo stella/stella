@@ -1238,6 +1238,8 @@ export const organizationKeyRepair = (
   name: key.foreignKey.name,
   introducedBy,
   needsIndexes: [key.index.name],
+  // A key reads its own constraints and its index, and writes no row.
+  needsRepairs: [],
   readCompletion: async (connection) => {
     const state = await readTenantKeyState(connection, key);
     switch (state.type) {

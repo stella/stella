@@ -134,18 +134,29 @@ other. A count that cannot be read or written ends the run.
 
 A stop in the ANALYZE of a table counts for that table
 (`pending-online-unit:statistics:<table>`), not for the unit it ran in: a built
-index is built, and a repair or an index build after it on that table starts
-without that ANALYZE. A policy, row-security or `NOT VALID` statement that only
-spent its lock budget, with no statement run before it, has not started. A
-validation or a declared function may lose a lock after it began, so it counts.
+index is built. A repair that needs an index with an expression on that table
+waits for the ANALYZE; every other unit starts without it. That count is
+cleared when a run ends without having set the ANALYZE aside.
+
+A policy, row-security or `NOT VALID` statement that only spent its lock
+budget, with no statement run before it, has not started. A validation or a
+declared function may lose a lock after it began, so it counts.
 
 Every repair states the indexes it reads or installs on in `needsIndexes`, an
 empty list for none. The corpus-wide pending-row backfills and the organization
 keys derive theirs; a `workspaceSized` walk and any other repair write them
-down. A repair, an index that requires a repair and the drop of a replaced
-index all wait for what they need through one check: while that is set aside,
-the unit is not started and is named with type `waits_for_unit` and the unit it
-needs. One that is already complete waits for nothing.
+down. A repair that works from rows an earlier repair writes names that repair
+in `needsRepairs`. Registry order alone is not enough: a later repair runs
+while an earlier one is paused, held or set aside. A data repair after another
+one of its migration always states the field, an empty list with the reason
+beside it for none; a repair that only validates constraints writes no row and
+states nothing. A `migrate` run that leaves a needed repair held stops at the
+one that needs it, and the next run resumes both.
+
+A repair, an index that requires a repair and the drop of a replaced index all
+wait for what they need through one check: while that is set aside, the unit is
+not started and is named with type `waits_for_unit` and the unit it needs. One
+that is already complete waits for nothing.
 
 Once a unit spent its starts, the drain waits for the units that never started,
 or are held, for the longest configured busy window plus 60 minutes, then names

@@ -147,6 +147,8 @@ const createRunOwnershipRepair = (
   introducedBy: "20261120170500_document_derivative_entity_ownership",
   name: constraint.constraintName,
   needsIndexes: [],
+  // Each key has a run table of its own.
+  needsRepairs: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

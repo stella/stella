@@ -102,6 +102,8 @@ export const createSkillGrantBackfill = ({
         "Team skills created before default grants need organization and eligible author access.",
       batchSize,
       walk: { workspaceSized: true, needsIndexes: [] },
+      // A grant takes its skill's organization, so it meets the key either way.
+      needsRepairs: [],
       batch: async ({ tx, size, owed, cursor }) => {
         const window = pendingRowPickSql({
           relation: "public.agent_skills",

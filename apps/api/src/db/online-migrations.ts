@@ -10,7 +10,10 @@ import {
 } from "../env-online-index";
 import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
-import { isSameIndexDefinition } from "../lib/db/required-migration-index";
+import {
+  indexesOnlyColumns,
+  isSameIndexDefinition,
+} from "../lib/db/required-migration-index";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import {
   getPgErrorCode,
@@ -580,9 +583,20 @@ const repairStepOf = ({ name, introducedBy }: OnlineRepair) =>
   ({ kind: "repair", name, introducedBy }) as const;
 
 /**
+ * The ANALYZE an index needs before the planner reads it well: only an index
+ * with an expression has statistics of its own. Columns keep their table's.
+ */
+const statisticsOfIndex = ({
+  definitionBody: body,
+  tableName,
+}: RequiredMigrationIndex): readonly PendingOnlineUnit[] =>
+  indexesOnlyColumns(body) ? [] : [{ kind: "statistics", name: tableName }];
+
+/**
  * The units that leave an index usable: the step that builds it and the
- * ANALYZE of its table. An index without such a step came with an ordinary
- * migration, which is applied before any unit runs, so nothing waits for it.
+ * ANALYZE its expressions need. An index without such a step came with an
+ * ordinary migration, which is applied before any unit runs, so nothing waits
+ * for it.
  */
 const unitsOfIndex = (name: string): readonly PendingOnlineUnit[] => {
   const index = ONLINE_MIGRATION_INDEXES.find(
@@ -591,7 +605,7 @@ const unitsOfIndex = (name: string): readonly PendingOnlineUnit[] => {
   if (index !== undefined) {
     return [
       { kind: "index", name, introducedBy: index.introducedBy },
-      { kind: "statistics", name: index.tableName },
+      ...statisticsOfIndex(index),
     ];
   }
   const cutover = ONLINE_MIGRATION_INDEX_CUTOVERS.find(
@@ -601,14 +615,20 @@ const unitsOfIndex = (name: string): readonly PendingOnlineUnit[] => {
     ? []
     : [
         { kind: "cutover", name, introducedBy: cutover.introducedBy },
-        { kind: "statistics", name: cutover.final.tableName },
+        ...statisticsOfIndex(cutover.final),
       ];
 };
 
+const unitOfRepair = (name: string): PendingOnlineUnit =>
+  repairStepOf(
+    ONLINE_MIGRATION_REPAIRS.find((repair) => repair.name === name) ??
+      panic(`Online repair ${name} is not registered`),
+  );
+
 /**
  * Every unit `step` waits for, whatever its kind: an index for its required
- * repair, a repair for the indexes it needs, and the drop of a replaced index
- * for the indexes that replace it.
+ * repair, a repair for the repairs and indexes it needs, and the drop of a
+ * replaced index for the indexes that replace it.
  */
 const needsOf = (
   step: PendingOnlineMigrationStep,
@@ -638,8 +658,10 @@ const needsOf = (
     case "repair":
       return repairs
         .filter(({ name }) => name === step.name)
-        .flatMap(({ needsIndexes }) => needsIndexes)
-        .flatMap(unitsOfIndex);
+        .flatMap(({ needsRepairs = [], needsIndexes }) => [
+          ...needsRepairs.map(unitOfRepair),
+          ...needsIndexes.flatMap(unitsOfIndex),
+        ]);
     default:
       step.kind satisfies never;
       return panic("Unknown pending online step kind");
@@ -1848,7 +1870,43 @@ type OnlineRepairWalkOptions = {
   observeRepair: OnlineMigrationOptions["observeRepair"];
   read: ReadRepairCompletion | undefined;
   settled: SettledRepairs | undefined;
+  /** The repairs this walk left pending at their checkpoint. */
+  held?: ReadonlySet<string>;
   offset?: number;
+};
+
+/**
+ * Defers the phase at a repair that needs one this walk left pending, unless
+ * it reads complete: run now, it would work from unfinished rows.
+ */
+const deferForHeldRepair = async ({
+  connection,
+  mode,
+  repair,
+  held,
+}: Pick<OnlineRepairWalkOptions, "connection" | "mode"> & {
+  repair: OnlineRepair;
+  held: ReadonlySet<string>;
+}): Promise<OnlineMigrationOutcome> => {
+  const needs = repair.needsRepairs?.find((name) => held.has(name));
+  if (needs === undefined) {
+    return COMPLETE;
+  }
+  const completion = await readCompletionWithin(
+    connection,
+    repair,
+    loadGateHealthConfig().readTimeoutMs,
+  );
+  return completion?.type === "complete"
+    ? COMPLETE
+    : {
+        type: "deferred",
+        step: repair.name,
+        attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
+        retryAfterMs: (mode.indexGate.config ?? readOnlineIndexConfig())
+          .retryMs,
+        reason: `it needs the repair ${needs}, which is held; the migration resumes both`,
+      };
 };
 
 /** How a repair attempt that threw stopped. */
@@ -1882,13 +1940,14 @@ const processOnlineRepairAt = async ({
   observeRepair,
   read,
   settled,
+  held = new Set(),
   offset = 0,
 }: OnlineRepairWalkOptions): Promise<OnlineMigrationOutcome> => {
   const repair = repairs.at(offset);
   if (!repair) {
     return COMPLETE;
   }
-  const next = async () =>
+  const next = async (nextHeld = held) =>
     await processOnlineRepairAt({
       connection,
       mode,
@@ -1897,10 +1956,15 @@ const processOnlineRepairAt = async ({
       observeRepair,
       read,
       settled,
+      held: nextHeld,
       offset: offset + 1,
     });
   if (!mode.inScope("repair", repair.name)) {
     return await next();
+  }
+  const waits = await deferForHeldRepair({ connection, mode, repair, held });
+  if (waits.type === "deferred") {
+    return waits;
   }
 
   const outcome = await processOnlineRepair({
@@ -1912,12 +1976,22 @@ const processOnlineRepairAt = async ({
     read,
     settled,
   });
-  return outcome.type === "deferred" ? outcome : await next();
+  switch (outcome.type) {
+    case "deferred":
+      return outcome;
+    case "pending":
+      return await next(new Set([...held, repair.name]));
+    case "complete":
+      return await next();
+    default:
+      outcome satisfies never;
+      return panic(`Online repair ${repair.name}: unexpected outcome`);
+  }
 };
 
 type ProcessOnlineRepairOptions = Omit<
   OnlineRepairWalkOptions,
-  "repairs" | "offset"
+  "repairs" | "offset" | "held"
 > & { repair: OnlineRepair };
 
 /** Reads one repair's completion, and walks it when that does not hold. */

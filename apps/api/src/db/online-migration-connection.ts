@@ -178,6 +178,14 @@ export type OnlineRepair = {
    * them is set aside, and names it as waiting for that index.
    */
   needsIndexes: readonly string[];
+  /**
+   * The earlier repairs whose result this one reads, or that it would keep
+   * from finishing: it does not start while one of them is unfinished. Order
+   * alone does not say so, because a repair that waits lets later ones pass.
+   * A data repair after another one of its migration states this, an empty
+   * list with the reason beside it when neither touches what the other does.
+   */
+  needsRepairs?: readonly string[];
   readCompletion: (
     connection: OnlineMigrationConnection,
   ) => Promise<OnlineRepairCompletion>;
@@ -200,7 +208,7 @@ export type OnlineRepair = {
  */
 export type OnlineMaintenanceUnit = Omit<
   OnlineRepair,
-  "repair" | "readCompletion" | "needsIndexes"
+  "repair" | "readCompletion" | "needsIndexes" | "needsRepairs"
 > & {
   /**
    * Whether the receipt the unit last recorded (null before its first run)

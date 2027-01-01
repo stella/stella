@@ -31,6 +31,13 @@ const readCursors = async (
  *
  * `haveMoved` compares where the walk left each cursor with where it found
  * it: a walk that only ran again, over the whole table even, moved none.
+ *
+ * A repair whose finished rows leave its selection keeps no cursor, so it never
+ * shows progress here, and how many rows it changed stays inside its walk:
+ * `list-comments-into-comments`, `sharepoint-connection-scope`,
+ * `library-usage-all-time-uncounted`, `file-object-reconciliation` and
+ * `polarity-rule-kind`. Only the drain's wait limit reads this, and only after
+ * another unit spent its starts; the next drain takes such a repair up again.
  */
 export const watchWalkedCheckpoints = async (
   connection: OnlineMigrationConnection,

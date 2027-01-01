@@ -157,6 +157,8 @@ const createLibraryLastEditorBackfill = (
       reason: `${table} stored before last editors await the editor history names`,
       batchSize,
       walk: { workspaceSized: true, needsIndexes: [] },
+      // Each writes only its own table and reads no other library table.
+      needsRepairs: [],
       // An edit's event may lie a window before the time it set. A bound on
       // the column itself, so an index on `updated_at` can seek it.
       watermark: {

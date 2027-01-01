@@ -330,6 +330,7 @@ type PendingRowBackfill = {
   /** What the pending rows wait for, as the phase reports it. */
   reason: string;
   batchSize: number;
+  needsRepairs?: NonNullable<OnlineRepair["needsRepairs"]>;
   /**
    * Probe only rows changed since the repair was last seen complete:
    * `changedSince(at)` is a predicate over `tableName` given `at`, a
@@ -724,6 +725,9 @@ export const createPendingRowBackfill = (
     name,
     introducedBy,
     needsIndexes: needsIndexesOf({ walk, watermark }),
+    ...(config.needsRepairs === undefined
+      ? {}
+      : { needsRepairs: config.needsRepairs }),
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
       // A pass that stopped on its way resumes, whatever the rows show.
       const open = await connection.query(
