@@ -16,7 +16,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
 import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
-import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx/text-instruction";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { decideFeatureAccess } from "@/api/lib/feature-access/policy";
 import {

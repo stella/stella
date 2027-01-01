@@ -3,7 +3,7 @@ const INSERT_OPENER = `<${INSERT_TAG_NAME}`;
 
 /**
  * Review tags in stored extracted text. Nothing writes them any more; text
- * extracted before July 2026 may still hold them.
+ * extracted until 8 July 2026 may still hold them.
  */
 const DOCX_REVIEW_TAG_NAMES = [
   INSERT_TAG_NAME,

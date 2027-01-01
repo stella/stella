@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import type { FolioAIBlock } from "@stll/folio-core/server";
 
-import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx/text-instruction";
 import {
   sanitizeForPrompt,
   stripPromptUnsafeChars,

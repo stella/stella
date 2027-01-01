@@ -1,5 +1,5 @@
 /**
- * Stored text of a DOCX file as extraction wrote it before July 2026, with its
+ * Stored text of a DOCX file as extraction wrote it until 8 July 2026, with its
  * tracked changes and comments in tags, and the wording a reader gets from it.
  */
 export const MARKED_DOCX_TEXT = {

@@ -75,7 +75,7 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { buildOrganizationAIInstructionsPrompt } from "@/api/lib/chat/organization-ai-instructions";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx/text-instruction";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";

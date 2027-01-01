@@ -277,7 +277,7 @@ import { readCapped } from "@/api/lib/db/read-bounded";
 import {
   DOCX_TEXT_INSTRUCTION,
   DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
-} from "@/api/lib/docx-text-instruction";
+} from "@/api/lib/docx/text-instruction";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
 import {

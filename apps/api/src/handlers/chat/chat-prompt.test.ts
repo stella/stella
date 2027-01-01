@@ -51,7 +51,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   DOCX_TEXT_INSTRUCTION,
   DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
-} from "@/api/lib/docx-text-instruction";
+} from "@/api/lib/docx/text-instruction";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   wholeChatPrompt,

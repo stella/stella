@@ -12,7 +12,7 @@ import type {
   ExtractAskContentsArgs,
   ReviewAsk,
 } from "@/api/lib/document-review/review-extract";
-import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx/text-instruction";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { brandDerivedPropertyId } from "@/api/lib/safe-id-boundaries";
 import { generateWorkflowData } from "@/api/lib/workflow/ai-generate-batch";

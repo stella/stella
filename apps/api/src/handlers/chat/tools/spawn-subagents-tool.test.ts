@@ -74,7 +74,7 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx/text-instruction";
 import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
 import {
   DatabaseError,

@@ -27,7 +27,7 @@ import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
 
-import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx/text-instruction";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import {
   FACT_CONFIDENCES,
