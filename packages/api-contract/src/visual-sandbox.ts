@@ -15,6 +15,9 @@ export const visualShellReadySchema = v.strictObject({
 
 export const VISUAL_SANDBOX_PATH = "/visual-sandbox";
 
+/** The height a view's frame starts with, and never goes below. */
+export const VISUAL_FRAME_START_HEIGHT = 320;
+
 export const VISUAL_SANDBOX_LIMITS = {
   htmlBytes: 256 * 1024,
   titleChars: 200,

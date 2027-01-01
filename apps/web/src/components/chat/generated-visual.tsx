@@ -12,6 +12,7 @@ import {
   generatedVisualPartSchema,
 } from "@stll/api-contract/generated-visual";
 import { createVisualActionGate } from "@stll/api-contract/visual-bridge-policy";
+import { VISUAL_FRAME_START_HEIGHT } from "@stll/api-contract/visual-sandbox";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import {
@@ -63,7 +64,7 @@ const GeneratedVisualFrame = ({
   const t = useTranslations();
   const { resolvedTheme } = useTheme();
   const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(320);
+  const [height, setHeight] = useState<number>(VISUAL_FRAME_START_HEIGHT);
   const [confirmUrl, setConfirmUrl] = useState<string | null>(null);
   const { insertPastedTextIntoThread } = useChatEditorManager();
   const { open: openDecision } = useOpenDecisionTab();
