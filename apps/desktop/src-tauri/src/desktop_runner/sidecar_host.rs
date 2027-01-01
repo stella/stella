@@ -137,8 +137,8 @@ pub(crate) trait LocalHarnesses: Send + Sync + 'static {
   /// Every linked folder and how it stands now, without its path.
   fn linked_folder_reports(&self) -> Vec<LinkedFolderReport>;
   /// Removes superseded managed harness versions and stale harness-home
-  /// scratch files once no holder is running or draining.
-  fn prune_unused(&self) -> BoxFuture<'_, ()> {
+  /// sessions and scratch files once no holder is running or draining.
+  fn prune_unused(&self, _folders: PathBuf) -> BoxFuture<'_, ()> {
     Box::pin(async {})
   }
 }
@@ -1216,7 +1216,10 @@ async fn refresh_reports(shared: Arc<Shared>, sidecar: HarnessSidecar) {
       tracing::warn!(target: LOG_TARGET, "removing idle run folders stopped early");
     }
     if sidecar.is_idle_and_alone().await == Ok(true) {
-      shared.harnesses.prune_unused().await;
+      shared
+        .harnesses
+        .prune_unused(shared.settings.workspaces.clone())
+        .await;
     }
     let wait = if recheck {
       FAILED_PROBE_RECHECK.min(shared.settings.probe_interval)

@@ -24,7 +24,7 @@ use uuid::Uuid;
 use crate::harness_sidecar::{CHECKPOINT_STORE_SUFFIX, STAGED_FILE_PREFIX};
 
 const LOG_TARGET: &str = "desktop_runner::host";
-const KEPT_FOR_SECONDS: u64 = 30 * 24 * 60 * 60;
+const KEPT_FOR_SECONDS: u64 = crate::app_data::RUN_RETENTION.as_secs();
 /// A file still arriving is written to all the time (a silent sender is cut
 /// after seconds), so one untouched for a day was left by a sidecar that ended.
 const STAGED_FILE_KEPT_FOR_SECONDS: u64 = 24 * 60 * 60;
