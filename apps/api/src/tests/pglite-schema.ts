@@ -1856,7 +1856,7 @@ export const installPgliteLegislationPayloadRevision = async (
     ...readMigrationStatements(
       nodePath.join(
         DRIZZLE_DIR,
-        "20261231042918_legislation_inline_script_version",
+        "20270101094532_legislation_inline_script_version",
         "migration.sql",
       ),
     ).filter((statement) =>
