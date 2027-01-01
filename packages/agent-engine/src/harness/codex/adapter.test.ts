@@ -80,6 +80,7 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
+import { START_FIRST_LIMIT_MS, startFirst } from "../../../scripts/start-first";
 import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
@@ -124,6 +125,10 @@ const HOME_IDENTITY = "[user]\n\tname = Home\n\temail = home@example.test\n";
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
 const startedTurns = createStartedTurns();
+// timeout: the first start of a program on a computer can take seconds.
+beforeAll(async () => {
+  await startFirst(["git", "codex"]);
+}, START_FIRST_LIMIT_MS);
 afterEach(async () => {
   await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
