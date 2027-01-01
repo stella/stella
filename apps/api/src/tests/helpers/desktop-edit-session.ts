@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
@@ -34,11 +34,17 @@ import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 
-export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
+export const prepareEditSession = async ({
+  base,
+  mimeType = DOCX_MIME_TYPE,
+}: {
+  base: Uint8Array;
+  mimeType?: typeof DOCX_MIME_TYPE | typeof PDF_MIME_TYPE;
+}) => {
   const f = storedDocumentConsumerFixture();
   const store = startFakeS3();
   const colleagueId = mintAuthProviderId<"user">();
-  const tails = observeFinishTails();
+  const tails = observeFinishTails(mimeType === PDF_MIME_TYPE ? "pdf" : "docx");
   const removeFixture = async () => {
     try {
       await f.dispose();
@@ -83,10 +89,9 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
       workspaceId: f.workspaceId,
       userId: colleagueId,
     });
-    const document = await f.addDocument({
-      fileName: "Retainer.docx",
-      mimeType: DOCX_MIME_TYPE,
-    });
+    const fileName =
+      mimeType === PDF_MIME_TYPE ? "Retainer.pdf" : "Retainer.docx";
+    const document = await f.addDocument({ fileName, mimeType });
     const field =
       (await rootDb.query.fields.findFirst({
         where: { id: { eq: document.fieldId } },
@@ -104,7 +109,7 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
         },
       })
       .where(eq(fields.id, document.fieldId));
-    store.put(envBase.S3_BUCKET, document.key, base, DOCX_MIME_TYPE);
+    store.put(envBase.S3_BUCKET, document.key, base, mimeType);
 
     const signedIn = (as: typeof f.userId) => ({
       safeDb: f.safeDb,
@@ -122,14 +127,20 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
       as: typeof f.userId;
       onExpiry: "expire" | "finalize";
       force?: boolean;
+      shownFieldId?: typeof document.fieldId;
     };
-    const requestOpen = async ({ as, onExpiry, force }: OpenOptions) =>
+    const requestOpen = async ({
+      as,
+      onExpiry,
+      force,
+      shownFieldId,
+    }: OpenOptions) =>
       await openDesktopEditSession.handler(
         createTestHandlerContext<
           Parameters<typeof openDesktopEditSession.handler>[0]
         >({
           ...signedIn(as),
-          body: { ...target, onExpiry, ...(force && { force }) },
+          body: { ...target, onExpiry, ...(force && { force }), shownFieldId },
         }),
       );
     const open = async (options: OpenOptions) => {
@@ -147,8 +158,8 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
       await checkpointDesktopEditSessionHandler({
         sessionId,
         body: {
-          file: new File([new Uint8Array(bytes)], "Retainer.docx", {
-            type: DOCX_MIME_TYPE,
+          file: new File([new Uint8Array(bytes)], fileName, {
+            type: mimeType,
           }),
           sessionToken: token,
           ...(suggestions !== undefined && { suggestions }),
@@ -169,13 +180,19 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
         await requestDesktopEditTakeover.handler(
           createTestHandlerContext<
             Parameters<typeof requestDesktopEditTakeover.handler>[0]
-          >({ ...signedIn(as), body: target }),
+          >({
+            ...signedIn(as),
+            body: target,
+          }),
         ),
       release: async (as: typeof f.userId) =>
         await releaseDesktopEditLock.handler(
           createTestHandlerContext<
             Parameters<typeof releaseDesktopEditLock.handler>[0]
-          >({ ...signedIn(as), body: target }),
+          >({
+            ...signedIn(as),
+            body: target,
+          }),
         ),
       answerTakeover: async (
         { sessionId }: Awaited<ReturnType<typeof open>>,
@@ -218,7 +235,7 @@ export const prepareEditSession = async ({ base }: { base: Uint8Array }) => {
           })) ?? panic("The edit session is missing");
         const key = createFileKey({
           fileId: session.checkpointFileId,
-          mimeType: DOCX_MIME_TYPE,
+          mimeType,
           organizationId: f.organizationId,
           workspaceId: f.workspaceId,
         });

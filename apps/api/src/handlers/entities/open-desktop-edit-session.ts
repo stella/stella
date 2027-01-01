@@ -33,7 +33,10 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
-import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import {
+  type DesktopEditFileType,
+  supportsBrowserEdit,
+} from "@/api/lib/desktop-edit-file-types";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
   expiredOwnDesktopEditSessionTargetPredicates,
@@ -487,11 +490,15 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
 }) => {
-  if (onExpiry === "finalize" && existingSession.fileType !== "docx") {
+  if (
+    onExpiry === "finalize"
+      ? !supportsBrowserEdit(existingSession.fileType)
+      : existingSession.fileType === "pdf"
+  ) {
     return {
       error: {
         statusCode: 400,
-        message: "Browser editing requires a DOCX file.",
+        message: "This file cannot be opened in the requested editor.",
       },
     } as const;
   }
@@ -878,6 +885,15 @@ export const openDesktopEditSessionHandler = async function* ({
       const shown = await readShownVersion({ ...shownFile, tx, workspaceId });
       if (own.type === "open") {
         const { session: existingSession, versions } = own;
+        // PDF editing begins on the displayed bytes. Never rotate another
+        // tab's token or overwrite a checkpoint with that older view.
+        if (
+          shownFieldId !== undefined &&
+          existingSession.fileType === "pdf" &&
+          existingSession.checkpointUpdatedAt !== null
+        ) {
+          return { value: { error: OLDER_VERSION_ERROR } };
+        }
         if (!startsFromShown(shown, versionsOfOwnEdit(own))) {
           return { value: { error: OLDER_VERSION_ERROR } };
         }
@@ -947,13 +963,14 @@ export const openDesktopEditSessionHandler = async function* ({
 
       if (
         !currentTarget ||
-        (onExpiry === "finalize" && currentTarget.fileType !== "docx")
+        (onExpiry === "finalize"
+          ? !supportsBrowserEdit(currentTarget.fileType)
+          : currentTarget.fileType === "pdf")
       ) {
         return {
           value: {
             error: {
-              message:
-                "Target property is not an editable DOCX, XLSX, or PPTX field.",
+              message: "Target property is not editable in this editor.",
               statusCode: 400 as const,
             },
           },
@@ -977,7 +994,11 @@ export const openDesktopEditSessionHandler = async function* ({
         fileContent: currentTarget.fileContent,
         hasSavedText: false,
       };
-      if (onExpiry === "finalize" && !mayStartFrom(unchecked)) {
+      if (
+        onExpiry === "finalize" &&
+        currentTarget.fileType === "docx" &&
+        !mayStartFrom(unchecked)
+      ) {
         return { value: { unchecked } };
       }
 

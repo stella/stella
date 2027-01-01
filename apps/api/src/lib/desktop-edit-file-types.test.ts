@@ -20,6 +20,6 @@ describe("desktop edit file types", () => {
   });
 
   test("rejects unsupported MIME types", () => {
-    expect(desktopEditFileTypeForMimeType("application/pdf")).toBeNull();
+    expect(desktopEditFileTypeForMimeType("image/png")).toBeNull();
   });
 });

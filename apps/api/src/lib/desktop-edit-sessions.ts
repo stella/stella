@@ -18,7 +18,10 @@ import {
 } from "@/api/db/schema";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import {
+  type DesktopEditFileType,
+  supportsBrowserEdit,
+} from "@/api/lib/desktop-edit-file-types";
 import {
   expiredDocxDraft,
   liveDesktopEditSessionPredicates,
@@ -764,7 +767,7 @@ export const isBrowserDraft = ({
   fileType,
   onExpiry,
 }: Pick<EditSession, "fileType" | "onExpiry">) =>
-  onExpiry === "finalize" && fileType === "docx";
+  onExpiry === "finalize" && supportsBrowserEdit(fileType);
 
 type VersionConflictOptions = {
   session: Pick<EditSession, "fileType" | "onExpiry" | "baseVersionId">;

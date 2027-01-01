@@ -75,7 +75,11 @@ export const PdfViewerControls = ({
   const format = useFormatter();
   const totalPages = useWorkspaceStore((s) => s.pdfPageCount);
   const [editingPage, setEditingPage] = useState<number | null>(null);
-  const { isPrinting, print } = usePrintFile({ fieldId, workspaceId });
+  const { isPrinting, print } = usePrintFile({
+    fieldId,
+    workspaceId,
+    pdfDownloadField,
+  });
   const pageInputValue = editingPage ?? currentPage;
   const pdfColorMode = routeApi.useSearch({
     select: (search) => search.pdfColorMode ?? "system",
@@ -208,7 +212,11 @@ export const PdfViewerControls = ({
         />
       )}
       {pdfSignTarget !== null && pdfSignTarget !== undefined && (
-        <PdfSignButton isSelected={isPdfAddressed} target={pdfSignTarget} />
+        <PdfSignButton
+          prepareField={pdfDownloadField}
+          isSelected={isPdfAddressed}
+          target={pdfSignTarget}
+        />
       )}
       {file !== null && fieldId.length > 0 && (
         <DownloadSplitButton

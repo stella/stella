@@ -19,6 +19,7 @@ import {
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 const original = "Rent 100";
 const changed = "Rent 200";
+const checkpointRoute = /\/desktop-edit-sessions\/[^/]+\/checkpoint$/u;
 let workspace: TestWorkspace | null = null;
 
 test.beforeEach(async ({ request }) => {
@@ -81,7 +82,6 @@ const typeDraft = async (page: Page, request: APIRequestContext) => {
     draft,
     history,
     expectSaved,
-    presign: `/uploads/${matter.id}/presign`,
   };
 };
 
@@ -139,18 +139,14 @@ for (const status of [401, 403] as const) {
     request,
     browserErrors,
   }) => {
-    const { draft, history, expectSaved, presign } = await typeDraft(
-      page,
-      request,
-    );
+    const { draft, history, expectSaved } = await typeDraft(page, request);
     browserErrors.expectCaptured(
       status === 401
         ? /the server responded with a status of 401|Error: Please sign in again/u
         : /the server responded with a status of 403|Error: You do not have permission to do this/u,
     );
-    const route = `**${presign}`;
     await page.route(
-      route,
+      checkpointRoute,
       async (requestRoute) =>
         await respond(
           requestRoute,
@@ -162,7 +158,9 @@ for (const status of [401, 403] as const) {
     );
     const refused = page.waitForResponse(
       (response) =>
-        response.status() === status && response.url().endsWith(presign),
+        response.status() === status &&
+        response.request().method() === "POST" &&
+        checkpointRoute.test(new URL(response.url()).pathname),
       ready,
     );
     await draft.press("Enter");
@@ -183,7 +181,7 @@ for (const status of [401, 403] as const) {
       page.locator("[data-text-layer] span", { hasText: changed }).first(),
     ).toBeVisible(ready);
     expect((await history()).versions).toHaveLength(1);
-    await page.unroute(route);
+    await page.unroute(checkpointRoute);
     await page
       .getByRole("button", {
         name: messages.workspaces.pdf.pageEditor.saveVersion,

@@ -292,6 +292,7 @@ export const PdfSignRequiredDialog = ({ flow }: { flow: PdfSignFlow }) => (
 );
 
 type PdfSignButtonProps = {
+  prepareField?: (() => Promise<string | null>) | undefined;
   isSelected: IsPdfSelected;
   target: PdfSignTarget;
 };
@@ -300,7 +301,11 @@ type PdfSignButtonProps = {
  * The viewer's sign action: it switches the viewer of `target` into stamp
  * placement and, pressed again while placing, back out of it.
  */
-export const PdfSignButton = ({ isSelected, target }: PdfSignButtonProps) => {
+export const PdfSignButton = ({
+  isSelected,
+  target,
+  prepareField,
+}: PdfSignButtonProps) => {
   const flow = usePdfSignFlow(target, isSelected);
   const isPlacing = usePdfSignPlacementStore(
     (state) => state.session?.fieldId === target.fieldId,
@@ -321,7 +326,14 @@ export const PdfSignButton = ({ isSelected, target }: PdfSignButtonProps) => {
                 endPdfSignPlacement();
                 return;
               }
-              flow.start(target);
+              if (prepareField) {
+                flow.startWith(async () => {
+                  const fieldId = await prepareField();
+                  return fieldId === null ? null : { ...target, fieldId };
+                });
+              } else {
+                flow.start(target);
+              }
             }}
             {...capabilityProps}
           />

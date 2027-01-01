@@ -1,37 +1,41 @@
 import { useRef, useState } from "react";
 
-import { panic, Result } from "better-result";
+import { useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  checkpointNeverStored,
+  mayHaveReachedServer,
+} from "@stll/api-contract/request-delivery";
 import { createCoalescedDrain } from "@stll/concurrency/coalesced-drain";
 import {
   useDebouncedCallback,
   useIsMounted,
   useLatestCallback,
-  useMountEffect,
 } from "@stll/ui/effects";
 
-import {
-  type PdfSignableFile,
-  readSavedPdfSignTarget,
-} from "@/components/inspector/pdf-signing";
+import type { PdfSignableFile } from "@/components/inspector/pdf-signing";
+import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import {
   ClientOperationError,
   transformUnknownError,
 } from "@/lib/errors/client";
+import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import type { EntityVersionUploadResult } from "@/lib/files/upload-entity-version";
-import { useSendEntityVersion } from "@/lib/files/use-entity-version-upload";
+import { useBrowserEditEvents } from "@/lib/files/use-browser-edit-events";
+import { refreshEntityVersions } from "@/lib/files/use-entity-version-upload";
+import { toSafeId } from "@/lib/safe-id";
 
 export type InlinePdfSource = PdfSignableFile & {
   versionId: string;
   fileName: string;
 };
 export type InlinePdfReceipt = { fieldId: string; versionId: string };
-type UploadReceipt = Extract<EntityVersionUploadResult, { type: "uploaded" }>;
-type SaveStatus = "saved" | "pending" | "saving" | "failed";
+type SaveStatus = "saved" | "pending" | "saving" | "checkpointed" | "failed";
 
 type InlinePdfSaveOptions = {
   source: InlinePdfSource;
@@ -39,6 +43,8 @@ type InlinePdfSaveOptions = {
   canUpdateEntity: boolean;
   onSaved: (receipt: InlinePdfReceipt) => void;
 };
+
+type Session = { sessionId: string; sessionToken: string; fileName: string };
 
 export const useInlinePdfSave = ({
   source: openingSource,
@@ -48,21 +54,23 @@ export const useInlinePdfSave = ({
 }: InlinePdfSaveOptions) => {
   const [source] = useState(openingSource);
   const t = useTranslations();
-  const send = useSendEntityVersion();
+  const client = useQueryClient();
   const isMounted = useIsMounted();
   const [status, setStatus] = useState<SaveStatus>("saved");
-  const [ownVersions, setOwnVersions] = useState(
-    () => new Set([source.versionId]),
-  );
-  const confirmedVersions = useRef(ownVersions);
+  const [ownVersions] = useState(() => new Set([source.versionId]));
   const savedFieldId = useRef(source.fieldId);
-  const expectedVersion = useRef(source.versionId);
   const latest = useRef<Uint8Array | null>(null);
-  const uploaded = useRef<Uint8Array | null>(null);
-  const awaitingReadback = useRef<UploadReceipt | null>(null);
-  const active = useRef<AbortController | null>(null);
-  useMountEffect(() => () => active.current?.abort());
-
+  const stored = useRef<Uint8Array | null>(null);
+  const unanswered = useRef<Uint8Array | null>(null);
+  const awaitingReadback = useRef<InlinePdfReceipt | null>(null);
+  const session = useRef<Session | null>(null);
+  const [live, setLive] = useState<Session | null>(null);
+  const publishing = useRef(false);
+  const uncertainFinish = useRef<Session | null>(null);
+  const entities = api.entities({
+    workspaceId: toSafeId<"workspace">(source.workspaceId),
+  });
+  const entityId = toSafeId<"entity">(source.entityId);
   let saveBlockedReason: string | null = null;
   if (!canUpdateEntity) {
     saveBlockedReason = t(
@@ -72,104 +80,167 @@ export const useInlinePdfSave = ({
     saveBlockedReason = t("errors.apiCodes.versionConflict");
   }
 
-  const write = useLatestCallback(async (bytes: Uint8Array) => {
+  const confirm = useLatestCallback(async (receipt: InlinePdfReceipt) => {
+    const version = unwrapApiResponse(
+      await entities
+        .entity({ entityId })
+        .versions({
+          versionId: toSafeId<"entityVersion">(receipt.versionId),
+        })
+        .get(),
+    );
+    if (!isMounted()) {
+      return false;
+    }
     if (
-      !canUpdateEntity ||
-      currentVersionId === null ||
-      !confirmedVersions.current.has(currentVersionId)
+      !version.fields.some(
+        (field) =>
+          field.id === receipt.fieldId &&
+          field.propertyId === source.propertyId &&
+          field.content.type === "file" &&
+          field.content.mimeType === PDF_MIME_TYPE,
+      )
     ) {
-      notifyUserProblem(
-        "expected",
-        !canUpdateEntity
-          ? t("workspaces.pdf.pageEditor.versionPermissionRequired")
-          : t("errors.apiCodes.versionConflict"),
-      );
-      return false;
-    }
-    const controller = new AbortController();
-    active.current = controller;
-    const result = await send({
-      ...source,
-      expectedPropertyId: source.propertyId,
-      expectedCurrentVersionId: expectedVersion.current,
-      file: new File([bytes.slice()], source.fileName, { type: PDF_MIME_TYPE }),
-      signal: controller.signal,
-    });
-    active.current = null;
-    if (!isMounted()) {
-      return false;
-    }
-    switch (result.type) {
-      case "cancelled":
-        return false;
-      case "failed":
-        notifyUserError(
-          result.error,
-          t("workspaces.files.versionUploadFailed"),
-        );
-        return false;
-      case "uploaded":
-        expectedVersion.current = result.entityVersionId;
-        confirmedVersions.current = new Set([
-          ...confirmedVersions.current,
-          result.entityVersionId,
-        ]);
-        setOwnVersions(confirmedVersions.current);
-        uploaded.current = bytes;
-        awaitingReadback.current = result;
-        return true;
-      default:
-        return panic(
-          "Unknown PDF version upload receipt",
-          result satisfies never,
-        );
-    }
-  });
-
-  const confirm = useLatestCallback(async (receipt: UploadReceipt) => {
-    const field = await readSavedPdfSignTarget({ ...receipt, target: source });
-    if (!isMounted()) {
-      return false;
-    }
-    if (!field || field.propertyId !== source.propertyId) {
       notifyUserError(
         new ClientOperationError({
           action: "read-edited-pdf-version",
-          message: "The uploaded PDF was missing from its document property.",
+          message: "The saved PDF was missing from its document property.",
         }),
         t("common.loadFailed"),
       );
       return false;
     }
+    await refreshEntityVersions(client, source);
+    if (!isMounted()) {
+      return false;
+    }
     awaitingReadback.current = null;
-    savedFieldId.current = field.fieldId;
-    onSaved({ fieldId: field.fieldId, versionId: receipt.entityVersionId });
+    savedFieldId.current = receipt.fieldId;
+    onSaved(receipt);
     return true;
   });
 
-  const run = useLatestCallback(async () => {
-    if (!isMounted()) {
-      return;
+  const checkpoint = useLatestCallback(async (bytes: Uint8Array) => {
+    if (!session.current) {
+      const opened = unwrapApiResponse(
+        await entities["desktop-edit-sessions"].open.post({
+          entityId,
+          propertyId: toSafeId<"property">(source.propertyId),
+          shownFieldId: toSafeId<"field">(savedFieldId.current),
+          onExpiry: "finalize",
+        }),
+      );
+      if (opened.fileType !== "pdf" || opened.resumedFromCheckpoint) {
+        notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+        return false;
+      }
+      session.current = {
+        sessionId: opened.sessionId,
+        sessionToken: opened.sessionToken,
+        fileName: opened.fileName,
+      };
+      setLive(session.current);
     }
+    const { sessionId, sessionToken, fileName } = session.current;
+    // A lost response may have rotated the token. Replay exactly those
+    // bytes before sending the next edit, even if typing continued.
+    const replay = unanswered.current === bytes;
+    unanswered.current = bytes;
+    const response = await api["desktop-edit-sessions"]({
+      sessionId,
+    }).checkpoint.post({
+      sessionToken,
+      file: new File([bytes.slice()], fileName, { type: PDF_MIME_TYPE }),
+    });
+    if (response.error) {
+      const error = toAPIError(response.error);
+      if (
+        replay
+          ? checkpointNeverStored(error)
+          : !mayHaveReachedServer(response.error.status)
+      ) {
+        unanswered.current = null;
+      }
+      if (response.error.status === 401) {
+        notifySessionExpired(error);
+      }
+      notifyUserError(error, t("workspaces.files.versionUploadFailed"));
+      return false;
+    }
+    const reply = response.data;
+    session.current = {
+      sessionId,
+      sessionToken: reply.rotatedSessionToken,
+      fileName,
+    };
+    setLive(session.current);
+    stored.current = bytes;
+    unanswered.current = null;
+    return true;
+  });
+
+  const finish = async (active: Session, bytes: Uint8Array) => {
+    uncertainFinish.current = active;
+    const answer = unwrapApiResponse(
+      await api["desktop-edit-sessions"]({
+        sessionId: active.sessionId,
+      }).finalize.post(
+        { sessionToken: active.sessionToken },
+        { fetch: { keepalive: true } },
+      ),
+    );
+    uncertainFinish.current = null;
+    session.current = null;
+    setLive(null);
+    if (latest.current === bytes) {
+      latest.current = null;
+    }
+    stored.current = null;
+    if (answer.outcome === "finalized") {
+      ownVersions.add(answer.versionId);
+      awaitingReadback.current = {
+        fieldId: answer.fieldId,
+        versionId: answer.versionId,
+      };
+    }
+  };
+
+  const run = useLatestCallback(async () => {
+    const publish = publishing.current;
+    publishing.current = false;
     const result = await Result.tryPromise({
       try: async () => {
         while (isMounted()) {
-          // A successful write may still need its immutable field read back.
-          // Retry that read before spending another version on a newer edit.
           if (
-            awaitingReadback.current !== null &&
+            awaitingReadback.current &&
             !(await confirm(awaitingReadback.current))
           ) {
             return false;
           }
-          const bytes = latest.current;
-          if (bytes === null || bytes === uploaded.current) {
+          // A finish can commit before its reply is lost. Settle that
+          // session before trying to checkpoint a later edit.
+          const bytes = uncertainFinish.current
+            ? stored.current
+            : (unanswered.current ?? latest.current);
+          if (!bytes) {
             return true;
           }
-          setStatus("saving");
-          if (!(await write(bytes))) {
+          if (saveBlockedReason && !uncertainFinish.current) {
+            notifyUserProblem("expected", saveBlockedReason);
             return false;
           }
+          setStatus("saving");
+          if (bytes !== stored.current) {
+            if (!(await checkpoint(bytes))) {
+              return false;
+            }
+            continue;
+          }
+          const active = session.current;
+          if ((!publish && !uncertainFinish.current) || !active) {
+            return true;
+          }
+          await finish(active, bytes);
         }
         return false;
       },
@@ -181,15 +252,15 @@ export const useInlinePdfSave = ({
     if (Result.isError(result)) {
       notifyUserError(result.error, t("workspaces.files.versionUploadFailed"));
       setStatus("failed");
+    } else if (!result.value) {
+      setStatus("failed");
     } else {
-      setStatus(result.value ? "saved" : "failed");
+      setStatus(session.current ? "checkpointed" : "saved");
     }
   });
   const [drain] = useState(() => createCoalescedDrain(run));
   const scheduled = useDebouncedCallback(
-    () => {
-      detached(drain().completion, "pdf.inline-autosave");
-    },
+    () => detached(drain().completion, "pdf.inline-autosave"),
     2000,
     { maxWait: 10_000 },
   );
@@ -203,13 +274,15 @@ export const useInlinePdfSave = ({
   };
   const flush = async () => {
     scheduled.cancel();
+    publishing.current = true;
     await drain().completion;
     return (
       isMounted() &&
-      latest.current === uploaded.current &&
+      latest.current === null &&
       awaitingReadback.current === null
     );
   };
+  useBrowserEditEvents(live, flush);
   return {
     commit,
     flush,

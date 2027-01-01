@@ -13,11 +13,16 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 
 type UsePrintFileOptions = {
   fieldId: string;
+  pdfDownloadField?: (() => Promise<string | null>) | undefined;
   workspaceId: string;
 };
 
 /** Prints the open file through its PDF. */
-export const usePrintFile = ({ fieldId, workspaceId }: UsePrintFileOptions) => {
+export const usePrintFile = ({
+  fieldId,
+  workspaceId,
+  pdfDownloadField,
+}: UsePrintFileOptions) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const [isPrinting, setIsPrinting] = useState(false);
@@ -29,8 +34,14 @@ export const usePrintFile = ({ fieldId, workspaceId }: UsePrintFileOptions) => {
 
     setIsPrinting(true);
     const printed = await Result.tryPromise({
-      try: async () =>
-        await printPdfBuffer(await fetchPrintPdf({ workspaceId, fieldId })),
+      try: async () => {
+        const saved = pdfDownloadField ? await pdfDownloadField() : fieldId;
+        if (saved !== null) {
+          await printPdfBuffer(
+            await fetchPrintPdf({ workspaceId, fieldId: saved }),
+          );
+        }
+      },
       catch: (cause) => cause,
     });
     setIsPrinting(false);
