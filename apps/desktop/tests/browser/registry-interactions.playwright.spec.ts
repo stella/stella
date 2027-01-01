@@ -128,7 +128,7 @@ type BoundaryOptions = {
 const SETTINGS_SNAPSHOT = {
   bridgePort: 45_901,
   bridgeVersion: BRIDGE_VERSION,
-  capabilities: ["office-edit.v1", "self-host.connect", "account-link.v8"],
+  capabilities: ["office-edit.v1", "self-host.connect", "account-link.v7"],
   notificationPreferences: {
     documentReady: true,
     revisionCreated: true,

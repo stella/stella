@@ -1,6 +1,6 @@
 //! Device possession proofs use one key per Keychain account lifecycle. New
-//! keys are ML-DSA-65 (FIPS 204, RFC 9964). A P-256 key an earlier app linked
-//! with keeps signing ES256 until that link ends, so an update never breaks it.
+//! keys are P-256, as link protocol 7 has them. An ML-DSA-65 key (FIPS 204,
+//! RFC 9964) that already holds a link keeps signing until that link ends.
 use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{
@@ -111,20 +111,26 @@ impl DeviceKey {
     Ok(Self(Some(Arc::new(key))))
   }
 
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: RFC 9449 DPoP proofs of protocol 7 links, which are ES256"
+  )]
   pub(crate) fn generate() -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
-    PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
-      .and_then(|key| key.to_pkcs8v1())
-      .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
-      .map_err(with_cause_logged("Could not create desktop device key"))
+    ring::signature::EcdsaKeyPair::generate_pkcs8(
+      &ECDSA_P256_SHA256_FIXED_SIGNING,
+      &SystemRandom::new(),
+    )
+    .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
+    .map_err(with_cause_logged("Could not create desktop device key"))
   }
 
   fn signing_key(&self) -> Result<&SigningKey, String> {
     Ok(self.0.as_deref().ok_or(RECONNECT)?)
   }
 
-  /// Whether this key may start a link. A P-256 key only keeps the one it has.
+  /// Whether this key may start a link. An ML-DSA key only keeps its own.
   fn starts_links(&self) -> bool {
-    matches!(self.0.as_deref(), Some(SigningKey::MlDsa65(_)))
+    matches!(self.0.as_deref(), Some(SigningKey::P256(_)))
   }
 
   pub(crate) fn thumbprint(&self) -> Result<String, String> {
@@ -394,23 +400,17 @@ pub(crate) mod tests {
     );
   }
 
-  #[expect(
-    clippy::disallowed_types,
-    reason = "external-protocol: the P-256 key an earlier app linked with"
-  )]
-  fn p256_key() -> zeroize::Zeroizing<String> {
-    let pkcs8 = ring::signature::EcdsaKeyPair::generate_pkcs8(
-      &ECDSA_P256_SHA256_FIXED_SIGNING,
-      &SystemRandom::new(),
-    )
-    .unwrap();
+  fn ml_dsa_key() -> zeroize::Zeroizing<String> {
+    let pkcs8 = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+      .and_then(|key| key.to_pkcs8v1())
+      .unwrap();
     zeroize::Zeroizing::new(URL_SAFE_NO_PAD.encode(pkcs8.as_ref()))
   }
 
   #[tokio::test]
-  async fn a_linked_p256_key_keeps_signing_and_an_unlinked_one_is_replaced() {
+  async fn a_linked_ml_dsa_key_keeps_signing_and_an_unlinked_one_is_replaced() {
     let mut storage = MemoryStorage {
-      value: Some(p256_key()),
+      value: Some(ml_dsa_key()),
       ..MemoryStorage::default()
     };
     let linked = required_from(&storage).await.unwrap();
@@ -432,20 +432,20 @@ pub(crate) mod tests {
         .unwrap();
       serde_json::from_slice::<serde_json::Value>(&header).unwrap()["alg"].clone()
     };
-    assert_eq!(proof_algorithm(&linked), "ES256");
+    assert_eq!(proof_algorithm(&linked), "ML-DSA-65");
 
     let kept = prepare_with(&mut storage, true).await.unwrap();
     assert_eq!(kept.thumbprint().unwrap(), jkt);
     assert_eq!(storage.writes, 0);
 
     let first = prepare_with(&mut storage, false).await.unwrap();
-    assert_eq!(proof_algorithm(&first), "ML-DSA-65");
+    assert_eq!(proof_algorithm(&first), "ES256");
     assert_ne!(first.thumbprint().unwrap(), jkt);
     assert_eq!(storage.writes, 1);
   }
 
   #[test]
-  fn every_new_key_is_ml_dsa_65() {
+  fn every_new_key_is_p256() {
     assert!(DeviceKey::fixture().starts_links());
     assert!(FreshDeviceKey::generate().unwrap().key().starts_links());
   }

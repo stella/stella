@@ -1557,7 +1557,7 @@ export const runDesktopProbe = async (
 ): Promise<ProbeResult[]> => {
   const results: ProbeResult[] = [];
   let desktopKey: string | undefined;
-  const { privateKey, publicKey } = await generateKeyPair("ML-DSA-65", {
+  const { privateKey, publicKey } = await generateKeyPair("ES256", {
     extractable: true,
   });
   const jwk = await exportJWK(publicKey);
@@ -1578,7 +1578,7 @@ export const runDesktopProbe = async (
       ...(credential ? { ath: sha256Base64Url(credential) } : {}),
       ...(nonce ? { nonce } : {}),
     })
-      .setProtectedHeader({ typ: "dpop+jwt", alg: "ML-DSA-65", jwk })
+      .setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk })
       .setIssuedAt()
       .setJti(Bun.randomUUIDv7())
       .sign(privateKey);

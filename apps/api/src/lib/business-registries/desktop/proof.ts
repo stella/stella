@@ -17,11 +17,9 @@ const DESKTOP_PROOF_FUTURE_SKEW_SECONDS =
 // An ML-DSA-65 proof is about 8.3 KB: its key and signature alone take 7.9 KB.
 const MAX_PROOF_BYTES = 10_240;
 /**
- * The device keys a proof may carry. The desktop makes ML-DSA-65 keys (FIPS
- * 204, RFC 9964); ES256 stays for desktops linked with a P-256 key. Neither can
- * stand in for the other: the credential names its key by thumbprint, which
- * covers the key type. Once `DESKTOP_ACCOUNT_LINK_PROTOCOL.minimum` reaches 8
- * and those links are ended, the ES256 entry goes.
+ * The device keys a proof may carry: ML-DSA-65 (FIPS 204, RFC 9964), and the
+ * P-256 keys desktops link with. Neither can stand in for the other: the
+ * credential names its key by thumbprint, which covers the key type.
  */
 const proofHeader = v.variant("alg", [
   v.strictObject({

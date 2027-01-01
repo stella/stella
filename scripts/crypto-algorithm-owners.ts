@@ -14,7 +14,7 @@ export const CRYPTO_OWNER_REASONS = {
   "hardware-bound":
     "The key lives in a Secure Enclave, TPM or smartcard limited to classical curves.",
   "legacy-verification":
-    "Verifies artifacts already signed or digested, or keys already enrolled, with an older algorithm.",
+    "Verifies third-party artifacts already signed or digested with an older algorithm.",
   "persisted-identifier":
     "A non-secret identifier already persisted with this digest; changing it orphans stored keys.",
   "operator-tls-opt-out":
@@ -111,9 +111,8 @@ export const CRYPTO_ALGORITHM_OWNERS = {
     weakAlgorithms: [],
   },
   "apps/api/src/lib/business-registries/desktop/proof.ts": {
-    reason: "legacy-verification",
-    counterpart:
-      "P-256 device keys of desktops linked before ML-DSA-65 (DPoP proof)",
+    reason: "awaiting-pq-library",
+    counterpart: "Stella desktop device key (DPoP proof, P-256)",
     sites: ["public-key"],
     weakAlgorithms: [],
   },
@@ -200,6 +199,13 @@ export const CRYPTO_ALGORITHM_OWNERS = {
     sites: ["public-key"],
     weakAlgorithms: [],
   },
+  "apps/api/src/scripts/mcp-canary.ts": {
+    reason: "awaiting-pq-library",
+    counterpart:
+      "Stella desktop device proof (DPoP, P-256), probed by the canary",
+    sites: ["public-key"],
+    weakAlgorithms: [],
+  },
   "apps/api/src/tests/fixtures/signature-files.ts": {
     reason: "legacy-verification",
     counterpart:
@@ -216,6 +222,13 @@ export const CRYPTO_ALGORITHM_OWNERS = {
   "apps/mobile/scripts/publish-update.ts": {
     reason: "external-protocol",
     counterpart: "Expo Updates manifest code signing (RSA-SHA256)",
+    sites: ["public-key"],
+    weakAlgorithms: [],
+  },
+  "apps/web/e2e/helpers/desktop-signer.ts": {
+    reason: "awaiting-pq-library",
+    counterpart:
+      "Stella desktop device proof (DPoP, P-256), made by the browser tests",
     sites: ["public-key"],
     weakAlgorithms: [],
   },
