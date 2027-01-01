@@ -535,9 +535,7 @@ const ModelPicker = <TData,>({
       <>
         <MenuRadioGroup value={radioValue}>
           <div className="flex items-center">
-            <MenuGroupLabel className="pe-0.5">
-              {t("common.recommended")}
-            </MenuGroupLabel>
+            <MenuGroupLabel>{t("common.recommended")}</MenuGroupLabel>
             {recommendedHelp}
           </div>
           {view.recommended.map(renderRow)}
@@ -554,10 +552,7 @@ const ModelPicker = <TData,>({
           <span className="text-muted-foreground text-xs tabular-nums">
             {format.number(visibleCount)}
           </span>
-          <DisclosureChevron
-            className="text-muted-foreground size-3.5"
-            open={allModelsExpanded}
-          />
+          <DisclosureChevron open={allModelsExpanded} />
         </MenuItem>
         {allModelsExpanded && (
           <MenuRadioGroup
@@ -583,34 +578,35 @@ const ModelPicker = <TData,>({
       {search.trim() === "" && (
         <>
           {onSelectAuto !== null && (
-            <MenuRadioGroup value={radioValue}>
-              <MenuRadioItem
-                closeOnClick
-                className="data-checked:bg-info/8"
-                indicator="none"
-                onClick={onSelectAuto}
-                value=""
-              >
-                <AiActionIcon
-                  aria-hidden="true"
-                  className="mt-1 size-4 self-start"
-                />
-                <span className="flex min-w-0 flex-col py-0.5">
-                  <span className="font-medium">
-                    {t("chat.modelSelector.autoLabel")}
-                  </span>
-                  <span className="text-muted-foreground text-xs text-wrap">
-                    {t("chat.modelSelector.autoDescription")}
-                  </span>
-                </span>
-                {selectedValue === null && (
-                  <CheckIcon
+            <div className="has-[[data-checked]]:bg-info/8 rounded-sm">
+              <MenuRadioGroup value={radioValue}>
+                <MenuRadioItem
+                  closeOnClick
+                  indicator="none"
+                  onClick={onSelectAuto}
+                  value=""
+                >
+                  <AiActionIcon
                     aria-hidden="true"
-                    className="text-info ms-auto size-4"
+                    className="mt-1 size-4 self-start"
                   />
-                )}
-              </MenuRadioItem>
-            </MenuRadioGroup>
+                  <span className="flex min-w-0 flex-col py-0.5">
+                    <span className="font-medium">
+                      {t("chat.modelSelector.autoLabel")}
+                    </span>
+                    <span className="text-muted-foreground text-xs text-wrap">
+                      {t("chat.modelSelector.autoDescription")}
+                    </span>
+                  </span>
+                  {selectedValue === null && (
+                    <CheckIcon
+                      aria-hidden="true"
+                      className="text-info ms-auto size-4"
+                    />
+                  )}
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </div>
           )}
           {consultItem}
           {consultItem !== undefined && <MenuSeparator />}
@@ -660,7 +656,7 @@ const ModelOptionRow = ({
     <div className="hover:bg-accent has-[[data-checked]]:bg-info/8 has-[[data-highlighted]]:bg-accent has-[[data-highlighted]]:text-accent-foreground grid grid-cols-[minmax(0,1fr)_auto_auto] rounded-sm">
       <MenuRadioItem
         closeOnClick
-        className="min-w-0 pe-1 data-highlighted:bg-transparent sm:min-h-9"
+        className="min-w-0 sm:min-h-9"
         indicator="none"
         onClick={() => onSelect(displayedEffort)}
         value={option.value}
@@ -770,13 +766,12 @@ const EffortSubmenu = ({
       <span className="sr-only" id={descriptionId}>
         {t("chat.modelSelector.effortLabel")}
       </span>
-      <MenuSubTrigger
-        aria-describedby={descriptionId}
-        className="text-muted-foreground max-w-28 gap-1 px-1.5 text-xs text-wrap sm:text-xs"
-      >
-        {displayedEffort === null
-          ? t("chat.modelSelector.effortValues.providerDefault")
-          : t(EFFORT_LABEL_KEY[displayedEffort])}
+      <MenuSubTrigger aria-describedby={descriptionId} className="max-w-28">
+        <span className="text-muted-foreground text-xs text-wrap">
+          {displayedEffort === null
+            ? t("chat.modelSelector.effortValues.providerDefault")
+            : t(EFFORT_LABEL_KEY[displayedEffort])}
+        </span>
       </MenuSubTrigger>
       <MenuSubPopup className="w-64">
         <MenuRadioGroup value={selected ? selectedValue : ""}>
@@ -891,12 +886,14 @@ const EffortHelp = () => {
       </PopoverTrigger>
       <PopoverPopup
         align="end"
-        className="w-72 text-xs text-pretty"
+        className="w-72"
         layer="popup"
         side="inline-start"
         sideOffset={6}
       >
-        {t("chat.modelSelector.effortHelpDescription")}
+        <div className="text-xs text-pretty">
+          {t("chat.modelSelector.effortHelpDescription")}
+        </div>
       </PopoverPopup>
     </Popover>
   );
