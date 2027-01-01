@@ -70,7 +70,7 @@ export type LegislationCorrectionPlaceInput = PrintedPlace & {
 };
 
 /** Whether the country's publisher corrects an act beside its text. */
-export const correctsBesideText = (country: string): boolean => {
+const correctsBesideText = (country: string): boolean => {
   const canonical = canonicalizePublicCountry(country);
   return (
     isPublicCountry(canonical) &&
