@@ -47,6 +47,11 @@ export type ListedSlice = {
   listed: number;
   unidentifiable: number;
   duplicate: number;
+  /**
+   * An identity came again on a later page. The list moved between its pages,
+   * or its order is not unique: an entry may then lie on neither page.
+   */
+  repeatedAcrossPages: boolean;
   /** Absent when the listing exposes only enumeration, rather than a count. */
   publisherCount?: number | undefined;
   /** Page requests the listing made, the first included. */
@@ -217,6 +222,7 @@ const addListedItems = (
   items: SlicePage["items"],
   pagination: SlicePage["pagination"],
 ): void => {
+  const onThisPage = new Set<string>();
   for (const item of items) {
     const identityKey = listingIdentityKey(item.identity);
     if (
@@ -236,8 +242,10 @@ const addListedItems = (
       // A publisher lists a document once per docket it settles; the same
       // identity twice is one document.
       listing.duplicate += 1;
+      listing.repeatedAcrossPages ||= !onThisPage.has(identityKey);
       continue;
     }
+    onThisPage.add(identityKey);
     listing.keyed.set(identityKey, item);
   }
 };
@@ -263,6 +271,7 @@ const listSlicePass = async (
     listed: 0,
     unidentifiable: 0,
     duplicate: 0,
+    repeatedAcrossPages: false,
     pages: 0,
   };
   let totalPages: number | undefined;
