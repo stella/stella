@@ -1,11 +1,4 @@
-import {
-  Suspense,
-  use,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  useTransition,
-} from "react";
+import { Suspense, use, useRef, useState, useTransition } from "react";
 
 import { panic, Result } from "better-result";
 import { randomUUID } from "expo-crypto";
@@ -34,10 +27,8 @@ import {
   discardQuickDictation,
   takeQuickDictation,
 } from "@/native/quick-dictation";
-import { isOffline, subscribeConnectivity } from "@/state/connectivity";
 import { cleanUpDictation } from "@/state/dictation";
 import type { Dictated } from "@/state/dictation";
-import type { KeptRefusal } from "@/state/dictation-kept";
 import { readLearnedFixes } from "@/state/dictation-learned";
 import {
   chosenModelId,
@@ -95,8 +86,6 @@ type Reading =
   | { readonly type: "none" }
   | {
       readonly type: "kept";
-      readonly refused: boolean;
-      readonly refusedFor: KeptRefusal | null;
     }
   | { readonly type: "failed"; readonly signedOut: boolean };
 
@@ -229,8 +218,9 @@ const NoText = ({
   const t = useTranslations("quickDictation");
   const chat = useTranslations("chat");
   const settings = useTranslations("settings");
-  const offline = useSyncExternalStore(subscribeConnectivity, isOffline);
   switch (read.type) {
+    // The button's own bar says what a kept dictation waits for.
+    case "kept":
     case "none":
       return (
         <View className="flex-1 justify-center">
@@ -248,13 +238,6 @@ const NoText = ({
           title={t("noneTitle")}
         />
       );
-    case "kept":
-      return (
-        <EmptyCard
-          description={chat(keptMessage(read, offline))}
-          title={settings("dictationTitle")}
-        />
-      );
     case "failed":
       return (
         <EmptyCard
@@ -267,27 +250,6 @@ const NoText = ({
     default:
       read satisfies never;
       return panic("Unknown dictation reading");
-  }
-};
-
-/** What a kept dictation waits for, as the composer says it. */
-const keptMessage = (
-  { refused, refusedFor }: Extract<Reading, { type: "kept" }>,
-  offline: boolean,
-) => {
-  switch (refusedFor) {
-    case "model":
-      return "dictationKeptModelWithdrawn";
-    case "unanswered":
-      return "dictationKeptUnanswered";
-    case null:
-      if (refused) {
-        return "dictationKeptRefused";
-      }
-      return offline ? "dictationKept" : "dictationKeptRetrying";
-    default:
-      refusedFor satisfies never;
-      return panic("A kept dictation waits for no known reason");
   }
 };
 
@@ -758,7 +720,7 @@ const readDictation = async ({
     }
     // Its recordings are kept elsewhere now.
     await discardQuickDictation(reader);
-    return { type: "kept", refused: text.refused, refusedFor: text.refusedFor };
+    return { type: "kept" };
   });
   return Result.isOk(outcome)
     ? outcome.value

@@ -16,7 +16,7 @@ import type {
   DictationNotice,
   DictationWaiting,
 } from "@/components/use-dictation";
-import { CheckIcon, DictateIcon, XIcon } from "@/icons.gen";
+import { CheckIcon, DictateIcon, Trash2Icon } from "@/icons.gen";
 import { isOffline, subscribeConnectivity } from "@/state/connectivity";
 import type { Dictated } from "@/state/dictation";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
@@ -74,7 +74,7 @@ export const DictateButton = ({
   }, [busy, reportBusy]);
 
   return (
-    <View className="gap-1">
+    <View className={standalone ? "gap-8" : "gap-1"}>
       <KeptDictationBar dictation={dictation} disabled={disabled} />
       <View className={main ? "items-center gap-3" : row}>
         {status === undefined ? null : (
@@ -168,7 +168,7 @@ export const KeptDictationBar = ({
     return null;
   }
   return (
-    <View className="gap-2">
+    <View className="gap-2 pb-2">
       {waitingText === undefined ? null : (
         <Text
           accessibilityLiveRegion="polite"
@@ -189,7 +189,7 @@ export const KeptDictationBar = ({
           <Button
             accessibilityLabel={t("dictationDiscard")}
             disabled={waiting.status === "retrying"}
-            icon={<XIcon color={ui.foreground} size={18} />}
+            icon={<Trash2Icon color={ui.foreground} size={18} />}
             onPress={confirmDiscard}
             size="icon"
             variant="ghost"
@@ -205,7 +205,7 @@ export const KeptDictationBar = ({
               size="sm"
               variant="outline"
             >
-              {t("dictationOpenSettings")}
+              {t("dictationChooseModel")}
             </Button>
           ) : null}
           {waiting === undefined ? null : (
