@@ -26,7 +26,7 @@ const RULE_NAME = "no-component-as-column-part";
 const COLUMN_PARTS = new Set(["cell", "header", "footer"]);
 const COMPONENT_WRAPPERS = new Set(["memo", "lazy", "forwardRef"]);
 // PascalCase; a constant such as HEADER_HEIGHT is no component.
-const COMPONENT_NAME = /^[A-Z](?:[A-Za-z0-9]*[a-z][A-Za-z0-9]*)?$/u;
+const COMPONENT_NAME = /^[A-Z](?![A-Z0-9]+$)[A-Za-z0-9]*$/u;
 
 const nameOf = (node: unknown): string | null => {
   const value = unwrapExpression(node);
