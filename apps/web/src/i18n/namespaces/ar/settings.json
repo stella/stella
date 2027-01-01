@@ -572,6 +572,7 @@
       "personalDataExportExpired": "انتهت صلاحية الرابط.",
       "personalDataExportExpiresAt": "متاح حتى {expiresAt}.",
       "personalDataExportFailed": "تعذّر إعداد التصدير.",
+      "personalDataExportOtherChats": "ما تكتبه في دردشات الآخرين غير موجود في هذه النسخة.",
       "personalDataExportPreparing": "قيد التحضير",
       "personalDataExportReady": "التصدير جاهز، ويعمل الرابط حتى {expiresAt}.",
       "personalDataExportRequest": "تحضير التصدير",

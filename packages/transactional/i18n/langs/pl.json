@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Użyj tego kodu, aby wyświetlić klucz konfiguracji aplikacji uwierzytelniającej.",
     "unlinkAccount": "Użyj tego kodu, aby usunąć metodę logowania z konta stella."
   },
+  "personalCopy": {
+    "otherChats": "Tego, co piszesz w czatach innych osób, nie ma w tej kopii."
+  },
   "pushAlert": {
     "announcement": "Twoja organizacja opublikowała ogłoszenie",
     "chatComment": "W czacie dodano nowy komentarz",

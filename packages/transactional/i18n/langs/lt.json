@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Naudokite šį kodą autentifikavimo programėlės nustatymo raktui peržiūrėti.",
     "unlinkAccount": "Naudokite šį kodą prisijungimo būdui pašalinti iš savo stella paskyros."
   },
+  "personalCopy": {
+    "otherChats": "To, ką rašote kitų žmonių pokalbiuose, šioje kopijoje nėra."
+  },
   "pushAlert": {
     "announcement": "Jūsų organizacija paskelbė pranešimą",
     "chatComment": "Pokalbyje yra naujas komentaras",

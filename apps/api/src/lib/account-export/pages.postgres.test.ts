@@ -48,6 +48,7 @@ import {
 } from "@/api/lib/account-export/registry";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { toolCredentialCipher } from "@/api/lib/content-encryption";
+import { readAccountLocale } from "@/api/lib/db/account-row";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -654,6 +655,7 @@ describe.skipIf(!enabled)("account export personal data", () => {
               exportAccountFiles({ ...options, scopedDatabase }),
             leftOut: async (options) =>
               await countLeftOutChatContent({ ...options, scopedDatabase }),
+            locale: readAccountLocale,
             openObject: async () => panic("The fixture has no personal files"),
             publish: async ({ bytes }) => {
               published.push(
@@ -748,6 +750,7 @@ describe.skipIf(!enabled)("account export personal data", () => {
           [
             ...EXPORTED_ACCOUNT_TABLE_NAMES.map((table) => `${table}.json`),
             "manifest.json",
+            "README.txt",
           ].toSorted(),
         );
         for (const [table, disposition] of Object.entries(

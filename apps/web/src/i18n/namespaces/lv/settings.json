@@ -572,6 +572,7 @@
       "personalDataExportExpired": "Saites derīgums ir beidzies.",
       "personalDataExportExpiresAt": "Pieejams līdz {expiresAt}.",
       "personalDataExportFailed": "Neizdevās sagatavot eksportu.",
+      "personalDataExportOtherChats": "Tā, ko rakstāt citu cilvēku tērzēšanās, šajā kopijā nav.",
       "personalDataExportPreparing": "Sagatavo",
       "personalDataExportReady": "Eksports ir gatavs, saite derīga līdz {expiresAt}.",
       "personalDataExportRequest": "Sagatavot eksportu",

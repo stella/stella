@@ -94,6 +94,9 @@ type Messages = {
     "twoFactorGetTotpUri": "Use this code to view your two-factor authenticator setup key.";
     "unlinkAccount": "Use this code to remove a sign-in method from your stella account.";
   };
+  "personalCopy": {
+    "otherChats": "What you write in other people's chats is not in this copy.";
+  };
   "pushAlert": {
     "announcement": "Your organization posted an announcement";
     "chatComment": "There is a new comment in a chat";

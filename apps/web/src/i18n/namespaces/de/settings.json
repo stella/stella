@@ -572,6 +572,7 @@
       "personalDataExportExpired": "Der Link ist abgelaufen.",
       "personalDataExportExpiresAt": "Verfügbar bis {expiresAt}.",
       "personalDataExportFailed": "Ihr Export konnte nicht erstellt werden.",
+      "personalDataExportOtherChats": "Was Sie in Chats anderer Personen schreiben, ist nicht in dieser Kopie enthalten.",
       "personalDataExportPreparing": "Wird vorbereitet",
       "personalDataExportReady": "Ihr Export ist bereit; der Link gilt bis {expiresAt}.",
       "personalDataExportRequest": "Export vorbereiten",

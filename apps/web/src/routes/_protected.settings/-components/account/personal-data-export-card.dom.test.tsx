@@ -135,15 +135,17 @@ const renderAccountCard = () => {
   return client;
 };
 
+const OTHER_CHATS =
+  "What you write in other people's chats is not in this copy.";
+const PREPARING = `Preparing your export. You can close this page. ${OTHER_CHATS}`;
+
 test("a person requests, waits for, and downloads their account export", async () => {
   renderAccountCard();
 
   fireEvent.click(
     await screen.findByRole("button", { name: "Prepare export" }),
   );
-  expect(
-    await screen.findByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
   expect(requestedPaths).toContain("POST /v1/me/data-exports");
   expect(declaredExportCapabilities).toEqual(["account-exports.create"]);
 
@@ -180,11 +182,57 @@ test("a failed export offers a replacement request", async () => {
     }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Prepare again" }));
-  expect(
-    await screen.findByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
   expect(requestedPaths).toContain("POST /v1/me/data-exports");
 });
+
+const EXPORT_ID = "0199d851-071b-7000-8000-000000000004";
+
+/** The whole quiet line of the row, for every state an export can be in. */
+const ROW_LINES = {
+  none: {
+    latest: null,
+    line: `The personal data from your account in one file. Preparing it takes a few minutes; the link works for an hour. ${OTHER_CHATS}`,
+  },
+  requested: {
+    latest: { id: EXPORT_ID, status: "requested" },
+    line: PREPARING,
+  },
+  processing: {
+    latest: { id: EXPORT_ID, status: "processing" },
+    line: PREPARING,
+  },
+  ready: {
+    latest: {
+      id: EXPORT_ID,
+      status: "ready",
+      expiresAt: "2099-01-01T12:00:00.000Z",
+    },
+    line: /^Your export is ready; the link works until [^.]+\. What you write in other people's chats is not in this copy\.$/u,
+  },
+  // The failure itself stands once, in the alert under this line.
+  failed: {
+    latest: { id: EXPORT_ID, status: "failed" },
+    line: OTHER_CHATS,
+  },
+  expired: {
+    latest: { id: EXPORT_ID, status: "expired" },
+    line: `The link has expired. ${OTHER_CHATS}`,
+  },
+} as const satisfies Record<
+  AccountDataExportStatus["status"] | "none",
+  { latest: AccountDataExportStatus | null; line: string | RegExp }
+>;
+
+test.each(Object.entries(ROW_LINES))(
+  "the row says what the copy leaves out: %s",
+  async (_, { latest, line }) => {
+    latestExport = latest;
+    renderAccountCard();
+
+    expect(await screen.findByText(line)).toBeTruthy();
+  },
+);
 
 test("an expired export offers a replacement request", async () => {
   latestExport = {
@@ -193,11 +241,11 @@ test("an expired export offers a replacement request", async () => {
   };
   renderAccountCard();
 
-  expect(await screen.findByText("The link has expired.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Prepare again" }));
   expect(
-    await screen.findByText("Preparing your export. You can close this page."),
+    await screen.findByText(`The link has expired. ${OTHER_CHATS}`),
   ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Prepare again" }));
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
   expect(requestedPaths).toContain("POST /v1/me/data-exports");
 });
 
@@ -232,9 +280,7 @@ test("a replacement request supersedes an older in-flight status read", async ()
     status: "requested",
   };
   deferredPost.resolve(Response.json(latestExport));
-  expect(
-    await screen.findByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
 
   const deferredPoll = Promise.withResolvers<Response>();
   deferredLatestExportResponse = deferredPoll.promise;
@@ -249,9 +295,7 @@ test("a replacement request supersedes an older in-flight status read", async ()
         .length,
     ).toBeGreaterThanOrEqual(3);
   });
-  expect(
-    screen.getByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(screen.getByText(PREPARING)).toBeTruthy();
   deferredPoll.resolve(Response.json({ latest: latestExport }));
   await waitFor(() => {
     expect(

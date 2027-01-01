@@ -525,6 +525,7 @@ type PendingTextMessageKey =
   | "settings.account.displayNameDescription"
   | "settings.account.enterOtp"
   | "settings.account.personalDataExportDescription"
+  | "settings.account.personalDataExportOtherChats"
   | "settings.account.personalDataExportTitle"
   | "settings.account.documentsAndChat"
   | "settings.account.initialsInWord"

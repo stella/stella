@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Ezzel a kóddal tekintheti meg a hitelesítő alkalmazás beállítási kulcsát.",
     "unlinkAccount": "Ezzel a kóddal távolíthat el egy bejelentkezési módot a stella fiókjából."
   },
+  "personalCopy": {
+    "otherChats": "Amit mások csevegéseibe ír, az nincs benne ebben a másolatban."
+  },
   "pushAlert": {
     "announcement": "A szervezete közleményt tett közzé",
     "chatComment": "Új megjegyzés érkezett egy csevegésben",

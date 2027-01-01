@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Use este código para visualizar a chave de configuração do seu aplicativo autenticador.",
     "unlinkAccount": "Use este código para remover um método de login da sua conta stella."
   },
+  "personalCopy": {
+    "otherChats": "O que você escreve nos chats de outras pessoas não está nesta cópia."
+  },
   "pushAlert": {
     "announcement": "Sua organização publicou um comunicado",
     "chatComment": "Há um novo comentário em um chat",

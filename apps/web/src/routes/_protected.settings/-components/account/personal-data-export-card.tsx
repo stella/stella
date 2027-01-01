@@ -154,7 +154,11 @@ export const PersonalDataExportCard = () => {
     state === undefined
       ? requestButton(t("settings.account.personalDataExportRequest"))
       : exportAction(state);
-  const statusLine = state?.tone === "failed" ? undefined : state?.line;
+  const firstLine =
+    state === undefined
+      ? t("settings.account.personalDataExportDescription")
+      : state.line;
+  const otherChats = t("settings.account.personalDataExportOtherChats");
   return (
     <div aria-live="polite">
       <RowsSection title={t("settings.account.security.yourData")}>
@@ -162,9 +166,8 @@ export const PersonalDataExportCard = () => {
           title={t("settings.account.personalDataExportTitle")}
           media={{ type: "icon", icon: DownloadIcon }}
           description={
-            state === undefined
-              ? t("settings.account.personalDataExportDescription")
-              : statusLine
+            // A failure has its own place under the row.
+            state?.tone === "failed" ? otherChats : `${firstLine} ${otherChats}`
           }
           state={
             state?.tone === "failed"

@@ -27,6 +27,7 @@ import {
 } from "@/api/lib/account-export/pages";
 import { ACCOUNT_EXPORT_REGISTRY } from "@/api/lib/account-export/registry";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { readAccountLocale } from "@/api/lib/db/account-row";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
@@ -183,6 +184,7 @@ const exportedFiles = async (
     files: (options) => exportAccountFiles({ ...options, scopedDatabase }),
     leftOut: async (options) =>
       await countLeftOutChatContent({ ...options, scopedDatabase }),
+    locale: readAccountLocale,
     openObject: async () => panic("The fixture has no personal files"),
     publish: async ({ bytes }) => {
       published.push(Buffer.concat(await Array.fromAsync(bytes.chunks())));
@@ -201,8 +203,13 @@ const exportedFiles = async (
   );
   const files: [string, unknown][] = [];
   for (const path of archive.paths()) {
-    const text = await archive.entry(path)?.text();
-    const content: unknown = JSON.parse(text ?? panic("An entry has text"));
+    const text =
+      (await archive.entry(path)?.text()) ?? panic("An entry has text");
+    if (!path.endsWith(".json")) {
+      files.push([path, text]);
+      continue;
+    }
+    const content: unknown = JSON.parse(text);
     if (path !== "manifest.json") {
       files.push([path, content]);
       continue;
@@ -238,6 +245,22 @@ async function* queuedRows(db: GatedTestDb, userId: SafeId<"user">) {
 const sorted = (ids: readonly string[]) => ids.toSorted(compareCodeUnit);
 
 describe.skipIf(!enabled)("kept rows in the account export", () => {
+  test("the archive opens in the language the person uses stella in", async () => {
+    await withFixture(async ({ data, db }) => {
+      await db
+        .update(user)
+        .set({ locale: "cs" })
+        .where(eq(user.id, data.userId));
+
+      const files = await exportedFiles(db, data.userId);
+
+      expect(Object.keys(files).at(0)).toBe("README.txt");
+      expect(files["README.txt"]).toBe(
+        "To, co píšete v chatech jiných lidí, v této kopii není.\n",
+      );
+    });
+  });
+
   test("the archive is the same whether messages wait or are kept", async () => {
     await withFixture(async ({ data, db }) => {
       const ids = messageIds(MESSAGES);
