@@ -169,10 +169,16 @@ export const placeGaps = (
   };
 };
 
+/** A law's block as a person or a model reads it: no two numbers run together. */
 export const lawBlockText = (block: Block): TextWithGaps<PlacedGap> =>
   placeGaps(projectBlockText(block, "law"), [block]);
 
-export const blockText = (block: Block): TextWithGaps<PlacedGap> =>
+/**
+ * A block's text exactly as stored, which a decision's quotes are placed in.
+ * A raised or lowered number may touch the one before it: a law's text is
+ * read with {@link lawBlockText}.
+ */
+export const storedBlockText = (block: Block): TextWithGaps<PlacedGap> =>
   placeGaps(block.plainText, [block]);
 
 /** `part` without the whitespace around it, its gaps moved along. */

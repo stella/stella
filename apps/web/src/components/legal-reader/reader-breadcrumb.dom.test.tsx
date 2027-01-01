@@ -141,6 +141,7 @@ test("scrolling keeps the breadcrumb in a pinned row outside the viewport", asyn
     });
     return (
       <LegalReaderControls
+        documentKind="decision"
         blocks={[
           {
             type: "heading",
@@ -338,6 +339,7 @@ test("paragraph-only decisions retain completed analysis Contents across inspect
     const analysis = analysisReaderOutline(completedAnalysisTree);
     return (
       <LegalReaderBreadcrumb
+        documentKind="decision"
         blocks={[
           {
             type: "paragraph",
@@ -453,6 +455,7 @@ test("a headings-less decision marks its analysis trail as AI-generated", async 
     return (
       <AnalysisProviders>
         <LegalReaderBreadcrumb
+          documentKind="decision"
           analysis={analysis}
           blocks={blocks}
           content={content}
@@ -654,6 +657,7 @@ for (const jump of ["contents", "ancestor"]) {
             <IntlProvider locale="en" messages={messages}>
               <TooltipProvider>
                 <LegalReaderBreadcrumb
+                  documentKind="decision"
                   blocks={path.map(
                     ({ anchorId, title, level }) =>
                       ({
@@ -845,6 +849,7 @@ test("the breadcrumb rebinds when the reader DOM is replaced", async () => {
             </article>
           </div>
           <LegalReaderBreadcrumb
+            documentKind="decision"
             blocks={blocks}
             content={content}
             viewport={viewport}
@@ -1154,6 +1159,7 @@ test("Contents remains reachable while introductory paragraphs precede the first
       <IntlProvider locale="en" messages={messages}>
         <TooltipProvider>
           <LegalReaderBreadcrumb
+            documentKind="decision"
             blocks={[
               {
                 type: "heading",
@@ -1254,6 +1260,7 @@ test("Contents places streamed analysis sections among the headings without movi
     return (
       <AnalysisProviders>
         <LegalReaderBreadcrumb
+          documentKind="decision"
           analysis={analysis}
           blocks={blocks}
           content={content}

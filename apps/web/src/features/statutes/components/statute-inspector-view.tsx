@@ -245,6 +245,7 @@ export const StatuteInspectorView = ({
         <LegalReaderControls
           textScale={textScale}
           blocks={preparedReader.blocks}
+          documentKind="law"
           content={contentElement}
           viewport={viewportElement}
           key={payload.documentId}
