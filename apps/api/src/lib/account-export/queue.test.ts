@@ -11,13 +11,17 @@ import {
 import { eq } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
+import { DAY_IN_MS } from "@stll/time";
 
 import { user } from "@/api/db/auth-schema";
 import { accountExports } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { AccountExportArchiveError } from "@/api/lib/account-export/archive";
 import type { AccountExportDataDb } from "@/api/lib/account-export/pages";
-import { processAccountExport } from "@/api/lib/account-export/queue";
+import {
+  processAccountExport,
+  recoverAccountExport,
+} from "@/api/lib/account-export/queue";
 import type { AccountExportProcessDeps } from "@/api/lib/account-export/queue";
 import {
   canReclaimAccountExportAttempt,
@@ -201,6 +205,54 @@ describe("account export worker", () => {
     const ready = await stored(id);
     expect(ready.status).toBe("ready");
     expect(archives()).toEqual([ready.objectKey ?? ""]);
+  });
+
+  test("the sweep deletes an archive at its end and leaves the key of an earlier attempt for later", async () => {
+    const id = await requestedExport();
+    let earlierKey = "";
+    await work(id, {
+      build: async (options) => {
+        earlierKey = options.objectKey;
+        return await publishAndFail(options);
+      },
+    });
+    expect(await work(id, {})).toEqual({ failure: null, reported: [] });
+    const published = await stored(id);
+    const sweep = async () => {
+      const [row] = await database
+        .select()
+        .from(accountExports)
+        .where(eq(accountExports.id, id));
+      await recoverAccountExport({
+        row: row ?? panic("The export has no row"),
+        db: workerDb(),
+        signal: new AbortController().signal,
+      });
+    };
+
+    await sweep();
+    expect(archives()).toEqual([published.objectKey ?? ""]);
+
+    await database
+      .update(accountExports)
+      .set({ expiresAt: dbClock.fromNow(-1000) })
+      .where(eq(accountExports.id, id));
+    // The upload of the failed attempt arrives only now.
+    store.put(envBase.S3_BUCKET, earlierKey, "late", "application/zip");
+    await sweep();
+
+    expect(await stored(id)).toMatchObject({
+      status: "expired",
+      objectKey: null,
+    });
+    expect(archives()).toEqual([earlierKey]);
+
+    await database
+      .update(accountExports)
+      .set({ updatedAt: dbClock.fromNow(-DAY_IN_MS) })
+      .where(eq(accountExports.id, id));
+    await sweep();
+    expect(archives()).toEqual([]);
   });
 
   test("an attempt whose time is already over does not begin to build", async () => {

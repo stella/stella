@@ -23,7 +23,7 @@ import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
-import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
+import { openS3ObjectStreamIfPresent } from "@/api/lib/s3";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
@@ -165,12 +165,12 @@ const authenticateAccountExportDownload = async (
 type DownloadPersonalDataExportDependencies =
   DownloadAuthenticationDependencies & {
     recordDownload?: typeof recordAccountExportDownload;
-    openObjectStream?: typeof openS3ObjectStreamWithSignal;
+    openObjectStream?: typeof openS3ObjectStreamIfPresent;
   };
 
 export const createDownloadPersonalDataExport = ({
   recordDownload = recordAccountExportDownload,
-  openObjectStream = openS3ObjectStreamWithSignal,
+  openObjectStream = openS3ObjectStreamIfPresent,
   ...authenticationDependencies
 }: DownloadPersonalDataExportDependencies = {}) =>
   createSafeSessionHandler(
@@ -193,6 +193,14 @@ export const createDownloadPersonalDataExport = ({
       },
     },
     async function* ({ user, params: { exportId }, request }) {
+      const unavailable = () =>
+        Result.err(
+          new HandlerError({
+            status: 404,
+            code: "account_export_download_unavailable",
+            message: "Export is unavailable or expired.",
+          }),
+        );
       const row = yield* Result.await(
         Result.tryPromise(
           async () =>
@@ -205,18 +213,17 @@ export const createDownloadPersonalDataExport = ({
       );
       const objectKey = row?.objectKey ?? null;
       if (row === null || objectKey === null) {
-        return Result.err(
-          new HandlerError({
-            status: 404,
-            message: "Export is unavailable or expired.",
-          }),
-        );
+        return unavailable();
       }
       const source = yield* Result.await(
         Result.tryPromise(
           async () => await openObjectStream(objectKey, request.signal),
         ),
       );
+      if (source === null) {
+        // Expired and deleted since the row was read.
+        return unavailable();
+      }
       return Result.ok(
         secureDocumentResponse({
           body: source.body,

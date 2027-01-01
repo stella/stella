@@ -253,9 +253,10 @@ describe.skipIf(!enabled)("account export lifecycle", () => {
             .set({ expiresAt: sql`CURRENT_TIMESTAMP - INTERVAL '1 second'` })
             .where(eq(accountExports.id, requested.id));
         });
-        expect(
-          (await expireAccountExport(requested.id, db))?.attemptObjectKeys,
-        ).toEqual([firstClaim.objectKey, claim.objectKey]);
+        expect(await expireAccountExport(requested.id, db)).toMatchObject({
+          row: { attemptObjectKeys: [firstClaim.objectKey, claim.objectKey] },
+          archiveKey: claim.objectKey,
+        });
         expect(await expireAccountExport(requested.id, db)).toBeNull();
         expect(
           await recordAccountExportDownload({

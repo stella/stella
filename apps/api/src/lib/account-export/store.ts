@@ -890,10 +890,16 @@ export const failAccountExport = async (
     return moved.type === "transitioned";
   });
 
+export type ExpiredAccountExport = {
+  row: AccountExportRow;
+  /** The archive that was ready: no attempt writes it any more. */
+  archiveKey: string;
+};
+
 export const expireAccountExport = async (
   id: string,
   db: AccountExportDb,
-): Promise<AccountExportRow | null> =>
+): Promise<ExpiredAccountExport | null> =>
   await withAggregateTransaction(db, async (tx) => {
     const owners = await tx
       .select({ userId: accountExports.userId })
@@ -912,7 +918,13 @@ export const expireAccountExport = async (
     ) {
       return null;
     }
-    return await readScopedAccountExport({ tx, id, userId });
+    const archiveKey =
+      locked.row.objectKey ??
+      panic("Ready account export requires its archive");
+    const row =
+      (await readScopedAccountExport({ tx, id, userId })) ??
+      panic("Expired account export left under its lock");
+    return { row, archiveKey };
   });
 
 const artifactCleanupEligible = () =>
