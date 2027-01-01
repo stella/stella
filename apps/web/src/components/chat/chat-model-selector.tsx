@@ -481,7 +481,7 @@ const ModelChip = ({
         <MenuPopup
           align="start"
           finalFocus={!combining}
-          className="w-[min(32rem,calc(100vw-2rem))] max-w-(--available-width)"
+          className="w-[min(22rem,calc(100vw-2rem))] max-w-(--available-width)"
           side="top"
           sideOffset={6}
         >
