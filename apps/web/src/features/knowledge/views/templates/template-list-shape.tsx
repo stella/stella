@@ -4,17 +4,14 @@
 
 import type { ReactNode } from "react";
 
-import {
-  ButtonFace,
-  SearchFieldFace,
-  SegmentedIconToggleFace,
-} from "@stll/ui/control-face";
+import { ButtonFace, SegmentedIconToggleFace } from "@stll/ui/control-face";
 import { Rows2Icon, Rows3Icon, UploadIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import {
   CollectionCreateContent,
+  CollectionSearchFieldFace,
   CollectionToolbarShell,
 } from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
@@ -176,13 +173,9 @@ export const TemplateListPending = ({
             )
           }
           search={
-            <SearchFieldFace
-              // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-              className="min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none"
-              size="sm"
-            >
+            <CollectionSearchFieldFace>
               <PendingText barClassName="w-24" id="templates.searchTemplates" />
-            </SearchFieldFace>
+            </CollectionSearchFieldFace>
           }
           slot={TEMPLATE_TOOLBAR_SLOT}
           view={

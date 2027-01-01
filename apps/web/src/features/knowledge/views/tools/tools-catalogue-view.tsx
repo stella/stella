@@ -29,6 +29,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
@@ -189,11 +190,13 @@ const JurisdictionFilter = ({
         <GlobeIcon />
         <CollectionMenuTriggerContent
           label={
-            <bdi>
-              {selected.size === 0
-                ? t("common.all")
-                : [...selected].toSorted().join(", ")}
-            </bdi>
+            <TruncatedText className="max-w-24">
+              <bdi>
+                {selected.size === 0
+                  ? t("common.all")
+                  : [...selected].toSorted().join(", ")}
+              </bdi>
+            </TruncatedText>
           }
         />
       </PopoverTrigger>

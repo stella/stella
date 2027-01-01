@@ -226,7 +226,7 @@ const TemplateListView = ({
               {tagFilter && (
                 <Button
                   aria-label={`${t("common.remove")}: ${tagFilter}`}
-                  className="max-md:hidden"
+                  className="min-w-0 shrink max-md:hidden"
                   onClick={() => setTagFilter(null)}
                   size="xs"
                   variant="muted"

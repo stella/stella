@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 // pending-safe module, see .oxlint-plugins/route-pending-component-policy.json),
 // so the pending views draw them before any provider mounts.
 
-import { ButtonFace, SearchFieldFace } from "@stll/ui/control-face";
+import { ButtonFace } from "@stll/ui/control-face";
 import {
   List,
   ListGroup,
@@ -16,6 +16,7 @@ import {
 
 import {
   CollectionCreateContent,
+  CollectionSearchFieldFace,
   CollectionToolbarShell,
 } from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
@@ -75,16 +76,12 @@ export const PlaybooksPagePending = (props: PlaybooksPagePendingProps) => {
           ) : null
         }
         search={
-          <SearchFieldFace
-            // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-            className="min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none"
-            size="sm"
-          >
+          <CollectionSearchFieldFace>
             <PendingText
               barClassName="w-16"
               id="inspector.review.searchPlaybooks"
             />
-          </SearchFieldFace>
+          </CollectionSearchFieldFace>
         }
         slot={PLAYBOOKS_TOOLBAR_SLOT}
       />

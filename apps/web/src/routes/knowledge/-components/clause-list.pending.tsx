@@ -1,10 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 
-import {
-  ButtonFace,
-  FaceLabelPending,
-  SearchFieldFace,
-} from "@stll/ui/control-face";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -15,6 +11,7 @@ import { cn } from "@stll/ui/utils";
 
 import {
   CollectionCreateContent,
+  CollectionSearchFieldFace,
   CollectionToolbarShell,
 } from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
@@ -108,18 +105,14 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => (
       </ButtonFace>
     }
     search={
-      <SearchFieldFace
-        // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-        className="min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none"
-        size="sm"
-      >
+      <CollectionSearchFieldFace>
         <span className="sm:hidden">
           <PendingText barClassName="w-12" id="navigation.search" />
         </span>
         <span className="hidden sm:inline">
           <PendingText barClassName="w-32" id="clauses.searchPlaceholder" />
         </span>
-      </SearchFieldFace>
+      </CollectionSearchFieldFace>
     }
   >
     <div className="flex-1 overflow-hidden" data-slot="clause-list-body">

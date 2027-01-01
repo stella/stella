@@ -1,14 +1,11 @@
-import {
-  ButtonFace,
-  FieldTriggerFace,
-  SearchFieldFace,
-  TabsFace,
-} from "@stll/ui/control-face";
+import { ButtonFace, FieldTriggerFace, TabsFace } from "@stll/ui/control-face";
 import { LibraryIcon, PlusIcon } from "@stll/ui/icons";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 
 import {
+  CollectionCreateContent,
   CollectionMenuTriggerContent,
+  CollectionSearchFieldFace,
   CollectionSortChipContent,
   CollectionSortDirectionIcon,
   CollectionToolbarRow,
@@ -73,8 +70,9 @@ const LibraryToolbarPending = ({ canCreate }: { canCreate: boolean }) => {
       create={
         canCreate && (
           <ButtonFace size="xs" variant="default">
-            <PlusIcon className="size-3.5" />
-            <PendingText barClassName="w-10" id="common.import" />
+            <CollectionCreateContent
+              label={<PendingText barClassName="w-10" id="common.import" />}
+            />
           </ButtonFace>
         )
       }
@@ -84,11 +82,7 @@ const LibraryToolbarPending = ({ canCreate }: { canCreate: boolean }) => {
         </ButtonFace>
       }
       search={
-        <SearchFieldFace
-          // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-          className="min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none"
-          size="sm"
-        >
+        <CollectionSearchFieldFace>
           <span className="md:hidden">
             <PendingText barClassName="w-12" id="navigation.search" />
           </span>
@@ -98,7 +92,7 @@ const LibraryToolbarPending = ({ canCreate }: { canCreate: boolean }) => {
               id="internalLibrary.searchBooksPlaceholder"
             />
           </span>
-        </SearchFieldFace>
+        </CollectionSearchFieldFace>
       }
       slot={LIBRARY_TOOLBAR_SLOT}
       tabs={tabs}

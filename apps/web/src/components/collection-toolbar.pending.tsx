@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ReactNode, Ref } from "react";
 
+import { SearchFieldFace } from "@stll/ui/control-face";
 import { useObservedValue } from "@stll/ui/effects-dom";
 import {
   ArrowDownIcon,
@@ -30,9 +31,21 @@ import { cssPixels as px } from "@/components/collection-toolbar.logic";
 const END_SELECTOR = "[data-collection-toolbar-end]";
 
 /** The search field's share of the toolbar row: a fixed width where the row
- *  has room for everything, otherwise what the other controls leave. */
+ *  has room for everything, otherwise what the other controls leave. It
+ *  gives way at every width, so the create action is never cut off. */
 export const COLLECTION_SEARCH_FIELD_CLASS =
-  "min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none";
+  "w-32 min-w-0 flex-auto @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-initial";
+
+/** The search field of a loading row; `children` is its placeholder. */
+export const CollectionSearchFieldFace = ({
+  children,
+}: {
+  children: ReactNode;
+}) => (
+  <SearchFieldFace className={COLLECTION_SEARCH_FIELD_CLASS} size="sm">
+    {children}
+  </SearchFieldFace>
+);
 
 type CollectionToolbarShellProps = {
   /** Names the row for the page (`data-slot`). */
@@ -163,8 +176,9 @@ const MEASURE_SELECTOR = "[data-view-switch-measure]";
 /**
  * Whether the row has room for every tab: its content box, less every other
  * control and the gaps between them, against the tabs' natural width (read
- * off their inert copy). The other controls keep their widths whichever form
- * shows, so the answer never depends on it.
+ * off their inert copy). The answer never depends on the form that shows: the
+ * other controls keep their widths, and the search is narrower than its own
+ * only in a full row, where tabs are squeezed below their natural width too.
  */
 const measureViewSwitch = (row: HTMLElement): ViewSwitchForm => {
   const copy = row.querySelector(MEASURE_SELECTOR);

@@ -5,22 +5,44 @@ import type { Page } from "@playwright/test";
 import { getStorageKey } from "../../src/consts";
 import { expect, test } from "../helpers/test";
 
-const PATHS = [
-  "/knowledge",
-  "/knowledge/tools",
-  "/knowledge/templates",
-  "/knowledge/playbooks",
-  "/knowledge/clauses",
-  "/chat/history",
-  "/workspaces",
-];
-const ROW_WIDTHS = [null, 320, 400, 448, 512, 600, 672, 760, 900];
+/** Room for the magnifier and a few typed characters. */
+const MIN_SEARCH_WIDTH = 80;
+/** In a narrow row Matters shows its search as a magnifier button. */
+const MIN_SEARCH_BUTTON_WIDTH = 28;
 
-/** Controls the row cuts off or lays over each other, per row width. */
-const misfits = async (page: Page) =>
-  await page
-    .locator("[data-collection-toolbar-end]:visible")
-    .evaluate(async (end, widths) => {
+const PAGES = [
+  { path: "/knowledge", minSearchWidth: MIN_SEARCH_WIDTH },
+  { path: "/knowledge/library", minSearchWidth: MIN_SEARCH_WIDTH },
+  { path: "/knowledge/tools", minSearchWidth: MIN_SEARCH_WIDTH },
+  { path: "/knowledge/templates", minSearchWidth: MIN_SEARCH_WIDTH },
+  { path: "/knowledge/playbooks", minSearchWidth: MIN_SEARCH_WIDTH },
+  { path: "/knowledge/clauses", minSearchWidth: MIN_SEARCH_WIDTH },
+  { path: "/chat/history", minSearchWidth: MIN_SEARCH_WIDTH },
+  { path: "/workspaces", minSearchWidth: MIN_SEARCH_BUTTON_WIDTH },
+];
+// Labels appear when the row's content box reaches 448, 576 and 672; the row
+// is 16 wider (its padding), so 464, 592 and 688 are the tightest widths.
+const ROW_WIDTHS = [
+  null,
+  320,
+  400,
+  448,
+  464,
+  512,
+  576,
+  592,
+  600,
+  672,
+  688,
+  760,
+  900,
+];
+
+/** Controls the row cuts off or lays over each other, and search fields too
+ *  narrow to use, per row width. */
+const misfits = async (page: Page, minSearchWidth: number) =>
+  await page.locator("[data-collection-toolbar-end]:visible").evaluate(
+    async (end, { minWidth, widths }) => {
       const row = end.parentElement;
       if (row === null) {
         throw new TypeError("The toolbar's end slot has no row");
@@ -43,7 +65,14 @@ const misfits = async (page: Page) =>
           const nested = control.parentElement?.closest(
             '[inert], [data-slot="input-group"], [role="tablist"]',
           );
-          if (box.width === 0 || nested) {
+          if (nested || control.getClientRects().length === 0) {
+            continue;
+          }
+          const isField = control.matches('[data-slot="input-group"]');
+          if (isField && box.width < minWidth) {
+            found.push(`${String(width)}: search ${String(box.width)}`);
+          }
+          if (box.width === 0) {
             continue;
           }
           if (box.left < previousEnd - 1 || box.right > bounds.right + 1) {
@@ -53,7 +82,9 @@ const misfits = async (page: Page) =>
         }
       }
       return found;
-    }, ROW_WIDTHS);
+    },
+    { minWidth: minSearchWidth, widths: ROW_WIDTHS },
+  );
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -70,7 +101,7 @@ for (const lang of ["cs", "de"]) {
     );
     await page.goto("/knowledge", { waitUntil: "domcontentloaded" });
     await page.locator('[data-slot="inspector-rail"] button').last().click();
-    for (const path of PATHS) {
+    for (const { path, minSearchWidth } of PAGES) {
       await page.goto(path, { waitUntil: "domcontentloaded" });
       await expect(
         page.locator('[data-slot="inspector-panel-header"]'),
@@ -81,7 +112,7 @@ for (const lang of ["cs", "de"]) {
           .locator("button, a")
           .first(),
       ).toBeVisible();
-      expect.soft(await misfits(page), path).toEqual([]);
+      expect.soft(await misfits(page, minSearchWidth), path).toEqual([]);
     }
   });
 }
