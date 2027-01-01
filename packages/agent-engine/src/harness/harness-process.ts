@@ -422,7 +422,7 @@ export const startHarnessProcess = <TId, TError>({
     // and can still hold a pipe open; bound the EOF wait so `exited` and
     // pending requests always settle.
     await settleOutputWithin(reading, cancels, {
-      schedule: deadlines.schedule ?? scheduleTimeout,
+      schedule: scheduleTimeout,
       graceMs: deadlines.eofGraceMs ?? DEFAULT_EOF_GRACE_MS,
       detached,
       name,
