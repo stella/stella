@@ -273,7 +273,15 @@ describe("proposals prompted by a change in the law", () => {
     });
   });
 
-  test.each(["3. 7. 2099", "03.07.2099", "3. července 2099", "2099-07-03"])(
+  test.each([
+    "3. 7. 2099",
+    "03.07.2099",
+    "3. července 2099",
+    "3. VII. 2099",
+    "3 July 2099",
+    "July 3, 2099",
+    "2099-07-03",
+  ])(
     "the day a wording takes effect is no doubtful number: %s",
     async (day) => {
       const next = `Od ${day} činí lhůta 30 dnů podle ${citation}`;

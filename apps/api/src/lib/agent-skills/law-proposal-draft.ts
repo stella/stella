@@ -487,11 +487,16 @@ const withoutDay = (text: string, day: string | null): string => {
     return text;
   }
   const [year, month, date] = day.split("-").map(Number);
-  const written = String.raw`0?${date}\.\p{Z}?(?:0?${month}\.|\p{L}+)\p{Z}?`;
+  // A month's name has three letters or more; a unit such as Bq has fewer.
+  const name = String.raw`\p{L}{3,}`;
+  const written = [
+    String.raw`0?${date}\.?\p{Z}?(?:0?${month}\.|[IVX]+\.|${name})\p{Z}?`,
+    String.raw`${name}\p{Z}0?${date},?\p{Z}`,
+  ].join("|");
   return text.replaceAll(
     // A bar keeps the numbers around it two.
     new RegExp(
-      String.raw`(?<![\d.,])(?:${day}|(?:${written})?${year})(?!\d)`,
+      String.raw`(?<![\d.,\p{L}])(?:${day}|(?:${written})?${year})(?!\d)`,
       "gu",
     ),
     "|",
