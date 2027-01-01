@@ -11,7 +11,7 @@ import { createWebTestEnvironment } from "../../../tests/environment.test-fixtur
 GlobalRegistrator.register({ url: "https://app.example.test/workspaces" });
 const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
 testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
-const { act, cleanup, fireEvent, render } =
+const { act, cleanup, fireEvent, render, renderHook, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -27,6 +27,8 @@ const { resolveActionCapabilities } =
 const { PDF_SELECTION_CHAT, PdfSelectionToolbar } =
   await import("./pdf-selection-toolbar");
 
+const { usePdfPublication, usePendingPdf } =
+  await import("@/lib/pdf/page-editor/publish-pending-pdf");
 const { EOC_CLASS_NAME } = await import("@/lib/pdf/consts");
 
 const FILE_FIELD_ID = "field-1";
@@ -258,6 +260,49 @@ test("Ask in chat drafts the passage in the document's chat for the reader to fi
     sequence: 1,
   });
   expect(document.getSelection()?.isCollapsed ?? true).toBe(true);
+});
+
+test("Ask in chat hands the passage to the newly published PDF field", async () => {
+  const source = {
+    workspaceId: "matter",
+    entityId: "entity",
+    propertyId: "property",
+    fileName: "Lease.pdf",
+    versionId: "version",
+    fieldId: FILE_FIELD_ID,
+  };
+  const receipt = {
+    fieldId: "published-field",
+    versionId: "published-version",
+  };
+  const published: string[] = [];
+  renderHook(() => {
+    const publication = usePdfPublication({
+      source,
+      onSaved: (saved) => {
+        published.push(saved.fieldId);
+      },
+    });
+    usePendingPdf({
+      publication,
+      dirty: true,
+      savedFieldId: { current: source.fieldId },
+      flush: async () => {
+        publication.receive(receipt);
+        return true;
+      },
+    });
+  });
+  const view = mountViewer(PDF_SELECTION_CHAT.fileChat);
+  await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
+  fireEvent.click(await view.findByRole("button", { name: "Show options" }));
+  fireEvent.click(await view.findByRole("menuitem", { name: "Ask in chat" }));
+  await waitFor(() =>
+    expect(
+      useInspectorCommandStore.getState().pendingFileChatDraft?.fileFieldId,
+    ).toBe(receipt.fieldId),
+  );
+  expect(published).toEqual([receipt.fieldId]);
 });
 
 test("Explain sends the passage to the document's chat at once", async () => {

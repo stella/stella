@@ -26,7 +26,7 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -42,6 +42,8 @@ const { Menu, MenuTrigger, MenuPopup } = await import("@stll/ui/menu");
 const { SharepointSaveMenuItem } = await import("../sharepoint-menu-item");
 const { SharepointLinkStatus } = await import("./sharepoint-link-status");
 const { holdSharepointSave } = await import("./sharepoint-save-underway");
+const { usePdfPublication, usePendingPdf } =
+  await import("@/lib/pdf/page-editor/publish-pending-pdf");
 const { stellaToast } = await import("@stll/ui/toast");
 
 afterEach(async () => {
@@ -476,6 +478,47 @@ test("a version uploaded here says it is not in SharePoint yet, and sends it on 
   } finally {
     toasts.mockRestore();
   }
+});
+
+test("Send current version uses the PDF published for this request", async () => {
+  const source = {
+    workspaceId: WORKSPACE_ID,
+    entityId: ENTITY_ID,
+    propertyId: "property",
+    fileName: "Lease.pdf",
+    versionId: UPLOADED_VERSION,
+    fieldId: "uploaded-field",
+  };
+  const receipt = {
+    fieldId: "published-field",
+    versionId: "published-version",
+  };
+  const published: string[] = [];
+  renderHook(() => {
+    const publication = usePdfPublication({
+      source,
+      onSaved: (saved) => {
+        published.push(saved.versionId);
+      },
+    });
+    usePendingPdf({
+      publication,
+      dirty: true,
+      savedFieldId: { current: source.fieldId },
+      flush: async () => {
+        publication.receive(receipt);
+        return true;
+      },
+    });
+  });
+  const server = mount(linkOf(VIEWER), {
+    currentFileName: source.fileName,
+    currentVersionId: source.versionId,
+  });
+  fireEvent.click(await screen.findByRole("button", { name: link.send }));
+  await waitFor(() => expect(server.writes).toHaveLength(1));
+  expect(server.writes.at(0)?.body).toEqual({ versionId: receipt.versionId });
+  expect(published).toEqual([receipt.versionId]);
 });
 
 test("a superseded send warns and leaves the unsent version available", async () => {
