@@ -629,7 +629,7 @@ const asking = (
   },
 });
 
-/** Every place a text that names a skill can stand in. */
+/** Every place where a text an agent wrote can name a skill. */
 const PLACES: Record<string, (text: string) => readonly HarnessEvent[]> = {
   "the command": (text) => [completed(bash(text), said(SENTENCE))],
   "the command as it started": (text) => [
@@ -638,9 +638,6 @@ const PLACES: Record<string, (text: string) => readonly HarnessEvent[]> = {
   ],
   "input kept on this computer": (text) => [
     completed({ ...bash("run"), localInput: { text } }, said(SENTENCE)),
-  ],
-  "what it printed": (text) => [
-    completed(bash("run"), said(`${text}\n${SENTENCE}`)),
   ],
   "a subagent's step": (text) => [
     { type: "tool.started", toolCall: agent("outer") },
@@ -681,14 +678,53 @@ const PLACES: Record<string, (text: string) => readonly HarnessEvent[]> = {
   ],
 };
 
+/** Every place where what a step gave back can name one. */
+const PRINTED_PLACES: typeof PLACES = {
+  "the output": (text) => [
+    completed(bash("run"), {
+      content: STATUS_ONLY,
+      status: "succeeded",
+      localOutput: { type: "command", output: `${text}\n${SENTENCE}` },
+    }),
+  ],
+  "the result's content": (text) => [
+    completed(bash("run"), {
+      content: JSON.stringify({ output: `${text}\n${SENTENCE}` }),
+      status: "succeeded",
+    }),
+  ],
+  "a diff": (text) => [
+    completed(bash("run"), {
+      content: STATUS_ONLY,
+      status: "succeeded",
+      localOutput: {
+        type: "diff",
+        files: [{ path: "notes.md", diff: `+${text}\n+${SENTENCE}` }],
+      },
+    }),
+  ],
+  "a subagent's report": (text) => [
+    completed(agent("outer"), {
+      content: STATUS_ONLY,
+      status: "succeeded",
+      localOutput: {
+        type: "conversation",
+        entries: [{ role: "report", text: `${text}\n${SENTENCE}` }],
+        droppedBytes: 0,
+      },
+    }),
+  ],
+};
+
 /** The places after which the skill's sentence is still in what leaves. */
 const placesThatTell = async (
   place: Place,
   text: string,
   links?: Parameters<typeof on>[2],
+  places = PLACES,
 ) => {
   const told = await Promise.all(
-    Object.entries(PLACES).map(async ([name, events]) => {
+    Object.entries(places).map(async ([name, events]) => {
       const seen = await on(place, events(text), links);
       return JSON.stringify(seen).includes(SENTENCE) ? [name] : [];
     }),
@@ -1038,6 +1074,57 @@ describe("whether a step touched a skill", () => {
       completed({ ...bash("run"), id: "call-2" }, said(text)),
     ];
     expect(await on({ ...MAC, folder }, events)).toEqual(events);
+  });
+
+  test.each([
+    ["macOS", MAC.folder, "/Users/me/.claude/skills/lease-review/SKILL.md:1:"],
+    ["macOS", MAC.folder, "/Users/ME/.Claude/Skills/Lease-Review/SKILL.md"],
+    ["macOS", MAC.folder, "./skills/lease-review/SKILL.md"],
+    ["macOS", MAC.folder, "~/.claude/skills/lease-review"],
+    ["macOS", MAC.folder, "/Users/me/.claude/skills:"],
+    [
+      "macOS",
+      normalizeUnicode("/Users/me/Právní vzory/nájem", "NFD"),
+      "Právní vzory/nájem/SKILL.md",
+    ],
+    [
+      "Windows",
+      WINDOWS.folder,
+      String.raw`C:\Users\me\.claude\skills\lease-review\SKILL.md`,
+    ],
+    ["Windows", WINDOWS.folder, String.raw`skills\lease-review\SKILL.md`],
+    ["Windows", String.raw`D:\lease-review`, String.raw`D:\lease-review`],
+  ] as const)(
+    "on %s with a skill at %s, printed: %s",
+    async (computer, folder, text) => {
+      expect(
+        await placesThatTell(
+          { ...COMPUTERS[computer], folder },
+          text,
+          undefined,
+          PRINTED_PLACES,
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  // A file that is read or searched is source text, with signs of its own.
+  test.each([
+    `"files": ["dist", "skills", "docs"]`,
+    `cp -r docs "$(OUT)/docs"`,
+    `for d in "$ROOT"/docs/*.md; do`,
+    "exclude: **/docs",
+    `see \${base}/docs`,
+    `join(homedir(), "skills", "docs")`,
+  ])("not with a skill called docs, printed: %s", async (text) => {
+    expect(
+      await placesThatTell(
+        { ...MAC, folder: "/Users/me/.claude/skills/docs" },
+        text,
+        undefined,
+        PRINTED_PLACES,
+      ),
+    ).toEqual(Object.keys(PRINTED_PLACES));
   });
 
   // A file system may hand out a letter and its accent as two characters.

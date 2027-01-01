@@ -18,7 +18,7 @@ import type { HarnessStepOutput } from "./step-output";
  * skill is meant to stay on the member's computer. So a skill folder's path is
  * shown as `<skill:name>` wherever a harness reports it in a known spelling,
  * and a call that touched one reports its status and not what it read. Whether
- * it touched one is asked by the end of a path (`placeEnds`), because a shell
+ * it touched one is asked by the end of a path (`placeNamedIn`), because a shell
  * has more ways to write the start than a list can hold; that answer never
  * changes what is shown.
  *
@@ -405,9 +405,7 @@ const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
 
   const folderEnds = folders.flatMap(pathEnds);
   const byWildcard = holderByWildcard(folders, inOneCase);
-  // Two quoted texts side by side are a path only by the names in them: a sign
-  // that ends one (`"100%", "docs"`) stands for no folder.
-  const partsJoined = compiled(
+  const byNames = compiled(
     [
       anyEnd(folderEnds.filter(isSpelledOut), NAME_ENDS),
       ...(holderEnds.length === 0
@@ -440,20 +438,31 @@ const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
           ],
         ]),
   ].map((patterns) => patterns.map(compiled));
-  return (text: string) => {
-    const { written, joined } = readingsOf(text);
-    return (
-      (joined !== null &&
-        (partsJoined.test(joined) || byWildcard(joined, "joined"))) ||
-      written.some(
-        (said) =>
-          alone.test(said) ||
-          together.some((patterns) =>
-            patterns.every((pattern) => pattern.test(said)),
-          ) ||
-          byWildcard(said, "written"),
-      )
-    );
+  return {
+    /** In what an agent wrote: a command, code or a question. */
+    written: (text: string) => {
+      const { written, joined } = readingsOf(text);
+      return (
+        // Two quoted texts side by side are a path only by the names in them: a
+        // sign that ends one (`"100%", "docs"`) stands for no folder.
+        (joined !== null &&
+          (byNames.test(joined) || byWildcard(joined, "joined"))) ||
+        written.some(
+          (said) =>
+            alone.test(said) ||
+            together.some((patterns) =>
+              patterns.every((pattern) => pattern.test(said)),
+            ) ||
+            byWildcard(said, "written"),
+        )
+      );
+    },
+    /**
+     * In what a step gave back. That is often source text, where `$ROOT/docs`
+     * or `"skills", "docs"` names no folder of this computer: names only.
+     */
+    printed: (text: string) =>
+      readingsOf(text).written.some((said) => byNames.test(said)),
   };
 };
 
@@ -513,13 +522,13 @@ const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
     return value;
   };
 
-  const mentions = (value: string) =>
-    text(value) !== value || namesPlace(value);
+  const printsPlace = (value: string) =>
+    text(value) !== value || namesPlace.printed(value);
 
-  /** Whether any text in `value` names a skill. */
+  /** Whether any text in `value`, which an agent wrote, names a skill. */
   const touches = (value: unknown): boolean => {
     if (typeof value === "string") {
-      return mentions(value);
+      return text(value) !== value || namesPlace.written(value);
     }
     if (Array.isArray(value)) {
       return value.some(touches);
@@ -571,7 +580,7 @@ const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
     id: string,
     outcome: HarnessToolResult,
   ): HarnessToolResult => {
-    if (touched.has(id) || mentions(outcome.content)) {
+    if (touched.has(id) || printsPlace(outcome.content)) {
       // What it returned names a skill: the subagents it ran in may quote it.
       touch(id);
       return {
@@ -583,7 +592,7 @@ const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
     }
     if (
       outcome.localOutput === undefined ||
-      !outputMentions(outcome.localOutput, mentions)
+      !outputMentions(outcome.localOutput, printsPlace)
     ) {
       return outcome;
     }
