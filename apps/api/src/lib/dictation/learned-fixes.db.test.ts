@@ -1,6 +1,13 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { DictationLearnedFixChange } from "@stll/api-contract/dictation-learned-fixes";
@@ -59,6 +66,17 @@ const DEVICE = {
   phone: "0b8f8f3e-2b1c-4f7a-9a6e-1c2d3e4f5a02",
 } as const;
 
+/** One fix learned on `device`, as its change number 1. */
+const learnOne = async (member: ReturnType<typeof as>, device: string) =>
+  await member.run(
+    async (tx) =>
+      await changeLearnedFixes(tx, member.owner, {
+        generation: 0,
+        device,
+        changes: [corrected(1, "Hrubeš", "Hrubesch")],
+      }),
+  );
+
 beforeAll(async () => {
   db = await getTestDb();
   await db.insert(organization).values(
@@ -77,6 +95,18 @@ beforeAll(async () => {
       emailVerified: true,
     })),
   );
+});
+
+/** Each test starts with nothing learned, in any order. */
+beforeEach(async () => {
+  await db
+    .delete(dictationLearnedFixes)
+    .where(
+      inArray(dictationLearnedFixes.organizationId, [
+        organizationId,
+        otherOrganizationId,
+      ]),
+    );
 });
 
 afterAll(async () => {
@@ -126,6 +156,8 @@ describe("learned dictation fixes", () => {
   });
 
   test("another member, or the same member in another organization, sees none of it", async () => {
+    const learned = await learnOne(as(userId), DEVICE.laptop);
+    expect(learned.fixes).toHaveLength(1);
     const colleague = as(colleagueId);
     expect(
       await colleague.run(
@@ -153,6 +185,9 @@ describe("learned dictation fixes", () => {
 
   test("deleting everything clears every device, and changes made before it are dropped", async () => {
     const member = as(userId);
+    await learnOne(member, DEVICE.laptop);
+    const learned = await learnOne(member, DEVICE.phone);
+    expect(learned.fixes).toHaveLength(1);
     expect(
       await member.run(
         async (tx) =>
@@ -312,7 +347,6 @@ describe("learned dictation fixes", () => {
         otherOrganizationId,
         JSON.stringify(content),
       );
-      await db.delete(dictationLearnedFixes).where(mine);
       await db
         .insert(dictationLearnedFixes)
         .values({ ...member.owner, generation: 0, revision: 0, ...encrypted });
