@@ -156,7 +156,7 @@ describe("a filesystem view before its entities load", () => {
     const rows = [...rowsBox.children].filter(
       (row): row is HTMLElement => row instanceof HTMLElement,
     );
-    expect(rows.length).toBe(12);
+    expect(rows.length).toBe(20);
     for (const row of rows) {
       expect(row.style.height).toBe(`${String(FILE_TREE_ROW_HEIGHT_PX)}px`);
       const grid = byClass(row, FILESYSTEM_ROW_GRID_CLASS);

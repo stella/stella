@@ -40,8 +40,9 @@ export const FILESYSTEM_SCROLL_CLASS =
  * than the columns at their narrowest, past which it scrolls sideways.
  */
 export const FILESYSTEM_CONTENT_CLASS = "w-full min-w-min";
+/** A fixed height: the columns menu is there only for who may edit the view. */
 export const FILESYSTEM_COLUMN_HEADER_CLASS =
-  "text-muted-foreground bg-background sticky top-0 z-10 grid w-full items-center gap-x-4 border-b px-2 py-2 text-xs font-medium";
+  "text-muted-foreground bg-background sticky top-0 z-10 grid h-11 w-full items-center gap-x-4 border-b px-2 text-xs font-medium sm:h-10";
 /** One column's head inside the header row. */
 export const FILESYSTEM_COLUMN_HEAD_CLASS =
   "group/column relative flex min-w-0 items-center";
@@ -59,8 +60,12 @@ export const FILESYSTEM_FOOTER_CLASS = cn(
   TOOLBAR_ROW_HEIGHT,
 );
 
+const PENDING_ROW_KEYS = ["first", "second"].flatMap((half) =>
+  SKELETON_ROW_KEYS.map((key) => `${half}-${key}`),
+);
 /** Rows the tree stands in while its entities load: about a screen. */
-const PENDING_TREE_ROWS = 12;
+const PENDING_TREE_ROWS = 20;
+const PENDING_COMPACT_TREE_ROWS = 10;
 
 /** Headers name their columns through the pending labels, not these. */
 const NO_LABELS = {};
@@ -112,7 +117,14 @@ const FilesystemRowPending = ({
           <div className="flex h-full min-w-0 items-center gap-1.5 self-stretch">
             <span className="w-3.5 shrink-0" />
             <Skeleton className="size-4 shrink-0 rounded-sm" />
-            <Skeleton className="h-3.5 w-2/5" />
+            {compact ? (
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <Skeleton className="h-3.5 w-3/5" />
+                <Skeleton className="h-3 w-2/5" />
+              </div>
+            ) : (
+              <Skeleton className="h-3.5 w-2/5" />
+            )}
           </div>
           {extraColumns.map((column) => (
             <div className={FILESYSTEM_EXTRA_CELL_CLASS} key={column.id}>
@@ -199,7 +211,10 @@ export const FilesystemViewPending = ({
             <span />
           </div>
           <div className={FILESYSTEM_ROWS_CLASS}>
-            {SKELETON_ROW_KEYS.slice(0, PENDING_TREE_ROWS).map((rowKey) => (
+            {PENDING_ROW_KEYS.slice(
+              0,
+              compact ? PENDING_COMPACT_TREE_ROWS : PENDING_TREE_ROWS,
+            ).map((rowKey) => (
               <FilesystemRowPending
                 compact={compact}
                 extraColumns={extraColumns}

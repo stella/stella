@@ -29,7 +29,11 @@ const WrappedName = ({ clamp, name }: { clamp: boolean; name: string }) => {
       {match[0]}
     </Fragment>
   ));
-  const className = "[overflow-wrap:anywhere] whitespace-normal";
+  // As wide as the name and aligned to the name's own start: where the page
+  // reads the other way, a cut line aligned to the page's start loses its
+  // ellipsis.
+  const className =
+    "w-fit text-start [overflow-wrap:anywhere] whitespace-normal";
   return clamp ? (
     <TruncatedText
       className={className}

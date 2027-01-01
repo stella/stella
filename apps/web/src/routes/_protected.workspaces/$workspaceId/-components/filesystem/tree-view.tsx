@@ -1128,7 +1128,7 @@ const FolderSummary = ({
           { count: folderStatistics.fileCount },
         )}
       </TruncatedText>
-      <span className="hidden items-center gap-1 group-focus-within/row:flex group-hover/row:flex pointer-coarse:flex">
+      <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap group-focus-within/row:flex group-hover/row:flex pointer-coarse:flex">
         <span aria-hidden="true">·</span>
         <span>{formattedFolderSize}</span>
       </span>
@@ -1145,16 +1145,28 @@ const FileSummary = ({
 }) => {
   const values = columns.flatMap((column) => {
     if (column.id === FILESYSTEM_CREATED_BY_ID && node.createdBy) {
-      return [node.createdBy];
+      return [{ id: column.id, text: node.createdBy }];
     }
     if (column.id === FILESYSTEM_UPDATED_AT_ID) {
-      return [formatRelativeTime(node.updatedAt ?? node.createdAt)];
+      return [
+        {
+          id: column.id,
+          text: formatRelativeTime(node.updatedAt ?? node.createdAt),
+        },
+      ];
     }
     return [];
   });
   return values.length > 0 ? (
-    <TruncatedText className="text-muted-foreground text-xs">
-      {values.join(" · ")}
+    // The line reads in the interface's direction, whatever script the author's
+    // name is in: cut text otherwise takes the direction of its first letter.
+    <TruncatedText className="text-muted-foreground text-xs [unicode-bidi:isolate]">
+      {values.map(({ id, text }, index) => (
+        <Fragment key={id}>
+          {index > 0 && " · "}
+          <bdi>{text}</bdi>
+        </Fragment>
+      ))}
     </TruncatedText>
   ) : null;
 };
@@ -1326,6 +1338,14 @@ export const FilesystemRow = ({
     "bg-background group-hover/row:before:bg-muted sticky z-1 flex h-full min-w-0 items-center before:pointer-events-none before:absolute before:inset-0 before:-z-1",
     layout.background,
   );
+  // Under the name in a narrow list, as a file's details are; beside it where
+  // the column has room for both.
+  const folderSummary = folderStatistics && (
+    <FolderSummary
+      folderStatistics={folderStatistics}
+      isFiltered={isFiltered}
+    />
+  );
   const nameCell = (
     <span className={cn(pinned, "start-0 -ms-2 ps-2")}>
       <FileTreeNameCell
@@ -1368,18 +1388,19 @@ export const FilesystemRow = ({
           />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="flex min-w-0 flex-col gap-0.5">
+            <span
+              className={cn(
+                "flex min-w-0 flex-col gap-0.5",
+                layout.details && "py-2",
+              )}
+            >
               <EntryName fit={layout.nameFit} kind={node.kind} name={name} />
               {layout.summary && (
                 <FileSummary columns={extraColumns} node={node} />
               )}
+              {compact && folderSummary}
             </span>
-            {folderStatistics && (
-              <FolderSummary
-                folderStatistics={folderStatistics}
-                isFiltered={isFiltered}
-              />
-            )}
+            {!compact && folderSummary}
             {node.activeEditBy && (
               <ActiveEditBadge
                 className="shrink-0"
