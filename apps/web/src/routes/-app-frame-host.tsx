@@ -9,7 +9,11 @@ import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/protected-pending-inspector-scope";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
-import { FrameHasMainContext, PageMain } from "@/components/page-main";
+import {
+  FrameHasMainContext,
+  PageMain,
+  ShellNoticeContext,
+} from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
@@ -323,7 +327,9 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   const page = (
     <FrameHasMainContext.Provider value={FRAME_HAS_MAIN[frame]}>
       {NOTICE_DRAWN_BY[frame] === "host" && <PageNoticeSlot />}
-      {children}
+      <ShellNoticeContext value={<PageNoticeSlot />}>
+        {children}
+      </ShellNoticeContext>
     </FrameHasMainContext.Provider>
   );
 

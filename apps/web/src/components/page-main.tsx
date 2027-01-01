@@ -4,7 +4,6 @@ import type { ReactElement, ReactNode } from "react";
 import { useMatch } from "@tanstack/react-router";
 import { panic } from "better-result";
 
-import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
@@ -25,6 +24,13 @@ export const PageMain = ({ children }: { children: ReactNode }) => (
  * sign-in layout takes the sign-in frame away.
  */
 export const FrameHasMainContext = createContext(false);
+
+/**
+ * The page's notice, for what stands in place of a shell that would have drawn
+ * it. The app frame hands it down: loading views use this module, and the
+ * notice's own code is too heavy for them.
+ */
+export const ShellNoticeContext = createContext<ReactNode>(null);
 
 /** Who draws the main landmark of a scope: a frame, which says so above, or the
  *  page itself. */
@@ -78,6 +84,7 @@ export const InPlaceOfPage = ({
   state: InPlaceState;
 }) => {
   const frameHasMain = use(FrameHasMainContext);
+  const shellNotice = use(ShellNoticeContext);
   const scope = useMatch({
     strict: false,
     select: ({ staticData }) => staticData.appFrame,
@@ -88,7 +95,7 @@ export const InPlaceOfPage = ({
   }
   return (
     <>
-      {scope === APP_FRAME_SCOPE.shell && <PageNoticeSlot />}
+      {scope === APP_FRAME_SCOPE.shell && shellNotice}
       <PageMain>{children}</PageMain>
     </>
   );
