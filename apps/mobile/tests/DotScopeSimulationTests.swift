@@ -41,6 +41,7 @@ struct DotScopeSimulationTests {
     sharedCases()
     shortPausesKeepBrightnessAndShape(size: size)
   }
+
   struct Case: Decodable {
     let name: String
     let samples: [DotScopeSimulation.Sample]
