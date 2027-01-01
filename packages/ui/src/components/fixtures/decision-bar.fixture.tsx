@@ -103,15 +103,15 @@ const LongConfirmations = () => {
 };
 
 /**
- * A list far down the page that drops an item only on `drop-item`. `items` says
- * how many there are. With `at-once` the question, and the dialog an item is
+ * A list far down the page that drops an item only on `drop-item`. With `single`
+ * it has one item, without it three. With `at-once` the question, and the dialog an item is
  * edited in, leave with the item in one commit after the awaited write.
  */
 const DeletableItems = () => {
   const params = new URLSearchParams(location.search);
   const atOnce = params.has("at-once");
   const [items, setItems] = useState(
-    ["First", "Second", "Third"].slice(0, Number(params.get("items")) || 3),
+    params.has("single") ? ["First"] : ["First", "Second", "Third"],
   );
   const [asked, setAsked] = useState<string | null>(null);
   const [edited, setEdited] = useState<string | null>(null);

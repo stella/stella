@@ -600,11 +600,11 @@ test.describe("the focus after an item is deleted", () => {
 
   // An open dialog hides the page until its effects are cleaned up, and a place
   // is judged only after that, also when the dialog leaves in a single commit.
-  for (const { items, opensWith, lands } of [
-    { items: 3, opensWith: ["Delete First"], lands: "More Second" },
-    { items: 1, opensWith: ["Delete First"], lands: "Items" },
+  for (const { list, opensWith, lands } of [
+    { list: "items", opensWith: ["Delete First"], lands: "More Second" },
+    { list: "items&single", opensWith: ["Delete First"], lands: "Items" },
     {
-      items: 3,
+      list: "items",
       opensWith: ["Edit First", "Delete this"],
       lands: "More Second",
     },
@@ -612,7 +612,7 @@ test.describe("the focus after an item is deleted", () => {
     test(`@webkit leaves in one commit with its question, from ${opensWith.join(" and ")} to ${lands}`, async ({
       page,
     }) => {
-      await page.goto(`${path}?items=${items}&at-once`);
+      await page.goto(`${path}?${list}&at-once`);
       for (const name of [...opensWith, "Delete item"]) {
         await page.getByRole("button", { name }).press("Enter");
       }
