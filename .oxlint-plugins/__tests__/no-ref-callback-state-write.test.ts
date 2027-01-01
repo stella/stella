@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { expectEquivalentFix } from "./fixer-runtime.ts";
 import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 const RULE = "no-ref-callback-state-write";
@@ -107,4 +108,24 @@ test("reports a forwarding function declaration without deleting it", async () =
   const result = await runSingleRule(RULE, source, { ...TSX, fix: true });
   expect(result.source).toBe(source);
   expect(result.lines).toEqual([1]);
+});
+
+test("emitted ref forwards the same mount and unmount values once", async () => {
+  await expectEquivalentFix(RULE, {
+    source: [
+      "const writes = [];",
+      "function useState(initial) { return [initial, (value) => { writes.push(value); }]; }",
+      "function Field() {",
+      "  const [el, setEl] = useState(null);",
+      "  return <div ref={(node) => { setEl(node); }} />;",
+      "}",
+      "const { ref } = Field().props;",
+      "const node = { id: 'field' };",
+      "const mounted = ref(node);",
+      "const detached = ref(null);",
+      "export default [writes.length, writes[0] === node, writes[1], mounted, detached];",
+    ].join("\n"),
+    expected: [2, true, null, undefined, undefined],
+    options: TSX,
+  });
 });

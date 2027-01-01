@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { runFixerModule } from "./fixer-runtime.ts";
 import { lintSingleRule, runSingleRule } from "./lint-single-rule";
 
 test("rejects ambient crypto UUIDs and direct UUID package generators", async () => {
@@ -106,13 +107,14 @@ test("leaves shadowed replacements and interior comments intact", async () => {
     "function id(Bun: string) { return crypto.randomUUID(); }",
     "globalThis.crypto.randomUUID(/* keep */);",
     "crypto./* keep */randomUUID();",
+    'export default id("shadow")[14];',
   ].join("\n");
-  expect(
-    await runSingleRule("no-crypto-random-uuid", source, {
-      sourcePath: "apps/api/src/example.ts",
-      fix: true,
-    }),
-  ).toEqual({ lines: [1, 2, 3], source });
+  const refused = await runSingleRule("no-crypto-random-uuid", source, {
+    sourcePath: "apps/api/src/example.ts",
+    fix: true,
+  });
+  expect(refused).toEqual({ lines: [1, 2, 3], source });
+  expect(await runFixerModule(refused.source)).toBe("4");
 });
 
 test("resolves UUID imports and destructuring through lexical bindings", async () => {
@@ -171,4 +173,20 @@ test("allows feature detection while reporting callback transfers", async () => 
     "bt.expect(globalThis.crypto.randomUUID).toBeUndefined();",
   ].join("\n");
   expect(await lintSingleRule("no-crypto-random-uuid", source)).toEqual([6]);
+});
+
+test("the emitted API call returns a UUIDv7 and preserves the identifier format", async () => {
+  const source = "export default crypto.randomUUID();";
+  const fixed = await runSingleRule("no-crypto-random-uuid", source, {
+    sourcePath: "apps/api/src/example.ts",
+    fix: true,
+  });
+  expect(fixed.lines).toEqual([]);
+  expect(fixed.source).not.toBe(source);
+  expect(await runFixerModule(source)).toMatch(
+    /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu,
+  );
+  expect(await runFixerModule(fixed.source)).toMatch(
+    /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu,
+  );
 });

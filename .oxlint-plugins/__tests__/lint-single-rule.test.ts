@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
+import path from "node:path";
 import * as v from "valibot";
 
 import { settledWithin } from "@stll/test-kit";
@@ -7,6 +8,7 @@ import { settledWithin } from "@stll/test-kit";
 import {
   claimedBatches,
   holdSharedRunUntilPendingForTest,
+  lintRuleAcrossFiles,
   lintsAlone,
   lintSingleRule,
   runSingleRule,
@@ -460,6 +462,152 @@ test("the autofix harness rejects a second rewrite even after a clean report", a
     if (Result.isError(result)) {
       expect(result.error.message).toContain("fixed point");
     }
+  } finally {
+    restore();
+  }
+});
+
+test("an active file after a skipped file starts with fresh visitor state", async () => {
+  const title = 'test("one", () => {});';
+  const single = `import { test } from "bun:test";\n${title}`;
+  expect(
+    await lintRuleAcrossFiles(
+      "no-identical-title",
+      {
+        "a.test.ts": `${single}\n${title}`,
+        "b.test.ts": "export const skipped = true;",
+        "c.test.ts": single,
+      },
+      { plugin: "bun-test-hygiene" },
+    ),
+  ).toEqual({
+    "a.test.ts": [3],
+    "b.test.ts": [],
+    "c.test.ts": [],
+  });
+});
+
+test("shared fixers produce the same output as independent runs", async () => {
+  expect(
+    await lintRuleAcrossFiles(
+      "no-physical-properties",
+      {
+        "a.tsx": 'const view = <div className="ml-2 text-right" />;',
+        "b.tsx": 'const view = <div className="ms-2 text-end" />;',
+      },
+      { fix: true },
+    ),
+  ).toEqual({ "a.tsx": [], "b.tsx": [] });
+});
+
+test.each(["message", "span", "fix"] as const)(
+  "isolation rejects %s drift even when line numbers agree",
+  async (drift) => {
+    const rule = `drift-${drift}`;
+    const code = `${rule}(${rule})`;
+    const runs: string[][] = [];
+    const restore = setLintRunnerForTest(code, async (args, cwd) => {
+      const targets = args.filter((arg) => arg.endsWith(".ts"));
+      const sources = await Promise.all(
+        targets.map(async (file) => Bun.file(path.join(cwd, file)).text()),
+      );
+      runs.push(sources);
+      const isolated = targets.length === 1;
+      const diagnostics = [];
+      for (const [index, filename] of targets.entries()) {
+        if (sources[index] !== "dirty") {
+          continue;
+        }
+        if (args.includes("--fix")) {
+          await Bun.write(
+            path.join(cwd, filename),
+            isolated ? "correct" : "wrong",
+          );
+        } else {
+          diagnostics.push({
+            code,
+            filename,
+            message: drift === "message" && isolated ? "other" : "problem",
+            labels: [
+              {
+                span: { line: 1, column: drift === "span" && isolated ? 2 : 1 },
+              },
+            ],
+          });
+        }
+      }
+      return {
+        stdout: JSON.stringify({
+          diagnostics,
+          number_of_files: targets.length,
+          number_of_rules: 1,
+        }),
+        stderr: "",
+        exitCode: diagnostics.length === 0 ? 0 : 1,
+      };
+    });
+    try {
+      const result = await Result.tryPromise(async () =>
+        lintRuleAcrossFiles(
+          rule,
+          {
+            "a.ts": "dirty",
+            "b.ts": "skipped",
+            "c.ts": "clean",
+          },
+          { fix: drift === "fix" },
+        ),
+      );
+      expect(runs).toEqual([
+        ["dirty", "skipped", "clean"],
+        ["clean", "skipped", "dirty"],
+        ["dirty"],
+      ]);
+      expect(Result.isError(result)).toBe(true);
+      if (Result.isError(result)) {
+        expect(result.error.message).toContain("Shared visitors changed");
+      }
+    } finally {
+      restore();
+    }
+  },
+);
+
+test("sibling imports stay at their real paths and isolation probes run once per rule", async () => {
+  const rule = "sibling-import";
+  const code = `${rule}(${rule})`;
+  const files = {
+    "a.ts": 'import "./b";',
+    "b.ts": "export const sibling = true;",
+  };
+  const calls: string[][] = [];
+  const restore = setLintRunnerForTest(code, async (args, cwd) => {
+    const targets = args.filter((arg) => arg.endsWith(".ts"));
+    calls.push(targets);
+    for (const [file, source] of Object.entries(files)) {
+      expect(await Bun.file(path.join(cwd, file)).text()).toBe(source);
+    }
+    return {
+      stdout: JSON.stringify({
+        diagnostics: [],
+        number_of_files: targets.length,
+        number_of_rules: 1,
+      }),
+      stderr: "",
+      exitCode: 0,
+    };
+  });
+  try {
+    const expected = { "a.ts": [], "b.ts": [] };
+    expect(await lintRuleAcrossFiles(rule, files)).toEqual(expected);
+    // The second call exercises the cached isolation decision.
+    expect(await lintRuleAcrossFiles(rule, files)).toEqual(expected);
+    expect(calls).toEqual([
+      ["a.ts", "b.ts"],
+      ["a.ts"],
+      ["b.ts"],
+      ["a.ts", "b.ts"],
+    ]);
   } finally {
     restore();
   }

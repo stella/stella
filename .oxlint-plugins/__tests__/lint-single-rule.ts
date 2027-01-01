@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -14,6 +15,7 @@ const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 type OxlintJsonNode = {
   readonly code?: unknown;
   readonly labels?: unknown;
+  readonly message?: unknown;
   readonly span?: unknown;
   readonly line?: unknown;
   readonly diagnostics?: unknown;
@@ -703,21 +705,23 @@ export const lintSingleRule = async (
 
 const checkedIsolation = new Set<string>();
 
-const sameLines = (left: number[] | undefined, right: number[] | undefined) =>
-  left !== undefined &&
-  right !== undefined &&
-  left.length === right.length &&
-  left.every((line, index) => line === right[index]);
+type FileOutcome = {
+  lines: number[];
+  diagnostics: string[];
+  fixed?: string;
+};
 
 type AcrossFileReport = LintRun & {
   names: string[];
+  fix: boolean;
   directory: string;
   code: string;
 };
-const acrossFileLines = ({
+const acrossFileOutcomes = ({
   stdout,
   exitCode,
   names,
+  fix,
   directory,
   code,
 }: AcrossFileReport) => {
@@ -731,27 +735,43 @@ const acrossFileLines = ({
   ) {
     return panic(`oxlint must lint every file once:\n${stdout}`);
   }
-  const linesByFile: Record<string, number[]> = Object.fromEntries(
-    names.map((name) => [name, []]),
-  );
+  const outcomes = new Map<string, FileOutcome>();
+  for (const name of names) {
+    outcomes.set(name, {
+      lines: [],
+      diagnostics: [],
+      ...(fix
+        ? { fixed: readFileSync(path.join(directory, name), "utf-8") }
+        : {}),
+    });
+  }
   for (const diagnostic of report.value.diagnostics) {
     const line = reportedLine(diagnostic, code);
-    const filename =
-      isRecord(diagnostic) && typeof diagnostic.filename === "string"
-        ? path.isAbsolute(diagnostic.filename)
-          ? repoRelativePath(directory, diagnostic.filename)
-          : diagnostic.filename
-        : undefined;
-    const lines = filename === undefined ? undefined : linesByFile[filename];
-    if (line === null || lines === undefined) {
+    if (
+      !isRecord(diagnostic) ||
+      typeof diagnostic.filename !== "string" ||
+      typeof diagnostic.message !== "string" ||
+      line === null
+    ) {
       return panic(`oxlint reported an unexpected diagnostic:\n${stdout}`);
     }
-    lines.push(line);
+    const filename = path.isAbsolute(diagnostic.filename)
+      ? repoRelativePath(directory, diagnostic.filename)
+      : diagnostic.filename;
+    const outcome = outcomes.get(filename);
+    if (!outcome) {
+      return panic(`oxlint reported an unexpected file:\n${stdout}`);
+    }
+    outcome.lines.push(line);
+    outcome.diagnostics.push(
+      JSON.stringify([diagnostic.message, diagnostic.labels]),
+    );
   }
-  for (const lines of Object.values(linesByFile)) {
-    lines.sort((a, b) => a - b);
+  for (const outcome of outcomes.values()) {
+    outcome.lines.sort((a, b) => a - b);
+    outcome.diagnostics.sort();
   }
-  return linesByFile;
+  return outcomes;
 };
 
 /**
@@ -767,9 +787,10 @@ export const lintRuleAcrossFiles = async (
     ruleOptions,
     ruleOptionsForRoot,
     overrides,
+    fix = false,
   }: Pick<
     LintSingleRuleOptions,
-    "plugin" | "ruleOptions" | "ruleOptionsForRoot" | "overrides"
+    "plugin" | "ruleOptions" | "ruleOptionsForRoot" | "overrides" | "fix"
   > = {},
 ): Promise<Record<string, number[]>> => {
   const directory = await mkdtemp(path.join(tmpdir(), `stella-${ruleName}-`));
@@ -793,53 +814,111 @@ export const lintRuleAcrossFiles = async (
         overrides,
       })}\n`,
     );
-    for (const name of names) {
-      await Bun.write(path.join(directory, name), files[name] ?? "");
-    }
     const code = `${plugin}(${ruleName})`;
     const run = async (targets: string[]) => {
-      const result = await withOxlintSlot(
-        async () =>
-          spawnLint(
-            ["-c", configPath, "-f", "json", "--threads=1", ...targets],
-            directory,
-          ),
-        code,
+      const result = await withLintSlot(code, async () =>
+        lintRunner(code)(
+          [
+            "-c",
+            configPath,
+            "-f",
+            "json",
+            "--threads=1",
+            ...(fix ? ["--fix"] : []),
+            ...targets,
+          ],
+          directory,
+        ),
       );
-      return acrossFileLines({ ...result, names: targets, directory, code });
+      return acrossFileOutcomes({
+        ...result,
+        names: targets,
+        fix,
+        directory,
+        code,
+      });
     };
+    const sourceAt = (name: string) =>
+      files[name] ?? panic(`Missing source for ${name}`);
+    const write = async (payloads: string[]) => {
+      for (const [index, name] of names.entries()) {
+        const payload = payloads[index] ?? panic(`Missing payload for ${name}`);
+        await Bun.write(path.join(directory, name), sourceAt(payload));
+      }
+    };
+    await write(names);
     const combined = await run(names);
-    // Keep sibling modules on disk for rules that resolve imports. Only the
-    // lint targets change. Bound the extra launches for large ownership tables.
-    if (names.length > 1 && !checkedIsolation.has(code)) {
-      checkedIsolation.add(code);
-      const reversed = await run(names.toReversed());
-      for (const name of names) {
-        if (!sameLines(combined[name], reversed[name])) {
-          return panic(`File order changed ${code} diagnostics in ${name}`);
+    const key = `${code}:${fix ? "fix" : "check"}`;
+    if (names.length > 1 && !checkedIsolation.has(key)) {
+      checkedIsolation.add(key);
+      // The CLI can sort its argv. Swap the actual programs in anonymous
+      // slots, preserving real paths for fixtures with imports or overrides.
+      const suffix = names.at(0)?.slice(1);
+      const interchangeable =
+        overrides === undefined &&
+        configuredRuleOptions === undefined &&
+        names.every(
+          (name) =>
+            /^[a-z]\.(?:test\.)?[jt]sx?$/u.test(name) &&
+            name.slice(1) === suffix &&
+            !/["'`]\.{1,2}\//u.test(sourceAt(name)),
+        );
+      if (interchangeable) {
+        const reversed = names.toReversed();
+        await write(reversed);
+        const permuted = await run(names);
+        for (const [index, name] of names.entries()) {
+          const original = reversed[index];
+          if (
+            original === undefined ||
+            !isDeepStrictEqual(combined.get(original), permuted.get(name))
+          ) {
+            return panic(`File order changed ${code} results in ${name}`);
+          }
         }
       }
-      const reported = names.find((name) => combined[name]?.length);
-      const clean = names.find((name) => combined[name]?.length === 0);
-      const probes = reported && clean ? [reported, clean] : names.slice(0, 2);
+      if (interchangeable || fix) {
+        await write(names);
+      }
+      // Preserve every sibling on disk while checking at most two targets.
+      const dirty = names.find((name) => {
+        const outcome = combined.get(name);
+        return (
+          outcome &&
+          (outcome.lines.length > 0 || (fix && outcome.fixed !== files[name]))
+        );
+      });
+      const clean = names.findLast((name) => {
+        const outcome = combined.get(name);
+        return (
+          outcome?.lines.length === 0 && (!fix || outcome.fixed === files[name])
+        );
+      });
+      const probes = dirty && clean ? [dirty, clean] : names.slice(0, 2);
       for (const name of probes) {
         const alone = await run([name]);
-        if (!sameLines(combined[name], alone[name])) {
-          return panic(
-            `Shared visitors changed ${code} diagnostics in ${name}`,
-          );
+        if (!isDeepStrictEqual(combined.get(name), alone.get(name))) {
+          return panic(`Shared visitors changed ${code} results in ${name}`);
+        }
+        if (fix) {
+          await Bun.write(path.join(directory, name), sourceAt(name));
         }
       }
     }
-    return combined;
+    return Object.fromEntries(
+      [...combined].map(([name, { lines }]) => [name, lines] as const),
+    );
   });
   await rm(directory, { force: true, recursive: true });
   if (Result.isError(lintResult)) {
     return panic(`oxlint run failed: ${lintResult.error.message}`);
   }
   const linesByFile = lintResult.value;
-  for (const lines of Object.values(linesByFile)) {
-    recordCoverage(`${plugin}/${ruleName}`, lines);
+  // An isolation run alone does not establish a fixer's second-pass contract.
+  if (!fix) {
+    for (const lines of Object.values(linesByFile)) {
+      recordCoverage(`${plugin}/${ruleName}`, lines);
+    }
   }
   return linesByFile;
 };

@@ -71,13 +71,40 @@ The single-rule harness applies every source-changing repair twice and requires
 identical bytes. The second pass supplies the remaining diagnostics. Each conditional fixer needs a repair,
 an ambiguous diagnostic that survives the fix, and independent clean coverage.
 When a repair introduces an identifier, test a local binding that shadows it.
-The first multi-file case per rule also checks reversed CLI arguments and two
-isolated runs with the same sibling files available for import resolution.
+The first multi-file case per rule and mode compares messages, spans and fixed
+bytes against two isolated targets with their siblings on disk. Anonymous
+interchangeable files also swap source text because the CLI may sort its inputs.
+For executable repairs, compare observations from the original fixture and the
+actual fixed module via [fixer-runtime.ts](./__tests__/fixer-runtime.ts). Include
+side effects and ambiguous cases. For intentional behavior changes, assert the
+target contract separately.
 
 `bun scripts/ratchet.ts --check` reports changes to suppression counts in touched
 sources, grouped by workspace package, rule and normalized reason. Each named
 rule gets one entry. A blanket disable appears under `*`. Existing suppression
 budgets determine whether the check passes.
+
+## Measuring a rule locally
+
+Run `bun scripts/lint-quality.ts form-control-name path/to/component.tsx` from
+the root with one local plugin module name and one or more source paths. The
+read-only JSON report projects that plugin's configured scopes onto those paths.
+The profiler runs separately from normal lint. Visitor time includes hook and
+instrumentation overhead, excludes parsing and setup, and applies to whole files.
+Compare repeated runs on the same inputs.
+
+The denominator for diagnostic density is added or replaced lines in enrolled
+files since the merge base with canonical main (override via `RATCHET_BASE_REF`).
+Only visible findings starting on those lines count. The report counts named
+suppression directives on added and removed lines separately, including moves.
+Whole-file report and fix counts precede suppression filtering. A refusal means a
+fixable rule reported without offering a fix. Missing denominators produce null.
+
+For sampled feedback, set `LINT_QUALITY_REVIEWS` to a local JSON file containing
+an array of objects. Copy the finding's `key`, give it an `outcome` of
+`actionable`, `unhelpful` or `uncertain`, and optionally record `fix` as
+`accepted` or `declined` for an offered fix. Rerun on the same input. Only those
+explicit decisions enter the acceptance rate. Keep review data out of Git.
 
 ## How to read the catalogue
 
@@ -311,7 +338,7 @@ runtime validation, or integration tests.
 - [`decision-bar-owns-choices`](./decision-bar-owns-choices.ts) (`decision-bar-owns-choices`) groups actions in `DecisionBar` so the main action, alternatives and way back keep their order as the available width changes.
 - [`dialog-footer-owns-actions`](./dialog-footer-owns-actions.ts) (`dialog-footer-owns-actions`): rejects a hand-rolled `div`/`footer`/`section` action row inside a dialog, alert-dialog, or sheet popup; only `DialogFooter` and its siblings paint the full-bleed band with its border and narrow-viewport stacking. Footer, `Field`, and list-rendered buttons are exempt, and only the innermost row is reported.
 - [`field-parts-inside-field`](./field-parts-inside-field.ts) (`field-parts-inside-field`): rejects an `@stll/ui/field` part (`FieldLabel`, `FieldDescription`, `FieldError`, `FieldItem`, `FieldValidity`, `FieldControl`) mounted in markup that holds no `Field` above it; Base UI throws while rendering when the root context is missing, and `FieldControl`, which reads it optionally, renders bound to nothing. Resolution is single-file: the lexical walk covers a part's own markup and then where this file mounts the component holding it, so a part held in a variable, handed to a prop, or rendered under a wrapper component from another module is not reported.
-- [`form-control-name`](./form-control-name.ts) (`form-control-name`): requires a name on every `@stll/ui` form control (a `FieldLabel` in its `Field`, a wrapping or `htmlFor` label, `aria-label` or `aria-labelledby`) and rejects a `Label` tied to no control. A placeholder is not a name. Only stable IDs can be copied to an adjacent control or label. Empty names and `hidden={false}` leave the naming requirement in place. Resolution is single-file: a control that spreads its props, or takes its `id` from a prop or an import, is not reported. Changed lines only during the first week.
+- [`form-control-name`](./form-control-name.ts) (`form-control-name`): requires a name on every `@stll/ui` form control (a `FieldLabel` in its `Field`, a wrapping or `htmlFor` label, `aria-label` or `aria-labelledby`) and rejects a `Label` tied to no control. A placeholder is not a name. React useId references and template parts follow their lexical bindings. A label targets only the first matching direct sibling. Repairs require a stable ID with no competing target. Empty names and `hidden={false}` leave the naming requirement in place. Resolution is single-file: a control that spreads its props, or takes its `id` from a prop or an import, is not reported. Changed lines only during the first week.
 - [`semantic-controls`](./semantic-controls.ts) (`require-menu-anchor`, `require-context-menu-target`, `require-specific-icon-label`): routes hidden menu triggers through the nonfocusable `MenuAnchor` owner, requires marked context-menu rows to check nearest-target ownership (including stable local handlers and aliased imports), and rejects generic add/edit labels on icon-size controls and inline sort labels.
 - [`icon-button-requires-tooltip`](./icon-button-requires-tooltip.ts) (`icon-button-requires-tooltip`, `tooltip-is-not-a-name`): requires icon-only buttons to expose an accessible label through the owned tooltip contract, and rejects icon-only controls whose only name is tooltip content, whether from a `Tooltip` or `TooltipTrigger` wrapper or from a `tooltip` prop.
 - [`no-decorated-search-input`](./no-decorated-search-input.ts) (`no-decorated-search-input`): rejects a second search icon or a leading `ps-`/`pl-` utility beside an `@stll/ui` `Input`/`InputGroupInput` with `type="search"`, which already draws the icon and reserves its space.

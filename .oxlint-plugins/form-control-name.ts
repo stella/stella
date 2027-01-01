@@ -20,7 +20,8 @@
 //
 // Detection is single-file. A control that spreads its props may receive its
 // name through them. An `id` this file makes (a literal, a template or `useId`) counts once
-// a `htmlFor` written the same way uses it; an `id` that comes from elsewhere,
+// a matching `htmlFor` uses it. React ids are specific to their hook call,
+// including through aliases and templates. An `id` that comes from elsewhere,
 // such as a prop, is taken to have its label there. A Field with a label is
 // taken to hold one control.
 
@@ -31,16 +32,19 @@ import type { AstNode } from "./utils.ts";
 import {
   elementName,
   everyNode,
-  FUNCTION_NODE_TYPES,
   getImportedName,
   getImportLocalName,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
   isSingleAssignment,
+  memberPropertyName,
+  NAMESPACE_IMPORT,
   repoRelativeFilename,
+  resolveImport,
   resolveVariable,
   someNode,
+  stableInitializer,
   staticStringValue,
   unwrapExpression,
 } from "./utils.ts";
@@ -75,8 +79,6 @@ const NATIVE_CONTROLS = ["input", "select", "textarea"];
 /** `FieldLabel`, or a row built around it. */
 const FIELD_LABEL = "FieldLabel";
 const LEGEND = /<legend\b/u;
-/** The ids in a normalised attribute, where `${…}` stands for an expression. */
-const ID_TOKENS = /(?:\$\{[^}]*\}|\S)+/gu;
 const LABELLED_BY = /^(?:aria-)?labelledby$/iu;
 
 type Attributes = {
@@ -165,17 +167,161 @@ const isHidden = (values: Attributes["values"]) => {
   return value?.type !== "Literal" || Boolean(value.value);
 };
 
-/** An id as a template would hold it, however the attribute writes it. */
-const idIn = (source: string, value: unknown): string => {
-  const id = attributeExpression(value);
-  if (!isAstNode(id)) {
-    return "";
+const isUseId = (context: Context, node: AstNode) => {
+  if (node.type !== "CallExpression") {
+    return false;
   }
-  if (id.type === "Literal") {
-    return typeof id.value === "string" ? id.value : "";
+  const callee = unwrapExpression(node.callee);
+  if (callee?.type !== "MemberExpression") {
+    const hook = resolveImport(context, callee);
+    return hook?.moduleId === "react" && hook.imported === "useId";
   }
-  const text = sourceOf(source, id);
-  return id.type === "TemplateLiteral" ? text.slice(1, -1) : `\${${text}}`;
+  if (memberPropertyName(callee) !== "useId") {
+    return false;
+  }
+  const base = resolveImport(context, callee.object);
+  return (
+    base?.moduleId === "react" &&
+    (base.imported === "default" || base.imported === NAMESPACE_IMPORT)
+  );
+};
+
+type IdPart =
+  | string
+  | { origin: "react" | "binding"; offset: number }
+  | { origin: "opaque"; text: string };
+
+// A shared budget bounds cycles and repeated interpolation of the same alias.
+const MAX_ID_NODES = 64;
+const idParts = (context: Context, value: unknown) => {
+  const parts: IdPart[] = [];
+  let remaining = MAX_ID_NODES;
+  const visit = (node: AstNode) => {
+    remaining -= 1;
+    if (remaining < 0) {
+      return;
+    }
+    const literal = staticStringValue(node);
+    if (literal !== null) {
+      parts.push(literal);
+      return;
+    }
+    if (node.type === "Literal" || isIdentifier(node, "undefined")) {
+      return;
+    }
+    if (isUseId(context, node)) {
+      parts.push({ origin: "react", offset: node.range[0] });
+      return;
+    }
+    if (isIdentifierReference(node)) {
+      const variable = resolveVariable(context, node);
+      const def = variable?.defs.at(0);
+      if (variable && def) {
+        const init = unwrapExpression(stableInitializer(variable));
+        if (
+          def.node.type === "VariableDeclarator" &&
+          def.node.id.type === "Identifier" &&
+          init
+        ) {
+          if (isUseId(context, init)) {
+            parts.push({ origin: "react", offset: init.range[0] });
+            return;
+          }
+          if (
+            isIdentifierReference(init) ||
+            init.type === "TemplateLiteral" ||
+            init.type === "Literal"
+          ) {
+            visit(init);
+            return;
+          }
+        }
+        parts.push({ origin: "binding", offset: def.name.range[0] });
+        return;
+      }
+    }
+    if (
+      node.type === "TemplateLiteral" &&
+      Array.isArray(node.quasis) &&
+      Array.isArray(node.expressions)
+    ) {
+      for (const [index, quasi] of node.quasis.entries()) {
+        const chunk = isAstNode(quasi) ? quasi.value : null;
+        if (
+          typeof chunk === "object" &&
+          chunk !== null &&
+          "cooked" in chunk &&
+          typeof chunk.cooked === "string"
+        ) {
+          parts.push(chunk.cooked);
+        }
+        const expression = unwrapExpression(node.expressions.at(index));
+        if (expression) {
+          visit(expression);
+        }
+        if (remaining < 0) {
+          return;
+        }
+      }
+      return;
+    }
+    parts.push({
+      origin: "opaque",
+      text: sourceOf(context.sourceCode.text, node),
+    });
+  };
+  const expression = attributeExpression(value);
+  if (expression) {
+    visit(expression);
+    if (remaining < 0) {
+      return [
+        {
+          origin: "opaque",
+          text: sourceOf(context.sourceCode.text, expression),
+        },
+      ] satisfies IdPart[];
+    }
+  }
+  return parts;
+};
+
+// Only literal whitespace separates aria-labelledby tokens. A variable can
+// stand for a whole id or for one segment of a larger template.
+const idKeys = (parts: IdPart[], kind: "id" | "list") => {
+  const keys: string[] = [];
+  const token: IdPart[] = [];
+  const flush = () => {
+    if (token.length > 0) {
+      keys.push(JSON.stringify(token));
+      token.length = 0;
+    }
+  };
+  for (const part of parts) {
+    if (typeof part !== "string") {
+      token.push(part);
+      continue;
+    }
+    if (kind === "id" && /[\t\n\f\r ]/u.test(part)) {
+      return [];
+    }
+    const chunks = kind === "list" ? part.split(/[\t\n\f\r ]+/u) : [part];
+    for (const [index, chunk] of chunks.entries()) {
+      if (index > 0) {
+        flush();
+      }
+      if (chunk !== "") {
+        const last = token.at(-1);
+        if (typeof last === "string") {
+          token.pop();
+          token.push(last + chunk);
+        } else {
+          token.push(chunk);
+        }
+      }
+    }
+  }
+  flush();
+  return keys;
 };
 
 /** A label that wraps whatever its caller hands it. */
@@ -229,60 +375,6 @@ const drawsLabel = (values: Attributes["values"]): boolean => {
       elementName(render.expression) === "label")
   );
 };
-
-/** The functions around a node, the nearest first, and the file last. */
-const scopesOf = (node: AstNode): AstNode[] => {
-  const scopes: AstNode[] = [];
-  let current: AstNode | null = node;
-  while (current !== null) {
-    if (FUNCTION_NODE_TYPES.has(current.type) || current.type === "Program") {
-      scopes.push(current);
-    }
-    current = isAstNode(current.parent) ? current.parent : null;
-  }
-  return scopes;
-};
-
-/** Whether a function takes `name` as a parameter, destructured or not. */
-const takes = (scope: AstNode, name: string): boolean =>
-  Array.isArray(scope.params) &&
-  scope.params.some(
-    (param) =>
-      isAstNode(param) &&
-      someNode(
-        param,
-        (node) =>
-          isIdentifier(node, name) &&
-          // `{ id: inputId }` takes `inputId`; `id` is only its caller's word.
-          !(
-            isAstNode(node.parent) &&
-            node.parent.type === "Property" &&
-            node.parent.key === node &&
-            node.parent.shorthand !== true
-          ),
-      ),
-  );
-
-/** The name a `const id = useId()` gives its id. */
-const madeIdName = (node: AstNode): string | null =>
-  node.type === "VariableDeclarator" &&
-  isIdentifier(node.id) &&
-  isAstNode(node.init) &&
-  node.init.type === "CallExpression" &&
-  isIdentifier(node.init.callee, "useId")
-    ? node.id.name
-    : null;
-
-type MadeIds = Map<AstNode, Set<string>>;
-
-/** Whether an id in `element` is made in its component, not taken from a caller. */
-const isMadeHere = (madeIds: MadeIds, element: AstNode, text: string) =>
-  [...text.matchAll(/[\w$]+/gu)].some(([name]) => {
-    const owner = scopesOf(element).find(
-      (scope) => takes(scope, name) || madeIds.get(scope)?.has(name),
-    );
-    return owner !== undefined && madeIds.get(owner)?.has(name) === true;
-  });
 
 type NamedImport = { imported: string; local: string; module: string };
 
@@ -341,6 +433,113 @@ const canCopyId = (context: Context, value: unknown) => {
   );
 };
 
+const createIdIndex = (context: Context) => {
+  const tiedIds = new Map<string, number>();
+  const occupied = new Map<string, number>();
+  const firstSibling = new Map<AstNode, Map<string, number>>();
+  const captionIds = new Set<string>();
+  const keys = new Map<
+    AstNode,
+    { key: string; local: boolean; comparable: boolean }
+  >();
+  const describeId = (value: unknown) => {
+    if (!isAstNode(value)) {
+      return null;
+    }
+    const cached = keys.get(value);
+    if (cached) {
+      return cached;
+    }
+    const parts = idParts(context, value);
+    const id = {
+      key: idKeys(parts, "id").at(0) ?? "",
+      local: parts.some((part) =>
+        typeof part === "string" ? part !== "" : part.origin === "react",
+      ),
+      comparable: parts.every(
+        (part) => typeof part === "string" || part.origin !== "opaque",
+      ),
+    };
+    keys.set(value, id);
+    return id;
+  };
+
+  return {
+    clear() {
+      for (const index of [tiedIds, occupied, firstSibling, captionIds, keys]) {
+        index.clear();
+      }
+    },
+    collect(program: AstNode) {
+      for (const node of everyNode(program)) {
+        if (node.type !== "JSXElement") {
+          continue;
+        }
+        const { values, spread } = attributesOf(node);
+        const id = describeId(values.get("id")?.value);
+        if (id?.key) {
+          occupied.set(id.key, (occupied.get(id.key) ?? 0) + 1);
+          const parent = node.parent;
+          if (
+            !spread &&
+            id.comparable &&
+            isAstNode(parent) &&
+            (parent.type === "JSXElement" || parent.type === "JSXFragment")
+          ) {
+            const siblings =
+              firstSibling.get(parent) ?? new Map<string, number>();
+            const first = siblings.get(id.key) ?? node.range[0];
+            siblings.set(id.key, Math.min(first, node.range[0]));
+            firstSibling.set(parent, siblings);
+          }
+        }
+        const target = describeId(values.get("htmlFor")?.value);
+        if (target?.key && drawsLabel(values)) {
+          tiedIds.set(target.key, (tiedIds.get(target.key) ?? 0) + 1);
+        }
+        for (const [name, attribute] of values) {
+          if (LABELLED_BY.test(name)) {
+            for (const caption of idKeys(
+              idParts(context, attribute.value),
+              "list",
+            )) {
+              captionIds.add(caption);
+            }
+          }
+        }
+      }
+    },
+    isTied(element: AstNode, value: unknown) {
+      const id = describeId(value);
+      if (!id?.key) {
+        return false;
+      }
+      if (!tiedIds.has(id.key)) {
+        return !id.local;
+      }
+      // A label only names the first matching sibling. Other components
+      // and mutually exclusive branches may never co-render.
+      const first = isAstNode(element.parent)
+        ? firstSibling.get(element.parent)?.get(id.key)
+        : undefined;
+      return first === undefined || first >= element.range[0];
+    },
+    isCaption(value: unknown) {
+      const id = describeId(value);
+      return id !== null && captionIds.has(id.key);
+    },
+    canCopy(value: unknown, destination: "id" | "htmlFor") {
+      const id = describeId(value);
+      if (!id?.key || !id.comparable || !canCopyId(context, value)) {
+        return false;
+      }
+      return destination === "id"
+        ? !occupied.has(id.key) && tiedIds.get(id.key) === 1
+        : occupied.get(id.key) === 1;
+    },
+  };
+};
+
 const enforced = (context: Context, element: AstNode) =>
   guardEnforcesLine({
     file: repoRelativeFilename(context),
@@ -367,42 +566,15 @@ export default {
         const holdable = new Set<string>();
         const labels = new Set<string>();
         const fields = new Set<string>();
-        /** Ids made with `useId`, by the function that makes them. */
-        const madeIds: MadeIds = new Map();
-        const tiedIds = new Set<string>();
-        const captionIds = new Set<string>();
+        const ids = createIdIndex(context);
         const selects = new Set<string>();
-        const collected = [
-          controls,
-          holdable,
-          labels,
-          fields,
-          tiedIds,
-          captionIds,
-        ].concat(selects);
-
-        const textOf = (node: unknown): string =>
+        const collected = [controls, holdable, labels, fields, selects];
+        const textOf = (node: unknown) =>
           sourceOf(context.sourceCode.text, node);
-        const idTextOf = (value: unknown) =>
-          idIn(context.sourceCode.text, value);
-        /** Whether something outside this file, or a `htmlFor` in it, has the id. */
-        const idIsTied = (element: AstNode, id: unknown) => {
-          const text = idTextOf(id);
-          return (
-            text !== "" &&
-            (tiedIds.has(text) ||
-              !(
-                // Text of its own beside or instead of an expression.
-                text.replaceAll(/\$\{[^}]*\}/gu, "") !== "" ||
-                isMadeHere(madeIds, element, text)
-              ))
-          );
-        };
         const collectImports = (program: AstNode) => {
           for (const set of collected) {
             set.clear();
           }
-          madeIds.clear();
           for (const native of NATIVE_CONTROLS) {
             holdable.add(native);
           }
@@ -426,35 +598,6 @@ export default {
           }
         };
 
-        const collectTiedIds = (program: AstNode) => {
-          for (const node of everyNode(program)) {
-            const made = madeIdName(node);
-            if (made !== null) {
-              const maker = scopesOf(node).at(0);
-              if (maker !== undefined) {
-                madeIds.set(maker, (madeIds.get(maker) ?? new Set()).add(made));
-              }
-            }
-            if (node.type !== "JSXElement") {
-              continue;
-            }
-            const { values } = attributesOf(node);
-            const tied = values.get("htmlFor");
-            if (tied !== undefined && drawsLabel(values)) {
-              tiedIds.add(idTextOf(tied.value));
-            }
-            for (const [name, attribute] of values) {
-              if (LABELLED_BY.test(name)) {
-                for (const [id] of idTextOf(attribute.value).matchAll(
-                  ID_TOKENS,
-                )) {
-                  captionIds.add(id);
-                }
-              }
-            }
-          }
-        };
-
         /** Whether markup above the control names it. */
         const namedFromAbove = (element: AstNode): boolean => {
           let current = isAstNode(element.parent) ? element.parent : null;
@@ -466,7 +609,7 @@ export default {
             // `Select` hands its id to the trigger.
             if (name !== null && selects.has(name)) {
               const selectId = attributesOf(current).values.get("id");
-              if (idIsTied(current, selectId?.value)) {
+              if (ids.isTied(current, selectId?.value)) {
                 return true;
               }
             }
@@ -486,7 +629,7 @@ export default {
             hasName(values.get("aria-labelledby")?.value) ||
             isHidden(values) ||
             hasInputName(values.get("inputProps")?.value) ||
-            idIsTied(element, values.get("id")?.value) ||
+            ids.isTied(element, values.get("id")?.value) ||
             namedFromAbove(element) ||
             !enforced(context, element)
           ) {
@@ -495,11 +638,11 @@ export default {
           const label = besideOf(element, -1);
           const beside =
             label !== null && labels.has(elementName(label) ?? "")
-              ? attributesOf(label).values
+              ? attributesOf(label)
               : null;
           const htmlFor =
-            beside !== null && drawsLabel(beside)
-              ? beside.get("htmlFor")
+            beside !== null && !beside.spread && drawsLabel(beside.values)
+              ? beside.values.get("htmlFor")
               : undefined;
           context.report({
             node: element,
@@ -507,7 +650,7 @@ export default {
             data: { control },
             ...(htmlFor === undefined ||
             values.has("id") ||
-            !canCopyId(context, htmlFor.value)
+            !ids.canCopy(htmlFor.value, "id")
               ? {}
               : { fix: addAttribute(element, "id", textOf(htmlFor.value)) }),
           });
@@ -518,7 +661,7 @@ export default {
           if (
             spread ||
             (values.has("htmlFor") && drawsLabel(values)) ||
-            captionIds.has(idTextOf(values.get("id")?.value)) ||
+            ids.isCaption(values.get("id")?.value) ||
             LEGEND.test(textOf(values.get("render")?.value)) ||
             holds(element, (part) => holdable.has(part)) ||
             holdsChildren(context.sourceCode.text, element) ||
@@ -527,29 +670,32 @@ export default {
             return;
           }
           const control = besideOf(element, 1);
-          const id =
+          const beside =
             control !== null &&
             controls.has(elementName(control) ?? "") &&
             drawsLabel(values)
-              ? attributesOf(control).values.get("id")
-              : undefined;
+              ? attributesOf(control)
+              : null;
+          const id =
+            beside && !beside.spread ? beside.values.get("id") : undefined;
           context.report({
             node: element,
             messageId: "looseLabel",
-            ...(id === undefined || !canCopyId(context, id.value)
+            ...(id === undefined || !ids.canCopy(id.value, "htmlFor")
               ? {}
               : { fix: addAttribute(element, "htmlFor", textOf(id.value)) }),
           });
         };
 
         return {
+          after: ids.clear,
           Program(program) {
             if (!isAstNode(program)) {
               return;
             }
             collectImports(program);
             if (controls.size > 0 || labels.size > 0) {
-              collectTiedIds(program);
+              ids.collect(program);
             }
           },
           JSXElement(node) {

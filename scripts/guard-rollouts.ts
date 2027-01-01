@@ -13,13 +13,17 @@ import {
 import { canonicalBaseRef } from "./canonical-base.ts";
 import { type GuardRollout, guardRolloutById } from "./guard-rollout-policy.ts";
 
-export const changedLineNumbers = (diff: string): ReadonlySet<number> => {
+export const changedLineNumbers = (
+  diff: string,
+  side: "base" | "head" = "head",
+): ReadonlySet<number> => {
   const lines = new Set<number>();
   for (const match of diff.matchAll(
-    /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gmu,
+    /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gmu,
   )) {
-    const start = Number(match[1]);
-    const count = match[2] === undefined ? 1 : Number(match[2]);
+    const offset = side === "base" ? 1 : 3;
+    const start = Number(match[offset]);
+    const count = Number(match[offset + 1] ?? 1);
     for (let line = start; line < start + count; line++) {
       lines.add(line);
     }
@@ -37,7 +41,7 @@ const FIXTURE_ROOT = path.join(ROOT, ".oxlint-plugins", "__fixtures__");
 type ChangedLines = ReadonlySet<number> | undefined;
 
 const EVERY_LINE: ReadonlySet<number> = new Set([Number.POSITIVE_INFINITY]);
-const comparisonBaseRef = (): string => {
+export const comparisonBaseRef = (): string => {
   const override = process.env["RATCHET_BASE_REF"];
   if (override !== undefined && override !== "") {
     return override;
