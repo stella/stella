@@ -22,6 +22,11 @@ export const useInlinePdfTabs = create<Readonly<Record<string, PdfTabSession>>>(
   () => ({}),
 );
 
+export const hasUnsavedPdfEdits = (tabId: string): boolean => {
+  const session = useInlinePdfTabs.getState()[tabId];
+  return session?.dirty === true || session?.editorRef.current?.dirty === true;
+};
+
 export const releaseInlinePdfTab = (tabId: string) => {
   const { [tabId]: session, ...otherTabs } = useInlinePdfTabs.getState();
   if (session) {

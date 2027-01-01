@@ -1019,7 +1019,36 @@ test("swapping back from a document saved on the way shows the saved file", asyn
     workspaceId: leaseFile.workspaceId,
   });
   inspector.setActive(leaseFile.id);
+  const otherFileId = "schedule-field";
   publishDocument = async () => {
+    // Another file of the entity, kept open first for its own edits.
+    useInlinePdfTabs.setState({
+      [otherFileId]: {
+        dirty: false,
+        source: {
+          workspaceId: leaseFile.workspaceId,
+          entityId: leaseFile.entityId,
+          fieldId: otherFileId,
+          fileName: "Schedule.pdf",
+          propertyId: "schedule",
+          versionId: "first",
+        },
+        editorRef: { current: null },
+        receipt: null,
+      },
+    });
+    useInspectorTabsStore.setState(({ tabs }) => ({
+      tabs: [
+        {
+          ...leaseFile,
+          type: "pdf",
+          id: otherFileId,
+          fileName: "Schedule.pdf",
+          propertyId: "schedule",
+        },
+        ...tabs,
+      ],
+    }));
     // The save reads the version back before the page may be left.
     clients.at(-1)?.setQueryData(entityKey, fields(savedFieldId));
     await testing.waitFor(() =>

@@ -2276,10 +2276,7 @@ const OpenFileChatOverlay = ({
               }
               event.preventDefault();
               detached(
-                moveToMain(threadRef, {
-                  fieldId: activeFile.fileFieldId,
-                  entityId: activeFile.entityId,
-                }),
+                moveToMain(threadRef, activeFile.fileFieldId),
                 "file-chat.move-to-main",
               );
             }}

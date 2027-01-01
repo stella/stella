@@ -10,7 +10,10 @@ import {
   caseDecisionTabId,
   isCaseDecisionViewPayload,
 } from "@/components/inspector/case-decision-view";
-import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
+import {
+  hasUnsavedPdfEdits,
+  useInlinePdfTabs,
+} from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
   getInspectorTabGroupId,
@@ -274,7 +277,10 @@ const upsertFileTab = (
       ? (existing.justificationRequestSeq ?? 0) + 1
       : existing.justificationRequestSeq,
     propertyId: tab.propertyId,
-    metadataLane: tab.metadataLane,
+    // The expanded lane drops the viewer, and unsaved edits live only there.
+    metadataLane: hasUnsavedPdfEdits(previousId)
+      ? existing.metadataLane
+      : tab.metadataLane,
     facet: tab.facet ?? existing.facet,
     label: tab.label || existing.label,
     fileName: tab.fileName,

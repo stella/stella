@@ -2,6 +2,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 
 import type { FileTab } from "@/components/inspector/file-tab";
 import {
+  hasUnsavedPdfEdits,
   holdInlinePdf,
   releaseInlinePdfTab,
   useInlinePdfTabs,
@@ -26,11 +27,6 @@ const publishedFieldId = async (tab: FileTab): Promise<string | null> => {
   } finally {
     release();
   }
-};
-
-const hasUnsavedEdits = (tabId: string): boolean => {
-  const session = useInlinePdfTabs.getState()[tabId];
-  return session?.dirty === true || session?.editorRef.current?.dirty === true;
 };
 
 type OpenFullViewOptions = {
@@ -102,7 +98,7 @@ export const useFileFullViewNavigation = () => {
         return false;
       }
       // An edit made while the navigation waited for an answer keeps its tab.
-      if (hasUnsavedEdits(tab.id)) {
+      if (hasUnsavedPdfEdits(tab.id)) {
         return true;
       }
       const receipt = releaseInlinePdfTab(tab.id);

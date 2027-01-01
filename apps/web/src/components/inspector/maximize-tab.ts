@@ -134,10 +134,7 @@ export const useMaximizeTabAction = (tab: InspectorTab | undefined) => {
       : undefined;
   });
   const moveChat = async (thread: ChatThreadRef) => {
-    const opened = await moveToMain(
-      thread,
-      preview && { fieldId: preview.id, entityId: preview.entityId },
-    );
+    const opened = await moveToMain(thread, preview?.id);
     if (opened) {
       useInspectorTabsStore
         .getState()

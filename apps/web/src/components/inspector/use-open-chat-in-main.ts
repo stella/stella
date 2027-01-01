@@ -2,43 +2,65 @@ import { useRouter } from "@tanstack/react-router";
 
 import { useIsMobile } from "@stll/ui/use-mobile";
 
+import type { FileTab } from "@/components/inspector/file-tab";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { type ChatThreadRef, chatThreadRoute } from "@/lib/chat-thread-ref";
 
-type FilePreview = { fieldId: string; entityId: string };
-
-/** The file's tab, also when a save on the way out gave it a newer field. */
-const findFileTab = ({ fieldId, entityId }: FilePreview) => {
-  const files = useInspectorTabsStore
+const findFileTab = (fieldId: string) =>
+  useInspectorTabsStore
     .getState()
     .tabs.filter((tab) => tab.type === "pdf")
-    .filter((tab) => tab.entityId === entityId);
-  return files.find((tab) => tab.id === fieldId) ?? files.at(0);
+    .find((tab) => tab.id === fieldId);
+
+/**
+ * Follows the tab of the file in full view while its page is left: a save on
+ * the way out gives the file a newer field. An older tab kept for its unsaved
+ * edits, or another file of the same entity, is never taken for it.
+ */
+const followFileTab = (shown: FileTab) => {
+  let { id } = shown;
+  const stop = useInspectorTabsStore.subscribe(({ tabs }, { tabs: before }) => {
+    const sameFile = tabs
+      .filter((tab) => tab.type === "pdf")
+      .filter(
+        (tab) =>
+          tab.entityId === shown.entityId &&
+          tab.propertyId === shown.propertyId,
+      );
+    const next =
+      sameFile.find((tab) => tab.metadataLane === "expanded") ??
+      (sameFile.some((tab) => tab.id === id)
+        ? undefined
+        : sameFile.find((tab) => !before.some((old) => old.id === tab.id)));
+    id = next?.id ?? id;
+  });
+  return { stop, current: () => findFileTab(id) };
 };
 
 export const useOpenChatInMain = () => {
   const router = useRouter();
   const mobile = useIsMobile();
-  const moveToMain = async (thread: ChatThreadRef, preview?: FilePreview) => {
+  const moveToMain = async (thread: ChatThreadRef, previewFieldId?: string) => {
     const route = chatThreadRoute(thread);
     const path = router.buildLocation(route).pathname;
-    await router.navigate(route);
+    const shown =
+      previewFieldId === undefined ? undefined : findFileTab(previewFieldId);
+    const followed = shown && followFileTab(shown);
+    try {
+      await router.navigate(route);
+    } finally {
+      followed?.stop();
+    }
     if (router.state.location.pathname !== path) {
       return false;
     }
     // Full view reserves Preview for the main pane until navigation commits.
-    if (preview) {
+    const tab = followed?.current();
+    if (tab) {
       const inspector = useInspectorTabsStore.getState();
-      const tab = findFileTab(preview);
-      if (tab) {
-        inspector.openFile({
-          ...tab,
-          metadataLane: "closed",
-          facet: "preview",
-        });
-        if (mobile) {
-          inspector.setMinimized(true);
-        }
+      inspector.openFile({ ...tab, metadataLane: "closed", facet: "preview" });
+      if (mobile) {
+        inspector.setMinimized(true);
       }
     }
     return true;

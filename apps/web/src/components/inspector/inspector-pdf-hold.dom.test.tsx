@@ -39,6 +39,8 @@ const { PDFProvider } = await import("@/lib/pdf/pdf-context");
 const { fileOptions } = await import("@/lib/files/queries");
 const { InspectorPdfViewer } =
   await import("@/components/inspector/file-tab-viewer");
+const { InspectorFileOpenLifecycle } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { releaseInlinePdfTab, useInlinePdfTabs } =
@@ -249,7 +251,20 @@ const openSidePdf = async ({ refuses = false } = {}) => {
             asked.resolve();
             await loaded.promise;
           },
-          component: () => <p data-testid="document" />,
+          component: () => (
+            <>
+              <InspectorFileOpenLifecycle
+                entityId={file.entityId}
+                fieldId={file.id}
+                fileLabel={file.label}
+                mimeType={file.mimeType}
+                pdfFileId={file.pdfFileId}
+                propertyId={file.propertyId}
+                workspaceId={file.workspaceId}
+              />
+              <p data-testid="document" />
+            </>
+          ),
         }),
       ]),
     ]),
@@ -312,43 +327,49 @@ test("a side PDF takes edits again after its full view was refused", async () =>
   });
 });
 
-test("an edit made after the save keeps its tab when the document opens", async () => {
-  const { loaded, moveStarted, view } = await openSidePdf();
-  const session = {
-    dirty: false,
-    source: {
-      workspaceId: WORKSPACE_ID,
-      entityId: file.entityId,
-      fieldId: file.id,
-      fileName: file.fileName,
-      propertyId: file.propertyId,
-      versionId: "first",
-    },
-    editorRef: {
-      current: {
-        dirty: false,
-        flush: async () => await Promise.resolve(true),
-        downloadField: async () => await Promise.resolve(null),
+test.each([
+  ["with an earlier save", { fieldId: "saved-field", versionId: "second" }],
+  ["with nothing saved before", null],
+])(
+  "an edit made while the document opens keeps its viewer, %s",
+  async (_, receipt) => {
+    const { loaded, moveStarted, view } = await openSidePdf();
+    const session = {
+      dirty: false,
+      source: {
+        workspaceId: WORKSPACE_ID,
+        entityId: file.entityId,
+        fieldId: file.id,
+        fileName: file.fileName,
+        propertyId: file.propertyId,
+        versionId: "first",
       },
-    },
-    receipt: { fieldId: "saved-field", versionId: "second" },
-  };
-  act(() => useInlinePdfTabs.setState({ [file.id]: session }));
-  try {
-    await moveStarted();
-    act(() =>
-      useInlinePdfTabs.setState({ [file.id]: { ...session, dirty: true } }),
-    );
-    await act(async () => loaded.resolve());
-    await view.findByTestId("document");
-    await act(async () => await nextMacrotask());
-    expect(useInspectorTabsStore.getState().tabs).toMatchObject([
-      { id: file.id },
-    ]);
-    expect(useInlinePdfTabs.getState()[file.id]?.dirty).toBe(true);
-  } finally {
-    act(() => {
-      releaseInlinePdfTab(file.id);
-    });
-  }
-});
+      editorRef: {
+        current: {
+          dirty: false,
+          flush: async () => await Promise.resolve(true),
+          downloadField: async () => await Promise.resolve(null),
+        },
+      },
+      receipt,
+    };
+    act(() => useInlinePdfTabs.setState({ [file.id]: session }));
+    try {
+      await moveStarted();
+      act(() =>
+        useInlinePdfTabs.setState({ [file.id]: { ...session, dirty: true } }),
+      );
+      await act(async () => loaded.resolve());
+      await view.findByTestId("document");
+      await act(async () => await nextMacrotask());
+      const { tabs } = useInspectorTabsStore.getState();
+      expect(tabs).toMatchObject([{ id: file.id }]);
+      expect(tabs.at(0)).not.toMatchObject({ metadataLane: "expanded" });
+      expect(useInlinePdfTabs.getState()[file.id]?.dirty).toBe(true);
+    } finally {
+      act(() => {
+        releaseInlinePdfTab(file.id);
+      });
+    }
+  },
+);
