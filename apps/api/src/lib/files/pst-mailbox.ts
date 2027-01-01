@@ -8,10 +8,6 @@
  */
 import { panic, Result, TaggedError } from "better-result";
 import { readSync } from "node:fs";
-import type { FileHandle } from "node:fs/promises";
-import { mkdtemp, open, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import type { FilePartUnavailableReason } from "@stll/api-contract/file-parts";
 import { MAILBOX_MAX_MESSAGES } from "@stll/api-contract/mailbox";
@@ -50,6 +46,7 @@ import {
   pstText,
   rfc5322Date,
 } from "@/api/lib/files/pst-message-mime";
+import { withUnnamedFile } from "@/api/lib/files/unnamed-file";
 
 export class PstReadError extends TaggedError("PstReadError")<{
   message: string;
@@ -120,29 +117,18 @@ const pstDiskFile = (
 });
 
 /**
- * Writes `chunks` (the stored mailbox) to a private temporary file, at most
- * `maxBytes` of them, and runs `read` on it. The file's name is removed as
- * soon as it is opened, so its open descriptor is its only reference: the
- * system frees it when the worker ends, however it ends (a timeout, an abort
- * or a kill on its memory bound), and nothing is left on disk.
+ * Writes `chunks` (the stored mailbox) to an unnamed file, at most `maxBytes`
+ * of them, and runs `read` on it. Nothing is left on disk however the worker
+ * ends (a timeout, an abort or a kill on its memory bound).
  */
 export const withPstFile = async <T>(
   chunks: AsyncIterable<Uint8Array>,
   maxBytes: number,
   read: (open: (deadline: number) => PstHostFile) => Promise<T>,
-): Promise<Result<T, PstReadError>> => {
-  const directory = await mkdtemp(path.join(tmpdir(), "stella-pst-"));
-  let handle: FileHandle;
-  try {
-    handle = await open(path.join(directory, "mailbox.pst"), "wx+", 0o600);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-  try {
-    let size = 0;
+): Promise<Result<T, PstReadError>> =>
+  await withUnnamedFile(async (file) => {
     for await (const chunk of chunks) {
-      size += chunk.byteLength;
-      if (size > maxBytes) {
+      if (file.sizeBytes() + chunk.byteLength > maxBytes) {
         return Result.err(
           new PstReadError({
             message: "The mailbox is larger than a stored file may be",
@@ -150,15 +136,14 @@ export const withPstFile = async <T>(
           }),
         );
       }
-      await handle.write(chunk);
+      await file.append(chunk);
     }
     return Result.ok(
-      await read((deadline) => pstDiskFile(handle.fd, size, deadline)),
+      await read((deadline) =>
+        pstDiskFile(file.fd, file.sizeBytes(), deadline),
+      ),
     );
-  } finally {
-    await handle.close();
-  }
-};
+  });
 
 /** One message of a PST's list: what its folder's table states. */
 export type PstMailboxEntry = MailboxListedMessage;

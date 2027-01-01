@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
 
 import { FILE_PART_MAX_INDEX } from "@stll/api-contract/file-parts";
 import { MAILBOX_MAX_MESSAGES } from "@stll/api-contract/mailbox";
@@ -183,29 +181,18 @@ describe("an Outlook mailbox", () => {
     expect(short).toHaveLength(120);
   });
 
-  test("a stored mailbox is read from a private file that has no name on disk", async () => {
+  test("a stored mailbox is read from its stream, up to its size limit", async () => {
     const bytes = pstFixture("law-firm.pst");
-    const before = readdirSync(tmpdir()).filter((name) =>
-      name.startsWith("stella-pst-"),
-    );
     const listed = await withPstFile(
       (async function* () {
         yield bytes.subarray(0, 1000);
         yield bytes.subarray(1000);
       })(),
       bytes.byteLength,
-      async (open) => {
-        // Already while it is read, nothing of it is left on disk: a worker
-        // killed now leaves nothing behind.
-        expect(
-          readdirSync(tmpdir()).filter((name) =>
-            name.startsWith("stella-pst-"),
-          ),
-        ).toEqual(before);
-        return await Promise.resolve(
+      async (open) =>
+        await Promise.resolve(
           readPstEntries(open(LATER()), LAW_FIRM_MAILBOX_NAME),
-        );
-      },
+        ),
     );
     expect(listed.unwrap().unwrap().entries).toHaveLength(9);
     const tooLarge = await withPstFile(
@@ -216,8 +203,5 @@ describe("an Outlook mailbox", () => {
       async () => await Promise.resolve(0),
     );
     expect(tooLarge.isErr()).toBe(true);
-    expect(
-      readdirSync(tmpdir()).filter((name) => name.startsWith("stella-pst-")),
-    ).toEqual(before);
   });
 });

@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
+import { Buffer } from "node:buffer";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
@@ -361,7 +362,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
         };
       },
       publish: async ({ bytes }) => {
-        published.push(new Uint8Array(await bytes.arrayBuffer()));
+        published.push(Buffer.concat(await Array.fromAsync(bytes.chunks())));
       },
     } satisfies AccountExportArchiveDeps;
 

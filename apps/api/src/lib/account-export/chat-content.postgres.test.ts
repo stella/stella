@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
+import { Buffer } from "node:buffer";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -349,7 +350,7 @@ const personalFileOf = async ({ db, people }: Fixture, person: Person) => {
         contentLength: 4,
       }),
       publish: async ({ bytes }) => {
-        published.push(new Uint8Array(await bytes.arrayBuffer()));
+        published.push(Buffer.concat(await Array.fromAsync(bytes.chunks())));
       },
     } satisfies AccountExportArchiveDeps,
   });

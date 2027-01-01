@@ -226,7 +226,8 @@ type RecoverAccountExportOptions = {
   signal: AbortSignal;
 };
 
-const recoverAccountExport = async ({
+/** One step of the sweep: starts a waiting export or clears an ended one. */
+export const recoverAccountExport = async ({
   row,
   db,
   signal,
@@ -239,7 +240,10 @@ const recoverAccountExport = async ({
     case "ready": {
       const expired = await expireAccountExport(row.id, db);
       if (expired !== null) {
-        await cleanupAccountExport({ row: expired, db, signal });
+        // Nothing writes a published archive again, so it goes at once; the
+        // keys of earlier attempts wait below until none can still arrive.
+        await deleteExportObjects([expired.archiveKey], signal);
+        await cleanupAccountExport({ row: expired.row, db, signal });
       }
       return;
     }
@@ -262,14 +266,21 @@ const cleanupAccountExport = async ({
   if (!(await canReclaimAccountExportObjects(row.id, db))) {
     return;
   }
+  await deleteExportObjects(row.attemptObjectKeys, signal);
+  await clearAccountExportObjects(row.id, db);
+};
+
+const deleteExportObjects = async (
+  keys: string[],
+  signal: AbortSignal,
+): Promise<void> => {
   const deleted = await deleteS3Keys(
-    row.attemptObjectKeys,
+    keys,
     AbortSignal.any([signal, AbortSignal.timeout(STORAGE_CLEANUP_TIMEOUT_MS)]),
   );
   if (Result.isError(deleted)) {
     throw deleted.error;
   }
-  await clearAccountExportObjects(row.id, db);
 };
 
 /** The composition root supplies the owning projections for every table. */
