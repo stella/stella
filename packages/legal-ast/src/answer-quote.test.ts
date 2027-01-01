@@ -236,3 +236,18 @@ test("a signed power in a quoted paragraph uses its projected spelling", () => {
     ]),
   ).toEqual({ anchorId: "p-1", paragraph: 1 });
 });
+
+test("a power the court printed in raised glyphs is quoted in every spelling", () => {
+  const passage = (power: string) =>
+    `the permeability shall not exceed 1·${power} m/s in any layer`;
+  const printed = paragraph("p-1", 1, passage("10⁻⁷"));
+  for (const power of ["10⁻⁷", "10^-7", "10^−7"]) {
+    expect(locateQuoteInBlocks(passage(power), [printed])).toEqual({
+      anchorId: "p-1",
+      paragraph: 1,
+    });
+  }
+  for (const power of ["10-7", "10^7", "107"]) {
+    expect(locateQuoteInBlocks(passage(power), [printed])).toBeNull();
+  }
+});
