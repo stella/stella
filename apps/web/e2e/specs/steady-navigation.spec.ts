@@ -442,7 +442,7 @@ const FRAME_PARTS = {
   back: '[data-slot="inspector-pending-sheet"] svg, [data-slot="inspector-phone-navigation"] svg',
   strip: "[data-strip-row], [data-slot='inspector-rail-content'] button",
   matters:
-    '[data-pending-place="matter"], [data-slot="sidebar-content"] [role="group"] [data-slot="sidebar-menu-item"]',
+    '[data-pending-place="matter"], [data-slot="sidebar-content"] [role="group"] li:not(li li)',
 };
 
 type FrameRecord = {
@@ -510,12 +510,22 @@ const recordFrame = (parts: Record<string, string>) => {
         .join(" ");
       note(part, stands === "" ? undefined : stands);
     }
-    requestAnimationFrame(look);
   };
-  requestAnimationFrame(look);
+  // A message sent from a frame's callback arrives once the frame is drawn.
+  const drawn = new MessageChannel();
+  const nextFrame = () => {
+    requestAnimationFrame(() => drawn.port2.postMessage(null));
+  };
+  drawn.port1.addEventListener("message", () => {
+    look();
+    nextFrame();
+  });
+  drawn.port1.start();
+  nextFrame();
 };
 
 const PRESENTATION_COOKIE = "stella-presentation";
+const UPRIGHT_TABLET = { width: 820, height: 1180 };
 
 /**
  * A refresh draws the page anew from the server's first paint, which knows the
@@ -547,10 +557,19 @@ const expectSteadyRefresh = async (
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await page.addInitScript(recordFrame, FRAME_PARTS);
-  for (const address of [
-    `/workspaces/${workspace.id}/${workspace.viewId}`,
-    `/workspaces/${workspace.id}/timesheets`,
-  ]) {
+  const overview = `/workspaces/${workspace.id}/${workspace.viewId}`;
+  const passes = [
+    { address: overview, isUpright: false },
+    { address: `/workspaces/${workspace.id}/timesheets`, isUpright: false },
+  ];
+  if (kind === "tablet") {
+    // Too narrow for both: the sidebar folds to its rail beside the panel.
+    passes.push({ address: overview, isUpright: true });
+  }
+  for (const { address, isUpright } of passes) {
+    if (isUpright) {
+      await page.setViewportSize(UPRIGHT_TABLET);
+    }
     await gotoWithBusyRetry(page, address, 30_000);
     await expect(text).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -566,7 +585,10 @@ const expectSteadyRefresh = async (
       })
       .toMatch(
         kind !== "phone"
-          ? /"paneOpen":true.*"paneStrip":"g?t+".*"matterRows":"[pr]*[PR].*"matterRoom":[1-9]/u
+          ? new RegExp(
+              `"paneOpen":true.*"paneStrip":"g?t+".*"sideRail":${String(isUpright)}.*"matterRows":"[pr]*[PR].*"matterRoom":[1-9]`,
+              "u",
+            )
           : /"paneOpen":true/u,
       );
     await page.reload({ waitUntil: "domcontentloaded" });
