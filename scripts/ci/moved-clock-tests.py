@@ -7,8 +7,10 @@ import collections
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.getcwd()
@@ -33,11 +35,20 @@ def run(folder, names, limit):
         command = ["bun", "scripts/run-tests.ts", *names]
     else:
         command = ["bun", "test", "--isolate", "--timeout", "60000", *["./" + n for n in names]]
-    try:
-        p = subprocess.run(command, cwd=f"{ROOT}/{folder}", capture_output=True, timeout=limit)
-        raw, code = p.stdout + p.stderr, p.returncode
-    except subprocess.TimeoutExpired as late:
-        raw, code = (late.stdout or b"") + (late.stderr or b""), "timeout"
+    # Output to a file and a process group of its own: a helper left behind must not keep a pipe open.
+    with tempfile.TemporaryFile() as out:
+        p = subprocess.Popen(command, cwd=f"{ROOT}/{folder}", stdout=out, stderr=out, start_new_session=True)
+        try:
+            code = p.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.wait()
+        out.seek(0)
+        raw = out.read()
     return re.sub(r"\x1b\[[0-9;]*m", "", raw.decode(errors="replace")), code
 
 
@@ -64,11 +75,13 @@ started = time.monotonic()
 subprocess.run(["date"])
 passed, skips, suspects, ran = 0, set(), [], 0
 for folder, names in batches:
-    text, code = run(folder, names, 900)
+    text, code = run(folder, names, 420)
     passed += count(text, "pass")
     ran += len(names)
     skips |= {f"{folder}: {s}" for s in skipped(text)}
     print(f"{folder} {len(names)} files, pass {count(text, 'pass')}, fail {count(text, 'fail')}, exit {code}", flush=True)
+    if code == "timeout":
+        print("    last lines: " + " | ".join(text.splitlines()[-4:])[:600], flush=True)
     if code != 0:
         suspects += [(folder, name) for name in names]
 
