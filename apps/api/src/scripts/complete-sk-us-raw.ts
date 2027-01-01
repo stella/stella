@@ -14,6 +14,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import { fetchSkUsListing } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
+import { isStoredPayloadMismatch } from "@/api/lib/case-law/checked-payload-reader";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -46,6 +47,7 @@ import {
   completeSkUsRawObservation,
   completeSkUsRawTx,
   readByPage,
+  readSkUsPayload,
   runSkUsRawBatch,
   selectSkUsRawPageStatement,
   SK_US_RAW_OUTCOME_DISPOSITIONS,
@@ -170,7 +172,8 @@ await runScriptWithErrorOutput(async () => {
         generation: row.payload_generation,
         // The current pointer was selected only while the decision was shown.
       }),
-      async ({ readStoredRawFromS3 }) => await readStoredRawFromS3(oldKey),
+      async ({ readStoredRawFromS3 }) =>
+        await readSkUsPayload(oldKey, { readStoredRaw: readStoredRawFromS3 }),
     );
     const outcome = await completeSkUsRawObservation({
       raw,
@@ -230,9 +233,9 @@ await runScriptWithErrorOutput(async () => {
       },
     });
     if (Result.isError(raw)) {
-      console.info(
-        JSON.stringify({ id: row.id, outcome, error: errorTag(raw.error) }),
-      );
+      const error = errorTag(raw.error);
+      const mismatched = isStoredPayloadMismatch(raw.error) ? oldKey : null;
+      console.info(JSON.stringify({ id: row.id, outcome, error, mismatched }));
     }
     return outcome;
   };

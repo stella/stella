@@ -23,6 +23,10 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
 import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import {
   type CaseLawIngestionHandle,
@@ -93,10 +97,10 @@ type RefreshRow = Pick<
   "id" | "sourceDocumentId" | "language"
 >;
 type RefreshOutcome = Awaited<ReturnType<typeof refreshEcjStoredFormex>>;
-type TerminalRefreshOutcome = Exclude<
-  RefreshOutcome["type"],
-  "rate-limited" | "held"
->;
+type TerminalRefreshOutcome =
+  | Exclude<RefreshOutcome["type"], "rate-limited" | "held">
+  /** The stored notice is not the one its key names; nothing was asked. */
+  | "payload-mismatch";
 type ResultOutcome =
   TerminalRefreshOutcome | "skipped-resume" | `would-${TerminalRefreshOutcome}`;
 export type EcjFormexRefreshResult = {
@@ -364,6 +368,7 @@ const REFRESH_OUTCOMES = {
   "formex-refused": true,
   "retryable-exhausted": true,
   "write-rejected": true,
+  "payload-mismatch": true,
 } as const satisfies Record<TerminalRefreshOutcome, true>;
 
 const isRefreshOutcome = (value: string): value is TerminalRefreshOutcome =>
@@ -463,7 +468,9 @@ const readRefreshRaw = async ({
           sourceRaw === null ? null : new TextEncoder().encode(sourceRaw),
         );
       }
-      return await (readStoredRaw ?? readStoredRawFromS3)(sourceRawS3Key);
+      return await checkedPayloadReader(
+        readStoredRaw ?? readStoredRawFromS3,
+      ).read(sourceRawS3Key);
     },
   );
 };
@@ -484,9 +491,12 @@ const refreshStoredRow = async ({
 }: RefreshStoredRowOptions): Promise<RowRefreshResult> => {
   const rawResult = await readRefreshRaw({ row, readStoredRaw });
   if (Result.isError(rawResult)) {
+    const outcome = isStoredPayloadMismatch(rawResult.error)
+      ? "payload-mismatch"
+      : "retryable-exhausted";
     return {
       type: "terminal",
-      outcome: apply ? "retryable-exhausted" : "would-retryable-exhausted",
+      outcome: apply ? outcome : `would-${outcome}`,
     };
   }
   if (rawResult.value === null) {

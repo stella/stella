@@ -52,6 +52,7 @@ import {
   selectSupersededIndexDecisions,
 } from "@/api/scripts/link-superseded-index-decisions-plan";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import {
   buildSkNssSentences,
   builtSkNssIndexDecision,
@@ -469,6 +470,65 @@ test("a stored PDF that does not open leaves its own pair alone, and the next on
     },
   ]);
 });
+
+test.each(
+  (["payload", "document"] as const).flatMap((damaged) =>
+    DAMAGED_PAYLOADS.map(({ form, damage }) => ({ damaged, form, damage })),
+  ),
+)(
+  "a portal row whose stored $damaged is $form is named and holds back its own pair",
+  async ({ damaged, damage }) => {
+    const { documentAst } = await builtSkNssIndexDecision();
+    const tree = hasUsableAst(documentAst)
+      ? documentAst
+      : panic("No text built");
+    await store(indexSource, { ecli: ECLI });
+    await store(portalSource, { ecli: ECLI });
+    const pdf = skNssIndexPdf();
+    const pdfKey = `case-law/raw/source/documents/row/files/${sha256Hex(pdf)}`;
+    const envelope = new TextEncoder().encode(
+      encodeSourceRawEnvelope(
+        { legacy: "{}" },
+        {
+          [SK_DOCUMENT_RAW_PART]: {
+            location: pdfKey,
+            sha256: sha256Hex(pdf),
+            byteLength: pdf.byteLength,
+            contentType: "application/pdf",
+          },
+        },
+      ),
+    );
+    const envelopeKey = `case-law/raw/source/documents/row/payloads/${sha256Hex(envelope)}`;
+    const damagedKey = damaged === "payload" ? envelopeKey : pdfKey;
+    const reads: string[] = [];
+    const report = await planSupersededIndexDecisions(
+      transactionScopedDb(db),
+      10,
+      async (document) =>
+        await checkPortalDocument(
+          { ...document, sourceRawS3Key: envelopeKey },
+          transactionScopedDb(db),
+          {
+            readStoredRaw: async (_owner, key) => {
+              reads.push(key);
+              const intact = key === pdfKey ? pdf : envelope;
+              return await Promise.resolve(
+                Result.ok(key === damagedKey ? damage(intact) : intact),
+              );
+            },
+            readTree: async () =>
+              await Promise.resolve({ type: "read", value: tree }),
+          },
+        ),
+    );
+    expect(report.pairs).toEqual([]);
+    expect(report.kept.map(({ reason }) => reason)).toEqual([
+      expect.stringContaining(damagedKey),
+    ]);
+    expect(reads.filter((key) => key === damagedKey)).toHaveLength(1);
+  },
+);
 
 test("the load asks whether the portal holds the complete ECLI now", async () => {
   const holds = async () =>

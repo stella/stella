@@ -50,6 +50,7 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import { withPublisherPartProbe } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { publisherPartRecoveryFor } from "@/api/handlers/case-law/ingestion/pipeline/publisher-part-recovery";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import {
   decisionTextAvailabilitySelection,
   decisionTextReadableSql,
@@ -622,11 +623,9 @@ const prepareCandidateListing = async ({
         await readAdmittedCaseLawPayload(
           owner,
           async ({ readStoredRawFromS3 }) =>
-            await (readStoredRaw ?? readStoredRawFromS3)(
-              storedRawKey,
-              undefined,
-              signal,
-            ),
+            await checkedPayloadReader(
+              readStoredRaw ?? readStoredRawFromS3,
+            ).read(storedRawKey, undefined, signal),
         ),
     );
     if (read.status === "error") {
@@ -1114,7 +1113,11 @@ const retainedPartProbeTarget = async ({
       textWithdrawnAt: stored.textWithdrawnAt,
     }),
     async ({ readStoredRawFromS3 }) =>
-      await readStoredRawFromS3(key, undefined, signal),
+      await checkedPayloadReader(readStoredRawFromS3).read(
+        key,
+        undefined,
+        signal,
+      ),
   );
   if (read.status === "error" || read.value === null) {
     return undefined;

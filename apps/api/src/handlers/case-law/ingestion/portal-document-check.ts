@@ -16,6 +16,7 @@ import {
   checkSkDocument,
   type SkDocumentCheck,
 } from "@/api/handlers/case-law/ingestion/sk-document-check";
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
   caseLawPayloadOwnerFromRow,
@@ -76,13 +77,15 @@ export const checkPortalDocument = async (
     redactedAt: document.redactedAt,
     textWithdrawnAt: document.textWithdrawnAt,
   });
-  const readRaw: StoredRawResultReader = async (key) =>
-    await readStoredRaw(
-      owner,
-      key,
-      undefined,
-      AbortSignal.timeout(RAW_READ_TIMEOUT_MS),
-    );
+  const { read: readRaw } = checkedPayloadReader(
+    async (key) =>
+      await readStoredRaw(
+        owner,
+        key,
+        undefined,
+        AbortSignal.timeout(RAW_READ_TIMEOUT_MS),
+      ),
+  );
   const envelope = await readRaw(sourceRawS3Key);
   if (Result.isError(envelope)) {
     return { status: "unreadable", reason: envelope.error.message };

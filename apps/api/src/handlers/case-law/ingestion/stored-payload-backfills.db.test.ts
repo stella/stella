@@ -21,6 +21,8 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { compareCodeUnit } from "@stll/collation";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import { caseLawDecisions, caseLawSources, relations } from "@/api/db/schema";
@@ -35,6 +37,7 @@ import { runCzUsJudgesBackfill } from "@/api/handlers/case-law/ingestion/cz-us-j
 import type { CzUsJudgesBackfillReport } from "@/api/handlers/case-law/ingestion/cz-us-judges-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readSourceRawCensusPage } from "@/api/lib/case-law/corpus-ast-census";
 import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
@@ -439,5 +442,52 @@ describe.each([...BACKFILLS])(
         ).toContain(addedPart);
       }
     });
+  },
+);
+
+// The regional conflict count reads the same payloads the chain run writes.
+test.each([...DAMAGED_PAYLOADS])(
+  "the source census counts a payload $form as unreadable and inspects the next",
+  async ({ damage }) => {
+    const { sourceId, rows } = await BACKFILLS[1].seed();
+    const damaged = rows[0] ?? panic("Two rows are seeded");
+    const intact = rows[1] ?? panic("Two rows are seeded");
+    fake.put(
+      envBase.S3_BUCKET,
+      damaged.key,
+      damage(damaged.envelope),
+      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    );
+    const warned = spyOn(logger, "warn");
+
+    const { observations } = await readSourceRawCensusPage({
+      ingestionDb: createIngestionRoleScopedDb(db),
+      sourceKey: `${ADAPTER_KEYS.CZ_REGIONAL}-${sourceId}`,
+      after: undefined,
+      signal: new AbortController().signal,
+      inspect: sha256Hex,
+    });
+
+    expect(
+      observations.toSorted((a, b) => compareCodeUnit(a.type, b.type)),
+    ).toEqual([
+      { type: "inspected", inspection: sha256Hex(intact.envelope) },
+      { type: "unreadable" },
+    ]);
+    expect(
+      warned.mock.calls.filter(
+        ([event]) => event === "case_law.source_raw_census.payload_mismatched",
+      ),
+    ).toEqual([
+      [
+        "case_law.source_raw_census.payload_mismatched",
+        { decisionId: damaged.id, key: damaged.key },
+      ],
+    ]);
+    for (const { key } of rows) {
+      expect(
+        fake.requests.filter((request) => request.key === key),
+      ).toHaveLength(1);
+    }
   },
 );

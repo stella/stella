@@ -522,6 +522,8 @@ export const registerIngestionCycleFixture = () => {
 
   return {
     database: () => ({ client, db }),
+    /** The store this file's cycles write their source payloads to. */
+    sourceObjects: () => fakeS3,
     testFetchState,
     transferred,
     unreadablePacks,

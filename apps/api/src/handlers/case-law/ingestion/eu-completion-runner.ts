@@ -48,6 +48,10 @@ import {
   settlePublisherRefusalHold,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
+import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
   caseLawPayloadOwnerFromRow,
@@ -273,7 +277,11 @@ const storedInput = (
   documentUrl: row.documentUrl,
   metadata: row.metadata ?? {},
 });
-const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
+const readCompletionPayload = async ({
+  row,
+  signal,
+  ensure,
+}: CandidateContext) =>
   await Result.gen(async function* () {
     yield* Result.await(ensure());
     const admitted = await legacyOperation(
@@ -282,7 +290,7 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
           completionPayloadOwner(row),
           async ({ readStoredRawFromS3 }) => {
             if (row.sourceRawS3Key !== null) {
-              return await readStoredRawFromS3(
+              return await checkedPayloadReader(readStoredRawFromS3).read(
                 row.sourceRawS3Key,
                 EU_COMPLETION_LIMITS.maxBytes,
                 signal,
@@ -298,7 +306,9 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
         ),
     );
     const read = admitted.andThen((payload) =>
-      payload.mapError((error) => error.cause),
+      payload.mapError((error) =>
+        isStoredPayloadMismatch(error) ? error : error.cause,
+      ),
     );
     if (read.isErr() && signal.aborted) {
       return Result.err(
@@ -313,6 +323,12 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
         new CompletionPayloadTooLarge({
           message: "Stored raw exceeds the document byte limit",
         }),
+      );
+    }
+    // One payload to repair, no word about the store: the run goes on.
+    if (read.isErr() && isStoredPayloadMismatch(read.error)) {
+      return Result.err(
+        new CompletionReviewRequired({ message: read.error.message }),
       );
     }
     if (read.isErr()) {
@@ -676,7 +692,7 @@ const prepareCompletionCandidate = async (
         }),
       );
     }
-    const raw = yield* Result.await(readStoredRaw(context));
+    const raw = yield* Result.await(readCompletionPayload(context));
     const fetched = yield* Result.await(fetchCompletionCandidate(context, raw));
     if (fetched.type === "unchanged") {
       yield* Result.await(ensure());
