@@ -1,0 +1,7 @@
+{
+  "add-column": "Ten nullable settlement columns without defaults are added to invoices, so Postgres records them in the catalog without rewriting rows. Lock acquisition is bounded by the 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "Both CHECK constraints on invoices (invoices_settlement_scheme_check and invoices_settlement_account_type_check) are NOT VALID and apply to the new nullable columns, avoiding table scans inside the 1s migration lock budget.",
+  "add-foreign-key": "The organization_id and seller_profile_id foreign keys start on the newly created empty settlement_accounts table so no rows are scanned, and invoices_settlement_account_id_settlement_accounts_id_fk is NOT VALID on the new nullable column. Each lock is bounded by the 1s lock_timeout and 5s statement_timeout.",
+  "create-policy": "All policies are created on the newly created empty settlement_accounts table in the same migration, where no other session can wait for the lock.",
+  "row-level-security": "ENABLE and FORCE ROW LEVEL SECURITY apply only to the newly created empty settlement_accounts table and change only the catalog."
+}

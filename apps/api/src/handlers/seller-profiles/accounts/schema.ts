@@ -33,21 +33,21 @@ const baseCreateFields = {
 };
 
 export const createSettlementAccountBody = v.variant("scheme", [
-  v.object({
+  v.strictObject({
     ...baseCreateFields,
     scheme: v.literal("iban"),
     iban,
     bic: v.optional(bic),
     accountNumber: v.optional(accountNumber),
   }),
-  v.object({
+  v.strictObject({
     ...baseCreateFields,
     scheme: v.literal("uk_domestic"),
     sortCode: ukSortCode,
     accountNumber: ukAccountNumber,
     bic: v.optional(bic),
   }),
-  v.object({
+  v.strictObject({
     ...baseCreateFields,
     scheme: v.literal("us_domestic"),
     routingNumber: usRoutingNumber,
@@ -57,7 +57,7 @@ export const createSettlementAccountBody = v.variant("scheme", [
   }),
 ]);
 
-export const updateSettlementAccountBody = v.object({
+export const updateSettlementAccountBody = v.strictObject({
   label: v.optional(label),
   bankName: v.optional(v.nullable(bankName)),
   iban: v.optional(iban),

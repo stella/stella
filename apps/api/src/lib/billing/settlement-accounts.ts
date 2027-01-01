@@ -23,7 +23,7 @@ export type SettlementSnapshot = {
   settlementBankName: string | null;
 };
 
-export const EMPTY_SETTLEMENT_SNAPSHOT: SettlementSnapshot = {
+const EMPTY_SETTLEMENT_SNAPSHOT: SettlementSnapshot = {
   settlementScheme: null,
   settlementIban: null,
   settlementBic: null,

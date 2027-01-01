@@ -1979,7 +1979,7 @@ const SEEDS = {
       // Unmarked repeats are only stored before the unique index is built.
       await client.unsafe("DROP INDEX public.invoices_seller_number_uidx");
       await client.unsafe(
-        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z')`,
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at, settlement_snapshotted_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z', '2026-09-30T10:00:00Z')`,
       );
     },
     writerLock: { id: ID, table: "invoices" },
@@ -3088,8 +3088,11 @@ const SEEDS = {
         );
       });
     },
-    writerLock: { id: ID, table: "seller_profiles" },
+    writerLock: { id: ID, organizationId: "org", table: "seller_profiles" },
   },
+  invoices_settlement_constraints: invoiceFkSeed(
+    "invoices_settlement_account_id_settlement_accounts_id_fk",
+  ),
   "issued-invoice-settlement-snapshot-backfill": {
     kind: "row-work",
     ...repairedWhen(

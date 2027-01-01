@@ -76,7 +76,7 @@ const config = {
   },
   access: "read",
   params: sellerProfileParams,
-  query: v.object({
+  query: v.strictObject({
     limit: v.optional(
       numberFromString(
         v.pipe(

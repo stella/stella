@@ -29,6 +29,11 @@ const config = {
   realtime: settlementAccountRealtimeUpdates,
   params: sellerProfileParams,
   body: createSettlementAccountBody,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Locks the seller profile row in one transaction to serialize default-per-currency settlement account creation and audit logging.",
+  },
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(

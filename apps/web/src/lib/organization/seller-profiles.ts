@@ -286,18 +286,22 @@ export type SettlementAccountCommand =
 export const sendSettlementAccountCommand = async (
   command: SettlementAccountCommand,
 ) => {
-  const accounts = api["seller-profiles"]({
-    sellerProfileId: toSafeId<"sellerProfile">(command.sellerProfileId),
-  }).accounts;
+  const sellerProfileId = toSafeId<"sellerProfile">(command.sellerProfileId);
   if (command.type === "create") {
     return invokeCapability(
       "seller-profiles.accounts.create",
       async (request) =>
-        unwrapApiResponse(await accounts.post(command.values, request)),
+        unwrapApiResponse(
+          await api["seller-profiles"]({ sellerProfileId }).accounts.post(
+            command.values,
+            request,
+          ),
+        ),
     );
   }
-  const account = accounts({
-    settlementAccountId: toSafeId<"settlementAccount">(command.id),
+  const settlementAccountId = toSafeId<"settlementAccount">(command.id);
+  const account = api["seller-profiles"]({ sellerProfileId }).accounts({
+    settlementAccountId,
   });
   switch (command.type) {
     case "update":

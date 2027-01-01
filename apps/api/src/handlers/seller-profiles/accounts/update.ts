@@ -32,6 +32,11 @@ const config = {
   realtime: settlementAccountRealtimeUpdates,
   params: settlementAccountParams,
   body: updateSettlementAccountBody,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Locks and updates one active settlement account row and its audit event in a single transaction without mutating invoices.",
+  },
 } satisfies HandlerConfig;
 
 type ExistingSettlementAccount = NonNullable<

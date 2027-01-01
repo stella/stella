@@ -21,6 +21,11 @@ const config = {
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   realtime: settlementAccountRealtimeUpdates,
   params: settlementAccountParams,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Locks the seller profile row in one transaction to rotate the default settlement account for one currency and record its audit event.",
+  },
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(
