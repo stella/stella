@@ -26,6 +26,7 @@ import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import {
   useExternalSyncEffect,
   useLatestCallback,
+  useLayoutSyncEffect,
   useMountEffect,
 } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
@@ -527,6 +528,10 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     overscan: FILESYSTEM_ROW_OVERSCAN,
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
+  // A row measured at one width and then scrolled away keeps that height.
+  useLayoutSyncEffect(() => {
+    rowVirtualizer.measure();
+  }, [compact, rowVirtualizer]);
 
   // Consume `reveal`: drop the param so reloads and back-navigation don't
   // replay it, then expand the path to the entity, scroll its row into view,

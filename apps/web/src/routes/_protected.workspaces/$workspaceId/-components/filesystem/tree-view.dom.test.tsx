@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { ENTITIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
@@ -14,21 +15,59 @@ import type {
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
-  async () =>
-    await Promise.resolve(
-      Response.json(
-        { error: { code: "test_refused", message: "refused by test" } },
-        { status: 422 },
-      ),
-    ),
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname.endsWith("/workflow")) {
+      return Response.json({ status: "idle" });
+    }
+    return Response.json(
+      { error: { code: "test_refused", message: "refused by test" } },
+      { status: 422 },
+    );
+  },
   { preconnect: () => undefined },
 );
+
+const resizeObservers = new Set<() => void>();
+/** Delivers a resize to every observer, each for all it observes. */
+class TestResizeObserver implements ResizeObserver {
+  private readonly targets = new Set<Element>();
+  private readonly deliver: () => void;
+  constructor(callback: ResizeObserverCallback) {
+    this.deliver = () =>
+      callback(
+        [...this.targets].map((target) => ({
+          target,
+          contentRect: target.getBoundingClientRect(),
+          borderBoxSize: [],
+          contentBoxSize: [],
+          devicePixelContentBoxSize: [],
+        })),
+        this,
+      );
+  }
+  observe(target: Element) {
+    resizeObservers.add(this.deliver);
+    this.targets.add(target);
+  }
+  unobserve(target: Element) {
+    this.targets.delete(target);
+  }
+  disconnect() {
+    this.targets.clear();
+    resizeObservers.delete(this.deliver);
+  }
+}
+globalThis.ResizeObserver = TestResizeObserver;
+if (document.defaultView) {
+  document.defaultView.ResizeObserver = TestResizeObserver;
+}
 
 const workspaceId = "019a0000-0000-7000-8000-000000000101";
 const viewId = "019a0000-0000-7000-8000-000000000106";
 const filePropertyId = "019a0000-0000-7000-8000-000000000105";
 
-const { cleanup, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -60,7 +99,9 @@ const { viewsOptions } = await import("@/lib/workspaces/queries/views");
 const { FilesystemView } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+});
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
@@ -163,17 +204,25 @@ const properties: WorkspaceProperty[] = [
   },
 ];
 
-const mountFiles = async (entitiesCount: number) => {
+type MountFilesOptions = {
+  entitiesCount?: number;
+  entities?: WorkspaceEntity[];
+};
+
+const mountFiles = async ({
+  entitiesCount = 1,
+  entities = [
+    entity("019a0000-0000-7000-8000-000000000104", "document", "terms.pdf"),
+  ],
+}: MountFilesOptions = {}) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(rootKeys.role, "owner");
   client.setQueryData(propertiesKeys.all(workspaceId), properties);
   client.setQueryData(viewsOptions(workspaceId).queryKey, [filesView]);
-  client.setQueryData(
-    entitySummariesCountOptions(workspaceId).queryKey,
-    entitiesCount,
-  );
+  const countKey = entitySummariesCountOptions(workspaceId).queryKey;
+  client.setQueryData(countKey, entitiesCount);
   const { filters, hiddenProperties, sorts } = filesView.layout;
   client.setQueryData(
     filesystemEntitiesOptions({
@@ -185,9 +234,7 @@ const mountFiles = async (entitiesCount: number) => {
     }).queryKey,
     {
       ancestorLinks: [],
-      entities: [
-        entity("019a0000-0000-7000-8000-000000000104", "document", "terms.pdf"),
-      ],
+      entities,
       isFiltered: false,
     },
   );
@@ -259,10 +306,89 @@ const toolbarOf = (container: HTMLElement) =>
   container.querySelector(`.${TOOLBAR_ROW_HEIGHT}.border-t`);
 
 test("a full matter shows no toolbar below its files", async () => {
-  const open = await mountFiles(ENTITIES_PER_WORKSPACE_MAX - 1);
+  const open = await mountFiles({
+    entitiesCount: ENTITIES_PER_WORKSPACE_MAX - 1,
+  });
   expect(toolbarOf(open)?.textContent).toContain("Upload files");
   cleanup();
 
-  const full = await mountFiles(ENTITIES_PER_WORKSPACE_MAX);
+  const full = await mountFiles({ entitiesCount: ENTITIES_PER_WORKSPACE_MAX });
   expect(toolbarOf(full)).toBeNull();
+});
+
+test("rows measured in a wide list take the narrow height once it narrows", async () => {
+  const ROWS = 60;
+  const SCREEN_PX = 360;
+  let width = 1200;
+  const sizes = {
+    clientHeight: () => SCREEN_PX,
+    clientWidth: () => width,
+    offsetWidth: () => width,
+    offsetHeight: (element: HTMLElement) => {
+      const row =
+        element.dataset["index"] !== undefined
+          ? element.querySelector("[data-entity-row]")
+          : null;
+      return row ? Number.parseFloat(row.style.height) : SCREEN_PX;
+    },
+  };
+  const originals = Object.entries(sizes).map(([name, read]) => {
+    const original = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      name,
+    );
+    Object.defineProperty(HTMLElement.prototype, name, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return read(this);
+      },
+    });
+    return { name, original };
+  });
+  const resize = async () =>
+    await act(async () => {
+      for (const deliver of resizeObservers) {
+        deliver();
+      }
+      await Promise.resolve();
+    });
+  try {
+    const container = await mountFiles({
+      entities: Array.from({ length: ROWS }, (_, index) =>
+        entity(
+          `019a0000-0000-7000-8000-0000000003${String(index).padStart(2, "0")}`,
+          "document",
+          `terms-${String(index)}.pdf`,
+        ),
+      ),
+    });
+    await resize();
+    const rowsBox = container.querySelector("[data-index]")?.parentElement;
+    const scroller = rowsBox?.parentElement?.parentElement;
+    if (!scroller || !rowsBox) {
+      return panic("Missing the list");
+    }
+    expect(rowsBox.style.height).toBe(`${String(ROWS * 36)}px`);
+    scroller.scrollTop = ROWS * 36 - SCREEN_PX;
+    await act(async () => {
+      fireEvent.scroll(scroller);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-index="0"]')).toBeNull();
+
+    width = 390;
+    await resize();
+    await resize();
+    await waitFor(() =>
+      expect(rowsBox.style.height).toBe(`${String(ROWS * 72)}px`),
+    );
+  } finally {
+    for (const { name, original } of originals) {
+      if (original) {
+        Object.defineProperty(HTMLElement.prototype, name, original);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, name);
+      }
+    }
+  }
 });
