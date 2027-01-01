@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { zipStream } from "@stll/docx-core/zip/stream";
 import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
+import { personalCopyReadme } from "@stll/transactional/files/personal-copy-readme";
 
 import {
   countLeftOutChatContent,
@@ -19,6 +20,7 @@ import type {
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
 import { EXPORTED_ACCOUNT_TABLE_NAMES } from "@/api/lib/account-export/registry";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readAccountLocale } from "@/api/lib/db/account-row";
 import { withUnnamedFile } from "@/api/lib/files/unnamed-file";
 import {
   openS3ObjectStreamIfPresent,
@@ -62,6 +64,7 @@ export type AccountExportArchiveDeps = {
   rows: typeof exportAccountRows;
   files: typeof exportAccountFiles;
   leftOut: typeof countLeftOutChatContent;
+  locale: typeof readAccountLocale;
   openObject: typeof openS3ObjectStreamIfPresent;
   publish: ArchivePublisher;
 };
@@ -70,6 +73,7 @@ const archiveDeps = {
   rows: exportAccountRows,
   files: exportAccountFiles,
   leftOut: countLeftOutChatContent,
+  locale: readAccountLocale,
   openObject: openS3ObjectStreamIfPresent,
   publish: putTemporaryS3Object,
 } satisfies AccountExportArchiveDeps;
@@ -163,6 +167,11 @@ export const buildAccountExportArchive = async ({
   };
 
   const entries = async function* () {
+    const locale = (await deps.locale(db, userId)) ?? "en";
+    yield {
+      path: "README.txt",
+      data: encoder.encode(`${personalCopyReadme(locale)}\n`),
+    };
     // One inventory read: user_files.json and the file entries both come from it.
     const inventory = await readFileInventory();
     const userFilesSummary = { table: "user_files", count: 0 };

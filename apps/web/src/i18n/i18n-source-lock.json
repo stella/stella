@@ -7073,6 +7073,7 @@
   "settings.account.personalDataExportExpired": "The link has expired.",
   "settings.account.personalDataExportExpiresAt": "Available until {expiresAt}.",
   "settings.account.personalDataExportFailed": "Your export could not be prepared.",
+  "settings.account.personalDataExportOtherChats": "What you write in other people's chats is not in this copy.",
   "settings.account.personalDataExportPreparing": "Preparing",
   "settings.account.personalDataExportReady": "Your export is ready; the link works until {expiresAt}.",
   "settings.account.personalDataExportRequest": "Prepare export",

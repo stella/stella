@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Tento kód použijte k zobrazení klíče pro nastavení ověřovací aplikace.",
     "unlinkAccount": "Tento kód použijte k odebrání způsobu přihlášení z účtu stella."
   },
+  "personalCopy": {
+    "otherChats": "To, co píšete v chatech jiných lidí, v této kopii není."
+  },
   "pushAlert": {
     "announcement": "Vaše organizace zveřejnila oznámení",
     "chatComment": "V chatu přibyl nový komentář",

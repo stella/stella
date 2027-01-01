@@ -572,6 +572,7 @@
       "personalDataExportExpired": "Platnosť odkazu vypršala.",
       "personalDataExportExpiresAt": "Dostupné do {expiresAt}.",
       "personalDataExportFailed": "Export sa nepodarilo pripraviť.",
+      "personalDataExportOtherChats": "To, čo píšete v chatoch iných ľudí, v tejto kópii nie je.",
       "personalDataExportPreparing": "Pripravuje sa",
       "personalDataExportReady": "Export je pripravený, odkaz platí do {expiresAt}.",
       "personalDataExportRequest": "Pripraviť export",

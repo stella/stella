@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Usa questo codice per visualizzare la chiave di configurazione della tua app di autenticazione.",
     "unlinkAccount": "Usa questo codice per rimuovere un metodo di accesso dal tuo account stella."
   },
+  "personalCopy": {
+    "otherChats": "Ciò che scrivi nelle chat di altre persone non è in questa copia."
+  },
   "pushAlert": {
     "announcement": "La tua organizzazione ha pubblicato un annuncio",
     "chatComment": "C’è un nuovo commento in una chat",

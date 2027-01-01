@@ -572,6 +572,7 @@
       "personalDataExportExpired": "Nuoroda nebegalioja.",
       "personalDataExportExpiresAt": "Pasiekiama iki {expiresAt}.",
       "personalDataExportFailed": "Nepavyko paruošti eksporto.",
+      "personalDataExportOtherChats": "To, ką rašote kitų žmonių pokalbiuose, šioje kopijoje nėra.",
       "personalDataExportPreparing": "Ruošiama",
       "personalDataExportReady": "Eksportas paruoštas, nuoroda galioja iki {expiresAt}.",
       "personalDataExportRequest": "Paruošti eksportą",

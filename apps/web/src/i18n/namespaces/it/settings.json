@@ -572,6 +572,7 @@
       "personalDataExportExpired": "Il link è scaduto.",
       "personalDataExportExpiresAt": "Disponibile fino al {expiresAt}.",
       "personalDataExportFailed": "Non è stato possibile preparare l’esportazione.",
+      "personalDataExportOtherChats": "Ciò che scrivi nelle chat di altre persone non è in questa copia.",
       "personalDataExportPreparing": "Preparazione",
       "personalDataExportReady": "L’esportazione è pronta; il link funziona fino al {expiresAt}.",
       "personalDataExportRequest": "Prepara esportazione",

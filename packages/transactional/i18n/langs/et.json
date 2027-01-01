@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Kasutage seda koodi oma autentimisrakenduse seadistusvõtme vaatamiseks.",
     "unlinkAccount": "Kasutage seda koodi sisselogimisviisi eemaldamiseks oma stella kontolt."
   },
+  "personalCopy": {
+    "otherChats": "Seda, mida kirjutate teiste inimeste vestlustes, selles koopias ei ole."
+  },
   "pushAlert": {
     "announcement": "Teie organisatsioon avaldas teadaande",
     "chatComment": "Vestlusesse lisati uus kommentaar",

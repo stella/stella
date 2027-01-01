@@ -73,6 +73,7 @@
   "otp.twoFactorGenerateBackupCodes": "Use this code to generate new two-factor backup codes for your stella account.",
   "otp.twoFactorGetTotpUri": "Use this code to view your two-factor authenticator setup key.",
   "otp.unlinkAccount": "Use this code to remove a sign-in method from your stella account.",
+  "personalCopy.otherChats": "What you write in other people's chats is not in this copy.",
   "pushAlert.announcement": "Your organization posted an announcement",
   "pushAlert.chatComment": "There is a new comment in a chat",
   "pushAlert.chatShared": "A chat was shared with you",

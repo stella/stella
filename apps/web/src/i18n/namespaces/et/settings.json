@@ -572,6 +572,7 @@
       "personalDataExportExpired": "Link on aegunud.",
       "personalDataExportExpiresAt": "Saadaval kuni {expiresAt}.",
       "personalDataExportFailed": "Eksporti ei õnnestunud ette valmistada.",
+      "personalDataExportOtherChats": "Seda, mida kirjutate teiste inimeste vestlustes, selles koopias ei ole.",
       "personalDataExportPreparing": "Valmistamisel",
       "personalDataExportReady": "Eksport on valmis, link kehtib kuni {expiresAt}.",
       "personalDataExportRequest": "Valmista eksport ette",

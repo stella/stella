@@ -71,6 +71,7 @@ const fixture = () => {
     rows: emptyRows,
     files: emptyFiles,
     leftOut: async () => LEFT_OUT,
+    locale: async () => undefined,
     openObject: async () => panic("Empty file source must not open objects"),
     publish: async ({ key, bytes, mimeType }) => {
       const read = Buffer.concat(await Array.fromAsync(bytes.chunks()));
@@ -104,6 +105,10 @@ describe("account export archive", () => {
     expect(publication.key).toBe("archive-key");
     expect(publication.mimeType).toBe("application/zip");
     const zip = await ZipArchive.read(publication.bytes);
+    expect(zip.paths().at(0)).toBe("README.txt");
+    expect(await zip.entry("README.txt")?.text()).toBe(
+      "What you write in other people's chats is not in this copy.\n",
+    );
     for (const table of EXPORTED_ACCOUNT_TABLE_NAMES) {
       expect(await zip.entry(`${table}.json`)?.text()).toBe("[]");
     }

@@ -39,6 +39,7 @@ import {
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readAccountLocale } from "@/api/lib/db/account-row";
 import type { copyOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -345,6 +346,7 @@ const personalFileOf = async ({ db, people }: Fixture, person: Person) => {
       files: (options) => exportAccountFiles({ ...options, scopedDatabase }),
       leftOut: async (options) =>
         await countLeftOutChatContent({ ...options, scopedDatabase }),
+      locale: readAccountLocale,
       openObject: async () => ({
         body: new Response("file").body ?? panic("A body required"),
         contentLength: 4,

@@ -558,6 +558,23 @@ export const readReaderAnswerLocale = async (
   return isUiLocale(stored) ? stored : undefined;
 };
 
+/**
+ * The language stella speaks to this person. Undefined when they never chose
+ * one, or the stored value is not a UI locale.
+ */
+export const readAccountLocale = async (
+  database: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+): Promise<UiLocale | undefined> => {
+  const rows = await database
+    .select({ locale: user.locale })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const stored: unknown = rows.at(0)?.locale;
+  return isUiLocale(stored) ? stored : undefined;
+};
+
 /** Where one person's notification emails go, and what they take. */
 export type NotificationEmailAccount = {
   email: string;

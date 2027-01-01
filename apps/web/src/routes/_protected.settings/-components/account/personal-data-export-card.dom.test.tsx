@@ -135,15 +135,17 @@ const renderAccountCard = () => {
   return client;
 };
 
+const OTHER_CHATS =
+  "What you write in other people's chats is not in this copy.";
+const PREPARING = `Preparing your export. You can close this page. ${OTHER_CHATS}`;
+
 test("a person requests, waits for, and downloads their account export", async () => {
   renderAccountCard();
 
   fireEvent.click(
     await screen.findByRole("button", { name: "Prepare export" }),
   );
-  expect(
-    await screen.findByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
   expect(requestedPaths).toContain("POST /v1/me/data-exports");
   expect(declaredExportCapabilities).toEqual(["account-exports.create"]);
 
@@ -180,11 +182,41 @@ test("a failed export offers a replacement request", async () => {
     }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Prepare again" }));
-  expect(
-    await screen.findByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
   expect(requestedPaths).toContain("POST /v1/me/data-exports");
 });
+
+const LATEST_EXPORTS = {
+  none: null,
+  requested: {
+    id: "0199d851-071b-7000-8000-000000000004",
+    status: "requested",
+  },
+  processing: {
+    id: "0199d851-071b-7000-8000-000000000004",
+    status: "processing",
+  },
+  ready: {
+    id: "0199d851-071b-7000-8000-000000000004",
+    status: "ready",
+    expiresAt: "2099-01-01T12:00:00.000Z",
+  },
+  failed: { id: "0199d851-071b-7000-8000-000000000004", status: "failed" },
+  expired: { id: "0199d851-071b-7000-8000-000000000004", status: "expired" },
+} as const satisfies Record<
+  AccountDataExportStatus["status"] | "none",
+  AccountDataExportStatus | null
+>;
+
+test.each(Object.entries(LATEST_EXPORTS))(
+  "the row says what the copy leaves out: %s",
+  async (_, latest) => {
+    latestExport = latest;
+    renderAccountCard();
+
+    expect(await screen.findByText(OTHER_CHATS, { exact: false })).toBeTruthy();
+  },
+);
 
 test("an expired export offers a replacement request", async () => {
   latestExport = {
@@ -193,11 +225,11 @@ test("an expired export offers a replacement request", async () => {
   };
   renderAccountCard();
 
-  expect(await screen.findByText("The link has expired.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Prepare again" }));
   expect(
-    await screen.findByText("Preparing your export. You can close this page."),
+    await screen.findByText(`The link has expired. ${OTHER_CHATS}`),
   ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Prepare again" }));
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
   expect(requestedPaths).toContain("POST /v1/me/data-exports");
 });
 
@@ -232,9 +264,7 @@ test("a replacement request supersedes an older in-flight status read", async ()
     status: "requested",
   };
   deferredPost.resolve(Response.json(latestExport));
-  expect(
-    await screen.findByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(await screen.findByText(PREPARING)).toBeTruthy();
 
   const deferredPoll = Promise.withResolvers<Response>();
   deferredLatestExportResponse = deferredPoll.promise;
@@ -249,9 +279,7 @@ test("a replacement request supersedes an older in-flight status read", async ()
         .length,
     ).toBeGreaterThanOrEqual(3);
   });
-  expect(
-    screen.getByText("Preparing your export. You can close this page."),
-  ).toBeTruthy();
+  expect(screen.getByText(PREPARING)).toBeTruthy();
   deferredPoll.resolve(Response.json({ latest: latestExport }));
   await waitFor(() => {
     expect(

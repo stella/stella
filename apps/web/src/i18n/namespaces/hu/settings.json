@@ -572,6 +572,7 @@
       "personalDataExportExpired": "A hivatkozás lejárt.",
       "personalDataExportExpiresAt": "Eddig érhető el: {expiresAt}.",
       "personalDataExportFailed": "Az export előkészítése nem sikerült.",
+      "personalDataExportOtherChats": "Amit mások csevegéseibe ír, az nincs benne ebben a másolatban.",
       "personalDataExportPreparing": "Előkészítés",
       "personalDataExportReady": "Az export elkészült, a hivatkozás {expiresAt}-ig érvényes.",
       "personalDataExportRequest": "Exportálás előkészítése",

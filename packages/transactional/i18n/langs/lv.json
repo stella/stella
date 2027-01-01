@@ -91,6 +91,9 @@
     "twoFactorGetTotpUri": "Izmantojiet šo kodu, lai skatītu autentifikācijas lietotnes iestatīšanas atslēgu.",
     "unlinkAccount": "Izmantojiet šo kodu, lai noņemtu pierakstīšanās metodi no sava stella konta."
   },
+  "personalCopy": {
+    "otherChats": "Tā, ko rakstāt citu cilvēku tērzēšanās, šajā kopijā nav."
+  },
   "pushAlert": {
     "announcement": "Jūsu organizācija publicēja paziņojumu",
     "chatComment": "Tērzēšanā pievienots jauns komentārs",

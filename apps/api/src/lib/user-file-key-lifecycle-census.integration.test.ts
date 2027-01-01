@@ -36,6 +36,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readAccountLocale } from "@/api/lib/db/account-row";
 import { processEntityDeletionCleanupRequest } from "@/api/lib/entities/deletion-cleanup-request";
 import {
   claimNextEntityDeletionEffectChunk,
@@ -353,6 +354,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
         exportAccountFiles({ ...options, scopedDatabase }),
       leftOut: async ({ scopedDatabase: _scopedDatabase, ...options }) =>
         await countLeftOutChatContent({ ...options, scopedDatabase }),
+      locale: readAccountLocale,
       openObject: async (key: string) => {
         opened.push(key);
         const size = key === fixture.fileKeys.at(0) ? 19 : 23;
