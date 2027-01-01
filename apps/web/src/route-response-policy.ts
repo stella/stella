@@ -1,11 +1,20 @@
 import { panic } from "better-result";
 
+import { DOCUMENT_ANSWER, statedDocumentAnswer } from "@/document-answer";
+import type { DocumentAnswer } from "@/document-answer";
 import { isPublicCrawlPath } from "@/public-crawl-policy";
 import type { PublicCrawlOptions } from "@/public-crawl-policy";
 import type { FileRouteTypes } from "@/routeTree.gen";
 
-export type CacheClass =
+/** What a route declares for its path. */
+type RouteCacheClass =
   "private-no-store" | "public-anonymous" | "public-indexable";
+
+/**
+ * What one response carries: its route's class, or `public-degraded` for a
+ * public page that could not read what its address stands for.
+ */
+export type CacheClass = RouteCacheClass | "public-degraded";
 
 export const SSR_CACHE_CLASS_HEADER = "x-stella-cache-class";
 
@@ -20,19 +29,30 @@ export const ANONYMOUS_DOCUMENT_CACHE_CONTROL =
   "public, max-age=0, s-maxage=300, stale-while-revalidate=600";
 
 /**
+ * A degraded public document: nothing stores it, so the next request reads
+ * again. It names no viewer, so unlike a private one it may answer the
+ * requests that already wait for the same render.
+ */
+export const DEGRADED_DOCUMENT_CACHE_CONTROL = "no-store";
+
+/**
  * What a shared cache may do with a response of each class:
  * - `never`: nothing; the response is private.
  * - `origin-policy`: keep the route's own Cache-Control (a sitemap or a file
  *   that is the same for every viewer and is never HTML).
  * - `anonymous-document`: an HTML document that is the same for every viewer
  *   without credentials, so only such a request's response may be cached.
+ * - `waiting-requests`: nothing, as `never`; an anonymous request's response
+ *   may still answer the requests waiting for the same render.
  */
-type SharedCachePolicy = "never" | "origin-policy" | "anonymous-document";
+type SharedCachePolicy =
+  "never" | "origin-policy" | "anonymous-document" | "waiting-requests";
 
 export const CACHE_CLASS_POLICIES = {
   "private-no-store": { indexable: false, sharedCache: "never" },
   "public-anonymous": { indexable: false, sharedCache: "origin-policy" },
   "public-indexable": { indexable: true, sharedCache: "anonymous-document" },
+  "public-degraded": { indexable: false, sharedCache: "waiting-requests" },
 } as const satisfies Record<
   CacheClass,
   { indexable: boolean; sharedCache: SharedCachePolicy }
@@ -111,6 +131,15 @@ export const responseCachePolicy = ({
             // The document is rendered in the request's language, and a
             // request with a cookie gets its own private document.
             vary: "Accept-Language, Cookie",
+            indexable,
+          }
+        : { ...PRIVATE_POLICY, indexable };
+    case "waiting-requests":
+      return isHtml && isAnonymous
+        ? {
+            cacheControl: DEGRADED_DOCUMENT_CACHE_CONTROL,
+            shared: false,
+            vary: null,
             indexable,
           }
         : { ...PRIVATE_POLICY, indexable };
@@ -269,14 +298,77 @@ export const ROUTE_CACHE_CLASSES = {
   "/law/$country/cases/$court/$language/$slug": "public-indexable",
   "/law/$country/statutes/$slug/v/$version": "public-indexable",
   "/sitemaps/law-cases/$country/$year/$month/{$bucket}.xml": "public-anonymous",
-} as const satisfies Record<FileRouteTypes["fullPaths"], CacheClass>;
+} as const satisfies Record<FileRouteTypes["fullPaths"], RouteCacheClass>;
+
+type PublicPagePath = {
+  [
+    Path in keyof typeof ROUTE_CACHE_CLASSES
+  ]: (typeof ROUTE_CACHE_CLASSES)[Path] extends "public-indexable"
+    ? Path
+    : never;
+}[keyof typeof ROUTE_CACHE_CLASSES];
+
+/**
+ * How a public page says that it could not read what its address stands for:
+ * - `loader-data`: the page is drawn without it, and the route's loader data
+ *   states the answer (`StatesDocumentAnswer`).
+ * - `status`: the response has an error status, because the loader's read
+ *   throws or the route asks for one.
+ * - `browser-read`: the server draws the page without waiting for a read, so
+ *   its document holds no answer that could be degraded.
+ */
+type DegradedAnswerSource = "loader-data" | "status" | "browser-read";
+
+export const PUBLIC_PAGE_ANSWER_SOURCES = {
+  "/law/": "loader-data",
+  "/law/coverage": "browser-read",
+  "/law/cases/": "status",
+  "/law/$country/": "status",
+  "/law/$country/courts/$": "status",
+  "/law/$country/cases/$court/$slug": "loader-data",
+  "/law/$country/cases/$court/$language/$slug": "loader-data",
+  "/law/$country/statutes/": "status",
+  "/law/$country/statutes/$slug/": "status",
+  "/law/$country/statutes/$slug/v/$version": "status",
+  "/knowledge/playbooks/catalogue": "browser-read",
+  "/knowledge/templates/catalogue": "browser-read",
+  "/knowledge/templates/catalogue/": "browser-read",
+  "/knowledge/templates/catalogue/$packId/$templateId": "status",
+  "/knowledge/tools/$entry": "status",
+  "/knowledge/tools/catalogue": "browser-read",
+  "/knowledge/tools/contribute": "browser-read",
+} as const satisfies Record<PublicPagePath, DegradedAnswerSource>;
+
+const isPublicPage = (path: string): path is PublicPagePath =>
+  Object.hasOwn(PUBLIC_PAGE_ANSWER_SOURCES, path);
+
+/** The answer a successfully rendered public page gives. */
+const publicPageAnswer = (
+  path: string,
+  loaderData: unknown,
+): DocumentAnswer => {
+  if (!isPublicPage(path)) {
+    return panic("Public page answer source is missing.");
+  }
+  const source = PUBLIC_PAGE_ANSWER_SOURCES[path];
+  switch (source) {
+    case "loader-data":
+      return statedDocumentAnswer(loaderData);
+    case "status":
+    case "browser-read":
+      return DOCUMENT_ANSWER.complete;
+    default:
+      source satisfies never;
+      return panic(`Unhandled answer source: ${String(source)}`);
+  }
+};
 
 const isDeclaredRoute = (
   path: string,
 ): path is keyof typeof ROUTE_CACHE_CLASSES =>
   Object.hasOwn(ROUTE_CACHE_CLASSES, path);
 
-const routeCacheClass = (path: string): CacheClass => {
+const routeCacheClass = (path: string): RouteCacheClass => {
   if (!isDeclaredRoute(path)) {
     return panic("Route response policy is missing.");
   }
@@ -294,6 +386,7 @@ type DocumentResponsePolicyOptions = {
         pathname: string;
         status: string;
         ssr?: boolean | "data-only";
+        loaderData?: unknown;
       }
     | undefined;
   crawl: PublicCrawlOptions;
@@ -319,5 +412,10 @@ export const documentResponsePolicyHeaders = ({
   ) {
     return ssrCacheClassHeaders("private-no-store");
   }
-  return ssrCacheClassHeaders(cacheClass);
+  return ssrCacheClassHeaders(
+    publicPageAnswer(match.fullPath, match.loaderData) ===
+      DOCUMENT_ANSWER.degraded
+      ? "public-degraded"
+      : cacheClass,
+  );
 };

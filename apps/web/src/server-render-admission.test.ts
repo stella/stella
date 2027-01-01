@@ -9,6 +9,7 @@ import {
 import type { defaultStreamHandler } from "@tanstack/react-router/ssr/server";
 import type * as StartServerExports from "@tanstack/react-start/server";
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
+import { panic } from "better-result";
 import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1101,6 +1102,53 @@ describe("one render for a burst of identical anonymous documents", () => {
       expect(singleFlight.state().tailDocuments).toBe(0);
       await settleEverything(burst);
     }
+  });
+
+  test("a degraded public page reaches the viewers already waiting and nobody after them: the next one gets the complete page", async () => {
+    const decision = "/law/cze/cases/fixture-court/fixture-decision";
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: {
+        status: 200,
+        headers: { [SSR_CACHE_CLASS_HEADER]: "public-degraded" },
+      },
+    });
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(decision)),
+    );
+    await flush();
+    pages[0]?.finish();
+    const answered = await Promise.all(
+      burst.map(async (r) => answerOf(await r)),
+    );
+    expect(pages).toHaveLength(1);
+    for (const { headers, status, text } of answered) {
+      expect(status).toBe(200);
+      expect(text).toBe(PAGE_HTML);
+      expect(headers.get("Cache-Control")).toBe("no-store");
+      expect(headers.get("X-Robots-Tag")).toBe("noindex");
+      expect(headers.get(SSR_CACHE_CLASS_HEADER)).toBeNull();
+    }
+    expect(singleFlight.state().tailDocuments).toBe(0);
+
+    // The read works again: no time passes, and the next viewer renders anew.
+    pageAnswer = sharedPage;
+    const next = serverFetch(anonymousDocument(decision));
+    await flush();
+    expect(pages).toHaveLength(2);
+    const complete = "<html><body><main>Decision text</main></body></html>";
+    pages[1]?.finish(
+      new Response(complete).body ?? panic("A text response has a body."),
+    );
+    const second = await answerOf(await next);
+    expect(second.status).toBe(200);
+    expect(second.text).toBe(complete);
+    expect(second.headers.get("Cache-Control")).toBe(
+      ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+    );
+    expect(second.headers.get("X-Robots-Tag")).toBeNull();
+    await settleEverything([]);
   });
 
   test("rule: a status outside the allowlist refuses its waiters (304, 412, 416 answer the request's own headers; 429 is a refusal; 499 is about the leader's connection)", async () => {

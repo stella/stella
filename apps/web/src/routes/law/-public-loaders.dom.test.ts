@@ -76,13 +76,13 @@ const client = new QueryClient({
 });
 afterEach(() => client.clear());
 
-const serve = () =>
+const serve = (latestAnswer: typeof latest = latest) =>
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const { pathname } = new URL(new Request(input, init).url);
         if (pathname.endsWith("/decisions/latest")) {
-          return Response.json(latest);
+          return Response.json(latestAnswer);
         }
         if (pathname.endsWith("/statutes/shelf")) {
           return Response.json(shelf);
@@ -108,7 +108,10 @@ test("the public home loads decisions and legislation into the selected country'
       context: { queryClient: client },
       deps: search,
     });
-    expect(loaderData).toEqual({ decisions: [decision] });
+    expect(loaderData).toEqual({
+      decisions: [decision],
+      documentAnswer: "complete",
+    });
     expect(
       invoke(home.options.head, { loaderData, match: { search } }),
     ).toMatchObject({
@@ -125,6 +128,33 @@ test("the public home loads decisions and legislation into the selected country'
     expect(
       client.getQueryData(legislationShelfOptions("CZE").queryKey),
     ).toEqual(shelf);
+  } finally {
+    reads.mockRestore();
+  }
+});
+
+test("a home without its decisions is stated as degraded, and the next visit reads them", async () => {
+  const visit = async () =>
+    await invoke(home.options.loader, {
+      cause: "enter",
+      context: { queryClient: client },
+      deps: await selectedCountry(home.options.validateSearch),
+    });
+  const unread = serve({ ...latest, courts: [] });
+  try {
+    expect(await visit()).toEqual({
+      decisions: [],
+      documentAnswer: "degraded",
+    });
+  } finally {
+    unread.mockRestore();
+  }
+  const reads = serve();
+  try {
+    expect(await visit()).toEqual({
+      decisions: [decision],
+      documentAnswer: "complete",
+    });
   } finally {
     reads.mockRestore();
   }

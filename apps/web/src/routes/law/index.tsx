@@ -9,6 +9,8 @@ import {
   createCaseLawDecisionRouteParams,
 } from "@stll/api-contract/case-law-decision-route";
 
+import { DOCUMENT_ANSWER } from "@/document-answer";
+import type { StatesDocumentAnswer } from "@/document-answer";
 import { publicCaseLawHubPathFor } from "@/features/case-law/browse-hub-path";
 import {
   publicCaseLawCountryFromParam,
@@ -140,7 +142,13 @@ export const Route = createFileRoute("/law/")({
 
     return {
       decisions: latest.courts.flatMap((group) => group.decisions),
-    };
+      // The shelf answers no court both when it holds none and when it could
+      // not be read, so a page without one is never stored.
+      documentAnswer:
+        latest.courts.length === 0
+          ? DOCUMENT_ANSWER.degraded
+          : DOCUMENT_ANSWER.complete,
+    } satisfies StatesDocumentAnswer & Record<string, unknown>;
   },
   head: ({ loaderData, match }) => {
     const t = getTranslator();

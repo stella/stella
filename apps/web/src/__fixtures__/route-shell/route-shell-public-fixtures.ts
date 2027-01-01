@@ -118,6 +118,7 @@ const {
 const decisionData = {
   decision: decisionHeader,
   document: { kind: "id", decisionId: decision.id },
+  documentAnswer: "complete",
 } satisfies typeof DecisionRoute.types.loaderData;
 
 const statute = {

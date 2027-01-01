@@ -92,6 +92,7 @@ const mockReads = ({
       return json({
         id: DECISION_ID,
         caseNumber: "1 A 1/2026",
+        textIncompleteReason: null,
         updatedAt: inTurn(decisionVersions, count(DECISION_PATH)),
         ...decisionFields,
       });

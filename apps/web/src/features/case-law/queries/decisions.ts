@@ -28,6 +28,7 @@ import {
   DEFAULT_PUBLIC_LAW_PAGE_SIZE,
   type PublicLawPageSize,
 } from "@/components/public-law-table/public-law-route-pagination.logic";
+import { decisionStaleTime } from "@/features/case-law/decision-answer.logic";
 import { defaultCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import {
   shouldRetrySearch,
@@ -408,7 +409,9 @@ export const latestDecisionsOptions = (
 
         return data;
       },
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      // A shelf with no court may be one that could not be read: ask again.
+      staleTime: ({ state }) =>
+        state.data?.courts.length === 0 ? 0 : ROUTE_QUERY_STALE_TIME_MS,
     }),
     { type: "independent" },
   );
@@ -902,7 +905,7 @@ export const decisionOptions = (decisionId: string, caseFileCursor?: string) =>
           DOCUMENT_WINDOW_KIND.whole,
           signal,
         ),
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      staleTime: ({ state }) => decisionStaleTime(state.data),
     }),
     // The public law corpus: no write of this client changes it.
     { type: "independent" },
@@ -977,7 +980,7 @@ export const decisionPageOptions = (source: DecisionPageSource) =>
               DOCUMENT_WINDOW_KIND.head,
               signal,
             ),
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      staleTime: ({ state }) => decisionStaleTime(state.data),
     }),
     // The public law corpus: no write of this client changes it.
     { type: "independent" },
@@ -1003,7 +1006,7 @@ export const decisionBySlugOptions = ({
           DOCUMENT_WINDOW_KIND.whole,
           signal,
         ),
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      staleTime: ({ state }) => decisionStaleTime(state.data),
     }),
     // The public law corpus: no write of this client changes it.
     { type: "independent" },

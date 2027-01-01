@@ -15,10 +15,12 @@ import {
 } from "@stll/api-contract/case-law-decision-route";
 import { decisionShowsNoText } from "@stll/decision-reader/decision-body-state.logic";
 
+import type { StatesDocumentAnswer } from "@/document-answer";
 import {
   isPublicCaseLawPageCountry,
   publicCaseLawPageCountryFromParam,
 } from "@/features/case-law/case-law-jurisdiction";
+import { decisionDocumentAnswer } from "@/features/case-law/decision-answer.logic";
 import type {
   PublicCaseLawDecision,
   PublicCaseLawDecisionHeader,
@@ -92,7 +94,7 @@ export type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
  * document is the one part of a decision that grows with it. `document`
  * names the cache entry the page reads it from (`usePublicDecisionPage`).
  */
-export type PublicDecisionRouteData = {
+export type PublicDecisionRouteData = StatesDocumentAnswer & {
   decision: PublicCaseLawDecisionHeader;
   document: DecisionPageSource;
 };
@@ -466,7 +468,11 @@ export const loadPublicCaseLawDecisionRoute = async ({
       primeDecisionProvisions(queryClient, decision.id);
     }
 
-    return { decision: decisionHeader(decision), document };
+    return {
+      decision: decisionHeader(decision),
+      document,
+      documentAnswer: decisionDocumentAnswer(decision),
+    };
   }
 
   // A segment outside the minted slug shape names no decision.
@@ -512,7 +518,11 @@ export const loadPublicCaseLawDecisionRoute = async ({
     primeDecisionProvisions(queryClient, decision.id);
   }
 
-  return { decision: decisionHeader(decision), document };
+  return {
+    decision: decisionHeader(decision),
+    document,
+    documentAnswer: decisionDocumentAnswer(decision),
+  };
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
