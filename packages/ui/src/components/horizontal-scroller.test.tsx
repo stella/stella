@@ -20,15 +20,30 @@ class TestResizeObserver {
   unobserve(target: Element) {
     TestResizeObserver.observed.delete(target);
   }
-  static notify() {
+  static notify(entries: ResizeObserverEntry[] = []) {
     const stub: ResizeObserver = {
       disconnect: () => undefined,
       observe: () => undefined,
       unobserve: () => undefined,
     };
-    TestResizeObserver.callback?.([], stub);
+    TestResizeObserver.callback?.(entries, stub);
   }
 }
+
+/** A viewport's entry: its border box, and the content box its padding leaves. */
+const viewportEntry = (
+  target: Element,
+  { width, padding }: { width: number; padding: number },
+): ResizeObserverEntry => {
+  const sizeOf = (inlineSize: number) => [{ inlineSize, blockSize: 24 }];
+  return {
+    target,
+    borderBoxSize: sizeOf(width),
+    contentBoxSize: sizeOf(width - 2 * padding),
+    contentRect: DOMRect.fromRect({ x: padding, width: width - 2 * padding }),
+    devicePixelContentBoxSize: sizeOf(width - 2 * padding),
+  };
+};
 
 const divOf = (node: Element | null | undefined): HTMLDivElement => {
   if (!(node instanceof HTMLDivElement)) {
@@ -135,6 +150,101 @@ test("shows the controls when content overflows a padded row", () => {
   expect(view.getByLabelText("Next").getAttribute("aria-disabled")).toBe(
     "false",
   );
+});
+
+test("drops its controls once the content fits the row without them", () => {
+  const view = render(
+    <HorizontalScroller previousLabel="Previous" nextLabel="Next">
+      <button type="button">Item</button>
+    </HorizontalScroller>,
+  );
+  const viewport = divOf(view.getByText("Item").parentElement?.parentElement);
+  const boxOf = (element: Element, left: number, right: number) => {
+    Object.defineProperty(element, "getBoundingClientRect", {
+      configurable: true,
+      value: () =>
+        DOMRect.fromRect({ x: left, y: 0, width: right - left, height: 24 }),
+    });
+  };
+  let contentWidth = 320;
+  let viewportWidth = 308;
+  Object.defineProperties(viewport, {
+    clientWidth: { get: () => viewportWidth },
+    scrollWidth: { get: () => contentWidth + 8 },
+  });
+  // A 300px row: the viewport alone reaches 4px past it on both sides.
+  act(() =>
+    TestResizeObserver.notify([
+      viewportEntry(viewport, { width: 308, padding: 4 }),
+    ]),
+  );
+  viewportWidth = 282;
+  boxOf(view.getByLabelText("Previous"), 0, 0);
+  boxOf(view.getByLabelText("Next"), 274, 300);
+
+  contentWidth = 302;
+  act(() => TestResizeObserver.notify());
+  expect(view.queryByLabelText("Next")).not.toBeNull();
+
+  contentWidth = 300;
+  act(() => TestResizeObserver.notify());
+  expect(view.queryByLabelText("Next")).toBeNull();
+
+  // Back without controls, the same row reads the same content the same way.
+  viewportWidth = 308;
+  act(() => TestResizeObserver.notify());
+  expect(view.queryByLabelText("Next")).toBeNull();
+  contentWidth = 302;
+  act(() => TestResizeObserver.notify());
+  expect(view.queryByLabelText("Next")).not.toBeNull();
+});
+
+test("keeps its controls for content a fraction wider than a right-to-left row", () => {
+  const view = render(
+    <HorizontalScroller previousLabel="Previous" nextLabel="Next">
+      <button type="button">Item</button>
+    </HorizontalScroller>,
+  );
+  const viewport = divOf(view.getByText("Item").parentElement?.parentElement);
+  const content = divOf(viewport.firstElementChild);
+  viewport.style.direction = "rtl";
+  const place = (element: HTMLElement, left: number, width: number) =>
+    Object.defineProperties(element, {
+      offsetLeft: { configurable: true, value: Math.round(left) },
+      offsetWidth: { configurable: true, value: Math.round(width) },
+      getBoundingClientRect: {
+        configurable: true,
+        value: () => DOMRect.fromRect({ x: left, y: 0, width, height: 24 }),
+      },
+    });
+  // A 304.5px row from 14.5 to 319, and 306.9px of content in a viewport that
+  // reaches 4px past the row on both sides.
+  let clientWidth = 313;
+  Object.defineProperties(viewport, {
+    clientWidth: { get: () => clientWidth },
+    scrollWidth: { value: 315 },
+  });
+  place(viewport, 10.5, 312.5);
+  place(content, 10.5 + 312.5 - 4 - 306.9, 306.9);
+  act(() =>
+    TestResizeObserver.notify([
+      viewportEntry(viewport, { width: 312.5, padding: 4 }),
+    ]),
+  );
+  expect(view.queryByLabelText("Next")).not.toBeNull();
+
+  // The next control stands at the row's left end and takes 30px.
+  clientWidth = 283;
+  place(view.getByLabelText("Previous"), 319, 0);
+  place(view.getByLabelText("Next"), 14.5, 26);
+  place(viewport, 40.5, 282.5);
+  place(content, 40.5 + 282.5 - 4 - 306.9, 306.9);
+  act(() =>
+    TestResizeObserver.notify([
+      viewportEntry(viewport, { width: 282.5, padding: 4 }),
+    ]),
+  );
+  expect(view.queryByLabelText("Next")).not.toBeNull();
 });
 
 test("converts vertical wheel input and reveals focused content", () => {

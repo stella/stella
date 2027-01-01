@@ -51,11 +51,21 @@ export const HorizontalScroller = ({
   const state = useObservedValue<HTMLDivElement, ScrollState>(
     viewport,
     (node, emit) => {
+      // Read only while controls stand beside the viewport, by which time the
+      // observer has reported it.
+      let padding = 0;
       const measure = () => {
         writeScrollEdgeFade(node);
-        emit(measureScrollState(node));
+        emit(measureScrollState(node, padding));
       };
-      const observer = new ResizeObserver(measure);
+      const observer = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.target === node) {
+            padding = inlinePadding(entry);
+          }
+        }
+        measure();
+      });
       observer.observe(node);
       if (node.firstElementChild !== null) {
         observer.observe(node.firstElementChild);
@@ -161,8 +171,10 @@ export const HorizontalScroller = ({
       <div
         className={cn(
           // The padding keeps an item's focus ring, drawn outside its box, from
-          // being clipped; the margin gives that room back to the row.
-          "scrollbar-subtle -m-1 min-w-0 flex-1 overflow-x-auto overscroll-x-contain p-1 [--fade-size:2.5rem]",
+          // being clipped; the margin gives that room back to the row. An item
+          // scrolled into view stops further in than a control is wide: the
+          // scroll can bring one in, which takes that room from the viewport.
+          "scrollbar-subtle -m-1 min-w-0 flex-1 scroll-px-10 overflow-x-auto overscroll-x-contain p-1 [--fade-size:2.5rem]",
           SCROLL_EDGE_FADE_CLASS,
           viewportClassName,
         )}
@@ -198,15 +210,22 @@ export const HorizontalScroller = ({
 const NO_SCROLL: ScrollState = { canScrollEnd: false, canScrollStart: false };
 
 // The controls' state for the viewport as it is now laid out.
-const measureScrollState = (node: HTMLDivElement): ScrollState => {
-  const rowWidth = rowContentWidth(node.parentElement) ?? node.clientWidth;
-  return fitsRow(node.scrollWidth, rowWidth)
+const measureScrollState = (
+  node: HTMLDivElement,
+  padding: number,
+): ScrollState => {
+  const direction = getComputedStyle(node).direction === "rtl" ? "rtl" : "ltr";
+  // Alone in the row, the viewport has all of its width; its margin gives back
+  // its padding.
+  const rowWidth =
+    rowWidthWithControls(node.parentElement) ?? node.clientWidth - padding;
+  return fitsRow(node.scrollWidth - padding, rowWidth)
     ? NO_SCROLL
     : scrollState(
         node.scrollLeft,
         node.scrollWidth,
         node.clientWidth,
-        getComputedStyle(node).direction === "rtl" ? "rtl" : "ltr",
+        direction,
       );
 };
 
@@ -225,12 +244,29 @@ export const scrollState = (
 };
 
 /**
- * The width the row's children span: the room the controls and the viewport
- * share, without the row's own padding, in either direction.
+ * The padding on both inline sides of a borderless element, unrounded: whole
+ * pixel offsets added up would move with the element's place on the page.
  */
-const rowContentWidth = (row: Element | null): number | undefined => {
-  const first = row?.firstElementChild?.getBoundingClientRect();
-  const last = row?.lastElementChild?.getBoundingClientRect();
+const inlinePadding = ({
+  borderBoxSize,
+  contentBoxSize,
+}: ResizeObserverEntry): number => {
+  const outer = borderBoxSize.at(0);
+  const inner = contentBoxSize.at(0);
+  return outer && inner ? outer.inlineSize - inner.inlineSize : 0;
+};
+
+/**
+ * The width the row's children span while the controls stand beside the
+ * viewport: the room they share, without the row's own padding, in either
+ * direction.
+ */
+const rowWidthWithControls = (row: Element | null): number | undefined => {
+  if (!row || row.childElementCount < 2) {
+    return undefined;
+  }
+  const first = row.firstElementChild?.getBoundingClientRect();
+  const last = row.lastElementChild?.getBoundingClientRect();
   if (first === undefined || last === undefined) {
     return undefined;
   }
