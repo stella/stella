@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -87,6 +87,8 @@ export type DayCalendarBlock =
       state: Exclude<DayCalendarEntryState, "suggestion">;
     })
   | (Omit<DayCalendarBlockFields, "tooltip"> & {
+      /** Why it cannot be acted on now; set, pressing it does nothing. */
+      disabledReason?: string | undefined;
       kind: "entry";
       onActivate: () => void;
       state: "suggestion";
@@ -854,6 +856,7 @@ const ActionsPopover = ({ children, trigger }: ActionsPopoverProps) => {
 /** A block whose hover holds actions is a button that opens them; a
  * suggestion is a button the caller acts on; any other block is read. */
 const BlockSurface = ({ block, content, shared }: BlockSurfaceProps) => {
+  const reasonId = useId();
   const state = block.kind === "entry" ? block.state : undefined;
   if (block.tooltip?.type === "actions") {
     const trigger = (
@@ -872,12 +875,22 @@ const BlockSurface = ({ block, content, shared }: BlockSurfaceProps) => {
       <ActionsPopover trigger={trigger}>{block.tooltip.content}</ActionsPopover>
     );
   }
+  const disabledReason =
+    block.kind === "entry" && block.state === "suggestion"
+      ? block.disabledReason
+      : undefined;
   const surface =
     block.kind === "entry" && block.state === "suggestion" ? (
       <button
         {...shared}
+        aria-describedby={disabledReason === undefined ? undefined : reasonId}
+        aria-disabled={disabledReason === undefined ? undefined : true}
+        className={cn(
+          shared.className,
+          disabledReason !== undefined && "cursor-not-allowed opacity-64",
+        )}
         data-state={state}
-        onClick={block.onActivate}
+        onClick={disabledReason === undefined ? block.onActivate : undefined}
         // A suggestion is acted on, not dragged across: the column's range
         // selection must not start under it, and its keys must not reach the
         // column's range slider (Enter would commit a keyboard range).
@@ -892,13 +905,22 @@ const BlockSurface = ({ block, content, shared }: BlockSurfaceProps) => {
         {content}
       </article>
     );
-  return block.tooltip === undefined ? (
-    surface
-  ) : (
-    <Tooltip>
-      <TooltipTrigger render={surface} />
-      <TooltipPopup className="max-w-72">{block.tooltip.content}</TooltipPopup>
-    </Tooltip>
+  const tooltipContent = disabledReason ?? block.tooltip?.content;
+  if (tooltipContent === undefined) {
+    return surface;
+  }
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger render={surface} />
+        <TooltipPopup className="max-w-72">{tooltipContent}</TooltipPopup>
+      </Tooltip>
+      {disabledReason === undefined ? null : (
+        <span hidden id={reasonId}>
+          {disabledReason}
+        </span>
+      )}
+    </>
   );
 };
 
