@@ -885,6 +885,9 @@ impl ActivityStore {
     })
   }
 
+  /// An emptied sidecar goes, unless the main file has content it stood in
+  /// for: a merge failed, and without the sidecar the next save would write
+  /// what was read from it over that content. The next start merges it.
   fn mutate_compat_day(
     &self,
     date: NaiveDate,
@@ -897,7 +900,15 @@ impl ActivityStore {
     day.bring_current();
     update(&mut day);
     if day.is_empty() {
-      return remove_file_if_present(self.day_compat_file(date).path());
+      match self.day_file(date).load_checked::<ActivityDayFile>() {
+        Ok(Some(main)) if !main.is_empty() => {}
+        Ok(_) | Err(EncryptedReadError::Incompatible(_)) => {
+          return remove_file_if_present(self.day_compat_file(date).path());
+        }
+        // Content that cannot be read now may be readable later.
+        Err(EncryptedReadError::Unreadable(_) | EncryptedReadError::Unavailable(_)) => {
+        }
+      }
     }
     self.ensure_dirs()?;
     self.day_compat_file(date).persist(&day)
@@ -3729,6 +3740,68 @@ mod tests {
       serde_json::json!({"kept": true})
     );
 
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn an_emptied_sidecar_stays_only_beside_a_readable_day_with_content() {
+    let gap = ActivityGap {
+      start: segment("gap").start,
+      end: segment("gap").end,
+      ended_by: crate::activity::GapEnd::Input,
+      display: crate::activity::GapDisplay::Locked,
+    };
+    let (store, root) = store();
+    let day = date(1);
+    let main_path = store.day_file(day).path().to_path_buf();
+    let sidecar = store.day_compat_file(day);
+    let sidecar_with_gap = || {
+      sidecar
+        .persist(&serde_json::json!({ "segments": [], "gaps": [gap] }))
+        .unwrap();
+    };
+    store.save_day(day, &[segment("main")]).unwrap();
+    let main_bytes = fs::read(&main_path).unwrap();
+
+    // Emptied by either save, it keeps the day waiting for the merge.
+    sidecar_with_gap();
+    store.save_gaps(day, &[]).unwrap();
+    assert!(sidecar.path().exists());
+    sidecar
+      .persist(&serde_json::json!({ "segments": [segment("side")] }))
+      .unwrap();
+    store.save_day(day, &[]).unwrap();
+    assert!(store.is_newer_format_day(day).unwrap());
+    assert_eq!(fs::read(&main_path).unwrap(), main_bytes);
+
+    // The merge takes nothing from the day, and removes the sidecar.
+    assert!(store.merge_compat_day(day).unwrap());
+    assert!(!sidecar.path().exists());
+    assert_eq!(store.load_day(day).unwrap(), [segment("main")]);
+
+    // Deleting the day or everything takes both files.
+    for delete_all in [false, true] {
+      store.save_day(day, &[segment("main")]).unwrap();
+      sidecar_with_gap();
+      store.save_gaps(day, &[]).unwrap();
+      assert!(sidecar.path().exists());
+      let outcome = if delete_all {
+        store.delete_all_days()
+      } else {
+        store.delete_day(day)
+      };
+      assert_eq!(outcome, Ok(ActivityDeletionOutcome::Deleted));
+      assert!(!main_path.exists() && !sidecar.path().exists());
+    }
+
+    // Beside no main file, or one from a newer release, it goes.
+    sidecar_with_gap();
+    store.save_gaps(day, &[]).unwrap();
+    assert!(!sidecar.path().exists());
+    fs::write(&main_path, br#"{"version":999}"#).unwrap();
+    sidecar_with_gap();
+    store.save_gaps(day, &[]).unwrap();
+    assert!(!sidecar.path().exists());
     ActivityStore::remove(&root).unwrap();
   }
 

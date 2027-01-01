@@ -855,3 +855,37 @@ for (const { refusal, notice } of [
     await within(question).findByText(notice);
   });
 }
+
+test("deleting an app's history refused as unreadable offers to erase what cannot be read", async () => {
+  const calls: { command: string; args: unknown }[] = [];
+  const { findByRole } = await renderPane({
+    readable: true,
+    apps: [CHROME],
+    calls,
+    excludeRefusal: { type: "unreadable" },
+  });
+  const group = await findByRole("group", {
+    name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+  });
+  fireEvent.click(
+    within(group).getByRole("button", { name: messages.captureModeNothing }),
+  );
+  fireEvent.click(await findByRole("button", { name: messages.deleteHistory }));
+  const question = await findByRole("alertdialog", {
+    name: messages.unreadableEraseAction,
+  });
+  expect(calls.map(({ command }) => command)).not.toContain(
+    "activity_delete_all",
+  );
+  fireEvent.click(
+    within(question).getByRole("button", {
+      name: messages.unreadableEraseAction,
+    }),
+  );
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      command: "activity_delete_all",
+      args: { recovery: "discardUnreadable" },
+    }),
+  );
+});

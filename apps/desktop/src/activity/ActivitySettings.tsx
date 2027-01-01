@@ -1204,7 +1204,11 @@ export const ActivitySettingsPane = () => {
               setDialog({ type: "eraseUnrecoverableOtherAccounts" });
               return;
             }
-            if (command === "activity_delete_all") {
+            if (
+              command === "activity_delete_all" ||
+              // The damaged day may be one the page cannot show.
+              (command === "activity_exclude_app" && failure === "unreadable")
+            ) {
               onFailure?.(null);
               setDialog({
                 type:

@@ -10156,6 +10156,88 @@ mod tests {
     ActivityStore::remove(&root).unwrap();
   }
 
+  /// A merge that failed at start leaves a sidecar beside a readable day. The
+  /// day waits for the next start: until then its main file is never taken
+  /// for deleted, nor written over.
+  #[test]
+  fn app_deletion_beside_a_readable_day_waits_for_the_next_merge() {
+    let (today, _) = deletion_days();
+    let now = local_day_span(today).0 + chrono::Duration::hours(10);
+    let root = std::env::temp_dir()
+      .join(format!("stella-exclude-unmerged-{}", uuid::Uuid::new_v4()));
+    let store = ActivityStore::new([9; 32], root.clone());
+    let segment = |app: &str, from: i64, to: i64| ActivitySegment {
+      app_identifier: app.into(),
+      app_name: app.into(),
+      window_title: None,
+      document: None,
+      browser_host: None,
+      matter_id: None,
+      call: false,
+      start: now - chrono::Duration::minutes(from),
+      end: now - chrono::Duration::minutes(to),
+    };
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(store.clone()),
+      recording_settings(),
+      now,
+    );
+    store
+      .save_day(today, &[segment("word", 90, 60), segment("mail", 60, 40)])
+      .unwrap();
+    let days = root.join("days");
+    let main_path = days.join(format!("{}.json.enc", format_date(today)));
+    let sidecar_path = days.join(format!("{}.compat.json.enc", format_date(today)));
+    crate::local_store::EncryptedJsonFile::new(
+      [9; 32],
+      sidecar_path.clone(),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day-compat:{}", format_date(today)))
+    .persist(&serde_json::json!({ "segments": [segment("mail", 30, 20)] }))
+    .unwrap();
+    let main_bytes = std::fs::read(&main_path).unwrap();
+
+    for _ in 0..2 {
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+        Ok(ActivityDeletionOutcome::NewerDaysKept)
+      );
+      assert!(store.load_day(today).unwrap().is_empty());
+      assert_eq!(std::fs::read(&main_path).unwrap(), main_bytes);
+    }
+
+    for seconds in [0, 10] {
+      manager.observe(now + chrono::Duration::seconds(seconds), active("word"));
+    }
+    manager.stop(now + chrono::Duration::seconds(10)).unwrap();
+    assert_eq!(std::fs::read(&main_path).unwrap(), main_bytes);
+
+    let apps = || {
+      store
+        .load_day(today)
+        .unwrap()
+        .into_iter()
+        .map(|segment| segment.app_identifier)
+        .collect::<Vec<_>>()
+    };
+    let mut reopened = ActivityManager::new();
+    reopened.install(
+      ActivityPersistence::Encrypted(store.clone()),
+      recording_settings(),
+      now + chrono::Duration::minutes(1),
+    );
+    assert!(!sidecar_path.exists());
+    assert_eq!(apps(), ["word", "mail", "word"]);
+    assert_eq!(
+      reopened.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+      Ok(ActivityDeletionOutcome::Deleted)
+    );
+    assert_eq!(apps(), ["word", "word"]);
+    ActivityStore::remove(&root).unwrap();
+  }
+
   #[test]
   fn an_unreadable_day_refuses_app_deletion_and_changes_nothing() {
     let (_, yesterday) = deletion_days();
