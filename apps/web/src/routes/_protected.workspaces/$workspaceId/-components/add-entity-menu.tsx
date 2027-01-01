@@ -39,6 +39,7 @@ import type {
   StyleSelection,
 } from "@/features/style-sets/style-set-picker-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTargetFolder } from "@/hooks/use-target-folder";
 import { api } from "@/lib/api";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -152,6 +153,14 @@ export const AddEntityMenu = ({
     styleSet: ["use"],
   });
   const t = useTranslations();
+  const { targetFolderId, holdTargetFolder } = useTargetFolder({
+    workspaceId,
+    parentId: parentId ?? null,
+  });
+  const openDialog = (setOpen: (open: boolean) => void) => {
+    holdTargetFolder();
+    setOpen(true);
+  };
 
   if (isEntitiesLimitReached) {
     return null;
@@ -202,7 +211,8 @@ export const AddEntityMenu = ({
     const input = {
       ...design,
       name,
-      parentId: parentId ? toSafeId<"entity">(parentId) : null,
+      parentId:
+        targetFolderId === null ? null : toSafeId<"entity">(targetFolderId),
     };
     const response =
       style.type === "stella"
@@ -267,7 +277,7 @@ export const AddEntityMenu = ({
             <SharepointInlineImportButton
               disabled={workflowDisabled}
               disabledReason={t("workspaces.files.uploadBlockedByWorkflow")}
-              onSelect={() => setSharepointDialogOpen(true)}
+              onSelect={() => openDialog(setSharepointDialogOpen)}
               variant="ghost"
             />
           </div>
@@ -275,7 +285,7 @@ export const AddEntityMenu = ({
         <SharepointImportDialog
           onOpenChange={setSharepointDialogOpen}
           open={sharepointDialogOpen}
-          parentId={parentId ?? null}
+          parentId={targetFolderId}
           workspaceId={workspaceId}
         />
       </>
@@ -306,12 +316,12 @@ export const AddEntityMenu = ({
             </MenuItem>
             <SharepointImportMenuItem
               disabled={workflowDisabled}
-              onSelect={() => setSharepointDialogOpen(true)}
+              onSelect={() => openDialog(setSharepointDialogOpen)}
             />
             {canCreateStyledDocument && (
               <MenuItem
                 disabled={workflowDisabled}
-                onClick={() => setStyleDialogOpen(true)}
+                onClick={() => openDialog(setStyleDialogOpen)}
               >
                 <FilePlus2Icon />
                 {t("styleSets.newDocument")}
@@ -320,7 +330,7 @@ export const AddEntityMenu = ({
             {canUseTemplate && (
               <MenuItem
                 disabled={workflowDisabled}
-                onClick={() => setTemplateDialogOpen(true)}
+                onClick={() => openDialog(setTemplateDialogOpen)}
               >
                 <LayoutTemplateIcon />
                 {t("templates.newFromTemplate")}
@@ -369,7 +379,7 @@ export const AddEntityMenu = ({
           <SharepointInlineImportButton
             disabled={workflowDisabled}
             disabledReason={t("workspaces.files.uploadBlockedByWorkflow")}
-            onSelect={() => setSharepointDialogOpen(true)}
+            onSelect={() => openDialog(setSharepointDialogOpen)}
           />
           <DataRoomImport
             workspaceId={workspaceId}
@@ -385,14 +395,14 @@ export const AddEntityMenu = ({
         <NewDocumentFromTemplateDialog
           onOpenChange={setTemplateDialogOpen}
           open={templateDialogOpen}
-          parentId={parentId}
+          parentId={targetFolderId}
           workspaceId={workspaceId}
         />
       )}
       <SharepointImportDialog
         onOpenChange={setSharepointDialogOpen}
         open={sharepointDialogOpen}
-        parentId={parentId ?? null}
+        parentId={targetFolderId}
         workspaceId={workspaceId}
       />
       {canCreateStyledDocument && (

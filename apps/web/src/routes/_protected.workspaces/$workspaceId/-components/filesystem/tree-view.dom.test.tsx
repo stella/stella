@@ -6,6 +6,7 @@ import { ENTITIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import englishMessages from "@/i18n/langs/en.json";
 import type {
   WorkspaceEntity,
@@ -15,11 +16,15 @@ import type {
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const originalFetch = globalThis.fetch;
+const creates: unknown[] = [];
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     if (new URL(request.url).pathname.endsWith("/workflow")) {
       return Response.json({ status: "idle" });
+    }
+    if (request.method === "PUT") {
+      creates.push(await request.json());
     }
     return Response.json(
       { error: { code: "test_refused", message: "refused by test" } },
@@ -68,7 +73,7 @@ const workspaceId = "019a0000-0000-7000-8000-000000000101";
 const viewId = "019a0000-0000-7000-8000-000000000106";
 const filePropertyId = "019a0000-0000-7000-8000-000000000105";
 
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -89,6 +94,7 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { rootKeys } = await import("@/lib/auth-query-options");
+const { useWorkspaceStore } = await import("@/lib/workspaces/store");
 const { toSafeId } = await import("@/lib/safe-id");
 const {
   entitySummariesCountOptions,
@@ -102,6 +108,7 @@ const { FilesystemView } =
 
 afterEach(() => {
   cleanup();
+  creates.length = 0;
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -112,11 +119,12 @@ const entity = (
   entityId: string,
   kind: "folder" | "document",
   name: string,
+  parentId: string | null = null,
 ): WorkspaceEntity => ({
   entityId: toSafeId<"entity">(entityId),
   kind,
   name,
-  parentId: null,
+  parentId: parentId === null ? null : toSafeId<"entity">(parentId),
   createdAt: "2026-01-01T00:00:00.000Z",
   createdBy: null,
   createdByUserId: null,
@@ -211,6 +219,7 @@ type MountFilesOptions = {
   /** The last read of the count failed. */
   countReadFailed?: boolean;
   entities?: WorkspaceEntity[];
+  openFolderId?: string;
 };
 
 const mountFiles = async ({
@@ -219,6 +228,7 @@ const mountFiles = async ({
   entities = [
     entity("019a0000-0000-7000-8000-000000000104", "document", "terms.pdf"),
   ],
+  openFolderId,
 }: MountFilesOptions = {}) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -285,7 +295,9 @@ const mountFiles = async ({
       protectedRoute.addChildren([workspace.addChildren([view])]),
     ]),
     history: createMemoryHistory({
-      initialEntries: [`/workspaces/${workspaceId}/${viewId}`],
+      initialEntries: [
+        `/workspaces/${workspaceId}/${viewId}${openFolderId ? `?folder=${openFolderId}` : ""}`,
+      ],
     }),
   });
   await router.load();
@@ -320,7 +332,7 @@ const mountFiles = async ({
 };
 
 const toolbarOf = (container: HTMLElement) =>
-  container.querySelector(`.${TOOLBAR_ROW_HEIGHT}.border-t`);
+  container.querySelector<HTMLElement>(`.${TOOLBAR_ROW_HEIGHT}.border-t`);
 
 test("a full matter shows no toolbar below its files", async () => {
   const open = await mountFiles({
@@ -352,6 +364,56 @@ test.each([
   },
 );
 
+const openFolderId = "019a0000-0000-7000-8000-000000000107";
+
+test.each([
+  { rows: "has", parentId: openFolderId },
+  { rows: "lacks", parentId: null },
+])(
+  "adds to the folder on screen when the filtered list $rows the open one",
+  async ({ parentId }) => {
+    const container = await mountFiles({
+      openFolderId,
+      entities: [
+        ...(parentId === null
+          ? []
+          : [entity(openFolderId, "folder", "Pleadings")]),
+        entity(
+          "019a0000-0000-7000-8000-000000000108",
+          "document",
+          "terms.pdf",
+          openFolderId,
+        ),
+      ],
+    });
+    expect(screen.queryByText("Pleadings") === null).toBe(parentId === null);
+    await pressWhenEnabled(() =>
+      within(toolbarOf(container) ?? panic("Missing the toolbar")).getByRole(
+        "button",
+        { name: "Add" },
+      ),
+    );
+    await pressWhenEnabled(() =>
+      screen.getByRole("menuitem", { name: "New folder" }),
+    );
+    await waitFor(() => expect(creates).toHaveLength(1));
+    const [created] = creates;
+    expect(created).toEqual(
+      expect.objectContaining({ kind: "folder", name: "New folder" }),
+    );
+    expect(created).toEqual(
+      parentId === null
+        ? expect.not.objectContaining({ parentId: expect.anything() })
+        : expect.objectContaining({ parentId }),
+    );
+    // Files dropped on the matter go where the list says too.
+    expect(useWorkspaceStore.getState().filesystemFolder).toEqual({
+      viewId,
+      folderId: parentId,
+    });
+  },
+);
+
 test("rows measured in a wide list take the narrow height once it narrows", async () => {
   const ROWS = 60;
   const SCREEN_PX = 360;
@@ -363,7 +425,7 @@ test("rows measured in a wide list take the narrow height once it narrows", asyn
     offsetHeight: (element: HTMLElement) => {
       const row =
         element.dataset["index"] !== undefined
-          ? element.querySelector("[data-entity-row]")
+          ? element.querySelector<HTMLElement>("[data-entity-row]")
           : null;
       return row ? Number.parseFloat(row.style.height) : SCREEN_PX;
     },

@@ -2,7 +2,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { SHAREPOINT_SYNC_AVAILABILITY } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_ITEM_KIND,
+  SHAREPOINT_SYNC_AVAILABILITY,
+} from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -15,7 +18,7 @@ GlobalRegistrator.register({
 });
 const originalFetch = globalThis.fetch;
 const { Suspense, useState } = await import("react");
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -42,30 +45,82 @@ const WORKSPACE_ID = "matter-fixture";
 const OTHER_WORKSPACE_ID = "other-matter-fixture";
 const STYLE_SET_ID = "style-set-fixture";
 const OPEN_OTHER_MATTER = "Open the other matter";
+const FOLDER_ID = "0b6f2a4e-6a43-4a43-9a8e-0c1d2e3f4a5b";
+const FILTER_OUT_FOLDER = "Filter out the open folder";
+const DRIVE = { id: "b!onedrive", name: "OneDrive", driveType: "business" };
+const DRIVE_FILE = {
+  id: "01CLAIM",
+  driveId: DRIVE.id,
+  name: "Statement of claim.pdf",
+  kind: SHAREPOINT_ITEM_KIND.file,
+  size: 2048,
+  mimeType: "application/pdf",
+  lastModifiedAt: "2026-10-01T09:00:00Z",
+  webUrl: null,
+  eTag: null,
+};
+
+const sharepointConnection = (sharepoint: "enabled" | "connected") => ({
+  connection:
+    sharepoint === "enabled"
+      ? null
+      : {
+          id: "connection-fixture",
+          status: "connected",
+          scope: "Files.Read.All",
+          accountLabel: "ada@example.test",
+          expiresAt: null,
+          lastUsedAt: null,
+          createdAt: "2026-10-01T09:00:00Z",
+        },
+  enabledCapabilities: ["files.read"],
+  sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+  accessPolicy: SHAREPOINT_ACCESS_POLICY.off,
+});
 
 const mount = async ({
   sharepoint,
   toolbarMode,
   defaultStyleSetId = null,
+  openFolderId = null,
 }: {
-  sharepoint: "enabled" | "absent";
+  sharepoint: "enabled" | "connected" | "absent";
   toolbarMode: "menu" | "files-bar";
   defaultStyleSetId?: string | null;
+  openFolderId?: string | null;
 }) => {
   const creates: { path: string; key: string | null; body: unknown }[] = [];
+  /** The bodies of the imports and folder uploads sent. */
+  const additions: unknown[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
       if (pathname === "/v1/sharepoint/connection") {
-        return sharepoint === "enabled"
-          ? Response.json({
-              connection: null,
-              enabledCapabilities: ["files.read"],
-              sync: SHAREPOINT_SYNC_AVAILABILITY.available,
-              accessPolicy: SHAREPOINT_ACCESS_POLICY.off,
-            })
-          : new Response(null, { status: 404 });
+        return sharepoint === "absent"
+          ? new Response(null, { status: 404 })
+          : Response.json(sharepointConnection(sharepoint));
+      }
+      if (pathname === "/v1/sharepoint/sites") {
+        return Response.json({ items: [], nextCursor: null });
+      }
+      if (pathname === "/v1/sharepoint/drives") {
+        return Response.json({ items: [DRIVE], nextCursor: null, limit: 100 });
+      }
+      if (pathname.startsWith("/v1/sharepoint/drives/")) {
+        return Response.json({
+          items: [DRIVE_FILE],
+          nextCursor: null,
+          limit: 100,
+        });
+      }
+      if (
+        request.method === "POST" &&
+        (pathname.startsWith("/v1/sharepoint/imports/") ||
+          pathname.endsWith("/entity-create/tree"))
+      ) {
+        additions.push(await request.json());
+        return Response.json({ message: "refused by test" }, { status: 422 });
       }
       if (request.method === "PUT") {
         creates.push({
@@ -140,8 +195,12 @@ const mount = async ({
 
   const MenuOfOpenMatter = () => {
     const [workspaceId, setWorkspaceId] = useState(WORKSPACE_ID);
+    const [parentId, setParentId] = useState(openFolderId);
     return (
       <>
+        <button onClick={() => setParentId(null)} type="button">
+          {FILTER_OUT_FOLDER}
+        </button>
         <button
           onClick={() => setWorkspaceId(OTHER_WORKSPACE_ID)}
           type="button"
@@ -149,6 +208,7 @@ const mount = async ({
           {OPEN_OTHER_MATTER}
         </button>
         <AddEntityMenu
+          parentId={parentId}
           showTaskOption={false}
           toolbarMode={toolbarMode}
           workspaceId={workspaceId}
@@ -192,7 +252,7 @@ const mount = async ({
       </FormattingProvider>
     </IntlProvider>,
   );
-  return { creates };
+  return { additions, creates };
 };
 
 test("files-bar mode shows Upload files and SharePoint import beside Add when SharePoint is enabled", async () => {
@@ -288,3 +348,98 @@ test.each([
     expect(elsewhere?.key).not.toBe(first?.key);
   },
 );
+
+test("an open data room import keeps its files and folder when the list leaves the folder out", async () => {
+  const { additions } = await mount({
+    sharepoint: "absent",
+    toolbarMode: "files-bar",
+    openFolderId: FOLDER_ID,
+  });
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: roomMessages.dataRoomImport.title }),
+  );
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: messages.common.folder }),
+  );
+  const file = new File(["text"], "lease.txt", { type: "text/plain" });
+  Object.defineProperty(file, "webkitRelativePath", {
+    value: "Room/Contracts/lease.txt",
+  });
+  fireEvent.change(
+    document.querySelector('input[type="file"]') ??
+      panic("Missing folder picker"),
+    { target: { files: [file] } },
+  );
+  await screen.findByText("Room/Contracts/lease.txt");
+
+  fireEvent.click(screen.getByText(FILTER_OUT_FOLDER));
+  expect(screen.getByText("Room/Contracts/lease.txt")).toBeDefined();
+  const dialog = within(screen.getByRole("dialog"));
+  await pressWhenEnabled(() =>
+    dialog.getByRole("button", { name: messages.common.uploadFiles }),
+  );
+  await waitFor(() => expect(additions).toHaveLength(1));
+  expect(additions[0]).toMatchObject({ parentId: FOLDER_ID });
+});
+
+test("an open SharePoint import keeps its folder when the list leaves it out", async () => {
+  const { additions } = await mount({
+    sharepoint: "connected",
+    toolbarMode: "files-bar",
+    openFolderId: FOLDER_ID,
+  });
+  const { picker } = messages.sharepoint;
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: picker.menuItem }),
+  );
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: picker.myOneDrive }),
+  );
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: DRIVE.name }),
+  );
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: DRIVE_FILE.name }),
+  );
+
+  fireEvent.click(screen.getByText(FILTER_OUT_FOLDER));
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: messages.common.import }),
+  );
+  await waitFor(() => expect(additions).toHaveLength(1));
+  expect(additions[0]).toMatchObject({ parentId: FOLDER_ID });
+});
+
+test("a document dialog keeps the folder it opened in, and takes the one shown when it opens again", async () => {
+  const { creates } = await mount({
+    sharepoint: "absent",
+    toolbarMode: "menu",
+    openFolderId: FOLDER_ID,
+  });
+  const openDialog = async () => {
+    await pressWhenEnabled(() =>
+      screen.getByRole("button", { name: messages.common.add }),
+    );
+    await pressWhenEnabled(() =>
+      screen.getByRole("menuitem", { name: messages.styleSets.newDocument }),
+    );
+  };
+  const create = async () =>
+    await pressWhenEnabled(() =>
+      screen.getByRole("button", { name: messages.styleSets.create }),
+    );
+  await openDialog();
+  fireEvent.click(screen.getByText(FILTER_OUT_FOLDER));
+  await create();
+  await waitFor(() => expect(creates).toHaveLength(1));
+  expect(creates[0]?.body).toMatchObject({ parentId: FOLDER_ID });
+
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: messages.common.cancel }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  await openDialog();
+  await create();
+  await waitFor(() => expect(creates).toHaveLength(2));
+  expect(creates[1]?.body).toMatchObject({ parentId: null });
+});

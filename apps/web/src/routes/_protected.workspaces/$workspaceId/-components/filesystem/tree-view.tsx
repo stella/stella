@@ -310,13 +310,19 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   });
   const navigate = useNavigate();
 
-  const visibleNodes = useMemo(() => {
-    if (!currentFolderId) {
-      return tree;
-    }
-    const target = findNode(tree, currentFolderId);
-    return target ? target.children : tree;
-  }, [tree, currentFolderId]);
+  // A filter can leave the open folder itself out. The list then shows the
+  // whole matter, and what is added goes there too.
+  const shownFolder = useMemo(
+    () => (currentFolderId ? findNode(tree, currentFolderId) : undefined),
+    [tree, currentFolderId],
+  );
+  const shownFolderId = shownFolder?.entityId ?? null;
+  const visibleNodes = shownFolder ? shownFolder.children : tree;
+  const setFilesystemFolder = useWorkspaceStore((s) => s.setFilesystemFolder);
+  useExternalSyncEffect(() => {
+    setFilesystemFolder({ viewId: view.id, folderId: shownFolderId });
+    return () => setFilesystemFolder(null);
+  }, [setFilesystemFolder, shownFolderId, view.id]);
 
   // Cmd+A: select all visible entities.
   const allVisibleIds = useMemo(() => {
@@ -888,7 +894,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             >
               <AddEntityMenu
                 onFolderCreated={setEditingEntityId}
-                parentId={currentFolderId}
+                parentId={shownFolderId}
                 showTaskOption={false}
                 toolbarMode="files-bar"
                 workspaceId={workspaceId}
@@ -906,7 +912,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             }
           }}
           open={isBgContextOpen}
-          parentId={currentFolderId}
+          parentId={shownFolderId}
           showTaskOption={false}
           render={
             <Button
