@@ -4,6 +4,10 @@ import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
 import {
+  PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
+  publicCountryUnavailable,
+} from "@stll/api-contract/public-country-capability";
+import {
   ADAPTER_KEYS,
   IMPORT_SOURCE_KEYS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -1442,6 +1446,17 @@ test("GET /case/coverage validates country, keeps edge caching headers, and keys
     expect(uncovered.status).toBe(404);
     expect(uncovered.cacheControl).toBe(PRIVATE_CACHE_CONTROL);
     expect(uncovered.body).not.toContain("Court 0001");
+
+    // An announced country without public decisions answers as the other routes do.
+    const pending = await fetchThroughEdge("/case/coverage?country=AUT");
+    expect(pending.status).toBe(PUBLIC_COUNTRY_UNAVAILABLE_STATUS);
+    expect(pending.cacheControl).toBe(PRIVATE_CACHE_CONTROL);
+    expect(JSON.parse(pending.body)).toEqual(
+      publicCountryUnavailable("AUT", {
+        domain: "caseLaw",
+        surface: "search",
+      }),
+    );
     expect(edgeCache.size).toBe(3);
   } finally {
     readSpy.mockRestore();

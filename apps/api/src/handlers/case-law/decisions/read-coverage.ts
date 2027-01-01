@@ -1,12 +1,11 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { askSentence, normalizeCountry } from "@stll/agent-input";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import {
-  CASE_LAW_JURISDICTIONS,
-  type CaseLawJurisdiction,
-  isCaseLawJurisdiction,
-} from "@stll/api-contract/case-law-jurisdictions";
+  PUBLIC_CASE_LAW_COUNTRIES,
+  publicCaseLawCountry,
+} from "@stll/api-contract/case-law-launch-readiness";
 
 import {
   allCoverageCourts,
@@ -24,7 +23,11 @@ import {
 import type { PublicHandlerConfig } from "@/api/lib/api-handlers";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { sourceHealthQuery } from "@/api/lib/case-law/coverage-verdict-contract";
-import { tPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
+import {
+  readPublicLawCountry,
+  tPublicLawCountry,
+  withPublicCountryUnavailable,
+} from "@/api/lib/legal-search/public-law-country";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { boundedString } from "@/api/lib/search/response-text-bounds";
 
@@ -45,8 +48,9 @@ const config = {
     sourceHealth: sourceHealthQuery,
     country: v.optional(tPublicLawCountry),
   }),
-  response:
+  response: withPublicCountryUnavailable(
     safePublicHandlerResponseSchemasWithStatusText(coverageAnswerSchema),
+  ),
   // Not a capability: it opts into shared response caching,
   // and is gated by the public-law route hook, none of which the generic
   // invoke path can honor.
@@ -104,19 +108,22 @@ const readCaseLawCoverage = createSafeBoundedPublicHandler(
       Result.tryPromise(async () => {
         let country: CaseLawJurisdiction | undefined;
         if (query.country !== undefined) {
-          const normalized = normalizeCountry(query.country, {
-            spelling: "alpha-3",
-            admitted: CASE_LAW_JURISDICTIONS,
+          const countryRead = readPublicLawCountry(query.country, {
+            domain: "caseLaw",
+            admitted: PUBLIC_CASE_LAW_COUNTRIES,
+            surface: "search",
           });
-          if (!normalized.ok) {
-            return status(400, {
-              message: `${askSentence(normalized)} ${normalized.hint}`,
-            });
+          if (countryRead.kind === "unavailable") {
+            return countryRead.answer;
           }
-          if (!isCaseLawJurisdiction(normalized.value.alpha3)) {
+          if (countryRead.kind === "unreadable") {
+            return status(400, { message: countryRead.message });
+          }
+          const publicCountry = publicCaseLawCountry(countryRead.country);
+          if (publicCountry === null) {
             return status(404, { message: "Not Found" });
           }
-          country = normalized.value.alpha3;
+          country = publicCountry;
         }
 
         const coverage = await readCaseLawCoverageHandler(caseLawPublicReadDb);
