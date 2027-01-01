@@ -546,6 +546,8 @@ WORKDIR /app/apps/api
 
 USER stella
 EXPOSE 3001 3002
+# Keep Bun's command handling for both the server and task overrides.
+ENTRYPOINT ["/bin/sh", "-c", "ulimit -c 0 && exec /usr/local/bin/docker-entrypoint.sh \"$@\"", "--"]
 CMD ["bun", "--aot-program-file", "/app/server.aot"]
 
 # Throwaway verification stage: run the runtime-asset probe on the exact

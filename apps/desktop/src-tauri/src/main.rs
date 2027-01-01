@@ -1,7 +1,11 @@
 // Prevents an extra console window on Windows in release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-fn main() {
+mod process_hardening;
+
+fn main() -> std::io::Result<()> {
+  process_hardening::apply()?;
+
   // Codex asks this executable for its ChatGPT token; that mode starts no app.
   if let Some(code) = stella_desktop_lib::run_codex_token_helper() {
     std::process::exit(code);
@@ -14,5 +18,6 @@ fn main() {
   if let Some(code) = stella_desktop_lib::run_local_mcp() {
     std::process::exit(code);
   }
-  stella_desktop_lib::run()
+  stella_desktop_lib::run();
+  Ok(())
 }
