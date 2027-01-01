@@ -1,3 +1,4 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 
 import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
@@ -404,6 +405,44 @@ describe("search preview targets", () => {
     // window must stay short — but nonzero, or hovering between recents
     // refires it on every switch.
     expect(options.staleTime).toBe(SEARCH_PREVIEW_ACCESS_RECHECK_MS);
+  });
+
+  test("a preview nobody waits for any more cancels its request", async () => {
+    const originalFetch = globalThis.fetch;
+    const started = Promise.withResolvers<AbortSignal | null | undefined>();
+    globalThis.fetch = Object.assign(
+      async (_input: string | URL | Request, init?: RequestInit) => {
+        started.resolve(init?.signal);
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("No longer wanted", "AbortError"));
+          });
+        });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const queryClient = new QueryClient();
+    try {
+      const options = searchPreviewOptions({
+        organizationId: "org_1",
+        userId: "user_1",
+        query: "current terms",
+        resultId: "00000000-0000-4000-8000-000000000001",
+        type: "case-law",
+        updatedAt: previewHit.updatedAt,
+      });
+      // What leaving a hit does: the last component that shows it goes away.
+      const leave = new QueryObserver(queryClient, options).subscribe(
+        () => undefined,
+      );
+      const signal = await started.promise;
+      expect(signal?.aborted).toBe(false);
+      leave();
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      queryClient.clear();
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test("caches previews within a search session", () => {

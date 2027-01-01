@@ -361,6 +361,11 @@ const PUBLIC_LAW_READ_TOOLS = [
 ] as const satisfies readonly McpToolLatencyBudgetKey[];
 
 const CENSUS: readonly CensusEntry[] = [
+  {
+    site: "apps/api/src/handlers/case-law/decisions/get.ts#getPublicReadStatementTimeoutMs() ?? storeTimeoutMs",
+    path: "off-request",
+    why: "Only the signed-in search preview reads a body this way, under its own route's limit; no MCP tool or public corpus route does.",
+  },
   // --- MCP tool modules -------------------------------------------------------
   {
     site: "apps/api/src/mcp/case-law-court-filter.ts#COURT_NAMES_READ_BUDGET_MS",

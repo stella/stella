@@ -58,12 +58,20 @@ import {
 import { DECISION_NOT_FOUND } from "@/api/handlers/case-law/decisions/public-subject";
 import { readServedDecisionAst } from "@/api/handlers/case-law/decisions/served-ast";
 import { readServedDecisionText } from "@/api/handlers/case-law/decisions/served-text";
-import { decisionTextCompletionReasons } from "@/api/handlers/case-law/decisions/text-completion";
+import {
+  checkDecisionTextCompletion,
+  decisionTextCompletionReasons,
+  readDecisionTextCompletion,
+  readDecisionTextCompletionSafely,
+} from "@/api/handlers/case-law/decisions/text-completion";
 import { judgePortraitPath } from "@/api/handlers/case-law/judges/portrait";
 import { status } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import {
   courtPresentation,
   readCourtRegistry,
@@ -102,6 +110,7 @@ import {
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
+import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { publisherHeadnoteOf } from "@/api/lib/case-law/publisher-summary";
 import {
@@ -115,6 +124,7 @@ import {
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import type { CorpusPayloadUnavailableError } from "@/api/lib/errors/tagged-errors";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import {
@@ -126,6 +136,11 @@ import {
   prefetchCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  getPublicReadSignal,
+  getPublicReadStatementTimeoutMs,
+  runWithPublicReadScope,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
 import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -474,9 +489,45 @@ type DecisionPayloadIdentity = Pick<
   "id" | "versionTimestamp" | "contentHash" | "astS3Key"
 >;
 
-// The presence bit and payload come from the same gated snapshot.
-const readRowSections = async (
+/**
+ * How a body read reaches the database. A reader that already holds the gated
+ * transaction reads through it; one that must hold no connection while the
+ * store answers opens a short read for each statement instead.
+ */
+type DecisionBodyReads = {
+  read: <T>(
+    run: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+  ) => Promise<T>;
+  /** An optional part of the body: its failure must not fail the read. */
+  attempt: <T>(run: () => Promise<T>) => Promise<Result<T, unknown>>;
+};
+
+const bodyReadsWithin = (
   tx: CaseLawPublicReadTransaction,
+): DecisionBodyReads => ({
+  read: async (run) => await run(tx),
+  // A savepoint keeps a failed optional statement from aborting the read
+  // transaction the remaining reads share.
+  attempt: async (run) =>
+    await withExecutorSavepoint(tx, async () => ({
+      type: "commit",
+      value: await run(),
+    })),
+});
+
+/**
+ * A collection body read that is handed its selection reads only the store.
+ * Both of its callers hand it one, so it gets no transaction to hold open.
+ */
+const NO_TRANSACTION: CaseLawPublicReadTransaction = {
+  execute: () => panic("A selected collection body reads no row"),
+  select: () => panic("A selected collection body reads no row"),
+};
+
+// The presence bit and payload come from the same gated snapshot, or from
+// short reads the caller's completion check binds to one revision.
+const readRowSections = async (
+  reads: DecisionBodyReads,
   decision: Pick<
     ResolveDecisionBodyOptions["decision"],
     "id" | "pgSectionsPresent"
@@ -485,17 +536,20 @@ const readRowSections = async (
   if (!decision.pgSectionsPresent) {
     return null;
   }
-  const [row] = await tx
-    .select({ sections: publishedCaseLawDecisions.sections })
-    .from(publishedCaseLawDecisions)
-    .where(eq(publishedCaseLawDecisions.id, decision.id))
-    .limit(1);
+  const [row] = await reads.read(
+    async (tx) =>
+      await tx
+        .select({ sections: publishedCaseLawDecisions.sections })
+        .from(publishedCaseLawDecisions)
+        .where(eq(publishedCaseLawDecisions.id, decision.id))
+        .limit(1),
+  );
   return row?.sections ?? null;
 };
 
-/** Lazy payload readers share the live row version and its admitted transaction. */
+/** Lazy payload readers share the live row version and its caller's reads. */
 const decisionPayloadReaders = (
-  tx: CaseLawPublicReadTransaction,
+  reads: DecisionBodyReads,
   decision: ResolveDecisionBodyOptions["decision"],
 ) => ({
   readAst: async () =>
@@ -503,11 +557,14 @@ const decisionPayloadReaders = (
       documentId: decision.id,
       key: decisionPayloadKey(decision),
       read: async () => {
-        const [row] = await tx
-          .select({ documentAst: publishedCaseLawDecisions.documentAst })
-          .from(publishedCaseLawDecisions)
-          .where(eq(publishedCaseLawDecisions.id, decision.id))
-          .limit(1);
+        const [row] = await reads.read(
+          async (tx) =>
+            await tx
+              .select({ documentAst: publishedCaseLawDecisions.documentAst })
+              .from(publishedCaseLawDecisions)
+              .where(eq(publishedCaseLawDecisions.id, decision.id))
+              .limit(1),
+        );
         return row?.documentAst ?? null;
       },
     }),
@@ -515,7 +572,7 @@ const decisionPayloadReaders = (
     await readDecisionSectionIndex({
       key: decisionPayloadKey(decision),
       ast,
-      readSections: async () => await readRowSections(tx, decision),
+      readSections: async () => await readRowSections(reads, decision),
     }),
 });
 
@@ -532,7 +589,7 @@ const readOwnReviews = async ({ decisionId, ...read }: ReadOwnReviewsOptions) =>
   );
 
 type ResolveDecisionBodyOptions = {
-  tx: CaseLawPublicReadTransaction;
+  reads: DecisionBodyReads;
   decision: NonNullable<Awaited<ReturnType<typeof readDecisionRecord>>>;
   decisionId: SafeId<"caseLawDecision">;
   astProjection: "wire" | "internal";
@@ -542,11 +599,11 @@ type ResolveDecisionBodyOptions = {
 
 type ReadHostSectionsOptions = Pick<
   ResolveDecisionBodyOptions,
-  "tx" | "decision" | "decisionId" | "readTombstones"
+  "reads" | "decision" | "decisionId" | "readTombstones"
 >;
 
 const readHostSections = async ({
-  tx,
+  reads,
   decision,
   decisionId,
   readTombstones,
@@ -574,26 +631,26 @@ const readHostSections = async ({
               await readCorpusSections(normalizedS3Key, { readTombstones }),
           ),
         fallback: async () => {
-          const rowSections = await readRowSections(tx, decision);
+          const rowSections = await readRowSections(reads, decision);
           return rowSections !== null && rowSections.length > 0
             ? rowSections
             : null;
         },
       });
     }
-    return await readRowSections(tx, decision);
+    return await readRowSections(reads, decision);
   }, decisionId);
 
 /** The canonical publisher's stored AST, text and normalized sections resolve once. */
 const readHostDecisionBody = async ({
-  tx,
+  reads,
   decision,
   decisionId,
   astProjection,
   textFields,
   readTombstones,
 }: ResolveDecisionBodyOptions) => {
-  const payloadReaders = decisionPayloadReaders(tx, decision);
+  const payloadReaders = decisionPayloadReaders(reads, decision);
   const astRead = await resolveAst({
     decision,
     pgAst: null,
@@ -617,7 +674,7 @@ const readHostDecisionBody = async ({
         textS3Key: decision.textS3Key,
         contentHash: decision.contentHash,
         decisionId,
-        tx,
+        reads,
         readTombstones,
       });
   const fulltext = textRead.payload;
@@ -632,7 +689,7 @@ const readHostDecisionBody = async ({
   let hostSectionsPresent = false;
   if (!hostAstIsUsable && !fulltext && decisionTextShown(decision)) {
     const hostSections = await readHostSections({
-      tx,
+      reads,
       decision,
       decisionId,
       readTombstones,
@@ -660,17 +717,16 @@ const readHostDecisionBody = async ({
 
 /** One selection owner for API, MCP and human readers; host payloads win. */
 const resolveDecisionBodyBaseline = async ({
-  tx,
+  reads,
   decision,
   decisionId,
   astProjection,
   textFields,
   readTombstones,
 }: ResolveDecisionBodyOptions) => {
-  const collectionSelection = await readCollectionPublications({
-    tx,
-    decisionId,
-  });
+  const collectionSelection = await reads.read(
+    async (tx) => await readCollectionPublications({ tx, decisionId }),
+  );
   const collectionContext = canonicalCollectionBodyContextOf({
     selection: collectionSelection,
     source: decision.source,
@@ -678,7 +734,7 @@ const resolveDecisionBodyBaseline = async ({
     sourceObservedAt: decision.sourceObservedAt,
   });
   const host = await readHostDecisionBody({
-    tx,
+    reads,
     decision,
     decisionId,
     astProjection,
@@ -720,7 +776,7 @@ const resolveDecisionBodyBaseline = async ({
 
     collectionAttempted = true;
     const collection = await readCollectionBody({
-      tx,
+      tx: NO_TRANSACTION,
       decisionId,
       selection: collectionSelection,
       identity: {
@@ -791,7 +847,8 @@ const resolveDecisionBodyBaseline = async ({
   });
   return {
     hostTextAttempted: host.hostTextAttempted,
-    supplement: { collectionSelection, collectionAttempted, selectedFromHost },
+    collectionSelection,
+    supplement: { collectionAttempted, selectedFromHost },
     bodyPayload,
     documentAst:
       readerAst !== null && astProjection === "wire"
@@ -818,13 +875,12 @@ type BaselineDecisionBody = Awaited<
 const supplementCollectionBody = async (
   baseline: Omit<BaselineDecisionBody, "supplement">,
   options: ResolveDecisionBodyOptions,
-  selection: BaselineDecisionBody["supplement"]["collectionSelection"],
 ) => {
-  const { decision, decisionId, tx, textFields, astProjection } = options;
+  const { decision, decisionId, textFields, astProjection } = options;
   const collection = await readCollectionBody({
-    tx,
+    tx: NO_TRANSACTION,
     decisionId,
-    selection,
+    selection: baseline.collectionSelection,
     identity: {
       caseNumber: decision.caseNumber,
       ecli: decision.ecli ?? undefined,
@@ -885,14 +941,14 @@ const supplementEmptyDecisionBody = async (
   options: ResolveDecisionBodyOptions,
   supplement: BaselineDecisionBody["supplement"],
 ) => {
-  const { decision, decisionId, tx, readTombstones } = options;
+  const { decision, decisionId, reads, readTombstones } = options;
   const hostTextRead = await resolveFulltext({
     availability: decision,
     generation: decision.versionTimestamp,
     textS3Key: decision.textS3Key,
     contentHash: decision.contentHash,
     decisionId,
-    tx,
+    reads,
     readTombstones,
     timeoutMs: requestBoundedTimeoutMs(2000),
   });
@@ -920,24 +976,23 @@ const supplementEmptyDecisionBody = async (
   if (supplement.collectionAttempted) {
     return baseline;
   }
-  return await supplementCollectionBody(
-    baseline,
-    options,
-    supplement.collectionSelection,
-  );
+  return await supplementCollectionBody(baseline, options);
 };
 
 /** Select exactly as before; additions can only fill an empty selected body. */
 const resolveDecisionBody = async (
   input: Omit<ResolveDecisionBodyOptions, "readTombstones">,
 ) => {
-  const { decision, tx } = input;
-  // Read both addresses once using the transaction already held by the reader.
+  const { decision, reads } = input;
+  // Read both addresses once, through the reader's own database reads.
   const readTombstones = await prefetchCorpusTombstones(
     [decision.astS3Key, decision.textS3Key].filter(
       (key): key is string => key !== null,
     ),
-    corpusTombstoneReaderForTx(tx),
+    async (locations) =>
+      await reads.read(
+        async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+      ),
   );
   const options = { ...input, readTombstones };
   const { supplement, ...baseline } =
@@ -952,15 +1007,14 @@ const resolveDecisionBody = async (
   ) {
     return baseline;
   }
-  // A savepoint keeps a failed optional statement from aborting the read
-  // transaction the remaining reads share.
-  const attempt = await withExecutorSavepoint(options.tx, async () => ({
-    type: "commit",
-    value: await supplementEmptyDecisionBody(baseline, options, supplement),
-  }));
+  const attempt = await reads.attempt(
+    async () =>
+      await supplementEmptyDecisionBody(baseline, options, supplement),
+  );
   if (Result.isOk(attempt)) {
     return attempt.value;
   }
+  getPublicReadSignal()?.throwIfAborted();
   reportDecisionPayloadReadFailure(
     attempt.error,
     options.decisionId,
@@ -1080,7 +1134,7 @@ const readPublisherFields = (
 const selectedBodyText = ({
   body,
   decision,
-}: ReaderDocumentStateOptions): SelectedBodyText => {
+}: Pick<ReaderDocumentStateOptions, "body" | "decision">): SelectedBodyText => {
   if (!decisionTextShown(decision)) {
     return { type: "unavailable", reason: "withheld" };
   }
@@ -1177,7 +1231,7 @@ const readProvisionMetadata = async ({
           textS3Key: decision.textS3Key,
           contentHash: decision.contentHash,
           decisionId,
-          tx,
+          reads: bodyReadsWithin(tx),
           readTombstones: corpusTombstoneReaderForTx(tx),
           timeoutMs: requestBoundedTimeoutMs(2000),
         }),
@@ -1355,7 +1409,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       timing.relatedMs = Math.round(bodyStart - relatedStart);
     }
     const resolvedBody = await resolveDecisionBody({
-      tx,
+      reads: bodyReadsWithin(tx),
       decision,
       decisionId,
       astProjection,
@@ -1558,6 +1612,9 @@ export const containPayloadUnavailable = async <TPayload>(
   if (Result.isOk(outcome)) {
     return { payload: outcome.value, unavailable: false };
   }
+  // A cancelled read says nothing about the payload, and no other copy of it
+  // is worth reading: the scope that was cancelled answers for it.
+  getPublicReadSignal()?.throwIfAborted();
 
   const failure = classifyCorpusReadFailure(outcome.error);
   // An invalid stored payload and a member the store does not serve use the
@@ -1876,7 +1933,7 @@ type ResolveFulltextInput = {
   textS3Key: string | null;
   contentHash: string | null;
   decisionId: SafeId<"caseLawDecision">;
-  tx: CaseLawPublicReadTransaction;
+  reads: DecisionBodyReads;
   readTombstones: CorpusTombstoneReader;
   timeoutMs?: number;
 };
@@ -1887,16 +1944,19 @@ const resolveFulltext = async ({
   textS3Key,
   contentHash,
   decisionId,
-  tx,
+  reads,
   readTombstones,
   timeoutMs,
 }: ResolveFulltextInput): Promise<CorpusReadOutcome<string>> => {
   const postgresFulltext = async (): Promise<string | null> => {
-    const [fallback] = await tx
-      .select({ fulltext: publishedCaseLawDecisions.fulltext })
-      .from(publishedCaseLawDecisions)
-      .where(eq(publishedCaseLawDecisions.id, decisionId))
-      .limit(1);
+    const [fallback] = await reads.read(
+      async (tx) =>
+        await tx
+          .select({ fulltext: publishedCaseLawDecisions.fulltext })
+          .from(publishedCaseLawDecisions)
+          .where(eq(publishedCaseLawDecisions.id, decisionId))
+          .limit(1),
+    );
     return fallback?.fulltext ?? null;
   };
 
@@ -1928,4 +1988,197 @@ const resolveFulltext = async ({
       }),
     decisionId,
   );
+};
+
+/**
+ * Time the store may take for one body, database reads not counted: they have
+ * deadlines of their own, and a wait for a connection says nothing about it.
+ */
+const storeStopwatch = (limitMs: number) => {
+  const controller = new AbortController();
+  let leftMs = limitMs;
+  let startedAt = 0;
+  let databaseReads = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    clearTimeout(timer);
+    leftMs -= performance.now() - startedAt;
+  };
+  const start = () => {
+    startedAt = performance.now();
+    timer = setTimeout(
+      () =>
+        controller.abort(
+          new DOMException("Decision body read timed out", "TimeoutError"),
+        ),
+      Math.max(0, leftMs),
+    );
+  };
+  return {
+    signal: controller.signal,
+    start,
+    stop,
+    paused: async <T>(run: () => Promise<T>): Promise<T> => {
+      if (databaseReads === 0) {
+        stop();
+      }
+      databaseReads += 1;
+      try {
+        return await run();
+      } finally {
+        databaseReads -= 1;
+        if (databaseReads === 0) {
+          start();
+        }
+      }
+    },
+  };
+};
+
+type ReadDetachedBodyOptions = Omit<
+  Parameters<typeof resolveDecisionBody>[0],
+  "reads" | "astProjection"
+> & { caseLawDb: CaseLawPublicReadDb; storeTimeoutMs: number };
+
+/** The page's body, read while no database connection waits for the store. */
+const readDetachedBody = async ({
+  caseLawDb,
+  storeTimeoutMs,
+  ...options
+}: ReadDetachedBodyOptions) => {
+  const stopwatch = storeStopwatch(storeTimeoutMs);
+  stopwatch.start();
+  const outcome = await runWithPublicReadScope(
+    {
+      budgetMs: getPublicReadStatementTimeoutMs() ?? storeTimeoutMs,
+      signal: stopwatch.signal,
+    },
+    async () => {
+      try {
+        return await resolveDecisionBody({
+          ...options,
+          astProjection: "internal",
+          reads: {
+            read: async (run) =>
+              await stopwatch.paused(async () => await caseLawDb(run)),
+            attempt: async (run) =>
+              await Result.tryPromise({ try: run, catch: (cause) => cause }),
+          },
+        });
+      } finally {
+        stopwatch.stop();
+      }
+    },
+  );
+  getPublicReadSignal()?.throwIfAborted();
+  if (stopwatch.signal.aborted) {
+    return { type: "too-slow" } as const;
+  }
+  return outcome.isErr()
+    ? abortTransaction(outcome.error)
+    : ({ type: "read", body: outcome.value } as const);
+};
+
+type ReadPublicDecisionBodyOptions = {
+  caseLawDb: CaseLawPublicReadDb;
+  decisionId: SafeId<"caseLawDecision">;
+  storeTimeoutMs: number;
+};
+
+/**
+ * The body a decision's page shows, for a surface that shows only an excerpt.
+ * The gate, the choice of text and the completion check are the page's own.
+ * `too-slow` says the text may be shown and the store did not answer in time.
+ */
+export const readPublicDecisionBody = async ({
+  caseLawDb,
+  decisionId: requestedId,
+  storeTimeoutMs,
+}: ReadPublicDecisionBodyOptions) => {
+  const prepared = await withRedistributableSubject(
+    caseLawDb,
+    "pages",
+    { kind: "id", id: requestedId },
+    async (subject) => {
+      const decision = await readDecisionRecord(subject);
+      const completion = await readDecisionTextCompletion({
+        tx: subject.tx,
+        decisionId: subject.id,
+        countries: subject.countries,
+      });
+      return decision === undefined || completion === undefined
+        ? null
+        : { decision, completion, countries: subject.countries };
+    },
+  );
+  if (prepared === null) {
+    return null;
+  }
+  const { decision, completion, countries } = prepared;
+  const decisionId = decision.id;
+  const withheld = { decision, text: { type: "withheld" } } as const;
+  if (checkDecisionTextCompletion(completion, completion).type !== "eligible") {
+    return withheld;
+  }
+  const source =
+    decision.source ?? panic("Case-law decision has no source relation");
+  const { textFields } = readPublisherFields(
+    shownDecisionMetadata(decision),
+    source.adapterKey,
+  );
+  const resolved = await readDetachedBody({
+    caseLawDb,
+    decision,
+    decisionId,
+    textFields,
+    storeTimeoutMs,
+  });
+  const collection =
+    resolved.type === "read" && resolved.body.bodySource.textSource !== "host"
+      ? resolved.body.collectionSelection
+      : null;
+  const current = await readDecisionTextCompletionSafely(
+    async () =>
+      await caseLawDb(async (tx) => ({
+        completion: await readDecisionTextCompletion({
+          tx,
+          decisionId,
+          countries,
+        }),
+        // The fingerprint covers the decision's own row, not a collection's.
+        collection:
+          collection === null
+            ? null
+            : await readCollectionPublications({ tx, decisionId }),
+      })),
+  );
+  if (
+    current.isErr() ||
+    checkDecisionTextCompletion(completion, current.value.completion).type !==
+      "eligible" ||
+    JSON.stringify(current.value.collection) !== JSON.stringify(collection)
+  ) {
+    return withheld;
+  }
+  if (resolved.type === "too-slow") {
+    return { decision, text: { type: "too-slow" } } as const;
+  }
+  const { body } = resolved;
+  const selected = selectedBodyText({ body, decision });
+  return {
+    decision,
+    text: {
+      type: "shown",
+      read: withResolvedDecisionBody(
+        {
+          documentAst: hasReadableAst(body.documentAst)
+            ? body.documentAst
+            : null,
+          fulltext: selected.type === "text" ? selected.text : null,
+          textFields,
+        },
+        body.bodyPayload,
+      ),
+    },
+  } as const;
 };
