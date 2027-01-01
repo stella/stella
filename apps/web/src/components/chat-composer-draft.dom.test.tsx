@@ -1034,3 +1034,248 @@ test("sign-out asks about the last keystroke before the draft store catches up",
 test("switching organizations asks about the last keystroke before the draft store catches up", async () => {
   await checkLastKeystroke("organization");
 });
+
+test("the credential warning of an ordinary message ends with its chat", async () => {
+  const { controller, switchTo, ui } = await mount(firstThread);
+  const sent: ChatInputDraft[] = [];
+  const send = async () =>
+    await controller().submit((draft) => {
+      sent.push(draft);
+      return CHAT_SEND_SENT;
+    });
+  const bindHandler = () => {
+    act(() => controller().setSubmitHandler(send));
+  };
+  const pressAnyway = async () =>
+    await act(async () => {
+      for (const button of ui.queryAllByRole("button", {
+        name: messages.chat.credentialSendAction,
+      })) {
+        fireEvent.click(button);
+      }
+    });
+  type(controller(), SECRET_PROMPT);
+  bindHandler();
+  await act(send);
+  expect(sent).toEqual([]);
+  await waitFor(() =>
+    expect(
+      ui.queryAllByRole("button", { name: messages.chat.credentialSendAction })
+        .length,
+    ).toBe(1),
+  );
+
+  switchTo(secondThread);
+  bindHandler();
+  type(controller(), "Half a thought");
+  await pressAnyway();
+  expect(sent).toEqual([]);
+  expect(controller().editor?.getText()).toBe("Half a thought");
+
+  // The confirmation did not stay behind either: this chat is checked itself.
+  type(controller(), ` ${SECRET_PROMPT}`);
+  await act(send);
+  expect(sent).toEqual([]);
+
+  switchTo(firstThread);
+  expect(controller().editor?.getText()).toBe(SECRET_PROMPT);
+});
+
+test.each([
+  { name: "an empty chat", second: "", first: "Words of the first chat" },
+  {
+    name: "a chat with a draft",
+    second: "Words of the second chat",
+    first: "Words of the first chat",
+  },
+])(
+  "undo and redo in $name never bring back words of another chat",
+  async ({ first, second }) => {
+    const { controller, switchTo, ui } = await mount(secondThread);
+    if (second !== "") {
+      type(controller(), second);
+    }
+    switchTo(firstThread);
+    type(controller(), first);
+    switchTo(secondThread);
+    for (const _ of [1, 2, 3]) {
+      act(() => {
+        controller().editor?.commands.undo();
+      });
+      expect(controller().editor?.getText()).not.toContain(first);
+    }
+    expect(controller().editor?.getText()).toBe(second);
+    // What is typed here afterwards can still be undone here.
+    type(controller(), " and more");
+    act(() => {
+      controller().editor?.commands.undo();
+    });
+    expect(controller().editor?.getText()).toBe(second);
+    ui.unmount();
+    expect(storedText(secondKey) ?? "").toBe(second);
+    expect(storedText(firstKey)).toBe(first);
+  },
+);
+
+const undoIn = (controller: ChatEditorController) => {
+  act(() => {
+    getLiveEditor(controller.editor)?.commands.undo();
+  });
+};
+const redoIn = (controller: ChatEditorController) => {
+  act(() => {
+    getLiveEditor(controller.editor)?.commands.redo();
+  });
+};
+const PASSAGE_TEXT = "The added passage";
+
+test("undo and redo stay in their chat on the way there and back", async () => {
+  const { controller, switchTo, ui } = await mount(firstThread);
+  type(controller(), "Words of the first chat");
+  // Leaves a step to redo behind.
+  undoIn(controller());
+  expect(controller().editor?.getText()).toBe("");
+  redoIn(controller());
+  type(controller(), ", then more");
+  undoIn(controller());
+
+  switchTo(secondThread);
+  for (const step of [redoIn, undoIn, redoIn]) {
+    step(controller());
+    expect(controller().editor?.getText()).toBe("");
+  }
+  type(controller(), "Words of the second chat");
+
+  const back = [
+    { own: "Words of the first chat", thread: firstThread },
+    { own: "Words of the second chat", thread: secondThread },
+    { own: "Words of the first chat", thread: firstThread },
+  ];
+  for (const { own, thread } of back) {
+    switchTo(thread);
+    for (const step of [undoIn, undoIn, redoIn, redoIn, redoIn]) {
+      step(controller());
+      expect(controller().editor?.getText()).toBe(own);
+    }
+  }
+  ui.unmount();
+  expect(storedText(firstKey)).toBe("Words of the first chat");
+  expect(storedText(secondKey)).toBe("Words of the second chat");
+});
+
+test("a passage added to a chat can be undone there, and nothing of the chat before it comes back", async () => {
+  const { controller, manager, switchTo, ui } = await mount(firstThread);
+  type(controller(), "Words of the first chat");
+  // Added while the other chat is open, then that chat is opened.
+  act(() => {
+    manager().appendParagraphToThread(secondThread, PASSAGE_TEXT);
+  });
+  switchTo(secondThread);
+  for (const step of [undoIn, undoIn, redoIn, redoIn]) {
+    step(controller());
+    expect(controller().editor?.getText()).toBe(PASSAGE_TEXT);
+  }
+  // Added to the open chat: one step of its own, and the last one.
+  act(() => {
+    manager().appendParagraphToThread(secondThread, "Another one");
+  });
+  expect(controller().editor?.getText()).toContain("Another one");
+  undoIn(controller());
+  expect(controller().editor?.getText()).toBe(PASSAGE_TEXT);
+  undoIn(controller());
+  expect(controller().editor?.getText()).toBe(PASSAGE_TEXT);
+  redoIn(controller());
+  expect(controller().editor?.getText()).toContain("Another one");
+  ui.unmount();
+  expect(storedText(firstKey)).toBe("Words of the first chat");
+  expect(storedText(secondKey)).not.toContain("Words of the first chat");
+});
+
+test("the credential warning of an ordinary message holds for the text it was shown for", async () => {
+  const { controller, ui } = await mount(firstThread);
+  const sent: string[] = [];
+  const send = async () =>
+    await controller().submit(({ html }) => {
+      sent.push(html);
+      return CHAT_SEND_SENT;
+    });
+  const anyway = () =>
+    ui.queryAllByRole("button", { name: messages.chat.credentialSendAction });
+  act(() => controller().setSubmitHandler(send));
+  type(controller(), SECRET_PROMPT);
+  await act(send);
+  await waitFor(() => expect(anyway().length).toBe(1));
+  const [shownFirst] = anyway();
+
+  // The text changes under the open warning: that warning is over.
+  type(controller(), " and more");
+  await act(async () => {
+    fireEvent.click(shownFirst ?? panic("Expected the warning's action"));
+  });
+  expect(sent).toEqual([]);
+
+  // The new text is warned about itself, and goes out once confirmed.
+  await act(send);
+  expect(sent).toEqual([]);
+  await waitFor(() => expect(anyway().length).toBeGreaterThan(0));
+  await act(async () => {
+    fireEvent.click(anyway().at(-1) ?? panic("Expected the warning's action"));
+  });
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent.at(0)).toContain("and more");
+});
+
+test.each([
+  { name: "an empty chat", second: "" },
+  { name: "a chat with a draft", second: "Words of the second chat" },
+])(
+  "pressing undo and then send in $name sends nothing of the chat before it",
+  async ({ second }) => {
+    const first = "Words of the first chat";
+    const { controller, switchTo, ui } = await mount(secondThread);
+    if (second !== "") {
+      type(controller(), second);
+    }
+    switchTo(firstThread);
+    type(controller(), first);
+    switchTo(secondThread);
+    const sent: string[] = [];
+    undoIn(controller());
+    await act(
+      async () =>
+        await controller().submit(({ html }) => {
+          sent.push(html);
+          return CHAT_SEND_SENT;
+        }),
+    );
+    expect(sent.join("")).not.toContain(first);
+    expect(sent).toHaveLength(second === "" ? 0 : 1);
+    expect(sent.join("")).toContain(second);
+    ui.unmount();
+    expect(storedText(firstKey)).toBe(first);
+  },
+);
+
+test("opening a chat, undo and redo leave every stored draft as it is", async () => {
+  const { controller, switchTo, ui } = await mount(firstThread);
+  type(controller(), "Words of the first chat");
+  switchTo(secondThread);
+  type(controller(), "A draft stored earlier, whatever it says");
+  switchTo(firstThread);
+  const stored = () =>
+    JSON.stringify([
+      useChatDraftStore.getState().getDraft(firstKey)?.doc,
+      useChatDraftStore.getState().getDraft(secondKey)?.doc,
+    ]);
+  const before = stored();
+  expect(before).toContain("A draft stored earlier, whatever it says");
+  for (const thread of [secondThread, firstThread, secondThread]) {
+    switchTo(thread);
+    for (const step of [undoIn, redoIn]) {
+      step(controller());
+    }
+    expect(stored()).toBe(before);
+  }
+  ui.unmount();
+  expect(stored()).toBe(before);
+});

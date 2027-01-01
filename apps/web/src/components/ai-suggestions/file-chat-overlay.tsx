@@ -2040,6 +2040,14 @@ const OpenFileChatOverlay = ({
     }
     return canSubmitWithCurrentDocxSnapshot();
   });
+  // Asked again when a held follow-up goes out: the document may have changed
+  // while its warning was open.
+  const canSubmitFollowUp = useLatestCallback(
+    (): boolean =>
+      !isDraftChatFrozen() &&
+      !readerTargetPending &&
+      canSubmitWithCurrentDocxSnapshot(),
+  );
   const handleComposerSubmit = useLatestCallback(
     async ({
       prompt,
@@ -2219,11 +2227,7 @@ const OpenFileChatOverlay = ({
                   // Mirror the PromptBar send guard: when an editable DOCX's
                   // edit snapshot isn't ready, block the follow-up send too
                   // so the model never sees one without current edit context.
-                  if (
-                    isDraftChatFrozen() ||
-                    readerTargetPending ||
-                    !canSubmitWithCurrentDocxSnapshot()
-                  ) {
+                  if (!canSubmitFollowUp()) {
                     return;
                   }
                   const destination = sendDestinationOf(
@@ -2234,6 +2238,9 @@ const OpenFileChatOverlay = ({
                     editorController.sendPrompt(
                       composerStoredMarkdown(prompt),
                       async (draft) => {
+                        if (!canSubmitFollowUp()) {
+                          return CHAT_SEND_KEPT;
+                        }
                         const runTarget = await sendGate.ensureAvailable();
                         if (runTarget === null) {
                           return CHAT_SEND_KEPT;
