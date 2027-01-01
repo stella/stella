@@ -174,14 +174,18 @@ const JurisdictionFilter = ({
   selected,
 }: JurisdictionFilterProps) => {
   const t = useTranslations();
+  const format = useFormatter();
   const [query, setQuery] = useState("");
   const fieldRef = useRef<HTMLInputElement>(null);
+  const isNarrowed = selected.size > 0;
+  const chosen = [...selected].toSorted().join(", ");
+  const name = t("onboarding.stepJurisdiction");
   return (
     <Popover>
       <PopoverTrigger
         render={
           <Button
-            aria-label={t("onboarding.stepJurisdiction")}
+            aria-label={isNarrowed ? `${name}: ${chosen}` : name}
             size="xs"
             variant="ghost"
           />
@@ -190,13 +194,17 @@ const JurisdictionFilter = ({
         <GlobeIcon />
         <CollectionMenuTriggerContent
           label={
-            <TruncatedText className="max-w-24">
-              <bdi>
-                {selected.size === 0
-                  ? t("common.all")
-                  : [...selected].toSorted().join(", ")}
-              </bdi>
-            </TruncatedText>
+            <>
+              {/* A narrow row says how many are chosen, a wide one which. */}
+              {isNarrowed && (
+                <span className="tabular-nums @xl/collection-toolbar:hidden">
+                  {format.number(selected.size)}
+                </span>
+              )}
+              <TruncatedText className="hidden max-w-24 @xl/collection-toolbar:inline-block">
+                <bdi>{isNarrowed ? chosen : t("common.all")}</bdi>
+              </TruncatedText>
+            </>
           }
         />
       </PopoverTrigger>

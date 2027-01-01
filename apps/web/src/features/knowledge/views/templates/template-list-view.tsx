@@ -229,9 +229,10 @@ const TemplateListView = ({
                   className="min-w-0 shrink max-md:hidden"
                   onClick={() => setTagFilter(null)}
                   size="xs"
+                  tooltip={<bdi>{tagFilter}</bdi>}
                   variant="muted"
                 >
-                  <TruncatedText className="max-w-40" dir="auto">
+                  <TruncatedText className="max-w-40" dir="auto" hint={false}>
                     {tagFilter}
                   </TruncatedText>
                   <XIcon />

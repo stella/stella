@@ -43,11 +43,12 @@ export const TemplateListHeading = () => (
   </h1>
 );
 
-/** The import button's content: the glyph, and its name in a wide row. */
+/** The import button's content: the glyph, and its name in the widest row,
+ *  so a chosen tag and the search keep their room. */
 export const TemplateImportContent = ({ label }: { label: ReactNode }) => (
   <>
     <UploadIcon />
-    <span className="hidden @xl/collection-toolbar:inline">{label}</span>
+    <span className="hidden @2xl/collection-toolbar:inline">{label}</span>
   </>
 );
 

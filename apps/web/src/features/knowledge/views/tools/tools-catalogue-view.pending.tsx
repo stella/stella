@@ -148,7 +148,11 @@ export const ToolsCataloguePending = ({
           <ButtonFace size="xs" variant="ghost">
             <GlobeIcon />
             <CollectionMenuTriggerContent
-              label={<InlineSkeleton className="h-3 w-8" />}
+              label={
+                <span className="hidden @xl/collection-toolbar:inline">
+                  <InlineSkeleton className="h-3 w-8" />
+                </span>
+              }
             />
           </ButtonFace>
         }
