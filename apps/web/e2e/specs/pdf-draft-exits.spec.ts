@@ -346,6 +346,39 @@ test("sending a PDF chat question publishes the typed line before sending", asyn
   expect(sent).toEqual([{ entityId, fileFieldId: publishedField }]);
 });
 
+test("chat uses the original PDF when undo leaves nothing to publish", async ({
+  page,
+  request,
+}) => {
+  const { draft, entityId, fieldId, history } = await typeDraft(page, request);
+  const checkpoint = page.waitForResponse(
+    (response) =>
+      response.ok() && checkpointRoute.test(new URL(response.url()).pathname),
+    ready,
+  );
+  await draft.press("Enter");
+  await checkpoint;
+  await page.keyboard.press("Control+z");
+  await expect(
+    page.locator("[data-text-layer] span", { hasText: original }).first(),
+  ).toBeVisible(ready);
+  const { sent, prompt, send } = await mockFileChat(page);
+  await prompt.fill(QUESTION, ready);
+  const finished = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname.endsWith("/finalize") &&
+      response.request().method() === "POST",
+    ready,
+  );
+  await send.click(ready);
+  expect(await (await finished).json()).toMatchObject({
+    outcome: "no_changes",
+  });
+  await expect.poll(() => sent.length, ready).toBe(1);
+  expect(sent).toEqual([{ entityId, fileFieldId: fieldId }]);
+  expect((await history()).versions).toHaveLength(1);
+});
+
 test("a refused PDF checkpoint keeps the chat question in the composer", async ({
   page,
   request,

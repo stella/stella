@@ -760,6 +760,21 @@ const FileChatOverlayInner = (props: FileChatOverlayInnerProps) => (
   </ChatThreadGate>
 );
 
+type PreparedPdf = { shown: string; saved: string };
+
+const sendWithPublishedField = async (
+  prepared: { current: PreparedPdf | null },
+  field: PreparedPdf,
+  send: () => Promise<ChatSendOutcome>,
+) => {
+  prepared.current = field;
+  try {
+    return await send();
+  } finally {
+    prepared.current = null;
+  }
+};
+
 const OpenFileChatOverlay = ({
   workspaceId,
   chatThreadId,
@@ -864,7 +879,7 @@ const OpenFileChatOverlay = ({
   const attentionPulseSeq = useReviewStore((state) =>
     activeFile ? state.chatInputPulse[activeFile.entityId] : undefined,
   );
-  const preparedPdf = useRef<{ shown: string; saved: string } | null>(null);
+  const preparedPdf = useRef<PreparedPdf | null>(null);
   const withCurrentFile = async (send: () => Promise<ChatSendOutcome>) => {
     const shown = activeFile?.fileFieldId;
     if (shown === undefined) {
@@ -880,12 +895,11 @@ const OpenFileChatOverlay = ({
         if (!documentOwner.isCurrent()) {
           return CHAT_SEND_KEPT;
         }
-        preparedPdf.current = { shown, saved: receipt.fieldId };
-        try {
-          return await send();
-        } finally {
-          preparedPdf.current = null;
-        }
+        return await sendWithPublishedField(
+          preparedPdf,
+          { shown, saved: receipt.fieldId },
+          send,
+        );
       },
     );
     return result ?? CHAT_SEND_KEPT;

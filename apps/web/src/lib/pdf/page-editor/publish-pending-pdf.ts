@@ -9,13 +9,15 @@ import { notifyUserProblem } from "@/lib/errors/user-toast";
 
 import type { InlinePdfReceipt, InlinePdfSource } from "./use-inline-pdf-save";
 
+type Publication = { receipt: InlinePdfReceipt | undefined };
 type PendingPdf = {
   source: InlinePdfSource;
   fieldId: () => string;
-  publish: () => Promise<{
-    receipt: InlinePdfReceipt;
+  acquire: () => {
+    owner: Publication;
+    flush: () => Promise<boolean>;
     release: () => void;
-  } | null>;
+  } | null;
 };
 
 const byClient = new WeakMap<QueryClient, Set<PendingPdf>>();
@@ -51,12 +53,16 @@ export const withPublishedPdf = async <T>(
     );
     return null;
   }
-  const saved = await editor.publish();
+  const saved = editor.acquire();
   if (!saved) {
     return null;
   }
   try {
-    return await consume(saved.receipt);
+    if (!(await saved.flush())) {
+      return null;
+    }
+    // Undo back to the original closes the session without a new field.
+    return await consume(saved.owner.receipt);
   } finally {
     saved.release();
   }
@@ -73,7 +79,7 @@ export const usePdfPublication = ({
   onSaved: (receipt: InlinePdfReceipt) => void;
 }) => {
   const [held, setHeld] = useState(false);
-  const handoff = useRef<{ receipt: InlinePdfReceipt | null } | null>(null);
+  const handoff = useRef<Publication | null>(null);
   const receive = (receipt: InlinePdfReceipt) => {
     if (handoff.current) {
       handoff.current.receipt = receipt;
@@ -81,11 +87,11 @@ export const usePdfPublication = ({
       onSaved(receipt);
     }
   };
-  const acquire = async (flush: () => Promise<boolean>) => {
+  const acquire = (flush: () => Promise<boolean>) => {
     if (handoff.current) {
       return null;
     }
-    const owner: { receipt: InlinePdfReceipt | null } = { receipt: null };
+    const owner: Publication = { receipt: undefined };
     handoff.current = owner;
     setHeld(true);
     const release = () => {
@@ -98,18 +104,7 @@ export const usePdfPublication = ({
       }
       setHeld(false);
     };
-    let ready = false;
-    try {
-      if (!(await flush()) || !owner.receipt) {
-        return null;
-      }
-      ready = true;
-      return { receipt: owner.receipt, release };
-    } finally {
-      if (!ready) {
-        release();
-      }
-    }
+    return { owner, flush, release };
   };
   return { held, receive, acquire, source };
 };
@@ -126,20 +121,18 @@ export const usePendingPdf = ({
   savedFieldId: { current: string };
 }) => {
   const client = useQueryClient();
-  const publish = useLatestCallback(
-    async () => await publication.acquire(flush),
-  );
+  const acquire = useLatestCallback(() => publication.acquire(flush));
   const { source } = publication;
   useLayoutSyncEffect(() => {
     if (!dirty) {
       return undefined;
     }
-    const entry = { source, fieldId: () => savedFieldId.current, publish };
+    const entry = { source, fieldId: () => savedFieldId.current, acquire };
     const pending = byClient.get(client) ?? new Set<PendingPdf>();
     pending.add(entry);
     byClient.set(client, pending);
     return () => {
       pending.delete(entry);
     };
-  }, [client, dirty, publish, savedFieldId, source]);
+  }, [client, dirty, acquire, savedFieldId, source]);
 };
