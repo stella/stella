@@ -1,5 +1,6 @@
 // parser-output-unchanged: [at-findok] The fiscal reader uses only the layout and comparison functions, which stay as they are.
 // parser-output-unchanged: [at-findok] Margin numbers, list depth, tables, and em handling only affect readRisContent, not compareTextFidelity or normalizeInlineLayout.
+// parser-output-unchanged: [at-findok] Zero-height table rows only affect readRisContent, which the fiscal reader does not use.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
