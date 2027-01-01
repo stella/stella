@@ -5,9 +5,12 @@ import type { Page } from "@playwright/test";
 import { toSafeId } from "@stll/api-contract/safe-id";
 
 import { getStorageKey } from "../../src/consts";
+import { watchApiActivity } from "../helpers/network";
 import { apiJson, respond } from "../helpers/route-mock";
 import type { ApiOk } from "../helpers/route-mock";
+import { waitForStableGeometry } from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
+import { sweepViewSwitch } from "../helpers/view-switch-sweep";
 
 type Templates = ApiOk<"v1/templates", "get">;
 
@@ -113,6 +116,28 @@ const misfits = async (page: Page, rows: Row[]) =>
       return found;
     }, rows);
 
+/** Every action in the row's end slot is named at every width, also where
+ *  only its icon shows. */
+const expectNamedActions = async (page: Page, path: string) => {
+  const end = page.locator("[data-collection-toolbar-end]:visible");
+  for (const width of ROW_WIDTHS) {
+    await end.evaluate((slot, rowWidth) => {
+      if (slot.parentElement !== null) {
+        slot.parentElement.style.width =
+          rowWidth === null ? "" : `${String(rowWidth)}px`;
+      }
+    }, width);
+    for (const action of await end
+      .locator("button, a")
+      .filter({ visible: true })
+      .all()) {
+      await expect
+        .soft(action, `${path} at ${String(width)}`)
+        .toHaveAccessibleName(/\S/u);
+    }
+  }
+};
+
 test.use({ viewport: { width: 1280, height: 800 } });
 
 const openSidePanel = async (page: Page, lang: string) => {
@@ -175,6 +200,7 @@ for (const lang of ["cs", "de"]) {
       expect
         .soft(await misfits(page, rowsWithSearch(minSearchWidth)), path)
         .toEqual([]);
+      await expectNamedActions(page, path);
     }
   });
 }
@@ -233,5 +259,40 @@ for (const { lang, kind } of [
         .getByRole("button", { name: LONG_TAG }),
     ).toBeVisible();
     expect.soft(await misfits(page, FILTERED_ROWS), "templates").toEqual([]);
+  });
+}
+
+/** Wide enough for every German tab beside the other controls. */
+const WIDEST_SWEPT_ROW = 1500;
+const SWEEP_STEP_PX = 8;
+
+for (const path of ["/knowledge", "/knowledge/library", "/knowledge/tools"]) {
+  test(`${path} changes between tabs and menu without flicker`, async ({
+    page,
+  }) => {
+    const api = watchApiActivity(page);
+    await openSidePanel(page, "de");
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    await toolbarReady(page);
+    // A count that arrives later widens its tab, which would move the change.
+    expect(
+      await api.waitForQuiet({
+        idleMs: 500,
+        minimumObservationMs: 1000,
+        timeoutMs: 20_000,
+      }),
+    ).toBe("idle");
+    api.detach();
+    const end = page.locator("[data-collection-toolbar-end]:visible");
+    await waitForStableGeometry(page, end.locator(".."));
+    const { forms, problems } = await sweepViewSwitch(end, {
+      stepPx: SWEEP_STEP_PX,
+      stops: [
+        ...ROW_WIDTHS.filter((width) => width !== null),
+        WIDEST_SWEPT_ROW,
+      ],
+    });
+    expect(problems).toEqual([]);
+    expect(forms, "the sweep saw both forms").toEqual(["menu", "tabs"]);
   });
 }
