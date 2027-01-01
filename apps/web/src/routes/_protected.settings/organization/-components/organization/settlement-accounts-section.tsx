@@ -53,6 +53,8 @@ import type {
   SettlementAccountCreateInput,
   SettlementAccountPatch,
 } from "@/lib/organization/seller-profiles";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
 
@@ -481,7 +483,6 @@ export const SettlementAccountsSection = ({
     type: "closed",
   });
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
 
   const mutateAccount = resourceMutation({
     mutation: "changeSettlementAccount",
@@ -489,15 +490,24 @@ export const SettlementAccountsSection = ({
     scope: { type: "organization" },
     mutationFn: sendSettlementAccountCommand,
   });
+  const mutation = useSettingsMutation({
+    exceptionScope: (command) => ({
+      type: "handler",
+      handlerId: `settings.settlement-account.${command.type}`,
+    }),
+    mutationFn: mutateAccount,
+    saveOrder: SETTINGS_SAVE_ORDER.sellerProfiles(organizationId),
+  });
+  const busy = mutation.isPending;
 
   const runCommand = async (command: SettlementAccountCommand) => {
     if (busy) {
       return;
     }
-    setBusy(true);
     setError(null);
-    const result = await Result.tryPromise(async () => mutateAccount(command));
-    setBusy(false);
+    const result = await Result.tryPromise(async () =>
+      mutation.mutateAsync(command),
+    );
     if (result.isErr()) {
       setError(result.error);
       return;

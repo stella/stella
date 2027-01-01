@@ -285,6 +285,7 @@ export type SettlementAccountCommand =
 
 export const sendSettlementAccountCommand = async (
   command: SettlementAccountCommand,
+  idempotentRequest: IdempotentRequest,
 ) => {
   const sellerProfileId = toSafeId<"sellerProfile">(command.sellerProfileId);
   if (command.type === "create") {
@@ -294,7 +295,13 @@ export const sendSettlementAccountCommand = async (
         unwrapApiResponse(
           await api["seller-profiles"]({ sellerProfileId }).accounts.post(
             command.values,
-            request,
+            {
+              ...request,
+              headers: {
+                "Idempotency-Key": idempotentRequest.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            },
           ),
         ),
     );

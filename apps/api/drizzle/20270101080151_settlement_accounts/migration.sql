@@ -37,10 +37,10 @@ CREATE POLICY "review_reset_owner_select" ON "settlement_accounts" AS PERMISSIVE
     AND organization_id = nullif(current_setting('app.correspondence_review_reset_organization_id', true), ''));--> statement-breakpoint
 CREATE POLICY "review_reset_owner_delete" ON "settlement_accounts" AS PERMISSIVE FOR DELETE TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.settlement_accounts'::regclass)
     AND organization_id = nullif(current_setting('app.correspondence_review_reset_organization_id', true), ''));--> statement-breakpoint
-CREATE POLICY "organization_select" ON "settlement_accounts" AS PERMISSIVE FOR SELECT TO "stella" USING (organization_id = current_setting('app.organization_id', true));--> statement-breakpoint
-CREATE POLICY "organization_insert" ON "settlement_accounts" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK (organization_id = current_setting('app.organization_id', true));--> statement-breakpoint
-CREATE POLICY "organization_update" ON "settlement_accounts" AS PERMISSIVE FOR UPDATE TO "stella" USING (organization_id = current_setting('app.organization_id', true));--> statement-breakpoint
-CREATE POLICY "organization_delete" ON "settlement_accounts" AS PERMISSIVE FOR DELETE TO "stella" USING (organization_id = current_setting('app.organization_id', true));--> statement-breakpoint
+CREATE POLICY "organization_select" ON "settlement_accounts" AS PERMISSIVE FOR SELECT TO "stella" USING (organization_id = (select current_setting('app.organization_id', true)));--> statement-breakpoint
+CREATE POLICY "organization_insert" ON "settlement_accounts" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK (organization_id = (select current_setting('app.organization_id', true)));--> statement-breakpoint
+CREATE POLICY "organization_update" ON "settlement_accounts" AS PERMISSIVE FOR UPDATE TO "stella" USING (organization_id = (select current_setting('app.organization_id', true)));--> statement-breakpoint
+CREATE POLICY "organization_delete" ON "settlement_accounts" AS PERMISSIVE FOR DELETE TO "stella" USING (organization_id = (select current_setting('app.organization_id', true)));--> statement-breakpoint
 
 -- Invoice settlement account selection and first-finalize coordinate snapshot.
 ALTER TABLE "invoices" ADD COLUMN "settlement_account_id" uuid;--> statement-breakpoint

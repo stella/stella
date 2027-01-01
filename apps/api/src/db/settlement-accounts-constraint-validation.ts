@@ -4,7 +4,7 @@ import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
 export const SETTLEMENT_ACCOUNTS_MIGRATION =
-  "20261231050000_settlement_accounts";
+  "20270101080151_settlement_accounts";
 
 export const INVOICE_SETTLEMENT_CONSTRAINTS = [
   {

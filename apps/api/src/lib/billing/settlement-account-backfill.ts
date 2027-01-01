@@ -12,10 +12,10 @@ import {
 } from "@/api/lib/db/raw-transaction";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
-const SETTLEMENT_ACCOUNTS_MIGRATION = "20261231050000_settlement_accounts";
+const SETTLEMENT_ACCOUNTS_MIGRATION = "20270101080151_settlement_accounts";
 
 /**
- * Online backfills behind migration 20261231050000_settlement_accounts:
+ * Online backfills behind migration 20270101080151_settlement_accounts:
  *
  * 1. Create a default operating `settlement_accounts` row for every
  *    `seller_profiles` row that carries a valid `iban` and has no settlement

@@ -19,6 +19,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 const PAGE_SIZE = 5;
 
@@ -49,10 +50,15 @@ export const seedSettlementAccountScaling = async (
     role: "owner",
     createdAt: new Date(),
   });
+  const featureAccessSnapshot = enrolledTimeBillingSnapshot({
+    organizationId,
+    userId,
+  });
   const safeDb = createMembershipSafeDb(markRlsDatabase(db), {
     organizationId,
     serverValidatedWorkspaceIds: [],
     userId,
+    featureAccessSnapshot,
   });
   (
     await safeDb(async (tx) => {
@@ -85,6 +91,7 @@ export const seedSettlementAccountScaling = async (
     context: {
       user: { id: userId, email: `${userId}@example.test` },
       session: { activeOrganizationId: organizationId },
+      featureAccessSnapshot,
       safeDb,
       scopedDb: NO_DB,
       audit: createAuditRecorder({

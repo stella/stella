@@ -6,7 +6,7 @@ import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 
 const label = displayNameSchema({ maxLength: 128 });
-const bankName = v.pipe(v.string(), v.trim(), v.maxLength(256));
+const bankName = displayNameSchema({ maxLength: 256 });
 const iban = v.pipe(v.string(), v.minLength(15), v.maxLength(42));
 const bic = v.pipe(
   v.string(),

@@ -16446,7 +16446,7 @@
     "command": "DELETE",
     "roles": ["stella"],
     "permissive": "PERMISSIVE",
-    "using": "((organization_id)::text = current_setting('app.organization_id'::text, true))",
+    "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
     "withCheck": null
   },
   {
@@ -16457,7 +16457,7 @@
     "roles": ["stella"],
     "permissive": "PERMISSIVE",
     "using": null,
-    "withCheck": "((organization_id)::text = current_setting('app.organization_id'::text, true))"
+    "withCheck": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))"
   },
   {
     "schema": "public",
@@ -16466,7 +16466,7 @@
     "command": "SELECT",
     "roles": ["stella"],
     "permissive": "PERMISSIVE",
-    "using": "((organization_id)::text = current_setting('app.organization_id'::text, true))",
+    "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
     "withCheck": null
   },
   {
@@ -16476,7 +16476,7 @@
     "command": "UPDATE",
     "roles": ["stella"],
     "permissive": "PERMISSIVE",
-    "using": "((organization_id)::text = current_setting('app.organization_id'::text, true))",
+    "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
     "withCheck": null
   },
   {
