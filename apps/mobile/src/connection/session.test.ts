@@ -137,10 +137,10 @@ describe("access tokens", () => {
       store: memory.store,
     });
     expect(await token(source)).toBe("opaque");
-    expect(source.session()).toMatchObject({
-      refreshToken: "refresh-2",
-      organizationId: "org-a",
-    });
+    const known = { refreshToken: "refresh-2", organizationId: "org-a" };
+    expect(source.session()).toMatchObject(known);
+    // The next start of the app reads it from here.
+    expect(memory.stored()).toMatchObject(known);
   });
 
   test("the organization is learned once and never replaced", async () => {

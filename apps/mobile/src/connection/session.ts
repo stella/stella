@@ -271,6 +271,8 @@ export const createAccessTokenSource = ({
   readonly store: SessionStore;
 }): AccessTokenSource => {
   let current = session;
+  /** The session as the phone keeps it. */
+  let stored = session;
   let access = initialAccess;
   let refreshing:
     Promise<Result<string, SignedOutError | TokenError>> | undefined;
@@ -289,6 +291,7 @@ export const createAccessTokenSource = ({
       successor !== undefined &&
       sameSessionIdentity(successor, current);
     if (!adopted && sameSession && successor.refreshToken !== presented) {
+      stored = successor;
       current = {
         ...successor,
         organizationId: current.organizationId ?? successor.organizationId,
@@ -348,8 +351,8 @@ export const createAccessTokenSource = ({
         organizationOf(tokens.access_token, current.userId),
     };
     if (
-      next.refreshToken !== current.refreshToken ||
-      next.organizationId !== current.organizationId
+      next.refreshToken !== stored.refreshToken ||
+      next.organizationId !== stored.organizationId
     ) {
       current = next;
       const persisted = await Result.tryPromise({
@@ -368,6 +371,7 @@ export const createAccessTokenSource = ({
           new SignedOutError({ message: "The session is no longer current" }),
         );
       }
+      stored = next;
     }
     if (!store.isCurrent(generation)) {
       return Result.err(
