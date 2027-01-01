@@ -27,7 +27,11 @@ import {
   DECISION_TEXT_FIELD_KEYS,
   type DecisionTextFieldKey,
 } from "@stll/api-contract/case-law-text-field";
-import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  type AdapterKey,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   STORED_RAW_REPARSE_REJECTION,
   storedRawResultReader,
@@ -55,6 +59,7 @@ import {
   type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { CITATION_SCOPE_METADATA_KEY } from "@stll/case-law-parsers/citation-scopes";
+import { CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT } from "@stll/case-law-parsers/cz-ns-sbirka";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { hasReadableAst, hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -186,6 +191,7 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { sessionTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
+import { readStoredCzNsCollectionEntry } from "@/api/lib/legal-search/cz-ns-collection-entry";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   assertDecisionLanguageIdentity,
@@ -4974,6 +4980,52 @@ const attemptReplayPage = async ({
   return { attempted, failed: null };
 };
 
+const createCzNsSbirkaMainReadingTracker = <
+  TCapability extends {
+    reparse: NonNullable<SourceAdapter["reparseStoredRaw"]>;
+  },
+>(
+  adapterKey: AdapterKey,
+  capability: TCapability,
+  sourceLease: CaseLawSourceIngestionLease | null,
+) => {
+  if (adapterKey !== ADAPTER_KEYS.CZ_NS_SBIRKA) {
+    return { capability, report: (_visited: number) => undefined };
+  }
+  const counts = { section: 0, complete: 0 };
+  return {
+    capability: {
+      ...capability,
+      reparse: async (input: StoredRawReparseInput) => {
+        const reparsed = await capability.reparse(input);
+        if (reparsed.type === "parsed") {
+          const extent = readStoredCzNsCollectionEntry(reparsed.result.metadata)
+            ?.reportEdition?.extent;
+          if (extent === "section") {
+            counts.section += 1;
+          } else if (extent === "complete") {
+            counts.complete += 1;
+          }
+        }
+        return reparsed;
+      },
+    },
+    report: (visited: number) => {
+      getIngestionDiagnosticsSink().info(
+        CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+        {
+          source: adapterKey,
+          runKind: sourceLease === null ? "replay-dry-run" : "replay-apply",
+          count: counts.section + counts.complete,
+          sectionCount: counts.section,
+          completeCount: counts.complete,
+          visited,
+        },
+      );
+    },
+  };
+};
+
 /**
  * Walk a source's replayable decisions, oldest first, one at a time.
  *
@@ -5048,20 +5100,34 @@ export const replayCaseLawSource = async ({
   let rowFailure: ReplayFailure | undefined;
   const visitedIds = new Set<string>();
 
-  const ran = async (): Promise<ReplayRun> => ({
-    type: "ran",
-    report: {
-      visited,
-      ...counts,
-      problems,
-      omittedProblems,
-      resumeAfter,
-      haltReason,
-      ...(failure === undefined ? {} : { failure }),
-      ...(rowFailure === undefined ? {} : { rowFailure }),
-      ...(await unvisitedNamedPart({ scopedDb, sourceId, scope, visitedIds })),
-    },
-  });
+  const mainReadingTracker = createCzNsSbirkaMainReadingTracker(
+    adapter.key,
+    capability,
+    sourceLease,
+  );
+
+  const ran = async (): Promise<ReplayRun> => {
+    mainReadingTracker.report(visited);
+    return {
+      type: "ran",
+      report: {
+        visited,
+        ...counts,
+        problems,
+        omittedProblems,
+        resumeAfter,
+        haltReason,
+        ...(failure === undefined ? {} : { failure }),
+        ...(rowFailure === undefined ? {} : { rowFailure }),
+        ...(await unvisitedNamedPart({
+          scopedDb,
+          sourceId,
+          scope,
+          visitedIds,
+        })),
+      },
+    };
+  };
 
   const previewAdoptedIds = new Map<string, SafeId<"caseLawDecision">>();
   const rowContext = {
@@ -5069,7 +5135,7 @@ export const replayCaseLawSource = async ({
     ...(s3Policy === undefined ? {} : { s3Policy }),
     resolveSourceContract,
     metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
-    capability,
+    capability: mainReadingTracker.capability,
     readStoredRaw: readRaw,
     ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
     rejectionPolicy,

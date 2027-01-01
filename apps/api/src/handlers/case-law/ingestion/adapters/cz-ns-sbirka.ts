@@ -40,6 +40,7 @@ import {
   CZ_NS_SBIRKA_VAZNY_SLICE,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decisionFields,
   EMPTY_AST,
@@ -79,6 +80,7 @@ import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publis
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
+  CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
   CZ_NS_SBIRKA_TEXT_HEADING,
   type CzNsSbirkaPage,
   type CzNsSbirkaParsedDocument,
@@ -166,6 +168,7 @@ import {
   CZ_NS_COLLECTION_METADATA_URL_SCHEMA,
   type CzNsCollectionEntry,
   czNsCollectionPartOfKind,
+  readStoredCzNsCollectionEntry,
 } from "@/api/lib/legal-search/cz-ns-collection-entry";
 import { LANGUAGE_STOPWORDS } from "@/api/lib/templates/template-languages";
 import { isRecord } from "@/api/lib/type-guards";
@@ -1469,6 +1472,28 @@ const crawlPage = async (
         );
     }
   }
+  let sectionCount = 0;
+  let completeCount = 0;
+  for (const decision of decisions) {
+    const extent = readStoredCzNsCollectionEntry(decision.metadata)
+      ?.reportEdition?.extent;
+    if (extent === "section") {
+      sectionCount += 1;
+    } else if (extent === "complete") {
+      completeCount += 1;
+    }
+  }
+  getIngestionDiagnosticsSink().info(
+    CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+    {
+      source: KEY,
+      runKind: "crawl-page",
+      count: sectionCount + completeCount,
+      sectionCount,
+      completeCount,
+      visited: decisions.length,
+    },
+  );
   return Result.ok({
     decisions,
     ...(unreadItems.length === 0 ? {} : { unreadItems }),

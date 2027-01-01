@@ -9,14 +9,19 @@
  */
 
 import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_ANCHOR_REDIRECT } from "@stll/api-contract/case-law-anchor-redirects";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/ingestion-types";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
-import { readCzNsSbirkaPage } from "@stll/case-law-parsers/cz-ns-sbirka";
+import {
+  CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+  CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+  readCzNsSbirkaPage,
+} from "@stll/case-law-parsers/cz-ns-sbirka";
 import { collapseHtmlWhitespace } from "@stll/case-law-parsers/html-whitespace";
 import {
   isExcludedHtmlTag,
@@ -46,14 +51,19 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
-import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
+import {
+  buildCzNsSbirkaDecision,
+  czNsSbirkaAdapter,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { replayCaseLawSource } from "@/api/handlers/case-law/ingestion/replay";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readDecisionAnchorRedirects } from "@/api/lib/case-law/decision-anchor-redirects";
+import { logger } from "@/api/lib/observability/logger";
 import {
   CZ_NS_SBIRKA_RECORDINGS,
   czNsSbirkaRecordedPage,
@@ -427,3 +437,119 @@ test.each(EXPECTED_TRANSITIONS)(
     }
   },
 );
+
+test("replay dry run logs each edition post without text and emits a per-run count", async () => {
+  const pageOf = (caseNumber: string, body: string) =>
+    `<!doctype html><html><body><div class="detail-section">` +
+    `<h1>Stanovisko Nejvyššího soudu ze dne 10. 5. 2025, sp. zn. ${caseNumber}</h1>` +
+    `<table class="content-table"><tbody>` +
+    `<tr><td>Soud:</td><td>Nejvyšší soud</td></tr>` +
+    `<tr><td>Datum rozhodnutí:</td><td>10. 5. 2025</td></tr>` +
+    `<tr><td>Spisová značka:</td><td>${caseNumber}</td></tr>` +
+    `<tr><td>Typ rozhodnutí:</td><td>stanovisko</td></tr>` +
+    `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>${body}</td></tr>` +
+    `</tbody></table></div></body></html>`;
+  const sectionHtml = pageOf(
+    "1 Ts 9901/2025",
+    `<p>Č. 5</p><p>OBSAH<br>I. Úvod<br>II. Rozbor<br>III. Závěr</p>` +
+      `<p>I. Úvod</p><p>Úvod.</p><p>II. Rozbor</p><p>1. Vznik</p><p>Tajný obsah.</p><p>III. Závěr</p><p>Konec.</p>`,
+  );
+  const singleHtml = pageOf("1 Cdo 9902/2025", `<p>Běžné rozhodnutí.</p>`);
+  const raws = new Map<string, Uint8Array>();
+
+  const seedRow = async (postId: string, html: string) => {
+    const rawKey = `case-law/raw/test/${postId}`;
+    const built = buildCzNsSbirkaDecision({ postId, detailHtml: html });
+    if (
+      built === null ||
+      !isDocumentAst(built.documentAst) ||
+      typeof built.sourceRaw !== "string"
+    ) {
+      throw new Error(`Expected built decision for ${postId}`);
+    }
+    raws.set(rawKey, new TextEncoder().encode(built.sourceRaw));
+    const [inserted] = await db
+      .insert(caseLawDecisions)
+      .values({
+        sourceId,
+        sourceDocumentId: postId,
+        caseNumber: built.caseNumber,
+        court: built.court,
+        country: built.country,
+        language: built.language,
+        decisionDate: built.decisionDate ?? null,
+        decisionType: built.decisionType ?? null,
+        sourceUrl: built.sourceUrl,
+        documentAst: built.documentAst,
+        fulltext: built.fulltext ?? "",
+        metadata: built.metadata,
+        parserVersion: 6,
+        sourceRawS3Key: rawKey,
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      })
+      .returning({ id: caseLawDecisions.id });
+    if (inserted === undefined) {
+      throw new Error(`Expected inserted decision for ${postId}`);
+    }
+    return inserted.id;
+  };
+
+  const sectionId = await seedRow("99001", sectionHtml);
+  const singleId = await seedRow("99002", singleHtml);
+
+  const warnSpy = spyOn(logger, "warn").mockImplementation(() => undefined);
+  const infoSpy = spyOn(logger, "info").mockImplementation(() => undefined);
+  try {
+    const run = await replayCaseLawSource({
+      adapter: czNsSbirkaAdapter,
+      scopedDb,
+      sourceId,
+      readStoredRaw: async (key) =>
+        await Promise.resolve(raws.get(key) ?? null),
+      sourceLease: null,
+      fieldPreview: false,
+      bound: { type: "all" },
+      pageSize: 10,
+      scope: { type: "decisions", decisionIds: [sectionId, singleId] },
+      corpus: inlineCorpus,
+    });
+    expect(run.type).toBe("ran");
+    if (run.type === "ran") {
+      expect(run.report.visited).toBe(2);
+    }
+    expect(
+      warnSpy.mock.calls.filter(
+        ([event]) => event === CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+      ),
+    ).toEqual([
+      [
+        CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+        {
+          source: ADAPTER_KEYS.CZ_NS_SBIRKA,
+          postId: "99001",
+          reason: "section-edition",
+        },
+      ],
+    ]);
+    expect(
+      infoSpy.mock.calls.filter(
+        ([event]) => event === CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+      ),
+    ).toEqual([
+      [
+        CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+        {
+          source: ADAPTER_KEYS.CZ_NS_SBIRKA,
+          runKind: "replay-dry-run",
+          count: 1,
+          sectionCount: 1,
+          completeCount: 0,
+          visited: 2,
+        },
+      ],
+    ]);
+  } finally {
+    warnSpy.mockRestore();
+    infoSpy.mockRestore();
+  }
+});

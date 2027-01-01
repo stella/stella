@@ -2,11 +2,16 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
   CZ_NS_SBIRKA_TEXT_HEADING,
   parseCzNsSbirkaText as uncheckedParseCzNsSbirkaText,
   readCzNsSbirkaPage,
 } from "@stll/case-law-parsers/cz-ns-sbirka";
 import { isHtmlBlock } from "@stll/case-law-parsers/html-whitespace";
+import {
+  getParserLogger,
+  setParserLogger,
+} from "@stll/case-law-parsers/parser-logger";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { isExcludedHtmlTag } from "@stll/case-law-parsers/shared-inlines";
 import { load } from "@stll/html";
@@ -17,6 +22,10 @@ import {
   type Inline,
 } from "@stll/legal-ast/document-ast";
 
+import {
+  composeCollectionDocument,
+  type LoadedCollectionPublication,
+} from "@/api/handlers/case-law/decisions/compose-collection-document";
 import {
   CZ_NS_SBIRKA_RECORDINGS,
   czNsSbirkaRecordedPage,
@@ -693,9 +702,7 @@ describe("the collection's text", () => {
         .map((block) => block.plainText),
     ).toEqual([
       "1. Podkapitola",
-      "Soud vyšel z těchto podkladů:",
-      "1. zprávy soudů",
-      "2. rozhodnutí krajů",
+      "Soud vyšel z těchto podkladů:\n1. zprávy soudů\n2. rozhodnutí krajů",
     ]);
 
     const completeWithBrList = parseCzNsSbirkaText(
@@ -999,18 +1006,33 @@ describe("the collection's text", () => {
       undefined,
     );
 
-    // 8. A table cell starting with OBSAH I. is skipped as a contents group.
-    const tableObsah = parseCzNsSbirkaText(
+    // 8. A table cell starting with OBSAH I. stays a TableBlock on an unclassified post
+    //    and matches main's edition reading when main classifies the table cell as contents.
+    const unclassifiedTableObsah = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<table><tr><td>OBSAH I. Úvod</td></tr></table>` +
+        `<p>1. První bod.</p><p>2. Druhý bod.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(unclassifiedTableObsah)) {
+      throw unclassifiedTableObsah.error;
+    }
+    expect(unclassifiedTableObsah.value.reportEdition).toBeUndefined();
+    expect(unclassifiedTableObsah.value.documentAst.blocks[1]?.type).toBe(
+      "table",
+    );
+
+    const mainSectionTableObsah = parseCzNsSbirkaText(
       `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
         `<p>Č. 5</p>` +
         `<table><tr><td>OBSAH I. Úvod II. Rozhodnutí III. Závěr</td></tr></table>` +
         `<p>I. ÚVOD</p><p>Úvod.</p><p>II. ROZHODNUTÍ</p><p>1. Podkapitola</p><p>Obsah.</p><p>III. ZÁVĚR</p><p>Závěr.</p>`,
       IDENTITY,
     );
-    if (Result.isError(tableObsah)) {
-      throw tableObsah.error;
+    if (Result.isError(mainSectionTableObsah)) {
+      throw mainSectionTableObsah.error;
     }
-    expect(tableObsah.value.reportEdition).toBeUndefined();
+    expect(mainSectionTableObsah.value.reportEdition?.extent).toBe("section");
 
     // 9. Nested block elements bump source groups so OBSAH and a child <p> do not merge into one contents group.
     const nestedBlockObsah = parseCzNsSbirkaText(
@@ -1026,19 +1048,18 @@ describe("the collection's text", () => {
     expect(nestedBlockObsah.value.reportEdition).toBeUndefined();
   });
 
-  test("numbered OBSAH lines stay out of court paragraph numbering", () => {
+  test("numbered OBSAH lines stay out of court paragraph numbering on single unclassified posts", () => {
     const parsed = parseCzNsSbirkaText(
       `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
         `<p>Č. 5</p>` +
         `<p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. První položka o dokazování<br>2. Druhá položka o řízení<br>3. Třetí položka o nákladech<br>4. Čtvrtá položka o příslušnosti<br>5. Pátá položka o opravném prostředku<br>6. Šestá položka o výkonu rozhodnutí<br>III. Závěr</p>` +
-        `<p>I. ÚVOD</p><p>Úvodní odstavec.</p>` +
-        `<p>II. ROZHODNUTÍ</p><p>1. První položka o dokazování</p><p>Obsah prvního oddílu.</p>` +
-        `<p>III. ZÁVĚR</p><p>Závěr.</p>`,
+        `<p>Úvodní odstavec bez kapitol.</p>`,
       IDENTITY,
     );
     if (Result.isError(parsed)) {
       throw parsed.error;
     }
+    expect(parsed.value.reportEdition).toBeUndefined();
     const obsahItems = parsed.value.documentAst.blocks.slice(5, 11);
     expect(
       obsahItems.map((block) => [
@@ -1132,6 +1153,275 @@ describe("the collection's text", () => {
         postId,
         words: readIndependentWords(page.textHtml ?? ""),
       });
+    }
+  });
+
+  test("edition posts keep main's reading for unclosed <em>, nested <ul>, and <caption> in both orders and alone-then-together", () => {
+    const source = {
+      id: "018f39de-0001-7000-8000-000000000099",
+      adapterKey: "cz-ns-sbirka" as const,
+      name: "Sbírka soudních rozhodnutí a stanovisek",
+      allowsDerivedAi: true,
+    };
+    const editionHtml = (sectionBody: string) =>
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+      `<p>Č. 5</p>` +
+      `<p>OBSAH<br>I. Úvod<br>II. Rozbor<br>1. Vznik<br>2. Zánik<br>III. Závěr</p>` +
+      `<p>I. Úvod</p><p>Soud uvádí.</p>` +
+      `<p>II. Rozbor</p>${sectionBody}` +
+      `<p>III. Závěr</p><p>Konec.</p>`;
+
+    const loadPost = (
+      postId: string,
+      html: string,
+      legacyRead: boolean,
+    ): LoadedCollectionPublication => {
+      const parsed = parseCzNsSbirkaText(
+        html,
+        { ...IDENTITY, postId },
+        legacyRead ? { legacyRead: true } : undefined,
+      );
+      if (Result.isError(parsed)) {
+        throw parsed.error;
+      }
+      const edition = parsed.value.reportEdition;
+      let documentPart: LoadedCollectionPublication["publication"]["documentPart"];
+      if (edition?.extent === "section") {
+        documentPart = {
+          extent: "section",
+          ...edition.sectionPart,
+          keywords: [],
+        };
+      } else if (edition?.extent === "complete") {
+        documentPart = { extent: "complete", keywords: [] };
+      } else {
+        documentPart = { extent: "unclassified", keywords: [] };
+      }
+      return {
+        publication: {
+          source,
+          sourceDocumentId: postId,
+          sourceUrl: `https://sbirka.nsoud.cz/sbirka/${postId}/`,
+          retrievedAt: legacyRead
+            ? "2026-11-20T12:00:00.000Z"
+            : "2027-01-01T12:00:00.000Z",
+          documentPart,
+        },
+        payload: {
+          text: parsed.value.fulltext,
+          sections: parsed.value.sections ?? [],
+          ast: parsed.value.documentAst,
+        },
+      };
+    };
+
+    const composePair = (pair: readonly LoadedCollectionPublication[]) => {
+      const composed = composeCollectionDocument({
+        decisionId: "decision-9e",
+        identity: {
+          caseNumber: IDENTITY.caseNumber,
+          court: IDENTITY.court,
+          ecli: null,
+          decisionDate: null,
+          decisionType: null,
+        },
+        publications: pair,
+      });
+      if (Result.isError(composed)) {
+        throw composed.error;
+      }
+      return composed.value;
+    };
+
+    const post1Html = editionHtml(`<p>1. Vznik</p><p>Text prvý.</p>`);
+    const forms: readonly [string, string][] = [
+      [
+        "unclosed-em",
+        `<p>2. Zánik</p><p><em>Právní věta zní takto.</p>\n<p>Platí toto.</p>\n<p>1. Kdo způsobí škodu, odpovídá.</p>\n<p>Lhůta je tříletá.</em></p>`,
+      ],
+      [
+        "nested-ul",
+        `<p>2. Zánik</p><ul>\n<li>Body:\n<ul>\n<li>1. Kdo způsobí škodu, odpovídá.</li>\n<li>2. Lhůta je tříletá.</li>\n</ul>\n</li>\n</ul>`,
+      ],
+      [
+        "caption",
+        `<p>2. Zánik</p><table><caption>1. Kdo způsobí škodu, odpovídá.</caption><tbody><tr><td>Údaj</td></tr></tbody></table>`,
+      ],
+    ];
+
+    const extents = forms.map(([label, section2]) => {
+      const alone2 = loadPost("901", editionHtml(section2), false);
+      return { label, extent: alone2.publication.documentPart.extent };
+    });
+    expect(extents).toEqual([
+      { label: "unclosed-em", extent: "section" },
+      { label: "nested-ul", extent: "section" },
+      { label: "caption", extent: "section" },
+    ]);
+
+    for (const [label, section2] of forms) {
+      const post2Html = editionHtml(section2);
+      const old1 = loadPost("900", post1Html, true);
+      const old2 = loadPost("901", post2Html, true);
+      // Read post 2 alone first, then later compose with post 1 (and vice versa).
+      const alone2 = loadPost("901", post2Html, false);
+      const alone1 = loadPost("900", post1Html, false);
+      expect({ label, extent: alone2.publication.documentPart.extent }).toEqual(
+        { label, extent: "section" },
+      );
+      expect(alone2.payload).toEqual(old2.payload);
+      expect(alone1.payload).toEqual(old1.payload);
+
+      const expected = composePair([old1, old2]);
+      const expectedRev = composePair([old2, old1]);
+      expect(expected.payload).toEqual(expectedRev.payload);
+
+      for (const mixture of [
+        [old1, alone2],
+        [alone2, old1],
+        [alone1, old2],
+        [old2, alone1],
+        [alone1, alone2],
+        [alone2, alone1],
+      ] as const) {
+        const composed = composePair(mixture);
+        expect(composed.plan.publications).toHaveLength(2);
+        expect(composed.payload).toEqual(expected.payload);
+      }
+
+      // Fresh read of both together equals reading first alone and adding second later.
+      const together = composePair([
+        loadPost("900", post1Html, false),
+        loadPost("901", post2Html, false),
+      ]);
+      expect(together.payload).toEqual(composePair([alone1, alone2]).payload);
+    }
+
+    // Complete edition keeps main's reading (including with nested forms) and wins over section/unclassified.
+    const completeHtml =
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+      `<p>Č. 5</p>` +
+      `<p>OBSAH<br>I. Úvod<br>II. Rozbor<br>III. Závěr</p>` +
+      `<p>I. Úvod</p><p>1. Vznik</p><p>2. Zánik</p>` +
+      `<p>II. Rozbor</p>` +
+      `<p>1. Vznik</p><p>Text prvý.</p>` +
+      `<p>2. Zánik</p><p><em>Právní věta.</p>\n<p>Platí toto.</p>\n<p>1. Kdo způsobí škodu, odpovídá.</p>\n<p>Lhůta je tříletá.</em></p>` +
+      `<p>III. Závěr</p><p>Konec.</p>`;
+    const oldComplete = loadPost("910", completeHtml, true);
+    const newComplete = loadPost("910", completeHtml, false);
+    expect(newComplete.publication.documentPart.extent).toBe("complete");
+    expect(newComplete.payload).toEqual(oldComplete.payload);
+    const oldSection = loadPost("900", post1Html, true);
+    const newSection = loadPost("900", post1Html, false);
+    expect(composePair([newComplete, newSection]).payload).toEqual(
+      composePair([oldComplete, oldSection]).payload,
+    );
+    expect(composePair([newSection, newComplete]).payload).toEqual(
+      composePair([oldSection, oldComplete]).payload,
+    );
+
+    // Unclassified post with a table cell starting "2. ..." stays unclassified (never promoted into section).
+    const unclassifiedTableSectionHtml = editionHtml(
+      `<p>1. Vznik</p><table><tbody><tr><td>2. Tabulkový řádek</td><td>Hodnota</td></tr></tbody></table>`,
+    );
+    const oldUnclassified = loadPost("920", unclassifiedTableSectionHtml, true);
+    const newUnclassified = loadPost(
+      "920",
+      unclassifiedTableSectionHtml,
+      false,
+    );
+    expect(oldUnclassified.publication.documentPart.extent).toBe(
+      "unclassified",
+    );
+    expect(newUnclassified.publication.documentPart.extent).toBe(
+      "unclassified",
+    );
+    expect(composePair([newSection, newUnclassified]).payload).toEqual(
+      composePair([oldSection, oldUnclassified]).payload,
+    );
+    expect(composePair([newUnclassified, newSection]).payload).toEqual(
+      composePair([oldUnclassified, oldSection]).payload,
+    );
+  });
+
+  test("keeping main's reading logs source, postId and reason with no text", () => {
+    const warnings: {
+      message: string;
+      attributes: Record<string, unknown> | undefined;
+    }[] = [];
+    const previous = getParserLogger();
+    setParserLogger({
+      warn: (message, attributes) => {
+        warnings.push({ message, attributes });
+      },
+      error: () => undefined,
+    });
+    try {
+      const sectionHtml =
+        `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<p>OBSAH<br>I. Úvod<br>II. Rozbor<br>III. Závěr</p>` +
+        `<p>I. Úvod</p><p>Tajný text.</p>` +
+        `<p>II. Rozbor</p><p>1. Vznik</p><p>Obsah.</p>` +
+        `<p>III. Závěr</p><p>Konec.</p>`;
+      const completeHtml =
+        `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<p>OBSAH<br>I. Úvod<br>II. Rozbor<br>III. Závěr</p>` +
+        `<p>I. Úvod</p><p>1. Vznik</p><p>2. Zánik</p>` +
+        `<p>II. Rozbor</p><p>1. Vznik</p><p>Obsah 1.</p><p>2. Zánik</p><p>Obsah 2.</p>` +
+        `<p>III. Závěr</p><p>Konec.</p>`;
+      const singleHtml =
+        `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Běžné rozhodnutí bez obsahu.</p>`;
+
+      expect(
+        Result.isOk(
+          parseCzNsSbirkaText(sectionHtml, { ...IDENTITY, postId: "13945" }),
+        ),
+      ).toBe(true);
+      expect(
+        Result.isOk(
+          parseCzNsSbirkaText(completeHtml, { ...IDENTITY, postId: "14000" }),
+        ),
+      ).toBe(true);
+      expect(
+        Result.isOk(
+          parseCzNsSbirkaText(singleHtml, { ...IDENTITY, postId: "14001" }),
+        ),
+      ).toBe(true);
+      expect(
+        Result.isOk(
+          parseCzNsSbirkaText(
+            sectionHtml,
+            { ...IDENTITY, postId: "13946" },
+            { legacyRead: true },
+          ),
+        ),
+      ).toBe(true);
+
+      expect(warnings).toEqual([
+        {
+          message: CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+          attributes: {
+            source: "cz-ns-sbirka",
+            postId: "13945",
+            reason: "section-edition",
+          },
+        },
+        {
+          message: CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+          attributes: {
+            source: "cz-ns-sbirka",
+            postId: "14000",
+            reason: "complete-edition",
+          },
+        },
+      ]);
+    } finally {
+      if (previous !== undefined) {
+        setParserLogger(previous);
+      }
     }
   });
 });

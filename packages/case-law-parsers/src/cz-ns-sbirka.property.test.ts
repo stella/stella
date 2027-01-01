@@ -262,11 +262,6 @@ test(
   propertyTestTimeout(30_000),
 );
 
-const reportWords = (texts: readonly string[]): string[] => {
-  const joined = texts.join(" ").replace(/\s+/gu, " ").trim();
-  return joined === "" ? [] : joined.split(" ");
-};
-
 const generatedReportHtml = fc
   .record({
     editionKind: fc.constantFrom("section", "complete", "broken"),
@@ -377,32 +372,7 @@ test(
           expect(currentEdition).toBeUndefined();
           return;
         }
-        expect(currentEdition?.extent).toBe(legacyEdition.extent);
-        if (
-          legacyEdition.extent === "section" &&
-          currentEdition?.extent === "section"
-        ) {
-          expect(currentEdition.number).toBe(legacyEdition.number);
-          expect(currentEdition.sectionPart.sectionNumber).toBe(
-            legacyEdition.sectionPart.sectionNumber,
-          );
-          expect(currentEdition.sectionPart.collectionLabel).toBe(
-            legacyEdition.sectionPart.collectionLabel,
-          );
-          const legacySlice = legacy.value.documentAst.blocks
-            .slice(
-              legacyEdition.sectionPart.firstBlock,
-              legacyEdition.sectionPart.afterLastBlock,
-            )
-            .map((block) => block.plainText);
-          const currentSlice = current.value.documentAst.blocks
-            .slice(
-              currentEdition.sectionPart.firstBlock,
-              currentEdition.sectionPart.afterLastBlock,
-            )
-            .map((block) => block.plainText);
-          expect(reportWords(currentSlice)).toEqual(reportWords(legacySlice));
-        }
+        expect(current.value).toEqual(legacy.value);
       }),
       { numRuns: 200 },
     );
