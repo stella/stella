@@ -1,10 +1,11 @@
 import { panic } from "better-result";
-import { and, eq, gt, isNotNull, lt, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lt, or } from "drizzle-orm";
 
 import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { browserEditTypes } from "@/api/lib/desktop-edit-file-types";
 
 type EditDocument = {
   entityId: SafeId<"entity"> | null;
@@ -25,11 +26,11 @@ export const editOnDocument = <TEdit extends EditDocument>(
   return { ...edit, entityId, baseVersionId };
 };
 
-/** Only opted-in DOCX drafts survive expiry. A renewed session rotates its token. */
+/** Only opted-in browser drafts survive expiry. A renewed session rotates its token. */
 export const recoverableDocxDraft = () =>
   and(
     eq(desktopEditSessions.onExpiry, "finalize"),
-    eq(desktopEditSessions.fileType, "docx"),
+    inArray(desktopEditSessions.fileType, browserEditTypes),
     isNotNull(desktopEditSessions.checkpointUpdatedAt),
   ) ?? panic("Missing draft conditions");
 

@@ -245,6 +245,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-desktop-edit-pdf-sessions",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-desktop-runner-access-ended",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3642,6 +3647,11 @@
   },
   {
     "id": "repairs-desktop-ai-actions-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-desktop-edit-pdf-sessions",
     "lifecycle": "pending",
     "type": "repairs"
   },

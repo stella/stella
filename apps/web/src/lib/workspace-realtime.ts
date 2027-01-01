@@ -384,6 +384,18 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   importInfoSoudAgenda: {
     resources: [RESOURCE_TYPE.ENTITY],
   },
+  openBrowserEdit: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  finishBrowserEdit: {
+    resources: [
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.ENTITY_VERSION,
+      RESOURCE_TYPE.USER_FILE,
+    ],
+    changedEntity: "entityId",
+  },
   renameEntity: {
     resources: [RESOURCE_TYPE.ENTITY],
     // One entity changes, named by this variable: its own queries and every

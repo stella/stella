@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { ZipArchive } from "@stll/docx-core/zip";
-
 import {
   DESKTOP_EDIT_FILE_TYPE_CONFIG,
   DESKTOP_EDIT_FILE_TYPES,
   type DesktopEditFileType,
-} from "@/api/lib/desktop-edit-file-types";
+} from "@stll/api-contract";
+import { ZipArchive } from "@stll/docx-core/zip";
 
 import { validateDesktopEditFileBuffer } from "./validate-desktop-edit-file-buffer";
 
@@ -48,7 +47,9 @@ describe("desktop edit file validation", () => {
 
           expect(
             await validateDesktopEditFileBuffer({ buffer, fileType }),
-          ).toEqual({ valid: true });
+          ).toEqual({
+            valid: true,
+          });
         }),
       );
     });

@@ -10,8 +10,8 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { insertInChunks } from "@/api/lib/db/bulk-write";
 import {
-  type DesktopEditFileType,
   desktopEditMimeTypeForFileType,
+  type EditSessionFileType,
 } from "@/api/lib/desktop-edit-file-types";
 import { createFileKey } from "@/api/lib/file-key";
 
@@ -22,7 +22,7 @@ export const UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS =
 type UnlandedDesktopEditCheckpoint = {
   checkpointFileId: SafeId<"userFile">;
   checkpointSizeBytes: number | null;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
 };

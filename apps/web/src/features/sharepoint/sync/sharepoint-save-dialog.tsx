@@ -1,5 +1,6 @@
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -76,6 +77,7 @@ import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { publishPendingPdf } from "@/lib/pdf/page-editor/publish-pending-pdf";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import {
@@ -171,6 +173,41 @@ type SharepointSaveDialogProps = SharepointDocumentRef & {
   onOpenChange: (open: boolean) => void;
 };
 
+type SharepointSaveTarget = SharepointDocumentRef & { fileName: string };
+
+const SharepointSaveDialogContext = createContext<
+  ((target: SharepointSaveTarget) => void) | null
+>(null);
+
+export const useOpenSharepointSaveDialog = () =>
+  use(SharepointSaveDialogContext) ??
+  panic("SharePoint save requires a dialog host");
+
+/** The Versions facet can remount when its current field is published. */
+export const SharepointSaveDialogHost = ({
+  children,
+}: {
+  children: ReactNode;
+}) => {
+  const [target, setTarget] = useState<SharepointSaveTarget | null>(null);
+  return (
+    <SharepointSaveDialogContext value={setTarget}>
+      {children}
+      {target !== null && (
+        <SharepointSaveDialog
+          {...target}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setTarget(null);
+            }
+          }}
+        />
+      )}
+    </SharepointSaveDialogContext>
+  );
+};
+
 export const SharepointSaveDialog = ({
   workspaceId,
   entityId,
@@ -182,6 +219,7 @@ export const SharepointSaveDialog = ({
   const analytics = useAnalytics();
   const startWait = useSharepointWriteWait();
   const submit = useSharepointSaveSubmit(workspaceId);
+  const queryClient = useQueryClient();
   const notifyUnconfirmed = useUnconfirmedWriteNotice();
   const [refusedName, setRefusedName] = useState<RefusedName | null>(null);
   const [accessWarning, setAccessWarning] = useState<AccessWarningState>({
@@ -194,8 +232,11 @@ export const SharepointSaveDialog = ({
       fileName: name,
       confirmAccessWarning,
       ...document
-    }: SaveVariables) =>
-      await postSharepointLink({
+    }: SaveVariables) => {
+      if ((await publishPendingPdf(queryClient, document)) === null) {
+        return null;
+      }
+      return await postSharepointLink({
         ...document,
         submit,
         stillWaiting: startWait(),
@@ -207,8 +248,12 @@ export const SharepointSaveDialog = ({
           fileName: name,
           ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
         },
-      }),
+      });
+    },
     onSuccess: (known) => {
+      if (known === null) {
+        return;
+      }
       switch (known) {
         case SHAREPOINT_WRITE_WAIT.ended:
           stellaToast.add({

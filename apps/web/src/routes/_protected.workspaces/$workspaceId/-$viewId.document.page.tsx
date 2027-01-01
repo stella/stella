@@ -934,6 +934,7 @@ function RouteComponentInner({
                   ? () => setPdfMode("organize")
                   : undefined
               }
+              pdfSignFlow={editorPdfSignFlow}
               pdfSignTarget={pdfSignTarget}
               workspaceId={workspaceId}
             />

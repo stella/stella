@@ -29,7 +29,7 @@ import {
   lockWorkspaceLifecycle,
 } from "@/api/lib/db/aggregate-lock";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
-import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import type { EditSessionFileType } from "@/api/lib/desktop-edit-file-types";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   authorizeDesktopEditCheckpointReplay,
@@ -66,6 +66,8 @@ import {
 import type { NewDraftFile } from "@/api/lib/entity-versions/edit-draft-files";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { scanFile } from "@/api/lib/file-scan/scan";
+import { scanFilePartForSave } from "@/api/lib/file-scan/scan-file-for-save";
+import { detectFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import {
   OrganizationFileUsageError,
   organizationFileUsageResponseStatus,
@@ -118,7 +120,7 @@ type CheckpointDesktopEditSessionHandlerProps = {
 type InspectCheckpointOptions = {
   buffer: ArrayBuffer;
   fileName: string;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
 };
 
 const inspectCheckpoint = async ({
@@ -134,6 +136,26 @@ const inspectCheckpoint = async ({
     return status(422, {
       message: `File validation failed: ${validation.error}`,
     });
+  }
+
+  if (fileType === "pdf") {
+    const mimeType = desktopEditMimeTypeForFileType(fileType);
+    const scan = await scanFilePartForSave({
+      bytes: new Uint8Array(buffer),
+      fileName,
+      mimeType,
+    });
+    if (Result.isError(scan)) {
+      return status(422, { message: scan.error.message });
+    }
+    const detection = await detectFileEncryption({
+      mimeType,
+      scanned: scan.value.scanned,
+    });
+    if (detection.status !== "known" || detection.encryption.encrypted) {
+      return status(422, { message: "Expected a readable, unencrypted PDF." });
+    }
+    return { scanWarnings: scan.value.scanWarnings ?? null };
   }
 
   const scanResult = await scanFile({

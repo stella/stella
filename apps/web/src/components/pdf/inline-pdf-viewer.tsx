@@ -48,6 +48,7 @@ import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { useBrowserEditEvents } from "@/lib/files/use-browser-edit-events";
 import type { Bounds } from "@/lib/pdf/page-editor/content-edit";
 import {
   InlinePageContext,
@@ -59,12 +60,17 @@ import {
   type ContentTool,
   PDFContentOverlay,
 } from "@/lib/pdf/page-editor/pdf-content-overlay";
+import {
+  usePdfPublication,
+  usePendingPdf,
+} from "@/lib/pdf/page-editor/publish-pending-pdf";
 import { useInlinePdfSave } from "@/lib/pdf/page-editor/use-inline-pdf-save";
 import {
   draftChanged,
   usePDFContentSession,
 } from "@/lib/pdf/page-editor/use-pdf-content-session";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
+import { downloadFile } from "@/lib/utils";
 
 import { findDocumentMarkAtPoint } from "./pdf-selection-actions";
 
@@ -122,7 +128,8 @@ const useInlineEditor = ({
   ...bindings
 }: InlinePdfBindings & { buffer: ArrayBuffer }) => {
   const label = useTranslations("workspaces.pdf.contentEditor");
-  const save = useInlinePdfSave(bindings);
+  const publication = usePdfPublication(bindings);
+  const save = useInlinePdfSave({ ...bindings, onSaved: publication.receive });
   const [bytes] = useState(() => new Uint8Array(buffer));
   const readingPage = usePDFStore((s) => {
     if (s.document?.pageSource !== "document") {
@@ -140,7 +147,7 @@ const useInlineEditor = ({
     onCommit: save.commit,
   });
   const { draft, pending, run } = session;
-  const dirty = save.dirty || session.dirty;
+  const dirty = publication.held || save.dirty || session.dirty;
   useExternalSyncEffect(() => {
     onDirtyChange?.(dirty);
   }, [onDirtyChange, dirty]);
@@ -166,7 +173,7 @@ const useInlineEditor = ({
   };
   const formatsText = tool === "text" || draft !== null;
   const switching = visible !== rendered;
-  const busy = pending || switching;
+  const busy = publication.held || pending || switching;
   const locked = busy || draft !== null;
   const apply = () => {
     if (!draft || busy) {
@@ -193,6 +200,8 @@ const useInlineEditor = ({
     }
     return await save.flush();
   };
+  usePendingPdf({ publication, dirty, flush, savedFieldId: save.savedFieldId });
+  useBrowserEditEvents(save.live, flush);
   const toggleTools = () => {
     if (locked) {
       return;
@@ -334,6 +343,7 @@ const useInlineEditor = ({
   });
   return {
     surface,
+    held: publication.held,
     label,
     dirty,
     session,
@@ -366,6 +376,7 @@ export const InlinePdfViewer = ({
   const t = useTranslations();
   const {
     surface,
+    held,
     label,
     dirty,
     session,
@@ -391,9 +402,18 @@ export const InlinePdfViewer = ({
   return (
     <section
       ref={surface}
+      inert={held}
       aria-label={label("edit")}
       className="flex h-full min-h-0 flex-col"
     >
+      {save.recovery && (
+        <PdfDraftConflict
+          file={save.recovery.file}
+          cancel={save.cancelRecovery}
+          kind={save.recovery.kind}
+          resolve={save.resolveRecovery}
+        />
+      )}
       <AlertDialog
         open={inspection.type === "signed"}
         onOpenChange={(open) => {
@@ -630,5 +650,74 @@ export const InlinePdfViewer = ({
         </InlinePageContext>
       </div>
     </section>
+  );
+};
+
+const PdfDraftConflict = ({
+  file,
+  cancel,
+  kind,
+  resolve,
+}: {
+  kind: "diverged" | "interrupted";
+  file: File;
+  cancel: () => void;
+  resolve: () => Promise<void>;
+}) => {
+  const t = useTranslations();
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          cancel();
+        }
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {kind === "diverged"
+              ? t("folio.versionConflictTitle")
+              : t("folio.unsavedCopyKeptTitle")}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {kind === "diverged" && t("folio.unsentNewerVersion")}{" "}
+            {t("folio.unsavedCopyPrivate")}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            others={[
+              <Button
+                key="download"
+                variant="outline"
+                onClick={() => {
+                  downloadFile(file, file.name, "recovery");
+                }}
+              >
+                {t("common.download")}
+              </Button>,
+            ]}
+            main={
+              <Button
+                variant={kind === "diverged" ? "destructive" : "default"}
+                onClick={() => detached(resolve(), "pdf.resolve-recovery")}
+              >
+                {kind === "diverged"
+                  ? t("folio.discardChanges")
+                  : t("workspaces.pdf.pageEditor.saveVersion")}
+              </Button>
+            }
+          />
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 };

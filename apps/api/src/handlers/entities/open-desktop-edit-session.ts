@@ -33,7 +33,10 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
-import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import {
+  type EditSessionFileType,
+  supportsBrowserEdit,
+} from "@/api/lib/desktop-edit-file-types";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
   expiredOwnDesktopEditSessionTargetPredicates,
@@ -96,7 +99,7 @@ type OpenDesktopEditSessionResponse = {
   newerVersionNumber: number | null;
   downloadUrl: string;
   fileName: string;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
   lastCheckpointAt: string | null;
   resumedFromCheckpoint: boolean;
   /** AI suggestions whose text the resumed draft already holds. */
@@ -308,6 +311,7 @@ const readSessionVersions = async (
   const rows = await tx
     .select({
       currentVersionId: entityVersions.id,
+      readOnly: entities.readOnly,
       baseVersionNumber: base.versionNumber,
       newerVersionNumber: sql<
         number | null
@@ -435,6 +439,31 @@ const versionsOfOwnEdit = ({
     ? [baseVersionId]
     : [baseVersionId, versions.currentVersionId];
 
+const EDIT_PERMISSION_REVOKED = {
+  code: "forbidden",
+  message: "Desktop edit permission was revoked.",
+  statusCode: 403,
+} as const;
+
+const canResumeShownEdit = (
+  own: Extract<OwnSession, { type: "open" }>,
+  shown: ShownVersionOfFile,
+  now: Date,
+) => {
+  const { session, versions } = own;
+  // A newer version prevents publication, but the live editor can still
+  // checkpoint. Only rotate its token once the lease has expired.
+  if (session.fileType === "pdf" && session.checkpointUpdatedAt !== null) {
+    return (
+      session.tokenExpiresAt <= now &&
+      (shown.type === "notNamed" ||
+        (shown.type === "version" &&
+          shown.versionId === versions?.currentVersionId))
+    );
+  }
+  return startsFromShown(shown, versionsOfOwnEdit(own));
+};
+
 /** The person's own edit to continue, or the one a newer version replaces. */
 const takeUpOwnSession = async (
   params: Parameters<typeof expireStaleOwnDesktopEditSessions>[0],
@@ -487,11 +516,15 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
 }) => {
-  if (onExpiry === "finalize" && existingSession.fileType !== "docx") {
+  if (
+    onExpiry === "finalize"
+      ? !supportsBrowserEdit(existingSession.fileType)
+      : existingSession.fileType === "pdf"
+  ) {
     return {
       error: {
         statusCode: 400,
-        message: "Browser editing requires a DOCX file.",
+        message: "This file cannot be opened in the requested editor.",
       },
     } as const;
   }
@@ -850,15 +883,7 @@ export const openDesktopEditSessionHandler = async function* ({
         openOwnDesktopEditSessionTargetPredicates(target),
       );
       if (locked === null) {
-        return {
-          value: {
-            error: {
-              code: "forbidden" as const,
-              message: "Desktop edit permission was revoked.",
-              statusCode: 403 as const,
-            },
-          },
-        };
+        return { value: { error: EDIT_PERMISSION_REVOKED } };
       }
 
       const { rooms } = locked;
@@ -878,7 +903,10 @@ export const openDesktopEditSessionHandler = async function* ({
       const shown = await readShownVersion({ ...shownFile, tx, workspaceId });
       if (own.type === "open") {
         const { session: existingSession, versions } = own;
-        if (!startsFromShown(shown, versionsOfOwnEdit(own))) {
+        if (versions?.readOnly) {
+          return { value: { error: EDIT_PERMISSION_REVOKED } };
+        }
+        if (!canResumeShownEdit(own, shown, now)) {
           return { value: { error: OLDER_VERSION_ERROR } };
         }
         // While a session is live nobody types in the shared edit. Once it
@@ -947,13 +975,14 @@ export const openDesktopEditSessionHandler = async function* ({
 
       if (
         !currentTarget ||
-        (onExpiry === "finalize" && currentTarget.fileType !== "docx")
+        (onExpiry === "finalize"
+          ? !supportsBrowserEdit(currentTarget.fileType)
+          : currentTarget.fileType === "pdf")
       ) {
         return {
           value: {
             error: {
-              message:
-                "Target property is not an editable DOCX, XLSX, or PPTX field.",
+              message: "Target property is not editable in this editor.",
               statusCode: 400 as const,
             },
           },
@@ -977,7 +1006,11 @@ export const openDesktopEditSessionHandler = async function* ({
         fileContent: currentTarget.fileContent,
         hasSavedText: false,
       };
-      if (onExpiry === "finalize" && !mayStartFrom(unchecked)) {
+      if (
+        onExpiry === "finalize" &&
+        currentTarget.fileType === "docx" &&
+        !mayStartFrom(unchecked)
+      ) {
         return { value: { unchecked } };
       }
 

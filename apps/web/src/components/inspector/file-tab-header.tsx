@@ -222,6 +222,13 @@ export const fileTabHeaderActions = ({
       requires: AVAILABLE_EVERYWHERE,
       render: () => (
         <PdfSignButton
+          prepareField={async () => {
+            const editor =
+              useInlinePdfTabs.getState()[tab.id]?.editorRef.current;
+            return editor
+              ? await editor.downloadField()
+              : pdfSignTarget.fieldId;
+          }}
           isSelected={isPdfInFrontInspectorTab}
           target={pdfSignTarget}
         />

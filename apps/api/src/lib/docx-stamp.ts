@@ -14,6 +14,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import {
+  DESKTOP_EDIT_FILE_TYPE_CONFIG,
   DOCUMENT_REFERENCE_MAX_LENGTH,
   isVerificationCode,
   VERIFICATION_CODE_ALPHABET,
@@ -22,7 +23,6 @@ import {
 import { pushEach } from "@stll/collections";
 import { classifyFailure, declareFingerprintFields } from "@stll/errors";
 
-import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@/api/lib/desktop-edit-file-types";
 import type { DocxArchive } from "@/api/lib/docx-archive";
 import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
 import {

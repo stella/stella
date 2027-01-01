@@ -46,7 +46,7 @@ const retainEntityUpload = (entityId: string) => {
  * file's bytes, so open viewers must not keep the previous version's cached
  * buffer.
  */
-const refreshEntityVersions = async (
+export const refreshEntityVersions = async (
   queryClient: QueryClient,
   { workspaceId, entityId }: EntityVersionUploadTarget,
 ) => {

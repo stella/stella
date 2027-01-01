@@ -704,12 +704,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@modelcontextprotocol/client"],
   },
   {
-    path: "apps/web/src/components/docx/use-docx-session-events.ts",
-    class: "operator-configured-infrastructure",
-    reason: "Reads edit-session events from the configured API.",
-    transports: ["module:@stll/fetch"],
-  },
-  {
     path: "apps/web/src/components/docx/use-edit-session.ts",
     class: "operator-configured-infrastructure",
     reason: "Downloads edit-session documents from API-issued storage URLs.",
@@ -857,6 +851,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/lib/files/upload-entity-version.ts",
     class: "operator-configured-infrastructure",
     reason: "Uploads replacement file versions to API-issued storage URLs.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
+    path: "apps/web/src/lib/files/use-browser-edit-events.ts",
+    class: "operator-configured-infrastructure",
+    reason: "Reads edit-session events from the configured API.",
     transports: ["module:@stll/fetch"],
   },
   {

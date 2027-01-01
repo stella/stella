@@ -78,7 +78,11 @@ test(
       request,
       matter.id,
       matter.filePropertyId,
-      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: original },
+      {
+        name: FILE_NAME,
+        mimeType: PDF_MIME_TYPE,
+        buffer: original,
+      },
     );
     const entityPath = `/entities/${matter.id}/entity/${entityId}`;
     const signer = await connectDesktopSigner(
@@ -236,6 +240,7 @@ test(
     expect((await history()).versions).toHaveLength(3);
     await draft.fill("Lease update");
     await draft.press("Enter");
+    await page.getByRole("button", { name: "Save version" }).click(ready);
     await expect
       .poll(async () => (await history()).versions.length, ready)
       .toBe(4);

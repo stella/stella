@@ -34,43 +34,86 @@ const source = {
   fileName: "report.pdf",
 };
 
+const renderSave = () => {
+  const client = new QueryClient();
+  const onSaved = mock((_receipt: InlinePdfReceipt) => {});
+  const props = { currentVersionId: source.versionId, canUpdateEntity: true };
+  const hook = renderHook(
+    (live: typeof props) => useInlinePdfSave({ source, ...live, onSaved }),
+    {
+      initialProps: props,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            <ToastProvider closeLabel="Close">{children}</ToastProvider>
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  return { hook, onSaved, props };
+};
+
 test("autosaves the latest edit, retries a receipt without writing twice and pins subsequent undo to its saved version", async () => {
   const bases: unknown[] = [];
   const uploaded: number[][] = [];
+  let expire = false;
   let readbackAvailable = false;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(input instanceof Request ? input.url : input)
         .pathname;
-      if (path.endsWith("/presign")) {
+      if (path.endsWith("/open")) {
         const body: unknown = await new Response(init?.body).json();
         if (
           typeof body !== "object" ||
           body === null ||
-          !("expectedCurrentVersionId" in body)
+          !("shownFieldId" in body)
         ) {
-          return panic("Missing pinned version");
+          return panic("Missing pinned field");
         }
-        bases.push(body.expectedCurrentVersionId);
+        bases.push(body.shownFieldId);
         return Response.json({
-          uploadId: id(10),
-          url: "https://storage.example.test/file",
-          headers: {},
+          sessionId: id(10),
+          sessionToken: "first",
+          fileType: "pdf",
+          fileName: source.fileName,
+          resumedFromCheckpoint: false,
         });
       }
-      if (path === "/file") {
-        uploaded.push([
-          ...new Uint8Array(await new Response(init?.body).arrayBuffer()),
-        ]);
-        return new Response(null);
+      if (path.endsWith("/events")) {
+        return new Response(null, { status: 204 });
+      }
+      if (path.endsWith("/checkpoint")) {
+        if (expire) {
+          expire = false;
+          return Response.json(
+            {
+              code: "desktop_edit_session_token_expired",
+              message: "Session expired",
+            },
+            { status: 401 },
+          );
+        }
+        const form = init?.body;
+        if (!(form instanceof FormData)) {
+          return panic("Missing checkpoint");
+        }
+        const file = form.get("file");
+        if (!file || typeof file === "string") {
+          return panic("Missing PDF");
+        }
+        uploaded.push([...new Uint8Array(await file.arrayBuffer())]);
+        return Response.json({ rotatedSessionToken: "next" });
       }
       if (path.endsWith("/finalize")) {
+        expect(await new Response(init?.body).json()).toEqual({
+          sessionToken: "next",
+        });
         return Response.json({
-          finalizedResult: {
-            type: "entity_version",
-            entityVersionId: id(10 + bases.length),
-            fileId: id(20 + bases.length),
-          },
+          outcome: "finalized",
+          versionId: id(10 + bases.length),
+          fieldId: id(30 + bases.length),
         });
       }
       if (path.endsWith(`/${id(10 + bases.length)}`)) {
@@ -94,22 +137,7 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
     },
     { preconnect: () => undefined },
   );
-  const client = new QueryClient();
-  const onSaved = mock((_receipt: InlinePdfReceipt) => {});
-  const props = { currentVersionId: source.versionId, canUpdateEntity: true };
-  const hook = renderHook(
-    (live: typeof props) => useInlinePdfSave({ source, ...live, onSaved }),
-    {
-      initialProps: props,
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>
-          <IntlProvider locale="en" messages={messages} timeZone="UTC">
-            <ToastProvider closeLabel="Close">{children}</ToastProvider>
-          </IntlProvider>
-        </QueryClientProvider>
-      ),
-    },
-  );
+  const { hook, onSaved, props } = renderSave();
   const first = Uint8Array.of(1);
   act(() => {
     hook.result.current.commit(first);
@@ -118,7 +146,7 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
   await act(async () => expect(await hook.result.current.flush()).toBe(false));
   expect(hook.result.current.status).toBe("failed");
   expect(hook.result.current.savedFieldId.current).toBe(source.fieldId);
-  expect(bases).toEqual([source.versionId]);
+  expect(bases).toEqual([source.fieldId]);
   readbackAvailable = true;
   await act(async () => expect(await hook.result.current.flush()).toBe(true));
   expect(bases).toHaveLength(1);
@@ -134,7 +162,7 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
   expect(bases).toHaveLength(1);
   hook.rerender({ ...props, currentVersionId: id(11) });
   await act(async () => expect(await hook.result.current.flush()).toBe(true));
-  expect(bases).toEqual([source.versionId, id(11)]);
+  expect(bases).toEqual([source.fieldId, id(31)]);
   expect(hook.result.current.savedFieldId.current).toBe(id(32));
   expect(uploaded).toEqual([[2], [1]]);
   expect(onSaved).toHaveBeenLastCalledWith({
@@ -142,4 +170,140 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
     versionId: id(12),
   });
   expect(hook.result.current.dirty).toBe(false);
+  expire = true;
+  hook.rerender({ ...props, currentVersionId: id(12) });
+  act(() => hook.result.current.commit(Uint8Array.of(3)));
+  await act(async () => expect(await hook.result.current.flush()).toBe(false));
+  expect(hook.result.current.dirty).toBe(true);
+  await act(async () => expect(await hook.result.current.flush()).toBe(true));
+  expect(bases).toEqual([source.fieldId, id(31), id(32), id(32)]);
+  expect(uploaded).toEqual([[2], [1], [3]]);
+  expect(hook.result.current.dirty).toBe(false);
 });
+
+test.each([{ expire: false }, { expire: true }])(
+  "recovery %j keeps the local edit and bases its next save on the recovered field",
+  async ({ expire }) => {
+    const bases: unknown[] = [];
+    let expired = expire;
+    const reading = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    let reads = 0;
+    let finishes = 0;
+    const uploads: number[][] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(input instanceof Request ? input.url : input)
+          .pathname;
+        if (path.endsWith("/open")) {
+          const body: unknown = await new Response(init?.body).json();
+          if (!body || typeof body !== "object" || !("shownFieldId" in body)) {
+            return panic("Missing pinned field");
+          }
+          bases.push(body.shownFieldId);
+          return Response.json({
+            sessionId: id(10),
+            sessionToken: "recovery",
+            fileType: "pdf",
+            fileName: source.fileName,
+            resumedFromCheckpoint: body.shownFieldId === source.fieldId,
+            newerVersionNumber: null,
+            downloadUrl: "http://localhost:3000/retained",
+          });
+        }
+        if (path.endsWith("/retained")) {
+          return new Response(Uint8Array.of(1));
+        }
+        if (path.endsWith("/checkpoint")) {
+          const file = init?.body instanceof FormData && init.body.get("file");
+          if (!file || typeof file === "string") {
+            return panic("Missing PDF");
+          }
+          uploads.push([...new Uint8Array(await file.arrayBuffer())]);
+          return Response.json({ rotatedSessionToken: "next" });
+        }
+        if (path.endsWith("/finalize")) {
+          finishes++;
+          if (expired) {
+            expired = false;
+            return Response.json(
+              {
+                code: "desktop_edit_session_token_expired",
+                message: "Expired",
+              },
+              { status: 401 },
+            );
+          }
+          return Response.json({
+            outcome: "finalized",
+            versionId: id(11 + uploads.length),
+            fieldId: id(31 + uploads.length),
+          });
+        }
+        if (path.endsWith(`/${id(11 + uploads.length)}`)) {
+          reads++;
+          if (reads === 1) {
+            reading.resolve(undefined);
+            await release.promise;
+          }
+          return Response.json({
+            fields: [
+              {
+                id: id(31 + uploads.length),
+                propertyId: source.propertyId,
+                content: {
+                  type: "file",
+                  id: id(21 + uploads.length),
+                  mimeType: "application/pdf",
+                },
+              },
+            ],
+          });
+        }
+        return panic("Unexpected recovery request", path);
+      },
+      { preconnect: () => undefined },
+    );
+    const { hook, onSaved, props } = renderSave();
+    act(() => hook.result.current.commit(Uint8Array.of(2)));
+    await act(async () =>
+      expect(await hook.result.current.flush()).toBe(false),
+    );
+    expect(hook.result.current.recovery?.kind).toBe("interrupted");
+    if (expire) {
+      expect(hook.result.current.live?.sessionToken).toBe("recovery");
+      await act(async () => await hook.result.current.resolveRecovery());
+      expect(hook.result.current.dirty).toBe(true);
+      expect(hook.result.current.live).toBeNull();
+      expect(onSaved).not.toHaveBeenCalled();
+      await act(async () =>
+        expect(await hook.result.current.flush()).toBe(false),
+      );
+      expect(bases).toEqual([source.fieldId, source.fieldId]);
+    }
+    await act(async () => {
+      const resolving = hook.result.current.resolveRecovery();
+      await reading.promise;
+      try {
+        expect(await hook.result.current.flush()).toBe(false);
+        expect(reads).toBe(1);
+        await hook.result.current.resolveRecovery();
+        expect(finishes).toBe(expire ? 2 : 1);
+      } finally {
+        release.resolve(undefined);
+        await resolving;
+      }
+    });
+    expect(hook.result.current.recovery).toBeNull();
+    expect(hook.result.current.dirty).toBe(true);
+    expect(onSaved).toHaveBeenLastCalledWith({
+      fieldId: id(31),
+      versionId: id(11),
+    });
+    hook.rerender({ ...props, currentVersionId: id(11) });
+    await act(async () => expect(await hook.result.current.flush()).toBe(true));
+    expect(bases.at(-1)).toBe(id(31));
+    expect(uploads).toEqual([[2]]);
+    expect(hook.result.current.dirty).toBe(false);
+  },
+);

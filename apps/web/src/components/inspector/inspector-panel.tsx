@@ -49,6 +49,7 @@ import { RenderStormRegion } from "@/components/render-storm-canary";
 import { MatterMetadataPanel } from "@/components/workspaces/matter-metadata-sheet";
 import { TaskDetailPanel } from "@/components/workspaces/tasks/task-detail-panel";
 import { useAgendaPaneFocus } from "@/features/inbox/use-agenda-pane-focus";
+import { SharepointSaveDialogHost } from "@/features/sharepoint/sync/sharepoint-save-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -540,45 +541,47 @@ export const InspectorPanel = ({
             tab={tab}
           />
         ))}
-        {/* Document content — render all open document tabs, show only the active one. */}
-        {pdfTabs.map((tab) => (
-          <FileTabPanel
-            activeId={activeId}
-            canUpdateEntity={canUpdateEntity}
-            closeAll={closeAll}
-            commitRename={commitRename}
-            docxActionsRef={docxActionsRef}
-            docxPositionByTab={docxPositionByTab}
-            editingDocxTabId={editingDocxTabId}
-            editingTabId={editingTabId}
-            editValue={editValue}
-            handleCloseTab={handleCloseTab}
-            handleMinimizeFromFullView={leaveFullView}
-            handleOpenFullView={handleOpenFullView}
-            handleResetZoom={handleResetZoom}
-            handleWheelZoom={handleWheelZoom}
-            handleZoom={handleZoom}
-            key={tab.renderId ?? tab.id}
-            matterOrigin={foreignMatterOrigin}
-            minimized={minimized}
-            mountedPdfIds={mountedPdfIds}
-            documentReviewPaneFieldId={documentReviewPaneFieldId}
-            pdfRouteJustification={pdfRouteJustification}
-            peekPdfViewId={
-              resolveWorkspaceViewParams(tab.workspaceId, currentView).viewId
-            }
-            ribbonLabelContextMenuOpenAt={ribbonContextMenu.openFromSurface}
-            scaleOffsets={scaleOffsets}
-            setDocxCompatibilityByTab={setDocxCompatibilityByTab}
-            setDocxPositionByTab={setDocxPositionByTab}
-            setEditingDocxTabId={setEditingDocxTabId}
-            setEditingTabId={setEditingTabId}
-            setEditValue={setEditValue}
-            setScaleOffsets={setScaleOffsets}
-            startRename={startRename}
-            tab={tab}
-          />
-        ))}
+        <SharepointSaveDialogHost key={activeOrganizationId}>
+          {/* Document content — render all open document tabs, show only the active one. */}
+          {pdfTabs.map((tab) => (
+            <FileTabPanel
+              activeId={activeId}
+              canUpdateEntity={canUpdateEntity}
+              closeAll={closeAll}
+              commitRename={commitRename}
+              docxActionsRef={docxActionsRef}
+              docxPositionByTab={docxPositionByTab}
+              editingDocxTabId={editingDocxTabId}
+              editingTabId={editingTabId}
+              editValue={editValue}
+              handleCloseTab={handleCloseTab}
+              handleMinimizeFromFullView={leaveFullView}
+              handleOpenFullView={handleOpenFullView}
+              handleResetZoom={handleResetZoom}
+              handleWheelZoom={handleWheelZoom}
+              handleZoom={handleZoom}
+              key={tab.renderId ?? tab.id}
+              matterOrigin={foreignMatterOrigin}
+              minimized={minimized}
+              mountedPdfIds={mountedPdfIds}
+              documentReviewPaneFieldId={documentReviewPaneFieldId}
+              pdfRouteJustification={pdfRouteJustification}
+              peekPdfViewId={
+                resolveWorkspaceViewParams(tab.workspaceId, currentView).viewId
+              }
+              ribbonLabelContextMenuOpenAt={ribbonContextMenu.openFromSurface}
+              scaleOffsets={scaleOffsets}
+              setDocxCompatibilityByTab={setDocxCompatibilityByTab}
+              setDocxPositionByTab={setDocxPositionByTab}
+              setEditingDocxTabId={setEditingDocxTabId}
+              setEditingTabId={setEditingTabId}
+              setEditValue={setEditValue}
+              setScaleOffsets={setScaleOffsets}
+              startRename={startRename}
+              tab={tab}
+            />
+          ))}
+        </SharepointSaveDialogHost>
         {ribbonContextMenu.element}
         <InspectorTabSwitcherMenu groups={inspectorGroups} />
       </div>
