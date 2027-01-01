@@ -202,6 +202,32 @@ const expectInSight = async (page: Page, state: string) => {
     .toEqual([]);
 };
 
+const CHAT_HISTORY_FIELDS =
+  '[data-slot="chat-history-toolbar"] input[placeholder]';
+
+/** The chat history's fields (its search and its matter filter) that cut off
+ *  their placeholder. */
+const cutPlaceholders = async (page: Page) =>
+  await page.locator(CHAT_HISTORY_FIELDS).evaluateAll((fields) =>
+    fields.flatMap((field) => {
+      if (!(field instanceof HTMLInputElement)) {
+        throw new TypeError("The toolbar's field is not an input");
+      }
+      const style = getComputedStyle(field);
+      const words = document.createElement("span");
+      words.textContent = field.placeholder;
+      words.style.cssText = `position: absolute; white-space: nowrap; font: ${style.font}`;
+      document.body.append(words);
+      const needed = words.getBoundingClientRect().width;
+      words.remove();
+      const room =
+        field.getBoundingClientRect().width -
+        Number.parseFloat(style.paddingInlineStart) -
+        Number.parseFloat(style.paddingInlineEnd);
+      return needed > room + 1 ? [field.placeholder] : [];
+    }),
+  );
+
 /** Every action in the row's end slot is named at every width, also where
  *  only its icon shows. */
 const expectNamedActions = async (page: Page, path: string) => {
@@ -278,37 +304,34 @@ const openCollection = async (
 const CHOSEN_JURISDICTIONS = 4;
 
 for (const lang of ["cs", "de"]) {
-  test(`collection toolbars fit beside the open side panel (${lang})`, async ({
+  for (const collection of PAGES) {
+    const { path, minSearchWidth } = collection;
+    test(`${path} toolbar fits beside the open side panel (${lang})`, async ({
+      page,
+    }) => {
+      await fillCollections(page);
+      await openSidePanel(page, lang);
+      await openCollection(page, collection, "open");
+      await expectInSight(page, path);
+      expect
+        .soft(await misfits(page, rowsWithSearch(minSearchWidth)), path)
+        .toEqual([]);
+      await expectNamedActions(page, path);
+    });
+  }
+}
+
+for (const collection of PAGES) {
+  const { path } = collection;
+  test(`${path} toolbar is in sight with the side panel closed`, async ({
     page,
   }) => {
     await fillCollections(page);
-    await openSidePanel(page, lang);
-    for (const collection of PAGES) {
-      const { path, minSearchWidth } = collection;
-      await test.step(path, async () => {
-        await openCollection(page, collection, "open");
-        await expectInSight(page, path);
-        expect
-          .soft(await misfits(page, rowsWithSearch(minSearchWidth)), path)
-          .toEqual([]);
-        await expectNamedActions(page, path);
-      });
-    }
+    await setLanguage(page, "cs");
+    await openCollection(page, collection, "closed");
+    await expectInSight(page, path);
   });
 }
-
-test("collection toolbars are in sight with the side panel closed", async ({
-  page,
-}) => {
-  await fillCollections(page);
-  await setLanguage(page, "cs");
-  for (const collection of PAGES) {
-    await test.step(collection.path, async () => {
-      await openCollection(page, collection, "closed");
-      await expectInSight(page, collection.path);
-    });
-  }
-});
 
 // A kind with a long name in each language, as the view menu shows it.
 for (const { lang, kind } of [
@@ -356,6 +379,28 @@ for (const { lang, kind } of [
     ).toBeVisible();
     await expectInSight(page, "templates");
     expect.soft(await misfits(page, FILTERED_ROWS), "templates").toEqual([]);
+  });
+}
+
+for (const lang of ["cs", "ar"]) {
+  test(`chat history shows its fields' words (${lang})`, async ({ page }) => {
+    await fillCollections(page);
+    await setLanguage(page, lang);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/chat/history", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(CHAT_HISTORY_FIELDS)).toHaveCount(2);
+    await expect
+      .poll(async () => await cutPlaceholders(page), "on a phone")
+      .toEqual([]);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openSidePanel(page, lang);
+    await page.goto("/chat/history", { waitUntil: "domcontentloaded" });
+    await toolbarReady(page, "/chat/history");
+    await expect(page.locator(CHAT_HISTORY_FIELDS)).toHaveCount(2);
+    await expect
+      .poll(async () => await cutPlaceholders(page), "beside the side panel")
+      .toEqual([]);
   });
 }
 

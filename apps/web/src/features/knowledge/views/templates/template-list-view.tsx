@@ -198,7 +198,7 @@ const TemplateListView = ({
 
       {sidebar && <div className="hidden md:contents">{sidebar(filter)}</div>}
 
-      <div className="flex min-h-0 flex-1 flex-col md:border-s">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:border-s">
         <TemplateListHeading />
         <CollectionToolbarShell
           create={
