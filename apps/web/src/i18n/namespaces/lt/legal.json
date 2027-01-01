@@ -994,7 +994,7 @@
         "pointsTitle": "Ką turėtų apimti atsakymas?",
         "readAnswerWithSkill": "Skaityti atsakymą su įgūdžiu",
         "readAnswerWithoutSkill": "Skaityti atsakymą be įgūdžio",
-        "refusedLegalHold": "Šiai bylai taikoma teisinio saugojimo prievolė, todėl jos testui naudoti negalima.",
+        "refusedLegalHold": "Ši byla apsaugota nuo ištrynimo, todėl jos testui naudoti negalima.",
         "refusedMatterDeleting": "Ši byla šiuo metu šalinama. Pasirinkite kitą.",
         "refusedNotMember": "Nesate šios bylos narys. Paprašykite jus pridėti arba pasirinkite kitą.",
         "refusedSkillElsewhere": "Šį įgūdį galima naudoti tik kitoje byloje ar kitam klientui. Pasirinkite bylą, kurioje jis taikomas.",

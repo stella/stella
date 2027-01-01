@@ -994,7 +994,7 @@
         "pointsTitle": "Kas jāietver atbildē?",
         "readAnswerWithSkill": "Lasīt atbildi ar prasmi",
         "readAnswerWithoutSkill": "Lasīt atbildi bez prasmes",
-        "refusedLegalHold": "Šai lietai ir juridiskā saglabāšana, tāpēc to nevar izmantot testā.",
+        "refusedLegalHold": "Šī lieta ir aizsargāta pret dzēšanu, tāpēc to nevar izmantot testā.",
         "refusedMatterDeleting": "Šī lieta pašlaik tiek dzēsta. Izvēlieties citu.",
         "refusedNotMember": "Jūs neesat šīs lietas dalībnieks. Lūdziet jūs pievienot vai izvēlieties citu.",
         "refusedSkillElsewhere": "Šo prasmi drīkst izmantot tikai citā lietā vai citam klientam. Izvēlieties lietu, kurā tā ir piemērojama.",

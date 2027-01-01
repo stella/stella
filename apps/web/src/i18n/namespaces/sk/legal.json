@@ -994,7 +994,7 @@
         "pointsTitle": "Čo má odpoveď obsahovať?",
         "readAnswerWithSkill": "Čítať odpoveď so zručnosťou",
         "readAnswerWithoutSkill": "Čítať odpoveď bez zručnosti",
-        "refusedLegalHold": "Na tento spis sa vzťahuje právne zadržanie, preto ho na test nemožno použiť.",
+        "refusedLegalHold": "Tento spis je chránený pred vymazaním, preto ho na test nemožno použiť.",
         "refusedMatterDeleting": "Tento spis sa práve odstraňuje. Vyberte iný.",
         "refusedNotMember": "Nie ste členom tohto spisu. Požiadajte o pridanie alebo vyberte iný.",
         "refusedSkillElsewhere": "Túto zručnosť možno použiť len v inom spise alebo pre iného klienta. Vyberte spis, kde platí.",
