@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 
 import { legalFileFormat } from "@stll/api-contract/document-format";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import type { rootDb, Transaction } from "@/api/db/root";
@@ -17,6 +18,7 @@ import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent } from "@/api/lib/content-encryption";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { acceptedWordingOfMarkedText } from "@/api/lib/docx-review-markup";
 import { chooseExtractionSource } from "@/api/lib/extraction-runs/extraction-source-owner";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
@@ -589,12 +591,32 @@ export const loadAgentDocumentSources = async (
   return projected;
 };
 
+/** Files read without a DOCX in them: not so an e-mail, whose attachments count. */
+const neverHeldReviewTags = (mimeType: string | null): boolean =>
+  mimeType !== null &&
+  (mimeType === PDF_MIME_TYPE || mimeType.startsWith("text/"));
+
+/**
+ * The stored text of each readable document in its accepted wording. A row
+ * without the file it was read from was stored before sources were recorded,
+ * and only such a row can hold review tags: in every other text they are the
+ * document's own words.
+ */
 export const loadCurrentExtractedContents = async (
   database: RlsCurrentContentDb,
   options: LoadCurrentExtractedContentsOptions,
-) => await loadCurrentExtractedContentsFromDatabase(database, options);
+) =>
+  (await loadCurrentExtractedContentsFromDatabase(database, options)).map(
+    (row) =>
+      row.sourceFileId === null && !neverHeldReviewTags(row.sourceMimeType)
+        ? { ...row, text: acceptedWordingOfMarkedText(row.text) }
+        : row,
+  );
 
-/** Organization-wide search indexing is a system projection, not a request read. */
+/**
+ * Organization-wide search indexing is a system projection, not a request
+ * read. Its text is the stored one: search and citation positions rest on it.
+ */
 export const loadCurrentExtractedContentsForSearchIndex = async (
   database: Pick<typeof rootDb, "query">,
   sweep: Extract<SystemSweep, "search-indexing">,

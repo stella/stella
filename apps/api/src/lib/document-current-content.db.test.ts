@@ -12,17 +12,26 @@ import {
   fields,
   workspaces,
 } from "@/api/db/schema";
+import { loadDocumentPassageSources } from "@/api/handlers/chat/document-passage-citations";
 import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { encryptContent } from "@/api/lib/content-encryption";
 import {
   isCurrentDeadlineSource,
   loadCurrentDeadlineSource,
   loadCurrentExtractedContents,
+  loadCurrentExtractedContentsForSearchIndex,
   loadCurrentExtractedSources,
   loadCurrentOcrExport,
 } from "@/api/lib/document-content-provenance";
 import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
+import { proposeMatterDeadline } from "@/api/lib/workspaces/deadlines/operations";
+import {
+  MARKED_DOCX_TEXT,
+  WITHOUT_RECORDED_SOURCE,
+} from "@/api/tests/helpers/marked-docx-text";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -106,6 +115,133 @@ test("current content follows organization and matter scope", async () => {
     ).toEqual([]);
   });
 });
+
+const storeText = async (
+  tx: TestDatabaseTransaction,
+  text: string,
+  source: Partial<typeof WITHOUT_RECORDED_SOURCE> = {},
+) => {
+  await tx
+    .update(extractedContent)
+    .set({
+      ...(await encryptContent(ids.orgA, text)),
+      ...source,
+      extractedAt: new Date("2099-01-01T00:00:00Z"),
+    })
+    .where(eq(extractedContent.entityId, ids.entityA1));
+};
+
+const runsOn = (tx: TestDatabaseTransaction) =>
+  asTestRaw<SafeDb>(
+    async (
+      execute: (transaction: TestDatabaseTransaction) => Promise<unknown>,
+    ) => await Result.tryPromise(async () => await execute(tx)),
+  );
+
+test("text stored before its source was recorded reads in its accepted wording", async () => {
+  await inMatter(async (tx) => {
+    await storeText(tx, MARKED_DOCX_TEXT.stored, WITHOUT_RECORDED_SOURCE);
+
+    expect((await readCurrent(tx)).at(0)?.text).toBe(MARKED_DOCX_TEXT.accepted);
+    // Search positions rest on the text as stored.
+    const indexed = await loadCurrentExtractedContentsForSearchIndex(
+      asTestRaw<typeof rootDb>(tx),
+      "search-indexing",
+      { entityIds: [ids.entityA1], organizationId: ids.orgA },
+    );
+    expect(indexed.at(0)?.text).toBe(MARKED_DOCX_TEXT.stored);
+  });
+});
+
+test("text with a recorded source that talks about such tags stays whole", async () => {
+  await inMatter(async (tx) => {
+    await storeText(tx, MARKED_DOCX_TEXT.stored);
+
+    expect((await readCurrent(tx)).at(0)?.text).toBe(MARKED_DOCX_TEXT.stored);
+  });
+});
+
+test.each(["application/pdf", "text/plain", "text/markdown"])(
+  "text of a %s file that talks about such tags stays whole",
+  async (mimeType) => {
+    await inMatter(async (tx) => {
+      await storeText(tx, MARKED_DOCX_TEXT.stored, WITHOUT_RECORDED_SOURCE);
+      await tx
+        .update(fields)
+        .set({
+          content: {
+            version: 1,
+            type: "file",
+            id: Bun.randomUUIDv7(),
+            fileName: "notes",
+            mimeType,
+            sizeBytes: 1024,
+            encrypted: false,
+            sha256Hex: "d".repeat(64),
+            pdfFileId: null,
+          },
+        })
+        .where(eq(fields.propertyId, ids.filePropertyA1));
+
+      expect((await readCurrent(tx)).at(0)?.text).toBe(MARKED_DOCX_TEXT.stored);
+    });
+  },
+);
+
+test("cited passages come from the accepted wording", async () => {
+  await inMatter(async (tx) => {
+    await storeText(tx, MARKED_DOCX_TEXT.stored, WITHOUT_RECORDED_SOURCE);
+    const load = loadDocumentPassageSources({
+      accessibleWorkspaceIds: new Set([ids.wsA1]),
+      organizationId: ids.orgA,
+      scopedDb: transactionScopedDb(tx),
+    });
+
+    const sources = await load([
+      { entityId: ids.entityA1, workspaceId: ids.wsA1 },
+    ]);
+
+    expect([...sources.values()].map(({ text }) => text)).toEqual([
+      MARKED_DOCX_TEXT.accepted,
+    ]);
+  });
+});
+
+test.each([
+  { quote: "twelve instalments", proposed: true },
+  { quote: "ten", proposed: false },
+])(
+  "a deadline quoting '$quote' rests on the accepted wording",
+  async ({ quote, proposed }) => {
+    await inMatter(async (tx) => {
+      await storeText(tx, MARKED_DOCX_TEXT.stored, WITHOUT_RECORDED_SOURCE);
+
+      const deadline = await proposeMatterDeadline({
+        safeDb: runsOn(tx),
+        workspaceId: ids.wsA1,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        recordAuditEvent: async () => undefined,
+        legislationDb: asTestRaw<
+          Parameters<typeof proposeMatterDeadline>[0]["legislationDb"]
+        >({}),
+        input: {
+          label: "Payment",
+          jurisdiction: "CZ",
+          triggerDate: "2026-12-09",
+          period: { amount: 15, unit: "day" },
+          source: {
+            type: "document_excerpt",
+            documentId: ids.entityA1,
+            quote,
+          },
+        },
+      });
+
+      expect(deadline.isOk()).toBe(proposed);
+    });
+  },
+);
 
 test("current sources stay available when a document's text cannot be decrypted", async () => {
   const original =

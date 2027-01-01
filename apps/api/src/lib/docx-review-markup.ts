@@ -1,9 +1,12 @@
+const INSERT_TAG_NAME = "review-insert";
+const INSERT_OPENER = `<${INSERT_TAG_NAME}`;
+
 /**
  * Review tags in stored extracted text. Nothing writes them any more; text
- * extracted before July 2026 may still hold them, so search reads past them.
+ * extracted before July 2026 may still hold them.
  */
 const DOCX_REVIEW_TAG_NAMES = [
-  "review-insert",
+  INSERT_TAG_NAME,
   "review-delete",
   "review-comment",
 ] as const;
@@ -60,12 +63,12 @@ const byStart = (left: TextSpan, right: TextSpan): number =>
   left.start - right.start;
 
 /**
- * Puts a space in place of each review tag. A tag without its partner, or one
- * whose partner lies outside the mark around it, is text of the document.
+ * The review marks of a text, outer before inner. A tag without its partner, or
+ * one whose partner lies outside the mark around it, is text of the document.
  */
-const stripDocxReviewMarkup = (text: string): string => {
+const findReviewMarks = (text: string): MarkedRange[] => {
   if (!text.includes("<review-")) {
-    return text;
+    return [];
   }
   // No tag ends after the last ">".
   const tagged = text.slice(0, text.lastIndexOf(">") + 1);
@@ -73,7 +76,7 @@ const stripDocxReviewMarkup = (text: string): string => {
     pairReviewTags(tagged, tagPattern),
   ).toSorted((left, right) => byStart(left.opener, right.opener));
 
-  const tags: TextSpan[] = [];
+  const marks: MarkedRange[] = [];
   const enclosing: MarkedRange[] = [];
   for (const pair of pairs) {
     const { opener, closer } = pair;
@@ -89,9 +92,17 @@ const stripDocxReviewMarkup = (text: string): string => {
       continue;
     }
     enclosing.push(pair);
-    tags.push(opener, closer);
+    marks.push(pair);
   }
+  return marks;
+};
 
+/** Puts a space in place of each review tag. */
+const stripDocxReviewMarkup = (text: string): string => {
+  const tags = findReviewMarks(text).flatMap(({ opener, closer }) => [
+    opener,
+    closer,
+  ]);
   let out = "";
   let copiedTo = 0;
   for (const { start, end } of tags.toSorted(byStart)) {
@@ -99,6 +110,79 @@ const stripDocxReviewMarkup = (text: string): string => {
     copiedTo = end;
   }
   return out + text.slice(copiedTo);
+};
+
+/** A tag in the document's own words, as the writer of the tags escaped it. */
+const ESCAPED_TAG_PATTERN = new RegExp(
+  `&lt;(?=/?(?:${DOCX_REVIEW_TAG_NAMES.join("|")})[\\s>])`,
+  "gu",
+);
+
+/**
+ * Where the writer of the tags cut a longer text. It no longer runs, so this is
+ * the length of texts already stored: today's extraction limit may change, this
+ * may not.
+ */
+export const MARKED_TEXT_MAX_CHARS = 500_000;
+
+const ANY_TAG_PATTERN = new RegExp(
+  `<(/?)(${DOCX_REVIEW_TAG_NAMES.join("|")})(?:>|\\s[^>]*>)`,
+  "gu",
+);
+
+/** A tag whose own end was cut off; one names an author and a date at most. */
+const CUT_TAG_PATTERN =
+  /<\/?review-(?:[a-z]*|(?:insert|delete|comment)\s[^>]{0,999})$/u;
+
+/**
+ * Ends the marks a cut left open. Every tag was written with its partner, so in
+ * a cut text an open mark reaches to the cut. A shorter text was never cut: an
+ * open tag there comes from a file whose text was not escaped, and stays.
+ */
+const closeCutMarks = (text: string): string => {
+  if (text.length < MARKED_TEXT_MAX_CHARS) {
+    return text;
+  }
+  const whole = text.replace(CUT_TAG_PATTERN, "");
+  const tagged = whole.slice(0, whole.lastIndexOf(">") + 1);
+  const open: string[] = [];
+  for (const [, slash, name] of tagged.matchAll(ANY_TAG_PATTERN)) {
+    if (name === undefined) {
+      continue;
+    }
+    if (slash === "") {
+      open.push(name);
+    } else if (open.at(-1) === name) {
+      open.pop();
+    }
+  }
+  const closers = open.toReversed().map((name) => `</${name}>`);
+  return whole + closers.join("");
+};
+
+/**
+ * The wording of a marked text with every change accepted: inserted words stay,
+ * deleted words and comments go. Only for text from the writer of the tags; in
+ * any other text a tag is the document's own.
+ */
+export const acceptedWordingOfMarkedText = (stored: string): string => {
+  const text = closeCutMarks(stored);
+  const cuts = findReviewMarks(text).flatMap(({ opener, closer }) =>
+    text.startsWith(INSERT_OPENER, opener.start)
+      ? [opener, closer]
+      : [{ start: opener.start, end: closer.end }],
+  );
+  let out = "";
+  let copiedTo = 0;
+  for (const { start, end } of cuts.toSorted(byStart)) {
+    // A mark inside words that already went.
+    if (start < copiedTo) {
+      continue;
+    }
+    out += text.slice(copiedTo, start);
+    copiedTo = end;
+  }
+  return (out + text.slice(copiedTo)).replaceAll(ESCAPED_TAG_PATTERN, "<");
 };
 
 export const docxReviewMarkupToSearchText = (text: string): string =>
