@@ -344,7 +344,7 @@ const additionalFieldFixtures = (key: SourceRegistrationKey) => {
   if (key === ADAPTER_KEYS.AT_FINDOK) {
     // States `metadata.textFidelity`, which no RIS fixture can: RIS refuses a
     // document whose reading differs from its print (`at-courts.test.ts`).
-    return [() => atFindokFixture("with-exponent")];
+    return [() => atFindokFixture("with-lost-text")];
   }
   if (key === ADAPTER_KEYS.HU_BHGY) {
     return [

@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_FINDOK",
   "key": "at-findok",
-  "parserVersion": 20,
+  "parserVersion": 21,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Verify every Grundk group and ECLI within each Findok segment against the manifest before attaching text or fiscal metadata."
+    "reason": "Compare printed characters against the block inlines and their stored text through the shared block-fidelity helper; the stored text itself is unchanged."
   }
 }

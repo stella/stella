@@ -2522,15 +2522,16 @@ export const AT_FINDOK_DECISION_XML =
   `</Segk></Segment></Segmente>`;
 
 /**
- * `with-exponent` adds a power printed as a superscript. The stored text
- * writes it with a caret the document does not print, so the reading differs
- * from the printed text and the decision carries `metadata.textFidelity`.
+ * `with-lost-text` puts a word inside a `<template>` element, whose document
+ * fragment contributes to `visibleHtmlText` while the inline reader skips
+ * non-tag children, so the reading genuinely differs from the print and the
+ * decision carries `metadata.textFidelity`.
  */
 const AT_FINDOK_DECISION_XML_BY_TEXT = {
   plain: AT_FINDOK_DECISION_XML,
-  "with-exponent": AT_FINDOK_DECISION_XML.replace(
+  "with-lost-text": AT_FINDOK_DECISION_XML.replace(
     "&lt;/body&gt;",
-    "&lt;p&gt;Die Anlage erzeugte im Zeitraum 10&lt;sup&gt;6&lt;/sup&gt; kWh Strom.&lt;/p&gt;&lt;/body&gt;",
+    "&lt;p&gt;Die Anlage erzeugte im Zeitraum 10&lt;sup&gt;6&lt;/sup&gt; kWh Strom.&lt;template&gt;Zusatz&lt;/template&gt;&lt;/p&gt;&lt;/body&gt;",
   ),
 } as const;
 

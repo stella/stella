@@ -2,14 +2,18 @@ import { describe, expect, test } from "bun:test";
 
 import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import {
-  compareTextFidelity,
+  blocksTextFidelity,
   isRisElement,
   readRisContent,
   risTextFidelity,
 } from "@stll/case-law-parsers/at-ris-markup";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { load } from "@stll/html";
-import type { Block, Inline } from "@stll/legal-ast/document-ast";
+import {
+  type Block,
+  type Inline,
+  projectPlainText,
+} from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
@@ -396,18 +400,6 @@ describe("RIS text fidelity", () => {
       extraChars: 0,
       firstDifferenceAt: 0,
     });
-    expect(compareTextFidelity("nicht zulässig", "zulässig nicht")).toEqual({
-      status: "reordered",
-      missingChars: 0,
-      extraChars: 0,
-      firstDifferenceAt: 0,
-    });
-  });
-
-  test("the first difference is counted in code points, as the counts are", () => {
-    expect(compareTextFidelity("\u{1F600}A", "\u{1F600}B")).toMatchObject({
-      firstDifferenceAt: 1,
-    });
   });
 
   test("inline runs outside a paragraph stay one paragraph", () => {
@@ -498,5 +490,189 @@ describe("RIS text fidelity", () => {
     expect(parsed.fulltext).toContain("Vortext");
     expect(parsed.fulltext).toContain("Loses Wort dazwischen");
     expect(parsed.fulltext).toContain("A2");
+  });
+
+  describe("blocksTextFidelity shared stored-text comparison", () => {
+    const paragraph = (
+      inlines: Inline[],
+      plainText = projectPlainText(inlines),
+    ): Block => ({
+      id: "b1",
+      anchorId: "p-1",
+      type: "paragraph",
+      inlines,
+      plainText,
+    });
+    const sup = (text: string): Inline => ({
+      type: "superscript",
+      children: [{ type: "text", text }],
+    });
+    const sub = (text: string): Inline => ({
+      type: "subscript",
+      children: [{ type: "text", text }],
+    });
+
+    test.each([
+      [
+        "a power",
+        "Wert 106 Euro",
+        [
+          { type: "text", text: "Wert 10" } as const,
+          sup("6"),
+          { type: "text", text: " Euro" } as const,
+        ],
+      ],
+      [
+        "a negative power",
+        "Wert 10-3 Euro",
+        [
+          { type: "text", text: "Wert 10" } as const,
+          sup("-3"),
+          { type: "text", text: " Euro" } as const,
+        ],
+      ],
+      [
+        "a Unicode power",
+        "Wert 10\u2076 Euro",
+        [{ type: "text", text: "Wert 10\u2076 Euro" } as const],
+      ],
+      [
+        "a raised note sign behind a number",
+        "im Jahr 20123 und",
+        [
+          { type: "text", text: "im Jahr 2012" } as const,
+          sup("3"),
+          { type: "text", text: " und" } as const,
+        ],
+      ],
+      [
+        "a raised note sign behind a word",
+        "laut Gutachten1) und",
+        [
+          { type: "text", text: "laut Gutachten" } as const,
+          sup("1)"),
+          { type: "text", text: " und" } as const,
+        ],
+      ],
+      [
+        "a lowered sign",
+        "CO2 und 102",
+        [
+          { type: "text", text: "CO" } as const,
+          sub("2"),
+          { type: "text", text: " und 10" } as const,
+          sub("2"),
+        ],
+      ],
+      [
+        "a caret the document itself prints",
+        "Wert 10^6 Euro",
+        [{ type: "text", text: "Wert 10^6 Euro" } as const],
+      ],
+    ])(
+      "accepts %s when stored text matches projection",
+      (_kind, printed, inlines) => {
+        expect(
+          blocksTextFidelity(printed, [paragraph(inlines)]),
+        ).toBeUndefined();
+      },
+    );
+
+    test("the first difference is counted in code points, as the counts are", () => {
+      expect(
+        blocksTextFidelity("\u{1F600}A", [
+          paragraph([{ type: "text", text: "\u{1F600}B" }]),
+        ]),
+      ).toMatchObject({ firstDifferenceAt: 1 });
+    });
+
+    test("reports a table cell whose stored plainText drops the caret", () => {
+      const inlines: Inline[] = [{ type: "text", text: "10" }, sup("6")];
+      const table = (plainText: string): Block => ({
+        id: "b1",
+        anchorId: "t-1",
+        type: "table",
+        rows: [[{ inlines, plainText }]],
+        plainText,
+      });
+      expect(blocksTextFidelity("106", [table("10^6")])).toBeUndefined();
+      expect(blocksTextFidelity("106", [table("106")])).toEqual({
+        status: "mismatch",
+        missingChars: 1,
+        extraChars: 0,
+        firstDifferenceAt: 2,
+      });
+    });
+
+    test("reports a lost digit of the power", () => {
+      expect(
+        blocksTextFidelity("Wert 106 Euro", [
+          paragraph([{ type: "text", text: "Wert 10 Euro" }]),
+        ]),
+      ).toEqual({
+        status: "mismatch",
+        missingChars: 1,
+        extraChars: 0,
+        firstDifferenceAt: 6,
+      });
+    });
+
+    test("reports 10^6 stored as 106 when the stored plainText drops the caret", () => {
+      const power: Inline[] = [
+        { type: "text", text: "Wert 10" },
+        sup("6"),
+        { type: "text", text: " Euro" },
+      ];
+      expect(
+        blocksTextFidelity("Wert 106 Euro", [
+          paragraph(power, "Wert 106 Euro"),
+        ]),
+      ).toEqual({
+        status: "mismatch",
+        missingChars: 1,
+        extraChars: 0,
+        firstDifferenceAt: 6,
+      });
+    });
+
+    test("reports a lost printed caret and an unbacked added caret", () => {
+      expect(
+        blocksTextFidelity("Wert 10^6 Euro", [
+          paragraph([{ type: "text", text: "Wert 106 Euro" }]),
+        ]),
+      ).toEqual({
+        status: "mismatch",
+        missingChars: 1,
+        extraChars: 0,
+        firstDifferenceAt: 6,
+      });
+      expect(
+        blocksTextFidelity("Wert 106 Euro", [
+          paragraph([{ type: "text", text: "Wert 10^6 Euro" }]),
+        ]),
+      ).toEqual({
+        status: "mismatch",
+        missingChars: 0,
+        extraChars: 1,
+        firstDifferenceAt: 6,
+      });
+    });
+
+    test("reports a lost word beside a power with exact loss count", () => {
+      expect(
+        blocksTextFidelity("Wert 106 Euro gezahlt", [
+          paragraph([
+            { type: "text", text: "Wert 10" },
+            sup("6"),
+            { type: "text", text: " gezahlt" },
+          ]),
+        ]),
+      ).toEqual({
+        status: "mismatch",
+        missingChars: 4,
+        extraChars: 0,
+        firstDifferenceAt: 7,
+      });
+    });
   });
 });

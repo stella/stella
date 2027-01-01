@@ -35,5 +35,11 @@
     "parserVersion": 20,
     "type": "pending-enrolment-wave",
     "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-findok",
+    "parserVersion": 21,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
   }
 ]

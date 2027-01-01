@@ -1,3 +1,14 @@
+// parser-output-unchanged: [at-courts] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-vfgh] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-vwgh] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-bvwg] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-lvwg] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-asylgh] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-ubas] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-uvs] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-verg] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-umse] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
+// parser-output-unchanged: [at-bks] blocksTextFidelity keeps the same printed-character comparison for RIS and checks projected plainText already written by withProjectedPlainText.
 // parser-output-unchanged: [at-findok] The fiscal reader uses only the layout and comparison functions, which stay as they are.
 // parser-output-unchanged: [at-findok] Margin numbers, list depth, tables, and em handling only affect readRisContent, not compareTextFidelity or normalizeInlineLayout.
 // parser-output-unchanged: [at-findok] Zero-height table rows only affect readRisContent, which the fiscal reader does not use.
@@ -29,7 +40,11 @@ import type {
   ParagraphListDepth,
   TableCell,
 } from "@stll/legal-ast/document-ast";
-import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
+import {
+  hasInlineChildren,
+  plainTextOf,
+  projectPlainText,
+} from "@stll/legal-ast/document-ast";
 import { flattenInlineText, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { rewriteInlineWhitespace } from "@stll/legal-ast/inline-line";
 import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
@@ -989,6 +1004,9 @@ const sourceNonSpace = (node: AnyNode): string => {
 const inlineNonSpace = (inlines: readonly Inline[]): string =>
   nonSpaceChars(flattenInlineText(inlines, "rendered"));
 
+const projectedNonSpace = (inlines: readonly Inline[]): string =>
+  nonSpaceChars(projectPlainText(inlines));
+
 /** How many characters of `left` have no counterpart in `right`. */
 const surplusChars = (left: string, right: string): number => {
   const counts = new Map<string, number>();
@@ -1038,6 +1056,51 @@ export const risTextFidelity = (
 
 /**
  * Compare the publisher's printed non-space characters against the final
+ * document blocks (restoring any stripped margin-number prefixes).
+ *
+ * Each block's inlines are read in their printed form so signs that
+ * `projectPlainText` writes for raised or lowered characters count as equal,
+ * while each block's stored `plainText` must match `projectPlainText` of its
+ * inlines so a lost delimiter (such as `10^6` stored as `106`) or any drift
+ * between inlines and stored text stays an error.
+ */
+export const blocksTextFidelity = (
+  printed: string,
+  blocks: readonly Block[],
+  strippedPrefixes?: ReadonlyMap<number, string>,
+): DecisionTextFidelity | undefined => {
+  let rendered = "";
+  let projected = "";
+  let stored = "";
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "table") {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          rendered += inlineNonSpace(cell.inlines);
+          projected += projectedNonSpace(cell.inlines);
+          stored += nonSpaceChars(cell.plainText);
+        }
+      }
+    } else if (block.type === "paragraph") {
+      rendered +=
+        nonSpaceChars(strippedPrefixes?.get(index) ?? "") +
+        inlineNonSpace(block.inlines);
+      projected += projectedNonSpace(block.inlines);
+      stored += nonSpaceChars(block.plainText);
+    } else if (block.type === "heading") {
+      rendered += inlineNonSpace(block.inlines);
+      projected += projectedNonSpace(block.inlines);
+      stored += nonSpaceChars(block.plainText);
+    }
+  }
+  return (
+    orderedFidelity(nonSpaceChars(printed), rendered) ??
+    orderedFidelity(projected, stored)
+  );
+};
+
+/**
+ * Compare the publisher's printed non-space characters against the final
  * document blocks (restoring stripped margin-number prefixes), so any word
  * loss or doubling after line-wrapping or margin-number extraction is caught.
  */
@@ -1050,23 +1113,7 @@ export const risBlocksTextFidelity = (
   for (const child of content.children) {
     printed += sourceNonSpace(child);
   }
-  let read = "";
-  for (const [index, block] of blocks.entries()) {
-    if (block.type === "table") {
-      for (const row of block.rows) {
-        for (const cell of row) {
-          read += inlineNonSpace(cell.inlines);
-        }
-      }
-    } else if (block.type === "paragraph") {
-      read +=
-        nonSpaceChars(strippedPrefixes.get(index) ?? "") +
-        inlineNonSpace(block.inlines);
-    } else if (block.type === "heading") {
-      read += inlineNonSpace(block.inlines);
-    }
-  }
-  return orderedFidelity(printed, read);
+  return blocksTextFidelity(printed, blocks, strippedPrefixes);
 };
 
 /**
@@ -1106,10 +1153,3 @@ const orderedFidelity = (
     firstDifferenceAt: firstDifference(printed, read),
   };
 };
-
-/** The same comparison for text already reduced to its characters. */
-export const compareTextFidelity = (
-  printed: string,
-  read: string,
-): DecisionTextFidelity | undefined =>
-  orderedFidelity(nonSpaceChars(printed), nonSpaceChars(read));
