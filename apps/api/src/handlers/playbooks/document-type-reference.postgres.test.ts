@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -18,6 +18,7 @@ import {
   setSharedStatementTimeout,
 } from "@/api/db/shared-pool-timeouts";
 import deleteDocumentType from "@/api/handlers/document-types/delete";
+import renameDocumentType from "@/api/handlers/document-types/update";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   AUDIT_ACTION,
@@ -37,6 +38,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { waitUntilBlockingAny } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import { DOCUMENT_TYPE_NOT_FOUND_MESSAGE } from "./assert-document-type";
 import { createPlaybookDefinitionHandler } from "./create-shared";
@@ -435,6 +437,75 @@ if (!databaseUrl || !runPostgresTests) {
         });
       },
     );
+
+    test("a rename waits for the type being removed and then says it is not there", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const db = openClient().db;
+        const deleteDb = openClient().db;
+        const observer = openClient().sql;
+        const fixture = await seedFixture(db);
+        const { organizationId, userId, documentTypeId } = fixture;
+        const removed = createBarrier();
+        const remover = Promise.withResolvers<number>();
+        const context = {
+          scopedDb: NO_DB,
+          session: { activeOrganizationId: organizationId },
+          user: { id: userId },
+          params: { documentTypeId },
+        };
+        const removing = deleteDocumentType.handler(
+          createTestHandlerContext<
+            Parameters<typeof deleteDocumentType.handler>[0]
+          >({
+            ...context,
+            safeDb: createSafeTestDb(deleteDb),
+            // The row is gone by then, and not yet for anybody else.
+            audit: async (tx) => {
+              const [session] = await tx.execute<{ pid: number }>(
+                sql`select pg_backend_pid() as pid`,
+              );
+              remover.resolve(
+                (session ?? panic("The transaction has no session")).pid,
+              );
+              await removed.hold();
+            },
+          }),
+        );
+        try {
+          const pid = await Promise.race([
+            remover.promise,
+            removing.then(() => panic("Delete finished before its audit")),
+          ]);
+          const renaming = renameDocumentType.handler(
+            createTestHandlerContext<
+              Parameters<typeof renameDocumentType.handler>[0]
+            >({
+              ...context,
+              safeDb: createSafeTestDb(db),
+              audit: noopAuditRecorder,
+              body: { label: "Updated agreement" },
+            }),
+          );
+          const waited = await waitUntilBlockingAny(observer, pid);
+          removed.release();
+          const renamed = await renaming;
+          expect(waited).toBe(true);
+          expect(renamed).toMatchObject({
+            code: 404,
+            response: { message: "Document type not found" },
+          });
+          expect(await removing).toEqual({});
+        } finally {
+          removed.release();
+          try {
+            await removing;
+          } finally {
+            await deleteOrganizationsForTest(db, [organizationId]);
+            await db.delete(user).where(eq(user.id, userId));
+          }
+        }
+      });
+    });
 
     for (const operation of ["create", "update"] as const) {
       for (const firstCommit of ["save", "delete"] as const) {

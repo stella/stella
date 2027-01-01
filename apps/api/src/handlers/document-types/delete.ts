@@ -88,12 +88,14 @@ const deleteDocumentType = createSafeRootHandler(
       );
 
     const deleted = await safeDb(async (tx) => {
-      // A rename or a new type decides from the names there are.
-      await lockOrganizationDocumentTypes(tx, organizationId);
       const referencing = await readReferences(tx);
       if (referencing.type === "overflow" || referencing.rows.length > 0) {
         return { inUse: referencing } as const;
       }
+
+      // A rename or a new type decides from the names there are. Taken only
+      // for the removal: the check above needs no lock, the FK stands behind it.
+      await lockOrganizationDocumentTypes(tx, organizationId);
 
       // Another writer may rename or delete the type after the reference
       // check. Only the row actually removed can authorize an audit entry.
