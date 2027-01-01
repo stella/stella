@@ -16,25 +16,38 @@ export const signOutTelling = async <T>({
   asks,
   kept,
   quickDictation,
+  releaseQuickDictation,
   signOut,
 }: {
   asks: (count: HeldDictations) => Promise<boolean>;
   /** What the app holds, kept or in hand. */
   kept: () => Promise<HeldDictations>;
-  /** Where one started outside the app stands; it counts until it is opened. */
+  /**
+   * Keeps one from starting outside the app, and says where one stands; it
+   * counts until it is opened.
+   */
   quickDictation: () => Promise<QuickDictationPhase>;
+  /** The sign-out is over, however it ended: one may start again. */
+  releaseQuickDictation: () => Promise<void>;
   signOut: (keptDictations: KeptDictationsAtSignOut) => Promise<T>;
 }): Promise<T | undefined> => {
-  const [held, outside] = await Promise.all([
-    kept(),
-    Result.tryPromise(quickDictation),
-  ]);
-  const count =
-    held === "unknown" || outside.isErr()
-      ? "unknown"
-      : held + (outside.value === "idle" ? 0 : 1);
-  if (count === 0) {
-    return await signOut("none");
+  // Held before anything is counted: one that started after would be deleted
+  // without having been named.
+  const outside = await Result.tryPromise(quickDictation);
+  const leave = async () => {
+    const held = await kept();
+    const count =
+      held === "unknown" || outside.isErr()
+        ? "unknown"
+        : held + (outside.value === "idle" ? 0 : 1);
+    if (count === 0) {
+      return await signOut("none");
+    }
+    return (await asks(count)) ? await signOut("agreed") : undefined;
+  };
+  try {
+    return await leave();
+  } finally {
+    await releaseQuickDictation();
   }
-  return (await asks(count)) ? await signOut("agreed") : undefined;
 };

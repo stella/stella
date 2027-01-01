@@ -39,6 +39,14 @@ public class QuickDictationModule: Module {
       try await QuickDictationSession.shared.cancel(signingOut: true)
     }
 
+    AsyncFunction("hold") { () async -> String in
+      await MainActor.run { QuickDictationSession.shared.holdStarts().rawValue }
+    }
+
+    AsyncFunction("release") { () async in
+      await MainActor.run { QuickDictationSession.shared.allowStarts() }
+    }
+
     AsyncFunction("phase") { () async -> String in
       await MainActor.run { QuickDictationSession.shared.phase.rawValue }
     }

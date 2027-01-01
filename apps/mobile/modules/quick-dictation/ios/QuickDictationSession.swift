@@ -54,6 +54,7 @@ public final class QuickDictationSession {
   private var recording: Recording?
   private var meter: Timer?
   private var interruption: NSObjectProtocol?
+  private var held = false
 
   private init() {}
 
@@ -101,6 +102,18 @@ public final class QuickDictationSession {
   }
 
   // MARK: The app's side
+
+  /// While the person signs out: no press starts a recording, and the phase
+  /// is read in the same step, so each one is either counted there or refused.
+  /// Only in memory: an app that ends meanwhile holds nothing.
+  func holdStarts() -> QuickDictationPhase {
+    held = true
+    return phase
+  }
+
+  func allowStarts() {
+    held = false
+  }
 
   /// The finished dictation's pieces, in spoken order, finishing a recording
   /// first; nil when there is none. They stay until `discard`, so a
@@ -161,6 +174,9 @@ public final class QuickDictationSession {
   // MARK: Recording
 
   private func start() async -> QuickDictationPress {
+    guard !held else {
+      return .refused(.failed)
+    }
     guard let configuration = QuickDictationStore.load() else {
       return .refused(.signedOut)
     }
