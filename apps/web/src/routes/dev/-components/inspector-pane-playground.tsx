@@ -50,10 +50,8 @@ const UNBREAKABLE_TOKEN = `lipuid ${"133214628ed4f5188e833512a6fdbe5c".repeat(10
 
 /**
  * The table, as a court's schedule of awarded compensation comes out of the
- * source file. Its width is column count, not long words: the reader canvas
- * breaks a word anywhere, so a cell has no minimum beyond one character plus
- * its padding, and only a table with more columns than the narrow pane has
- * room for still cannot fit. Twelve is what the wide schedules in the corpus
+ * source file. A column is never narrower than its longest word, so this many
+ * cannot fit the narrow pane. Twelve is what the wide schedules in the corpus
  * run to, and it is what makes the local scroll box the only way to read it.
  */
 const BENCH_TABLE_COLUMNS = [

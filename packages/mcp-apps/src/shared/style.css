@@ -33,6 +33,9 @@
 @source "../../../decision-reader/src/reader-landing.ts";
 @source "../../../decision-reader/src/sanitize-href.ts";
 @source "../../../decision-reader/src/source-link-policy.tsx";
+@source "../../../decision-reader/src/table-amount.logic.ts";
+@source "../../../decision-reader/src/table-full-row-spans.logic.ts";
+@source "../../../decision-reader/src/table-scroller.tsx";
 @source "../../../ui/src/components/accordion.tsx";
 @source "../../../ui/src/components/bidi-text.tsx";
 @source "../../../ui/src/components/breadcrumb.tsx";
@@ -118,6 +121,7 @@
 @source "../../../ui/src/lib/popover-surface.ts";
 @source "../../../ui/src/lib/positioner-sizing.ts";
 @source "../../../ui/src/lib/renders-nothing.ts";
+@source "../../../ui/src/lib/scroll-edge-fade.ts";
 @source "../../../ui/src/lib/sideways-scroller.ts";
 @source "../../../ui/src/lib/tab-order.ts";
 @source "../../../ui/src/lib/tooltip-content.ts";

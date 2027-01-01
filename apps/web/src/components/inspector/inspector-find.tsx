@@ -755,8 +755,10 @@ const scrollRangeIntoView = (range: Range): void => {
     range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
       ? range.commonAncestorContainer
       : range.commonAncestorContainer.parentElement;
+  // A wide table scrolls in a box of its own: a match in it has to move both
+  // that box and the reader around it, which `scrollIntoView` does.
   const scrollContainer =
-    root instanceof HTMLElement
+    root instanceof HTMLElement && !root.closest("[data-reader-table]")
       ? root.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
       : null;
 

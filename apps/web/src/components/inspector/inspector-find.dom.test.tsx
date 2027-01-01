@@ -904,3 +904,63 @@ test("removing the active match from the text moves the active mark but not the 
     restore();
   }
 });
+
+test("a match in a table moves the reader and not only the table's own box", async () => {
+  const { restore, scrolledTo } = recordScrolls();
+  // Happy DOM draws nothing, and a match without a box never reaches the
+  // choice between the two scrollers.
+  const ownRects = Object.getOwnPropertyDescriptor(
+    Range.prototype,
+    "getClientRects",
+  );
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => [new DOMRect(0, 900, 40, 20)],
+  });
+  try {
+    const screen = renderReaders([
+      {
+        content: (
+          <DecisionText
+            surface="development"
+            decision={textDecision({
+              documentAst: readerAst([
+                {
+                  anchorId: "t-1",
+                  id: "b1",
+                  plainText: "Celkem 19 000",
+                  rows: [
+                    [
+                      {
+                        inlines: [{ text: "Celkem", type: "text" }],
+                        plainText: "Celkem",
+                      },
+                      {
+                        inlines: [{ text: "19 000", type: "text" }],
+                        plainText: "19 000",
+                      },
+                    ],
+                  ],
+                  type: "table",
+                },
+              ]),
+            })}
+            decisionId="decision"
+          />
+        ),
+        initialQuery: "19 000",
+        name: "decision",
+      },
+    ]);
+    await waitFor(() =>
+      expect(screen.getByText(matchCounter(1, 1))).toBeTruthy(),
+    );
+    await waitFor(() => expect(scrolledTo).toEqual(["19 000"]));
+  } finally {
+    restore();
+    Reflect.deleteProperty(Range.prototype, "getClientRects");
+    if (ownRects !== undefined) {
+      Object.defineProperty(Range.prototype, "getClientRects", ownRects);
+    }
+  }
+});
