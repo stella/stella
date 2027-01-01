@@ -13,6 +13,7 @@ const HANDLED_OUTSIDE_MANUAL_STEPS: Readonly<Record<string, string>> = {
   chat_messages: "Deleted with the chat threads the account owns.",
   chat_message_revisions: "Deleted with the chat messages they revise.",
   chat_queued_messages: "Deleted with the chat threads the account owns.",
+  chat_kept_queued_messages: "Deleted with the chat threads the account owns.",
   agent_skill_revisions:
     "Deleted with the personal skills they revise; team skill revisions are organization records.",
   legal_reader_answers:
@@ -20,7 +21,10 @@ const HANDLED_OUTSIDE_MANUAL_STEPS: Readonly<Record<string, string>> = {
 };
 
 const exportedTableNames = Object.entries(ACCOUNT_EXPORT_REGISTRY)
-  .filter(([, disposition]) => disposition.type === "exported")
+  .filter(
+    ([, disposition]) =>
+      disposition.type === "exported" || disposition.type === "kept",
+  )
   .map(([tableName]) => tableName);
 
 const manualTableNames = new Set(

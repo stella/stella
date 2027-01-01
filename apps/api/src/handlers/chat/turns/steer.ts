@@ -76,6 +76,8 @@ type QueuedSteerMark = {
  * Mark a queued message as handed to the turn at the revision the member
  * read, before the computer is handed it: the run's report on the steer then
  * finds the mark (`createSteeredQueue`). A message just written has no mark.
+ * Taking the message back between the mark and the dispatch does not stop the
+ * steer: the member handed it over first, as when they take it back after.
  */
 const markQueuedSteer = async ({
   id,

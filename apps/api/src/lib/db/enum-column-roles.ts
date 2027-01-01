@@ -270,6 +270,10 @@ export const ENUM_COLUMN_ROLES = {
   chat_queued_messages: {
     accepted_approvals: ATTRIBUTE,
   },
+  chat_kept_queued_messages: {
+    accepted_approvals: ATTRIBUTE,
+    files_on_remove: ATTRIBUTE,
+  },
   chat_secrets: {
     decision: ATTRIBUTE,
   },

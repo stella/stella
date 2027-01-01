@@ -35,6 +35,7 @@ import {
   caseLawSources,
 } from "./case-law";
 import {
+  chatKeptQueuedMessages,
   chatMessageRevisions,
   chatMessages,
   chatMessageSearchDocuments,
@@ -270,6 +271,7 @@ export const relations = defineRelations(
     chatTurns,
     chatMessageSearchDocuments,
     chatThreadCompactions,
+    chatKeptQueuedMessages,
     chatThreadNames,
     chatPlaceholderOrigins,
     chatThreadPlaceholders,

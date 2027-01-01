@@ -517,7 +517,7 @@ type BackgroundAuditRecorderBindings = {
   execution: AuditExecutionContext;
 };
 
-type BackgroundAuditGroup = {
+export type BackgroundAuditGroup = {
   bindings: BackgroundAuditRecorderBindings;
   events: AuditEvent[];
 };

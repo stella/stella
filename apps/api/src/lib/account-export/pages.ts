@@ -4,6 +4,7 @@ import {
   asc,
   count,
   eq,
+  getColumns,
   inArray,
   isNotNull,
   isNull,
@@ -11,6 +12,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { READER_MATTER_TARGET_TYPES } from "@stll/api-contract/legal-reader-annotations";
@@ -30,6 +32,7 @@ import {
   billingDraftUserSettings,
   CHAT_TITLE_SOURCE,
   chatBrowserSiteNotes,
+  chatKeptQueuedMessages,
   chatMessageRevisions,
   chatMessages,
   chatQueuedMessages,
@@ -51,6 +54,13 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { AnyDrizzle } from "@/api/db/scoped";
+import {
+  afterKeptRowsCursor,
+  keptRowKey,
+  keptRowsOrder,
+  ordinaryRowKey,
+  projectWithKeptRows,
+} from "@/api/lib/account-export/kept-rows";
 import type { AccountExportReadTransaction } from "@/api/lib/account-export/owner-read";
 import { readAccountExportAnnotationPage } from "@/api/lib/account-export/owner-read";
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
@@ -277,8 +287,15 @@ const readChatQueuedMessagesPage = async ({
   cursor,
 }: OrganizationPageQueryOptions) =>
   await narrowScopedDb(async (tx) => {
-    const rows = await tx
-      .select({ row: chatQueuedMessages })
+    const {
+      id: keptId,
+      messageId,
+      endedAt: keptAt,
+      filesOnRemove: _filesOnRemove,
+      ...keptColumns
+    } = getColumns(chatKeptQueuedMessages);
+    const queued = tx
+      .select({ ...getColumns(chatQueuedMessages), rowKey: ordinaryRowKey() })
       .from(chatQueuedMessages)
       .innerJoin(chatThreads, eq(chatThreads.id, chatQueuedMessages.threadId))
       .where(
@@ -288,15 +305,36 @@ const readChatQueuedMessagesPage = async ({
           isNull(chatQueuedMessages.workspaceId),
           personalThread(userId),
           stillMember(organizationId, userId),
-          after(chatQueuedMessages.id, cursor),
         ),
+      );
+    const kept = tx
+      .select({
+        id: messageId,
+        ...keptColumns,
+        rowKey: keptRowKey({ id: keptId, keptAt }),
+      })
+      .from(chatKeptQueuedMessages)
+      .innerJoin(
+        chatThreads,
+        eq(chatThreads.id, chatKeptQueuedMessages.threadId),
       )
-      .orderBy(asc(chatQueuedMessages.id))
+      .where(
+        and(
+          eq(chatKeptQueuedMessages.organizationId, organizationId),
+          eq(chatKeptQueuedMessages.userId, userId),
+          isNull(chatKeptQueuedMessages.workspaceId),
+          personalThread(userId),
+          stillMember(organizationId, userId),
+        ),
+      );
+    const united = unionAll(queued, kept).as("queued_and_kept");
+    const rows = await tx
+      .select()
+      .from(united)
+      .where(afterKeptRowsCursor(united, cursor))
+      .orderBy(() => keptRowsOrder(united))
       .limit(ACCOUNT_EXPORT_PAGE_SIZE);
-    return projectRows(
-      rows.map(({ row }) => row),
-      projections.chat_queued_messages,
-    );
+    return projectWithKeptRows(rows, projections.chat_queued_messages);
   });
 
 const readAiMemoriesPage = async ({

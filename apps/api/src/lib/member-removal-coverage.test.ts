@@ -121,6 +121,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "chat_subagent_runs.ref_bindings",
   // A queued user message and its send options: text, the member's stored
   // file references, matter, skill and model choices; no member ids.
+  "chat_kept_queued_messages.request",
   "chat_queued_messages.request",
   "conflict_checks.parties",
   "conflict_checks.results",
@@ -562,6 +563,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "The owner who shared the thread; the share is read only with the owner's thread, which current organization/matter membership gates.",
   "chat_turns.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "chat_kept_queued_messages.user_id":
+    "Whose message it was, kept as it is while a legal hold retains the chat; nothing sends it, and only whoever may write in the chat finds it.",
   "chat_queued_messages.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access, and the queue's sender proves the member again before it sends one.",
   "chat_command_receipts.user_id":

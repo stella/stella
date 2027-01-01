@@ -11,8 +11,15 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import {
+  MEMBER_REMOVAL_BUSY_CODE,
+  TIME_ENTRY_ACTIVITY_GROUP,
+} from "@stll/api-contract";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract/billing";
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  CHAT_THREAD_SHARE_TARGET,
+} from "@stll/api-contract/chat-thread-shares";
 import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
@@ -26,7 +33,10 @@ import {
   chatBrowserSiteGrants,
   chatLimitReminders,
   chatMessages,
+  chatQueuedMessages,
+  chatThreadReaderStates,
   chatThreads,
+  chatThreadShares,
   chatToolGrants,
   chatTurns,
   desktopPresence,
@@ -61,6 +71,7 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { lockDepartingTimePolicies } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
@@ -1233,6 +1244,159 @@ describe("account deletion ends what member removal ends", () => {
         .set({ timeLockedThroughMonth: null })
         .where(eq(organizationSettings.organizationId, ids.orgA));
     }
+  });
+
+  test("refuses, to be retried, when the person joins an organization after its locks are taken", async () => {
+    const person = await createPerson();
+    await db
+      .delete(member)
+      .where(
+        and(
+          eq(member.userId, person.userId),
+          eq(member.organizationId, ids.orgB),
+        ),
+      );
+    const code = await createConfirmationOtp({
+      purpose: "delete-account",
+      email: person.email,
+    });
+    if (Result.isError(code)) {
+      panic(code.error.message);
+    }
+    const deletion = async () =>
+      await verifyAndDeleteUser(person.userId, person.email, code.value);
+    // Reading the code falls between taking the locks and the first step.
+    await db.execute(
+      sql.raw(`
+        CREATE FUNCTION public.join_while_code_is_read() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+          INSERT INTO public.member (id, organization_id, user_id, role, created_at)
+          VALUES ('${mintAuthProviderIdValue()}', '${ids.orgB}', '${person.userId}', 'member', now());
+          RETURN NULL;
+        END $$
+      `),
+    );
+    await db.execute(
+      sql.raw(`
+        CREATE TRIGGER join_while_code_is_read AFTER DELETE ON public.verification
+        FOR EACH STATEMENT EXECUTE FUNCTION public.join_while_code_is_read()
+      `),
+    );
+    try {
+      const refused = await deletion();
+      expect(Result.isError(refused) ? refused.error : null).toMatchObject({
+        status: 409,
+        code: MEMBER_REMOVAL_BUSY_CODE,
+        retryable: true,
+      });
+    } finally {
+      await db.execute(
+        sql.raw("DROP FUNCTION public.join_while_code_is_read() CASCADE"),
+      );
+    }
+    expect(Result.isOk(await deletion())).toBe(true);
+  });
+
+  test("ends the person's part in chats other people own and leaves the chats", async () => {
+    const person = await createPerson();
+    const colleague = await createPerson();
+    const owner = await createPerson();
+    const threadId = createSafeId<"chatThread">();
+    await db.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: owner.userId,
+      title: "Shared research",
+    });
+    const participants = [person.userId, colleague.userId];
+    for (const [index, userId] of participants.entries()) {
+      await db.insert(chatThreadShares).values({
+        id: createSafeId<"chatThreadShare">(),
+        threadId,
+        organizationId: ids.orgA,
+        targetKind: CHAT_THREAD_SHARE_TARGET.member,
+        userId,
+        role: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+        invitedByUserId: owner.userId,
+      });
+      await db.insert(chatThreadReaderStates).values({
+        threadId,
+        organizationId: ids.orgA,
+        userId,
+        pinnedAt: NOW,
+      });
+      await db.insert(chatQueuedMessages).values({
+        id: createSafeId<"chatMessage">(),
+        organizationId: ids.orgA,
+        userId,
+        threadId,
+        position: index + 1,
+        request: {},
+      });
+    }
+    const sentMessageId = createSafeId<"chatMessage">();
+    await db.insert(chatMessages).values({
+      id: sentMessageId,
+      threadId,
+      userId: person.userId,
+      role: "user",
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Hello" }],
+      }),
+    });
+    const turnId = createSafeId<"chatTurn">();
+    await db.insert(chatTurns).values({
+      id: turnId,
+      organizationId: ids.orgA,
+      threadId,
+      userId: person.userId,
+      userMessageId: sentMessageId,
+      status: "accepted",
+      leaseExpiresAt: new Date("2099-01-01T00:00:00.000Z"),
+    });
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(
+      await db
+        .select({ userId: chatThreadShares.userId })
+        .from(chatThreadShares)
+        .where(eq(chatThreadShares.threadId, threadId)),
+    ).toEqual([{ userId: colleague.userId }]);
+    expect(
+      await db
+        .select({ userId: chatThreadReaderStates.userId })
+        .from(chatThreadReaderStates)
+        .where(eq(chatThreadReaderStates.threadId, threadId)),
+    ).toEqual([{ userId: colleague.userId }]);
+    expect(
+      await db
+        .select({
+          userId: chatQueuedMessages.userId,
+          position: chatQueuedMessages.position,
+        })
+        .from(chatQueuedMessages)
+        .where(eq(chatQueuedMessages.threadId, threadId)),
+    ).toEqual([{ userId: colleague.userId, position: 1 }]);
+    expect(
+      await db.$count(
+        chatTurns,
+        and(
+          eq(chatTurns.id, turnId),
+          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+        ),
+      ),
+    ).toBe(0);
+    expect(
+      await db.$count(chatMessages, eq(chatMessages.id, sentMessageId)),
+    ).toBe(1);
+    const events = await db
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, threadId));
+    expect(events).toContainEqual({
+      metadata: expect.objectContaining({ coworkEndedFor: person.userId }),
+    });
   });
 
   test("clears the person's presence, approvals and reminders and no one else's", async () => {

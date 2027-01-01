@@ -31,6 +31,7 @@ export type {
   AuditActivityCategory,
   AuditExecutionContext,
   AuditEvent,
+  BackgroundAuditGroup,
   AuditRecorder,
 } from "./db/audit-recording";
 

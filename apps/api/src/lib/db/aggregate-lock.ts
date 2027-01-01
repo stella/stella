@@ -1236,6 +1236,29 @@ export const lockWorkspaceLifecycle = async (
   retainMatterKeys(tx, [workspaceId]);
 };
 
+/**
+ * Record matters whose key and row a statement of the caller's own locked
+ * `FOR UPDATE`, so the rules on this order see them as any other lock.
+ */
+export const retainMatterRows = (
+  tx: object,
+  workspaceIds: readonly SafeId<"workspace">[],
+): void => {
+  const history = lockHistory(tx);
+  for (const id of workspaceIds) {
+    retainLock(
+      history,
+      physicalRowLock({
+        aggregate: "workspace",
+        table: getTableName(workspaces),
+        values: [id],
+        mode: "update",
+      }),
+    );
+  }
+  retainMatterKeys(tx, workspaceIds);
+};
+
 const AGGREGATE_SAVEPOINT_PARENT: unique symbol = Symbol(
   "stella.aggregateSavepointParent",
 );

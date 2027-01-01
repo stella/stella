@@ -21,6 +21,7 @@ const allSchemaExports: Record<string, unknown> = {
 const nonForeignKeyUserOwnedTables = [
   agentAuthSchema.agentRegistration,
   agentAuthSchema.agentDelegation,
+  schema.chatKeptQueuedMessages,
   schema.fileComparisonUploads,
 ] as const;
 

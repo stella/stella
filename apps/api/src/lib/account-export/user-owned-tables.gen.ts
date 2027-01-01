@@ -30,6 +30,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "chat_browser_site_grants",
   "chat_browser_site_notes",
   "chat_command_receipts",
+  "chat_kept_queued_messages",
   "chat_limit_reminders",
   "chat_message_revisions",
   "chat_message_rewrites",

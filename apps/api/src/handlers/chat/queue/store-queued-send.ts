@@ -30,6 +30,7 @@ import {
 import {
   chatThreadNotFound,
   notQueuedMessageSender,
+  queuedMessageNotFound,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
 import {
@@ -106,7 +107,7 @@ type StoreQueuedSendOptions = {
 
 const refusalOfEnqueue = (
   outcome: Exclude<EnqueueRefusal, { item: ChatQueueItem }>,
-): HandlerError<403 | 409> => {
+): HandlerError<403 | 404 | 409> => {
   switch (outcome.type) {
     case "not-sender":
       return notQueuedMessageSender();
@@ -124,6 +125,8 @@ const refusalOfEnqueue = (
       });
     case "sent":
       return queuedMessageSent();
+    case "ended":
+      return queuedMessageNotFound();
     default:
       outcome satisfies never;
       return panic("Unhandled enqueue outcome");

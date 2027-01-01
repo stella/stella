@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract";
@@ -29,6 +29,7 @@ import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  chatKeptQueuedMessages,
   chatMessages,
   chatQueuedMessages,
   chatQueueHolds,
@@ -713,6 +714,94 @@ describe("queued message acceptance follows the chat's current place", () => {
       }
     },
   );
+
+  test("a message that ended in the queue is refused when it is sent again, as when it is queued again", async () => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      title: "ended id sent directly",
+      userId: ids.userA1,
+      workspaceId: null,
+      ...storedChatRunTarget(CHAT_CLOUD_RUN_TARGET),
+    });
+    const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const send = {
+      sendMode: CHAT_SEND_MODE.rawOverride,
+      message: {
+        id,
+        role: "user" as const,
+        parts: [{ type: "text" as const, content: "queued text" }],
+      },
+    };
+    await testDb.insert(chatKeptQueuedMessages).values({
+      filesOnRemove: "delete",
+      messageId: id,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      workspaceId: null,
+      threadId,
+      position: 1,
+      request: send,
+      revision: 0,
+      uploadedFileIds: [],
+      createdAt: sql`now()`,
+      updatedAt: sql`now()`,
+      endedAt: sql`now()`,
+    });
+
+    const queuedAgain = await safeDb(
+      async (tx) =>
+        await enqueueChatMessageOnTx({
+          id,
+          send,
+          senderUserId: ids.userA1,
+          threadId,
+          tx,
+          uploadedFileIds: [],
+        }),
+    );
+    expect(queuedAgain.isOk() && queuedAgain.value).toEqual({ type: "ended" });
+
+    const sentAgain = await persistAcceptedMessageWithClaim({
+      flushSearchRepairs: async () => await Promise.resolve(undefined),
+      persistencePlan: {
+        message: toPersistableChatMessage({
+          id,
+          parts: [{ content: "queued text", type: "text" }],
+          role: "user",
+        }),
+        type: "insert",
+      },
+      placement: { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append },
+      plannedContextMode: CHAT_THREAD_CONTEXT_MODE.private,
+      plannedOnHistory: EMPTY_CHAT_HISTORY_SNAPSHOT,
+      recordAuditEvent: async () => await Promise.resolve(),
+      safeDb,
+      threadId,
+      threadSettings: {
+        adoption: null,
+        matters: { type: "created" },
+        runTarget: { requested: undefined, resumed: false },
+      },
+      turnAcceptance: createChatTurnAcceptance({
+        source: { type: "member" },
+        organizationId: ids.orgA,
+        threadId,
+        userId: ids.userA1,
+        userMessageId: id,
+        workspaceId: null,
+      }),
+      userId: ids.userA1,
+      workspaceId: null,
+    });
+    expect(sentAgain.isErr() && sentAgain.error).toMatchObject({
+      status: 404,
+      code: CHAT_QUEUE_ERROR_CODE.notFound,
+    });
+    expect(await storedThread(threadId)).toEqual([]);
+    expect(await turnsOf(threadId)).toEqual([]);
+  });
 
   test("held queue with same id refuses direct send as queued-ahead, preserves row and hold, returns existing item on enqueue, and lets another id release the hold", async () => {
     const threadId = newThreadId();

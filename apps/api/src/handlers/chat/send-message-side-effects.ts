@@ -2,7 +2,12 @@ import { Result } from "better-result";
 import { and, eq, notExists } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { chatMessages, chatQueuedMessages, chatThreads } from "@/api/db/schema";
+import {
+  chatKeptQueuedMessages,
+  chatMessages,
+  chatQueuedMessages,
+  chatThreads,
+} from "@/api/db/schema";
 import type { ChatThreadState } from "@/api/handlers/chat/send-message-thread";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import {
@@ -169,6 +174,12 @@ export const rollbackUnpersistedChatSideEffects = async ({
               .select({ id: chatQueuedMessages.id })
               .from(chatQueuedMessages)
               .where(eq(chatQueuedMessages.threadId, chatThreads.id)),
+          ),
+          notExists(
+            tx
+              .select({ id: chatKeptQueuedMessages.id })
+              .from(chatKeptQueuedMessages)
+              .where(eq(chatKeptQueuedMessages.threadId, chatThreads.id)),
           ),
         ),
       )
