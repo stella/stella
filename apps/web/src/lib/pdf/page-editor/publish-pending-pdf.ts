@@ -29,7 +29,11 @@ export const withPublishedPdf = async <T>(
   target: Target,
   consume: (receipt: InlinePdfReceipt | undefined) => T | Promise<T>,
 ): Promise<T | null> => {
-  const matches = [...(byClient.get(client) ?? [])].filter((editor) =>
+  const pending = byClient.get(client);
+  if (!pending) {
+    return await consume(undefined);
+  }
+  const matches = [...pending].filter((editor) =>
     "fieldId" in target
       ? editor.fieldId() === target.fieldId ||
         editor.source.fieldId === target.fieldId
