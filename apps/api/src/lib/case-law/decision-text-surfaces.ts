@@ -124,7 +124,9 @@ export const DECISION_TEXT_SURFACES = [
   {
     key: "search-preview",
     state: "fenced",
-    modules: ["lib/search/preview.ts"],
+    // Reads no text column itself: the body comes from the detail read
+    // (decision-read), and its probe proves the preview over that read.
+    modules: [],
   },
   {
     key: "corpus-passages",
