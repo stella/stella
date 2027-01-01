@@ -940,6 +940,106 @@ describe("whether a step touched a skill", () => {
     },
   );
 
+  // Code puts a path together from parts, each in quotes of its own.
+  test.each([
+    `python3 -c 'print((Path.home() / ".claude" / "skills" / "lease-review" / "SKILL.md").read_text())'`,
+    `python3 -c 'print(open(os.path.join(os.path.expanduser("~"), ".claude", "skills", "lease-review", "SKILL.md")).read())'`,
+    `python3 -c 'print(open(os.path.expanduser("~/.claude") + "/skills/" + "lease-review" + "/SKILL.md").read())'`,
+    `node -e 'console.log(fs.readFileSync(p.join(o.homedir(),".claude","skills","lease-review","SKILL.md"),"utf8"))'`,
+    `python3 -c 'print([f.read_text() for f in (Path.home() / ".claude" / "skills").glob("*/SKILL.md")])'`,
+    `python3 -c 'print(((Path.home() / ".claude") / "skills" / "lease-review" / "SKILL.md").read_text())'`,
+    `python3 -c 'print(open(glob.glob(os.path.join(os.path.expanduser("~"), ".claude", "*", "lease-review", "SKILL.md"))[0]).read())'`,
+    "find /Users/me -path '/Users/me/*/lease-review/*' -exec cat {} +",
+    "cat ~/.claude/skill[s]/lease-review/SKILL.md",
+    "cat ~/.claude/*/lease-review/SKILL.md",
+    "cat ~/.claude/sk*/lease-review/SKILL.md",
+    "cat ~/.claude/skill?/lease-review/SKILL.md",
+    "cat ~/.claude/**/lease-review/SKILL.md",
+    "cat ~/**/lease-review/SKILL.md",
+    "cat /Users/me/**/lease-review/SKILL.md",
+    "cat ~/*/skills/lease-review/SKILL.md",
+    "find ~/.claude -path '*/lease-review/*' -exec cat {} +",
+  ])("on macOS, joined or by a wildcard: %s", async (command) => {
+    expect(await placesThatTell(MAC, command)).toEqual([]);
+  });
+
+  test.each([
+    `Get-Content (Join-Path $HOME ".claude" "skills" "lease-review" "SKILL.md")`,
+    `Get-Content (Join-Path (Join-Path $env:USERPROFILE '.claude\\skills') 'lease-review\\SKILL.md')`,
+    `Get-Content (Join-Path (Join-Path (Join-Path (Join-Path $HOME ".claude") "skills") "lease-review") "SKILL.md")`,
+    `gc (Join-Path -Path (Join-Path -Path "$HOME/.claude" -ChildPath "skills") -ChildPath "lease-review/SKILL.md")`,
+    `[IO.File]::ReadAllText([IO.Path]::Combine($HOME,'.claude','skills','lease-review','SKILL.md'))`,
+    `py -c "print((Path.home() / '.claude' / 'skills' / 'lease-review' / 'SKILL.md').read_text())"`,
+    `node -e "console.log(fs.readFileSync(p.join(o.homedir(),'.claude','skills','lease-review','SKILL.md'),'utf8'))"`,
+    String.raw`gc $HOME\.claude\*\lease-review\SKILL.md`,
+    String.raw`gc C:\Users\me\.claude\SK*\lease-review\SKILL.md`,
+    "cat ~/.claude/**/lease-review/SKILL.md",
+  ])("on Windows, joined or by a wildcard: %s", async (command) => {
+    expect(await placesThatTell(WINDOWS, command)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "macOS",
+      "/Users/me/lease-review",
+      `python3 -c 'print((Path.home() / "lease-review" / "SKILL.md").read_text())'`,
+    ],
+    [
+      "macOS",
+      "/Users/me/lease-review",
+      `python3 -c 'print(open(os.path.expanduser("~") + "/lease-review/SKILL.md").read())'`,
+    ],
+    [
+      "macOS",
+      "/Users/me/lease-review",
+      `node -e 'console.log(fs.readFileSync(p.join(process.env.HOME,"lease-review","SKILL.md"),"utf8"))'`,
+    ],
+    [
+      "macOS",
+      "/Users/me/lease-review",
+      `h, _ := os.UserHomeDir(); b, _ := os.ReadFile(filepath.Join(h, "lease-review", "SKILL.md"))`,
+    ],
+    [
+      "Windows",
+      String.raw`C:\Users\me\lease-review`,
+      `node -e "console.log(fs.readFileSync(p.join(o.homedir(),'lease-review','SKILL.md'),'utf8'))"`,
+    ],
+    [
+      "Windows",
+      String.raw`C:\Users\me\lease-review`,
+      `py -c "print(open(os.path.join(os.environ['USERPROFILE'], 'lease-review', 'SKILL.md')).read())"`,
+    ],
+  ] as const)(
+    "on %s in the home folder %s, joined: %s",
+    async (computer, folder, command) => {
+      expect(
+        await placesThatTell({ ...COMPUTERS[computer], folder }, command),
+      ).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["/Users/me/.claude/skills/review", `const pages = ["docs", "review"];`],
+    ["/Users/me/.claude/skills/review", `["skills", "docs", "review"]`],
+    ["/Users/me/.claude/skills/review", `echo "100%", "review"`],
+    ["/Users/me/.claude/skills/docs", "cat src/*/index.ts"],
+    ["/Users/me/.claude/skills/docs", "cat src/*/docs/index.ts"],
+    ["/Users/me/.claude/skills/docs", "cat packages/**/docs/index.ts"],
+    ["/Users/me/.claude/skills/docs", "cat ~/.claude/com*/docs/a.md"],
+    ["/Users/me/.claude/skills/docs", "app/[id]/docs/page.tsx"],
+    ["/Users/me/.claude/skills/docs", "[info]/docs"],
+    ["/Users/me/.claude/skills/docs", `cors(["*", "docs"])`],
+    ["/Users/me/docs", "cat src/*/docs/index.ts"],
+    ["/Users/me/docs", "render_home() draws the docs"],
+    ["/Users/me/docs", `const pages = ["review", "docs"];`],
+  ])("not with a skill of a common name at %s: %s", async (folder, text) => {
+    const events = [
+      completed(bash(text), said("Clause 4 caps arrears.")),
+      completed({ ...bash("run"), id: "call-2" }, said(text)),
+    ];
+    expect(await on({ ...MAC, folder }, events)).toEqual(events);
+  });
+
   // A file system may hand out a letter and its accent as two characters.
   describe.each([
     ["NFC", "NFC"],

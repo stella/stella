@@ -171,24 +171,29 @@ const withPlainSeparators = (text: string) =>
  * The two ways to read a text's backslashes: as separators, and as a shell or
  * JSON reads one before a space, a sign or a line break's letter. One text can
  * hold both, so a path is looked for in each. PowerShell escapes with a
- * backtick.
+ * backtick. `joined` reads quoted parts that code puts together
+ * (`".claude" / "skills"`, `join("skills", "lease")`) as one path.
  */
-const readings = (said: string) => {
+const readingsOf = (said: string) => {
   const text = composed(said).replaceAll(/`(?=[ ()&])/gu, "");
-  return [
-    withPlainSeparators(text),
-    withPlainSeparators(
-      text.replaceAll(
-        /(\\+)([^\\]?)/gu,
-        (run, slashes: string, next: string) => {
-          if (/[nrt]/u.test(next) && slashes.length % 2 === 1) {
-            return " ";
-          }
-          return next === "" || /[\p{L}\p{N}_./-]/u.test(next) ? run : next;
-        },
+  const unescaped = text.replaceAll(
+    /(\\+)([^\\]?)/gu,
+    (run, slashes: string, next: string) => {
+      if (/[nrt]/u.test(next) && slashes.length % 2 === 1) {
+        return " ";
+      }
+      return next === "" || /[\p{L}\p{N}_./-]/u.test(next) ? run : next;
+    },
+  );
+  return {
+    written: [withPlainSeparators(text), withPlainSeparators(unescaped)],
+    joined: withPlainSeparators(
+      unescaped.replaceAll(
+        /["'](?:[\s)]*[,/+]\s*[a-z]{0,2}|[\s)]+(?:-ChildPath\s+)?)["']/giu,
+        "/",
       ),
     ),
-  ];
+  };
 };
 
 /** Not inside a longer name; a colour code before one is no part of it. */
@@ -196,6 +201,8 @@ const NAME_STARTS = String.raw`(?:(?<![\p{L}\p{N}_.-])|(?<=\[[\d;]{0,16}m))`;
 const NAME_ENDS = String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_.-])`;
 /** What stands for a folder by another name: `~`, `$NAME`, `${…}`, `%NAME%`. */
 const STAND_IN = String.raw`(?:[~%}!]|[$~][\p{L}\p{N}_:.-]+)`;
+/** A part with a wildcard, or one that ends in a stand-in: it may be any. */
+const ABOVE_UNKNOWN = new RegExp(String.raw`${STAND_IN}$|[*?\]]`, "u");
 /** A plain name in a folder, whole: no wildcard, variable or command in it. */
 const PLAIN_NAME = String.raw`[\p{L}\p{N}_.@+~-]*[\p{L}\p{N}_](?:[\s;&|<>)"',:/]|\x60(?![\p{L}\p{N}_$])|$)`;
 /**
@@ -240,9 +247,88 @@ const pathEnds = (parts: readonly string[]): PathEnd[] => {
   }
   const parentName = partPattern(parent).replace(DRIVE_PART, "$1:?");
   return [
-    { before: `${STAND_IN}/`, name },
+    { before: BEFORE_STAND_IN, name },
     { before: `${NAME_STARTS}${parentName}/`, name },
   ];
+};
+
+const BEFORE_STAND_IN = `${STAND_IN}/`;
+
+/** Whether a path's end is names only. */
+const isSpelledOut = ({ before }: PathEnd) => before !== BEFORE_STAND_IN;
+
+/** The home folder as code asks for it. */
+const HOME_IN_CODE = String.raw`(?:(?<![\p{L}\p{N}_])(?:user)?home(?:dir)?\(\)|env(?:iron)?(?:\.get)?[.(["']{1,3}(?:HOME|USERPROFILE)${NAME_ENDS})`;
+
+/** Whether a part with wildcards can stand for `name`, by its two ends. */
+const wildcardTakes = (part: string, name: string) => {
+  const first = part.search(/[*?[]/u);
+  const last = Math.max(
+    part.lastIndexOf("*"),
+    part.lastIndexOf("?"),
+    part.lastIndexOf("]"),
+  );
+  // Without `*` each wildcard stands for one letter.
+  const letters = part.replaceAll(/\[[^[\]]*\]/gu, "?").length;
+  return (
+    first !== -1 &&
+    last >= first &&
+    (part.includes("*") || letters === name.length) &&
+    name.startsWith(part.slice(0, first)) &&
+    name.endsWith(part.slice(last + 1))
+  );
+};
+
+/**
+ * Whether a text names one of `folders` with a wildcard for the folder that
+ * holds it (`~/.claude/*` + `/lease`). The wildcard has to be able to stand for
+ * the holder, and the part before it for what the holder is in, so a project's
+ * `src/*` + `/docs` names no skill called `docs`.
+ */
+const holderByWildcard = (
+  folders: readonly (readonly string[])[],
+  inOneCase: (text: string) => string,
+) => {
+  const places = folders.map((parts) =>
+    parts.map((part) => inOneCase(withPlainSeparators(part))),
+  );
+  const names = [
+    ...new Set(places.map((parts) => escapeForPattern(parts.at(-1) ?? ""))),
+  ];
+  const pattern = new RegExp(
+    `[*?\\]][^\\s/]{0,64}/(${names.join("|")})${NAME_ENDS}`,
+    "gu",
+  );
+  return (text: string, from: "written" | "joined") => {
+    const said = inOneCase(text);
+    // The `*` of `find -path` goes across folders, as `**` does.
+    const acrossFolders = /\s-i?(?:path|wholename)\s/u.test(said)
+      ? /^\*+$/u
+      : /^\*{2,}$/u;
+    return [...said.matchAll(pattern)].some(({ index, 0: found, 1: name }) => {
+      // As far back as two names can reach.
+      const before = said.slice(Math.max(0, index - 512), index + found.length);
+      const written = before.split(/[\s"'=(:,;]/u).at(-1) ?? "";
+      const [holder = "", above = ""] = written
+        .split("/")
+        .toReversed()
+        .slice(1);
+      const anyAbove =
+        above === ""
+          ? from === "written"
+          : above === "." || ABOVE_UNKNOWN.test(above);
+      return places.some((parts) => {
+        const rest = parts.slice(0, -1);
+        return (
+          parts.at(-1) === name &&
+          wildcardTakes(holder, rest.at(-1) ?? "") &&
+          (anyAbove ||
+            above === rest.at(-2) ||
+            (acrossFolders.test(holder) && rest.includes(above)))
+        );
+      });
+    });
+  };
 };
 
 /** One pattern for all `ends`, each followed by `after`. */
@@ -273,8 +359,8 @@ const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
     folders.some(([root]) => root !== undefined && DRIVE_PART.test(root));
   const compiled = (pattern: string) =>
     new RegExp(pattern, anyCase ? "iu" : "u");
-  const placed = (parts: readonly string[]) =>
-    anyCase ? parts.join("/").toLowerCase() : parts.join("/");
+  const inOneCase = (text: string) => (anyCase ? text.toLowerCase() : text);
+  const placed = (parts: readonly string[]) => inOneCase(parts.join("/"));
 
   const named = (parts: readonly (readonly string[])[], before: string) =>
     anyEnd(
@@ -293,9 +379,21 @@ const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
   );
   const homes = `${NAME_STARTS}(?:${homeNames(platform).map(escapeForPattern).join("|")})`;
 
+  const folderEnds = folders.flatMap(pathEnds);
+  const byWildcard = holderByWildcard(folders, inOneCase);
+  // Two quoted texts side by side are a path only by the names in them: a sign
+  // that ends one (`"100%", "docs"`) stands for no folder.
+  const partsJoined = compiled(
+    [
+      anyEnd(folderEnds.filter(isSpelledOut), NAME_ENDS),
+      ...(holderEnds.length === 0
+        ? []
+        : [anyEnd(holderEnds.filter(isSpelledOut), HOLDER_ENDS)]),
+    ].join("|"),
+  );
   const alone = compiled(
     [
-      anyEnd(folders.flatMap(pathEnds), NAME_ENDS),
+      anyEnd(folderEnds, NAME_ENDS),
       ...(holderEnds.length === 0 ? [] : [anyEnd(holderEnds, HOLDER_ENDS)]),
       ...(inHome.length === 0
         ? []
@@ -311,16 +409,28 @@ const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
     // `~` alone is an ordinary sign: it counts beside the folder's own name.
     ...(inHome.length === 0
       ? []
-      : [[`${homes}(?!/)${NAME_ENDS}`, named(inHome, NAME_STARTS)]]),
+      : [
+          [
+            `${homes}(?!/)${NAME_ENDS}|${HOME_IN_CODE}`,
+            named(inHome, NAME_STARTS),
+          ],
+        ]),
   ].map((patterns) => patterns.map(compiled));
-  return (text: string) =>
-    readings(text).some(
-      (said) =>
-        alone.test(said) ||
-        together.some((patterns) =>
-          patterns.every((pattern) => pattern.test(said)),
-        ),
+  return (text: string) => {
+    const { written, joined } = readingsOf(text);
+    return (
+      partsJoined.test(joined) ||
+      byWildcard(joined, "joined") ||
+      written.some(
+        (said) =>
+          alone.test(said) ||
+          together.some((patterns) =>
+            patterns.every((pattern) => pattern.test(said)),
+          ) ||
+          byWildcard(said, "written"),
+      )
     );
+  };
 };
 
 /** Whether a step's output holds a text that `mentions` a skill. */
