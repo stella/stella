@@ -129,6 +129,12 @@ runs:
       shell: bash
       run: docker logout
 
+    # Images are pulled, so nothing below needs a certificate to be valid today.
+    - name: Move the clock
+      if: steps.stack.outcome == 'success'
+      shell: bash
+      run: bash scripts/ci/move-clock.sh forward
+
     - name: Prepare API runtime sources
       if: steps.stack.outcome == 'success'
       shell: bash
