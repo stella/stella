@@ -18,6 +18,7 @@ import type {
   DownloadRendition,
   DownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import {
   type HeaderAction,
   type InspectorTabHeader,
@@ -167,7 +168,8 @@ export const fileTabHeaderActions = ({
               workspaceId: tab.workspaceId,
             }
           : null,
-        fieldId: tab.id,
+        fieldId:
+          useInlinePdfTabs.getState()[tab.id]?.receipt?.fieldId ?? tab.id,
         fileName: tab.fileName,
         variant,
         workspaceId: tab.workspaceId,

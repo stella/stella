@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useRef } from "react";
-import type { ReactElement, ReactNode, RefObject } from "react";
+import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import type { Plugin } from "@tiptap/pm/state";
@@ -48,6 +48,7 @@ import { ZoomControls } from "@/components/inspector/zoom-controls";
 import type { ZoomDirection } from "@/components/inspector/zoom-controls";
 import { DocumentMarkPageLayer } from "@/components/pdf/annotations/document-marks-layer";
 import { HiddenTextPageLayer } from "@/components/pdf/hidden-text/hidden-text-page-layer";
+import { InlinePdfViewer } from "@/components/pdf/inline-pdf-viewer";
 import { PageAnonymization } from "@/components/pdf/page-anonymization";
 import { PageCitation } from "@/components/pdf/page-citation";
 import { PdfSelectionActions } from "@/components/pdf/pdf-selection-actions";
@@ -135,6 +136,17 @@ type PeekPdfViewerProps = {
   entityId: string;
   activePropertyId: string;
   filePurpose?: "display" | "native-display" | undefined;
+  inlineEditor?:
+    | Pick<
+        ComponentProps<typeof InlinePdfViewer>,
+        | "source"
+        | "currentVersionId"
+        | "canUpdateEntity"
+        | "editorRef"
+        | "onDirtyChange"
+        | "onSaved"
+      >
+    | undefined;
   scaleOffset: number;
   mimeType?: string | undefined;
   interactionMode?: "preview-only" | "with-ai" | undefined;
@@ -220,6 +232,7 @@ const PeekPdfViewerContent = ({
   scaleOffset,
   mimeType,
   interactionMode = "with-ai",
+  inlineEditor,
   searchText = "",
   underOverlayBar,
   filePending = null,
@@ -254,7 +267,11 @@ const PeekPdfViewerContent = ({
   );
 
   const fileQuery = useQuery(
-    fileOptions({ workspaceId, fieldId, purpose: filePurpose }),
+    fileOptions({
+      workspaceId,
+      fieldId,
+      purpose: inlineEditor ? "download" : filePurpose,
+    }),
   );
   const file = fileQuery.data;
 
@@ -311,7 +328,10 @@ const PeekPdfViewerContent = ({
     );
   }
 
-  const viewport = (
+  const renderViewport = ({
+    buffer,
+    fileId,
+  }: Pick<PeekPdfViewportProps, "buffer" | "fileId">) => (
     <>
       <PeekPdfCitationNavigation
         clearPendingPdfPageScroll={clearPendingPdfPageScroll}
@@ -320,9 +340,9 @@ const PeekPdfViewerContent = ({
       />
       <PeekPdfViewport
         activeSearchMatchIndex={activeSearchMatchIndex}
-        buffer={file.buffer}
+        buffer={buffer}
         colorMode={colorMode}
-        fileId={fieldId}
+        fileId={fileId}
         isImageOrigin={isImageOrigin}
         onSearchMatchSummaryChange={onSearchMatchSummaryChange}
         onWheelZoom={onWheelZoom}
@@ -339,6 +359,17 @@ const PeekPdfViewerContent = ({
         underOverlayBar={underOverlayBar}
       />
     </>
+  );
+
+  const input = { buffer: file.buffer, fileId: fieldId };
+  const viewport = inlineEditor ? (
+    <InlinePdfViewer
+      {...input}
+      {...inlineEditor}
+      renderViewer={renderViewport}
+    />
+  ) : (
+    renderViewport(input)
   );
 
   if (interactionMode === "preview-only") {

@@ -74,6 +74,7 @@ const fakeDocument = (numPages: number, options: FakeOptions = {}) => {
     destroy: async () => {},
     promise: Promise.resolve({
       numPages,
+      encrypted: false,
       isXfa: options.xfa ?? false,
       getPage,
       fingerprints: [FILE_ID],

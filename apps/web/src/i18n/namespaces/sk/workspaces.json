@@ -1480,7 +1480,10 @@
         "ink": "Kresliť voľnou rukou",
         "line": "Nakresliť čiaru",
         "rectangle": "Nakresliť obdĺžnik",
-        "text": "Pridať text"
+        "text": "Pridať text",
+        "unsignedAction": "Upraviť nepodpísanú kópiu",
+        "unsignedDescription": "Zmeny sa uložia ako nová verzia bez digitálnych podpisov. Pôvodný podpísaný dokument zostane v histórii verzií.",
+        "unsignedTitle": "Upraviť tento podpísaný súbor PDF?"
       },
       "evidence": "Odôvodnenie",
       "hiddenText": {

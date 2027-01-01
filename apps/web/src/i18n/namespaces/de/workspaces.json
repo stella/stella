@@ -1480,7 +1480,10 @@
         "ink": "Freihand zeichnen",
         "line": "Linie zeichnen",
         "rectangle": "Rechteck zeichnen",
-        "text": "Text hinzufügen"
+        "text": "Text hinzufügen",
+        "unsignedAction": "Unsignierte Kopie bearbeiten",
+        "unsignedDescription": "Ihre Änderungen werden als neue Version ohne digitale Signaturen gespeichert. Das signierte Original bleibt im Versionsverlauf erhalten.",
+        "unsignedTitle": "Dieses signierte PDF bearbeiten?"
       },
       "evidence": "Begründung",
       "hiddenText": {

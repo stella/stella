@@ -33,29 +33,58 @@ fn bounds(coords: &[f64]) -> Result<[f64; 4], JsValue> {
     Ok(area)
 }
 
-// Reader lines and editor runs can have slightly different glyph bounds. Only
-// select a single visible run covering the line in both directions. Ambiguous
-// selections must never rewrite an adjacent line or one part of a mixed line.
-fn selected_run(doc: &EditDoc, page: usize, coords: &[f64]) -> Result<(text::Run, usize), JsValue> {
-    let [x, y, right, bottom] = bounds(coords)?;
+// A PDF can position pieces of a single word independently. Join only
+// consecutive, aligned pieces with the same styling, never adjacent columns.
+struct TextSpan {
+    first: text::Run,
+    len: usize,
+}
+
+fn spans(doc: &EditDoc, page: usize) -> Result<(Vec<TextSpan>, usize), JsValue> {
     let runs = text::runs(doc, page).map_err(|e| e.code())?;
     let count = runs.len();
-    let mut matched = runs.into_iter().filter(|run| {
-        let [a, b, c, d] = run.rect;
-        let width = right.min(c) - x.max(a);
-        let height = bottom.min(d) - y.max(b);
-        run.visible
-            && width > 0.5 * (right - x).min(c - a)
-            && height > 0.5 * (bottom - y).min(d - b)
-    });
-    let run = matched.next().ok_or("unsupported_text_selection")?;
-    let [a, _, c, _] = run.rect;
-    let covered = right.min(c) - x.max(a);
-    if matched.next().is_some() || run.blocked.is_some() || covered <= 0.75 * (right - x).max(c - a)
+    let mut spans: Vec<TextSpan> = Vec::new();
+    for run in runs
+        .into_iter()
+        .filter(|r| r.visible && r.blocked.is_none())
     {
+        if let Some(TextSpan { first, len }) = spans.last_mut() {
+            let gap = run.rect[0] - first.rect[2];
+            if first.index + *len == run.index
+                && first.font == run.font
+                && first.color == run.color
+                && (first.size - run.size).abs() < 0.01
+                && (first.rect[1] - run.rect[1]).abs() < 0.5
+                && (first.rect[3] - run.rect[3]).abs() < 0.5
+                && (-0.08 * first.size..=0.35 * first.size).contains(&gap)
+                && run.rect[2] > first.rect[2]
+            {
+                if gap > first.size * 0.16
+                    && !first.text.ends_with(' ')
+                    && !run.text.starts_with(' ')
+                {
+                    first.text.push(' ');
+                }
+                first.text.push_str(&run.text);
+                first.rect[2] = run.rect[2];
+                *len += 1;
+                continue;
+            }
+        }
+        spans.push(TextSpan { first: run, len: 1 });
+    }
+    Ok((spans, count))
+}
+
+fn selected_run(doc: &EditDoc, page: usize, coords: &[f64]) -> Result<(TextSpan, usize), JsValue> {
+    let area = bounds(coords)?;
+    let (spans, count) = spans(doc, page)?;
+    let mut matched = spans.into_iter().filter(|span| span.first.rect == area);
+    let span = matched.next().ok_or("unsupported_text_selection")?;
+    if matched.next().is_some() {
         return Err("unsupported_text_selection".into());
     }
-    Ok((run, count))
+    Ok((span, count))
 }
 
 // Keep externally supplied script fonts in the worker's own Wasm instance.
@@ -158,9 +187,55 @@ fn image_index(id: &str) -> Result<usize, JsValue> {
 
 #[wasm_bindgen]
 impl DocumentEditor {
+    /// Build a separate file. Removing the field via the form editor also
+    /// detaches its widgets and their appearances from every page.
+    #[wasm_bindgen(js_name = unsignedCopy)]
+    pub fn unsigned_copy(&mut self) -> Result<Vec<u8>, JsValue> {
+        if self.certification().is_some() || !self.annotations_allowed() {
+            return Err("protected".into());
+        }
+        let doc = &mut self.0;
+        let fields = edit::forms::fields(doc);
+        let mut names = std::collections::HashSet::new();
+        if fields.iter().any(|field| !names.insert(&field.name)) {
+            return Err("ambiguous_fields".into());
+        }
+        let signatures: Vec<_> = fields
+            .into_iter()
+            .filter(|field| field.kind == edit::forms::Kind::Signature)
+            .map(|field| field.name)
+            .collect();
+        if !signatures.is_empty() {
+            edit::form_author::delete_fields(doc, &signatures).map_err(|e| e.code())?;
+            let root = doc.root().ok_or("missing_catalog")?;
+            let mut catalog = doc.catalog().ok_or("missing_catalog")?;
+            let Some(super::Obj::Dict(mut form)) = doc.dget(&catalog, b"AcroForm") else {
+                return Err("missing_form".into());
+            };
+            form.remove(b"SigFlags");
+            catalog.set("AcroForm", super::Obj::Dict(form));
+            doc.set(root, super::Obj::Dict(catalog));
+        }
+        super::rewrite(doc)
+    }
+
+    #[wasm_bindgen(js_name = textSpans)]
+    pub fn text_spans(&self, page: usize) -> Result<String, JsValue> {
+        let (spans, _) = spans(&self.0, page)?;
+        let items: Vec<_> = spans
+            .into_iter()
+            .map(|span| {
+                serde_json::json!({
+                    "text":span.first.text, "bounds":span.first.rect
+                })
+            })
+            .collect();
+        Ok(serde_json::Value::Array(items).to_string())
+    }
+
     #[wasm_bindgen(js_name = lineInfo)]
     pub fn line_info(&self, page: usize, coords: &[f64]) -> Result<String, JsValue> {
-        let (run, _) = selected_run(&self.0, page, coords)?;
+        let (TextSpan { first: run, .. }, _) = selected_run(&self.0, page, coords)?;
         Ok(serde_json::json!({"text":run.text, "size":run.size, "font":run.font}).to_string())
     }
 
@@ -173,7 +248,7 @@ impl DocumentEditor {
         size: Option<f64>,
         face: Option<String>,
     ) -> Result<(), JsValue> {
-        let (run, previous_count) = selected_run(&self.0, page, coords)?;
+        let (TextSpan { first: run, len }, previous_count) = selected_run(&self.0, page, coords)?;
         let font = match face.as_deref() {
             None => None,
             Some("regular") => Some(editing_font(value, false, false)?),
@@ -183,6 +258,11 @@ impl DocumentEditor {
             _ => return Err("invalid_font".into()),
         };
         let mut candidate = self.0.clone();
+        // Edit the clone from the end so earlier operator indices stay stable.
+        // Each change must pass the engine's glyph and visual readback checks.
+        for index in (run.index + 1..run.index + len).rev() {
+            text::edit(&mut candidate, page, index, "").map_err(|e| e.code())?;
+        }
         text::edit_in_styled(
             &mut candidate,
             page,
@@ -198,7 +278,7 @@ impl DocumentEditor {
         let after = text::runs(&candidate, page).map_err(|e| e.code())?;
         let count = after
             .len()
-            .checked_sub(previous_count - 1)
+            .checked_sub(previous_count - len)
             .ok_or("invalid_text_geometry")?;
         let replacement = after
             .get(run.index..run.index + count)

@@ -141,6 +141,7 @@ const openDocument = async (fileId: string) => {
       getAttachments: async () => [],
       getGlyphs: async () => ({ text: "", boxes: new Float32Array() }),
       getPage: async () => page,
+      encrypted: false,
       isXfa: false,
       numPages: 1,
     }),

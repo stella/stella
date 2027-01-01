@@ -24,7 +24,7 @@ test("cancelling an export paint releases its caller before the worker replies",
         );
       };
       if (request.op === "open") {
-        reply({ op: "open", count: 1, xfa: false });
+        reply({ op: "open", count: 1, xfa: false, encrypted: false });
       } else if (request.op === "geometry") {
         reply({
           op: "geometry",
