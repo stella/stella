@@ -168,11 +168,10 @@ export const KeptDictationBar = ({
     return null;
   }
   return (
-    <View className="flex-row items-center justify-end gap-2">
+    <View className="gap-2">
       {waitingText === undefined ? null : (
         <Text
           accessibilityLiveRegion="polite"
-          className="flex-1"
           variant={
             waiting?.status === "needs-person" ||
             waiting?.status === "needs-model" ||
@@ -184,38 +183,8 @@ export const KeptDictationBar = ({
           {waitingText}
         </Text>
       )}
-      {offered ? (
-        <Button
-          disabled={disabled}
-          onPress={dictation.pasteOffered}
-          size="sm"
-          variant="outline"
-        >
-          {t("dictationPaste")}
-        </Button>
-      ) : null}
-      {waiting?.status === "needs-model" || waiting?.status === "unanswered" ? (
-        <Button
-          onPress={() => {
-            router.push("/settings");
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {t("dictationOpenSettings")}
-        </Button>
-      ) : null}
-      {waiting === undefined ? null : (
-        <>
-          <Button
-            disabled={disabled || waiting.status === "retrying"}
-            loading={waiting.status === "retrying"}
-            onPress={dictation.retryWaiting}
-            size="sm"
-            variant="outline"
-          >
-            {t("retry")}
-          </Button>
+      <View className="flex-row flex-wrap items-center justify-end gap-2">
+        {waiting === undefined ? null : (
           <Button
             accessibilityLabel={t("dictationDiscard")}
             disabled={waiting.status === "retrying"}
@@ -224,8 +193,40 @@ export const KeptDictationBar = ({
             size="icon-sm"
             variant="ghost"
           />
-        </>
-      )}
+        )}
+        {waiting?.status === "needs-model" ||
+        waiting?.status === "unanswered" ? (
+          <Button
+            onPress={() => {
+              router.push("/dictation-settings");
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {t("dictationOpenSettings")}
+          </Button>
+        ) : null}
+        {waiting === undefined ? null : (
+          <Button
+            disabled={disabled || waiting.status === "retrying"}
+            loading={waiting.status === "retrying"}
+            onPress={dictation.retryWaiting}
+            size="sm"
+            variant={offered ? "outline" : "default"}
+          >
+            {t("retry")}
+          </Button>
+        )}
+        {offered ? (
+          <Button
+            disabled={disabled}
+            onPress={dictation.pasteOffered}
+            size="sm"
+          >
+            {t("dictationPaste")}
+          </Button>
+        ) : null}
+      </View>
     </View>
   );
 };
