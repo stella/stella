@@ -59,6 +59,26 @@ export const taskUpdateBody = (update: TaskUpdate) => {
   }
 };
 
+export type TaskSave = { taskId: string; from: string; to: string };
+
+/**
+ * The version an edit made on `version` is sent with after the panel's own
+ * saves, in the order they were answered. A version none of them replaced is
+ * sent as it is, so a change made elsewhere still refuses the edit.
+ */
+export const versionAfterSaves = (
+  saves: readonly TaskSave[],
+  { taskId, version }: { taskId: string; version: string },
+): string => {
+  let current = version;
+  for (const save of saves) {
+    if (save.taskId === taskId && save.from === current) {
+      current = save.to;
+    }
+  }
+  return current;
+};
+
 const workflowUpdateSchema = v.variant("type", [
   v.object({
     type: v.literal("hardDeadline"),

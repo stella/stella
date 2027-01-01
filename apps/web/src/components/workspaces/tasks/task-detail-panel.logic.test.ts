@@ -10,6 +10,7 @@ import {
   hardDeadlineUpdate,
   shownOwner,
   taskUpdateBody,
+  versionAfterSaves,
   workflowUpdateBody,
 } from "./task-detail-panel.logic";
 
@@ -144,5 +145,34 @@ test("the owner shown while it is saved is the chosen one, also when that is nob
     id: "user-2",
     name: null,
     image: null,
+  });
+});
+
+describe("versionAfterSaves", () => {
+  const saves = [
+    { taskId: "task-1", from: "v1", to: "v2" },
+    { taskId: "task-2", from: "v1", to: "v7" },
+    { taskId: "task-1", from: "v2", to: "v3" },
+  ];
+
+  test.each([
+    { taskId: "task-1", version: "v1", sent: "v3" },
+    { taskId: "task-1", version: "v2", sent: "v3" },
+    { taskId: "task-1", version: "v3", sent: "v3" },
+    { taskId: "task-1", version: "other", sent: "other" },
+    { taskId: "task-2", version: "v1", sent: "v7" },
+  ])("$taskId at $version is sent at $sent", ({ taskId, version, sent }) => {
+    expect(versionAfterSaves(saves, { taskId, version })).toBe(sent);
+  });
+
+  test("a save that answers an earlier version again still ends", () => {
+    const repeated = [
+      { taskId: "task-1", from: "v1", to: "v1" },
+      { taskId: "task-1", from: "v1", to: "v2" },
+      { taskId: "task-1", from: "v2", to: "v1" },
+    ];
+    expect(
+      versionAfterSaves(repeated, { taskId: "task-1", version: "v1" }),
+    ).toBe("v1");
   });
 });

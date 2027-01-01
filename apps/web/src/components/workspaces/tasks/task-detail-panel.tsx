@@ -70,9 +70,11 @@ import {
   isWorkflowUpdate,
   shownOwner,
   taskUpdateBody,
+  versionAfterSaves,
   workflowUpdateBody,
 } from "@/components/workspaces/tasks/task-detail-panel.logic";
 import type {
+  TaskSave,
   TaskUpdate,
   WorkflowUpdate,
 } from "@/components/workspaces/tasks/task-detail-panel.logic";
@@ -403,18 +405,31 @@ const TaskDetailPanelContent = ({
       return unwrapApiResponse(response);
     },
   });
+  const taskSaves = useRef<readonly TaskSave[]>([]);
   const updateMutation = useMutation({
+    // Saves are sent in the order they were made, each on the version the one
+    // before it was answered with.
+    scope: { id: `task-update:${workspaceId}:${taskId}` },
     mutationFn: async (update: TaskUpdate) => {
-      const expectedUpdatedAt = await versionForEdit(update);
-      if (expectedUpdatedAt === null) {
+      const version = await versionForEdit(update);
+      if (version === null) {
         return null;
       }
-      return await saveTask({
+      const expectedUpdatedAt = versionAfterSaves(taskSaves.current, {
+        taskId: update.taskId,
+        version,
+      });
+      const saved = await saveTask({
         update,
         workspaceId,
         entityId: update.taskId,
         expectedUpdatedAt,
       });
+      taskSaves.current = [
+        ...taskSaves.current,
+        { taskId: update.taskId, from: expectedUpdatedAt, to: saved.updatedAt },
+      ];
+      return saved;
     },
     meta: { showsAhead: [] },
     onMutate: captureReason,

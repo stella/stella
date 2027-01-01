@@ -743,6 +743,99 @@ test.each([{ projected: true }, { projected: false }])(
   },
 );
 
+const chooseStatus = async (status: "cancelled" | "done") => {
+  const control = screen.getByRole("combobox", { name: messages.tasks.status });
+  await act(async () => {
+    fireEvent.mouseDown(control, { button: 0 });
+  });
+  const choice = await screen.findByRole("option", {
+    name: messages.tasks.statusValues[status],
+  });
+  await act(async () => {
+    fireEvent.pointerDown(choice, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(choice, { button: 0, pointerType: "mouse" });
+    fireEvent.click(choice, { button: 0, detail: 1 });
+  });
+};
+
+test.each([
+  { between: "nothing", statuses: [200, 200] },
+  { between: "another change", statuses: [200, 409] },
+])(
+  "a status chosen while the name is saved follows that save ($between between)",
+  async ({ between, statuses }) => {
+    const version = (second: number) => `2026-01-04T10:00:0${second}.000Z`;
+    const task = { ...taskIn(TASK, "open"), updatedAt: version(0) };
+    const held = Promise.withResolvers<null>();
+    const answered: number[] = [];
+    let patches = 0;
+    let isRead = false;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        const base = `/v1/tasks/${WORKSPACE}`;
+        if (path === base && request.method === "PATCH") {
+          const { expectedUpdatedAt, name, status } = v.parse(
+            v.object({
+              expectedUpdatedAt: v.string(),
+              name: v.optional(v.string()),
+              status: v.optional(v.string()),
+            }),
+            await request.json(),
+          );
+          patches += 1;
+          if (patches === 1) {
+            await held.promise;
+          }
+          if (expectedUpdatedAt !== task.updatedAt) {
+            answered.push(409);
+            return Response.json(
+              { code: "version_conflict", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          const updatedAt = version(patches);
+          Object.assign(task, {
+            updatedAt,
+            ...(name === undefined ? {} : { name }),
+            ...(status === undefined ? {} : { status }),
+          });
+          answered.push(200);
+          if (between === "another change") {
+            task.updatedAt = version(9);
+          }
+          return Response.json({ success: true, updatedAt });
+        }
+        if (path === `${base}/${TASK}` && !isRead) {
+          isRead = true;
+          return Response.json(task);
+        }
+        // The task is not read back before the second change is sent.
+        return Response.json({ message: "Unavailable" }, { status: 400 });
+      },
+      { preconnect: () => undefined },
+    );
+    const client = signedInClient();
+    renderPanel(client);
+    await act(async () => {
+      fireEvent.click(await screen.findByText(task.name));
+    });
+    const field = screen.getByRole("textbox", { name: messages.common.name });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "File the appeal" } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await waitFor(() => expect(patches).toBe(1));
+    await chooseStatus("done");
+    held.resolve(null);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(answered).toEqual([...statuses]);
+  },
+);
+
 test("returning to the parent waits for its pending subtask creation", async () => {
   const client = signedInClient();
   const reply = Promise.withResolvers<Response>();
@@ -867,18 +960,7 @@ test("cancelling a task sends the reason even after Details closes", async () =>
   expect(
     screen.queryByRole("textbox", { name: messages.tasks.delegationReason }),
   ).toBeNull();
-  const control = screen.getByRole("combobox", { name: messages.tasks.status });
-  await act(async () => {
-    fireEvent.mouseDown(control, { button: 0 });
-  });
-  const choice = await screen.findByRole("option", {
-    name: messages.tasks.statusValues.cancelled,
-  });
-  await act(async () => {
-    fireEvent.pointerDown(choice, { button: 0, pointerType: "mouse" });
-    fireEvent.pointerUp(choice, { button: 0, pointerType: "mouse" });
-    fireEvent.click(choice, { button: 0, detail: 1 });
-  });
+  await chooseStatus("cancelled");
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toMatchObject({
     taskId: TASK,
