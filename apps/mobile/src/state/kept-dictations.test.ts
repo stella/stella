@@ -177,8 +177,8 @@ describe("kept dictations", () => {
       }),
     );
     keepOne(kept);
-    await kept.store.retry(["kept-1"]);
-    await kept.store.retry(["kept-1"]);
+    await kept.store.retry("kept-1", "field-1");
+    await kept.store.retry("kept-1", "field-1");
     expect(delivered).toEqual([{ ...whole, partly: true }]);
   });
 
@@ -190,7 +190,7 @@ describe("kept dictations", () => {
       outcomes: [{ type: "transcribed", dictated: whole }],
     });
     await after.store.load();
-    await after.store.retry(["kept-1"]);
+    await after.store.retry("kept-1", "field-1");
     const offered = setUp({ initial: readBack(after.disk), outcomes: [] });
     // The offer lasts from when the text was recovered.
     await offered.store.load();
@@ -233,7 +233,7 @@ describe("kept dictations", () => {
       kept.store.own("field-0", other.owner);
       kept.store.own("field-1", own.owner);
       keepOne(kept, pieces);
-      await kept.store.retry(["kept-1"]);
+      await kept.store.retry("kept-1", "field-1");
       kept.store.own("field-2", other.owner);
       expect(own.told).toEqual([notice]);
       expect(other.told).toEqual([]);
@@ -247,7 +247,7 @@ describe("kept dictations", () => {
     async ({ pieces, notice }) => {
       const before = setUp({ outcomes: [{ type: "silent" }] });
       keepOne(before, pieces);
-      await before.store.retry(["kept-1"]);
+      await before.store.retry("kept-1", "field-1");
       expect(before.store.views()).toEqual([]);
 
       const after = setUp({ initial: readBack(before.disk), outcomes: [] });
@@ -273,7 +273,7 @@ describe("kept dictations", () => {
     const field = listener();
     field.state.taking = false;
     kept.store.own("field-2", field.owner);
-    await kept.store.retry(["kept-1"]);
+    await kept.store.retry("kept-1", "field-2");
     kept.store.tellNothing();
     expect(field.told).toEqual([]);
     expect(kept.disk.described.size).toBe(1);
@@ -294,7 +294,7 @@ describe("kept dictations", () => {
     kept.store.own("field-1", own.owner);
     kept.store.own("field-2", other.owner);
     keepOne(kept);
-    await kept.store.retry(["kept-1"]);
+    await kept.store.retry("kept-1", "field-1");
     expect(own.told).toEqual([]);
     expect(other.told).toEqual(["failed"]);
   });
@@ -304,7 +304,7 @@ describe("kept dictations", () => {
     async ({ pieces, notice }) => {
       const kept = setUp({ outcomes: [{ type: "silent" }] });
       keepOne(kept, pieces);
-      await kept.store.retry(["kept-1"]);
+      await kept.store.retry("kept-1", "field-1");
       expect(kept.disk.recordings.get("kept-1")?.size).toBe(0);
       const stored = readBack(kept.disk);
       kept.time.advance(RECOVERED_OFFER_MS - 1);
@@ -330,7 +330,8 @@ describe("kept dictations", () => {
     for (const { pieces } of EMPTY) {
       keepOne(kept, pieces);
     }
-    await kept.store.retry(["kept-1", "kept-2"]);
+    await kept.store.retry("kept-1", "closed");
+    await kept.store.retry("kept-2", "closed");
     const { told, owner } = listener();
     kept.store.own("later", owner);
     expect(told).toEqual(["silent", "failed"]);
@@ -386,8 +387,11 @@ describe("kept dictations", () => {
         id: "kept-1",
         field: "chat",
         owner: "field-1",
-        keptAt: 1_000_000,
         status: "waiting",
+        keptAt: 1_000_000,
+        recordings: ["0.m4a"],
+        refused: false,
+        refusedAgain: false,
       },
     ]);
 
@@ -427,8 +431,11 @@ describe("kept dictations", () => {
         id: "kept-1",
         field: "chat",
         owner: null,
-        keptAt: 1_000_000,
         status: "recovered",
+        keptAt: 1_000_000,
+        recordings: [],
+        refused: false,
+        refusedAgain: false,
       },
     ]);
     expect(disk.recordings.get("kept-1")).toEqual(new Set());
@@ -504,7 +511,7 @@ describe("kept dictations", () => {
 
     await store.retryWaiting();
     expect(retried).toHaveLength(2);
-    await store.retry(["kept-1"]);
+    await store.retry("kept-1", "field-1");
     expect(delivered).toEqual(["At last."]);
   });
 
@@ -588,8 +595,11 @@ describe("kept dictations", () => {
         id: "kept-1",
         field: "chat",
         owner: null,
-        keptAt: 1_000_000,
         status: "recovered",
+        keptAt: 1_000_000,
+        recordings: [],
+        refused: false,
+        refusedAgain: false,
       },
     ]);
     expect(store.take("kept-1")).toEqual({
@@ -652,8 +662,7 @@ describe("kept dictations", () => {
       time.advance(1000);
     }
     const shownIn = (from: typeof store) =>
-      keptForField(from.views(), { owner: "open", field: SETUP.field }).shown
-        ?.id;
+      keptForField(from.views(), { owner: "open", field: SETUP.field }).shownId;
     expect(shownIn(store)).toBe("kept-3");
     store.discard("kept-3");
     expect(shownIn(store)).toBe("kept-2");
@@ -661,6 +670,56 @@ describe("kept dictations", () => {
     expect(await later.load()).toBe(true);
     expect(later.views().map(({ id }) => id)).toEqual(["kept-1", "kept-2"]);
     expect(shownIn(later)).toBe("kept-2");
+  });
+
+  test("tried again from another field, its text goes there; refused, it stays where it was", async () => {
+    const refused: RetryOutcome = {
+      type: "failed",
+      pieces: [{ type: "audio", file: "2.m4a" }],
+      error: new ApiRequestError({ message: "synthetic", status: 503 }),
+    };
+    const kept = setUp({
+      outcomes: [refused, { type: "transcribed", dictated: whole }],
+    });
+    const texts: string[] = [];
+    kept.store.own(
+      "here",
+      takes(({ text }) => {
+        texts.push(text);
+        return true;
+      }),
+    );
+    keepOne(kept);
+    await kept.store.retry("kept-1", "here");
+    expect(kept.store.views().map(({ owner }) => owner)).toEqual([null]);
+    expect(texts).toEqual([]);
+    await kept.store.retry("kept-1", "here");
+    expect(texts).toEqual([whole.text]);
+  });
+
+  test("a model that leaves the person's retry unanswered too is marked", async () => {
+    const unanswered: RetryOutcome = {
+      type: "failed",
+      pieces: [{ type: "audio", file: "0.m4a" }],
+      error: new ApiRequestError({
+        message: "synthetic",
+        status: 502,
+        refusal: { retryable: false },
+      }),
+    };
+    const { store } = setUp({ outcomes: [unanswered, unanswered] });
+    store.keep({
+      owner: "here",
+      setup: SETUP,
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      refused: false,
+      refusedFor: null,
+    });
+    const marks = () => store.views().map((view) => view.refusedAgain);
+    await store.retry("kept-1", "here");
+    expect(marks()).toEqual([false]);
+    await store.retry("kept-1", "here");
+    expect(marks()).toEqual([true]);
   });
 
   test("one recorded outside the app shows in the dictation screen's field, not in a chat", () => {
@@ -672,10 +731,12 @@ describe("kept dictations", () => {
       refused: true,
       refusedFor: "unanswered",
     });
-    const shownAs = (field: DictationField) =>
-      keptForField(store.views(), { owner: "open", field }).shown?.status;
-    expect(shownAs("document")).toBe("unanswered");
-    expect(shownAs("chat")).toBeUndefined();
+    const waitingIn = (field: DictationField) =>
+      keptForField(store.views(), { owner: "open", field }).waiting.map(
+        ({ status }) => status,
+      );
+    expect(waitingIn("document")).toEqual(["unanswered"]);
+    expect(waitingIn("chat")).toEqual([]);
   });
 
   test("recordings stay while the text that replaces them cannot be written", async () => {
@@ -748,8 +809,11 @@ describe("kept dictations", () => {
         id: "kept-1",
         field: "chat",
         owner: null,
-        keptAt: 1_000_000,
         status: "recovered",
+        keptAt: 1_000_000,
+        recordings: [],
+        refused: false,
+        refusedAgain: false,
       },
     ]);
   });

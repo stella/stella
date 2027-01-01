@@ -61,3 +61,19 @@ export const bundledFontUrl = (source: unknown): string | null => {
   }
   return null;
 };
+
+/**
+ * The app's interface face, DM Sans, as stylesheet rules for a web view: each
+ * bundled font file with the weight it is.
+ */
+export const interfaceFontFaces = (
+  files: readonly (readonly [source: unknown, weight: number])[],
+): string =>
+  files
+    .map(([source, weight]) => {
+      const url = bundledFontUrl(source);
+      return url === null
+        ? ""
+        : `@font-face{font-family:"DM Sans";font-weight:${String(weight)};font-display:swap;src:url(${JSON.stringify(url)}) format("truetype");}`;
+    })
+    .join("");

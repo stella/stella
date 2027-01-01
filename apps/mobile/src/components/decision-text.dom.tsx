@@ -15,7 +15,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 
-import { bundledFontUrl, useDomAppearance } from "@/components/dom-theme";
+import { interfaceFontFaces, useDomAppearance } from "@/components/dom-theme";
 import type { DomAppearance } from "@/components/dom-theme";
 import type { ReaderBlock, ReaderRun } from "@/state/decision-document";
 import type { DecisionPage } from "@/state/decision-page";
@@ -245,16 +245,12 @@ const SourceLink = ({ label, href }: { label: string; href: string }) => (
 /** Points a list level or a quotation is set in from the margin. */
 const INDENT = 16;
 
-/** The app's interface face, DM Sans, from the files the app bundles. */
-const fontFace = (source: unknown, weight: number): string => {
-  const url = bundledFontUrl(source);
-  return url === null
-    ? ""
-    : `@font-face{font-family:"DM Sans";font-weight:${String(weight)};font-display:swap;src:url(${JSON.stringify(url)}) format("truetype");}`;
-};
-
 /** Type and paragraph spacing scale with the native text size. */
-const STYLES = `${fontFace(dmSansRegular, 400)}${fontFace(dmSansMedium, 500)}${fontFace(dmSansSemiBold, 600)}
+const STYLES = `${interfaceFontFaces([
+  [dmSansRegular, 400],
+  [dmSansMedium, 500],
+  [dmSansSemiBold, 600],
+])}
 html{-webkit-text-size-adjust:100%;background:var(--background);}
 body{margin:0;background:var(--background);color:var(--foreground);-webkit-tap-highlight-color:transparent;}
 .reader{box-sizing:border-box;display:flex;flex:1;flex-direction:column;gap:1rem;width:100%;min-width:0;max-width:42rem;margin:0 auto;padding:20px clamp(16px,5vw,36px) 32px;font-family:"DM Sans",system-ui,sans-serif;font-size:1rem;line-height:1.5rem;overflow-wrap:break-word;-webkit-user-select:text;user-select:text;}

@@ -38,25 +38,14 @@ void mock.module("expo-router", () => ({ DarkTheme: {}, DefaultTheme: {} }));
 void mock.module("lucide-react-native", () => ({
   createLucideIcon: () => () => null,
   XIcon: () => "cross",
-  Trash2Icon: () => "trash",
 }));
 const { CancelDictation } = await import("./cancel-dictation");
 
-test("Quick dictation reserves the cross for closing the sheet", () => {
-  const render = (standalone: boolean) =>
-    renderToStaticMarkup(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <CancelDictation
-          disabled={false}
-          standalone={standalone}
-          onCancel={mock(() => undefined)}
-        />
-      </IntlProvider>,
-    );
-  expect(render(true)).toContain(
-    'aria-label="Discard dictation" type="button">trash',
+test("dropping a recording in a field is a cross that says so", () => {
+  const markup = renderToStaticMarkup(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <CancelDictation disabled={false} onCancel={mock(() => undefined)} />
+    </IntlProvider>,
   );
-  expect(render(false)).toContain(
-    'aria-label="Cancel dictation" type="button">cross',
-  );
+  expect(markup).toContain('aria-label="Cancel dictation" type="button">cross');
 });

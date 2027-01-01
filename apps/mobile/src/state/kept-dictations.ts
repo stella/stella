@@ -86,7 +86,14 @@ export type KeptView = {
   /** The open field it goes to once transcribed; null with that field closed. */
   readonly owner: string | null;
   readonly status: KeptStatus;
+  /** When it was kept, in epoch milliseconds. */
   readonly keptAt: number;
+  /** Its recordings not transcribed yet, in spoken order, by file name. */
+  readonly recordings: readonly string[];
+  /** Its last try was refused, which stands while it is tried again. */
+  readonly refused: boolean;
+  /** The person tried it again and it was refused for the same reason. */
+  readonly refusedAgain: boolean;
 };
 
 /** A finished dictation's pieces, as `keep` takes them. */
@@ -124,6 +131,8 @@ type Entry = {
   /** Tries by itself that failed in a row. */
   failures: number;
   needsPerson: boolean;
+  /** Refused twice in a row for the same reason. */
+  refusedAgain: boolean;
   cancelTimer: (() => void) | null;
   /** The retry under way, which a later ask waits for instead of starting another. */
   inFlight: Promise<void> | null;
@@ -237,17 +246,34 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       }
     },
 
-    /** The person's retry: also of a dictation that waits for them. */
-    retry: async (ids: readonly string[]) => {
-      await Promise.all(
-        ids.map(async (id) => {
-          const entry = store.entries.get(id);
-          if (entry !== undefined) {
-            entry.needsPerson = false;
-            await retryEntry(store, entry);
-          }
-        }),
-      );
+    /**
+     * The person's retry, also of a dictation that waits for them. Its text
+     * goes to the field they asked from (`owner`), whichever it was
+     * dictated into.
+     */
+    retry: async (id: string, owner: string) => {
+      const entry = store.entries.get(id);
+      if (entry === undefined) {
+        return;
+      }
+      const before = store.ownerOf.get(id);
+      store.ownerOf.set(id, owner);
+      entry.needsPerson = false;
+      await retryEntry(store, entry);
+      // Still without a text, it stays with the field it came from: one
+      // that goes on by itself must not write into another later.
+      if (
+        store.entries.get(id) === entry &&
+        entry.kept.state.type === "waiting" &&
+        before !== owner
+      ) {
+        if (before === undefined) {
+          store.ownerOf.delete(id);
+        } else {
+          store.ownerOf.set(id, before);
+        }
+        store.publish();
+      }
     },
 
     /** Tries every dictation that retries by itself, as the phone comes online or back to the front. */
@@ -298,65 +324,82 @@ const SHOWN_FIRST = [
   "needs-person",
 ] as const satisfies readonly KeptStatus[];
 
+/** A kept dictation still to be transcribed, as a field shows it. */
+export type WaitingView = KeptView & {
+  readonly status: (typeof SHOWN_FIRST)[number];
+};
+
+const isWaiting = (view: KeptView): view is WaitingView =>
+  view.status !== "recovered";
+
+const firstShown = (views: readonly WaitingView[]): WaitingView | undefined => {
+  for (const status of SHOWN_FIRST) {
+    const view = views.find((candidate) => candidate.status === status);
+    if (view !== undefined) {
+      return view;
+    }
+  }
+  return undefined;
+};
+
 /**
- * The kept dictations a field stands for: its own waiting ones, else those
- * of closed fields of its kind. `shown` is the one its words and its
- * discard are about, the newest of those that stand alike.
+ * The kept dictations a field stands for: its own and those of closed
+ * fields of its kind, newest first. `shownId` is the one a field with room
+ * for one shows: one of its own before the others.
  */
 export const keptForField = (
   views: readonly KeptView[],
   { owner, field }: { owner: string; field: DictationField },
 ) => {
-  const own = views.filter(
-    (view) => view.owner === owner && view.status !== "recovered",
-  );
   const orphaned = views.filter(
     (view) => view.owner === null && view.field === field,
   );
-  const waiting =
-    own.length > 0
-      ? own
-      : orphaned.filter(({ status }) => status !== "recovered");
-  const newestFirst = waiting.toSorted((a, b) => b.keptAt - a.keptAt);
-  let shown: { id: string; status: (typeof SHOWN_FIRST)[number] } | undefined;
-  for (const status of SHOWN_FIRST) {
-    const view = newestFirst.find((candidate) => candidate.status === status);
-    if (view !== undefined) {
-      shown = { id: view.id, status };
-      break;
-    }
-  }
+  const waiting = [...views.filter((view) => view.owner === owner), ...orphaned]
+    .filter(isWaiting)
+    .toSorted((a, b) => b.keptAt - a.keptAt);
+  const shown =
+    firstShown(waiting.filter((view) => view.owner === owner)) ??
+    firstShown(waiting);
   return {
-    /** Dictated into a field since closed, not this one. */
-    earlier: own.length === 0,
     offeredId: orphaned.find(({ status }) => status === "recovered")?.id,
-    shown,
-    waitingIds: waiting.map(({ id }) => id),
+    shownId: shown?.id,
+    waiting,
   };
 };
 
 const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
-  [...entries.values()].flatMap(({ kept, retrying, needsPerson }) => {
-    const status = statusOf(kept.state, retrying, needsPerson);
-    const owner = ownerOf.get(kept.id);
-    return status === null
-      ? []
-      : [
-          {
-            id: kept.id,
-            field: kept.field,
-            owner: owner !== undefined && owners.has(owner) ? owner : null,
-            status,
-            keptAt: kept.keptAt,
-          },
-        ];
-  });
+  [...entries.values()].flatMap(
+    ({ kept, retrying, needsPerson, refusedAgain }) => {
+      const status = statusOf(kept.state, retrying, needsPerson);
+      const owner = ownerOf.get(kept.id);
+      return status === null
+        ? []
+        : [
+            {
+              id: kept.id,
+              field: kept.field,
+              owner: owner !== undefined && owners.has(owner) ? owner : null,
+              status,
+              keptAt: kept.keptAt,
+              recordings:
+                kept.state.type === "waiting"
+                  ? kept.state.pieces.flatMap((piece) =>
+                      piece.type === "audio" ? [piece.file] : [],
+                    )
+                  : [],
+              refused: kept.state.type === "waiting" && kept.state.refused,
+              refusedAgain,
+            },
+          ];
+    },
+  );
 
 const newEntry = (kept: KeptDictation, failures: number): Entry => ({
   kept,
   retrying: false,
   failures,
   needsPerson: false,
+  refusedAgain: false,
   cancelTimer: null,
   inFlight: null,
 });
@@ -655,6 +698,8 @@ const runRetry = async (store: Store, entry: Entry) => {
       if (store.deps.files.update(moved)) {
         removeRecordings(store.deps, kept, outcome.pieces);
       }
+      entry.refusedAgain =
+        refused && kept.state.refused && kept.state.refusedFor === refusedFor;
       entry.needsPerson = refused;
       entry.failures += 1;
       if (!entry.needsPerson) {

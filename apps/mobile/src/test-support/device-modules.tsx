@@ -1,9 +1,11 @@
-import { useImperativeHandle } from "react";
+import { useImperativeHandle, useRef } from "react";
 import type { ReactNode, Ref } from "react";
 
 import { plugin } from "bun";
 import { mock } from "bun:test";
 import { fileURLToPath } from "node:url";
+
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import type { StoredSession } from "@/connection/session";
 import type { OpenAuthSession } from "@/connection/sign-in";
@@ -113,7 +115,28 @@ const Measured = ({
   return <div>{children}</div>;
 };
 
+/** As on iOS: nothing once it is closed, and then it says that it has gone. */
+const Modal = ({
+  children,
+  onDismiss,
+  visible,
+}: {
+  children?: ReactNode;
+  onDismiss?: () => void;
+  visible?: boolean;
+}) => {
+  const wasVisible = useRef(visible);
+  useExternalSyncEffect(() => {
+    if (wasVisible.current === true && visible !== true) {
+      onDismiss?.();
+    }
+    wasVisible.current = visible;
+  }, [onDismiss, visible]);
+  return visible === true ? <div>{children}</div> : null;
+};
+
 void mock.module("react-native", () => ({
+  ActivityIndicator: Nothing,
   AccessibilityInfo: {
     announceForAccessibilityWithOptions: (announcement: string) => {
       device.announced.push(announcement);
@@ -132,7 +155,9 @@ void mock.module("react-native", () => ({
   FlatList: Nothing,
   I18nManager: { isRTL: false },
   Image: Nothing,
+  KeyboardAvoidingView: Shown,
   Linking: {},
+  Modal,
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Platform: {
     OS: "ios",
@@ -188,6 +213,15 @@ void mock.module("expo-audio", () => ({
   IOSOutputFormat: {},
   requestRecordingPermissionsAsync: unused,
   setAudioModeAsync: unused,
+  createAudioPlayer: () => ({
+    addListener: () => ({ remove: () => undefined }),
+    remove: () => undefined,
+  }),
+  useAudioPlayer: () => ({
+    addListener: () => ({ remove: () => undefined }),
+    pause: () => undefined,
+  }),
+  useAudioPlayerStatus: () => ({ playing: false }),
   useAudioRecorder: () => ({}),
   useAudioRecorderState: () => ({ isRecording: false }),
 }));

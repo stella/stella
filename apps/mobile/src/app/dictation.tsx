@@ -1,50 +1,38 @@
-import { Suspense, use, useRef, useState, useTransition } from "react";
+import { Suspense, use, useState } from "react";
 
 import { panic, Result } from "better-result";
 import { randomUUID } from "expo-crypto";
-import { File, Paths } from "expo-file-system";
-import { useNavigation, usePreventRemove, useRouter } from "expo-router";
-import { Alert, ScrollView, Share, View } from "react-native";
-import { useFormatter, useLocale, useTranslations } from "use-intl";
+import { File } from "expo-file-system";
+import { usePreventRemove } from "expo-router";
+import { Alert } from "react-native";
+import { useLocale, useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
-import { Loader } from "@stll/ui/loader";
-import { Text } from "@stll/ui/text";
-import { Textarea } from "@stll/ui/textarea";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { DictateButton } from "@/components/dictate-button";
-import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
+import {
+  DictationStage,
+  FailedStage,
+  TranscribingStage,
+} from "@/components/dictation-stage";
+import { DictationText } from "@/components/dictation-text";
 import { useKeptDictations } from "@/components/kept-dictations";
 import { LinkedScreenHeader } from "@/components/linked-screen-header";
-import { RetryButton } from "@/components/retry-button";
-import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
 import {
-  copyText,
   discardQuickDictation,
   takeQuickDictation,
 } from "@/native/quick-dictation";
-import { cleanUpDictation } from "@/state/dictation";
 import type { Dictated } from "@/state/dictation";
 import { readLearnedFixes } from "@/state/dictation-learned";
 import {
   chosenModelId,
   readDictationChoice,
 } from "@/state/dictation-preferences";
-import { UPLOAD_ORIGIN } from "@/state/document-upload";
 import type { FinishedPiece, KeptDictations } from "@/state/kept-dictations";
-import { readLocalFile } from "@/state/local-file";
-import {
-  dictationDocument,
-  transcribeQuickDictation,
-} from "@/state/quick-dictation";
-import type {
-  DictationFormat,
-  QuickDictationText,
-} from "@/state/quick-dictation";
+import { transcribeQuickDictation } from "@/state/quick-dictation";
+import type { QuickDictationText } from "@/state/quick-dictation";
 
 /**
  * Review a new recording or one handed off by the Action Button, Siri,
@@ -87,9 +75,7 @@ const SCREEN_FIELD = "document";
 type Reading =
   | Exclude<QuickDictationText, { type: "failed" }>
   | { readonly type: "none" }
-  | {
-      readonly type: "kept";
-    }
+  | { readonly type: "kept" }
   | { readonly type: "failed"; readonly signedOut: boolean };
 
 const DictationLoader = ({
@@ -106,7 +92,7 @@ const DictationLoader = ({
     async () => await readDictation({ reader, source, locale, kept }),
   );
   return (
-    <Suspense fallback={<Transcribing />}>
+    <Suspense fallback={<TranscribingStage />}>
       <LoadedDictation
         reader={reader}
         onRetry={onRetry}
@@ -114,19 +100,6 @@ const DictationLoader = ({
         source={source}
       />
     </Suspense>
-  );
-};
-
-const Transcribing = () => {
-  const chat = useTranslations("chat");
-  return (
-    <View
-      className="bg-background flex-1 items-center gap-3"
-      style={screenStyles.content}
-    >
-      <Loader />
-      <Text variant="caption">{chat("dictationTranscribing")}</Text>
-    </View>
   );
 };
 
@@ -199,441 +172,25 @@ const LoadedDictation = ({
     },
   );
 
-  return review.type === "text" ? (
-    <DictationText initial={review} source={source} />
-  ) : (
-    <View className="bg-background flex-1" style={screenStyles.content}>
-      <NoText onText={setRecorded} onRetry={onRetry} read={review} />
-    </View>
-  );
-};
-
-/** Why there is no text to read over. */
-const NoText = ({
-  onText,
-  onRetry,
-  read,
-}: {
-  onRetry: () => void;
-  onText: (dictated: Dictated) => void;
-  read: Exclude<Reading, { type: "text" }>;
-}) => {
-  const t = useTranslations("quickDictation");
-  const chat = useTranslations("chat");
-  const settings = useTranslations("settings");
-  switch (read.type) {
-    // The button's own bar says what a kept dictation waits for.
+  switch (review.type) {
+    case "text":
+      return <DictationText initial={review} source={source} />;
+    // A kept one waits with the screen's others, which the stage shows.
     case "kept":
     case "none":
-      return (
-        <View className="flex-1 justify-center">
-          <DictateButton
-            field={SCREEN_FIELD}
-            onText={onText}
-            recordLabel={t("record")}
-          />
-        </View>
-      );
     case "silent":
       return (
-        <EmptyCard
-          description={chat("dictationSilent")}
-          title={t("noneTitle")}
+        <DictationStage
+          onText={setRecorded}
+          silent={review.type === "silent"}
         />
       );
     case "failed":
-      return (
-        <EmptyCard
-          description={chat("dictationFailed")}
-          title={settings("dictationTitle")}
-        >
-          <RetryButton label={chat("retry")} onPress={onRetry} />
-        </EmptyCard>
-      );
+      return <FailedStage onRetry={onRetry} />;
     default:
-      read satisfies never;
+      review satisfies never;
       return panic("Unknown dictation reading");
   }
-};
-
-type DictationFileOptions = {
-  extension: DictationFormat;
-  contents: string | Uint8Array;
-  consume: (file: File) => Promise<"retain" | "discard">;
-};
-
-/** Only the matter picker needs the file to outlive the export action. */
-const withDictationFile = async ({
-  extension,
-  contents,
-  consume,
-}: DictationFileOptions) => {
-  const file = new File(Paths.cache, `dictation-${randomUUID()}.${extension}`);
-  file.create();
-  let lifetime: "retain" | "discard" = "discard";
-  try {
-    await file.write(contents);
-    lifetime = await consume(file);
-  } finally {
-    if (lifetime === "discard" && file.exists) {
-      file.delete();
-    }
-  }
-};
-
-/** The text to read over, and where it can go. */
-const VERSIONS = ["raw", "polished"] as const;
-type Version = (typeof VERSIONS)[number];
-
-const useDraftDismissal = ({
-  source,
-  edited,
-  busy,
-}: {
-  source: AccessTokenSource;
-  edited: boolean;
-  busy: boolean;
-}) => {
-  const navigation = useNavigation();
-  const chat = useTranslations("chat");
-  const scan = useTranslations("scan");
-  const sending = useRef(false);
-  const [leaving, setLeaving] = useState(false);
-  usePreventRemove(!leaving && (edited || busy), ({ repeat }) => {
-    const leave = () => {
-      setLeaving(true);
-      repeat();
-    };
-    // A completed matter upload dismisses both sheets together.
-    if (
-      sending.current ||
-      !navigation.isFocused() ||
-      source.session() === undefined
-    ) {
-      leave();
-      return;
-    }
-    if (busy) {
-      return;
-    }
-    Alert.alert(chat("dictationDiscardTitle"), undefined, [
-      { style: "cancel", text: scan("keepEditing") },
-      {
-        style: "destructive",
-        text: chat("dictationDiscard"),
-        onPress: leave,
-      },
-    ]);
-  });
-
-  return () => {
-    sending.current = true;
-  };
-};
-
-const DictationText = ({
-  initial,
-  source,
-}: {
-  source: AccessTokenSource;
-  initial: Pick<Dictated, "text" | "raw">;
-}) => {
-  const t = useTranslations("quickDictation");
-  const scan = useTranslations("scan");
-  const link = useTranslations("link");
-  const settings = useTranslations("settings");
-  const chat = useTranslations("chat");
-  const navigation = useNavigation();
-  const format = useFormatter();
-  const locale = useLocale();
-  const { end } = useSession();
-  const router = useRouter();
-  const [version, setVersion] = useState<Version>("polished");
-  const [drafts, setDrafts] = useState({
-    raw: initial.raw ?? "",
-    polished: initial.text,
-  });
-  const text = drafts[version];
-  const [copied, setCopied] = useState<string>();
-  const [exportError, setExportError] = useState<
-    "shareFailed" | "copyFailed"
-  >();
-  const [cleaning, startCleaning] = useTransition();
-  const [cleanupFailed, setCleanupFailed] = useState(false);
-  const [preparing, startPreparing] = useTransition();
-  const [copying, startCopying] = useTransition();
-  const [failed, setFailed] = useState(false);
-  const [spokenAt] = useState(epochMilliseconds);
-  const prepared = useRef<File | null>(null);
-  const empty = text.trim() === "" || cleaning || preparing;
-
-  const markSending = useDraftDismissal({
-    source,
-    edited:
-      drafts.raw !== (initial.raw ?? "") || drafts.polished !== initial.text,
-    busy: cleaning || preparing,
-  });
-
-  useMountEffect(() => () => {
-    const file = prepared.current;
-    prepared.current = null;
-    if (file?.exists === true) {
-      file.delete();
-    }
-  });
-
-  const cleanDraft = () => {
-    startCleaning(async () => {
-      setCleanupFailed(false);
-      const session = source.session();
-      if (session === undefined) {
-        end(source);
-        return;
-      }
-      const choice = await readDictationChoice(deviceAccountStore, session);
-      if (choice.isErr()) {
-        setCleanupFailed(true);
-        return;
-      }
-      const result = await cleanUpDictation({
-        fetch,
-        source,
-        locale,
-        transcript: text,
-        appKind: "document",
-        style: choice.value.style,
-        translateTo: choice.value.translateTo,
-        customInstructions: choice.value.cleanupInstructions,
-        cleanupModel: choice.value.cleanupModel,
-      });
-      if (result.isErr()) {
-        if (result.error._tag === "SignedOutError") {
-          end(source);
-        }
-        setCleanupFailed(true);
-        return;
-      }
-      if (result.value === "") {
-        setCleanupFailed(true);
-        return;
-      }
-      setDrafts((existing) =>
-        existing.polished === text
-          ? { ...existing, polished: result.value }
-          : existing,
-      );
-    });
-  };
-
-  const polish = () => {
-    Alert.alert(
-      settings("dictationCleanup"),
-      [settings("dictationCleanupHint"), settings("cleanupPrivacy")].join(" "),
-      [
-        { text: link("cancel"), style: "cancel" },
-        { text: settings("dictationCleanup"), onPress: cleanDraft },
-      ],
-    );
-  };
-
-  const exportFile = (destination: "matter" | DictationFormat) => {
-    setFailed(false);
-    setExportError(undefined);
-    startPreparing(async () => {
-      const extension = destination === "matter" ? "docx" : destination;
-      const outcome = await Result.tryPromise(async () => {
-        const built = await dictationDocument(text, extension);
-        if (built.isErr()) {
-          setFailed(true);
-          return;
-        }
-        const document = built.value;
-        await withDictationFile({
-          extension,
-          contents: document.contents,
-          consume: async (file) => {
-            if (!navigation.isFocused()) {
-              return "discard";
-            }
-            if (destination !== "matter") {
-              await Share.share({ url: file.uri });
-              return "discard";
-            }
-            const facts = await readLocalFile(fetch, file.uri);
-            if (facts.isErr()) {
-              setFailed(true);
-              return "discard";
-            }
-            if (!navigation.isFocused()) {
-              return "discard";
-            }
-            const title = t("documentName", {
-              when: format.dateTime(spokenAt, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }),
-            });
-            router.push({
-              pathname: "/scan/save",
-              params: {
-                mimeType: document.mimeType,
-                name: `${title}.${extension}`,
-                origin: UPLOAD_ORIGIN.dictation,
-                sha256Hex: facts.value.sha256Hex,
-                size: String(facts.value.size),
-                uri: file.uri,
-              },
-            });
-            const previous = prepared.current;
-            if (previous?.exists === true) {
-              previous.delete();
-            }
-            prepared.current = file;
-            return "retain";
-          },
-        });
-      });
-      if (outcome.isErr()) {
-        setFailed(true);
-      }
-    });
-  };
-
-  const sendToChat = () => {
-    markSending();
-    router.replace({
-      pathname: "/thread/[threadId]",
-      params: {
-        dictated: text.trim(),
-        fresh: "1",
-        threadId: randomUUID(),
-        title: chat("newChat"),
-      },
-    });
-  };
-
-  const copy = () => {
-    startCopying(async () => {
-      const done = await Result.tryPromise(
-        async () => await copyText(text.trim()),
-      );
-      if (done.isOk() && done.value) {
-        setCopied(text);
-        setExportError(undefined);
-      } else {
-        setExportError("copyFailed");
-      }
-    });
-  };
-
-  const share = () => {
-    setExportError(undefined);
-    startPreparing(async () => {
-      const shared = await Result.tryPromise(
-        async () => await Share.share({ message: text }),
-      );
-      if (shared.isErr()) {
-        setExportError("shareFailed");
-      }
-    });
-  };
-
-  const exportText = () => {
-    Alert.alert(t("export"), undefined, [
-      { text: t("saveDocx"), onPress: () => exportFile("docx") },
-      { text: t("exportText"), onPress: () => exportFile("txt") },
-      { text: t("exportMarkdown"), onPress: () => exportFile("md") },
-      { text: link("share"), onPress: share },
-      { text: link("cancel"), style: "cancel" },
-    ]);
-  };
-
-  return (
-    <ScrollView
-      automaticallyAdjustKeyboardInsets
-      alwaysBounceVertical={false}
-      className="bg-background flex-1"
-      contentContainerStyle={screenStyles.content}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-    >
-      {initial.raw === undefined ? null : (
-        <View className="bg-muted flex-row gap-1 rounded-xl p-1">
-          {VERSIONS.map((choice) => (
-            <Button
-              accessibilityRole="tab"
-              accessibilityState={{ selected: version === choice }}
-              className="flex-1"
-              disabled={cleaning || preparing}
-              key={choice}
-              onPress={() => {
-                setVersion(choice);
-                setExportError(undefined);
-              }}
-              variant={version === choice ? "outline" : "ghost"}
-            >
-              {choice === "raw" ? t("raw") : settings("dictationStylePolished")}
-            </Button>
-          ))}
-        </View>
-      )}
-      <Textarea
-        editable={!cleaning && !preparing}
-        key={version}
-        style={{ minHeight: 224, textAlignVertical: "top" }}
-        accessibilityLabel={t("text")}
-        onChangeText={(next) => {
-          setDrafts((existing) => ({ ...existing, [version]: next }));
-          setCleanupFailed(false);
-          setExportError(undefined);
-        }}
-        value={text}
-      />
-      {version === "polished" ? (
-        <Button
-          disabled={empty}
-          loading={cleaning}
-          onPress={polish}
-          variant="ghost"
-        >
-          {settings("dictationCleanup")}
-        </Button>
-      ) : null}
-      {cleanupFailed && version === "polished" ? (
-        <Text variant="error">{t("cleanupFailed")}</Text>
-      ) : null}
-      {failed ? <Text variant="caption">{t("saveFailed")}</Text> : null}
-      <View className="gap-2">
-        <Button disabled={empty} onPress={() => exportFile("matter")}>
-          {scan("saveTitle")}
-        </Button>
-        <Button disabled={empty} onPress={sendToChat} variant="outline">
-          {t("sendToChat")}
-        </Button>
-        <View className="flex-row gap-2">
-          <Button
-            className="flex-1"
-            disabled={empty || copying}
-            onPress={copy}
-            variant="outline"
-          >
-            {copied === text ? t("copied") : t("copy")}
-          </Button>
-          <Button
-            className="flex-1"
-            disabled={empty}
-            onPress={exportText}
-            variant="outline"
-          >
-            {t("export")}
-          </Button>
-        </View>
-        {exportError === undefined ? null : (
-          <Text variant="error">{t(exportError)}</Text>
-        )}
-      </View>
-    </ScrollView>
-  );
 };
 
 /**

@@ -19,8 +19,9 @@ import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import { ChatAttachmentPreviewCard } from "@/components/chat-attachment-preview";
 import { chatComposerPrompt } from "@/components/chat-composer-prompt";
 import { ComposerAttachMenu } from "@/components/composer-attach-menu";
-import { dictationClock, KeptDictationBar } from "@/components/dictate-button";
 import { DictationSignal } from "@/components/dictation-signal";
+import { KeptDictationBar } from "@/components/kept-dictation-bar";
+import { dictationClock } from "@/components/kept-recording-words";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -314,7 +315,10 @@ const canChangeDraft = ({
   refreshing: boolean;
   importing: boolean;
 }) =>
-  !refreshing && !importing && phase === "idle" && waiting?.earlier !== false;
+  !refreshing &&
+  !importing &&
+  phase === "idle" &&
+  waiting.every(({ owner }) => owner === null);
 
 const ReturnedDraft = ({
   returned,

@@ -41,6 +41,7 @@ import {
   tapForDictation,
   watchDictationDevice,
 } from "@/native/dictation-device";
+import { keptRecordingUri } from "@/native/kept-dictation-files";
 import {
   DICTATION_MAX_SECONDS,
   finishDictation,
@@ -462,10 +463,13 @@ const readoutOf = ({
 }) => {
   const recording = phase === "recording";
   return {
-    // Between pieces the recorder still reports one `doneMs` counts.
-    elapsedMs: recording
-      ? doneMs + (reading.isRecording ? reading.durationMillis : 0)
-      : 0,
+    // Between pieces the recorder still reports one `doneMs` counts, and on
+    // the way to text it has counted them all.
+    elapsedMs:
+      phase === "idle"
+        ? 0
+        : doneMs +
+          (recording && reading.isRecording ? reading.durationMillis : 0),
     /** How loud the microphone hears the person, 0 to 1, while recording. */
     level: recording && reading.isRecording ? meterShare(reading.metering) : 0,
     /** The microphone gives no signal at all: muted, taken, or broken. */
@@ -568,13 +572,10 @@ const settleGathered = ({
   }
 };
 
-/** A kept dictation as a field shows it. */
-export type DictationWaiting = {
-  readonly status:
-    "waiting" | "retrying" | "needs-person" | "needs-model" | "unanswered";
-  /** Dictated into a field since closed, not this one. */
-  readonly earlier: boolean;
-};
+/** A kept dictation as a field shows it, with where its recordings are. */
+export type WaitingRecording = ReturnType<
+  typeof useKeptControls
+>["waiting"][number];
 
 const NO_KEPT: readonly KeptView[] = [];
 const NO_SUBSCRIPTION = () => () => undefined;
@@ -638,7 +639,7 @@ const useKeptControls = ({
     kept?.subscribe ?? NO_SUBSCRIPTION,
     kept?.views ?? (() => NO_KEPT),
   );
-  const { earlier, offeredId, shown, waitingIds } = keptForField(views, {
+  const { offeredId, shownId, waiting } = keptForField(views, {
     owner,
     field,
   });
@@ -648,19 +649,21 @@ const useKeptControls = ({
       deliver.current(dictated);
     },
     /**
-     * A dictation of this field not transcribed yet, or one from a closed
-     * field of its kind (`earlier`); undefined when there is none.
+     * The dictations not transcribed yet, of this field and of closed ones
+     * of its kind, newest first.
      */
-    waiting:
-      shown === undefined ? undefined : { status: shown.status, earlier },
-    retryWaiting: () => {
-      void kept?.retry(waitingIds);
+    waiting: waiting.map((view) => ({
+      ...view,
+      uris: view.recordings.map((file) => keptRecordingUri(view.id, file)),
+    })),
+    /** The one a field with room for one shows. */
+    shownId,
+    retryWaiting: (id: string) => {
+      void kept?.retry(id, owner);
     },
-    /** Only the one shown: each holds the one record of what was said. */
-    discardWaiting: () => {
-      if (shown !== undefined) {
-        kept?.discard(shown.id);
-      }
+    /** Only the one asked about: each holds the one record of what was said. */
+    discardWaiting: (id: string) => {
+      kept?.discard(id);
     },
     /** Whether a text recovered from a closed field of this kind is offered. */
     offered: offeredId !== undefined,
