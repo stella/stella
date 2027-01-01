@@ -11,6 +11,7 @@ import {
   ACCOUNT_DELETION_MANUAL_TABLES,
   ACCOUNT_DELETION_NON_FK_OWNERSHIP,
 } from "@/api/lib/account-deletion-steps";
+import { ACCOUNT_DELETION_PERSON_COLUMNS } from "@/api/tests/helpers/account-deletion-person-columns";
 import { RETAINED_USER_ATTRIBUTION_COLUMNS } from "@/api/tests/helpers/user-attribution-retention";
 
 // ── Account-deletion FK coverage guard ──────────────────────────────────
@@ -461,6 +462,46 @@ const manualOwnershipProblems = (
   return problems;
 };
 
+const SENDER_TABLE = String.raw`(?:\w+\.)?correspondenceAllowedSenders\b`;
+const SENDER_WRITE = new RegExp(
+  String.raw`\.(insert|update)\(\s*${SENDER_TABLE}\s*\)[^;]*`,
+  "gu",
+);
+/** The table under another name, where the writes below would not be seen. */
+const SENDER_RENAMED = new RegExp(
+  String.raw`\bcorrespondenceAllowedSenders\s+as\s|[=:]\s*${SENDER_TABLE}\s*[;,}]|\balias\(\s*${SENDER_TABLE}`,
+  "u",
+);
+const SENDER_SQL_WRITE = new RegExp(
+  String.raw`\b(?:INSERT\s+INTO|UPDATE(?:\s+ONLY)?|MERGE\s+INTO)\s+(?:\$\{\s*${SENDER_TABLE}|(?:"?public"?\.)?"?correspondence_allowed_senders\b)`,
+  "iu",
+);
+
+/**
+ * What each write of an allowed sender stores: a shared mailbox, or anything
+ * that may be a person's own address. A write whose values cannot be read
+ * here counts as personal.
+ */
+const senderWrites = (source: string): string[] => [
+  ...[...source.matchAll(SENDER_WRITE)].flatMap(([statement, verb]) => {
+    const mayBePersonal =
+      /\bownerUserId\b|verified_alias|\.\.\.|\.(?:set|values)\((?!\s*\{)/u.test(
+        statement,
+      );
+    if (verb === "update") {
+      // `table.kind` in a condition reads; a key that is set has no dot.
+      return mayBePersonal || /(?<!\.)\bkind\b/u.test(statement)
+        ? ["personal"]
+        : [];
+    }
+    return !mayBePersonal && /\bkind:\s*"shared_mailbox"/u.test(statement)
+      ? ["shared_mailbox"]
+      : ["personal"];
+  }),
+  ...(SENDER_RENAMED.test(source) ? ["renamed"] : []),
+  ...(SENDER_SQL_WRITE.test(source) ? ["sql"] : []),
+];
+
 describe("account deletion FK coverage", () => {
   test("enumeration finds at least the known user-referencing tables", () => {
     // Sanity check for the enumeration itself: if this ever finds zero FKs,
@@ -606,6 +647,90 @@ describe("account deletion FK coverage", () => {
       (tableName) => !manualTableNames.has(tableName),
     );
     expect(unpurged).toEqual([]);
+  });
+
+  test("a step's table with several references to a person says what happens to each", () => {
+    const manualTableNames = new Set(
+      ACCOUNT_DELETION_MANUAL_TABLES.map((table) => getTableConfig(table).name),
+    );
+    const byTable = Map.groupBy(
+      findUserForeignKeys().filter((fk) => manualTableNames.has(fk.tableName)),
+      (fk) => fk.tableName,
+    );
+    const several = [...byTable.values()]
+      .filter((keys) => keys.length > 1)
+      .flat()
+      .map((fk) => gapKey(fk.tableName, fk.columnName));
+    // A new column: say there what the deletion does with it, and seed it in
+    // `account-deletion-person-columns.postgres.test.ts`.
+    expect(
+      ACCOUNT_DELETION_PERSON_COLUMNS.map(({ column }) =>
+        gapKey(getTableConfig(getColumnTable(column)).name, column.name),
+      ).toSorted(),
+    ).toEqual(several.toSorted());
+  });
+
+  test("no product code creates a personal sender address", async () => {
+    const root = nodePath.join(import.meta.dir, "..");
+    const writers: string[] = [];
+    for (const file of new Bun.Glob("**/*.ts").scanSync(root)) {
+      if (/^tests\/|\.test\.ts$/u.test(file)) {
+        continue;
+      }
+      const source = await Bun.file(nodePath.join(root, file)).text();
+      writers.push(...senderWrites(source).map((kind) => `${file}: ${kind}`));
+    }
+    expect(writers.toSorted()).toEqual([
+      "handlers/organization-settings/correspondence/allowed-senders/create.ts: shared_mailbox",
+    ]);
+  });
+
+  test.each([
+    [
+      'tx.insert(correspondenceAllowedSenders).values({ address, kind: "shared_mailbox" });',
+      ["shared_mailbox"],
+    ],
+    [
+      'tx.insert(correspondenceAllowedSenders).values({ kind: "verified_alias", ownerUserId });',
+      ["personal"],
+    ],
+    ["tx.insert(correspondenceAllowedSenders).values(rows);", ["personal"]],
+    [
+      "tx.update(correspondenceAllowedSenders).set({ ownerUserId });",
+      ["personal"],
+    ],
+    [
+      'tx.update(correspondenceAllowedSenders).set({ revokedAt }).where(eq(correspondenceAllowedSenders.kind, "shared_mailbox"));',
+      [],
+    ],
+    [
+      'tx.insert(correspondenceAllowedSenders).values({ kind: "shared_mailbox", ...input });',
+      ["personal"],
+    ],
+    [
+      "tx.update(schema.correspondenceAllowedSenders).set({ ...patch });",
+      ["personal"],
+    ],
+    ["tx.update(correspondenceAllowedSenders).set({ kind });", ["personal"]],
+    [
+      'import { correspondenceAllowedSenders as senders } from "@/api/db/schema";',
+      ["renamed"],
+    ],
+    ["const senders = correspondenceAllowedSenders;", ["renamed"]],
+    [
+      "sql`INSERT INTO correspondence_allowed_senders (id) VALUES (1)`",
+      ["sql"],
+    ],
+    [
+      'sql`UPDATE ONLY "public"."correspondence_allowed_senders" SET kind = 1`',
+      ["sql"],
+    ],
+    [
+      `sql\`INSERT INTO \${correspondenceAllowedSenders} (id) VALUES (1)\``,
+      ["sql"],
+    ],
+  ])("the sender address census reads %s", (source, kinds) => {
+    expect(senderWrites(source)).toEqual(kinds);
   });
 
   test("every manual table has exactly one declared user ownership path, and every declaration is needed", () => {
