@@ -569,6 +569,8 @@ describe("while the store answers", () => {
       .where(eq(caseLawDecisions.id, id));
   };
 
+  /** Below the 10 s after which the fake store itself drops a held request. */
+  const OWN_LIMIT_TEST_MS = 5000;
   /** The same slow store behind each place a body can come from. */
   const BODIES = [
     { place: "a tree", seedBody: stored },
@@ -621,6 +623,7 @@ describe("while the store answers", () => {
         content: `${TITLE}\n\n${EXCERPT}`,
       });
     },
+    OWN_LIMIT_TEST_MS,
   );
 
   test("the hit's own words go too when the text was withdrawn meanwhile", async () => {
@@ -688,5 +691,6 @@ describe("while the store answers", () => {
       expect(outcome.isErr() && outcome.error).toBe(reason);
       expect(openReads).toBe(0);
     },
+    OWN_LIMIT_TEST_MS,
   );
 });
