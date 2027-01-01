@@ -576,6 +576,8 @@ for (const [name, language, words] of [
           field,
         ]);
 
+        // A browser may still be moving for the wheel.
+        await scroller.atRest();
         const readingAt = await scroller.offset();
         for (let presses = 0; presses < 8; presses++) {
           await page.keyboard.press("Tab");
