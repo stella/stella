@@ -524,7 +524,7 @@ describe("signed-in route guard", () => {
             searchStr: "",
           },
         }),
-      ]).then(() => "ended");
+      ]).then(([{ status }]) => status);
       const noticed = Promise.withResolvers<string>();
       const unsubscribe = pageNotices.subscribe(({ step }) => {
         if (step?.action !== undefined) {
@@ -533,7 +533,7 @@ describe("signed-in route guard", () => {
       });
       try {
         expect(await Promise.race([ended, noticed.promise])).toBe(
-          waits ? "waits" : "ended",
+          waits ? "waits" : "rejected",
         );
       } finally {
         controller.abort();
