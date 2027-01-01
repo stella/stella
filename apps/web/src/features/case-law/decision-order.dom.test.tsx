@@ -34,7 +34,9 @@ const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
-const { flexRender, useTable } = await import("@tanstack/react-table");
+const { useTable } = await import("@tanstack/react-table");
+const { drawColumnPart } =
+  await import("@/components/workspaces/table/draw-column-part");
 const { IntlProvider } = await import("use-intl");
 const { workspaceTableFeatures } =
   await import("@/components/workspaces/table/table-features");
@@ -144,7 +146,7 @@ const Results = ({ initial }: { initial: CaseLawIndexSearch }) => {
       <DecisionDateDirectionsScope value={dateOrder?.directions ?? null}>
         {dateHeader === undefined
           ? null
-          : flexRender(
+          : drawColumnPart(
               dateHeader.column.columnDef.header,
               dateHeader.getContext(),
             )}

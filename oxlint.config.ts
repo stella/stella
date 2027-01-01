@@ -738,6 +738,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-built-step-marker.fixture.tsx", [
     "no-hand-built-step-marker/no-hand-built-step-marker",
   ]),
+  fixtureRuleOverride("no-component-as-column-part.fixture.tsx", [
+    "no-component-as-column-part/no-component-as-column-part",
+  ]),
   fixtureRuleOverride("no-decorative-heading-accent.fixture.tsx", [
     "no-decorative-heading-accent/no-decorative-heading-accent",
   ]),
@@ -1420,6 +1423,15 @@ const workspaceUiUseIntlFormattingImport = {
   importNames: ["useFormatter", "useLocale"],
   message:
     "Import useFormatter or useFormattingLocale from './formatting', which format in the host's formatting locale rather than the UI language.",
+};
+
+// `flexRender` mounts a column's function as a component. Columns are built
+// anew with new data, so what it draws starts over and an open menu closes.
+const webFlexRenderImport = {
+  name: "@tanstack/react-table",
+  importNames: ["flexRender"],
+  message:
+    "Use drawColumnPart from '@/components/workspaces/table/draw-column-part', which keeps what a cell or header draws through new data.",
 };
 
 // A `PermissionGrant` proves the signed-in member's own standing, so only the
@@ -2752,6 +2764,7 @@ const config = {
     "./.oxlint-plugins/require-query-signal.ts",
     "./.oxlint-plugins/require-stable-snapshot.ts",
     "./.oxlint-plugins/require-stable-editor-options.ts",
+    "./.oxlint-plugins/no-component-as-column-part.ts",
     "./.oxlint-plugins/require-use-shallow.ts",
     "./.oxlint-plugins/no-raw-stored-json.ts",
     "./.oxlint-plugins/no-raw-browser-storage.ts",
@@ -6408,6 +6421,9 @@ const config = {
         // re-render surfaces that churn can interleave with ProseMirror's
         // DOMObserver and loop into "Maximum update depth exceeded".
         "require-stable-editor-options/require-stable-editor-options": "error",
+        // `drawColumnPart` calls a column's cell and header; a component
+        // given by name would run its hooks inside the row.
+        "no-component-as-column-part/no-component-as-column-part": "error",
         "no-raw-api-url/no-direct-api-env": "error",
         "no-raw-api-url/no-raw-api-url": "error",
         "no-raw-api-url/no-api-media-url": "error",
@@ -6639,6 +6655,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
             ],
             patterns: [
@@ -6675,6 +6692,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
             ],
             patterns: [
               {
@@ -6713,6 +6731,7 @@ const config = {
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
             ],
             patterns: [
@@ -6757,6 +6776,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
             ],
             patterns: [
@@ -7052,6 +7072,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
             ],
             patterns: [
@@ -7093,6 +7114,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
             ],
             patterns: [
@@ -7129,6 +7151,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
               {
                 name: "@tanstack/react-router",
@@ -7173,6 +7196,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
             ],
             patterns: [
@@ -7235,6 +7259,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
               ...[
                 "@/lib/auth",
@@ -7297,6 +7322,7 @@ const config = {
               ...webFolioAllLocalesImports,
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+              webFlexRenderImport,
               webUseIntlLocaleImport,
               {
                 name: "@/routes/-auth-context",
