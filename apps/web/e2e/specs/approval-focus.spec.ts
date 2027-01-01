@@ -830,10 +830,16 @@ test("document chat: a question that comes while text is selected shows its butt
   await expect(toEnd).toHaveCount(0);
 });
 
-/** The changes to the template that wait below its chat. The composer's
- *  placeholders, which load beside them, are `pending` too. */
+/** The changes to the template that wait below its chat. The mark of a step
+ *  that still runs is `pending` too, and asks nothing. */
 const suggestionsIn = (chat: Locator) =>
-  chat.locator('[data-slot="chat-thread-scroll"] [data-status="pending"]');
+  chat
+    .locator('[data-slot="chat-thread-scroll"] [data-status="pending"]')
+    .filter({
+      has: chat
+        .page()
+        .getByRole("button", { name: messages.common.accept, exact: true }),
+    });
 
 /** What stands below the question, and who put it there. */
 const BELOW_THE_QUESTION = {
