@@ -5,12 +5,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import {
-  getRouteApi,
-  Link,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -79,10 +74,7 @@ import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
-import {
-  settleInlinePdf,
-  useFileFullViewNavigation,
-} from "@/components/inspector/use-file-full-view-navigation";
+import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
@@ -160,7 +152,6 @@ import { holdQueryRead } from "@/lib/react-query";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 import { ChatBackgroundTasks } from "@/routes/_protected.chat/-components/chat-background-tasks";
 import { ChatThreadFilesButton } from "@/routes/_protected.chat/-components/chat-file-stack";
 import { ChatForkedFromBanner } from "@/routes/_protected.chat/-components/chat-forked-from-banner";
@@ -580,7 +571,6 @@ const OpenChatThreadPage = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const router = useRouter();
   const mobile = useIsMobile();
   const { openFullView } = useFileFullViewNavigation();
   const preview = useInspectorTabsStore(({ activeId, minimized, tabs }) => {
@@ -596,21 +586,9 @@ const OpenChatThreadPage = ({
   });
 
   const moveToSide = async () => {
-    if (preview) {
-      // A refused save or navigation must leave the preview in front.
-      const settledPdf = await settleInlinePdf(preview);
-      if (settledPdf === null) {
-        return;
-      }
-      await openFullView(settledPdf.tab, { carryEditing: false });
-      const opened = getCurrentWorkspaceDocument(router.state.matches);
-      if (
-        opened?.fieldId !== settledPdf.tab.id ||
-        opened.workspaceId !== preview.workspaceId
-      ) {
-        return;
-      }
-      settledPdf.adopt();
+    // A refused swap leaves the preview in front.
+    if (preview && !(await openFullView(preview, { carryEditing: false }))) {
+      return;
     }
     detached(
       invalidateChatThreadAcrossScopes({

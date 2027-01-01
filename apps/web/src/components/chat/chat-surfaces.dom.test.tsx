@@ -14,6 +14,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
@@ -125,6 +126,12 @@ const { releaseInlinePdfTab, useInlinePdfTabs } =
   await import("@/components/inspector/inline-pdf-tabs");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { CurrentFileFieldSync } =
+  await import("@/components/inspector/current-file-field-sync");
+const { useUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { entityOptions } = await import("@/lib/workspaces/queries/entities");
+const { InspectorFieldLifecycle } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab");
 const { useInspectorCommandStore } =
   await import("@/components/inspector/inspector-command-store");
 const { FILE_CHAT_DRAFT_DELIVERY } =
@@ -437,6 +444,7 @@ afterEach(() => {
     pendingFileChatDraft: null,
   });
   useReviewStore.setState({ sessions: {} });
+  publishDocument = null;
   globalThis.fetch = previousFetch;
 });
 afterAll(async () => {
@@ -663,6 +671,47 @@ const write = async (words: string) => {
   insertInBox(words);
 };
 
+/** Saves the edits of the document on screen when the page is left. */
+let publishDocument: (() => Promise<void>) | null = null;
+
+const EditedDocument = ({ publish }: { publish: () => Promise<void> }) => {
+  const [isDirty, setIsDirty] = useState(true);
+  const save = async () => {
+    await publish();
+    setIsDirty(false);
+    return true;
+  };
+  useUnsavedWork({
+    surface: "pdf-content-editor",
+    guard: "decide-navigation",
+    isDirty,
+    leavesWork: ({ current, next }) => current.pathname !== next.pathname,
+    shouldBlockNavigation: async () => !(await save()),
+    onSessionChange: { type: "save", save },
+  });
+  return (
+    <InspectorFieldLifecycle
+      entityId={leaseFile.entityId}
+      fieldId={leaseFile.id}
+    />
+  );
+};
+
+/** The inspector's own follow-up of a file that got a newer version. */
+const FileFieldSync = () => {
+  const tabs = useInspectorTabsStore((state) => state.tabs);
+  return tabs.map((tab) =>
+    tab.type === "pdf" ? (
+      <CurrentFileFieldSync
+        isActive={false}
+        isFieldIdPinned={false}
+        key={tab.renderId}
+        tab={tab}
+      />
+    ) : null,
+  );
+};
+
 const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -691,7 +740,14 @@ const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
     }).queryKey,
     THREAD_ID,
   );
-  const root = router.createRootRoute({ component: router.Outlet });
+  const root = router.createRootRoute({
+    component: () => (
+      <>
+        {publishDocument && <FileFieldSync />}
+        <router.Outlet />
+      </>
+    ),
+  });
   const protectedRoute = router.createRoute({
     getParentRoute: () => root,
     id: "_protected",
@@ -717,15 +773,20 @@ const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
     const active = useInspectorTabsStore(({ tabs, activeId }) =>
       tabs.find((tab) => tab.id === activeId),
     );
-    return active?.type === "chat" ? (
-      <ChatEditorProvider>
-        <ChatTabPanel
-          tab={active}
-          onClose={() => undefined}
-          onLabelContextMenu={() => undefined}
-        />
-      </ChatEditorProvider>
-    ) : null;
+    return (
+      <>
+        {publishDocument && <EditedDocument publish={publishDocument} />}
+        {active?.type === "chat" && (
+          <ChatEditorProvider>
+            <ChatTabPanel
+              tab={active}
+              onClose={() => undefined}
+              onLabelContextMenu={() => undefined}
+            />
+          </ChatEditorProvider>
+        )}
+      </>
+    );
   };
   const documentPage = router.createRoute({
     getParentRoute: () => protectedRoute,
@@ -826,13 +887,16 @@ test("swapping a PDF with unsaved edits opens the version they were saved as", a
   const savedFieldId = "lease-field-edited";
   useInspectorTabsStore.getState().openFile({ ...leaseFile, facet: "preview" });
   let saves = false;
-  const flush = mock(async () => {
+  const flush = mock(async (): Promise<boolean> => {
     const session = useInlinePdfTabs.getState()[leaseFile.id];
     if (saves && session) {
       useInlinePdfTabs.setState({
         [leaseFile.id]: {
           ...session,
           dirty: false,
+          editorRef: {
+            current: { dirty: false, flush, downloadField: async () => null },
+          },
           receipt: { fieldId: savedFieldId, versionId: "second" },
         },
       });
@@ -877,12 +941,160 @@ test("swapping a PDF with unsaved edits opens the version they were saved as", a
       const { activeId, tabs } = useInspectorTabsStore.getState();
       expect(activeId).toBe(THREAD_ID);
       expect(tabs.filter(({ type }) => type === "pdf")).toMatchObject([
-        { id: savedFieldId },
+        { id: savedFieldId, metadataLane: "expanded" },
       ]);
     });
   } finally {
     releaseInlinePdfTab(leaseFile.id);
   }
+});
+
+test("opening another chat while the PDF is saved ends the swap", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  useInspectorTabsStore.getState().openFile({ ...leaseFile, facet: "preview" });
+  const save = Promise.withResolvers<boolean>();
+  const flush = mock(async () => await save.promise);
+  useInlinePdfTabs.setState({
+    [leaseFile.id]: {
+      dirty: true,
+      source: {
+        workspaceId: leaseFile.workspaceId,
+        entityId: leaseFile.entityId,
+        fieldId: leaseFile.id,
+        fileName: leaseFile.fileName,
+        propertyId: "file",
+        versionId: "first",
+      },
+      editorRef: {
+        current: { dirty: true, flush, downloadField: async () => null },
+      },
+      receipt: null,
+    },
+  });
+  try {
+    const appRouter = await openSurface(() => (
+      <ChatThreadPage threadRef={threadRef} />
+    ));
+    const swap = { name: messages.inspector.swapViews };
+    testing.fireEvent.click(await testing.screen.findByRole("button", swap));
+    await testing.waitFor(() => expect(flush).toHaveBeenCalledTimes(1));
+    await appRouter.navigate({ href: `/chat/${NEXT_THREAD_ID}` });
+    await testing.act(async () => {
+      save.resolve(true);
+      await nextMacrotask();
+    });
+    expect(appRouter.latestLocation.pathname).toBe(`/chat/${NEXT_THREAD_ID}`);
+    const { activeId, tabs } = useInspectorTabsStore.getState();
+    expect(activeId).toBe(leaseFile.id);
+    expect(tabs).toHaveLength(1);
+  } finally {
+    releaseInlinePdfTab(leaseFile.id);
+  }
+});
+
+test("swapping back from a document saved on the way shows the saved file", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  const savedFieldId = "lease-field-edited";
+  const entityKey: readonly unknown[] = entityOptions(
+    leaseFile.workspaceId,
+    leaseFile.entityId,
+  ).queryKey;
+  const fields = (id: string) => ({
+    fields: [
+      {
+        id,
+        propertyId: "file",
+        content: {
+          type: "file",
+          fileName: leaseFile.fileName,
+          mimeType: leaseFile.mimeType,
+        },
+      },
+    ],
+  });
+  const inspector = useInspectorTabsStore.getState();
+  inspector.openFile({ ...leaseFile, propertyId: "file", facet: "preview" });
+  inspector.openTask({
+    taskId: "unrelated",
+    workspaceId: leaseFile.workspaceId,
+  });
+  inspector.setActive(leaseFile.id);
+  publishDocument = async () => {
+    // The save reads the version back before the page may be left.
+    clients.at(-1)?.setQueryData(entityKey, fields(savedFieldId));
+    await testing.waitFor(() =>
+      expect(
+        useInspectorTabsStore
+          .getState()
+          .tabs.some((tab) => tab.id === savedFieldId),
+      ).toBe(true),
+    );
+  };
+  const appRouter = await openSurface(() => (
+    <ChatThreadPage threadRef={threadRef} />
+  ));
+  clients.at(-1)?.setQueryData(entityKey, fields(leaseFile.id));
+  const swap = { name: messages.inspector.swapViews };
+  testing.fireEvent.click(await testing.screen.findByRole("button", swap));
+  await testing.waitFor(() =>
+    expect(useInspectorTabsStore.getState().activeId).toBe(THREAD_ID),
+  );
+  testing.fireEvent.click(await testing.screen.findByRole("button", swap));
+  await testing.waitFor(() => {
+    expect(appRouter.state.location.pathname).toBe(`/chat/${THREAD_ID}`);
+    const { activeId, minimized, tabs } = useInspectorTabsStore.getState();
+    expect(tabs.some(({ type }) => type === "chat")).toBe(false);
+    expect({ activeId, minimized }).toEqual({
+      activeId: savedFieldId,
+      minimized: false,
+    });
+    expect(tabs.find(({ id }) => id === savedFieldId)).toMatchObject({
+      facet: "preview",
+      metadataLane: "closed",
+    });
+  });
+});
+
+test("a passage shown earlier leaves the first answer of the file's chat open", async () => {
+  serve({
+    thread: { type: "new" },
+    answerTurn: async () => await Promise.resolve(answered()),
+  });
+  markChatStartedHere(THREAD_ID);
+  useInspectorTabsStore.getState().openFile({ ...leaseFile, facet: "preview" });
+  useInspectorCommandStore
+    .getState()
+    .requestPdfPassage({ tabId: leaseFile.id, text: "lease term" });
+  await openSurface(
+    () => (
+      <DockedChatStackProvider>
+        <FileChatOverlay
+          workspaceId={leaseFile.workspaceId}
+          activeFile={{
+            entityId: leaseFile.entityId,
+            fileFieldId: leaseFile.id,
+            fileName: leaseFile.fileName,
+          }}
+          chatThreadId={THREAD_ID}
+          draftPersistence={{ status: "idle" }}
+          onNewThread={() => undefined}
+        />
+      </DockedChatStackProvider>
+    ),
+    leaseFile.workspaceId,
+  );
+  await write("When does it end?");
+  await testing.waitFor(() => expect(isReadyToSend()).toBe(true));
+  testing.fireEvent.click(sendButton() ?? panic("Expected the action"));
+  await testing.waitFor(() => expect(turns).toHaveLength(1));
+  const hide = { name: messages.chat.hideThread };
+  expect(await testing.screen.findByRole("button", hide)).not.toBeNull();
+  testing.act(() => {
+    useInspectorCommandStore
+      .getState()
+      .requestPdfPassage({ tabId: leaseFile.id, text: "lease term" });
+  });
+  expect(testing.screen.queryByRole("button", hide)).toBeNull();
 });
 
 test("moving a file chat to main restores Preview with the conversation tucked away", async () => {
@@ -1303,11 +1515,15 @@ test.each(
       // the instruction after the toast closes.
       await testing.screen.findByText(
         messages.chat.localRun.refusalPermissionAboveLimit,
-        { selector: "p" },
+        {
+          selector: "p",
+        },
       );
       await testing.screen.findByText(
         messages.chat.localRun.refusalPermissionAboveLimit,
-        { selector: '[data-slot="toast-title"]' },
+        {
+          selector: '[data-slot="toast-title"]',
+        },
       );
       expect(
         testing.screen.queryByText(messages.chat.sendDraftRefused),

@@ -2,52 +2,42 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 
 import type { FileTab } from "@/components/inspector/file-tab";
 import {
+  holdInlinePdf,
   releaseInlinePdfTab,
   useInlinePdfTabs,
 } from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { detached } from "@/lib/detached";
-import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
+import {
+  getCurrentWorkspaceDocument,
+  useCurrentWorkspaceView,
+} from "@/lib/workspaces/use-workspace-view-params";
 import { resolveWorkspaceViewParams } from "@/lib/workspaces/view-params.logic";
 
-type SettledInlinePdf = {
-  /** The tab under the field its edits were published as. */
-  tab: FileTab;
-  /** Points the inspector tab at that field, once the document opened. */
-  adopt: () => void;
-};
-
-/**
- * Publishes the edits made in an inspector PDF before the document opens
- * elsewhere. Returns null when they were not saved, or when another tab came
- * to the front meanwhile.
- */
-export const settleInlinePdf = async (
-  tab: FileTab,
-): Promise<SettledInlinePdf | null> => {
+/** The field the tab's edits are published as; null when they stay unsaved. */
+const publishedFieldId = async (tab: FileTab): Promise<string | null> => {
   const session = useInlinePdfTabs.getState()[tab.id];
-  if (session && !(await session.editorRef.current?.flush())) {
-    return null;
+  const release = holdInlinePdf(tab.id);
+  try {
+    if (session && !(await session.editorRef.current?.flush())) {
+      return null;
+    }
+    return useInlinePdfTabs.getState()[tab.id]?.receipt?.fieldId ?? tab.id;
+  } finally {
+    release();
   }
-  if (useInspectorTabsStore.getState().activeId !== tab.id) {
-    return null;
-  }
-  const receipt = useInlinePdfTabs.getState()[tab.id]?.receipt;
-  if (!receipt) {
-    return { tab, adopt: () => undefined };
-  }
-  return {
-    tab: { ...tab, id: receipt.fieldId },
-    adopt: () => {
-      releaseInlinePdfTab(tab.id);
-      useInspectorTabsStore
-        .getState()
-        .replaceFileFieldId(tab.id, receipt.fieldId);
-    },
-  };
 };
 
-type OpenFullViewOptions = { carryEditing: boolean };
+const hasUnsavedEdits = (tabId: string): boolean => {
+  const session = useInlinePdfTabs.getState()[tabId];
+  return session?.dirty === true || session?.editorRef.current?.dirty === true;
+};
+
+type OpenFullViewOptions = {
+  carryEditing: boolean;
+  /** Runs once the edits are saved, right before the document opens. */
+  beforeOpen?: () => Promise<void>;
+};
 
 /** Moves an inspector file tab into the full document view and back. The
  * document route is opened under the view it was expanded from, so leaving
@@ -61,21 +51,72 @@ export const useFileFullViewNavigation = () => {
   const resolveOriginView = (tab: FileTab) =>
     resolveWorkspaceViewParams(tab.workspaceId, currentView);
 
+  /**
+   * Publishes the edits made in the tab's PDF and opens the document on the
+   * field they were saved as, where its tab follows. Returns false, with the
+   * tab as it was, when the save was refused or the person went elsewhere.
+   * A refused navigation settles with the next one: the router leaves its
+   * promise open until then.
+   */
   const openFullView = async (
     tab: FileTab,
-    { carryEditing }: OpenFullViewOptions,
-  ) => {
-    await navigate({
-      to: "/workspaces/$workspaceId/$viewId/document",
-      params: resolveOriginView(tab),
-      search: {
-        entity: tab.entityId,
-        field: tab.id,
-        justification: undefined,
-        justificationPage: undefined,
-        ...(carryEditing && { editing: true }),
-      },
+    { carryEditing, beforeOpen }: OpenFullViewOptions,
+  ): Promise<boolean> => {
+    const { href } = router.latestLocation;
+    const isStillAsked = () =>
+      router.latestLocation.href === href &&
+      useInspectorTabsStore.getState().activeId === tab.id;
+    const fieldId = await publishedFieldId(tab);
+    if (fieldId === null || !isStillAsked()) {
+      return false;
+    }
+    await beforeOpen?.();
+    if (!isStillAsked()) {
+      return false;
+    }
+    // The side viewer starts over once its tab follows, so it takes no edits
+    // while the page loads. Held only after the navigation was let through:
+    // nothing reports a refused one.
+    let release: (() => void) | undefined;
+    const unsubscribe = router.history.subscribe(() => {
+      unsubscribe();
+      release = holdInlinePdf(tab.id);
     });
+    try {
+      await navigate({
+        to: "/workspaces/$workspaceId/$viewId/document",
+        params: resolveOriginView(tab),
+        search: {
+          entity: tab.entityId,
+          field: fieldId,
+          justification: undefined,
+          justificationPage: undefined,
+          ...(carryEditing && { editing: true }),
+        },
+      });
+      const opened = getCurrentWorkspaceDocument(router.state.matches);
+      if (
+        opened?.workspaceId !== tab.workspaceId ||
+        opened.fieldId !== fieldId
+      ) {
+        return false;
+      }
+      // An edit made while the navigation waited for an answer keeps its tab.
+      if (hasUnsavedEdits(tab.id)) {
+        return true;
+      }
+      const receipt = releaseInlinePdfTab(tab.id);
+      const inspector = useInspectorTabsStore.getState();
+      if (receipt) {
+        inspector.replaceFileFieldId(tab.id, fieldId);
+      }
+      // The document shows the file now, so its tab shows the metadata.
+      inspector.setFileMetadataLane(fieldId, "expanded");
+      return true;
+    } finally {
+      unsubscribe();
+      release?.();
+    }
   };
 
   const leaveFullView = (tab: FileTab) => {

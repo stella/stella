@@ -37,6 +37,7 @@ import type { FileTabDisplayState } from "@/components/inspector/file-tab-panel.
 import {
   releaseInlinePdfTab,
   useInlinePdfTabs,
+  useIsInlinePdfHeld,
 } from "@/components/inspector/inline-pdf-tabs";
 import {
   ConversionRefusalFallback,
@@ -549,7 +550,7 @@ type InspectorPdfViewerProps = Omit<
     editOriginal: boolean;
   };
 
-const InspectorPdfViewer = ({
+export const InspectorPdfViewer = ({
   tab,
   entity,
   editOriginal,
@@ -584,6 +585,7 @@ const InspectorPdfViewer = ({
         }
       : null;
   const activeSession = useInlinePdfTabs((state) => state[tab.id]);
+  const held = useIsInlinePdfHeld(tab.id);
   const source = activeSession?.source ?? availableSource;
   const onDirtyChange = (dirty: boolean) => {
     setPdfDirty(dirty);
@@ -618,6 +620,7 @@ const InspectorPdfViewer = ({
           source,
           currentVersionId: currentEntity?.currentVersionId ?? null,
           canUpdateEntity,
+          held,
           editorRef,
           onDirtyChange,
           onSaved,

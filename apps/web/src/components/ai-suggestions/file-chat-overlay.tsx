@@ -790,15 +790,20 @@ const useFileTranscript = ({
   // conversation is already visible beside it. Manual toggles last until
   // the conversation changes presentation.
   const autoOpen = hasThreadContent && !shownBesideFile;
-  // Each reveal gets a fresh request, including repeated clicks on the
-  // same passage. Allow reopening the transcript between reveals.
+  const [open, setOpen] = useKeyedState(autoOpen, autoOpen);
+  // Each reveal is a fresh request, including repeated clicks on the same
+  // passage. It clears the page once; what opens the transcript later stands.
   const passage = useInspectorCommandStore(({ pdfPassage }) =>
     pdfPassage?.tabId === fileFieldId ? pdfPassage : null,
   );
-  return useKeyedState(
-    passage ? [autoOpen, passage] : autoOpen,
-    autoOpen && passage === null,
-  );
+  const [shownPassage, setShownPassage] = useState<typeof passage>(null);
+  if (passage !== shownPassage) {
+    setShownPassage(passage);
+    if (passage !== null) {
+      setOpen(false);
+    }
+  }
+  return [open, setOpen] as const;
 };
 
 const OpenFileChatOverlay = ({

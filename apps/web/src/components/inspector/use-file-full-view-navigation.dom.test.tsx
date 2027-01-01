@@ -37,8 +37,7 @@ const inspectedFile = () =>
     .at(0) ?? panic("the file is no longer open in the inspector");
 
 /** The inspector's header controls for the active file: expand into the full
- * document view (marking the lane as the panel does once navigation lands)
- * and the back-to-peek button shown there. */
+ * document view and the back-to-peek button shown there. */
 const FullViewControls = () => {
   const { leaveFullView, openFullView } = useFileFullViewNavigation();
   return (
@@ -46,15 +45,7 @@ const FullViewControls = () => {
       <button
         onClick={() => {
           const tab = inspectedFile();
-          detached(
-            openFullView(tab, { carryEditing: false }).then(() => {
-              useInspectorTabsStore
-                .getState()
-                .setFileMetadataLane(tab.id, "expanded");
-              return undefined;
-            }),
-            "test.expand",
-          );
+          detached(openFullView(tab, { carryEditing: false }), "test.expand");
         }}
         data-testid="expand"
         type="button"

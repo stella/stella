@@ -99,7 +99,10 @@ import { usePageOrganizerOpen } from "@/routes/_protected.workspaces/$workspaceI
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
-import { InspectorFileOpenLifecycle } from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
+import {
+  InspectorFieldLifecycle,
+  InspectorFileOpenLifecycle,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab";
 import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pdf-viewer-controls";
 
 import {
@@ -176,14 +179,6 @@ const AnonymizeScrollSync = () => {
       unsubscribeWorkspace();
     };
   }, [pageNumber, pdfStore]);
-
-  return null;
-};
-
-const InspectorFieldLifecycle = ({ fieldId }: { fieldId: string }) => {
-  useMountEffect(() => () => {
-    useInspectorTabsStore.getState().setFileMetadataLane(fieldId, "closed");
-  });
 
   return null;
 };
@@ -847,7 +842,11 @@ function RouteComponentInner({
         <>
           <RouteDocumentTitle routeId={routeApi.id} title={documentTitle} />
           <UnsavedWorkDialog blocker={leavePdf.blocker} />
-          <InspectorFieldLifecycle fieldId={fieldId} key={fieldId} />
+          <InspectorFieldLifecycle
+            entityId={entityId}
+            fieldId={fieldId}
+            key={fieldId}
+          />
           {pdfSignTarget !== null && (
             <PdfSignRequiredDialog flow={editorPdfSignFlow} />
           )}

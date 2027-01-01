@@ -37,10 +37,7 @@ import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
 import { RegisteredInspectorView } from "@/components/inspector/registered-inspector-view";
 import { SkillResourcePanel } from "@/components/inspector/skill-resource-panel";
 import { useDocxTabEditSession } from "@/components/inspector/use-docx-tab-edit-session";
-import {
-  settleInlinePdf,
-  useFileFullViewNavigation,
-} from "@/components/inspector/use-file-full-view-navigation";
+import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
 import { useFileTabRename } from "@/components/inspector/use-file-tab-rename";
 import { usePdfTabZoom } from "@/components/inspector/use-pdf-tab-zoom";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
@@ -304,35 +301,28 @@ export const InspectorPanel = ({
     if (!openingTab || openingTab.type !== "pdf") {
       return;
     }
-    const settledPdf = await settleInlinePdf(openingTab);
-    if (settledPdf === null) {
-      return;
-    }
-    const fullViewTab = settledPdf.tab;
-    const previousPdfViewer = {
-      ...useWorkspaceStore.getState().pdfViewer,
-    };
-    const previousMetadataLane = openingTab.metadataLane ?? "closed";
     // Carry the sidepeek's edit-session state into the document
     // route so an unlocked-for-editing tab keeps editing in the
     // fullscreen view. Without this, the user would have to click
     // Edit again on a doc they're already editing.
     const carryEditing = editingDocxTabId === openingTab.id;
-    if (carryEditing) {
-      // A slow route transition can outlast the host’s handoff window.
-      const action = docxActionOf(docxActionsRef, openingTab.id);
-      if (action) {
-        try {
-          await action.flushPendingChanges();
-        } catch (error) {
-          getAnalytics().captureError(error, {
-            fingerprintKey: "InspectorPanel:failure-2",
-            scope: { type: "handler", handlerId: "InspectorPanel:failure-2" },
-          });
+    let restorePdfViewer: (() => void) | undefined;
+    const beforeOpen = async () => {
+      if (carryEditing) {
+        // A slow route transition can outlast the host’s handoff window.
+        const action = docxActionOf(docxActionsRef, openingTab.id);
+        if (action) {
+          try {
+            await action.flushPendingChanges();
+          } catch (error) {
+            getAnalytics().captureError(error, {
+              fingerprintKey: "InspectorPanel:failure-2",
+              scope: { type: "handler", handlerId: "InspectorPanel:failure-2" },
+            });
+          }
         }
       }
-    }
-    try {
+      const previousPdfViewer = useWorkspaceStore.getState().pdfViewer;
       const openAnonymizeSidebar =
         getCachedAnonymization(openingTab.id) !== undefined;
       setPdfViewerState({
@@ -341,8 +331,20 @@ export const InspectorPanel = ({
         scaleOffset: 0,
         sidebar: openAnonymizeSidebar ? "anonymize" : "entity",
       });
+      const openingPdfViewer = useWorkspaceStore.getState().pdfViewer;
+      restorePdfViewer = () => {
+        // A page opened instead may have set its own by now.
+        if (useWorkspaceStore.getState().pdfViewer === openingPdfViewer) {
+          setPdfViewerState(previousPdfViewer);
+        }
+      };
       documentOpenTiming.requested(openingTab.id, "full-view");
-      await openFullView(fullViewTab, { carryEditing });
+    };
+    try {
+      if (!(await openFullView(openingTab, { carryEditing, beforeOpen }))) {
+        restorePdfViewer?.();
+        return;
+      }
       if (carryEditing) {
         // The edit session lives in the document route now. Drop the
         // sidepeek-local "this tab is being edited" flag so when the
@@ -353,18 +355,8 @@ export const InspectorPanel = ({
           current === openingTab.id ? null : current,
         );
       }
-      settledPdf.adopt();
-      // Switch the surviving tab into "metadata-only" persona only
-      // after full-view navigation succeeds; otherwise side peek stays
-      // visually intact on rejected or aborted transitions.
-      useInspectorTabsStore
-        .getState()
-        .setFileMetadataLane(fullViewTab.id, "expanded");
     } catch (error) {
-      setPdfViewerState(previousPdfViewer);
-      useInspectorTabsStore
-        .getState()
-        .setFileMetadataLane(openingTab.id, previousMetadataLane);
+      restorePdfViewer?.();
       throw error;
     }
   };

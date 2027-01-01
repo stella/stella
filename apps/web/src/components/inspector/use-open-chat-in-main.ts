@@ -7,6 +7,15 @@ import { type ChatThreadRef, chatThreadRoute } from "@/lib/chat-thread-ref";
 
 type FilePreview = { fieldId: string; entityId: string };
 
+/** The file's tab, also when a save on the way out gave it a newer field. */
+const findFileTab = ({ fieldId, entityId }: FilePreview) => {
+  const files = useInspectorTabsStore
+    .getState()
+    .tabs.filter((tab) => tab.type === "pdf")
+    .filter((tab) => tab.entityId === entityId);
+  return files.find((tab) => tab.id === fieldId) ?? files.at(0);
+};
+
 export const useOpenChatInMain = () => {
   const router = useRouter();
   const mobile = useIsMobile();
@@ -20,8 +29,8 @@ export const useOpenChatInMain = () => {
     // Full view reserves Preview for the main pane until navigation commits.
     if (preview) {
       const inspector = useInspectorTabsStore.getState();
-      const tab = inspector.tabs.find((item) => item.id === preview.fieldId);
-      if (tab?.type === "pdf" && tab.entityId === preview.entityId) {
+      const tab = findFileTab(preview);
+      if (tab) {
         inspector.openFile({
           ...tab,
           metadataLane: "closed",

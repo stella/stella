@@ -21,7 +21,7 @@ const { followOpenedDocument, takeOpenedDocument } =
   await import("@/components/inspector/opened-document");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
-const { InspectorFileOpenLifecycle } =
+const { InspectorFieldLifecycle, InspectorFileOpenLifecycle } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/full-view-document-tab");
 
 const MATTER = "/workspaces/matter";
@@ -46,17 +46,24 @@ const DocumentPage = () => {
     return null;
   }
   return (
-    <InspectorFileOpenLifecycle
-      entityId={entity}
-      facet={pane === "review" ? "preview" : undefined}
-      fieldId={field}
-      fileLabel={`${entity}.docx`}
-      key={field}
-      mimeType={DOCX_MIME_TYPE}
-      pdfFileId={null}
-      propertyId="property"
-      workspaceId="matter"
-    />
+    <>
+      <InspectorFieldLifecycle
+        entityId={entity}
+        fieldId={field}
+        key={`lane:${field}`}
+      />
+      <InspectorFileOpenLifecycle
+        entityId={entity}
+        facet={pane === "review" ? "preview" : undefined}
+        fieldId={field}
+        fileLabel={`${entity}.docx`}
+        key={field}
+        mimeType={DOCX_MIME_TYPE}
+        pdfFileId={null}
+        propertyId="property"
+        workspaceId="matter"
+      />
+    </>
   );
 };
 
@@ -285,4 +292,23 @@ test("only the router followed last says what is open, until its end", async () 
   await current.load();
   endFollowing();
   expect(takeOpenedDocument("letter")).toBe(false);
+});
+
+test("leaving a document gives its tab the preview back, also under a newer field", async () => {
+  const { open } = await loadWindow("navigate", LETTER);
+  const lanes = () =>
+    useInspectorTabsStore
+      .getState()
+      .tabs.map((tab) => (tab.type === "pdf" ? tab.metadataLane : tab.type));
+  expect(lanes()).toEqual(["expanded"]);
+  await open(at("letter", "letter-v2"));
+  expect(lanes()).toEqual(["expanded"]);
+  // Saving on the way out renames the tab before the page is gone.
+  act(() =>
+    useInspectorTabsStore
+      .getState()
+      .replaceFileFieldId("letter-v2", "letter-v3"),
+  );
+  await open(MATTER);
+  expect(lanes()).toEqual(["closed"]);
 });
