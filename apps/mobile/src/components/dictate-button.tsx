@@ -183,49 +183,52 @@ export const KeptDictationBar = ({
           {waitingText}
         </Text>
       )}
-      <View className="flex-row flex-wrap items-center justify-end gap-2">
+      {/* Discarding stands alone at the far side from the retry. */}
+      <View className="flex-row items-center gap-2">
         {waiting === undefined ? null : (
           <Button
             accessibilityLabel={t("dictationDiscard")}
             disabled={waiting.status === "retrying"}
             icon={<XIcon color={ui.foreground} size={18} />}
             onPress={confirmDiscard}
-            size="icon-sm"
+            size="icon"
             variant="ghost"
           />
         )}
-        {waiting?.status === "needs-model" ||
-        waiting?.status === "unanswered" ? (
-          <Button
-            onPress={() => {
-              router.push("/dictation-settings");
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t("dictationOpenSettings")}
-          </Button>
-        ) : null}
-        {waiting === undefined ? null : (
-          <Button
-            disabled={disabled || waiting.status === "retrying"}
-            loading={waiting.status === "retrying"}
-            onPress={dictation.retryWaiting}
-            size="sm"
-            variant={offered ? "outline" : "default"}
-          >
-            {t("retry")}
-          </Button>
-        )}
-        {offered ? (
-          <Button
-            disabled={disabled}
-            onPress={dictation.pasteOffered}
-            size="sm"
-          >
-            {t("dictationPaste")}
-          </Button>
-        ) : null}
+        <View className="flex-1 flex-row flex-wrap items-center justify-end gap-2">
+          {waiting?.status === "needs-model" ||
+          waiting?.status === "unanswered" ? (
+            <Button
+              onPress={() => {
+                router.push("/dictation-settings");
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {t("dictationOpenSettings")}
+            </Button>
+          ) : null}
+          {waiting === undefined ? null : (
+            <Button
+              disabled={disabled || waiting.status === "retrying"}
+              loading={waiting.status === "retrying"}
+              onPress={dictation.retryWaiting}
+              size="sm"
+              variant={offered ? "outline" : "default"}
+            >
+              {t("retry")}
+            </Button>
+          )}
+          {offered ? (
+            <Button
+              disabled={disabled}
+              onPress={dictation.pasteOffered}
+              size="sm"
+            >
+              {t("dictationPaste")}
+            </Button>
+          ) : null}
+        </View>
       </View>
     </View>
   );
