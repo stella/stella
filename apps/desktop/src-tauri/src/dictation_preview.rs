@@ -1063,33 +1063,36 @@ pub fn level(app: &AppHandle, dbfs: f32) {
 /// never while it is hidden, since reading focus waits on the main thread.
 #[derive(Debug, Default)]
 pub struct PasswordWatch {
-  since: Option<Instant>,
+  /// The first tick; the times below count from it.
+  first_tick: Option<Instant>,
+  next_check: Option<Duration>,
 }
 
-/// Minimum interval between background password-field checks while showing.
+/// From the tick that first sees the panel to the first check.
+const PASSWORD_FIRST_CHECK: Duration = Duration::from_millis(200);
+/// Between checks while the panel shows.
 const PASSWORD_CHECK_INTERVAL: Duration = Duration::from_millis(300);
 
 impl PasswordWatch {
-  /// Called once per tick; whether to check now.
+  /// Called once per tick; whether to check now. `Instant` never goes back.
+  /// Time asleep may count or not, by system: a check then comes at the next
+  /// tick or after what was left of the wait, never later than that.
   pub fn due(&mut self, showing: bool) -> bool {
-    self.due_at(showing, Instant::now())
+    let first_tick = *self.first_tick.get_or_insert_with(Instant::now);
+    self.due_at(showing, first_tick.elapsed())
   }
 
-  fn due_at(&mut self, showing: bool, now: Instant) -> bool {
+  fn due_at(&mut self, showing: bool, now: Duration) -> bool {
     if !showing {
-      self.since = None;
+      self.next_check = None;
       return false;
     }
-    let Some(since) = self.since else {
-      self.since = Some(now);
+    let next_check = *self.next_check.get_or_insert(now + PASSWORD_FIRST_CHECK);
+    if now < next_check {
       return false;
-    };
-    if now.saturating_duration_since(since) >= PASSWORD_CHECK_INTERVAL {
-      self.since = Some(now);
-      true
-    } else {
-      false
     }
+    self.next_check = Some(now + PASSWORD_CHECK_INTERVAL);
+    true
   }
 }
 
@@ -2255,36 +2258,70 @@ mod tests {
     preview.start();
     preview.text("dear sir");
     // Even at 10 ms ticks (while awaiting audio or access), checks stay paced at 300 ms.
-    let t0 = Instant::now();
     let checks = (0..61)
-      .filter(|tick| {
-        watch.due_at(preview.visible(), t0 + Duration::from_millis(tick * 10))
-      })
+      .filter(|tick| watch.due_at(preview.visible(), Duration::from_millis(tick * 10)))
       .count();
     assert_eq!(checks, 2);
     assert!(preview.block());
     assert!(!preview.visible());
     // Hidden, the watch stops asking, and later text stays hidden.
     assert!(!(0..10).any(|tick| {
-      watch.due_at(
-        preview.visible(),
-        t0 + Duration::from_millis(700 + tick * 100),
-      )
+      watch.due_at(preview.visible(), Duration::from_millis(700 + tick * 100))
     }));
     assert!(!preview.text("dear sir, my password"));
     assert!(!preview.visible());
   }
 
+  /// When the watch checks, for looks at these milliseconds with the panel shown.
+  fn checks_at(watch: &mut PasswordWatch, looks: &[u64]) -> Vec<u64> {
+    looks
+      .iter()
+      .copied()
+      .filter(|at| watch.due_at(true, Duration::from_millis(*at)))
+      .collect()
+  }
+
+  #[test]
+  fn the_watch_checks_at_the_same_times_as_every_third_100_ms_tick() {
+    let ticks: Vec<u64> = (0..12).map(|tick| tick * 100).collect();
+    assert_eq!(
+      checks_at(&mut PasswordWatch::default(), &ticks),
+      [200, 500, 800, 1_100]
+    );
+  }
+
+  #[test]
+  fn the_watch_checks_at_the_edge_and_not_before() {
+    let mut watch = PasswordWatch::default();
+    assert_eq!(checks_at(&mut watch, &[0, 199, 200, 201]), [200]);
+    assert_eq!(checks_at(&mut watch, &[499, 500, 501]), [500]);
+    // A look just over the edge checks too, and the next wait counts from it.
+    assert_eq!(
+      checks_at(&mut watch, &[799, 801, 1_100, 1_101]),
+      [801, 1_101]
+    );
+  }
+
+  #[test]
+  fn a_late_first_look_waits_no_longer_and_a_long_gap_checks_at_once() {
+    let mut watch = PasswordWatch::default();
+    assert_eq!(checks_at(&mut watch, &[5_000, 5_199, 5_200]), [5_200]);
+    // A busy or sleeping computer: one check at the next look, then the usual pace.
+    assert_eq!(
+      checks_at(&mut watch, &[3_600_000, 3_600_299, 3_600_300]),
+      [3_600_000, 3_600_300]
+    );
+  }
+
   #[test]
   fn the_watch_starts_over_each_time_the_panel_appears() {
     let mut watch = PasswordWatch::default();
-    let t0 = Instant::now();
-    assert!(!watch.due_at(true, t0));
-    assert!(!watch.due_at(true, t0 + Duration::from_millis(200)));
-    assert!(!watch.due_at(false, t0 + Duration::from_millis(250)));
-    assert!(!watch.due_at(true, t0 + Duration::from_millis(300)));
-    assert!(!watch.due_at(true, t0 + Duration::from_millis(500)));
-    assert!(watch.due_at(true, t0 + Duration::from_millis(600)));
+    assert!(checks_at(&mut watch, &[0, 190]).is_empty());
+    assert!(!watch.due_at(false, Duration::from_millis(195)));
+    assert_eq!(checks_at(&mut watch, &[300, 499, 500]), [500]);
+    // Hidden right after a check, it starts over the same way.
+    assert!(!watch.due_at(false, Duration::from_millis(510)));
+    assert_eq!(checks_at(&mut watch, &[900, 1_099, 1_100]), [1_100]);
   }
 
   #[test]

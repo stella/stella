@@ -10712,10 +10712,18 @@ mod tests {
       rate: 16_000,
       sample: Sample::F32,
     };
-    let t_before_open = Instant::now();
-    let t_after_slow_open = t_before_open + Duration::from_millis(250);
-    let started =
-      start_stream_on_tape(&tape, fmt, || Some("playing"), || t_after_slow_open);
+    // The base is the start the tape itself took, so no clock runs in the test.
+    let opened_at = std::cell::Cell::new(None);
+    let slow_open = Duration::from_millis(250);
+    let started = start_stream_on_tape(
+      &tape,
+      fmt,
+      || {
+        opened_at.set(lock(&tape).stream_started);
+        Some("playing")
+      },
+      || opened_at.get().expect("the format opens before the stream") + slow_open,
+    );
     assert_eq!(started, Some("playing"));
     let (stream_started, stream_playing) = {
       let guard = lock(&tape);
@@ -10728,13 +10736,12 @@ mod tests {
     };
     // F2: Mac start cue's `stream_started` stays at format open (pre-slow-open),
     // while `stream_playing` is stamped after `open_and_play` returns.
-    assert!(stream_started <= t_after_slow_open);
-    assert_eq!(stream_playing, t_after_slow_open);
-    assert!(stream_playing > stream_started);
+    assert_eq!(Some(stream_started), opened_at.get());
+    assert_eq!(stream_playing, stream_started + slow_open);
     // 50 ms after stream started playing is still inside the 120 ms grace window,
     // even though 300 ms passed since `stream_started`.
-    let elapsed_since_playing =
-      (t_after_slow_open + Duration::from_millis(50)).duration_since(stream_playing);
+    let looked_at = stream_started + slow_open + Duration::from_millis(50);
+    let elapsed_since_playing = looked_at.duration_since(stream_playing);
     let mut sound_state = StreamSoundState::Awaiting;
     assert_eq!(
       sound_state.step(
