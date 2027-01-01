@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Nepieciešama SSO pieteikšanās",
       "throughAnother": "Lai atvērtu citu organizāciju, piesakieties ar tās starpniecību."
     },
+    "stepReady": "Lapa, kuru vēlaties atvērt, ir gatava.",
     "twoFactor": {
       "pageNotice": "Jūsu birojs pieprasa otru soli, kad pierakstāties.",
       "setUp": "Iestatīt divu faktoru autentifikāciju",

@@ -1,11 +1,17 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { RouterHistory } from "@tanstack/react-router";
+import type {
+  AnyRouter,
+  HistoryLocation,
+  ParsedLocation,
+  RouterHistory,
+} from "@tanstack/react-router";
 import { Result } from "better-result";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { Temporal } from "@stll/time";
 
 import { isWorkHeld } from "@/hooks/open-work-flag";
+import { connectOpenPage } from "@/lib/account/held-step";
 import {
   isDocumentEnding,
   isPageHeld,
@@ -89,6 +95,46 @@ export const keepPageOnceSignedOut = (
       asking ??= isMemberGone();
       // The last of several moves counts.
       return (await asking) || move !== lastMove;
+    },
+  });
+};
+
+const inHistory = (location: ParsedLocation): HistoryLocation => ({
+  hash: location.hash === "" ? "" : `#${location.hash}`,
+  href: location.href,
+  pathname: location.pathname,
+  search: location.searchStr,
+  state: location.state,
+});
+
+/** Lets a step that waited ask the page again before it takes it away: the
+ *  router itself asks only as the step begins. */
+export const askAgainAfterWait = (
+  router: Pick<AnyRouter, "history" | "latestLocation" | "state">,
+  queryClient: QueryClient,
+): void => {
+  connectOpenPage({
+    isLeft: () =>
+      router.state.resolvedLocation?.pathname !==
+      router.latestLocation.pathname,
+    holdsWork: () => isWorkHeld(queryClient),
+    askToLeave: async () => {
+      const shown = router.state.resolvedLocation;
+      if (shown === undefined) {
+        return true;
+      }
+      const nextLocation = inHistory(router.latestLocation);
+      for (const { blockerFn } of router.history._getBlockers()) {
+        const isKept = await blockerFn({
+          action: "PUSH",
+          currentLocation: inHistory(shown),
+          nextLocation,
+        });
+        if (isKept) {
+          return false;
+        }
+      }
+      return true;
     },
   });
 };

@@ -12,6 +12,7 @@ import {
   markAuthBootstrapQueryOwner,
 } from "@/lib/account/auth-query-owner";
 import { stashDesktopAccountLink } from "@/lib/account/desktop-account-link-stash";
+import { holdStepUntilAnswered } from "@/lib/account/held-step";
 import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
@@ -40,6 +41,25 @@ const TWO_FACTOR_SETUP_PATH = "/settings/account/security";
 type ProtectedRouteArgs = {
   context: { queryClient: QueryClient };
   location: { hash: string; pathname: string; searchStr: string };
+};
+
+type ProtectedStepArgs = ProtectedRouteArgs & {
+  abortController: AbortController;
+  cause: "enter" | "preload" | "stay";
+  preload: boolean;
+};
+
+/** A member who moves on inside keeps the open page until the checks answer. */
+export const guardProtectedStep = async ({
+  abortController,
+  cause,
+  preload,
+  ...args
+}: ProtectedStepArgs) => {
+  const check = async () => await loadProtectedContext(args);
+  return preload || cause !== "stay"
+    ? await check()
+    : await holdStepUntilAnswered(check, abortController.signal);
 };
 
 /**

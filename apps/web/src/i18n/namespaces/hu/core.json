@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "SSO bejelentkezés szükséges",
       "throughAnother": "Másik szervezet megnyitásához jelentkezzen be az adott szervezeten keresztül."
     },
+    "stepReady": "A megnyitni kívánt oldal készen áll.",
     "twoFactor": {
       "pageNotice": "Az irodája kétlépcsős bejelentkezést kér.",
       "setUp": "Kétlépcsős hitelesítés beállítása",

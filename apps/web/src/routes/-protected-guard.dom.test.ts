@@ -14,7 +14,10 @@ const { hasCurrentAuthQueryOwner } =
   await import("@/lib/account/auth-query-owner");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
-const { loadProtectedContext } = await import("@/routes/-protected-guard");
+const { offerNoticePlace } = await import("@/lib/account/held-step");
+const { pageNotices } = await import("@/lib/account/page-notices");
+const { guardProtectedStep, loadProtectedContext } =
+  await import("@/routes/-protected-guard");
 const { requireProfessionalUseForSignedInRoute } =
   await import("@/routes/-auth-context");
 const { getOauthHashFragment } = await import("@/lib/oauth-provider");
@@ -484,4 +487,57 @@ describe("signed-in route guard", () => {
       queryClient.clear();
     }
   });
+
+  test.each([
+    { cause: "stay", step: "waits", waits: true },
+    { cause: "enter", step: "fails", waits: false },
+  ] as const)(
+    "when the account check gets no answer, a step with the cause $cause $step",
+    async ({ cause, waits }) => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+      const leave = offerNoticePlace();
+      const fetch = spyOn(globalThis, "fetch").mockImplementation(
+        Object.assign(
+          async () =>
+            await Promise.resolve(new Response("{}", { status: 503 })),
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      const controller = new AbortController();
+      const ended = Promise.allSettled([
+        guardProtectedStep({
+          abortController: controller,
+          cause,
+          context: { queryClient },
+          location: {
+            hash: "",
+            pathname: "/workspaces",
+            searchStr: "",
+          },
+          preload: false,
+        }),
+      ]).then(() => "ended");
+      const noticed = Promise.withResolvers<string>();
+      const unsubscribe = pageNotices.subscribe(({ step }) => {
+        if (step?.action !== undefined) {
+          noticed.resolve("waits");
+        }
+      });
+      try {
+        expect(await Promise.race([ended, noticed.promise])).toBe(
+          waits ? "waits" : "ended",
+        );
+      } finally {
+        controller.abort();
+        await ended;
+        unsubscribe();
+        leave();
+        fetch.mockRestore();
+        queryClient.clear();
+      }
+    },
+  );
 });

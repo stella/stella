@@ -1,0 +1,213 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  jest,
+  spyOn,
+  test,
+} from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/first" });
+
+const { holdStepUntilAnswered, offerNoticePlace } =
+  await import("@/lib/account/held-step");
+const { pageNotices } = await import("@/lib/account/page-notices");
+const { APIError } = await import("@/lib/errors/api");
+
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const failure = (status: number) =>
+  new APIError({ message: "Not now", rawMessage: undefined, status });
+
+let leave: () => void;
+beforeEach(() => {
+  jest.useFakeTimers();
+  leave = offerNoticePlace();
+});
+afterEach(() => {
+  leave();
+  restoreRealTimers();
+  pageNotices.setState(pageNotices.getInitialState(), true);
+});
+
+const settle = async () => {
+  for (let turn = 0; turn < 20; turn += 1) {
+    await Promise.resolve();
+  }
+};
+
+/** A check whose answers are given one by one. */
+const openStep = (answers: readonly (() => Promise<string>)[]) => {
+  const controller = new AbortController();
+  let asked = 0;
+  const step = holdStepUntilAnswered(async () => {
+    const answer = answers.at(Math.min(asked, answers.length - 1));
+    asked += 1;
+    return (await answer?.()) ?? "";
+  }, controller.signal);
+  const outcome = Promise.allSettled([step]).then(([settled]) => settled);
+  return { controller, outcome, asked: () => asked };
+};
+const refuse = (status: number) => async () =>
+  await Promise.reject(failure(status));
+const never = async () => await Promise.withResolvers<string>().promise;
+
+test.each([401, 403, 404, 429])(
+  "an answer of %p ends the step at once",
+  async (status) => {
+    const { outcome, asked } = openStep([refuse(status)]);
+    expect(await outcome).toMatchObject({
+      status: "rejected",
+      reason: { status },
+    });
+    expect(asked()).toBe(1);
+    expect(pageNotices.getState().step).toBeNull();
+  },
+);
+
+test.each([
+  {
+    how: "ran out of time",
+    error: new DOMException("Fetch timed out", "TimeoutError"),
+  },
+  { how: "never left", error: new TypeError("Failed to fetch") },
+  { how: "met a server error", error: failure(500) },
+  { how: "has no status", error: failure(0) },
+])("a check that $how is no answer", async ({ error }) => {
+  const { controller, outcome, asked } = openStep([
+    async () => await Promise.reject(error),
+  ]);
+  await settle();
+  expect(asked()).toBe(1);
+  expect(pageNotices.getState().step?.action).toBeDefined();
+  controller.abort();
+  await outcome;
+});
+
+test("a slow check says that it waits, and the notice goes with its answer", async () => {
+  const answer = Promise.withResolvers<string>();
+  const { outcome } = openStep([async () => await answer.promise]);
+  await settle();
+  expect(pageNotices.getState().step).toBeNull();
+  jest.advanceTimersByTime(2000);
+  expect(pageNotices.getState().step).not.toBeNull();
+  answer.resolve("in");
+  expect(await outcome).toEqual({ status: "fulfilled", value: "in" });
+  expect(pageNotices.getState().step).toBeNull();
+});
+
+test("the step of somebody who types nothing goes on without a click", async () => {
+  let asked = 0;
+  const { outcome } = openStep([
+    async () => {
+      asked += 1;
+      return await (asked === 1 ? refuse(503)() : Promise.resolve("in"));
+    },
+  ]);
+  await settle();
+  expect(pageNotices.getState().step).not.toBeNull();
+  jest.advanceTimersByTime(60_000);
+  expect(await outcome).toEqual({ status: "fulfilled", value: "in" });
+  expect(pageNotices.getState().step).toBeNull();
+});
+
+test("somebody who typed meanwhile opens the page themselves, after a new check", async () => {
+  let asked = 0;
+  const { outcome } = openStep([
+    async () => {
+      asked += 1;
+      return await (asked === 1
+        ? refuse(503)()
+        : Promise.resolve(`answer ${asked}`));
+    },
+  ]);
+  await settle();
+  document.body.dispatchEvent(new Event("input", { bubbles: true }));
+  jest.advanceTimersByTime(60_000);
+  await settle();
+  expect(asked).toBe(2);
+  pageNotices.getState().step?.action?.onClick();
+  expect(await outcome).toEqual({ status: "fulfilled", value: "answer 3" });
+});
+
+test("five attempts run by themselves, then only the person's own", async () => {
+  const { controller, outcome, asked } = openStep([refuse(503)]);
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    await settle();
+    expect(asked()).toBe(attempt);
+    jest.advanceTimersByTime(60_000);
+  }
+  await settle();
+  expect(asked()).toBe(6);
+  pageNotices.getState().step?.action?.onClick();
+  await settle();
+  expect(asked()).toBe(7);
+  controller.abort();
+  await outcome;
+});
+
+test.each([
+  { when: "before its first answer", answers: [never] },
+  { when: "between two attempts", answers: [refuse(503)] },
+])("another step takes the notice away $when", async ({ answers }) => {
+  const { controller, asked } = openStep(answers);
+  await settle();
+  jest.advanceTimersByTime(2000);
+  await settle();
+  expect(pageNotices.getState().step).not.toBeNull();
+  controller.abort();
+  await settle();
+  jest.advanceTimersByTime(20_000);
+  await settle();
+  expect(pageNotices.getState().step).toBeNull();
+  expect(asked()).toBe(1);
+});
+
+test("a step replaced before it began asks nothing and leaves no notice", async () => {
+  let asked = 0;
+  const step = holdStepUntilAnswered(async () => {
+    asked += 1;
+    return await Promise.resolve("in");
+  }, AbortSignal.abort());
+  const [settled] = await Promise.allSettled([step]);
+  expect(settled.status).toBe("rejected");
+  jest.advanceTimersByTime(60_000);
+  expect(asked).toBe(0);
+  expect(pageNotices.getState().step).toBeNull();
+});
+
+test("where no page is on screen the failure goes to the error page", async () => {
+  leave();
+  const { outcome, asked } = openStep([refuse(503)]);
+  expect(await outcome).toMatchObject({ status: "rejected" });
+  expect(asked()).toBe(1);
+  leave = offerNoticePlace();
+});
+
+test.each([
+  { person: "one", share: 0, pause: 1500 },
+  { person: "another", share: 1, pause: 4500 },
+])("$person asks again after $pause ms", async ({ share, pause }) => {
+  const random = spyOn(Math, "random").mockReturnValue(share);
+  try {
+    const { controller, outcome, asked } = openStep([refuse(503)]);
+    await settle();
+    jest.advanceTimersByTime(pause - 1);
+    await settle();
+    expect(asked()).toBe(1);
+    jest.advanceTimersByTime(1);
+    await settle();
+    expect(asked()).toBe(2);
+    controller.abort();
+    await outcome;
+  } finally {
+    random.mockRestore();
+  }
+});

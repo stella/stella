@@ -60,6 +60,7 @@ import {
   pageDocumentLanguage,
   resolveDocumentLanguage,
 } from "@/i18n/page-language";
+import { holdStepUntilAnswered } from "@/lib/account/held-step";
 import { loadMcpHandoff, pendingHandoffPath } from "@/lib/account/mcp-handoff";
 import { sweepStaleRedirectRequests } from "@/lib/account/mcp-oauth-redirect-storage";
 import { claimPageForSession } from "@/lib/account/page-document-install";
@@ -115,7 +116,13 @@ export const Route = createRootRouteWithContext<{
 }>()({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
   ssr: ({ location: routeLocation }) => isPublicSsrPath(routeLocation.pathname),
-  beforeLoad: async ({ context, location, matches, preload }) => {
+  beforeLoad: async ({
+    abortController,
+    context,
+    location,
+    matches,
+    preload,
+  }) => {
     const handoffRedirect = await loadMcpHandoff();
     if (handoffRedirect) {
       redirect({ ...handoffRedirect.options, throw: true });
@@ -152,13 +159,17 @@ export const Route = createRootRouteWithContext<{
       return { presentationPrefs };
     }
     claimPageForSession(context.queryClient);
-    await requireProfessionalUseForSignedInRoute({
-      queryClient: context.queryClient,
-      location,
-      entersSignedInFrame: matches.some((match) =>
-        runsSignedInGuard(match.routeId),
-      ),
-    });
+    const checkVisitor = async () =>
+      await requireProfessionalUseForSignedInRoute({
+        queryClient: context.queryClient,
+        location,
+        entersSignedInFrame: matches.some((match) =>
+          runsSignedInGuard(match.routeId),
+        ),
+      });
+    await (preload
+      ? checkVisitor()
+      : holdStepUntilAnswered(checkVisitor, abortController.signal));
     return {
       presentationPrefs: await loadDocumentPresentation(context.queryClient),
     };

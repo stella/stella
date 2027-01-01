@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Accesso SSO obbligatorio",
       "throughAnother": "Per aprire un’altra organizzazione, accedi tramite quell’organizzazione."
     },
+    "stepReady": "La pagina che volevi aprire è pronta.",
     "twoFactor": {
       "pageNotice": "Il tuo studio richiede un secondo passaggio per accedere.",
       "setUp": "Configura l’autenticazione a due fattori",

@@ -19,6 +19,8 @@ type Notices = {
   held: PageNotice | null;
   sso: PageNotice | null;
   twoFactor: PageNotice | null;
+  /** A step to another page that still waits for its check. */
+  step: PageNotice | null;
 };
 
 // A blocked session takes precedence over a held page. Once the session
@@ -29,4 +31,5 @@ export const pageNotices = createStore<Notices>(() => ({
   held: null,
   sso: null,
   twoFactor: null,
+  step: null,
 }));

@@ -6978,6 +6978,7 @@
   "session.sso.signInRequiredDescription": "Sign in through this organization, then return to this tab and try again.",
   "session.sso.signInRequiredTitle": "SSO sign-in required",
   "session.sso.throughAnother": "To open another organization, sign in through that organization.",
+  "session.stepReady": "The page you wanted to open is ready.",
   "session.twoFactor.pageNotice": "Your firm asks for a second step when you sign in.",
   "session.twoFactor.setUp": "Set up two-factor authentication",
   "session.twoFactor.setupRequiredDescription": "This organization requires two-factor authentication. Set up an authenticator app to continue. Your other organizations are not affected.",

@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Nõutav on SSO sisselogimine",
       "throughAnother": "Teise organisatsiooni avamiseks logige sisse selle organisatsiooni kaudu."
     },
+    "stepReady": "Leht, mida soovisite avada, on valmis.",
     "twoFactor": {
       "pageNotice": "Teie organisatsioon nõuab sisselogimisel teist sammu.",
       "setUp": "Seadista kaheastmeline autentimine",
