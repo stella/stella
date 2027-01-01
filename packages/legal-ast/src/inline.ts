@@ -577,8 +577,12 @@ const isPowerOfWord = (before: readonly string[], value: string): boolean =>
 const OPENS_WITH_SIGNED_NUMBER =
   /^[+⁺\p{Dash}]\s*\p{Nd}+(?:[.,]\p{Nd}+)?(?![\p{Nd}.,]*\s*\))/u;
 
-/** A sign on the line, directly behind a digit: "10-" before a raised "3". */
+/** A sign on the line, directly behind a digit: "10-" before a raised "3,5". */
 const ENDS_IN_SIGNED_BASE = /\p{Nd}[+⁺\p{Dash}]$/u;
+const OPENS_WITH_NUMBER = /^\p{Nd}+(?:[.,]\p{Nd}+)?(?:\s|$)/u;
+
+/** The sign and the spaces behind it of a raised number the text goes on after. */
+const SIGN_AND_SPACES = /^([+⁺\p{Dash}])(\s*)(.*)$/su;
 
 /**
  * Whether a number raised behind a printed character is a power by its sign,
@@ -588,7 +592,7 @@ const isPowerBySign = (before: readonly string[], text: string): boolean => {
   const base = endOf(before);
   return (
     (/\S$/u.test(base) && OPENS_WITH_SIGNED_NUMBER.test(text)) ||
-    (ENDS_IN_SIGNED_BASE.test(base) && /^\p{Nd}+(?:\s|$)/u.test(text))
+    (ENDS_IN_SIGNED_BASE.test(base) && OPENS_WITH_NUMBER.test(text))
   );
 };
 
@@ -600,6 +604,21 @@ const isPowerBehindWord = (
 ): boolean =>
   /[\p{L}\p{M}\p{Pe}]/u.test(precedingCharacter) &&
   isPowerOfWord(before, value);
+
+/** A raised or lowered text by its sign, the spaces behind it and the rest. */
+const splitSign = (value: string, isLaw: boolean) => {
+  const signed =
+    SIGNED_NUMBER.exec(value) ??
+    (isLaw && OPENS_WITH_SIGNED_NUMBER.test(value)
+      ? SIGN_AND_SPACES.exec(value)
+      : null);
+  const [, sign = "", spaces = "", number = value] = signed ?? [];
+  return { sign, spaces, number };
+};
+
+/** Whether a raised text is a power by its sign, behind a character on the line. */
+const isPowerOnLine = (before: readonly string[], value: string): boolean =>
+  !/^\^/u.test(before.at(-1) ?? "") && isPowerBySign(before, value);
 
 /** Where a delimiter was put, and how many spaces its number's sign lost. */
 type ScriptDelimiter = { at: number; spacesAfterSign: number };
@@ -700,12 +719,19 @@ const WHOLE_BRACKET = /\p{Ps}[^\p{Ps}\p{Pe}]*\p{Pe}/u;
  * digit, only a piece that opens with its decimal sign is surely unfinished:
  * a raised ",0" and "2" are one. Two raised digits are read as a pair before
  * (`secondRaisedDigitsOf`); any other number beside a number stays apart, and
- * so does one behind a space or beside a bracket.
+ * so does one behind a space or beside a bracket. A piece that opens with a
+ * sign and its number is a second value: "m" with a raised "2" and "-1".
  */
 const isOneRun = (run: string, last: string, after: string): boolean => {
   const before = withoutInvisible(last);
   const next = withoutInvisible(after);
   if (WHOLE_BRACKET.test(run) || WHOLE_BRACKET.test(after)) {
+    return false;
+  }
+  if (
+    /\p{Nd}\s*$/u.test(withoutInvisible(run)) &&
+    /^\s*[+⁺\p{Dash}]\s*\p{Nd}/u.test(next)
+  ) {
     return false;
   }
   return (
@@ -927,7 +953,6 @@ export const flattenInlineText = (
 
     const law = projection === "law";
     const shown = law ? withoutInvisible(value) : value;
-    const signed = SIGNED_NUMBER.exec(value);
     const numeric = WHOLE_NUMBER.test(shown);
     let glyph = value;
     let delimited = false;
@@ -950,15 +975,20 @@ export const flattenInlineText = (
       }
     } else if (law && raised) {
       delimited =
-        isPowerBySign(parts, withoutInvisible(text)) ||
+        isPowerBySign(parts, shown) ||
         isPowerBehindWord(parts, precedingCharacter, shown);
     }
     const before = text.slice(0, at);
     const after = text.slice(at + value.length);
     if (delimited) {
-      const [, sign = "", spaces = "", number = value] = signed ?? [];
-      appendText(`${before}${raised ? "^" : "_"}${sign}${number}${after}`, {
-        at,
+      const { sign, spaces, number } = splitSign(value, law);
+      // A space raised in front of a power parts nothing on the line; in front
+      // of what may be a note it stays: "2024 (1)", "15 2".
+      const opening =
+        law && raised && isPowerOnLine(parts, shown) ? "" : before;
+      renderedLength += before.length - opening.length;
+      appendText(`${opening}${raised ? "^" : "_"}${sign}${number}${after}`, {
+        at: opening.length,
         spacesAfterSign: spaces.length,
       });
     } else {

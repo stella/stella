@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
-import { normalizeUnicode, regExpEscape } from "@stll/text-normalize";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   documentAstSchema,
@@ -699,14 +699,30 @@ test("inline/script numbers stay apart from their base at exact offsets", async 
   );
 });
 
-const PRINTED_SIGNS = ["-", "–", "—", "−", "‐", "‑", "‒", "+", "⁺"] as const;
-
-/** A raised sign as law text spells it behind a ten. */
-const signOf = (printed: string): string =>
-  flattenInlineText(
-    [{ type: "text", text: "10" }, superscript(`${printed}1`)],
-    "law",
-  ).slice("10^".length, -1);
+/** The signs publishers print, and how law text spells each behind its mark. */
+const LAW_SIGNS = {
+  "-": "-",
+  "–": "-",
+  "—": "-",
+  "−": "-",
+  "‐": "-",
+  "‑": "-",
+  "‒": "-",
+  "+": "+",
+  "⁺": "+",
+} as const;
+const PRINTED_SIGNS = [
+  "-",
+  "–",
+  "—",
+  "−",
+  "‐",
+  "‑",
+  "‒",
+  "+",
+  "⁺",
+] as const satisfies (keyof typeof LAW_SIGNS)[];
+const signOf = (printed: keyof typeof LAW_SIGNS): string => LAW_SIGNS[printed];
 
 test.each<[string, Inline[], (sign: string) => string]>([
   [
@@ -824,12 +840,21 @@ test("inline/scripts a raised sign and number never lose their mark", async () =
       fc.constantFrom("", " ", "\n"),
       (base, printed, space, number, behind, gap) => {
         const raised = superscript(`${printed}${space}${number}${behind}`);
-        const mark = new RegExp(
-          `\\^[${regExpEscape(signOf(printed))}${regExpEscape(printed)}]\\s*${regExpEscape(number)}`,
-          "u",
-        );
         const nodes: Inline[] = [{ type: "text", text: base }, raised];
-        expect(flattenInlineText(nodes, "law")).toMatch(mark);
+        expect(flattenInlineText(nodes, "law")).toContain(
+          `^${signOf(printed)}${number}`,
+        );
+        // Past a space the older reading still sees a number, and a letter
+        // where the signed number is all that is raised.
+        const pastSpace = (before: string) =>
+          flattenInlineText([line(before), raised], "law");
+        const marked = `^${signOf(printed)}${number}`;
+        expect(pastSpace("10 ")).toBe(`10 ${marked}${behind}`);
+        if (behind === "") {
+          expect(pastSpace("m ")).toBe(`m ${marked}`);
+        } else {
+          expect(pastSpace("m ")).not.toContain("^");
+        }
         // White space that is no base, and the start of a line.
         for (const before of ["", "\n", `.${gap || " "}`]) {
           expect(
@@ -850,6 +875,76 @@ test("inline/scripts a raised sign and number never lose their mark", async () =
         expect(flattenInlineText(nodes, "rendered")).toBe(
           `${base}${printed}${space}${number}${behind}`,
         );
+      },
+    ),
+  );
+});
+
+test.each([
+  ["10-", ["3,5"], "10-^3,5"],
+  ["10-", ["3.5"], "10-^3.5"],
+  ["10-", ["3", ",5"], "10-^3,5"],
+  ["10-", ["3,", "5"], "10-^3,5"],
+  ["5 m", ["2", "-1"], "5 m2^-1"],
+  ["10", ["2", "-3"], "10^2^-3"],
+  ["10", ["2", "– 0,5"], "10^2^-0,5"],
+  ["e", ["- 0,3 . P"], "e^-0,3 . P"],
+  ["N", [" -0,25 "], "N^-0,25 "],
+  ["2 × 10", [" –4 "], "2 × 10^-4 "],
+  ["15", [" 2"], "15 ^2"],
+  ["10–", [" 1"], "10–^1"],
+  ["word", [" 2"], "word 2"],
+  ["2024", [" (Anm. 1)"], "2024 ^(Anm. 1)"],
+  ["15", [" 2)"], "15 ^2)"],
+  ["e", ["- 0,3", " . P"], "e^-0,3 . P"],
+  ["e", ["-", " 0,3", " . P"], "e^-0,3 . P"],
+])("%s with %j raised reads %s", (base, pieces, expected) => {
+  expect(
+    flattenInlineText([line(base), ...pieces.map(superscript)], "law"),
+  ).toBe(expected);
+});
+
+/**
+ * Where a split of raised signs can change what they say, so no reading keeps
+ * it: two digits side by side are one number or two notes ("12"), and a sign
+ * with its number behind a digit is a range or a second power ("2-1"). A
+ * bracket raised by itself is the sign of a note ("1" and "(3e)").
+ */
+const canChangeMeaning = (left: string, right: string): boolean =>
+  /\p{Nd}\s*$/u.test(left) && /^\s*(?:[+⁺\p{Dash}]\s*)?\p{Nd}/u.test(right);
+
+test("inline/scripts a raised piece reads the same in one, two or three pieces", async () => {
+  await assertProperty(
+    "inline/scripts a raised piece reads the same in one, two or three pieces",
+    fc.property(
+      fc.constantFrom("10", "min.", "s,", "m", "kg", "(a)", "%", "10-", "e"),
+      fc.constantFrom("", " ", ...PRINTED_SIGNS, " –"),
+      fc.constantFrom("", " "),
+      fc.constantFrom("1", "6", "12", "0,3", "2.65", "14,25"),
+      fc.constantFrom("", " · P", "(3e)", "/2", " h", ")"),
+      fc.nat(),
+      fc.nat(),
+      (base, sign, space, number, behind, first, second) => {
+        const raised = `${sign}${sign.trim() === "" ? "" : space}${number}${behind}`;
+        const cuts = [first, second]
+          .map((cut) => cut % (raised.length + 1))
+          .toSorted((left, right) => left - right);
+        const [from = 0, to = 0] = cuts;
+        const pieces = [
+          raised.slice(0, from),
+          raised.slice(from, to),
+          raised.slice(to),
+        ].filter((piece) => piece !== "");
+        fc.pre(
+          cuts.every(
+            (cut) => !canChangeMeaning(raised.slice(0, cut), raised.slice(cut)),
+          ) &&
+            (pieces.length === 1 ||
+              !pieces.some((piece) => /\(.*\)/u.test(piece))),
+        );
+        const read = (parts: readonly string[]) =>
+          flattenInlineText([line(base), ...parts.map(superscript)], "law");
+        expect(read(pieces)).toBe(read([raised]));
       },
     ),
   );
