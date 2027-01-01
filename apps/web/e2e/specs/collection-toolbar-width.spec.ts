@@ -164,6 +164,12 @@ const misfits = async (page: Page, rows: Row[]) =>
               `${String(width)}: no width: ${control.getAttribute("aria-label") ?? control.textContent}`,
             );
           }
+          if (
+            control.matches('[role="tablist"]') &&
+            control.scrollWidth > control.clientWidth + 1
+          ) {
+            found.push(`${String(width)}: narrower than its tabs`);
+          }
           const start = isRtl
             ? bounds.right - box.right
             : box.left - bounds.left;
@@ -239,9 +245,13 @@ const expectInSight = async (
 ) => {
   if (rowMenus === "on hover") {
     // By coordinates: `hover()` may scroll a cut row into view.
-    const box = await page.locator(LIST_ROW).first().boundingBox();
+    const box = await page
+      .locator(LIST_ROW)
+      .filter({ has: page.locator("button[aria-haspopup]") })
+      .first()
+      .boundingBox();
     if (box === null) {
-      throw new TypeError(`${path} lists no row`);
+      throw new TypeError(`${path} lists no row with a menu`);
     }
     await page.mouse.move(box.x + 40, box.y + box.height / 2);
   }
