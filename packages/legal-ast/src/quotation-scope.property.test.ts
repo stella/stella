@@ -173,7 +173,7 @@ const laterText = fc.oneof(
 
 test("the scope opens at the first block with an unproven mark", async () => {
   await assertProperty(
-    "quotation-scope-first-open-block",
+    "the scope opens at the first block with an unproven mark",
     fc.property(
       fc.array(closedBlock, { maxLength: 4 }),
       fc.option(openBlock, { nil: undefined, freq: 5 }),
