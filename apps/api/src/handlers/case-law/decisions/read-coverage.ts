@@ -9,8 +9,8 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 
 import {
-  bucketCoverageCourts,
-  partitionCoverageSourceCourts,
+  allCoverageCourts,
+  largestCoverageCourts,
   readCaseLawCoverageHandler,
   sourceHealthForV2,
 } from "@/api/handlers/case-law/decisions/coverage";
@@ -77,31 +77,17 @@ export const coverageForQuery = (
         query.sourceHealth !== undefined
           ? source.health
           : sourceHealthForV2(source.health, generatedAt);
-      const partitioned = partitionCoverageSourceCourts(entry.country, source);
-      if (entry.country === query.country) {
-        return {
-          ...source,
-          health,
-          courts: partitioned.courts,
-          courtNotStatedDecisions: partitioned.courtNotStatedDecisions,
-          ...(partitioned.courtsOmitted === undefined
-            ? {}
-            : { courtsOmitted: partitioned.courtsOmitted }),
-        };
-      }
       const {
         courtNotStatedDecisions: _notStated,
         courtsOmitted: _omitted,
-        ...baseSource
+        ...rest
       } = source;
       return {
-        ...baseSource,
+        ...rest,
         health,
-        courts: bucketCoverageCourts(
-          partitioned.courts,
-          partitioned.courtNotStatedDecisions,
-          partitioned.courtsOmitted,
-        ),
+        ...(entry.country === query.country
+          ? allCoverageCourts(entry.country, source)
+          : { courts: largestCoverageCourts(source) }),
       };
     }),
   }));

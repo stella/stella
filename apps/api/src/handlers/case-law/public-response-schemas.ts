@@ -599,7 +599,7 @@ const coverageSourceEntries = {
   addedLastWeek: numberOrNull,
 };
 
-const countryCoverageBase = {
+const countryCoverage = {
   // An enum record keeps the literal union; a mapped array would widen it.
   country: v.enum(
     Object.fromEntries(
@@ -616,26 +616,38 @@ const countryCoverageBase = {
   unreadParts,
 };
 
-const countryCoverage = {
-  ...countryCoverageBase,
-  sources: v.pipe(
-    v.array(v.object(coverageSourceEntries)),
-    v.maxLength(CASE_LAW_SOURCE_ROWS_BOUND),
-  ),
+/** Every country of the answer, its sources made of `source`. */
+const coverageCountries = <TSource extends v.ObjectEntries>(
+  source: TSource,
+) => {
+  const country = {
+    ...countryCoverage,
+    sources: v.pipe(
+      v.array(v.object(source)),
+      v.maxLength(CASE_LAW_SOURCE_ROWS_BOUND),
+    ),
+  };
+  return v.pipe(
+    v.array(
+      v.union([
+        v.object({
+          ...country,
+          availability: v.literal("searchable"),
+          searchable: v.number(),
+          decisionYearFrom: numberOrNull,
+          decisionYearTo: numberOrNull,
+          courts: v.union([courts, v.null()]),
+        }),
+        v.object({
+          ...country,
+          availability: v.literal("in-preparation"),
+        }),
+      ]),
+    ),
+    v.maxLength(CASE_LAW_JURISDICTIONS.length),
+  );
 };
 
-const storedCountryCoverage = {
-  ...countryCoverageBase,
-  sources: v.pipe(
-    v.array(
-      v.object({
-        ...coverageSourceEntries,
-        allCourts: v.optional(coverageCourtsList),
-      }),
-    ),
-    v.maxLength(CASE_LAW_SOURCE_ROWS_BOUND),
-  ),
-};
 const provisionProcessingState = v.union([
   v.object({
     type: v.literal("available"),
@@ -691,48 +703,15 @@ const coverageSnapshotBase = {
 /** The answer the scheduler stores, before a reader states its age. */
 export const coverageSnapshotSchema = v.object({
   ...coverageSnapshotBase,
-  countries: v.pipe(
-    v.array(
-      v.union([
-        v.object({
-          ...storedCountryCoverage,
-          availability: v.literal("searchable"),
-          searchable: v.number(),
-          decisionYearFrom: numberOrNull,
-          decisionYearTo: numberOrNull,
-          courts: v.union([courts, v.null()]),
-        }),
-        v.object({
-          ...storedCountryCoverage,
-          availability: v.literal("in-preparation"),
-        }),
-      ]),
-    ),
-    v.maxLength(CASE_LAW_JURISDICTIONS.length),
-  ),
+  countries: coverageCountries({
+    ...coverageSourceEntries,
+    allCourts: v.optional(coverageCourtsList),
+  }),
 });
 
 export const coverageResponseSchema = v.object({
   ...coverageSnapshotBase,
-  countries: v.pipe(
-    v.array(
-      v.union([
-        v.object({
-          ...countryCoverage,
-          availability: v.literal("searchable"),
-          searchable: v.number(),
-          decisionYearFrom: numberOrNull,
-          decisionYearTo: numberOrNull,
-          courts: v.union([courts, v.null()]),
-        }),
-        v.object({
-          ...countryCoverage,
-          availability: v.literal("in-preparation"),
-        }),
-      ]),
-    ),
-    v.maxLength(CASE_LAW_JURISDICTIONS.length),
-  ),
+  countries: coverageCountries(coverageSourceEntries),
   freshness: v.object({
     status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
     ageSeconds: v.number(),

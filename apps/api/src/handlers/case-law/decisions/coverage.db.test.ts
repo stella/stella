@@ -36,6 +36,7 @@ import {
   readCaseLawCoverageYearsQuery,
   summarizeCaseLawCoverageYears,
 } from "@/api/handlers/case-law/decisions/coverage-years";
+import { coverageForQuery } from "@/api/handlers/case-law/decisions/read-coverage";
 import {
   caseLawCourtStatusRows,
   readCaseLawCourtCountQuery,
@@ -1868,7 +1869,18 @@ test("folds Czech court names unknown to the directory into courtNotStatedDecisi
     if (Result.isError(coverage)) {
       throw coverage.error;
     }
-    const regional = coverage.value.countries
+    const answer = coverageForQuery(
+      {
+        ...coverage.value,
+        provisionProcessing: [],
+        freshness: { status: "current", ageSeconds: 0 },
+      },
+      { country: "CZE" },
+    );
+    if ("message" in answer) {
+      expect.unreachable(answer.message);
+    }
+    const regional = answer.countries
       .find(({ country }) => country === "CZE")
       ?.sources.find(
         ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_REGIONAL,

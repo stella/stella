@@ -204,9 +204,10 @@ type CaseLawCoverageSource = {
   publishedDecisions: number;
   courts: readonly CoverageCourt[];
   /**
-   * Decisions whose court was not stated (blank stored court, or a Czech/Slovak
-   * stored name not recognized by the court directory), kept apart from named
-   * courts and from any cap truncation.
+   * Decisions stored without a court, kept apart from the named courts and
+   * from any cut. Stating it, zero included, says that `courts` lists every
+   * court up to the bound. A summary of an earlier release does not state it:
+   * its unnamed row also holds the courts past the largest, so it is a cut.
    */
   courtNotStatedDecisions?: number | undefined;
   /** Named courts beyond `LIMITS.caseLawCoverageSourceCourtsMax`, never silent. */
@@ -559,88 +560,76 @@ type CoverageSourceCourtCounts = {
   omittedDecisions: number;
 };
 
+type CoverageCourtList = Pick<
+  CaseLawCoverageSource,
+  "courts" | "courtNotStatedDecisions" | "courtsOmitted"
+>;
+
 /**
- * Separate named courts from decisions without a stated court. For Czechia and
- * Slovakia, stored court names unknown to `readPrintedCourt` are folded into
- * `courtNotStatedDecisions` rather than emitted as courts; other jurisdictions
- * keep their stored court names.
+ * Every court of one source, for the country that was asked for. Czech and
+ * Slovak stored names the court directory does not know count as a court not
+ * stated; other jurisdictions keep their stored names. A list that is already
+ * cut stays as it was stored: nothing in it tells a court we left out from one
+ * the publisher did not state.
  */
-export const partitionCoverageSourceCourts = (
+export const allCoverageCourts = (
   country: CaseLawJurisdiction,
-  source: Pick<
-    CaseLawCoverageSource,
-    "courts" | "courtNotStatedDecisions" | "courtsOmitted"
-  >,
-): {
-  courts: CoverageCourt[];
-  courtNotStatedDecisions: number;
-  courtsOmitted?: CoverageOmittedCourts | undefined;
-} => {
+  { courts: stored, courtNotStatedDecisions, courtsOmitted }: CoverageCourtList,
+): CoverageCourtList => {
+  if (courtNotStatedDecisions === undefined) {
+    return { courts: stored };
+  }
   const checkDirectory = isPrintedCourtJurisdiction(country);
   const courts: CoverageCourt[] = [];
-  let courtNotStatedDecisions = source.courtNotStatedDecisions ?? 0;
-  for (const row of source.courts) {
+  let notStated = courtNotStatedDecisions;
+  for (const row of stored) {
     if (
       row.court === null ||
       (checkDirectory && readPrintedCourt(country, row.court).type !== "court")
     ) {
-      courtNotStatedDecisions += row.decisions;
+      notStated += row.decisions;
     } else {
-      courts.push({ court: row.court, decisions: row.decisions });
+      courts.push(row);
     }
   }
   return {
     courts,
-    courtNotStatedDecisions,
-    ...(source.courtsOmitted === undefined
-      ? {}
-      : { courtsOmitted: source.courtsOmitted }),
+    courtNotStatedDecisions: notStated,
+    ...(courtsOmitted === undefined ? {} : { courtsOmitted }),
   };
 };
 
-const compareCoverageCourts = (
-  left: CoverageCourt,
-  right: CoverageCourt,
-): number => {
-  if (right.decisions !== left.decisions) {
-    return right.decisions - left.decisions;
-  }
-  if (left.court === null) {
-    return 1;
-  }
-  if (right.court === null) {
-    return -1;
-  }
-  return left.court < right.court ? -1 : Number(left.court > right.court);
-};
-
 /**
- * Legacy top-`caseLawFacetLimit` bucketing for unrequested countries and v2
- * storage compatibility with older readers (`maxLength = caseLawFacetLimit + 1`).
+ * The `caseLawFacetLimit` largest courts and one unnamed row for the rest, for
+ * the countries not asked for and for servers that read only this list from
+ * the stored summary. Decisions without a court rank among the courts, after
+ * the courts of an equal count; those keep the order the database gave them.
  */
-export const bucketCoverageCourts = (
-  courts: readonly CoverageCourt[],
-  courtNotStatedDecisions = 0,
-  courtsOmitted?: CoverageOmittedCourts,
-): CoverageCourt[] => {
-  const named: { court: string; decisions: number }[] = [];
-  let remainder = courtNotStatedDecisions + (courtsOmitted?.decisions ?? 0);
-  for (const row of courts) {
-    if (row.court === null) {
-      remainder += row.decisions;
+export const largestCoverageCourts = ({
+  courts,
+  courtNotStatedDecisions,
+  courtsOmitted,
+}: CoverageCourtList): readonly CoverageCourt[] => {
+  if (courtNotStatedDecisions === undefined) {
+    return courts;
+  }
+  const byDecisions = (left: CoverageCourt, right: CoverageCourt) =>
+    right.decisions - left.decisions;
+  const unnamed = (decisions: number): CoverageCourt[] =>
+    decisions > 0 ? [{ court: null, decisions }] : [];
+  const ranked = [...courts, ...unnamed(courtNotStatedDecisions)].toSorted(
+    byDecisions,
+  );
+  const kept: CoverageCourt[] = [];
+  let rest = courtsOmitted?.decisions ?? 0;
+  for (const [index, row] of ranked.entries()) {
+    if (row.court !== null && index < LIMITS.caseLawFacetLimit) {
+      kept.push(row);
     } else {
-      named.push({ court: row.court, decisions: row.decisions });
+      rest += row.decisions;
     }
   }
-  named.sort(compareCoverageCourts);
-  const kept: CoverageCourt[] = named.slice(0, LIMITS.caseLawFacetLimit);
-  for (const row of named.slice(LIMITS.caseLawFacetLimit)) {
-    remainder += row.decisions;
-  }
-  if (remainder > 0) {
-    kept.push({ court: null, decisions: remainder });
-  }
-  return kept.toSorted(compareCoverageCourts);
+  return [...kept, ...unnamed(rest)].toSorted(byDecisions);
 };
 
 /**
@@ -1072,7 +1061,9 @@ export const loadCaseLawCoverage = async ({
       decisionYearTo: source.decisionYearTo,
       pendingTextCount: source.pendingTextCount,
       publisherCensus: publisherCensusForSource(censusRows, source, knownGaps),
-      ...partitionCoverageSourceCourts(country, source),
+      courts: source.courts,
+      courtNotStatedDecisions: source.courtNotStatedDecisions,
+      courtsOmitted: source.courtsOmitted,
       publishedDecisions: source.publishedDecisions,
       storedDecisions: source.storedTotalAsOf ? source.storedTotal : null,
       storedAsOf: source.storedTotalAsOf?.toISOString() ?? null,
@@ -1252,20 +1243,14 @@ export const coverageForV2 = <T extends CaseLawCoverageSnapshot>({
     countries: countries.map((country) => ({
       ...country,
       sources: country.sources.map((source) => {
-        const legacyCourts = bucketCoverageCourts(
-          source.courts,
-          source.courtNotStatedDecisions,
-          source.courtsOmitted,
-        );
-        const keepAllCourts =
-          source.courts.length > LIMITS.caseLawFacetLimit ||
-          (source.courtNotStatedDecisions ?? 0) > 0 ||
-          source.courtsOmitted !== undefined;
+        const courts = largestCoverageCourts(source);
         return {
           ...source,
           health: sourceHealthForV2(source.health, generatedAt),
-          courts: legacyCourts,
-          ...(keepAllCourts ? { allCourts: source.courts } : {}),
+          courts,
+          ...(source.courtNotStatedDecisions === undefined
+            ? {}
+            : { allCourts: source.courts }),
         };
       }),
     })),
@@ -1508,11 +1493,8 @@ export const readStoredCaseLawCoverage = (
   const { answer, policyCurrent } = parsed.output;
   const generatedAt = new Date(answer.generatedAt);
   const countries = answer.countries.map((country) => {
-    const sources = country.sources.map(({ allCourts, ...rawSource }) => {
-      const source =
-        allCourts === undefined
-          ? rawSource
-          : { ...rawSource, courts: allCourts };
+    const sources = country.sources.map(({ allCourts, ...recorded }) => {
+      const source = { ...recorded, courts: allCourts ?? recorded.courts };
       const { health, adapterKey, lastSyncAt } = source;
       if (
         health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED ||
