@@ -1,14 +1,14 @@
 // Records a thread's data scope while its turn runs.
 //
 // Every tool result is followed, before it is returned, by a write that folds
-// the workspaces the ref registry observed since the turn started into
+// the workspaces read through the ref registry since the turn started into
 // `chat_threads.data_workspace_ids`. Anything derived from a tool result during
 // the turn (a suggestion saved while the stream is still open, a subagent
 // summary, the persisted assistant message) is therefore written after the
 // thread's scope already covers the data behind it. The end-of-turn computation
-// in `send-message.ts` re-derives everything observed since the turn started,
-// in the same transaction as the message, so a scope write that failed
-// mid-turn is retried there.
+// in `send-message.ts` re-derives everything read since the turn started, in
+// the same transaction as the message, so a scope write that failed mid-turn is
+// retried there. Content the prompt itself carries is recorded before the run.
 //
 // A failed scope write fails a read tool: retrying a read is harmless. A
 // mutation has already committed by then, so it keeps its result and the
@@ -31,73 +31,75 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 type WorkspaceId = SafeId<"workspace">;
 
-export type ToolReadScopeRecorder = {
+export type ToolReadScopeRecorder<PersistError> = {
   /**
-   * Snapshot the workspaces observed before streaming (prompt pins, prior
-   * turns). Only reads after this point widen scope; returns the snapshot.
+   * The run's reads begin. What the registry saw before (pinned matters, prior
+   * turns) named a matter; reading it from here on widens scope all the same.
    */
-  startTurn: () => ReadonlySet<WorkspaceId>;
-  /** Persist workspaces observed since `startTurn` and not yet recorded. */
-  recordObservedReads: () => Promise<Result<void, unknown>>;
+  startTurn: () => void;
+  /** Persist workspaces read since `startTurn` and not yet recorded. */
+  recordObservedReads: () => Promise<Result<void, PersistError>>;
+  /** Persist workspaces whose content the prompt itself carries. */
+  recordPromptReads: (
+    workspaceIds: readonly WorkspaceId[],
+  ) => Promise<Result<void, PersistError>>;
 };
 
-type CreateToolReadScopeRecorderOptions = {
+type CreateToolReadScopeRecorderOptions<PersistError> = {
   accessibleWorkspaceIds: ReadonlySet<string>;
   /** Widens the thread's scope. */
   persist: (
     workspaceIds: readonly WorkspaceId[],
-  ) => Promise<Result<unknown, unknown>>;
-  refRegistry: Pick<ChatRefRegistry, "getObservedWorkspaceIds">;
+  ) => Promise<Result<unknown, PersistError>>;
+  refRegistry: Pick<ChatRefRegistry, "getReadWorkspaceIds" | "startReads">;
 };
 
-export const createToolReadScopeRecorder = ({
+export const createToolReadScopeRecorder = <PersistError>({
   accessibleWorkspaceIds,
   persist,
   refRegistry,
-}: CreateToolReadScopeRecorderOptions): ToolReadScopeRecorder => {
-  let baseline: ReadonlySet<WorkspaceId> | null = null;
+}: CreateToolReadScopeRecorderOptions<PersistError>): ToolReadScopeRecorder<PersistError> => {
+  let started = false;
   const recorded = new Set<WorkspaceId>();
+
+  const record = async (
+    workspaceIds: readonly WorkspaceId[],
+  ): Promise<Result<void, PersistError>> => {
+    const additions = workspaceIds.filter(
+      (id) => !recorded.has(id) && accessibleWorkspaceIds.has(id),
+    );
+    if (additions.length === 0) {
+      return Result.ok(undefined);
+    }
+    const persisted = await persist(additions);
+    if (Result.isError(persisted)) {
+      return Result.err(persisted.error);
+    }
+    for (const added of additions) {
+      recorded.add(added);
+    }
+    return Result.ok(undefined);
+  };
 
   return {
     startTurn: () => {
-      const snapshot = new Set(refRegistry.getObservedWorkspaceIds());
-      baseline = snapshot;
-      return snapshot;
+      refRegistry.startReads();
+      started = true;
     },
-    recordObservedReads: async () => {
-      if (baseline === null) {
-        return Result.ok(undefined);
-      }
-      const turnBaseline = baseline;
-      const additions = refRegistry
-        .getObservedWorkspaceIds()
-        .filter(
-          (observed) =>
-            !turnBaseline.has(observed) &&
-            !recorded.has(observed) &&
-            accessibleWorkspaceIds.has(observed),
-        );
-      if (additions.length === 0) {
-        return Result.ok(undefined);
-      }
-      const persisted = await persist(additions);
-      if (Result.isError(persisted)) {
-        return Result.err(persisted.error);
-      }
-      for (const added of additions) {
-        recorded.add(added);
-      }
-      return Result.ok(undefined);
-    },
+    recordObservedReads: async () =>
+      started
+        ? await record(refRegistry.getReadWorkspaceIds())
+        : Result.ok(undefined),
+    recordPromptReads: record,
   };
 };
 
 /** Wrap every executable tool so its reads are recorded before it returns. */
-export const recordToolReadScope = ({
+export const recordToolReadScope = <PersistError>({
   recorder,
   tools,
 }: {
-  recorder: ToolReadScopeRecorder;
+  recorder: Pick<ToolReadScopeRecorder<PersistError>, "recordObservedReads">;
   tools: ChatToolMap;
 }): ChatToolMap => {
   const wrapped = new Map<string, ChatTool>();

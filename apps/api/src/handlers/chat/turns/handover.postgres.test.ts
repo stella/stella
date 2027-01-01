@@ -404,7 +404,7 @@ const settlementContextOf = ({
     threadNames: EMPTY_CHAT_THREAD_NAMES_READ,
     refs: {
       registry,
-      observedBeforeRun: new Set(registry.getObservedWorkspaceIds()),
+      readWorkspaceIds: () => [],
       accessibleWorkspaceIds: new Set([
         ...registry.getObservedWorkspaceIds(),
         ...readableMatters,

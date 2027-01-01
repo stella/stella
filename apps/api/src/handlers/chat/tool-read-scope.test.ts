@@ -63,6 +63,42 @@ describe("tool read scope", () => {
     expect(persisted).toEqual([[workspaceB]]);
   });
 
+  test("records a matter named before the turn once the turn reads it", async () => {
+    const { persisted, recorder, refRegistry } = setup([workspaceA]);
+    refRegistry.toMatterRef(workspaceA);
+    recorder.startTurn();
+
+    await recorder.recordObservedReads();
+    expect(persisted).toEqual([]);
+
+    refRegistry.toMatterRef(workspaceA);
+    await recorder.recordObservedReads();
+    expect(persisted).toEqual([[workspaceA]]);
+  });
+
+  test("records a matter a call names, whatever its result shows", async () => {
+    const { persisted, recorder, refRegistry } = setup([workspaceA]);
+    const ref = refRegistry.offerMatterRef(workspaceA);
+    recorder.startTurn();
+
+    expect(refRegistry.resolveMatterRefs([ref]).unwrap()).toEqual([workspaceA]);
+    await recorder.recordObservedReads();
+
+    expect(persisted).toEqual([[workspaceA]]);
+  });
+
+  test("records what the prompt holds before the turn starts, once", async () => {
+    const { persisted, recorder, refRegistry } = setup([workspaceA]);
+
+    const recorded = await recorder.recordPromptReads([workspaceA, workspaceC]);
+    expect(Result.isOk(recorded)).toBe(true);
+    recorder.startTurn();
+    refRegistry.toMatterRef(workspaceA);
+    await recorder.recordObservedReads();
+
+    expect(persisted).toEqual([[workspaceA]]);
+  });
+
   test("records nothing before the turn starts", async () => {
     const { persisted, recorder, refRegistry } = setup([workspaceA]);
     refRegistry.toMatterRef(workspaceA);

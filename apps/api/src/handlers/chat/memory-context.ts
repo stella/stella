@@ -199,7 +199,7 @@ export const buildMemoryPromptParts = async ({
       }),
     );
 
-    const { block, omittedRowCount, renderedRowIds, uncitedBlock } =
+    const { block, matterIds, omittedRowCount, renderedRowIds, uncitedBlock } =
       renderMemoryBlock({
         contextMatterIds: effectiveMatterIds,
         hydrateRefs,
@@ -212,7 +212,7 @@ export const buildMemoryPromptParts = async ({
         "memory.rendered_rows": renderedRowIds.length,
       });
     }
-    return Result.ok({ block, uncitedBlock });
+    return Result.ok({ block, matterIds, uncitedBlock });
   });
 
 type RenderMemoryBlockProps = {
@@ -227,11 +227,14 @@ export type MemoryPromptBlocks = {
   block: string;
   /** The same memories alone, for a prompt the citing does not fit in. */
   uncitedBlock: string;
+  /** The matters whose memories stand in the blocks. */
+  matterIds: readonly SafeId<"workspace">[];
 };
 
 export const NO_MEMORY_BLOCKS: MemoryPromptBlocks = {
   block: "",
   uncitedBlock: "",
+  matterIds: [],
 };
 
 const MEMORIES_LEFT_OUT =
@@ -261,6 +264,7 @@ type PreparedBullet = {
   bullet: string;
   id: SafeId<"aiMemory">;
   scope: MemoryRow["scope"];
+  workspaceId: MemoryRow["workspaceId"];
 };
 
 const RENDER_SCOPE_ORDER = ["organization", "user", "workspace"] as const;
@@ -326,6 +330,7 @@ export const renderMemoryBlock = ({
       bullet: `${prefix}${renderedContent}`,
       id: row.id,
       scope: row.scope,
+      workspaceId: row.workspaceId,
     });
   }
 
@@ -376,11 +381,15 @@ export const renderMemoryBlock = ({
   const bullets: string[] = [];
   const citableBullets: string[] = [];
   const renderedRowIds: SafeId<"aiMemory">[] = [];
+  const matterIds = new Set<SafeId<"workspace">>();
   for (const scope of RENDER_SCOPE_ORDER) {
     for (const item of selectedByScope[scope]) {
       bullets.push(item.bullet);
       citableBullets.push(`${item.bullet} (id: ${item.id})`);
       renderedRowIds.push(item.id);
+      if (item.workspaceId !== null) {
+        matterIds.add(item.workspaceId);
+      }
     }
   }
 
@@ -396,6 +405,7 @@ export const renderMemoryBlock = ({
       MEMORY_CITATION_RULE,
     ].join("\n"),
     uncitedBlock: [header, fenceMemoryBody(bullets.join("\n"))].join("\n"),
+    matterIds: [...matterIds],
     omittedRowCount,
     renderedRowIds,
   };

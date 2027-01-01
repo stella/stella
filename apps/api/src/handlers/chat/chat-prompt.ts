@@ -1096,6 +1096,8 @@ export type ChatSystemPromptParts = Omit<
   decisionPassageNumbers: DecisionPassageNumbers;
   /** The matters the prompt is about; the ones a run's prompt names by id. */
   scopedMatterIds: readonly SafeId<"workspace">[];
+  /** The matters whose memories the prompt holds. */
+  memoryMatterIds: readonly SafeId<"workspace">[];
   /** The turn's catalog, invocation rule applied; what the skill tools serve. */
   skillMetadata: ModelOfferedSkills<PromptSkillMetadata>;
 };
@@ -2008,6 +2010,7 @@ export const buildChatSystemPromptParts = async ({
       activeSkillContext,
       decisionPassageNumbers: decisionSection.passageNumbers,
       scopedMatterIds: scopedMatterIdsOf({ contextMatterIds, workspaceId }),
+      memoryMatterIds: memoryBlocks.matterIds,
     });
   });
 
@@ -2136,11 +2139,12 @@ const pinnedMattersHeading = (matterCount: number): string =>
     ? "MATTER SCOPE: This chat is pinned to one matter."
     : `MATTER SCOPE: This chat is pinned to ${String(matterCount)} matters.`;
 
+/** Names the pinned matters only: none of their content stands here. */
 const matterRefList = (
   matterIds: readonly SafeId<"workspace">[],
   refRegistry: ChatRefRegistry,
 ): string =>
-  matterIds.map((id) => `"${refRegistry.toMatterRef(id)}"`).join(", ");
+  matterIds.map((id) => `"${refRegistry.offerMatterRef(id)}"`).join(", ");
 
 export const buildActiveDraftPrompt = (
   activeDraft: IncomingActiveDraft,

@@ -164,7 +164,7 @@ describe("memory prompt rendering", () => {
     const matterId = brandPersistedWorkspaceId(
       "01a0df7d-c93a-7105-99f9-c66cf1b14d99",
     );
-    const { block, renderedRowIds, uncitedBlock } = renderMemoryBlock({
+    const rendered = renderMemoryBlock({
       hydrateRefs: keepText,
       contextMatterIds: [matterId],
       rows: [
@@ -195,6 +195,8 @@ describe("memory prompt rendering", () => {
       ],
     });
 
+    const { block, matterIds, renderedRowIds, uncitedBlock } = rendered;
+    expect(matterIds).toEqual([matterId]);
     expect(block).toContain(
       "Always cite EU directives with full CELEX numbers.",
     );

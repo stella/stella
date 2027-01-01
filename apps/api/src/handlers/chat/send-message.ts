@@ -290,6 +290,7 @@ import {
   createToolReadScopeRecorder,
   recordToolReadScope,
 } from "@/api/handlers/chat/tool-read-scope";
+import type { ToolReadScopeRecorder } from "@/api/handlers/chat/tool-read-scope";
 import {
   intersectAccessibleWorkspaceIds,
   resolveToolWorkspaceIds,
@@ -2833,6 +2834,36 @@ const settleInternalPreflight = async <T, E>(
   return result;
 };
 
+type RecordPromptReadsOptions = {
+  lifecycle: ChatSendLifecycle;
+  matterIds: readonly SafeId<"workspace">[];
+  recorder: ToolReadScopeRecorder<SafeDbError | HandlerError>;
+  safeDb: SafeDb;
+};
+
+/**
+ * The prompt holds these matters' memories: a turn whose chat cannot carry one
+ * of them never reaches a model.
+ */
+const recordPromptReads = async ({
+  lifecycle,
+  matterIds,
+  recorder,
+  safeDb,
+}: RecordPromptReadsOptions) => {
+  const recorded = await recorder.recordPromptReads(matterIds);
+  if (Result.isOk(recorded)) {
+    return recorded;
+  }
+  await lifecycle.failCurrentTurn("internal", true);
+  return Result.err(
+    await sharedScopeRefusalOf(recorded.error, {
+      addedMatterIds: matterIds,
+      safeDb,
+    }),
+  );
+};
+
 const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
   dependencies.resolveCurrentExecutionContext ??
   resolveCredentialMemberExecutionContext;
@@ -4374,6 +4405,15 @@ export const createSendMessage = (
           ),
         });
 
+        yield* Result.await(
+          recordPromptReads({
+            lifecycle,
+            matterIds: chatContext.memoryMatterIds,
+            recorder: toolReadScope,
+            safeDb,
+          }),
+        );
+
         yield* Result.await(lifecycle.checkAdmission());
         yield* Result.await(
           prepareDispatch({
@@ -4485,13 +4525,10 @@ export const createSendMessage = (
         const response = yield* Result.await(
           Result.tryPromise({
             try: async () => {
-              // Snapshot what the registry has observed before streaming.
-              // Prompt-time pins (`contextMatterIds` → `toMatterRef`) are
-              // resolved during prompt construction and are not reads of the
-              // turn; tool schemas only offer matter refs, which the registry
-              // does not count as observed. Reads observed from here on widen
+              // Refs bound so far name what the prompt and the history name.
+              // A matter read from here on, named before or not, widens
               // `data_workspace_ids` as each tool returns and again at finish.
-              const workspaceIdsBeforeStream = toolReadScope.startTurn();
+              toolReadScope.startTurn();
 
               // The run owns the turn and the loaded connectors from here.
               // Agent runs load none for streaming, so the send's cleanup
@@ -4517,7 +4554,7 @@ export const createSendMessage = (
                   threadNames,
                   refs: {
                     registry: refRegistry,
-                    observedBeforeRun: workspaceIdsBeforeStream,
+                    readWorkspaceIds: refRegistry.getReadWorkspaceIds,
                     accessibleWorkspaceIds: accessibleSet,
                     opaqueReadWorkspaceIds:
                       turnRunModeOf(body) === CHAT_RUN_MODE.agent
@@ -4888,6 +4925,8 @@ type PrepareChatContextResult = Result<
     decisionPassageNumbers: DecisionPassageNumbers;
     /** The matters the prompt is about (`ChatSystemPromptParts`). */
     scopedMatterIds: readonly SafeId<"workspace">[];
+    /** The matters whose memories the prompt holds (`ChatSystemPromptParts`). */
+    memoryMatterIds: readonly SafeId<"workspace">[];
     /** What the latest user message links, as the caller can read it. */
     mentionedEntities: readonly MentionedEntity[];
   },
@@ -5119,6 +5158,7 @@ const prepareChatContext = async ({
       activeSkillContext: systemPrompt.activeSkillContext,
       decisionPassageNumbers: systemPrompt.decisionPassageNumbers,
       scopedMatterIds: systemPrompt.scopedMatterIds,
+      memoryMatterIds: systemPrompt.memoryMatterIds,
       hydratedMessages: messagesWithMentionContext,
       localRunAttachments: [...openFileAttachments, ...messageAttachments],
       messageAttachments,
