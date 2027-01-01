@@ -124,3 +124,30 @@ test("a matter unfolded before the first one was measured has no room of it", ()
   rerender({ matterRows: "rR", unfoldedMatterId: "matter-b" });
   expect(kept.matterRoom).toBe(0);
 });
+
+// The matter's row reports again whenever it is handed a new function to
+// report to: a report that says nothing new must not draw again, or the two
+// could go round for ever.
+test("a room reported over and over draws no more", () => {
+  let drawn = 0;
+  const { result } = renderHook(() => {
+    drawn += 1;
+    return useSidebarFrameHints({
+      isCollapsed: false,
+      isMobile: false,
+      loadedMatterId: "matter-a",
+      matterRows: "pRr",
+      unfoldedMatterId: "matter-a",
+    });
+  });
+  const report = (room: number) => act(() => result.current("matter-a", room));
+  report(132);
+  // React may look at the hook once more before it sees that nothing changed.
+  report(132);
+  const settled = drawn;
+  report(132);
+  report(132);
+  expect(drawn).toBe(settled);
+  report(90);
+  expect(drawn).toBeGreaterThan(settled);
+});

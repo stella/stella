@@ -54,5 +54,12 @@ export const useSidebarFrameHints = ({
       rememberFrameHints({ matterRoom });
     }
   }, [isMobile, matterRoom]);
-  return (matterId: string, room: number) => setMeasured({ matterId, room });
+  return (matterId: string, room: number) =>
+    // A row reports again with every new function it is handed, so the same
+    // room must not draw again.
+    setMeasured((last) =>
+      last?.matterId === matterId && last.room === room
+        ? last
+        : { matterId, room },
+    );
 };
