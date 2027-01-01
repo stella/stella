@@ -209,10 +209,6 @@ afterAll(async () => {
   await client?.close();
 });
 
-const tool = <const TName extends keyof typeof LEGISLATION_TOOL_SET.handlers>(
-  name: TName,
-) => mcpToolHandler(LEGISLATION_TOOL_SET, name);
-
 /** Every road that hands over the whole provision, its heading included. */
 const ROADS: Readonly<Record<string, () => Promise<unknown>>> = {
   "provision card": async () =>
@@ -232,14 +228,23 @@ const ROADS: Readonly<Record<string, () => Promise<unknown>>> = {
       surface: "pages",
     }),
   read_provision_history: async () =>
-    await tool("read_provision_history")({
+    await mcpToolHandler(
+      LEGISLATION_TOOL_SET,
+      "read_provision_history",
+    )({
       context,
       args: { eli: ELI, anchor: ANCHOR },
     }),
   read_statute: async () =>
-    await tool("read_statute")({ context, args: { eli: ELI } }),
+    await mcpToolHandler(
+      LEGISLATION_TOOL_SET,
+      "read_statute",
+    )({ context, args: { eli: ELI } }),
   read_statute_provisions: async () =>
-    await tool("read_statute_provisions")({
+    await mcpToolHandler(
+      LEGISLATION_TOOL_SET,
+      "read_statute_provisions",
+    )({
       context,
       args: { items: [{ eli: ELI, anchor: ANCHOR }] },
     }),
@@ -280,7 +285,10 @@ test.each(Object.entries(ROADS))(
 test("read_statute with a query keeps two numbers of a law apart", async () => {
   for (const wording of wordings) {
     const served = JSON.stringify(
-      await tool("read_statute")({
+      await mcpToolHandler(
+        LEGISLATION_TOOL_SET,
+        "read_statute",
+      )({
         context,
         args: { eli: ELI, query: wording.marker },
       }),
