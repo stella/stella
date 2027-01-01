@@ -13,6 +13,7 @@ import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
 import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import { framePart } from "@/components/frame-part";
 import { AudioFileViewer } from "@/components/inspector/audio-file-viewer";
@@ -402,6 +403,7 @@ const DocxFilePreview = ({
   onWheelZoom,
   onZoom,
 }: DocxFilePreviewProps) => {
+  const t = useTranslations();
   const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
   const bindings = { ...docxEditor.bindings, onResetZoom, onWheelZoom, onZoom };
   const docxDocument = {
@@ -410,13 +412,22 @@ const DocxFilePreview = ({
     propertyId: entity.filePropertyId ?? "",
     workspaceId: tab.workspaceId,
   };
-  const docxFallback = <PeekSuspenseFallback />;
+  const docxFallback = (
+    <div
+      aria-busy="true"
+      aria-label={t("common.loading")}
+      className="flex h-full min-h-0 w-full flex-1 flex-col"
+      role="status"
+    >
+      <DocxLoadingSheet scaleOffset={scaleOffset} />
+    </div>
+  );
   if (entity.filePropertyId === undefined) {
     // Still resolving the field's property, or the entity no longer
     // holds this field: never fall through to the PDF viewer, which has
     // nothing to draw for a DOCX.
     return entity.query.data === undefined && !entity.query.isError ? (
-      <PeekSuspenseFallback />
+      docxFallback
     ) : (
       <InspectorPdfErrorFallback />
     );

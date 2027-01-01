@@ -37,7 +37,7 @@ import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { DocxEditorAiOverlay } from "@/components/docx/docx-editor-ai-overlay";
 import { DocxFindBar } from "@/components/docx/docx-find-bar";
-import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import { DocxSuggestionsStatus } from "@/components/docx/docx-suggestions-status";
 import {
   EvidenceReferencesButton,
@@ -368,14 +368,13 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
   const lastEditingBufferRef = useRef<ArrayBuffer | null>(null);
   const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
-  const { composedContainerRef, find, targetZoom, zoomProps } =
-    useDocxEditorViewport({
-      containerRef,
-      editorRef,
-      onWheelZoom: props.onWheelZoom,
-      scaleOffset,
-      surface,
-    });
+  const { composedContainerRef, find, zoomProps } = useDocxEditorViewport({
+    containerRef,
+    editorRef,
+    onWheelZoom: props.onWheelZoom,
+    scaleOffset,
+    surface,
+  });
   const {
     pendingEditRequestRef,
     optimisticPreviewRef,
@@ -560,7 +559,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       stylePickerLabel={retainedStyle.lastStyleLabel}
       stylePickerLabelStyle={retainedStyle.lastStyleLabelStyle}
       toolbarExtra={toolbarExtra}
-      zoom={targetZoom}
     />
   );
 
@@ -939,7 +937,6 @@ type DocxEditorLoadingFallbackProps = {
   stylePickerLabel?: string | undefined;
   stylePickerLabelStyle?: CSSProperties | undefined;
   toolbarExtra?: ReactNode | undefined;
-  zoom?: number | undefined;
 };
 
 const DocxEditorLoadingFallback = ({
@@ -948,7 +945,6 @@ const DocxEditorLoadingFallback = ({
   stylePickerLabel,
   stylePickerLabelStyle,
   toolbarExtra,
-  zoom,
 }: DocxEditorLoadingFallbackProps) => {
   const t = useTranslations();
 
@@ -964,7 +960,7 @@ const DocxEditorLoadingFallback = ({
         stylePickerLabelStyle={stylePickerLabelStyle}
         toolbarExtra={toolbarExtra}
       />
-      <DocxLoadingShell scaleOffset={scaleOffset} zoom={zoom} />
+      <DocxLoadingSheet scaleOffset={scaleOffset} />
       <span className="sr-only">{t("folio.loadingDocument")}</span>
     </div>
   );

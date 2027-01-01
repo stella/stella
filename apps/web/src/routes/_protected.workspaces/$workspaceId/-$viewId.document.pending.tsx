@@ -5,7 +5,7 @@ import { useParams, useSearch } from "@tanstack/react-router";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
-import { DocxLoadingSheetPending } from "@/components/docx/docx-loading-sheet";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import {
   PdfLoadingShell,
   PdfToolbarFace,
@@ -120,7 +120,7 @@ const DocumentPagePendingView = () => {
       >
         {sheet.type === "unknown" ? null : (
           <div className={DOCUMENT_DROP_ZONE_CLASS}>
-            <DocxLoadingSheetPending />
+            <DocxLoadingSheet />
           </div>
         )}
       </div>

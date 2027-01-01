@@ -7,7 +7,11 @@ import { fitWidthZoom } from "@stll/folio-core/paged-layout/fitWidthZoom";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useObservedValue } from "@stll/ui/effects-dom";
 
-import { DOCX_PAGE_WIDTH } from "@/components/docx/docx-page.logic";
+import {
+  DOCX_MAX_ZOOM,
+  DOCX_MIN_ZOOM,
+  DOCX_PAGE_WIDTH,
+} from "@/components/docx/docx-page.logic";
 import type { ZoomDirection } from "@/components/inspector/zoom-controls";
 
 // Target the typical Word text area (page minus ~1-inch margins on
@@ -25,8 +29,6 @@ export const DOCX_PAGE_FIT_WIDTH =
   DOCX_PAGE_WIDTH / (1 - 2 * DOCX_PAGE_SIDE_GUTTER);
 const DOCX_FIT_PADDING = 4;
 const DOCX_DEFAULT_ZOOM = 1;
-const DOCX_MIN_ZOOM = 0.25;
-const DOCX_MAX_ZOOM = 2;
 const DOCX_PINCH_SENSITIVITY = 0.005;
 
 type ZoomableDocxEditor = {

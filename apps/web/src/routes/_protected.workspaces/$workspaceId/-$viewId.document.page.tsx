@@ -41,7 +41,7 @@ import {
   docxEditorHostKey,
 } from "@/components/docx/docx-editor-host.logic";
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
-import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import { ReadOnlyDocxDocument } from "@/components/docx/read-only-docx-document";
 import { FileDropOverlay } from "@/components/file-drop-zone";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
@@ -120,7 +120,7 @@ const OfficeFileViewer = framePart(
     return { default: m.OfficeFileViewer };
   },
   "inline",
-  () => <DocxLoadingShell />,
+  () => <DocxLoadingSheet />,
 );
 
 const PdfContentEditSession = framePart(
@@ -321,7 +321,7 @@ function RouteComponentInner({
   const hasPages = useWorkspaceStore((s) => s.pdfPageCount > 0);
   const scaleOffset = useWorkspaceStore((s) => s.pdfViewer.scaleOffset);
   const docxLoadingFallback = useMemo(
-    () => <DocxLoadingShell scaleOffset={scaleOffset} />,
+    () => <DocxLoadingSheet scaleOffset={scaleOffset} />,
     [scaleOffset],
   );
   const justificationId = routeApi.useSearch({
@@ -930,7 +930,7 @@ function RouteComponentInner({
           }
 
           if (filePreviewState === "loading") {
-            return <DocxLoadingShell scaleOffset={scaleOffset} />;
+            return <DocxLoadingSheet scaleOffset={scaleOffset} />;
           }
 
           if (filePreviewState === "missing") {
@@ -992,7 +992,7 @@ function RouteComponentInner({
                 <RecoverableViewerBoundary
                   key={fieldId}
                   onDownload={() => downloadActiveFile()}
-                  pending={<DocxLoadingShell />}
+                  pending={<DocxLoadingSheet />}
                   surface="document-office"
                 >
                   <OfficeFileViewer
@@ -1028,11 +1028,11 @@ function RouteComponentInner({
                 <RecoverableViewerBoundary
                   key={fieldId}
                   onDownload={() => downloadActiveFile()}
-                  pending={<DocxLoadingShell scaleOffset={scaleOffset} />}
+                  pending={<DocxLoadingSheet scaleOffset={scaleOffset} />}
                   surface="document-docx"
                 >
                   <Suspense
-                    fallback={<DocxLoadingShell scaleOffset={scaleOffset} />}
+                    fallback={<DocxLoadingSheet scaleOffset={scaleOffset} />}
                   >
                     <FullscreenDocxViewer
                       fieldId={fieldId}

@@ -17,6 +17,7 @@ import { WebHangRecoveryNotice } from "@/components/web-hang-recovery-notice";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { I18nProvider } from "@/i18n/provider";
+import { NO_FRAME_HINTS } from "@/lib/account/presentation-prefs/preferences";
 import {
   getBrowserPresentationPrefs,
   writeBrowserPresentationPrefs,
@@ -94,7 +95,11 @@ const AudienceHintSync = () => {
       return;
     }
     detached(
-      writeBrowserPresentationPrefs({ audienceHint }),
+      writeBrowserPresentationPrefs({
+        audienceHint,
+        // Signed out: nothing of the member's frame stays.
+        ...(status === "anonymous" && NO_FRAME_HINTS),
+      }),
       "app-providers.write-audience-hint",
     );
   }, [status]);

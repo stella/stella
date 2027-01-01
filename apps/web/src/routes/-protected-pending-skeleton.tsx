@@ -6,18 +6,21 @@ import { useTranslations } from "use-intl";
 
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
+  ArrowLeftIcon,
   HelpCircleIcon,
   NewChatIcon,
   PanelLeftIcon,
   PanelRightIcon,
+  XIcon,
 } from "@stll/ui/icons";
 import {
   resolveInspectorPaneWidth,
   shouldForceSidebarCollapsed,
+  SIDE_RAIL_CONTAINER_CLASS,
   SIDE_RAIL_WIDTH,
 } from "@stll/ui/inspector";
 import { inspectorPaneWidthCss } from "@stll/ui/pane-width";
-import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
+import { Skeleton } from "@stll/ui/skeleton";
 import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
@@ -43,6 +46,7 @@ import {
 } from "@/components/workspace-primary-nav";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
 import type { TranslationKey } from "@/i18n/types";
+import type { FrameHints } from "@/lib/account/presentation-prefs/preferences";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
@@ -84,7 +88,129 @@ const usePendingNavItems = (
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
 };
-const PINNED_ROW_KEYS = SKELETON_ROW_KEYS.slice(0, 3);
+
+// What never changes is one element each: the frame is part of every page's
+// first load.
+
+/** A name over a smaller line, where the sidebar is wide enough for text. */
+const PENDING_LINES = (
+  <div className="flex flex-1 flex-col gap-1">
+    <Skeleton className="h-3 w-28" />
+    <Skeleton className="h-2 w-20" />
+  </div>
+);
+
+/** The head of the page, and of the pane: the name on it is still to come. */
+const PENDING_HEAD = (
+  <div className={cn("flex items-center border-b px-4", TOOLBAR_ROW_HEIGHT)}>
+    <Skeleton className="h-4 w-40" />
+  </div>
+);
+
+const STRIP_CELL_CLASS = cn(
+  "flex w-full shrink-0 items-center justify-center border-b",
+  TOOLBAR_ROW_HEIGHT,
+);
+
+/** The rows the presentation cookie keeps, a letter each. */
+const keptRows = (
+  rows: string,
+  draw: (kind: string, key: string) => ReactElement,
+) => Array.from(rows, (kind, row) => draw(kind, String(row)));
+
+/**
+ * The sidebar's matters as many, in as many groups and with as much room under
+ * the unfolded one as they had, so the real ones are drawn over them.
+ */
+const pendingMatters = (
+  { matterRoom, matterRows }: FrameHints,
+  sidebarOpen: boolean,
+) =>
+  matterRows.match(/p+|r+/giu)?.map((group) => (
+    <div className="flex flex-col gap-1 p-2" key={group}>
+      <div className="-mb-1 flex h-8 items-center px-2">
+        {sidebarOpen && <Skeleton className="h-3 w-20" />}
+      </div>
+      {keptRows(group, (kind, key) => (
+        <div
+          className="flex h-8 items-center gap-2 px-2"
+          data-pending-place="matter"
+          key={key}
+          style={{ marginBottom: sidebarOpen && kind < "a" ? matterRoom : 0 }}
+        >
+          <Skeleton className="size-4 shrink-0 rounded-sm" />
+          {sidebarOpen && PENDING_LINES}
+        </div>
+      ))}
+    </div>
+  ));
+
+/** The inspector's strip: a row for each group's heading and each tab. It
+ *  keeps the edge beside the page, as in the real dock. */
+const pendingStrip = ({ paneStrip }: FrameHints) => (
+  <div className={SIDE_RAIL_CONTAINER_CLASS}>
+    <div className={STRIP_CELL_CLASS} data-pending-place="pane-toggle">
+      <DirectionalIcon className="size-4" icon={PanelRightIcon} />
+    </div>
+    <div className="min-h-0 flex-1 overflow-hidden">
+      {keptRows(paneStrip, (kind, key) => (
+        <div
+          className={cn(
+            STRIP_CELL_CLASS,
+            // A group keeps 4px above its heading and below its last tab.
+            kind === "g" && "border-b-0 pt-1 not-first:mt-1",
+          )}
+          data-strip-row={kind}
+          key={key}
+        >
+          <Skeleton className="size-5 rounded-sm" />
+        </div>
+      ))}
+    </div>
+    <div className={cn(STRIP_CELL_CLASS, "border-t border-b-0")}>
+      <NewChatIcon className="size-4" />
+    </div>
+  </div>
+);
+
+const PENDING_PANE = <div className="min-w-0 flex-1">{PENDING_HEAD}</div>;
+
+/** The inspector's dock until its code and tabs are there: the page load's
+ *  first paint and the loaded frame both draw it, so nothing changes between. */
+export const pendingDock = (hints: FrameHints, isOpen: boolean) => (
+  <div className="bg-muted-subtle text-muted-foreground flex h-full w-full">
+    {pendingStrip(hints)}
+    {isOpen && PENDING_PANE}
+  </div>
+);
+
+/**
+ * A phone shows the pane over the page, so it is there first too: Back, the
+ * file's mark and name and Close where the tab's header has them
+ * (`InspectorTabHeaderPending`), and the line of the row below.
+ */
+const PENDING_SHEET = (
+  <div
+    aria-hidden="true"
+    className="bg-background fixed inset-0 z-10 md:hidden"
+    data-slot="inspector-pending-sheet"
+  >
+    <div
+      className={cn(
+        "flex items-center gap-2 border-b ps-0.5 pe-4.75",
+        TOOLBAR_ROW_HEIGHT,
+      )}
+    >
+      <span className="grid size-11 shrink-0 place-items-center">
+        <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
+      </span>
+      <Skeleton className="size-3.5 shrink-0" />
+      <Skeleton className="h-4 w-32" />
+      <XIcon className="ms-auto size-3.5" />
+    </div>
+    <div className={cn("border-b", TOOLBAR_ROW_HEIGHT)} />
+  </div>
+);
 
 // Static, SSR-safe placeholder for the client-only `_protected` subtree.
 // Chrome that needs no data renders for real (the logo, the primary nav
@@ -209,18 +335,24 @@ function ProtectedPendingSkeletonContent({
   // there, which the server's paint knows from the address alone. Otherwise
   // the restore policy the authenticated frame applies, on the stored tabs:
   // the member's tab registry loads with that frame, and the store writes
-  // only tabs it would restore.
+  // only tabs it would restore. Until the member is known (the server's paint
+  // and its hydration) the presentation cookie says how the pane last stood.
   const paneRequested =
     inspectorOnEntry === "opens-page-tab" ||
-    (inspectorScope !== undefined &&
-      isPersistedInspectorPaneOpen(inspectorScope, countStoredInspectorTabs));
+    (inspectorScope === undefined
+      ? prefs.paneOpen
+      : isPersistedInspectorPaneOpen(inspectorScope, countStoredInspectorTabs));
+  // A window too narrow for both folds the sidebar beside an open pane; until
+  // its width is known, the cookie says whether it last did.
   const sidebarOpen =
     prefs.sidebarOpen &&
-    !shouldForceSidebarCollapsed({
-      expandedSidebarWidth: SIDEBAR_WIDTH_PX,
-      inspectorPaneOpen: paneRequested,
-      viewportWidth,
-    });
+    !(viewportWidth > 0
+      ? shouldForceSidebarCollapsed({
+          expandedSidebarWidth: SIDEBAR_WIDTH_PX,
+          inspectorPaneOpen: paneRequested,
+          viewportWidth,
+        })
+      : prefs.sideRail);
   const { groups, hasBell } = primaryNavLayout(navItems);
   const BellIcon = SIDEBAR_BELL.icon;
   const paneSize = {
@@ -300,24 +432,7 @@ function ProtectedPendingSkeletonContent({
           className="bg-sidebar-border my-2 h-px shrink-0"
           data-pending-place="separator"
         />
-        <div className="flex flex-col p-2">
-          <div className="flex h-8 items-center px-2">
-            {sidebarOpen && <Skeleton className="h-3 w-20" />}
-          </div>
-          <div className="flex flex-col gap-1">
-            {PINNED_ROW_KEYS.map((key) => (
-              <div className="flex h-8 items-center gap-2 px-2" key={key}>
-                <Skeleton className="size-4 shrink-0 rounded-sm" />
-                {sidebarOpen && (
-                  <div className="flex flex-1 flex-col gap-1">
-                    <Skeleton className="h-3 w-28" />
-                    <Skeleton className="h-2 w-20" />
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+        {pendingMatters(prefs, sidebarOpen)}
         <div className="flex-1" />
         <div className="flex flex-col gap-1 p-2" data-pending-place="foot">
           {hasBell && (
@@ -336,26 +451,15 @@ function ProtectedPendingSkeletonContent({
           </div>
           <div className="flex h-10 items-center gap-2 ps-0.5">
             <Skeleton className="size-7 shrink-0 rounded-full" />
-            {sidebarOpen && (
-              <div className="flex flex-1 flex-col gap-1">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-2 w-28" />
-              </div>
-            )}
+            {sidebarOpen && PENDING_LINES}
           </div>
         </div>
       </div>
 
       {/* Main content column: header bar (breadcrumb) + page body. */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div
-          aria-hidden={decoration}
-          className={cn(
-            "flex shrink-0 items-center gap-3 border-b px-4",
-            TOOLBAR_ROW_HEIGHT,
-          )}
-        >
-          <Skeleton className="h-4 w-40" />
+        <div aria-hidden={decoration} className="shrink-0">
+          {PENDING_HEAD}
         </div>
         <main
           className="flex min-h-0 flex-1 flex-col"
@@ -368,31 +472,13 @@ function ProtectedPendingSkeletonContent({
       {/* Reserve the member's pane while its code and tabs load. */}
       <div
         aria-hidden={decoration}
-        className={cn(
-          "bg-muted-subtle text-muted-foreground hidden shrink-0 flex-col border-s md:flex",
-          SIDE_RAIL_WIDTH,
-        )}
+        className={cn("hidden shrink-0 md:flex", SIDE_RAIL_WIDTH)}
         data-slot="inspector-pending-dock"
         style={paneWidth === undefined ? undefined : { width: paneWidth }}
       >
-        <div
-          className={cn(
-            "flex w-full shrink-0 items-center justify-center border-b",
-            TOOLBAR_ROW_HEIGHT,
-          )}
-        >
-          <DirectionalIcon className="size-4" icon={PanelRightIcon} />
-        </div>
-        <div className="flex-1" />
-        <div
-          className={cn(
-            "flex w-full shrink-0 items-center justify-center border-t",
-            TOOLBAR_ROW_HEIGHT,
-          )}
-        >
-          <NewChatIcon className="size-4" />
-        </div>
+        {pendingDock(prefs, paneRequested)}
       </div>
+      {paneRequested && content === undefined && PENDING_SHEET}
     </div>
   );
 }

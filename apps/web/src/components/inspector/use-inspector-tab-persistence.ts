@@ -11,6 +11,7 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorBroadcastScope } from "@/components/inspector/inspector-tabs-store";
+import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import type { PublicAudience } from "@/hooks/use-public-audience";
 import { useStorageOwner } from "@/lib/account/use-owner-scoped-state";
 
@@ -41,12 +42,14 @@ export const useInspectorTabPersistence = ({
   }, [organizationId, owner, userId]);
 
   // The authenticated shell already knows the scope. Reserve its saved layout
-  // while the storage-owner subscription is still hydrating; unknown tabs are
-  // not an empty inspector. Tab contents still restore through the owner gate.
-  if (owner.kind === "user" && owner.userId === userId) {
-    return false;
-  }
-  return readPersistedInspectorPaneOpen({ organizationId, userId });
+  // until the tabs are in the store; unknown tabs are not an empty inspector.
+  // The first render is always before that, whoever owns the storage: a frame
+  // that took it for empty would unfold the sidebar and slide it shut again.
+  // Tab contents still restore through the owner gate.
+  const isAttached = useInspectorScopeAttached({ organizationId, userId });
+  return (
+    !isAttached && readPersistedInspectorPaneOpen({ organizationId, userId })
+  );
 };
 
 const VISITOR_SEED_OWNER = "visitor";

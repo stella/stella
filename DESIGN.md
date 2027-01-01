@@ -556,6 +556,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SetupActionButton` `size`: `default`, `lg`
 - `SetupDocument` `clauseFocus`: `gone`, `hidden`, `shown`
 - `SetupFocus` `focus`: `gone`, `hidden`, `shown`
+- `SheetContent`, `SheetPopup` `entrance`: `motion`, `none`
 - `SheetContent`, `SheetPopup` `side`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `SheetContent`, `SheetPopup` `variant`: `default`, `inset`
 - `Sidebar` `collapsible`: `icon`, `none`, `offcanvas`
