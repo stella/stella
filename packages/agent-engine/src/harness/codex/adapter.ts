@@ -1,10 +1,10 @@
 import { panic, Result } from "better-result";
-import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
+import { removeFolder } from "@stll/concurrency/remove-folder";
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import { Temporal } from "@stll/time";
@@ -823,11 +823,10 @@ const gitConfigFor = async ({
   createDetached(options.onBackgroundError)(
     (async () => {
       await client.exited;
-      await rm(written.value.folder, {
-        recursive: true,
-        force: true,
-        maxRetries: 3,
-      });
+      const removed = await removeFolder(written.value.folder);
+      if (Result.isError(removed)) {
+        options.onBackgroundError(removed.error, "codex.git-config");
+      }
     })(),
     "codex.git-config",
   );

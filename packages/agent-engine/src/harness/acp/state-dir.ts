@@ -4,7 +4,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -16,6 +15,10 @@ import {
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_REASONING_EFFORTS,
 } from "@stll/api-contract/desktop-runner";
+import {
+  type FolderNotRemovedError,
+  removeFolder,
+} from "@stll/concurrency/remove-folder";
 import { Temporal } from "@stll/time";
 
 import type { HarnessProbe } from "../adapter";
@@ -45,17 +48,6 @@ export const makeProcessTempDir = (configDir: string): string => {
   mkdirSync(root, { recursive: true });
   return mkdtempSync(path.join(root, "run-"));
 };
-
-/**
- * Remove a process's temporary directory once it exited. A file the system
- * still holds (Windows) leaves it for `sweepTempDirs`.
- */
-export const removeTempDir = (dir: string): boolean =>
-  Result.isOk(
-    Result.try(() => {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-    }),
-  );
 
 const OWNER_FILE = "stella-owner.json";
 const OwnerSchema = v.object({
@@ -90,15 +82,28 @@ const ownerRuns = (dir: string): boolean => {
   return Result.isOk(Result.try(() => process.kill(pid, 0)));
 };
 
+type SweepTempDirsOptions = {
+  configDir: string;
+  nowMs: number;
+  /** Tests stand in for the disk. */
+  remove?: typeof removeFolder;
+};
+
 /**
  * Remove temporary directories a process left behind (a crash, a kill):
- * old ones whose process no longer runs.
+ * old ones whose process no longer runs. Each is tried once, as the next
+ * probe sweeps again; the answer is what stayed.
  */
-export const sweepTempDirs = (configDir: string, nowMs: number) => {
+export const sweepTempDirs = async ({
+  configDir,
+  nowMs,
+  remove = removeFolder,
+}: SweepTempDirsOptions): Promise<FolderNotRemovedError[]> => {
+  const left: FolderNotRemovedError[] = [];
   const root = path.join(configDir, TEMP_FOLDER);
   const entries = Result.try(() => readdirSync(root));
   if (Result.isError(entries)) {
-    return;
+    return left;
   }
   for (const entry of entries.value) {
     const dir = path.join(root, entry);
@@ -108,9 +113,13 @@ export const sweepTempDirs = (configDir: string, nowMs: number) => {
       nowMs - stat.value.mtimeMs > TEMP_LEFTOVER_MS &&
       !ownerRuns(dir)
     ) {
-      removeTempDir(dir);
+      const removed = await remove(dir, { limitMs: 0 });
+      if (Result.isError(removed)) {
+        left.push(removed.error);
+      }
     }
   }
+  return left;
 };
 
 const PROBE_FILE = "stella-probe.json";

@@ -11,6 +11,7 @@
     "./with-cleanup": "./src/with-cleanup.ts",
     "./with-timeout": "./src/with-timeout.ts",
     "./schedule-timeout": "./src/schedule-timeout.ts",
+    "./remove-folder": "./src/remove-folder.ts",
     "./sleep": "./src/sleep.ts",
     "./sleep-until-aborted": "./src/sleep-until-aborted.ts",
     "./event-loop": "./src/event-loop.ts",

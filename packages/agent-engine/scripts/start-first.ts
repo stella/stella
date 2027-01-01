@@ -1,7 +1,9 @@
 import { panic, Result } from "better-result";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { removeFolder } from "@stll/concurrency/remove-folder";
 
 import { findGit } from "../src/harness/codex/git-identity";
 
@@ -15,6 +17,9 @@ export const START_FIRST_LIMIT_MS = 30_000;
 
 /** Ends before the hook does, so a program that hangs is named. */
 const ALL_ENDED_LIMIT_MS = START_FIRST_LIMIT_MS - 5000;
+
+/** Ends before the hook does, also after a program that had to be stopped. */
+const REMOVAL_LIMIT_MS = 2000;
 
 /** What an answer repeats, by which it is known. */
 const REQUEST_ID = "first-start";
@@ -141,6 +146,7 @@ export const startFirst = async (programs: readonly ("git" | StandIn)[]) => {
     folder,
     signal: AbortSignal.timeout(ALL_ENDED_LIMIT_MS),
   };
+  let removed: Awaited<ReturnType<typeof removeFolder>>;
   try {
     for (const program of programs) {
       await (program === "git"
@@ -148,6 +154,8 @@ export const startFirst = async (programs: readonly ("git" | StandIn)[]) => {
         : startStandIn(program, starts));
     }
   } finally {
-    rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+    removed = await removeFolder(folder, { limitMs: REMOVAL_LIMIT_MS });
   }
+  // A program that failed is named first.
+  removed.unwrap("the folder of the first starts is removed");
 };

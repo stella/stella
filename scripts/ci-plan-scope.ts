@@ -1956,6 +1956,8 @@ export const OUTPUT_RULES = {
             "scripts/ci/check-powershell-scripts.ts",
             "packages/scripts/*",
             "packages/portable-path/*",
+            // Removing a folder that Windows still holds.
+            "packages/concurrency/src/remove-folder*.ts",
             "apps/api/scripts/lib/compiler-input-stamp*.ts",
             // The agent's process tree on Windows, which only runs there.
             "packages/agent-engine/src/harness/process-tree.ts",

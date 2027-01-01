@@ -21,7 +21,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { removeFolder } from "@stll/concurrency/remove-folder";
 import type { Fetcher } from "@stll/fetch";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
   AGY_CLI_VERSION,
@@ -90,7 +92,7 @@ const STORED_SIGN_IN = {
     existsSync(path.join(configDir, "signed-in")),
 };
 
-const cleanups: (() => void)[] = [];
+const cleanups: (() => Promise<void> | void)[] = [];
 const backgroundErrors: unknown[] = [];
 const startedTurns = createStartedTurns();
 // timeout: the first start of a program on a computer can take seconds.
@@ -101,7 +103,7 @@ afterEach(async () => {
   await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
-    cleanup();
+    await cleanup();
   }
 });
 
@@ -130,14 +132,8 @@ const harnessFor = (
   const root = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "stella-acp-")),
   );
-  cleanups.push(() => {
-    // Windows lets go of an ended program's files a moment later.
-    rmSync(root, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 200,
-    });
+  cleanups.push(async () => {
+    (await removeFolder(root)).unwrap();
   });
   const configDir = path.join(root, "agent-home");
   const workspaceDir = path.join(root, "workspace");
@@ -1416,7 +1412,10 @@ describe("ACP adapter over a stdio agent", () => {
     const name = process.platform === "win32" ? "TEMP" : "TMPDIR";
     const tempDir = startup().env[name] ?? "";
     expect(path.dirname(tempDir)).toBe(path.join(configDir, "stella-tmp"));
-    expect(existsSync(tempDir)).toBe(false);
+    await waitForExternalState({
+      description: "the agent's temporary directory is removed",
+      read: () => !existsSync(tempDir),
+    });
   });
 
   test("a steering agent takes a message into the running turn", async () => {

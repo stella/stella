@@ -25,6 +25,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
+import { removeFolder } from "@stll/concurrency/remove-folder";
 import { settledWithin } from "@stll/test-kit";
 
 import { backgroundTasksReach } from "../../../scripts/background-count";
@@ -92,16 +93,6 @@ const MCP_TOKEN = "run-token-123";
 const CACHE_DIR = path.join(tmpdir(), "stella-agent-package-cache");
 const INSTRUCTIONS = "Use the stella MCP server.";
 
-/** Windows lets go of an ended program's files a moment later. */
-const removeFolder = (folder: string) => {
-  rmSync(folder, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
-};
-
 /** Whether `value` names `folder`, however often its JSON escapes a `\`. */
 const namesFolder = (value: unknown, folder: string) => {
   const plain = (text: string) => text.replaceAll(/\\+/gu, "/");
@@ -114,7 +105,9 @@ const namesFolder = (value: unknown, folder: string) => {
  */
 const realFolder = (prefix: string) => {
   const folder = realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
-  cleanups.push(() => removeFolder(folder));
+  cleanups.push(async () => {
+    (await removeFolder(folder)).unwrap();
+  });
   return folder;
 };
 
@@ -131,7 +124,7 @@ const STRAY_ENVIRONMENT = {
   FAKE_KEEP: "1",
 };
 
-const cleanups: (() => void)[] = [];
+const cleanups: (() => Promise<void> | void)[] = [];
 const backgroundErrors: unknown[] = [];
 const startedTurns = createStartedTurns();
 // timeout: the first start of a program on a computer can take seconds.
@@ -142,7 +135,7 @@ afterEach(async () => {
   await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
-    cleanup();
+    await cleanup();
   }
 });
 
@@ -383,7 +376,9 @@ const storedMessages = async (
 /** The Codex adapter on the same stella tool calls, through its own fake. */
 const codexEvents = async (scenario: FakeCodexScenario) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-claude-codex-"));
-  cleanups.push(() => removeFolder(root));
+  cleanups.push(async () => {
+    (await removeFolder(root)).unwrap();
+  });
   const codexHome = path.join(root, "codex-home");
   mkdirSync(codexHome);
   const adapter = createCodexHarnessAdapter({
@@ -2139,7 +2134,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const claudeConfigDir = mkdtempSync(
       path.join(tmpdir(), "stella-claude-none-"),
     );
-    cleanups.push(() => removeFolder(claudeConfigDir));
+    cleanups.push(async () => {
+      (await removeFolder(claudeConfigDir)).unwrap();
+    });
     const harness = createClaudeCodeHarnessAdapter({
       launch: { executable: "/nonexistent/claude", args: [] },
       protocolLog: PROTOCOL_LOG_OFF,
@@ -3882,7 +3879,9 @@ describe("Claude Code skill folders", () => {
     const skill = skillFolder("fixture-skill");
     const odd = `${skill.path} (copy) [1]`;
     renameSync(skill.path, odd);
-    cleanups.push(() => removeFolder(odd));
+    cleanups.push(async () => {
+      (await removeFolder(odd)).unwrap();
+    });
     const { args, finished } = await startedWith([
       { name: skill.name, path: odd },
     ]);

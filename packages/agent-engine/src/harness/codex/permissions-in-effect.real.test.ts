@@ -1,16 +1,11 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { removeFolder } from "@stll/concurrency/remove-folder";
 import { createDetached } from "@stll/errors";
 
 import { FAKE_STELLA_SERVER } from "../../../scripts/fake-stella-turn";
@@ -244,14 +239,8 @@ describe.skipIf(executable === null)(
       async (_name, profile, spelled) => {
         const givenRoot = mkdtempSync(path.join(tmpdir(), "stella-folders-"));
         const root = realpathSync.native(givenRoot);
-        cleanups.push(() => {
-          // Windows lets go of an ended program's files a moment later.
-          rmSync(root, {
-            recursive: true,
-            force: true,
-            maxRetries: 10,
-            retryDelay: 200,
-          });
+        cleanups.push(async () => {
+          (await removeFolder(root)).unwrap();
         });
         const folder = (name: string) => {
           const created = path.join(root, name);

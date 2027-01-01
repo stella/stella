@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { isChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
+import { removeFolder } from "@stll/concurrency/remove-folder";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import type { Fetcher } from "@stll/fetch";
 import { Temporal } from "@stll/time";
@@ -72,7 +73,6 @@ import {
   probeKey,
   readCachedProbe,
   recordTempDirOwner,
-  removeTempDir,
   sweepTempDirs,
   tempEnvironment,
   writeCachedProbe,
@@ -193,6 +193,22 @@ type ConnectFailure = {
   message: string;
 };
 
+const TEMP_DIR_CONTEXT = "acp-agent.temp";
+
+/**
+ * Removes a temporary directory whose process has ended. One that stays is
+ * reported, and a later `sweepTempDirs` tries it again.
+ */
+const removeTempDir = async (
+  dir: string,
+  report: DetachedRejectionSink,
+): Promise<void> => {
+  const removed = await removeFolder(dir);
+  if (Result.isError(removed)) {
+    report(removed.error, TEMP_DIR_CONTEXT);
+  }
+};
+
 /** Spawn the agent and complete `initialize`. */
 const connect = async ({
   options,
@@ -229,7 +245,10 @@ const connect = async ({
   });
   if (Result.isError(started)) {
     if (tempDir !== null) {
-      removeTempDir(tempDir);
+      detached(
+        removeTempDir(tempDir, options.onBackgroundError),
+        TEMP_DIR_CONTEXT,
+      );
     }
     return Result.err({
       reason: "harness_unavailable",
@@ -241,7 +260,10 @@ const connect = async ({
     // Without its owner on record a later sweep could remove the folder
     // under the running process.
     await client.kill();
-    removeTempDir(tempDir);
+    detached(
+      removeTempDir(tempDir, options.onBackgroundError),
+      TEMP_DIR_CONTEXT,
+    );
     return Result.err({
       reason: "harness_unavailable",
       message: "The agent's temporary folder cannot be written.",
@@ -251,9 +273,9 @@ const connect = async ({
     detached(
       (async () => {
         await client.exited;
-        removeTempDir(tempDir);
+        await removeTempDir(tempDir, options.onBackgroundError);
       })(),
-      "acp-agent.temp",
+      TEMP_DIR_CONTEXT,
     );
   }
   const authorized =
@@ -743,7 +765,15 @@ const probe = async (
     });
   }
   const nowMs = Temporal.Now.instant().epochMilliseconds;
-  sweepTempDirs(options.configDir, nowMs);
+  createDetached(options.onBackgroundError)(
+    (async () => {
+      const left = await sweepTempDirs({ configDir: options.configDir, nowMs });
+      for (const error of left) {
+        options.onBackgroundError(error, TEMP_DIR_CONTEXT);
+      }
+    })(),
+    TEMP_DIR_CONTEXT,
+  );
   const { probeCacheMs, storedSignIn } = options.definition;
   const key =
     probeCacheMs > 0
