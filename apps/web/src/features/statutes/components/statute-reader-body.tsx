@@ -68,7 +68,7 @@ export const StatuteReaderBody = ({
     versionAnchors({
       blocks,
       version: statute,
-      wording: wordingToday(statute.country),
+      wording: wordingToday(statute),
     }),
   );
 

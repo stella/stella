@@ -6,7 +6,6 @@ import {
   isPublicCountry,
   type PublicCountrySurface,
 } from "@stll/api-contract/public-country-capability";
-import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
 import { statuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import {
@@ -16,7 +15,6 @@ import {
   windowDocumentText,
 } from "@stll/legal-ast/document-window";
 import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
-import { todayFor } from "@stll/time";
 
 import {
   caseLawStatuteCitationCountState,
@@ -45,7 +43,10 @@ import {
   readLegislationAmendments,
   readLegislationAmendmentSnapshot,
 } from "@/api/lib/legal-search/legislation-amendments";
-import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
+import {
+  legislationDocumentStatusDay,
+  legislationDocumentStatusToday,
+} from "@/api/lib/legal-search/legislation-current-version";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import {
   derivedAiLegislationSource,
@@ -104,6 +105,7 @@ export const readPublicLegislationHandler = async (
         language: legislationDocuments.language,
         documentType: legislationDocuments.documentType,
         status: legislationDocumentStatusToday,
+        statusDay: legislationDocumentStatusDay,
         effectiveDate: legislationDocuments.effectiveDate,
         versionValidFrom: legislationDocuments.versionValidFrom,
         versionValidTo: legislationDocuments.versionValidTo,
@@ -145,7 +147,6 @@ export const readPublicLegislationHandler = async (
       return null;
     }
 
-    const { country } = document;
     const work = {
       sourceId: document.sourceId,
       eli: document.eli,
@@ -159,7 +160,7 @@ export const readPublicLegislationHandler = async (
       work,
       direction: "incoming",
       limit: LEGISLATION_AMENDMENT_PAGE_MAX,
-      effectiveAfter: todayFor(legalDayTimeZone(country)).toString(),
+      effectiveAfter: document.statusDay,
     });
     const addresses = await readAmendmentAddresses(
       tx,

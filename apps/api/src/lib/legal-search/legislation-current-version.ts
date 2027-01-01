@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+
 import { legislationDocuments } from "@/api/db/schema";
 import {
   isVersionOfWorkAt,
@@ -25,3 +27,10 @@ export const isCurrentVersionOfWork = isVersionOfWorkAt(
 export const legislationDocumentStatusToday = legislationStatusToday(
   legislationVersionRef(legislationDocuments),
 );
+
+/**
+ * The day `legislationDocumentStatusToday` answers for, in the law's own
+ * country. A reader that tells "to come" from "ended" compares a window with
+ * this day, never with its own clock.
+ */
+export const legislationDocumentStatusDay = sql<string>`${legalDayAt(legislationDocuments.country)}::text`;

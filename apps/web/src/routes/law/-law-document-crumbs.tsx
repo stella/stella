@@ -150,6 +150,7 @@ export const LawDocumentCrumbs = ({ trail }: { trail: LawCrumbTrail }) => {
                       end={trail.end}
                       expression={trail.expression}
                       status={trail.status}
+                      statusDay={trail.statusDay}
                       validFrom={trail.validFrom}
                     />
                   </span>

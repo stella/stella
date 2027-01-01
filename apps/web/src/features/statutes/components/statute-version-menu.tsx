@@ -201,6 +201,7 @@ export const StatuteVersionList = ({
     const displayStatus = resolveStatuteDisplayStatus({
       end: legislationWindowEnd(version),
       status: version.status,
+      statusDay: version.statusDay,
       validFrom: version.versionValidFrom,
     });
     return { displayStatus, version };
@@ -262,6 +263,7 @@ export const StatuteVersionList = ({
                     end={legislationWindowEnd(version)}
                     expression={version}
                     status={version.status}
+                    statusDay={version.statusDay}
                     validFrom={version.versionValidFrom}
                   />
                 </span>

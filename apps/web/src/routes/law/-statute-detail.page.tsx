@@ -9,7 +9,6 @@ import {
 import { useTranslations } from "use-intl";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
-import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
@@ -851,7 +850,7 @@ type StatuteRouteLandingOptions = {
   /** Whether `blocks` is the whole act rather than its head. */
   complete: boolean;
   /** The consolidation, whose publisher's grammar its anchors are in. */
-  version: StatuteTextVersion;
+  version: StatuteTextVersion & Pick<PublicStatute, "statusDay">;
   exactJumpId: string | null;
   readerRef: RefObject<HTMLElement | null>;
   requestedJump: string | undefined;
@@ -894,7 +893,7 @@ function useStatuteRouteLanding({
         : routeHash,
       requestedJump,
       version,
-      wordingDay: wordingDay ?? legalToday(version.country),
+      wordingDay: wordingDay ?? version.statusDay,
     });
     if (landing.type === "wait") {
       return;

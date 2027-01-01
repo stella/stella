@@ -18,6 +18,7 @@ export const statuteLawCrumbTrailOf = ({
   documentType,
   country,
   status,
+  statusDay,
   versionValidFrom,
   versionValidTo,
   claimCutoff,
@@ -30,6 +31,7 @@ export const statuteLawCrumbTrailOf = ({
   | "title"
   | "country"
   | "status"
+  | "statusDay"
   | "versionValidFrom"
   | "versionValidTo"
   | "claimCutoff"
@@ -55,6 +57,7 @@ export const statuteLawCrumbTrailOf = ({
       }),
     },
     status,
+    statusDay,
     validFrom: versionValidFrom,
     end: legislationWindowEnd({
       versionValidTo,

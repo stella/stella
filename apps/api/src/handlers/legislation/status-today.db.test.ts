@@ -19,6 +19,8 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
+  legislationAmendments,
+  legislationAmendmentSnapshots,
   legislationDocuments,
   legislationSearchDocuments,
   legislationSources,
@@ -61,6 +63,10 @@ const INDEX_ID = corpusIndexId(GENERATION, "CZE");
 const FINGERPRINT = "a".repeat(64);
 const TERM = "stavovyfixture";
 
+// Postgres and the process read one clock here, so no run meets a midnight.
+const NOW = new Date("2026-12-01T12:00:00Z");
+setSystemTime(NOW);
+
 const daysFromToday = (days: number): string => legalDayFromToday("CZE", days);
 const today = daysFromToday(0);
 
@@ -101,6 +107,13 @@ const successor = seed(
 );
 /** Stamped `current`, but its window has not opened yet. */
 const upcoming = seed(WORK, "current", [daysFromToday(30), null], "historical");
+/** The one version of an act that has not taken effect at all. */
+const futureOnly = seed(
+  "https://example.test/eli/cz/sb/2030/1",
+  "current",
+  [daysFromToday(1), null],
+  "historical",
+);
 const repealed = seed(
   "https://example.test/eli/cz/sb/1990/1",
   "repealed",
@@ -141,6 +154,7 @@ const SEEDS = [
   predecessor,
   successor,
   upcoming,
+  futureOnly,
   ...statements.flatMap((version) => [
     version,
     seed(version.eli, version.stored, ["1995-01-01", null], version.stored),
@@ -343,11 +357,12 @@ test("only searches covering declared countries change keys at legal midnight", 
       );
     }
   } finally {
-    setSystemTime();
+    setSystemTime(NOW);
   }
 });
 
 afterAll(async () => {
+  setSystemTime();
   await client.close();
 });
 
@@ -361,6 +376,7 @@ describe("a version's status is read from its window on today's date", () => {
         "pages",
       );
       expect(read).toHaveProperty("status", expected);
+      expect(read).toHaveProperty("statusDay", today);
       if (version.validTo === null && version.claimCutoff !== undefined) {
         expect(read).toHaveProperty("claimCutoff", version.claimCutoff);
       } else {
@@ -393,6 +409,88 @@ describe("a version's status is read from its window on today's date", () => {
       })),
     );
   });
+
+  test("changes still to come are counted from the day of the status", async () => {
+    const tomorrow = daysFromToday(1);
+    const work = { sourceId, language: "cs", targetEli: successor.eli };
+    const db = drizzle({ client });
+    await db.insert(legislationAmendmentSnapshots).values({
+      ...work,
+      observedAt: NOW,
+      coverage: { type: "complete" },
+      channelSnapshots: [],
+    });
+    await db.insert(legislationAmendments).values(
+      [0, 1].map((days) => ({
+        ...work,
+        publisherId: `change-${String(days)}`,
+        amendingEli: `https://example.test/eli/cz/sb/2026/${String(days + 1)}`,
+        affectedAnchor: "par_1",
+        changeKind: "changed" as const,
+        effectiveType: "date" as const,
+        effectiveDate: daysFromToday(days),
+      })),
+    );
+    try {
+      // Prague's midnight falls between the read's first statement and the next.
+      setSystemTime(new Date("2026-12-01T22:59:59Z"));
+      const read = await readPublicLegislationHandler(
+        successor.id,
+        async (run) =>
+          await legislationDb(async (tx) => {
+            setSystemTime(new Date("2026-12-01T23:00:01Z"));
+            return await run(tx);
+          }),
+        "pages",
+      );
+      expect(read).toMatchObject({
+        statusDay: today,
+        pendingChanges: {
+          items: [{ effective: { type: "date", on: tomorrow } }],
+        },
+      });
+    } finally {
+      setSystemTime(NOW);
+    }
+  });
+
+  test.each([
+    { act: upcoming, shown: successor, work: "with a wording in force" },
+    { act: futureOnly, shown: futureOnly, work: "that is all to come" },
+  ])(
+    "no version to come is the one in force in a work $work",
+    async ({ act, shown }) => {
+      const page = await listStatuteVersionsHandler({
+        documentId: act.id,
+        query: {},
+        legislationDb,
+        surface: "pages",
+      });
+      if (!("items" in page)) {
+        panic("version list was refused");
+      }
+      const standing = page.items.map(
+        ({ id, isDefault, status, statusDay }) => ({
+          id,
+          isDefault,
+          status,
+          statusDay,
+        }),
+      );
+      expect(standing).toContainEqual({
+        id: act.id,
+        isDefault: act === shown,
+        status: "historical",
+        statusDay: today,
+      });
+      expect(standing.find(({ isDefault }) => isDefault)).toEqual({
+        id: shown.id,
+        isDefault: true,
+        status: shown.expected,
+        statusDay: today,
+      });
+    },
+  );
 
   test("the statute list shows the wording in force as current", async () => {
     const page = await listStatutesHandler({ country: "CZE" }, legislationDb);
