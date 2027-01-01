@@ -57,6 +57,7 @@ const fixture = (
   const success = (current: BackgroundReplayBatch): ReplayRunReport => ({
     visited: 1,
     keptObservation: 0,
+    unnamedPayloads: { packed: 0, other: 0 },
     writeOutcomes: { unchanged: 0, rewritten: 1, failed: 0 },
     unwritten: { "taken-down": 0, standing: 0 },
     outcomes: {
@@ -68,6 +69,7 @@ const fixture = (
       "not-written": 0,
       rejected: 0,
       "missing-payload": 0,
+      "payload-mismatch": 0,
       retryable: 0,
       failed: 0,
       "held-lost-citations": 0,

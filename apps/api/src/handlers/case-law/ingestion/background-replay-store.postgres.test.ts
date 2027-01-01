@@ -2118,7 +2118,7 @@ if (!databaseUrl || !enabled) {
               store,
               log: () => {},
               readStoredRaw: async () =>
-                new TextEncoder().encode("rejected fixture"),
+                new TextEncoder().encode("<html>stored decision</html>"),
               adapterFor: () => ({
                 ...registered,
                 reparseStoredRaw: () => ({

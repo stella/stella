@@ -2628,7 +2628,15 @@ export const completeReplayReceipt = async ({
           reason: REPLAY_KEPT_OBSERVATION_REASON,
           detail: "kept observation",
         } as const)
-      : { outcome: terminal.outcome, reason, detail: reason }),
+      : {
+          outcome: terminal.outcome,
+          reason,
+          // The reason column has no value of its own for these bytes.
+          detail:
+            report.outcome === REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH
+              ? `${report.outcome}: ${report.detail ?? report.replayedSourceRawS3Key ?? ""}`
+              : reason,
+        }),
   });
   return completion;
 };
@@ -2671,6 +2679,7 @@ const completesBackgroundApply = (
     case REPLAY_ROW_OUTCOME.NOT_WRITTEN:
     case REPLAY_ROW_OUTCOME.REJECTED:
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
+    case REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH:
     case REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE:
       return true;
     case REPLAY_ROW_OUTCOME.WOULD_APPLY:

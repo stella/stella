@@ -501,6 +501,11 @@ export const REPLAY_ROW_OUTCOME = {
   REJECTED: "rejected",
   /** The row names a stored payload that object storage does not hold. */
   MISSING_PAYLOAD: "missing-payload",
+  /**
+   * A stored object the row was read from does not hold the bytes its key
+   * names: nothing read from it is written, and the row keeps what it holds.
+   */
+  PAYLOAD_MISMATCH: "payload-mismatch",
   /** The pipeline reported a retryable failure; the walk holds here. */
   RETRYABLE: "retryable",
   /**

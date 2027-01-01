@@ -53,6 +53,7 @@ import {
   replayCaseLawSource,
   type ReplayCaseLawSourceOptions,
   type ReplayRowReport,
+  type ReplayRunReport,
   replaySingleRowReport,
   storedCitationsCurrent,
 } from "./replay";
@@ -165,6 +166,14 @@ const supersededReplayInput = (
 /** The preview event states a row without a field preview as null. */
 const fieldPreviewOf = (report: ReplayRowReport | undefined) =>
   report?.fieldPreview ?? null;
+
+/** What the run could not check of its stored objects, and what it refused. */
+const payloadChecksOf = ({ problems, unnamedPayloads }: ReplayRunReport) => ({
+  unnamedPayloads,
+  payloadMismatches: problems.flatMap(({ outcome, detail }) =>
+    outcome === REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH ? [detail] : [],
+  ),
+});
 
 // The runner always forwards its own (possibly absent) signal.
 type ForwardedReplaySignal = {
@@ -521,6 +530,7 @@ export const createBackgroundReplayRunner = ({
             outcomes: preview.report.outcomes,
             keptObservation: preview.report.keptObservation,
             rejections: preview.report.rejections,
+            ...payloadChecksOf(preview.report),
             // What the write would change: flags and lengths, never text.
             fieldPreview: fieldPreviewOf(reports.get(reportKey(batch))),
             // What the outcome does not cover, on every row.

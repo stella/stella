@@ -144,6 +144,7 @@ const startReplayFixtureStorage = () => {
 const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
   visited: 1,
   keptObservation: 0,
+  unnamedPayloads: { packed: 0, other: 0 },
   writeOutcomes: { unchanged: 0, rewritten: 1, failed: 0 },
   unwritten: { "taken-down": 0, standing: 0 },
   outcomes: {
@@ -155,6 +156,7 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
     "not-written": 0,
     rejected: 0,
     "missing-payload": 0,
+    "payload-mismatch": 0,
     retryable: 0,
     failed: 0,
     "held-lost-citations": 0,
@@ -1110,6 +1112,91 @@ if (!databaseUrl || !enabled) {
         fake.stop();
       }
     });
+
+    test.each(["dry-run", "enrolled"] as const)(
+      "a stored payload that is not the one its key names is refused, logged by row and key, and never retried (%s)",
+      async (mode) => {
+        const state = await fixture(3, mode);
+        const [refusedId] = state.ids;
+        if (refusedId === undefined) {
+          panic("Expected first fixture decision");
+        }
+        const decisions = async () =>
+          await db
+            .select()
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, state.source.id));
+        const before = await decisions();
+        const rawKey =
+          before.find(({ id }) => id === refusedId)?.sourceRawS3Key ??
+          panic("Expected the fixture's raw key");
+        const fake = startReplayFixtureStorage();
+        try {
+          await withSlots({
+            run: async ([slot]) => {
+              const logged: object[] = [];
+              await tick({
+                fixture: state,
+                slot,
+                maxRows: 1,
+                canonical: {
+                  ...canonicalReplay(),
+                  readStoredRaw: async () =>
+                    new TextEncoder().encode("<html>stored fixture"),
+                  onPreview: (_decisionId, record) => {
+                    logged.push(record);
+                  },
+                },
+              });
+              expect(logged).toEqual([
+                expect.objectContaining({
+                  event: "case_law.replay.preview",
+                  decisionId: refusedId,
+                  outcomes: expect.objectContaining({
+                    [REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH]: 1,
+                  }),
+                  payloadMismatches: [expect.stringContaining(rawKey)],
+                }),
+              ]);
+              expect(await decisions()).toEqual(before);
+              expect(
+                fake.requests.filter(({ method }) => method === "PUT"),
+              ).toHaveLength(0);
+              const batches = await db
+                .select()
+                .from(caseLawReplayBatches)
+                .where(eq(caseLawReplayBatches.firstDecisionId, refusedId));
+              expect(batches).toHaveLength(1);
+              expect(batches.at(0)).toMatchObject({
+                failed: 0,
+                retryAt: null,
+                failureCode: null,
+              });
+              if (mode === "enrolled") {
+                expect(
+                  await db
+                    .select({
+                      decisionId: caseLawReplayBlocked.decisionId,
+                      reason: caseLawReplayBlocked.reason,
+                      detail: caseLawReplayBlocked.detail,
+                    })
+                    .from(caseLawReplayBlocked)
+                    .where(eq(caseLawReplayBlocked.sourceId, state.source.id)),
+                ).toEqual([
+                  {
+                    decisionId: refusedId,
+                    reason: "raw-fidelity-lost",
+                    detail: expect.stringContaining(rawKey),
+                  },
+                ]);
+              }
+            },
+          });
+        } finally {
+          fake.stop();
+        }
+      },
+    );
 
     test("a row held until a complete observation ends blocked and is not attempted again past the retry backoff", async () => {
       const state = await fixture(3);
