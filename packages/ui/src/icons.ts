@@ -142,6 +142,15 @@ export const MoveToSideIcon: LucideIcon = /* @__PURE__ */ createLucideIcon(
   ],
 );
 
+// Leaves this app: another website, another program, the system's settings.
+// For the website that means leaving stella. The mark mirrors itself under
+// RTL, so the glyph is drawn only by it.
+// ownedBy: LeavesAppMark (packages/ui/src/components/leaves-app-mark.tsx)
+export { ArrowUpRightIcon as LeavesAppIcon } from "lucide-react";
+// Opens a page of stella in a new browser tab: a window with an arrow out of
+// it. The control's spoken name says "new tab" as well.
+export { ExternalLinkIcon as NewTabIcon } from "lucide-react";
+
 // Published glyphs remain available to package consumers even when no
 // repository component imports them.
 export { DollarSignIcon, ScissorsIcon } from "lucide-react";
@@ -236,7 +245,6 @@ export {
   EllipsisVerticalIcon,
   EqualIcon,
   EraserIcon,
-  ExternalLinkIcon,
   EyeIcon,
   FileAudioIcon,
   FileBadgeIcon,

@@ -355,6 +355,8 @@ export const NO_NATIVE_UI_REGISTRY = {
   landing: noNative("landing page sections"),
   "landing-shell": noNative("the landing layout and its pending pieces"),
   "layout-tokens": notComponent("inspector layout tokens"),
+  "leaves-app-drawing": notComponent("the size and line of the leaving arrow"),
+  "leaves-app-mark": noNative("the mark of a control that leaves the app"),
   list: noNative(
     "grouped settings rows; a plain <ul> or <ol> is ordinary markup",
   ),
@@ -910,6 +912,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   landing: webOnly("marketing sections for the website"),
   "landing-shell": webOnly("the landing layout of the web home screens"),
   // FlatList and SectionList still scroll and recycle the rows it draws.
+  "leaves-app-mark": webOnly(
+    "the phone draws the same arrow in its own direction-icons",
+  ),
   list: renderer("ListSurface and ListItem from @stll/ui/list", []),
   "list-shell": webOnly(
     "the web list's shell for loading views; the app's lists draw @stll/ui/list",

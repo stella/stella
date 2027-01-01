@@ -36,13 +36,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
+  ArrowRightIcon,
   BuildingIcon,
   DownloadIcon,
-  ExternalLinkIcon,
   PlusIcon,
   UploadIcon,
   UserIcon,
@@ -351,7 +352,7 @@ export function ContactsPage() {
                   />
                 }
               >
-                <ExternalLinkIcon />
+                <DirectionalIcon icon={ArrowRightIcon} />
                 <span className="@max-xl/selection:sr-only">
                   {t("common.open")}
                 </span>

@@ -12,7 +12,6 @@ import {
   AppWindowIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ExternalLinkIcon,
   FileTextIcon,
   GlobeIcon,
   PlusIcon,
@@ -20,6 +19,7 @@ import {
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ListItemStatus } from "@stll/ui/list";
 import {
   Popover,
@@ -998,11 +998,7 @@ const ReviewNotices = ({
           action={{ label: t("settings"), onPress: onOpenSettings }}
           description={`${t("stoppedNotice", {
             reason: t(STOP_REASON_KEYS[snapshot.stoppedReason]),
-          })}${
-            snapshot.stoppedReason === "notAvailable"
-              ? ` ${t("notAvailableHint")}`
-              : ""
-          }`}
+          })}${snapshot.stoppedReason === "notAvailable" ? ` ${t("notAvailableHint")}` : ""}`}
           title={t("review.stoppedTitle")}
         />
       )}
@@ -1382,7 +1378,7 @@ const DayEntriesSection = ({
   return (
     <RowsSection
       action={{
-        icon: ExternalLinkIcon,
+        icon: LeavesAppMark,
         kind: "button",
         label: t("review.openTimesheet"),
         onPress: onOpenTimesheet,

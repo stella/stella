@@ -1,7 +1,7 @@
 import type { ComponentProps, Ref } from "react";
 
 import { Button } from "@stll/ui/components/button";
-import { ExternalLinkIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 
 /** A button that opens a page of stella in the browser. */
 export const StellaLink = ({
@@ -19,6 +19,6 @@ export const StellaLink = ({
     variant={variant}
   >
     {children}
-    <ExternalLinkIcon />
+    <LeavesAppMark />
   </Button>
 );

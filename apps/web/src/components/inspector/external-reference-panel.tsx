@@ -17,7 +17,8 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { Heading } from "@stll/ui/heading";
-import { ExternalLinkIcon, SearchIcon } from "@stll/ui/icons";
+import { GlobeIcon, SearchIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -93,7 +94,7 @@ export const ExternalSourceLogo = ({
   }
 
   return (
-    <ExternalLinkIcon
+    <GlobeIcon
       className={cn("text-muted-foreground size-3.5 shrink-0", className)}
     />
   );
@@ -268,7 +269,7 @@ const ExternalPreviewUnavailable = ({
   return (
     <div className="flex flex-1 items-center justify-center p-6">
       <div className="max-w-sm text-center">
-        <ExternalLinkIcon className="text-muted-foreground mx-auto size-6" />
+        <GlobeIcon className="text-muted-foreground mx-auto size-6" />
         <p className="text-muted-foreground mt-3 text-sm">
           {t("inspector.external.unavailable")}
         </p>
@@ -280,7 +281,7 @@ const ExternalPreviewUnavailable = ({
             size="sm"
             variant="outline"
           >
-            <ExternalLinkIcon className="size-3.5" />
+            <LeavesAppMark className="size-3.5" />
             {t("inspector.external.openOriginal")}
           </Button>
         )}
@@ -462,7 +463,7 @@ const GenericExternalReferencePanel = ({
           size="xs"
           variant="ghost"
         >
-          <ExternalLinkIcon className="size-3.5" />
+          <LeavesAppMark className="size-3.5" />
           {t("inspector.external.openOriginal")}
         </Button>
       ),
@@ -601,7 +602,7 @@ const GenericExternalReferencePanel = ({
         <DialogPopup className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ExternalLinkIcon className="size-5" />
+              <LeavesAppMark className="size-5" />
               {t("inspector.external.confirmTitle")}
             </DialogTitle>
             <DialogDescription>
@@ -627,7 +628,7 @@ const GenericExternalReferencePanel = ({
               ]}
               main={
                 <Button onClick={openConfirmedExternal}>
-                  <ExternalLinkIcon className="size-4" />
+                  <LeavesAppMark className="size-4" />
                   {t("inspector.external.openLink")}
                 </Button>
               }

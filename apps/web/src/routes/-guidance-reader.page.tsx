@@ -3,8 +3,8 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import "@stll/decision-reader/reader.css";
-import { ExternalLinkIcon } from "@stll/ui/icons";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import { guidanceDocumentOptions } from "@/lib/legal/guidance-queries";
@@ -52,7 +52,7 @@ export function GuidanceReaderPage() {
               aria-label={`${t("guidance.openAtPublisher")} · ${guidance.issuer.name}`}
             >
               <bdi>{guidance.issuer.name}</bdi>
-              <ExternalLinkIcon className="size-4 shrink-0" />
+              <LeavesAppMark className="size-4 shrink-0" />
             </a>
           )}
           <p className="text-muted-foreground text-sm">

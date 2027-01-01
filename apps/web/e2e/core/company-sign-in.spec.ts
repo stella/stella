@@ -479,7 +479,10 @@ test(
     await page.goto(SSO_PAGE, { waitUntil: "commit" });
     await expect(page.getByText(CONNECTION).first()).toBeVisible(ready);
     const link = await page
-      .getByRole("link", { name: "Test sign-in", exact: true })
+      .getByRole("link", {
+        name: "Test sign-in Open in new tab",
+        exact: true,
+      })
       .getAttribute("href");
     if (link === null) {
       panic("The connection must have a sign-in link");
