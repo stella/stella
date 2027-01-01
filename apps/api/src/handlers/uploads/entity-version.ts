@@ -248,18 +248,14 @@ export const finalizeEntityVersion = async function* ({
   declaredMime,
   declaredSize,
   declaredSha256Hex,
-  purposeData: {
-    entityId,
-    expectedPropertyId,
-    expectedCurrentVersionId,
-    importSource,
-  },
+  purposeData,
   scanned,
   scanWarnings,
   uploadId,
   claimRequestId,
   promoteTmpObject,
 }: FinalizeEntityVersionProps) {
+  const { entityId, expectedCurrentVersionId } = purposeData;
   if (!expectedCurrentVersionId) {
     return versionWriteRejection("current-version-changed");
   }
@@ -346,11 +342,11 @@ export const finalizeEntityVersion = async function* ({
         encryption,
         sizeBytes: declaredSize,
         sha256Hex: declaredSha256Hex,
-        source: importSource ?? UPLOAD_DOCUMENT_SOURCE,
+        source: purposeData.importSource ?? UPLOAD_DOCUMENT_SOURCE,
         writePolicy: {
           type: "replace-current-file-from-version",
           uploaded: true,
-          expectedPropertyId,
+          expectedPropertyId: purposeData.expectedPropertyId,
           expectedCurrentVersionId,
         },
         savedRooms,
