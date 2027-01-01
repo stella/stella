@@ -235,6 +235,21 @@ test("a column's open menu outlives a write of the app frame", async () => {
   expect(item.isConnected).toBe(true);
 });
 
+test("a column's open menu outlives a new answer under it", async () => {
+  let controls: AnswerControls | undefined;
+  const view = renderFixture({
+    onAnswerControls: (next) => {
+      controls = next;
+    },
+  });
+  fireEvent.click(await waitFor(() => view.getByText(question.question)));
+  const item = await waitFor(() =>
+    view.getByRole("button", { name: en.aiColumns.runColumnPage }),
+  );
+  act(() => controls?.showPage(1, decisions.toReversed()));
+  expect(item.isConnected).toBe(true);
+});
+
 test("the selection action receives only selected decision ids and Clear empties its scope", async () => {
   const onRun = mock((_selectedIds: readonly string[]) => undefined);
   const view = renderFixture({ onRun });

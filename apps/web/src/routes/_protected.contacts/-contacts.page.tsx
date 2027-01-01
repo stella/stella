@@ -11,7 +11,6 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   createColumnHelper,
   createCoreRowModel,
-  flexRender,
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
@@ -69,6 +68,7 @@ import { EmptyScreen } from "@/components/empty-screen";
 import { ContactsPreview } from "@/components/empty-screen-scenes";
 import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSharedFlight, useSingleFlight } from "@/hooks/use-single-flight";
@@ -731,7 +731,7 @@ const ContactTableRow = ({
               stopsRowClick ? (event) => event.stopPropagation() : undefined
             }
           >
-            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+            {drawColumnPart(cell.column.columnDef.cell, cell.getContext())}
           </TableCell>
         );
       })}
