@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import path from "node:path";
 import * as v from "valibot";
 
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
@@ -1206,11 +1207,14 @@ const run = async (scenario: FakeAcpScenario) => {
   const held = new Map<string, string | number>();
   const workspace = process.env["FAKE_ACP_WORKSPACE"] ?? "";
   const unreadable = process.env["FAKE_ACP_UNREADABLE"] ?? "";
+  /** The start of a path in `folder`, as an agent here writes it in JSON. */
+  const inJson = (folder: string) =>
+    JSON.stringify(`${folder}${path.sep}`).slice(1, -1);
   const placed = (value: unknown): unknown =>
     JSON.parse(
       JSON.stringify(value)
-        .replaceAll("WORKSPACE", () => workspace)
-        .replaceAll("UNREADABLE", () => unreadable),
+        .replaceAll("WORKSPACE/", () => inJson(workspace))
+        .replaceAll("UNREADABLE/", () => inJson(unreadable)),
     );
   let permissions = 0;
   let session: unknown = undefined;

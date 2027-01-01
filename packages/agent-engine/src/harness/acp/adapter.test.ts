@@ -127,9 +127,17 @@ const harnessFor = (
     stdioMcpBridge?: readonly string[] | null;
   } = {},
 ) => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "stella-acp-")));
+  const root = realpathSync.native(
+    mkdtempSync(path.join(tmpdir(), "stella-acp-")),
+  );
   cleanups.push(() => {
-    rmSync(root, { recursive: true, force: true });
+    // Windows lets go of an ended program's files a moment later.
+    rmSync(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
   });
   const configDir = path.join(root, "agent-home");
   const workspaceDir = path.join(root, "workspace");
@@ -1405,7 +1413,8 @@ describe("ACP adapter over a stdio agent", () => {
     const { startup, configDir } = await run("blank_lines", {
       definition: { ownTempDir: true },
     });
-    const tempDir = startup().env["TMPDIR"] ?? "";
+    const name = process.platform === "win32" ? "TEMP" : "TMPDIR";
+    const tempDir = startup().env[name] ?? "";
     expect(path.dirname(tempDir)).toBe(path.join(configDir, "stella-tmp"));
     expect(existsSync(tempDir)).toBe(false);
   });

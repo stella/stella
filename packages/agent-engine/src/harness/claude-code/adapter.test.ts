@@ -20,7 +20,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -86,10 +86,37 @@ const FAKE_CODEX = path.join(
   import.meta.dir,
   "../../../scripts/fake-codex-app-server.ts",
 );
+const ON_WINDOWS = process.platform === "win32";
 const MCP_TOKEN = "run-token-123";
 /** The computer's package cache; the turn never creates it. */
 const CACHE_DIR = path.join(tmpdir(), "stella-agent-package-cache");
 const INSTRUCTIONS = "Use the stella MCP server.";
+
+/** Windows lets go of an ended program's files a moment later. */
+const removeFolder = (folder: string) => {
+  rmSync(folder, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
+};
+
+/** Whether `value` names `folder`, however often its JSON escapes a `\`. */
+const namesFolder = (value: unknown, folder: string) => {
+  const plain = (text: string) => text.replaceAll(/\\+/gu, "/");
+  return plain(JSON.stringify(value)).includes(plain(folder));
+};
+
+/**
+ * A new folder by its real path, as the desktop names one: Windows may name
+ * the temporary folder in its short form, macOS through a link.
+ */
+const realFolder = (prefix: string) => {
+  const folder = realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
+  cleanups.push(() => removeFolder(folder));
+  return folder;
+};
 
 /** Variables a stray shell or parent session could hand the CLI. */
 const STRAY_ENVIRONMENT = {
@@ -152,8 +179,7 @@ const harnessFor = (
     environment?: Readonly<Record<string, string>>;
   } = {},
 ) => {
-  const root = mkdtempSync(path.join(tmpdir(), "stella-claude-adapter-"));
-  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const root = realFolder("stella-claude-adapter-");
   const claudeConfigDir = path.join(root, "claude-config");
   const workspaceDir = path.join(root, "workspace");
   const logPath = path.join(root, "fake.log");
@@ -357,7 +383,7 @@ const storedMessages = async (
 /** The Codex adapter on the same stella tool calls, through its own fake. */
 const codexEvents = async (scenario: FakeCodexScenario) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-claude-codex-"));
-  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  cleanups.push(() => removeFolder(root));
   const codexHome = path.join(root, "codex-home");
   mkdirSync(codexHome);
   const adapter = createCodexHarnessAdapter({
@@ -402,7 +428,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const { events, startups, received, claudeConfigDir, workspaceDir } =
       await run("tool_calls");
     const [startup] = startups();
-    expect(startup?.cwd).toBe(realpathSync(workspaceDir));
+    expect(startup?.cwd).toBe(workspaceDir);
     expect(startup?.env).toEqual({
       CLAUDE_CONFIG_DIR: claudeConfigDir,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
@@ -2029,9 +2055,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
       // The exhausted model-specific window does not count.
       usageLimit: { resetsAt: "2099-10-28T14:00:00Z" },
     });
-    expect(harness.startups()[0]?.cwd).toBe(
-      realpathSync(harness.claudeConfigDir),
-    );
+    expect(harness.startups()[0]?.cwd).toBe(harness.claudeConfigDir);
     expect(
       carries(harness.startups()[0]?.args, "--no-session-persistence"),
     ).toBe(true);
@@ -2115,9 +2139,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const claudeConfigDir = mkdtempSync(
       path.join(tmpdir(), "stella-claude-none-"),
     );
-    cleanups.push(() =>
-      rmSync(claudeConfigDir, { recursive: true, force: true }),
-    );
+    cleanups.push(() => removeFolder(claudeConfigDir));
     const harness = createClaudeCodeHarnessAdapter({
       launch: { executable: "/nonexistent/claude", args: [] },
       protocolLog: PROTOCOL_LOG_OFF,
@@ -2155,7 +2177,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
       createClaudeCodeHarnessAdapter({
         launch: { executable: process.execPath, args: [] },
         protocolLog: PROTOCOL_LOG_OFF,
-        claudeConfigDir: path.join(process.env["HOME"] ?? "/", ".claude"),
+        claudeConfigDir: path.join(homedir(), ".claude"),
         environment: {},
         gracePeriodMs: 10,
         requestTimeoutMs: 10_000,
@@ -3307,7 +3329,9 @@ type SandboxFilesystem = v.InferOutput<typeof SandboxFilesystemSchema>;
  */
 const commandReads = (filesystem: SandboxFilesystem, target: string) => {
   const under = (entries: readonly string[] = []) =>
-    entries.some((entry) => target === entry || target.startsWith(`${entry}/`));
+    entries.some(
+      (entry) => target === entry || target.startsWith(`${entry}${path.sep}`),
+    );
   return !under(filesystem.denyRead) || under(filesystem.allowRead);
 };
 
@@ -3417,10 +3441,7 @@ describe("Claude Code full auto reads", () => {
   test("the turn's skill plugin stays readable, so its skills' links resolve", async () => {
     const layout = desktopLayout();
     const { harness } = layout;
-    const skillRoot = realpathSync(
-      mkdtempSync(path.join(tmpdir(), "stella-claude-skill-")),
-    );
-    cleanups.push(() => rmSync(skillRoot, { recursive: true, force: true }));
+    const skillRoot = realFolder("stella-claude-skill-");
     const skill = path.join(skillRoot, "fixture-skill");
     mkdirSync(skill);
     writeFileSync(
@@ -3519,10 +3540,7 @@ describe("Claude Code managed tools", () => {
 describe("Claude Code skill folders", () => {
   /** A real skill folder, outside the harness's own directories. */
   const skillFolder = (name: string) => {
-    const root = realpathSync(
-      mkdtempSync(path.join(tmpdir(), "stella-skill-folder-")),
-    );
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const root = realFolder("stella-skill-folder-");
     const folder = path.join(root, name);
     mkdirSync(path.join(folder, "scripts"), { recursive: true });
     writeFileSync(
@@ -3533,6 +3551,14 @@ describe("Claude Code skill folders", () => {
     return { name, path: folder };
   };
 
+  /** `C:\a\b` is `/c/a/b` in the CLI's rules. */
+  const inRules = (folder: string) =>
+    ON_WINDOWS
+      ? folder
+          .replace(/^[A-Z]:/iu, (drive) => `/${drive.charAt(0).toLowerCase()}`)
+          .replaceAll("\\", "/")
+      : folder;
+
   const contentsOf = (folder: string) =>
     readdirSync(folder, { recursive: true, encoding: "utf-8" }).toSorted();
 
@@ -3541,7 +3567,11 @@ describe("Claude Code skill folders", () => {
     skillFolders: HarnessTurnInput["skillFolders"],
     approvals: HarnessTurnInput["policy"]["approvals"] = "ask",
   ) => {
-    const harness = harnessFor("tool_calls");
+    // The links and rules of this computer. Full auto has its sandbox on
+    // macOS only.
+    const harness = harnessFor("tool_calls", {
+      platform: ON_WINDOWS && approvals !== "full_auto" ? "win32" : "darwin",
+    });
     const started = await harness.adapter.startTurn(
       turnInput(harness.workspaceDir, {
         skillFolders,
@@ -3574,7 +3604,8 @@ describe("Claude Code skill folders", () => {
     expect(path.dirname(path.dirname(plugin))).toBe(claudeConfigDir);
     const link = path.join(plugin, "skills", skill.name);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(readlinkSync(link)).toBe(skill.path);
+    // A junction on Windows may read back with a separator at its end.
+    expect(path.resolve(readlinkSync(link))).toBe(skill.path);
     expect(
       JSON.parse(
         readFileSync(
@@ -3618,7 +3649,7 @@ describe("Claude Code skill folders", () => {
     ]);
     expect(events.at(-1)?.type).toBe("turn.completed");
     // The notice carries no path of the member's computer.
-    expect(JSON.stringify(events)).not.toContain(harness.claudeConfigDir);
+    expect(namesFolder(events, harness.claudeConfigDir)).toBe(false);
   });
 
   test("a turn without skill folders has no plugin and no extra settings", async () => {
@@ -3704,9 +3735,9 @@ describe("Claude Code skill folders", () => {
     ]);
     const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
     expect(readdirSync(path.join(plugin, "skills"))).toEqual([skill.name]);
-    expect(readlinkSync(path.join(plugin, "skills", skill.name))).toBe(
-      skill.path,
-    );
+    expect(
+      path.resolve(readlinkSync(path.join(plugin, "skills", skill.name))),
+    ).toBe(skill.path);
     await finished();
   });
 
@@ -3718,8 +3749,14 @@ describe("Claude Code skill folders", () => {
       const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
       expect(JSON.parse(claudeArgValue(args, "--settings") ?? "null")).toEqual({
         permissions: {
-          allow: [`Read(/${plugin}/**)`, `Read(/${skill.path}/**)`],
-          deny: [`Edit(/${plugin}/**)`, `Edit(/${skill.path}/**)`],
+          allow: [
+            `Read(/${inRules(plugin)}/**)`,
+            `Read(/${inRules(skill.path)}/**)`,
+          ],
+          deny: [
+            `Edit(/${inRules(plugin)}/**)`,
+            `Edit(/${inRules(skill.path)}/**)`,
+          ],
           ask: ["mcp__stella"],
         },
       });
@@ -3727,25 +3764,30 @@ describe("Claude Code skill folders", () => {
     },
   );
 
-  test("in full auto the sandbox keeps writes to the cache and refuses the folder", async () => {
-    const skill = skillFolder("fixture-skill");
-    const { args, finished } = await startedWith([skill], "full_auto");
-    const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
-    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "null")).toEqual({
-      sandbox: {
-        enabled: true,
-        failIfUnavailable: true,
-        autoAllowBashIfSandboxed: true,
-        allowUnsandboxedCommands: true,
-        filesystem: { allowWrite: [CACHE_DIR], denyWrite: [skill.path] },
-      },
-      permissions: {
-        allow: [`Read(/${plugin}/**)`, `Read(/${skill.path}/**)`],
-        deny: [`Edit(/${plugin}/**)`, `Edit(/${skill.path}/**)`],
-      },
-    });
-    await finished();
-  });
+  // `SANDBOX_PLATFORMS` holds macOS only, so no rule of a full auto turn ever
+  // names a Windows path.
+  test.skipIf(ON_WINDOWS)(
+    "in full auto the sandbox keeps writes to the cache and refuses the folder",
+    async () => {
+      const skill = skillFolder("fixture-skill");
+      const { args, finished } = await startedWith([skill], "full_auto");
+      const plugin = claudeArgValue(args, "--plugin-dir") ?? "";
+      expect(JSON.parse(claudeArgValue(args, "--settings") ?? "null")).toEqual({
+        sandbox: {
+          enabled: true,
+          failIfUnavailable: true,
+          autoAllowBashIfSandboxed: true,
+          allowUnsandboxedCommands: true,
+          filesystem: { allowWrite: [CACHE_DIR], denyWrite: [skill.path] },
+        },
+        permissions: {
+          allow: [`Read(/${plugin}/**)`, `Read(/${skill.path}/**)`],
+          deny: [`Edit(/${plugin}/**)`, `Edit(/${skill.path}/**)`],
+        },
+      });
+      await finished();
+    },
+  );
 
   test("in full auto, skill folder rules the CLI does not apply stop the turn before its prompt", async () => {
     const skill = skillFolder("fixture-skill");
@@ -3840,7 +3882,7 @@ describe("Claude Code skill folders", () => {
     const skill = skillFolder("fixture-skill");
     const odd = `${skill.path} (copy) [1]`;
     renameSync(skill.path, odd);
-    cleanups.push(() => rmSync(odd, { recursive: true, force: true }));
+    cleanups.push(() => removeFolder(odd));
     const { args, finished } = await startedWith([
       { name: skill.name, path: odd },
     ]);
@@ -3879,7 +3921,7 @@ describe("Claude Code skill folders", () => {
     expect(claudeArgValue(args, "--setting-sources")).toBe("");
     expect(carries(args, "--strict-mcp-config")).toBe(true);
     expect(carries(args, "--plugin-dir")).toBe(false);
-    expect(JSON.stringify(args)).not.toContain(harness.workspaceDir);
+    expect(namesFolder(args, harness.workspaceDir)).toBe(false);
     for await (const _event of started.value.events) {
       // Drained.
     }
@@ -3903,7 +3945,7 @@ describe("Claude Code skill folders", () => {
     }
     await started.value.dispose();
 
-    expect(JSON.stringify(events)).not.toContain(skill.path);
+    expect(namesFolder(events, skill.path)).toBe(false);
     expect(JSON.stringify(events)).not.toContain("Licensed");
     expect(toolCompletions(events)).toEqual([
       expect.objectContaining({
