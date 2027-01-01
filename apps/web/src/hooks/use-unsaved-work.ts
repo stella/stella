@@ -142,8 +142,9 @@ type OwnShare = {
 
 /** What a sign-out or another organization does about the work. */
 type SettleForSession =
-  /** Saves without asking; true once nothing is left unsaved. */
-  | { type: "save"; save: () => Promise<boolean> }
+  /** Saves without asking; true once nothing is left unsaved. While `canSave`
+   *  says no, the other guard of the same editor asks about the work. */
+  | { type: "save"; save: () => Promise<boolean>; canSave?: () => boolean }
   /** Another guard of the same editor saves this work too. */
   | { type: "covered" };
 
@@ -169,6 +170,10 @@ type UnsavedWorkGuard =
   // the destination, because navigations that overlap share its answer.
   | ({
       guard: "decide-navigation";
+      /** Work that is stored but not finished. Navigation and a session change
+       *  settle it too; closing the page loses nothing of it, so nobody is
+       *  asked there. */
+      isUnfinished?: ReadDirty | undefined;
       leavesWork?: LeavesWork;
       onSessionChange: SettleForSession;
       shouldBlockNavigation: SettleWork;
@@ -260,10 +265,10 @@ const shouldBlockFor = ({
         (shouldBlockNavigation?.() ?? true);
     }
     case "decide-navigation": {
-      const { isDirty, leavesWork } = options;
+      const { isDirty, isUnfinished, leavesWork } = options;
       const settle = shareSettlement(
         options.shouldBlockNavigation,
-        () => isDirty || isDirtyNow(),
+        () => isDirty || isDirtyNow() || isUnfinished?.() === true,
       );
       return async (move) =>
         leavesWork?.(move) === false ? false : await settle();
@@ -311,6 +316,20 @@ const useOpenWork = (
       ? readOwnShare(options.isOwnWork)
       : options.isDirty || isDirtyNow(),
   );
+  const isUnsettled = useLatestCallback(() => {
+    if (
+      options.guard !== "confirm-navigation" &&
+      options.onSessionChange?.type === "save" &&
+      options.onSessionChange.canSave?.() === false
+    ) {
+      return false;
+    }
+    return (
+      isUnsaved() ||
+      (options.guard === "decide-navigation" &&
+        options.isUnfinished?.() === true)
+    );
+  });
   const isLeavingUnsaved = useLatestCallback(() => {
     const isSettled =
       options.guard === "confirm-navigation" &&
@@ -332,14 +351,14 @@ const useOpenWork = (
       case "itself":
         return registerOpenWork({ asks, isUnsaved: isLeavingUnsaved, ask });
       case "when-not-saved":
-        return registerOpenWork({ asks, isUnsaved, save });
+        return registerOpenWork({ asks, isUnsaved: isUnsettled, save });
       case "with-the-rest":
         return registerOpenWork({ asks, isUnsaved });
       default:
         asks satisfies never;
         return panic(`Unhandled way to ask: ${String(asks)}`);
     }
-  }, [ask, asks, isLeavingUnsaved, isUnsaved, save]);
+  }, [ask, asks, isLeavingUnsaved, isUnsaved, isUnsettled, save]);
 
   const holdsTypedText = HOLDS_TYPED_TEXT[options.surface];
   useExternalSyncEffect(
@@ -391,7 +410,10 @@ export const useUnsavedWork = (
         ? false
         : await shouldBlock(move),
     enableBeforeUnload: () => isAskedOnClose(surface) && isLostOnClose(),
-    disabled: !isDirty && !reportsLate,
+    disabled:
+      !isDirty &&
+      !reportsLate &&
+      (guard !== "decide-navigation" || options.isUnfinished === undefined),
     withResolver: guard === "confirm-navigation",
   });
 

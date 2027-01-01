@@ -141,7 +141,12 @@ export type UseDocxSessionFinishOptions = {
   >;
   editSession: Pick<
     EditSession,
-    "finalize" | "isDirty" | "state" | "explainBlockedSave"
+    | "explainBlockedSave"
+    | "finalize"
+    | "finalizeStored"
+    | "holdsStoredEdit"
+    | "isDirty"
+    | "state"
   >;
   editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
@@ -156,6 +161,9 @@ export type UseDocxSessionFinishOptions = {
   previewFile: DocxPreviewFile | null;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 };
+
+/** Closing the document, or going on to where the editor cannot stay. */
+type LeaveWay = "close" | "go on";
 
 /**
  * Ends the active session: finalize saves the document and creates a version
@@ -187,19 +195,20 @@ export const useDocxSessionFinish = ({
 
   // The server owns the no-change decision. A resumed checkpoint can
   // contain edits even when this particular editor hasn't received input.
-  const commit = async (): Promise<boolean> => {
+  const commitWith = async <T>(finish: () => Promise<T>): Promise<T | null> => {
     const result = await Result.tryPromise({
-      try: holdingSharepointSave(entityId, finalizeActiveSession),
+      try: holdingSharepointSave(entityId, finish),
       catch: (error) => error,
     });
     if (Result.isError(result)) {
       notifyUserError(result.error, t("common.networkError"), {
         id: finishNoticeId(fieldId),
       });
-      return false;
+      return null;
     }
     return result.value;
   };
+  const commit = async () => (await commitWith(finalizeActiveSession)) ?? false;
 
   const { leaveUnwritten, reportStorageFull } = useUnwrittenLeave({
     commit,
@@ -212,7 +221,10 @@ export const useDocxSessionFinish = ({
   // The document can change while the leave waits.
   const isDirtyNow = useLatestCallback(() => isDirty);
 
-  const finalize: FinishAfterDrain = async (prepare) => {
+  const finalize = async (
+    prepare: Parameters<FinishAfterDrain>[0],
+    way: LeaveWay,
+  ): Promise<boolean | "ended"> => {
     const count = pendingSuggestionCount(entityId);
     if (count > 0) {
       stellaToast.info(t("docxReview.finalizePendingNote", { count }));
@@ -230,6 +242,24 @@ export const useDocxSessionFinish = ({
       cancelCollaboration();
       onClose();
       return true;
+    }
+
+    // Stored text needs no other save: a refused one would keep a copy of what
+    // the server has.
+    if (way === "go on" && editSession.holdsStoredEdit()) {
+      // An earlier, refused finish may have left other text here.
+      finalizedBufferRef.current = null;
+      const outcome = await commitWith(editSession.finalizeStored);
+      if (outcome === "finished") {
+        hasSessionChangesRef.current = false;
+      }
+      if (outcome === "ended") {
+        // No version has the stored text, whoever typed it and when.
+        hasSessionChangesRef.current = true;
+      }
+      return outcome === "ended"
+        ? outcome
+        : outcome === "finished" || outcome === "left to the server";
     }
 
     const ref = editorRef.current;
@@ -326,7 +356,7 @@ export const useDocxSessionFinish = ({
         },
         leave,
       ),
-    handleFinalize: async () => {
+    handleFinalize: async (way: LeaveWay = "close") => {
       if (state.status === "released" && state.reason === "ended") {
         // The server has the person's text, and there is no session to finish.
         onClose();
@@ -336,15 +366,21 @@ export const useDocxSessionFinish = ({
         ? waitForDecisions(entityId)
         : undefined;
       const draft = activeDraft(state);
-      return await finishAfterCheckpoints(
-        draft === null
-          ? finalize
-          : // Its last save is part of the finish: an editor that leaves during
-            // that save leaves the draft to the version as well.
-            async (prepare) =>
-              await finishDocxDraft(draft, async () => await finalize(prepare)),
-        decisions,
-      );
+      const edit = { hasEnded: false };
+      const finishBy = async (by: LeaveWay) =>
+        await finishAfterCheckpoints(async (prepare) => {
+          const end = async () => await finalize(prepare, by);
+          // Its last save is part of the finish: an editor that leaves during
+          // that save leaves the draft to the version as well.
+          const left = await (draft === null
+            ? end()
+            : finishDocxDraft(draft, end));
+          edit.hasEnded = left === "ended";
+          return left === true;
+        }, decisions);
+      const left = await finishBy(way);
+      // Nobody makes a version of that text any more: a save keeps the copy.
+      return edit.hasEnded ? await finishBy("close") : left;
     },
   };
 };

@@ -6,7 +6,7 @@
       "behaviour": "The last inspector slot waits for an acknowledged save before releasing its editor.",
       "status": "active",
       "file": "../web/src/components/docx/docx-editor-host-store.ts",
-      "search": "await actions.leave()",
+      "search": "await leave()",
       "replace": "true",
       "scenario": {
         "file": "../web/src/components/docx/docx-editor-host.logic.test.ts",

@@ -11,9 +11,9 @@ import type { InspectorTabsStore } from "@/components/inspector/inspector-store-
 import { createInspectorTabsSlice } from "@/components/inspector/inspector-tabs-slice";
 
 import {
+  finishDocxEditorNow,
   finishReleasedDocxEditors,
   requestDocxEditorLeave,
-  retryDocxEditorRelease,
   useDocxEditorHostStore,
 } from "./docx-editor-host-store";
 import {
@@ -583,7 +583,7 @@ describe("every last DOCX slot finishes through the mounted editor", () => {
             expect(current()?.releasedAt).toBe("failed");
             expect(current()?.hostActionsRef).toBe(entry.hostActionsRef);
             entry.hostActionsRef.current.leave = async () => true;
-            await retryDocxEditorRelease(hostKey);
+            await finishDocxEditorNow(hostKey);
           }
           expect(current()).toBeUndefined();
         } finally {
