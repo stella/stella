@@ -194,10 +194,13 @@ const nextPaint = async (page: Page) => {
 
 /**
  * A matter's tabs name its layout, which its placeholder is drawn from. And
- * the session's second factor is asked for again before a page is entered:
- * until that is answered, the previous page rightly stays.
+ * what the session may open is asked before a page is entered, its second
+ * factor again each time: until that is answered, the previous page rightly
+ * stays. The first page asks for professional use once, which can be after its
+ * network was idle for a moment.
  */
-const NEVER_HELD = /\/v1\/(?:views\/|me\/two-factor-requirement)/u;
+const NEVER_HELD =
+  /\/v1\/(?:views\/|me\/(?:professional-use|two-factor-requirement))/u;
 
 /**
  * The lists every test's work shows up in: the sidebar's matters, the audit
