@@ -1525,6 +1525,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   // resolver rules and certificate, a method log) apply only with `1`; the
   // sidecar build replaces it with "0", so release builds have none.
   "STELLA_BROWSER_TEST_HOOKS",
+  // Opt-out for Linux desktop debugging: `1` skips disabling core dumps and
+  // marking the process non-dumpable at startup
+  // (apps/desktop/src-tauri/src/process_hardening.rs).
+  "STELLA_ALLOW_CORE_DUMPS",
   "STELLA_API_KEY",
   "STELLA_DESKTOP_ALLOWED_API_BASE_URLS",
   "STELLA_DESKTOP_ALLOWED_ORIGINS",
