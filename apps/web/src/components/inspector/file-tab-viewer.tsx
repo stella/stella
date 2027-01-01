@@ -710,6 +710,7 @@ const FileTabViewerComponent = ({
   const handleDownload = () => {
     detached(
       downloadTabFile({
+        content: "screen",
         target: desktopEditTarget
           ? {
               ...desktopEditTarget,

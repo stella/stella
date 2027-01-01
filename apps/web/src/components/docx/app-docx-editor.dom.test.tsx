@@ -15,6 +15,7 @@ import {
   storeEditorDocument,
   writeDocumentCopy,
 } from "./editor-snapshot";
+import type { CopyWriter } from "./editor-snapshot";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
@@ -370,8 +371,18 @@ test.each(letters)(
     const writer: Pick<
       DocxEditorRef,
       "getDocument" | "hasPendingChanges" | "save"
-    > = {
+    > &
+      CopyWriter = {
       getDocument: editor.getDocument,
+      getEditor: () => ({
+        getDocx: async (options) =>
+          (await editor.getEditor()?.getDocx({
+            ...options,
+            onSerializationPath: (path) => {
+              paths.push(path);
+            },
+          })) ?? null,
+      }),
       hasPendingChanges: editor.hasPendingChanges,
       save: async (options) =>
         await editor.save({

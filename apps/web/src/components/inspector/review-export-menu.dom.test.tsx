@@ -1,16 +1,25 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic, Result } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import type { REVIEW_EXPORT_FORMATS } from "@stll/api-contract/document-review";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import type { CounterpartyExportTarget } from "@/components/inspector/review-export-menu";
+import type { DownloadQuestion } from "@/lib/files/word-download";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
-const { observeDocumentDownloads } =
+const { downloadDocxFixture, downloadedDocumentXml, observeDocumentDownloads } =
   await import("@/testing/download-docx.test-fixtures");
+const { observeDownloads } =
+  await import("@/testing/browser-download.test-fixtures");
+const { registerDownloadVisit } = await import("@/lib/files/word-download");
+const { readWordDownload } = await import("@/lib/files/read-word-download");
+const { useActiveDocxStore } =
+  await import("@/components/ai-suggestions/active-docx-store");
 const originalFetch = globalThis.fetch;
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
@@ -104,6 +113,65 @@ test("the counterparty gets the reviewed document's own bytes, and nothing is re
     `/v1/files/${MATTER}/url/${FIELD}?purpose=download`,
     STORED_FILE,
   ]);
+});
+
+test("a contract being edited goes to the counterparty as on the screen, after the question about its changes", async () => {
+  const shown = await downloadDocxFixture("Agreed wording");
+  const zip = await ZipArchive.read(shown);
+  const body = await zip.entry("word/document.xml")?.text();
+  const change = `<w:p><w:ins w:id="7" w:author="Reviewer" w:date="2026-01-05T10:00:00Z"><w:r><w:t>Still open</w:t></w:r></w:ins></w:p>`;
+  zip.set(
+    "word/document.xml",
+    (body ?? panic("The fixture has no body")).replace(
+      "</w:body>",
+      () => `${change}</w:body>`,
+    ),
+  );
+  const { buffer } = await zip.generate();
+  const { registerEditor, unregisterEditor } = useActiveDocxStore.getState();
+  const token = registerEditor("document", FIELD, {
+    editorRef: { current: null },
+    readDownload: async () => Result.ok({ type: "screen", buffer }),
+    requestEditMode: async () => panic("Unexpected edit request"),
+    editable: true,
+  });
+  using downloads = observeDownloads();
+  const questions: DownloadQuestion[] = [];
+  const close = registerDownloadVisit(
+    (question) => {
+      if (question) {
+        questions.push(question);
+      }
+    },
+    () => panic("The file could not be checked"),
+    readWordDownload,
+  );
+  try {
+    const { requests, view } = openMenu({
+      ...CONTRACT,
+      fileName: "Lease agreement.docx",
+    });
+    fireEvent.click(
+      await view.findByRole("menuitem", { name: "Download for counterparty" }),
+    );
+    await waitFor(() => expect(questions).toHaveLength(1));
+    expect(downloads.clicks).toHaveLength(0);
+    questions.at(0)?.answer(true);
+    await waitFor(() => expect(downloads.clicks).toHaveLength(1));
+
+    const xml = await downloadedDocumentXml(
+      downloads.singleBlob("Lease agreement.docx"),
+    );
+    expect(xml).toContain("Agreed wording");
+    expect(xml).toContain("Still open");
+    // The server allows and records it; its stored file is not read.
+    expect(requests).toEqual([
+      `/v1/files/${MATTER}/url/${FIELD}?purpose=download`,
+    ]);
+  } finally {
+    close();
+    unregisterEditor("document", FIELD, token);
+  }
 });
 
 const FORMAT_ITEMS = {

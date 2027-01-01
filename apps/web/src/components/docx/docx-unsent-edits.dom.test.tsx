@@ -623,11 +623,14 @@ test("a copy that cannot be written says so and leaves the text on screen", asyn
   const download = await readyButton(messages.common.downloadCopy);
   // The editor replaces its ref as its state changes, so nothing may run
   // between the stand-in and the press that reads it.
-  const save = spyOn(shared.editor(), "save").mockResolvedValue(null);
+  const write = spyOn(
+    shared.editor().getEditor() ?? panic("The editor has no document"),
+    "getDocx",
+  ).mockResolvedValue(null);
   fireEvent.click(download);
 
   await screen.findByText(messages.folio.downloadCopyFailedTitle);
-  expect(save).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(1);
   expectKept(shared);
   screen.getByText(messages.folio.unsentNewerVersion);
 });

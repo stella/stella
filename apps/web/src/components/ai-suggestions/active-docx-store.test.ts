@@ -17,6 +17,7 @@
 
 import { createRef } from "react";
 
+import { Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { DocxEditorRef } from "@stll/folio-react";
@@ -26,9 +27,12 @@ import {
   useActiveDocxStore,
 } from "@/components/ai-suggestions/active-docx-store";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
+import type { DocxDownloadSource } from "@/components/docx/use-docx-download-source";
 
 const makeRegistration = () => ({
   editorRef: createRef<DocxEditorRef | null>(),
+  readDownload: async (): Promise<DocxDownloadSource> =>
+    Result.ok({ type: "version", fieldId: "fld_1" }),
   requestEditMode: async (): Promise<DocxEditModeResult> => ({
     type: "editing",
   }),

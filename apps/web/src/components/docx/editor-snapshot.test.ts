@@ -142,16 +142,18 @@ test("a copy while checking keeps the original unless the editor holds work", as
     changed: false,
   };
   const written = new ArrayBuffer(8);
-  let saves = 0;
+  let copies = 0;
   const editor = {
     hasPendingChanges: () => false,
-    save: async () => {
-      saves++;
-      return written;
-    },
+    getEditor: () => ({
+      getDocx: async () => {
+        copies++;
+        return written;
+      },
+    }),
   };
   expect(await writeDocumentCopy(editor, source)).toBe(source.buffer);
-  expect(saves).toBe(0);
+  expect(copies).toBe(0);
   expect(await writeDocumentCopy(editor, { ...source, changed: true })).toBe(
     written,
   );
@@ -161,5 +163,8 @@ test("a copy while checking keeps the original unless the editor holds work", as
       source,
     ),
   ).toBe(written);
-  expect(saves).toBe(2);
+  expect(copies).toBe(2);
+  expect(
+    await writeDocumentCopy({ ...editor, getEditor: () => null }),
+  ).toBeNull();
 });

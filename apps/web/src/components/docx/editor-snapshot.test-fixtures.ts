@@ -1,4 +1,5 @@
 import type {
+  CopyWriter,
   SnapshotEditor,
   SnapshotRecord,
   UnwrittenText,
@@ -17,9 +18,14 @@ export const neverUnwritten = async (): Promise<UnwrittenText> =>
   await Promise.reject(new Error("The document was written"));
 
 /** An editor holding changes it writes, and has written, once `save` answers. */
-export const changedEditor = (save: SnapshotEditor["save"]): SnapshotEditor => {
+export const changedEditor = (
+  save: SnapshotEditor["save"],
+): SnapshotEditor & CopyWriter => {
   let isWritten = false;
   return {
+    getEditor: () => ({
+      getDocx: async () => await save({ selective: false }),
+    }),
     hasPendingChanges: () => !isWritten,
     save: async (options) => {
       const buffer = await save(options);
@@ -43,7 +49,7 @@ export const createTypingEditor = ({ writing }: TypingEditorOptions = {}) => {
   let text = "";
   let written = "";
   let isOnPage = true;
-  const editor: SnapshotEditor = {
+  const editor: SnapshotEditor & CopyWriter = {
     hasPendingChanges: () => isOnPage && text !== written,
     save: async () => {
       const taken = text;
@@ -55,6 +61,15 @@ export const createTypingEditor = ({ writing }: TypingEditorOptions = {}) => {
       }
       return new TextEncoder().encode(taken).buffer;
     },
+    // Writes the same bytes, and calls nothing written.
+    getEditor: () => ({
+      getDocx: async () => {
+        const taken = text;
+        return writing && !(await writing())
+          ? null
+          : new TextEncoder().encode(taken).buffer;
+      },
+    }),
   };
   return {
     editor,

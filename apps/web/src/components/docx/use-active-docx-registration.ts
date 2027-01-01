@@ -8,11 +8,12 @@ import { useActiveDocxStore } from "@/components/ai-suggestions/active-docx-stor
 import type { ActiveDocxRegistrationToken } from "@/components/ai-suggestions/active-docx-store";
 
 import type { DocxEditModeResult } from "./docx-browser-editor.logic";
+import { useDocxDownloadSource } from "./use-docx-download-source";
+import type { UseDocxDownloadSourceOptions } from "./use-docx-download-source";
 
-type UseActiveDocxRegistrationOptions = {
+type UseActiveDocxRegistrationOptions = UseDocxDownloadSourceOptions & {
   editorRef: RefObject<DocxEditorRef | null>;
   entityId: string;
-  fieldId: string;
   canEdit: boolean;
   requestEditMode: () => Promise<DocxEditModeResult>;
 };
@@ -28,7 +29,9 @@ export const useActiveDocxRegistration = ({
   fieldId,
   canEdit,
   requestEditMode,
+  ...download
 }: UseActiveDocxRegistrationOptions) => {
+  const readDownload = useDocxDownloadSource({ fieldId, ...download });
   // Capture the token returned by `registerEditor` and pass it back to
   // `unregisterEditor` so a fast remount overlap (instance A
   // unmounts AFTER instance B has already registered) doesn't
@@ -44,6 +47,7 @@ export const useActiveDocxRegistration = ({
       .getState()
       .registerEditor(entityId, fieldId, {
         editorRef,
+        readDownload,
         requestEditMode,
         editable: canEdit,
       });

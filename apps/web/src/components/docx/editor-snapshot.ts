@@ -8,6 +8,14 @@ import type { CheckpointOutcome } from "./use-edit-session.logic";
 export type SnapshotEditor = Pick<DocxEditorRef, "hasPendingChanges" | "save"> &
   Partial<CopiedEditor>;
 
+/** An editor that can write its document without calling it saved. */
+export type CopyWriter = Pick<DocxEditorRef, "hasPendingChanges"> & {
+  getEditor: () => Pick<
+    NonNullable<ReturnType<DocxEditorRef["getEditor"]>>,
+    "getDocx"
+  > | null;
+};
+
 /**
  * Whether the editor holds changes it has not written, the ones it has not
  * told its host of included. It compares version numbers, so it costs the same
@@ -19,10 +27,11 @@ export const holdsUnwrittenChanges = (
 
 /**
  * The document as the editor shows it, for the person to keep. It is stored
- * nowhere, so it changes nothing about what the server lacks.
+ * nowhere, so it changes nothing about what the server lacks: `getDocx` writes
+ * what `save` writes, and leaves the editor's changes unsaved.
  */
 export const writeDocumentCopy = async (
-  editor: Pick<SnapshotEditor, "save" | "hasPendingChanges"> | null,
+  editor: CopyWriter | null,
   source?: {
     buffer: ArrayBuffer | undefined;
     shapesAllowed: boolean | undefined;
@@ -38,7 +47,7 @@ export const writeDocumentCopy = async (
   ) {
     return source.buffer ?? null;
   }
-  return (await editor?.save({ selective: false })) ?? null;
+  return (await editor?.getEditor()?.getDocx({ mode: "full" })) ?? null;
 };
 
 type WatchedEditor = Pick<SnapshotEditor, "hasPendingChanges">;
