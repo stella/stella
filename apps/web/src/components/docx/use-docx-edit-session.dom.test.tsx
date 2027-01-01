@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
+  beforeEach,
   describe,
   expect,
   jest,
@@ -27,6 +28,7 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import type { LeaveRisk } from "@/hooks/open-work";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
@@ -74,7 +76,12 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useSharepointPushAfterPublish } =
   await import("@/features/sharepoint/sync/use-sharepoint-push-after-publish");
+const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
+const pageDocument = await import("@/lib/account/page-document");
+const pageFixtures = await import("@/lib/account/page-document.test-fixtures");
+const { expectSession, tellSessionEnded } =
+  await import("@/lib/errors/session-expired");
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { detached } = await import("@/lib/detached");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -1508,6 +1515,131 @@ describe("going on to another page from a document in the side panel", () => {
     );
     expect(server.finalizedRequests.length).toBeGreaterThan(0);
     expect(outcome).toEqual({ type: "ran", result: "changed" });
+  });
+
+  /** Changes the session and answers every question with "stay". */
+  const changeSession = async (
+    kind: Parameters<typeof settleBeforeSessionChange>[1],
+  ) => {
+    const asked: (LeaveRisk | null)[] = [];
+    const unmount = registerOpenWorkQuestion({
+      ask: async ({ readRisk }) => {
+        asked.push(readRisk());
+        return await Promise.resolve("stay" as const);
+      },
+      showWait: () => () => undefined,
+    });
+    const change = async () => await Promise.resolve("changed");
+    try {
+      const outcome = await act(
+        async () => await settleBeforeSessionChange(change, kind),
+      );
+      return { asked, outcome };
+    } finally {
+      unmount();
+    }
+  };
+  /** Opens the editor on a page the server takes nothing from any more. */
+  const openOnRefusedPage = async (
+    refusedFor: "another organization" | "ended session",
+    text: "typed" | "stored",
+  ) => {
+    pageDocument.claimPage(pageDocument.memberOfSession(MEMBER_SESSION));
+    expectSession(true);
+    const opened = await openLateEditor();
+    const { server, type } = opened;
+    const storeText = async () => {
+      type(LATE);
+      await act(async () => switchToAnotherTab());
+      await waitFor(() =>
+        expect(server.autosaveStatuses.at(-1)).toBe("synced"),
+      );
+    };
+    if (text === "stored") {
+      await storeText();
+    }
+    if (refusedFor === "ended session") {
+      act(() => tellSessionEnded());
+    } else {
+      await act(
+        async () =>
+          await pageDocument.readSessionForPage({
+            read: async () =>
+              await Promise.resolve({
+                ...MEMBER_SESSION,
+                session: {
+                  ...MEMBER_SESSION.session,
+                  activeOrganizationId: "org_2",
+                },
+              }),
+            shown: () => MEMBER_SESSION,
+          }),
+      );
+      expect(pageDocument.isPageHeld()).toBe(true);
+    }
+    if (text === "typed") {
+      type(LATE);
+    }
+    return opened;
+  };
+  const REFUSED_PAGES = [
+    { refusedFor: "another organization", kind: "held-page" },
+    { refusedFor: "another organization", kind: "sign-out" },
+    { refusedFor: "ended session", kind: "sign-out" },
+  ] as const;
+
+  describe("on a page the server takes nothing from", () => {
+    beforeEach(() => pageDocument.setPageHost(pageFixtures.testPageHost()));
+    afterEach(() => {
+      expectSession(false);
+      pageDocument.setPageHost(null);
+    });
+
+    test.each(REFUSED_PAGES)(
+      "typed text is asked about once, and nothing is sent ($refusedFor, $kind)",
+      async ({ refusedFor, kind }) => {
+        const { server } = await openOnRefusedPage(refusedFor, "typed");
+        const { asked, outcome } = await changeSession(kind);
+
+        expect(asked).toEqual(["unsaved-changes"]);
+        expect(outcome).toEqual({ type: "stayed" });
+        expect(server.checkpoints).toHaveLength(0);
+        expect(server.finalizedRequests).toHaveLength(0);
+      },
+    );
+
+    test.each(REFUSED_PAGES)(
+      "a stored edit is left to the server, and nobody is asked ($refusedFor, $kind)",
+      async ({ refusedFor, kind }) => {
+        const { server } = await openOnRefusedPage(refusedFor, "stored");
+        const { asked, outcome } = await changeSession(kind);
+
+        expect(asked).toEqual([]);
+        expect(outcome).toEqual({ type: "ran", result: "changed" });
+        expect(server.finalizedRequests).toHaveLength(0);
+      },
+    );
+
+    test("a stored edit holds no move to another page", async () => {
+      const { server } = await openOnRefusedPage("ended session", "stored");
+      await goTo(server, LAW_PATH);
+
+      expect(history.location.pathname).toBe(LAW_PATH);
+      expect(server.finalizedRequests).toHaveLength(0);
+    });
+  });
+
+  test("a finish refused for a reason the page cannot know is one question", async () => {
+    const { server, type } = await openLateEditor();
+    type(LATE);
+    await act(async () => switchToAnotherTab());
+    await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("synced"));
+    refuseFinish(server);
+    const { asked, outcome } = await changeSession("sign-out");
+
+    expect(server.finalizedRequests.length).toBeGreaterThan(0);
+    expect(asked).toEqual(["unfinished-work"]);
+    expect(outcome).toEqual({ type: "stayed" });
   });
 
   test("the session changes at once when nothing was typed", async () => {

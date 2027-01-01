@@ -10,6 +10,8 @@ import { leavePhase } from "@/hooks/open-work";
 import type { LeaveAnswer } from "@/hooks/open-work";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useLeaveQuestion, useUnsavedWork } from "@/hooks/use-unsaved-work";
+import { isPageHeld } from "@/lib/account/page-document";
+import { isSessionExpiredShown } from "@/lib/errors/session-expired";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadFile } from "@/lib/utils";
 import { leavesAppFrame } from "@/routes/-route-pending-view";
@@ -48,6 +50,10 @@ type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
   surface: DocxEditorSurface;
   workspaceId: string;
 };
+
+/** Not on a page that is held for another member, nor once its session ended:
+ *  the server refuses the finish there, and publishes stored text itself. */
+const canFinish = () => !isPageHeld() && !isSessionExpiredShown();
 
 /**
  * The way out of the editor. An open session is finished. A shared document
@@ -146,13 +152,18 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
           isDirtyNow: editSession.record.holdsUnsavedWork,
           // Stored text becomes the document's version only with the finish.
           isUnfinished: () =>
+            canFinish() &&
             editSession.holdsUnfinishedEdit() &&
             !isDocxEditorReleased({
               workspaceId,
               entityId,
               fileFieldId: fieldId,
             }),
-          onSessionChange: { type: "save", save: handleFinalize },
+          onSessionChange: {
+            type: "save",
+            save: handleFinalize,
+            canSave: canFinish,
+          },
         }
       : { onSessionChange: { type: "covered" } }),
     shouldBlockNavigation: async () =>

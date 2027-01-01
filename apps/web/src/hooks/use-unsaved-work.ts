@@ -142,8 +142,9 @@ type OwnShare = {
 
 /** What a sign-out or another organization does about the work. */
 type SettleForSession =
-  /** Saves without asking; true once nothing is left unsaved. */
-  | { type: "save"; save: () => Promise<boolean> }
+  /** Saves without asking; true once nothing is left unsaved. While `canSave`
+   *  says no, the other guard of the same editor asks about the work. */
+  | { type: "save"; save: () => Promise<boolean>; canSave?: () => boolean }
   /** Another guard of the same editor saves this work too. */
   | { type: "covered" };
 
@@ -315,12 +316,20 @@ const useOpenWork = (
       ? readOwnShare(options.isOwnWork)
       : options.isDirty || isDirtyNow(),
   );
-  const isUnsettled = useLatestCallback(
-    () =>
+  const isUnsettled = useLatestCallback(() => {
+    if (
+      options.guard !== "confirm-navigation" &&
+      options.onSessionChange?.type === "save" &&
+      options.onSessionChange.canSave?.() === false
+    ) {
+      return false;
+    }
+    return (
       isUnsaved() ||
       (options.guard === "decide-navigation" &&
-        options.isUnfinished?.() === true),
-  );
+        options.isUnfinished?.() === true)
+    );
+  });
   const isLeavingUnsaved = useLatestCallback(() => {
     const isSettled =
       options.guard === "confirm-navigation" &&
