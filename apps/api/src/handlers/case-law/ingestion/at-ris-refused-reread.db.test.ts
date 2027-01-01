@@ -245,10 +245,11 @@ test("a refusal through the replay moves only the watermark of the stored decisi
   });
   await sourceLease.release();
 
-  if (replay.type !== "ran") {
-    return panic("Expected the replaying adapter to run");
-  }
-  expect(replay.report.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED]).toBe(1);
+  const report =
+    replay.type === "ran"
+      ? replay.report
+      : panic("Expected the replaying adapter to run");
+  expect(report.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED]).toBe(1);
   const after = await readRow(sourceId);
   expect(after.row.sourceObservedAt?.getTime()).toBeGreaterThan(
     FIRST_OBSERVED.getTime(),
