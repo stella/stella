@@ -76,6 +76,10 @@ import { detached } from "@/lib/detached";
 import { documentTypesOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
+import {
+  usePendingEntityDeletes,
+  visibleEntityRows,
+} from "@/lib/workspaces/entity-deletion-store";
 import { visibleEntityFieldIds } from "@/lib/workspaces/queries/entities";
 import type { EntitiesFindKey } from "@/lib/workspaces/queries/entities.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
@@ -642,6 +646,7 @@ const GroupSection = ({
     enabled: hasRows && (eager || hasScrolledIntoView),
   });
   const queryState = queryView(query);
+  const pendingDeletes = usePendingEntityDeletes(workspaceId);
   const queryData = queryState.type === "items" ? queryState.items : undefined;
 
   // When a group empties (its last row moved/deleted), the count is 0 and the
@@ -653,8 +658,8 @@ const GroupSection = ({
     if (!hasRows || !queryData) {
       return [];
     }
-    return queryData.pages.flatMap((page) => page.entities);
-  }, [hasRows, queryData]);
+    return visibleEntityRows(queryData.pages, pendingDeletes);
+  }, [hasRows, pendingDeletes, queryData]);
   const loadedCount = entities.length;
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
