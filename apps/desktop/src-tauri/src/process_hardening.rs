@@ -16,9 +16,14 @@ fn opted_out(value: Option<&std::ffi::OsStr>) -> bool {
 pub fn apply() -> std::io::Result<()> {
   #[cfg(target_os = "linux")]
   {
-    use rustix::process::{Resource, Rlimit, setrlimit};
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
     if opted_out(std::env::var_os(DEBUG_OPT_OUT).as_deref()) {
+      return Ok(());
+    }
+
+    // Already as low as it goes, and only a privileged process may raise it.
+    if getrlimit(Resource::Core).maximum == Some(0) {
       return Ok(());
     }
 
@@ -58,7 +63,7 @@ mod tests {
   #[cfg(target_os = "linux")]
   #[test]
   fn linux_process_settings() -> std::io::Result<()> {
-    use rustix::process::{Resource, getrlimit};
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
     // Lowering a hard limit is irreversible for the test runner.
     const CHILD: &str = "STELLA_TEST_PROCESS_HARDENING";
@@ -85,6 +90,14 @@ mod tests {
     } else {
       assert_eq!(after.current, Some(1));
       assert_eq!(after.maximum, Some(1));
+
+      let none = Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+      };
+      setrlimit(Resource::Core, none)?;
+      apply()?;
+      assert_eq!(getrlimit(Resource::Core).maximum, Some(0));
     }
     Ok(())
   }
