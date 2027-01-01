@@ -12,7 +12,7 @@ import { desktopRegistryRoute } from "@/api/handlers/desktop-registry/routes";
 import { createDesktopEditHandoff } from "@/api/handlers/entities/desktop-edit-handoffs";
 import createPdfSigningHandoff from "@/api/handlers/entities/pdf-signing-handoffs";
 import { createHttpApp } from "@/api/http/app";
-import { routes } from "@/api/http/route";
+import { type RouteGroup, routes } from "@/api/http/route";
 import {
   authorizeDesktopAccount,
   authorizeDesktopMember,
@@ -59,7 +59,7 @@ test("registering desktop routes preserves the grant authorization contract", ()
 });
 
 test("a new link takes the default key unless the operator names the other", async () => {
-  const answer = async (table: typeof desktopRegistryRoute) => {
+  const answer = async (table: RouteGroup) => {
     await using server = serveForTest(
       createHttpApp({ routes: table, middleware: [] }),
     );

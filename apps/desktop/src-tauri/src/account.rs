@@ -2119,22 +2119,32 @@ impl ReconnectTarget {
 }
 
 pub(crate) async fn open_reconnect(app: &tauri::AppHandle) -> Result<(), String> {
+  // Each caller holds the account request lease.
   let stored = || async {
-    let _lease = lock_requests().await;
-    ReconnectTarget::stored()
+    let target = ReconnectTarget::stored()
       .await?
-      .ok_or_else(|| "Desktop connection is unavailable".to_string())
+      .ok_or("Desktop connection is unavailable")?;
+    if !reconnect_needed() {
+      return Err("Desktop connection changed".to_string());
+    }
+    Ok(target)
   };
-  let asked = stored().await?;
+  let asked = {
+    let _lease = lock_requests().await;
+    stored().await?
+  };
   let algorithm = link_key_algorithm(&asked.current.api_base_url)
     .await
     .map_err(|error| prepare_failure(app, error))?;
   // The server was asked without the lease, so the link may have changed.
-  let target = stored().await?;
-  if !reconnect_needed() || target != asked {
-    return Err("Desktop connection changed".into());
-  }
-  let prepared = target.prepare(algorithm)?;
+  let prepared = {
+    let _lease = lock_requests().await;
+    let target = stored().await?;
+    if target != asked {
+      return Err("Desktop connection changed".into());
+    }
+    target.prepare(algorithm)?
+  };
   open_prepared(app, prepared)
 }
 
@@ -2156,12 +2166,19 @@ pub(crate) async fn prepare_browser_connection(
       .map_err(with_cause_logged("Desktop connection is unavailable"))?
       .as_ref(),
     monotonic_now(),
-  );
+  )
+  // A linked key is never replaced, so it needs no such protection.
+  .filter(|_| !has_link);
   let key = match intent {
     LinkIntent::Switch if has_link => {
       ChallengeKey::Switch(crate::device_proof::FreshDeviceKey::generate(algorithm)?)
     }
     LinkIntent::Switch | LinkIntent::Connect => ChallengeKey::Stored(match held {
+      // The key belongs to that request, so a server that wants another kind
+      // has to wait for it.
+      Some(key) if key.algorithm() != Some(algorithm) => {
+        return Err(LINK_ALREADY_PENDING.into());
+      }
       Some(key) => key,
       None => crate::device_proof::prepare(has_link, algorithm).await?,
     }),
@@ -2649,12 +2666,17 @@ impl BrowserConnection {
   }
 
   /// The stored device key an open request will link with. Until it ends, no
-  /// other request may replace that key.
+  /// other request may replace that key. A redemption can outlast the approval
+  /// deadline: it waits for the server and for the member's answer.
   fn held_key(
     pending: Option<&Self>,
     now: std::time::Duration,
   ) -> Option<crate::device_proof::DeviceKey> {
-    match pending.filter(|connection| connection.is_open(now))?.key {
+    let holds = |connection: &&Self| {
+      connection.is_open(now)
+        || matches!(connection.redemption, LinkRedemption::Redeeming)
+    };
+    match pending.filter(holds)?.key {
       ChallengeKey::Stored(ref key) => Some(key.clone()),
       ChallengeKey::Switch(_) | ChallengeKey::Reconnect(..) => None,
     }
@@ -3624,7 +3646,10 @@ mod tests {
     let record = serde_json::to_string(&linked).unwrap();
     let target = ReconnectTarget::read(&record, 7).unwrap();
     assert!(target.same_owner(&linked.api_base_url, &linked.identity));
-    let prepared = target.clone().prepare().unwrap();
+    let prepared = target
+      .clone()
+      .prepare(crate::device_proof::KeyAlgorithm::MlDsa65)
+      .unwrap();
     let key = &prepared.connection.key;
     // A reconnect cannot take the ordinary switch's AlreadyLinked shortcut.
     assert!(matches!(
@@ -5169,6 +5194,7 @@ mod tests {
     assert_eq!(held(&connection, connection.expires_at), None);
     connection.redemption = LinkRedemption::Redeeming;
     assert_eq!(held(&connection, now), jkt);
+    assert_eq!(held(&connection, connection.expires_at), jkt);
     connection.redemption = LinkRedemption::Failed(DesktopLinkFailure::Declined);
     assert_eq!(held(&connection, now), None);
     assert!(BrowserConnection::held_key(None, now).is_none());

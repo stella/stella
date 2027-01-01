@@ -156,7 +156,7 @@ impl DeviceKey {
     Ok(self.0.as_deref().ok_or(RECONNECT)?)
   }
 
-  fn algorithm(&self) -> Option<KeyAlgorithm> {
+  pub(crate) fn algorithm(&self) -> Option<KeyAlgorithm> {
     self.0.as_deref().map(SigningKey::algorithm)
   }
 
