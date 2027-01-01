@@ -11,6 +11,10 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  coverageForV2,
+  readStoredCaseLawCoverage,
+} from "@/api/handlers/case-law/decisions/coverage";
+import {
   type AbsenceCoverageSource,
   decisionAbsenceCoverage,
   decisionAbsenceHint,
@@ -18,6 +22,7 @@ import {
   EXCLUSIVE_DOCKET_REGISTERS,
   sourceAbsenceVerdict,
 } from "@/api/handlers/legal-resolve/decision-absence-coverage";
+import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
 import { CASE_LAW_CONFORMANCE_FIXTURES } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
@@ -437,4 +442,67 @@ test("the Slovak answer names the court's own index beside the portal", () => {
   };
   expect(answerFor([portal])).not.toContain("sk-nss-index");
   expect(answerFor([portal, index])).toContain("sk-nss-index");
+});
+
+describe("the sources of a court past a source's twenty largest", () => {
+  const [country] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [template] = country.sources;
+  const SMALL_COURT = "Okresní soud v Jeseníku";
+  const LARGE_COURT = "Krajský soud v Brně";
+  const HELD_TWICE = "Okresní soud v Šumperku";
+  const source = (adapterKey: string, courts: readonly string[]) => ({
+    ...template,
+    adapterKey,
+    courts: courts.map((court, index) => ({ court, decisions: 100 - index })),
+    courtNotStatedDecisions: 7,
+    publishedDecisions: 7 + courts.length * 100,
+  });
+  // Through the stored summary, as the resolver reads it.
+  const stored = readStoredCaseLawCoverage({
+    policyCurrent: true,
+    answer: coverageForV2({
+      ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+      countries: [
+        {
+          ...country,
+          sources: [
+            source("cz-regional", [
+              LARGE_COURT,
+              ...Array.from({ length: 30 }, (_, index) => `Court ${index}`),
+              SMALL_COURT,
+              HELD_TWICE,
+            ]),
+            source("cz-ns", ["Nejvyšší soud"]),
+            source("cz-isir", [HELD_TWICE]),
+          ],
+        },
+      ],
+    }),
+  });
+  const sourcesFor = (namedCourts: readonly string[]) =>
+    "message" in stored
+      ? expect.unreachable(stored.message)
+      : decisionAbsenceCoverage({
+          snapshot: stored.answer,
+          country: "CZE",
+          intent: docketIntent("12 C 34/2015"),
+          grammar: CZE,
+          namedCourts,
+        }).sources.map((entry) => entry.source);
+
+  test("a court past the twenty largest answers like one among them", () => {
+    expect(sourcesFor([LARGE_COURT])).toEqual(["cz-regional"]);
+    expect(sourcesFor([SMALL_COURT])).toEqual(["cz-regional"]);
+  });
+
+  test("a court two sources hold names both", () => {
+    expect(sourcesFor([HELD_TWICE])).toEqual(["cz-regional", "cz-isir"]);
+  });
+
+  test("a court nobody holds, and no court at all, name every source", () => {
+    const every = ["cz-regional", "cz-ns", "cz-isir"];
+    expect(sourcesFor(["Okresní soud v Kocourově"])).toEqual(every);
+    // Every source here has decisions without a court: they narrow nothing.
+    expect(sourcesFor([])).toEqual(every);
+  });
 });
