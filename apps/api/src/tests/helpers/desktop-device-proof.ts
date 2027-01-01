@@ -7,6 +7,7 @@ import {
   SignJWT,
 } from "jose";
 
+import type { DesktopLinkKeyAlgorithm } from "@stll/api-contract/desktop-link-key";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
 import { desktopDeviceProofReplays } from "@/api/db/schema/desktop-device-proof-replay";
@@ -26,8 +27,10 @@ type SignedRequestOptions = {
   nonce?: string;
 };
 
-export const createDesktopDeviceSigner = async () => {
-  const { privateKey, publicKey } = await generateKeyPair("ML-DSA-65", {
+export const createDesktopDeviceSigner = async (
+  alg: DesktopLinkKeyAlgorithm = "ML-DSA-65",
+) => {
+  const { privateKey, publicKey } = await generateKeyPair(alg, {
     extractable: true,
   });
   const jwk = await exportJWK(publicKey);
@@ -46,7 +49,7 @@ export const createDesktopDeviceSigner = async () => {
       ...(credential === undefined ? {} : { ath: sha256Base64Url(credential) }),
       ...(nonce === undefined ? {} : { nonce }),
     })
-      .setProtectedHeader({ typ: "dpop+jwt", alg: "ML-DSA-65", jwk })
+      .setProtectedHeader({ typ: "dpop+jwt", alg, jwk })
       .setIssuedAt()
       .setJti(Bun.randomUUIDv7())
       .sign(privateKey);

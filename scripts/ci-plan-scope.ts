@@ -800,6 +800,7 @@ const DESKTOP_RUST_INPUTS = [
   "packages/agent-engine/src/sidecar/protocol.fixtures.json",
   "packages/api-contract/src/desktop-edit-file-types.ts",
   "packages/api-contract/src/desktop-edit-responses.fixtures.json",
+  "packages/api-contract/src/desktop-link-key.ts",
   "packages/api-contract/src/desktop-registry.ts",
   "packages/api-contract/src/desktop-rpc.gen.ts",
   "packages/api-contract/src/chat-local-run-step-content.fixtures.json",

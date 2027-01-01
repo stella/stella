@@ -113,7 +113,7 @@ export const CRYPTO_ALGORITHM_OWNERS = {
   "apps/api/src/lib/business-registries/desktop/proof.ts": {
     reason: "legacy-verification",
     counterpart:
-      "P-256 device keys of desktops linked before ML-DSA-65 (DPoP proof)",
+      "P-256 device keys of desktops linked before ML-DSA-65 or to a server whose operator chose ES256 (DPoP proof)",
     sites: ["public-key"],
     weakAlgorithms: [],
   },

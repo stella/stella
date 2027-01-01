@@ -747,6 +747,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Header the edge sets to the viewer address (e.g. cloudfront-viewer-address; see STELLA_CLIENT_ADDRESS_FORMAT). Read only from STELLA_TRUSTED_PROXY_CIDRS peers; set only when every route to the API adds it.",
   STELLA_CLIENT_ADDRESS_FORMAT:
     "How STELLA_CLIENT_ADDRESS_HEADER spells the address: with-port (default, e.g. cloudfront-viewer-address) or bare.",
+  DESKTOP_LINK_KEY_ALGORITHM:
+    "Device key a new stella desktop link takes: ML-DSA-65 (default) or ES256, for a proxy whose request header limit cannot be raised to 16 KB. Existing links of both kinds keep working.",
   STELLA_ORIGIN_VERIFY_SECRET:
     "Current value the edge sends in x-stella-origin-verify. One value of at least 32 characters; the client address header accepts this or STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS.",
   STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS:
@@ -1163,6 +1165,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   STELLA_ANNOUNCEMENT_OPERATOR_USER_IDS: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_API_PORT: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_API_URL: ENV_CREDENTIAL_KIND.notCredential,
+  DESKTOP_LINK_KEY_ALGORITHM: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_CLIENT_ADDRESS_FORMAT: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_CLIENT_ADDRESS_HEADER: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_COLLAB_MODE: ENV_CREDENTIAL_KIND.notCredential,

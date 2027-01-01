@@ -1,13 +1,14 @@
-//! Device possession proofs use one key per Keychain account lifecycle. New
-//! keys are ML-DSA-65 (FIPS 204, RFC 9964). A P-256 key an earlier app linked
-//! with keeps signing ES256 until that link ends, so an update never breaks it.
+//! Device possession proofs use one key per Keychain account lifecycle. The
+//! server names the algorithm of a new key: ML-DSA-65 (FIPS 204, RFC 9964)
+//! unless its operator chose ES256. A linked key of either kind keeps signing
+//! until that link ends, so an update never breaks it.
 use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{
   rand::SystemRandom,
   signature::{ECDSA_P256_SHA256_FIXED_SIGNING, KeyPair as _},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
@@ -15,6 +16,24 @@ use crate::logging::{json_cause_logged, with_cause_logged};
 
 pub(crate) const RECONNECT: &str =
   "Desktop device key is unavailable; disconnect and reconnect the desktop account";
+
+/// A device key's algorithm, by its JOSE name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub(crate) enum KeyAlgorithm {
+  #[serde(rename = "ML-DSA-65")]
+  MlDsa65,
+  #[serde(rename = "ES256")]
+  Es256,
+}
+
+impl KeyAlgorithm {
+  fn name(self) -> &'static str {
+    match self {
+      Self::MlDsa65 => "ML-DSA-65",
+      Self::Es256 => "ES256",
+    }
+  }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct DeviceKey(Option<Arc<SigningKey>>);
@@ -47,17 +66,17 @@ enum PublicJwk {
 }
 
 impl SigningKey {
-  fn algorithm(&self) -> &'static str {
+  fn algorithm(&self) -> KeyAlgorithm {
     match self {
-      Self::MlDsa65(_) => "ML-DSA-65",
-      Self::P256(_) => "ES256",
+      Self::MlDsa65(_) => KeyAlgorithm::MlDsa65,
+      Self::P256(_) => KeyAlgorithm::Es256,
     }
   }
 
   fn public_jwk(&self) -> PublicJwk {
     match self {
       Self::MlDsa65(key) => PublicJwk::MlDsa65 {
-        alg: "ML-DSA-65",
+        alg: KeyAlgorithm::MlDsa65.name(),
         kty: "AKP",
         public: URL_SAFE_NO_PAD.encode(key.public_key().as_ref()),
       },
@@ -111,20 +130,34 @@ impl DeviceKey {
     Ok(Self(Some(Arc::new(key))))
   }
 
-  pub(crate) fn generate() -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
-    PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
-      .and_then(|key| key.to_pkcs8v1())
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: RFC 9449 DPoP key for a server whose operator chose ES256"
+  )]
+  pub(crate) fn generate(
+    algorithm: KeyAlgorithm,
+  ) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+    const FAILED: &str = "Could not create desktop device key";
+    match algorithm {
+      KeyAlgorithm::MlDsa65 => PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+        .and_then(|key| key.to_pkcs8v1())
+        .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
+        .map_err(with_cause_logged(FAILED)),
+      KeyAlgorithm::Es256 => ring::signature::EcdsaKeyPair::generate_pkcs8(
+        &ECDSA_P256_SHA256_FIXED_SIGNING,
+        &SystemRandom::new(),
+      )
       .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
-      .map_err(with_cause_logged("Could not create desktop device key"))
+      .map_err(with_cause_logged(FAILED)),
+    }
   }
 
   fn signing_key(&self) -> Result<&SigningKey, String> {
     Ok(self.0.as_deref().ok_or(RECONNECT)?)
   }
 
-  /// Whether this key may start a link. A P-256 key only keeps the one it has.
-  fn starts_links(&self) -> bool {
-    matches!(self.0.as_deref(), Some(SigningKey::MlDsa65(_)))
+  pub(crate) fn algorithm(&self) -> Option<KeyAlgorithm> {
+    self.0.as_deref().map(SigningKey::algorithm)
   }
 
   pub(crate) fn thumbprint(&self) -> Result<String, String> {
@@ -141,7 +174,7 @@ impl DeviceKey {
   ) -> Result<String, String> {
     let key = self.signing_key()?;
     let header = serde_json::json!({
-      "typ":"dpop+jwt", "alg":key.algorithm(), "jwk":key.public_jwk()
+      "typ":"dpop+jwt", "alg":key.algorithm().name(), "jwk":key.public_jwk()
     });
     let mut url = request.url().clone();
     url.set_query(None);
@@ -173,7 +206,7 @@ impl DeviceKey {
 
   #[cfg(test)]
   pub(crate) fn fixture() -> Self {
-    Self::from_pkcs8(&Self::generate().unwrap()).unwrap()
+    Self::from_pkcs8(&Self::generate(KeyAlgorithm::MlDsa65).unwrap()).unwrap()
   }
 }
 
@@ -221,14 +254,16 @@ pub(crate) async fn required() -> Result<DeviceKey, String> {
 }
 
 // The caller holds the account request lease. A staged key remains durable
-// after a browser/opening failure and is reused by the next attempt.
+// after a browser/opening failure and is reused by the next attempt, unless
+// the server now wants another algorithm. A linked key always stays.
 async fn prepare_with(
   storage: &mut impl DeviceKeyStorage,
   has_link: bool,
+  algorithm: KeyAlgorithm,
 ) -> Result<DeviceKey, String> {
   if let Some(value) = storage.load().await? {
     match decode_key(&value) {
-      Ok(key) if has_link || key.starts_links() => return Ok(key),
+      Ok(key) if has_link || key.algorithm() == Some(algorithm) => return Ok(key),
       Ok(_) => storage.clear().await?,
       Err(error) if has_link => return Err(error),
       Err(_) => storage.clear().await?,
@@ -237,7 +272,7 @@ async fn prepare_with(
   if has_link {
     return Err(RECONNECT.into());
   }
-  let bytes = DeviceKey::generate()?;
+  let bytes = DeviceKey::generate(algorithm)?;
   let key = DeviceKey::from_pkcs8(&bytes)?;
   storage
     .save(zeroize::Zeroizing::new(URL_SAFE_NO_PAD.encode(&bytes)))
@@ -245,8 +280,11 @@ async fn prepare_with(
   Ok(key)
 }
 
-pub(crate) async fn prepare(has_link: bool) -> Result<DeviceKey, String> {
-  prepare_with(&mut KeychainStorage, has_link).await
+pub(crate) async fn prepare(
+  has_link: bool,
+  algorithm: KeyAlgorithm,
+) -> Result<DeviceKey, String> {
+  prepare_with(&mut KeychainStorage, has_link, algorithm).await
 }
 
 /// A device key for switching to another account. Each account lifecycle has
@@ -259,8 +297,8 @@ pub(crate) struct FreshDeviceKey {
 }
 
 impl FreshDeviceKey {
-  pub(crate) fn generate() -> Result<Self, String> {
-    let pkcs8 = DeviceKey::generate()?;
+  pub(crate) fn generate(algorithm: KeyAlgorithm) -> Result<Self, String> {
+    let pkcs8 = DeviceKey::generate(algorithm)?;
     Ok(Self {
       key: DeviceKey::from_pkcs8(&pkcs8)?,
       pkcs8,
@@ -350,13 +388,15 @@ pub(crate) mod tests {
   async fn a_staged_key_survives_retries_and_credential_updates_until_explicit_unlink()
   {
     let mut storage = MemoryStorage::default();
-    let original = prepare_with(&mut storage, false)
+    let original = prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
       .await
       .unwrap()
       .thumbprint()
       .unwrap();
     for has_link in [false, true, true, false] {
-      let key = prepare_with(&mut storage, has_link).await.unwrap();
+      let key = prepare_with(&mut storage, has_link, KeyAlgorithm::MlDsa65)
+        .await
+        .unwrap();
       assert_eq!(key.thumbprint().unwrap(), original);
       assert_eq!(
         required_from(&storage).await.unwrap().thumbprint().unwrap(),
@@ -366,7 +406,9 @@ pub(crate) mod tests {
     assert_eq!(storage.writes, 1);
     storage.clear().await.unwrap();
     assert!(required_from(&storage).await.is_err());
-    let replacement = prepare_with(&mut storage, false).await.unwrap();
+    let replacement = prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
+      .await
+      .unwrap();
     assert_ne!(replacement.thumbprint().unwrap(), original);
     assert_eq!(storage.writes, 2);
   }
@@ -374,12 +416,12 @@ pub(crate) mod tests {
   #[tokio::test]
   async fn a_switch_key_becomes_the_device_key_only_once_adopted() {
     let mut storage = MemoryStorage::default();
-    let current = prepare_with(&mut storage, false)
+    let current = prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
       .await
       .unwrap()
       .thumbprint()
       .unwrap();
-    let fresh = FreshDeviceKey::generate().unwrap();
+    let fresh = FreshDeviceKey::generate(KeyAlgorithm::MlDsa65).unwrap();
     let switched = fresh.key().thumbprint().unwrap();
     assert_ne!(switched, current);
     assert_eq!(
@@ -434,20 +476,41 @@ pub(crate) mod tests {
     };
     assert_eq!(proof_algorithm(&linked), "ES256");
 
-    let kept = prepare_with(&mut storage, true).await.unwrap();
+    let kept = prepare_with(&mut storage, true, KeyAlgorithm::MlDsa65)
+      .await
+      .unwrap();
     assert_eq!(kept.thumbprint().unwrap(), jkt);
     assert_eq!(storage.writes, 0);
 
-    let first = prepare_with(&mut storage, false).await.unwrap();
+    let first = prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
+      .await
+      .unwrap();
     assert_eq!(proof_algorithm(&first), "ML-DSA-65");
     assert_ne!(first.thumbprint().unwrap(), jkt);
     assert_eq!(storage.writes, 1);
   }
 
-  #[test]
-  fn every_new_key_is_ml_dsa_65() {
-    assert!(DeviceKey::fixture().starts_links());
-    assert!(FreshDeviceKey::generate().unwrap().key().starts_links());
+  #[tokio::test]
+  async fn a_new_link_signs_with_the_algorithm_the_server_named() {
+    let mut storage = MemoryStorage::default();
+    for (named, writes) in [
+      (KeyAlgorithm::Es256, 1),
+      (KeyAlgorithm::Es256, 1),
+      (KeyAlgorithm::MlDsa65, 2),
+      (KeyAlgorithm::MlDsa65, 2),
+    ] {
+      let key = prepare_with(&mut storage, false, named).await.unwrap();
+      assert_eq!(key.algorithm(), Some(named));
+      assert_eq!(storage.writes, writes);
+      let fresh = FreshDeviceKey::generate(named).unwrap();
+      assert_eq!(fresh.key().algorithm(), Some(named));
+    }
+    // A linked key outlives a change of the server's setting.
+    let linked = prepare_with(&mut storage, true, KeyAlgorithm::Es256)
+      .await
+      .unwrap();
+    assert_eq!(linked.algorithm(), Some(KeyAlgorithm::MlDsa65));
+    assert_eq!(storage.writes, 2);
   }
 
   #[tokio::test]
@@ -456,7 +519,9 @@ pub(crate) mod tests {
       value: Some(zeroize::Zeroizing::new("aW52YWxpZA".into())),
       ..MemoryStorage::default()
     };
-    let key = prepare_with(&mut storage, false).await.unwrap();
+    let key = prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
+      .await
+      .unwrap();
     let thumbprint = key.thumbprint().unwrap();
     assert_eq!(storage.writes, 1);
     assert_eq!(
@@ -464,7 +529,7 @@ pub(crate) mod tests {
       thumbprint
     );
     assert_eq!(
-      prepare_with(&mut storage, false)
+      prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
         .await
         .unwrap()
         .thumbprint()
@@ -482,7 +547,10 @@ pub(crate) mod tests {
         ..MemoryStorage::default()
       };
       assert_eq!(
-        prepare_with(&mut storage, true).await.err().unwrap(),
+        prepare_with(&mut storage, true, KeyAlgorithm::MlDsa65)
+          .await
+          .err()
+          .unwrap(),
         RECONNECT
       );
       assert_eq!(required_from(&storage).await.err().unwrap(), RECONNECT);
@@ -497,19 +565,25 @@ pub(crate) mod tests {
       ..MemoryStorage::default()
     };
     assert_eq!(
-      prepare_with(&mut storage, false).await.err().unwrap(),
+      prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
+        .await
+        .err()
+        .unwrap(),
       "Storage read failed"
     );
     assert_eq!(storage.writes, 0);
     storage.fail_read = false;
     storage.fail_save = true;
     assert_eq!(
-      prepare_with(&mut storage, false).await.err().unwrap(),
+      prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
+        .await
+        .err()
+        .unwrap(),
       "Storage save failed"
     );
     assert!(storage.value.is_none());
     storage.fail_save = false;
-    let original = prepare_with(&mut storage, false)
+    let original = prepare_with(&mut storage, false, KeyAlgorithm::MlDsa65)
       .await
       .unwrap()
       .thumbprint()
@@ -549,10 +623,14 @@ pub(crate) mod tests {
     };
     assert!(restarted_account.is_some());
     assert_eq!(
-      prepare_with(&mut restarted, restarted_account.is_some())
-        .await
-        .err()
-        .unwrap(),
+      prepare_with(
+        &mut restarted,
+        restarted_account.is_some(),
+        KeyAlgorithm::MlDsa65
+      )
+      .await
+      .err()
+      .unwrap(),
       RECONNECT
     );
     unlink_with(&mut restarted, async {
@@ -562,9 +640,13 @@ pub(crate) mod tests {
     .await
     .unwrap();
     assert!(restarted_account.is_none());
-    let reconnected = prepare_with(&mut restarted, restarted_account.is_some())
-      .await
-      .unwrap();
+    let reconnected = prepare_with(
+      &mut restarted,
+      restarted_account.is_some(),
+      KeyAlgorithm::MlDsa65,
+    )
+    .await
+    .unwrap();
     assert_eq!(
       required_from(&restarted)
         .await
@@ -706,7 +788,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_restored_key_keeps_its_thumbprint_and_an_empty_runtime_key_cannot_sign() {
-    let bytes = DeviceKey::generate().unwrap();
+    let bytes = DeviceKey::generate(KeyAlgorithm::MlDsa65).unwrap();
     let key = DeviceKey::from_pkcs8(&bytes).unwrap();
     let restored = DeviceKey::from_pkcs8(&bytes).unwrap();
     assert_eq!(key.thumbprint().unwrap(), restored.thumbprint().unwrap());

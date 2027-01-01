@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "read-link-options.ts answers from configuration alone, and the safe handler factory takes only async generators, so its handler has nothing to yield or await."
+}

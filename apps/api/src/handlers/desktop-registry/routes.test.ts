@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import grant from "@/api/handlers/desktop-registry/grant";
+import { createReadLinkOptions } from "@/api/handlers/desktop-registry/read-link-options";
 import request, {
   createDesktopRegistryRequestEndpoint,
   desktopRequestAuthorization,
@@ -11,7 +12,7 @@ import { desktopRegistryRoute } from "@/api/handlers/desktop-registry/routes";
 import { createDesktopEditHandoff } from "@/api/handlers/entities/desktop-edit-handoffs";
 import createPdfSigningHandoff from "@/api/handlers/entities/pdf-signing-handoffs";
 import { createHttpApp } from "@/api/http/app";
-import { routes } from "@/api/http/route";
+import { type RouteGroup, routes } from "@/api/http/route";
 import {
   authorizeDesktopAccount,
   authorizeDesktopMember,
@@ -55,6 +56,31 @@ test("registering desktop routes preserves the grant authorization contract", ()
   expect(
     hasMemberPermission(sessionMemberRole("owner"), grant.config.permissions),
   ).toBe(true);
+});
+
+test("a new link takes the default key unless the operator names the other", async () => {
+  const answer = async (table: RouteGroup) => {
+    await using server = serveForTest(
+      createHttpApp({ routes: table, middleware: [] }),
+    );
+    const response = await server.fetch(
+      new Request("http://localhost/desktop-registry/link-options"),
+    );
+    expect(response.status).toBe(200);
+    const body: unknown = await response.json();
+    return body;
+  };
+  expect(await answer(desktopRegistryRoute)).toEqual({
+    keyAlgorithm: "ML-DSA-65",
+  });
+  expect(
+    await answer(
+      routes(
+        { "/link-options": { GET: createReadLinkOptions("ES256") } },
+        { prefix: DESKTOP_REGISTRY_ROUTE_PREFIX },
+      ),
+    ),
+  ).toEqual({ keyAlgorithm: "ES256" });
 });
 
 describe("the desktop request body union", () => {
