@@ -9,6 +9,7 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
 import { readDocumentHistory } from "../helpers/docx";
+import { closeNotice } from "../helpers/notice";
 import { readPdfPages, textPdf } from "../helpers/pdf";
 import { apiError, eventStream, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
@@ -415,6 +416,11 @@ test("a refused PDF checkpoint keeps the chat question in the composer", async (
   expect((await history()).versions).toHaveLength(1);
 
   await page.unroute(checkpointRoute);
+  await closeNotice(
+    page,
+    page.getByText(messages.errors.api.forbidden, { exact: true }),
+    ready,
+  );
   await send.click(ready);
   await expect.poll(() => sent.length, ready).toBe(1);
   await expectSaved();
