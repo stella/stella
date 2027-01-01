@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Zwei-Faktor-Authentifizierung erforderlich",
       "startSetup": "Einrichten"
     },
-    "unfinishedWork": "Das Speichern oder Hochladen auf dieser Seite wurde nicht abgeschlossen. Wenn Sie die Seite jetzt verlassen, kann nicht gespeicherte Arbeit verloren gehen."
+    "unfinishedWork": "Das Speichern oder Hochladen auf dieser Seite wurde nicht abgeschlossen. Wenn Sie die Seite jetzt verlassen, kann nicht gespeicherte Arbeit verloren gehen.",
+    "unsavedInBothTabs": "Sie haben ungespeicherte Änderungen hier und in einem anderen Tab oder Fenster. Wenn Sie sich abmelden, gehen sie verloren.",
+    "unsavedInOtherTab": "Sie haben ungespeicherte Änderungen in einem anderen Tab oder Fenster. Wenn Sie sich abmelden, gehen sie verloren.",
+    "unsavedSignOutTitle": "Ohne Speichern abmelden?"
   },
   "success": {
     "aiConfigDeleted": "KI-Konfiguration entfernt",

@@ -10,6 +10,7 @@ import {
   DefaultPendingComponent,
 } from "@/components/route-components";
 import { askBeforeLosingWaitingChange } from "@/hooks/asked-on-close";
+import { installOpenWorkFlag } from "@/hooks/open-work-flag";
 import { isTypedTextHeld } from "@/hooks/typed-text";
 import {
   documentPresentationSnapshot,
@@ -81,6 +82,7 @@ export function getRouter() {
     holdReloadWhileSaving(
       () => queryClient.isMutating() > 0 || isPageStoring(),
     );
+    installOpenWorkFlag(queryClient);
     askBeforeLosingWaitingChange(queryClient);
     installSessionExpiredNotice(queryClient);
     installPageDocument(queryClient, {

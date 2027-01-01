@@ -227,10 +227,10 @@ describe("clause body publication", () => {
   test("a successful retry followed by a newer edit switches after storing both", async () => {
     restoreRealTimers();
     const save = mountSave();
-    const questions: string[] = [];
+    const questions: unknown[] = [];
     const close = registerOpenWorkQuestion({
-      ask: async ({ risk }) => {
-        questions.push(risk);
+      ask: async ({ readRisk }) => {
+        questions.push(readRisk());
         return "stay";
       },
       showWait: () => () => undefined,
@@ -259,10 +259,10 @@ describe("clause body publication", () => {
   test("a cancelled timer leaves the live draft to settle before switching", async () => {
     restoreRealTimers();
     const save = mountSave();
-    const log: string[] = [];
+    const log: unknown[] = [];
     const close = registerOpenWorkQuestion({
-      ask: async ({ risk }) => {
-        log.push(risk);
+      ask: async ({ readRisk }) => {
+        log.push(readRisk());
         return "stay";
       },
       showWait: () => () => undefined,

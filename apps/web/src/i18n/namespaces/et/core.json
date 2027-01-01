@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Nõutav on kaheastmeline autentimine",
       "startSetup": "Seadista"
     },
-    "unfinishedWork": "Salvestamine või üleslaadimine sellel lehel ei jõudnud lõpule. Kui lahkute kohe, võib salvestamata töö kaotsi minna."
+    "unfinishedWork": "Salvestamine või üleslaadimine sellel lehel ei jõudnud lõpule. Kui lahkute kohe, võib salvestamata töö kaotsi minna.",
+    "unsavedInBothTabs": "Teil on salvestamata muudatusi siin ja ka teisel vahekaardil või teises aknas. Välja logides lähevad need kaotsi.",
+    "unsavedInOtherTab": "Teil on teisel vahekaardil või teises aknas salvestamata muudatusi. Välja logides lähevad need kaotsi.",
+    "unsavedSignOutTitle": "Kas logida välja salvestamata?"
   },
   "success": {
     "aiConfigDeleted": "AI seadistus eemaldatud",

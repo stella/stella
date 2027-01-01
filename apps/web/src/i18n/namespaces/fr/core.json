@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Authentification à deux facteurs requise",
       "startSetup": "Configurer"
     },
-    "unfinishedWork": "L’enregistrement ou l’envoi sur cette page n’est pas terminé. Si vous quittez maintenant, vous risquez de perdre du travail non enregistré."
+    "unfinishedWork": "L’enregistrement ou l’envoi sur cette page n’est pas terminé. Si vous quittez maintenant, vous risquez de perdre du travail non enregistré.",
+    "unsavedInBothTabs": "Vous avez des modifications non enregistrées ici et dans un autre onglet ou une autre fenêtre. Si vous vous déconnectez, vous les perdrez.",
+    "unsavedInOtherTab": "Vous avez des modifications non enregistrées dans un autre onglet ou une autre fenêtre. Si vous vous déconnectez, vous les perdrez.",
+    "unsavedSignOutTitle": "Se déconnecter sans enregistrer ?"
   },
   "success": {
     "aiConfigDeleted": "Configuration de l’IA supprimée",

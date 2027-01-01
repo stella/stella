@@ -801,8 +801,8 @@ test("a save without a connection is sent at once instead of waiting", async () 
 });
 
 const askToLeave = (answer: LeaveAnswer) => {
-  const ask = mock(async (question: LeaveQuestion) => {
-    expect(question.isAtRisk()).toBe(true);
+  const ask = mock(async ({ readRisk }: LeaveQuestion) => {
+    expect(readRisk()).not.toBeNull();
     return await Promise.resolve(answer);
   });
   const unregister = registerOpenWorkQuestion({
@@ -883,7 +883,7 @@ test("a session change asks about a text whose save never answers", async () => 
   try {
     const change = mock(async () => await Promise.resolve("changed"));
     expect(await settleBeforeSessionChange(change)).toEqual({ type: "stayed" });
-    expect(ask.mock.calls.map(([{ risk }]) => risk)).toEqual([
+    expect(ask.mock.calls.map(([{ readRisk }]) => readRisk())).toEqual([
       "unfinished-work",
     ]);
     expect(change).not.toHaveBeenCalled();

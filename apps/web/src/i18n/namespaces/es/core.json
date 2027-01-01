@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Se requiere autenticación en dos pasos",
       "startSetup": "Configurar"
     },
-    "unfinishedWork": "No se ha terminado de guardar o subir contenido en esta página. Si sale ahora, puede perder trabajo sin guardar."
+    "unfinishedWork": "No se ha terminado de guardar o subir contenido en esta página. Si sale ahora, puede perder trabajo sin guardar.",
+    "unsavedInBothTabs": "Tienes cambios sin guardar aquí y en otra pestaña o ventana. Si cierras sesión, los perderás.",
+    "unsavedInOtherTab": "Tienes cambios sin guardar en otra pestaña o ventana. Si cierras sesión, los perderás.",
+    "unsavedSignOutTitle": "¿Cerrar sesión sin guardar?"
   },
   "success": {
     "aiConfigDeleted": "Configuración de IA eliminada",

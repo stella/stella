@@ -11,6 +11,7 @@ import {
 import { duringPageWork, pageWorkUnderWay } from "@/lib/account/page-work";
 
 import { registerOpenWork, registerOpenWorkQuestion } from "./open-work";
+import { OPEN_WORK_LOCK } from "./open-work-flag";
 import { settleBeforeSessionChange } from "./settle-open-work";
 
 const choice = fc.constantFrom("leave", "stay");
@@ -31,8 +32,20 @@ const RUN_TIME_LIMIT_MS = 4000;
 /** Gives up what the last case still waits for and ends its open work. */
 let endCase = async (): Promise<void> => undefined;
 
+/** What the tabs of the browser hold. */
+const setLocksHeld = (names: readonly string[]) => {
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: {
+      query: async () =>
+        await Promise.resolve({ held: names.map((name) => ({ name })) }),
+    },
+  });
+};
+
 afterEach(async () => {
   await endCase();
+  Reflect.deleteProperty(navigator, "locks");
 });
 
 test("the session changes once all open work is settled, and otherwise nothing is sent", async () => {
@@ -43,7 +56,12 @@ test("the session changes once all open work is settled, and otherwise nothing i
     fc.property(
       fc.array(openWork, { maxLength: 6 }),
       choice,
-      async (works, choiceForTheRest) => {
+      fc.constantFrom("sign-out", "organization"),
+      fc.boolean(),
+      async (works, choiceForTheRest, kind, isFlagUp) => {
+        setLocksHeld(isFlagUp ? [OPEN_WORK_LOCK, "another"] : ["another"]);
+        // Only a sign-out takes the work of the other tabs with it.
+        const isElsewhere = isFlagUp && kind === "sign-out";
         const log: string[] = [];
         const unsaved = new Set(
           works.flatMap((work, index) => (work.isUnsaved ? [index] : [])),
@@ -90,8 +108,9 @@ test("the session changes once all open work is settled, and otherwise nothing i
         let cancelWait = () => {};
         close.push(
           registerOpenWorkQuestion({
-            ask: async ({ isAtRisk, risk }) => {
-              if (!isAtRisk()) {
+            ask: async ({ readRisk }) => {
+              const risk = readRisk();
+              if (risk === null) {
                 return "leave";
               }
               log.push(`ask about ${risk}`);
@@ -115,7 +134,7 @@ test("the session changes once all open work is settled, and otherwise nothing i
         const changing = settleBeforeSessionChange(async () => {
           log.push("change");
           return await Promise.resolve("changed");
-        });
+        }, kind);
         endCase = async () => {
           cancelWait();
           for (const closeOne of close) {
@@ -129,13 +148,19 @@ test("the session changes once all open work is settled, and otherwise nothing i
 
         const expected: string[] = [];
         const numbered = works.map((work, index) => ({ work, index }));
+        // With work in another tab, one question covers the editors as well.
+        const asksItself = (work: (typeof works)[number]) =>
+          work.asks === "itself" && !isElsewhere;
         const stays = numbered.find(
           ({ work }) =>
-            work.asks === "itself" && work.isUnsaved && work.choice === "stay",
+            work.asks === "itself" &&
+            asksItself(work) &&
+            work.isUnsaved &&
+            work.choice === "stay",
         );
         for (const { work, index } of numbered) {
           if (
-            work.asks === "itself" &&
+            asksItself(work) &&
             work.isUnsaved &&
             (stays === undefined || index <= stays.index)
           ) {
@@ -152,13 +177,17 @@ test("the session changes once all open work is settled, and otherwise nothing i
               isAnyNotSaved ||= work.save !== "stores all";
             }
             // An editor that was left is not asked about once more.
-            isAnyUnsaved ||=
-              work.asks === "itself"
-                ? !work.isUnsaved && work.isTypedInWait
-                : work.isTypedInWait ||
-                  (work.asks === "with-the-rest" && work.isUnsaved);
+            isAnyUnsaved ||= asksItself(work)
+              ? !work.isUnsaved && work.isTypedInWait
+              : work.isTypedInWait ||
+                (work.asks !== "when-not-saved" && work.isUnsaved);
           }
-          if (isAnyNotSaved || isAnyUnsaved) {
+          if (isElsewhere) {
+            expected.push(
+              `ask about ${isAnyNotSaved || isAnyUnsaved ? "both-tabs" : "other-tab"}`,
+            );
+            isLeft = choiceForTheRest === "leave";
+          } else if (isAnyNotSaved || isAnyUnsaved) {
             expected.push(
               `ask about ${isAnyNotSaved ? "unfinished-work" : "unsaved-changes"}`,
             );

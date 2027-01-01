@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Autenticação em dois fatores obrigatória",
       "startSetup": "Configurar"
     },
-    "unfinishedWork": "O salvamento ou o envio nesta página não foi concluído. Se você sair agora, poderá perder trabalho não salvo."
+    "unfinishedWork": "O salvamento ou o envio nesta página não foi concluído. Se você sair agora, poderá perder trabalho não salvo.",
+    "unsavedInBothTabs": "Você tem alterações não salvas aqui e em outra aba ou janela. Se sair, você as perderá.",
+    "unsavedInOtherTab": "Você tem alterações não salvas em outra aba ou janela. Se sair, você as perderá.",
+    "unsavedSignOutTitle": "Sair da conta sem salvar?"
   },
   "success": {
     "aiConfigDeleted": "Configuração de IA removida",

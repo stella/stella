@@ -30,7 +30,23 @@ export const UnsavedWorkDialog = ({
   const common = useTranslations("common");
   const session = useTranslations("session");
   const backRef = useRef<HTMLButtonElement>(null);
-  const losesChanges = risk === "unsaved-changes";
+  const signOut = [session("unsavedSignOutTitle"), common("signOut")] as const;
+  const texts = {
+    "unsaved-changes": [
+      common("leaveUnsavedTitle"),
+      common("leaveUnsavedAction"),
+      common("leaveUnsavedDescription"),
+    ],
+    "unfinished-work": [
+      session("leaveTitle"),
+      session("leaveAction"),
+      session("unfinishedWork"),
+    ],
+    "other-tab": [...signOut, session("unsavedInOtherTab")],
+    "both-tabs": [...signOut, session("unsavedInBothTabs")],
+  } as const satisfies Record<LeaveRisk, unknown>;
+  const [title, leave, description] = texts[risk];
+  const isHere = risk === "unsaved-changes" || risk === "unfinished-work";
   return (
     <AlertDialog
       open={blocker.status === "blocked"}
@@ -42,14 +58,8 @@ export const UnsavedWorkDialog = ({
     >
       <AlertDialogPopup initialFocus={backRef}>
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {losesChanges ? common("leaveUnsavedTitle") : session("leaveTitle")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {losesChanges
-              ? common("leaveUnsavedDescription")
-              : session("unfinishedWork")}
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <DecisionBar
@@ -59,12 +69,12 @@ export const UnsavedWorkDialog = ({
                 ref={backRef}
                 render={<Button variant="outline" />}
               >
-                {common("goBackToEditing")}
+                {common(isHere ? "goBackToEditing" : "back")}
               </AlertDialogClose>
             }
             main={
               <Button
-                variant={losesChanges ? "destructive" : "default"}
+                variant={risk === "unfinished-work" ? "default" : "destructive"}
                 onClick={() => {
                   if (blocker.status === "blocked") {
                     // Closing several tabs can ask about the next draft in
@@ -74,9 +84,7 @@ export const UnsavedWorkDialog = ({
                   }
                 }}
               >
-                {losesChanges
-                  ? common("leaveUnsavedAction")
-                  : session("leaveAction")}
+                {leave}
               </Button>
             }
           />

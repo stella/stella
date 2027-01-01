@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Two-factor authentication required",
       "startSetup": "Set it up"
     },
-    "unfinishedWork": "Saving or uploading on this page has not finished. If you leave now, you may lose unsaved work."
+    "unfinishedWork": "Saving or uploading on this page has not finished. If you leave now, you may lose unsaved work.",
+    "unsavedInBothTabs": "You have unsaved changes here and in another tab or window. Signing out discards them.",
+    "unsavedInOtherTab": "You have unsaved changes in another tab or window. Signing out discards them.",
+    "unsavedSignOutTitle": "Sign out without saving?"
   },
   "success": {
     "aiConfigDeleted": "AI configuration removed",
