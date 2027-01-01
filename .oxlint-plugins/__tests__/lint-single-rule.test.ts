@@ -571,7 +571,7 @@ test.each(["message", "span", "fix"] as const)(
   },
 );
 
-test("sibling imports stay at their real paths and isolation probes run once per rule", async () => {
+const checkSiblingIsolation = async () => {
   const rule = "sibling-import";
   const code = `${rule}(${rule})`;
   const files = {
@@ -609,4 +609,9 @@ test("sibling imports stay at their real paths and isolation probes run once per
   } finally {
     restore();
   }
+};
+
+test("sibling imports stay at their real paths and isolation probes run once per runner", async () => {
+  await checkSiblingIsolation();
+  await checkSiblingIsolation();
 });

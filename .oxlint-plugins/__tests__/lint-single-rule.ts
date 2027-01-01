@@ -703,7 +703,8 @@ export const lintSingleRule = async (
   options: LintSingleRuleOptions = {},
 ): Promise<number[]> => (await runSingleRule(ruleName, source, options)).lines;
 
-const checkedIsolation = new Set<string>();
+// A replacement runner has independent state, even in a repeated Bun test process.
+const isolationByRunner = new WeakMap<LintRunner, Set<string>>();
 
 type FileOutcome = {
   lines: number[];
@@ -815,9 +816,10 @@ export const lintRuleAcrossFiles = async (
       })}\n`,
     );
     const code = `${plugin}(${ruleName})`;
+    const runner = lintRunner(code);
     const run = async (targets: string[]) => {
       const result = await withLintSlot(code, async () =>
-        lintRunner(code)(
+        runner(
           [
             "-c",
             configPath,
@@ -849,8 +851,10 @@ export const lintRuleAcrossFiles = async (
     await write(names);
     const combined = await run(names);
     const key = `${code}:${fix ? "fix" : "check"}`;
+    const checkedIsolation = isolationByRunner.get(runner) ?? new Set<string>();
     if (names.length > 1 && !checkedIsolation.has(key)) {
       checkedIsolation.add(key);
+      isolationByRunner.set(runner, checkedIsolation);
       // The CLI can sort its argv. Swap the actual programs in anonymous
       // slots, preserving real paths for fixtures with imports or overrides.
       const suffix = names.at(0)?.slice(1);
