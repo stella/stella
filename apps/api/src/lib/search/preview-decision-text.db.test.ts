@@ -569,6 +569,31 @@ describe("while the store answers", () => {
       .where(eq(caseLawDecisions.id, id));
   };
 
+  /** The same slow store behind each place a body can come from. */
+  const BODIES = [
+    { place: "a tree", seedBody: stored },
+    {
+      place: "a collection",
+      seedBody: async () => await seedInCollection("Words of the collection."),
+    },
+  ];
+  const replaceCollection = async (id: SafeId<"caseLawDecision">) => {
+    await db
+      .update(caseLawHeldDecisionAttachments)
+      .set({
+        sourceHash: sha256Hex("another observation"),
+        sourceRawS3Key: rawDocumentPayloadKey(
+          {
+            family: RAW_SOURCE_FAMILY.CASE_LAW,
+            sourceId: sourceIds.open,
+            documentId: id,
+          },
+          sha256Hex("another observation"),
+        ),
+      })
+      .where(eq(caseLawHeldDecisionAttachments.hostDecisionId, id));
+  };
+
   test("the preview holds no database connection", async () => {
     const id = await stored();
     const hold = held();
@@ -579,21 +604,24 @@ describe("while the store answers", () => {
     expect((await preview)?.content).toContain(TREE);
   });
 
-  test("a store slower than its limit leaves the title and the hit's own words", async () => {
-    const id = await stored();
-    const hold = held();
-    const preview = await previewOf(id, {
-      query: "words",
-      excerpt: EXCERPT,
-      storeTimeoutMs: 50,
-    });
-    await hold.aborted;
-    hold.release();
-    expect(preview).toEqual({
-      type: "plain-text",
-      content: `${TITLE}\n\n${EXCERPT}`,
-    });
-  });
+  test.each(BODIES)(
+    "a store slower than its limit leaves the title and the hit's own words: $place",
+    async ({ seedBody }) => {
+      const id = await seedBody();
+      const hold = held();
+      const preview = await previewOf(id, {
+        query: "words",
+        excerpt: EXCERPT,
+        storeTimeoutMs: 50,
+      });
+      await hold.aborted;
+      hold.release();
+      expect(preview).toEqual({
+        type: "plain-text",
+        content: `${TITLE}\n\n${EXCERPT}`,
+      });
+    },
+  );
 
   test("the hit's own words go too when the text was withdrawn meanwhile", async () => {
     const id = await stored();
@@ -626,39 +654,39 @@ describe("while the store answers", () => {
     const hold = held();
     const preview = previewOf(id);
     await hold.reached;
-    await db
-      .update(caseLawHeldDecisionAttachments)
-      .set({
-        sourceHash: sha256Hex("another observation"),
-        sourceRawS3Key: rawDocumentPayloadKey(
-          {
-            family: RAW_SOURCE_FAMILY.CASE_LAW,
-            sourceId: sourceIds.open,
-            documentId: id,
-          },
-          sha256Hex("another observation"),
-        ),
-      })
-      .where(eq(caseLawHeldDecisionAttachments.hostDecisionId, id));
+    await replaceCollection(id);
     hold.release();
     expect((await preview)?.content).toBe(TITLE);
   });
 
-  test("a preview nobody waits for any more stops its store read", async () => {
-    const id = await stored();
+  test("the hit's own words go too when a collection text was replaced meanwhile", async () => {
+    const id = await seedInCollection("Words of the collection.");
     const hold = held();
-    const request = new AbortController();
-    const preview = Result.tryPromise({
-      try: async () => await previewOf(id, { signal: request.signal }),
-      catch: (cause) => cause,
-    });
+    const preview = previewOf(id, { excerpt: EXCERPT, storeTimeoutMs: 1000 });
     await hold.reached;
-    const reason = new DOMException("No longer wanted", "AbortError");
-    request.abort(reason);
-    await hold.aborted;
-    const outcome = await preview;
+    await replaceCollection(id);
+    expect((await preview)?.content).toBe(TITLE);
     hold.release();
-    expect(outcome.isErr() && outcome.error).toBe(reason);
-    expect(openReads).toBe(0);
   });
+
+  test.each(BODIES)(
+    "a preview nobody waits for any more stops its store read: $place",
+    async ({ seedBody }) => {
+      const id = await seedBody();
+      const hold = held();
+      const request = new AbortController();
+      const preview = Result.tryPromise({
+        try: async () => await previewOf(id, { signal: request.signal }),
+        catch: (cause) => cause,
+      });
+      await hold.reached;
+      const reason = new DOMException("No longer wanted", "AbortError");
+      request.abort(reason);
+      await hold.aborted;
+      const outcome = await preview;
+      hold.release();
+      expect(outcome.isErr() && outcome.error).toBe(reason);
+      expect(openReads).toBe(0);
+    },
+  );
 });

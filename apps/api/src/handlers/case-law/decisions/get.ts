@@ -581,6 +581,8 @@ const readOwnReviews = async ({ decisionId, ...read }: ReadOwnReviewsOptions) =>
 
 type ResolveDecisionBodyOptions = {
   reads: DecisionBodyReads;
+  /** Read by the caller, who may have to compare it once the body is there. */
+  collectionSelection: Awaited<ReturnType<typeof readCollectionPublications>>;
   decision: NonNullable<Awaited<ReturnType<typeof readDecisionRecord>>>;
   decisionId: SafeId<"caseLawDecision">;
   astProjection: "wire" | "internal";
@@ -640,7 +642,7 @@ const readHostDecisionBody = async ({
   astProjection,
   textFields,
   readTombstones,
-}: ResolveDecisionBodyOptions) => {
+}: Omit<ResolveDecisionBodyOptions, "collectionSelection">) => {
   const payloadReaders = decisionPayloadReaders(reads, decision);
   const astRead = await resolveAst({
     decision,
@@ -709,15 +711,13 @@ const readHostDecisionBody = async ({
 /** One selection owner for API, MCP and human readers; host payloads win. */
 const resolveDecisionBodyBaseline = async ({
   reads,
+  collectionSelection,
   decision,
   decisionId,
   astProjection,
   textFields,
   readTombstones,
 }: ResolveDecisionBodyOptions) => {
-  const collectionSelection = await reads.read(
-    async (tx) => await readCollectionPublications({ tx, decisionId }),
-  );
   const collectionContext = canonicalCollectionBodyContextOf({
     selection: collectionSelection,
     source: decision.source,
@@ -837,7 +837,6 @@ const resolveDecisionBodyBaseline = async ({
   });
   return {
     hostTextAttempted: host.hostTextAttempted,
-    collectionSelection,
     supplement: { collectionAttempted, selectedFromHost },
     bodyPayload,
     documentAst:
@@ -866,10 +865,16 @@ const supplementCollectionBody = async (
   baseline: Omit<BaselineDecisionBody, "supplement">,
   options: ResolveDecisionBodyOptions,
 ) => {
-  const { decision, decisionId, textFields, astProjection } = options;
+  const {
+    decision,
+    decisionId,
+    textFields,
+    astProjection,
+    collectionSelection,
+  } = options;
   const collection = await readCollectionBody({
     decisionId,
-    selection: baseline.collectionSelection,
+    selection: collectionSelection,
     identity: {
       caseNumber: decision.caseNumber,
       ecli: decision.ecli ?? undefined,
@@ -1399,6 +1404,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     }
     const resolvedBody = await resolveDecisionBody({
       reads: bodyReadsWithin(tx),
+      collectionSelection: await readCollectionPublications({ tx, decisionId }),
       decision,
       decisionId,
       astProjection,
@@ -1986,31 +1992,47 @@ const resolveFulltext = async ({
 const storeStopwatch = (limitMs: number) => {
   const controller = new AbortController();
   let leftMs = limitMs;
-  let startedAt = 0;
   let databaseReads = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let clock:
+    | { type: "stopped" }
+    | { type: "running"; since: number; timer: ReturnType<typeof setTimeout> }
+    | { type: "ended" } = { type: "stopped" };
+  const expire = () =>
+    controller.abort(
+      new DOMException("Decision body read timed out", "TimeoutError"),
+    );
   const stop = () => {
-    clearTimeout(timer);
-    leftMs -= performance.now() - startedAt;
+    if (clock.type !== "running") {
+      return;
+    }
+    clearTimeout(clock.timer);
+    leftMs -= performance.now() - clock.since;
+    clock = { type: "stopped" };
   };
   const start = () => {
-    startedAt = performance.now();
-    timer = setTimeout(
-      () =>
-        controller.abort(
-          new DOMException("Decision body read timed out", "TimeoutError"),
-        ),
-      Math.max(0, leftMs),
-    );
+    if (clock.type !== "stopped") {
+      return;
+    }
+    if (leftMs <= 0) {
+      expire();
+      return;
+    }
+    clock = {
+      type: "running",
+      since: performance.now(),
+      timer: setTimeout(expire, leftMs),
+    };
   };
   return {
     signal: controller.signal,
     start,
-    stop,
+    /** A database read that outlives the body starts no clock again. */
+    end: () => {
+      stop();
+      clock = { type: "ended" };
+    },
     paused: async <T>(run: () => Promise<T>): Promise<T> => {
-      if (databaseReads === 0) {
-        stop();
-      }
+      stop();
       databaseReads += 1;
       try {
         return await run();
@@ -2055,7 +2077,7 @@ const readDetachedBody = async ({
           },
         });
       } finally {
-        stopwatch.stop();
+        stopwatch.end();
       }
     },
   );
@@ -2095,15 +2117,24 @@ export const readPublicDecisionBody = async ({
         decisionId: subject.id,
         countries: subject.countries,
       });
-      return decision === undefined || completion === undefined
-        ? null
-        : { decision, completion, countries: subject.countries };
+      if (decision === undefined || completion === undefined) {
+        return null;
+      }
+      return {
+        decision,
+        completion,
+        collectionSelection: await readCollectionPublications({
+          tx: subject.tx,
+          decisionId: decision.id,
+        }),
+        countries: subject.countries,
+      };
     },
   );
   if (prepared === null) {
     return null;
   }
-  const { decision, completion, countries } = prepared;
+  const { decision, completion, collectionSelection, countries } = prepared;
   const decisionId = decision.id;
   const withheld = { decision, text: { type: "withheld" } } as const;
   if (checkDecisionTextCompletion(completion, completion).type !== "eligible") {
@@ -2117,15 +2148,17 @@ export const readPublicDecisionBody = async ({
   );
   const resolved = await readDetachedBody({
     caseLawDb,
+    collectionSelection,
     decision,
     decisionId,
     textFields,
     storeTimeoutMs,
   });
+  // An excerpt without a body may be a collection's as well.
   const collection =
-    resolved.type === "read" && resolved.body.bodySource.textSource !== "host"
-      ? resolved.body.collectionSelection
-      : null;
+    resolved.type === "read" && resolved.body.bodySource.textSource === "host"
+      ? null
+      : collectionSelection;
   const current = await readDecisionTextCompletionSafely(
     async () =>
       await caseLawDb(async (tx) => ({
