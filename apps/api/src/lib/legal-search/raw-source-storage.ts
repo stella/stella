@@ -15,6 +15,10 @@ import { Temporal } from "@stll/time";
 import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
+import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
@@ -32,6 +36,10 @@ import type {
   SourceBinaryInput,
 } from "@/api/lib/legal-search/raw-source-address";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
+import {
+  digestNamedByKey,
+  SHA256_HEX,
+} from "@/api/lib/legal-search/stored-payload-digest";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
   copyReplayS3Object,
@@ -105,57 +113,6 @@ export const rawSourcePayloadKey = ({
       owner satisfies never;
       return panic(`Unhandled raw source owner ${String(owner)}`);
   }
-};
-
-const SHA256_HEX = /^[0-9a-f]{64}$/u;
-
-/** The digest an object's key ends in; null for a key that names none. */
-const digestNamedByKey = (key: string): string | null => {
-  const name = key.slice(key.lastIndexOf("/") + 1);
-  return SHA256_HEX.test(name) ? name : null;
-};
-
-/** Why a stored key cannot say which bytes it should hold. */
-export const UNNAMED_PAYLOAD_KEY = {
-  /**
-   * A pack member. Its address carries the digest of the compressed frame,
-   * which the corpus reader compares before it decompresses, so the payload
-   * handed out has no digest of its own.
-   */
-  PACKED: "packed",
-  /** An object key that does not end in a digest. */
-  OTHER: "other",
-} as const;
-
-export type UnnamedPayloadKey =
-  (typeof UNNAMED_PAYLOAD_KEY)[keyof typeof UNNAMED_PAYLOAD_KEY];
-
-export type StoredPayloadDigestCheck =
-  | { type: "equal" }
-  | { type: "different"; digest: string }
-  | { type: "unnamed"; key: UnnamedPayloadKey };
-
-/**
- * Whether bytes read from storage are the ones {@link rawSourcePayloadKey}
- * named their object by. Takes the bytes as stored: decoding drops a
- * byte order mark and replaces a broken sequence.
- */
-export const checkStoredPayloadDigest = ({
-  key,
-  bytes,
-}: {
-  key: string;
-  bytes: Uint8Array;
-}): StoredPayloadDigestCheck => {
-  if (parseCorpusLocation(key).type === "packed") {
-    return { type: "unnamed", key: UNNAMED_PAYLOAD_KEY.PACKED };
-  }
-  const named = digestNamedByKey(key);
-  if (named === null) {
-    return { type: "unnamed", key: UNNAMED_PAYLOAD_KEY.OTHER };
-  }
-  const digest = hashSha256Hex(bytes);
-  return digest === named ? { type: "equal" } : { type: "different", digest };
 };
 
 /**
@@ -708,25 +665,27 @@ export const copyRawObject = async ({
   if (Result.isError(openForRead)) {
     return openForRead;
   }
-  const read = await readAdmittedCaseLawStoredRaw(
-    caseLawPayloadOwnerFromSelection({
-      decisionId: owner.documentId,
-      generation: String(window.closesAtMs),
-    }),
-    fromKey,
-    RAW_COPY_VERIFY_MAX_BYTES,
-    signal,
-    s3Policy,
-  );
+  // The key was proven above to name the reference's digest.
+  const read = await checkedPayloadReader(
+    async (key) =>
+      await readAdmittedCaseLawStoredRaw(
+        caseLawPayloadOwnerFromSelection({
+          decisionId: owner.documentId,
+          generation: String(window.closesAtMs),
+        }),
+        key,
+        RAW_COPY_VERIFY_MAX_BYTES,
+        signal,
+        s3Policy,
+      ),
+  ).read(fromKey);
   if (Result.isError(read)) {
-    return read;
+    return isStoredPayloadMismatch(read.error)
+      ? uncopyable(read.error.message)
+      : read;
   }
   const bytes = read.value;
-  if (
-    bytes === null ||
-    bytes.byteLength !== ref.byteLength ||
-    hashSha256Hex(bytes) !== ref.sha256
-  ) {
+  if (bytes === null || bytes.byteLength !== ref.byteLength) {
     return uncopyable(
       `A copy source does not hold the bytes its name states: ${fromKey}`,
     );

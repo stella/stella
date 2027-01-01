@@ -36,6 +36,7 @@ import {
   RAW_LAYOUT_MODE,
   reconcileCaseLawRawLayoutPage,
 } from "@/api/lib/legal-search/case-law-raw-layout";
+import type { RawLayoutPageResult } from "@/api/lib/legal-search/case-law-raw-layout";
 import {
   LEGACY_RAW_SWEEP_MODE,
   sweepCaseLawLegacyRawSource,
@@ -86,6 +87,13 @@ const sourceId =
     ? undefined
     : brandPersistedCaseLawSourceId(sourceArg);
 
+const reportedRow = ({
+  decisionId,
+  detail,
+  outcome,
+}: RawLayoutPageResult["reported"][number]): string =>
+  [outcome, decisionId, ...(detail === undefined ? [] : [detail])].join("\t");
+
 if (command === "rows") {
   const totals = new Map<string, number>();
   const walk = async (
@@ -102,8 +110,8 @@ if (command === "rows") {
     for (const [outcome, count] of Object.entries(page.counts)) {
       totals.set(outcome, (totals.get(outcome) ?? 0) + count);
     }
-    for (const { decisionId, outcome } of page.reported) {
-      console.log(`${outcome}\t${decisionId}`);
+    for (const row of page.reported) {
+      console.log(reportedRow(row));
     }
     return page.resumeAfter === null ? null : await walk(page.resumeAfter);
   };
@@ -139,6 +147,9 @@ const exitCode = ((): number => {
           ? "Refused: a live decision of this source still points outside its own raw prefix. Run `rows --apply` first."
           : `Refused: a live payload of this source names, or may name, a file outside its own prefix (${JSON.stringify(result.census)}).`,
       );
+      for (const row of result.reported) {
+        console.error(reportedRow(row));
+      }
       return 1;
     case "swept":
       console.log(

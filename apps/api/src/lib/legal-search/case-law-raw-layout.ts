@@ -9,6 +9,7 @@ import {
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawStoredRaw,
@@ -84,10 +85,12 @@ export const RAW_LAYOUT_ROW_OUTCOME = {
   /** Erased, or repointed by a writer, between the read and the move. */
   OVERTAKEN: "overtaken",
   /**
-   * Outside its own prefix, but the pointer names an object that is not
-   * stored, or a file its payload names is absent or does not match its
-   * digest. Nothing can be moved; the row keeps its source's older objects
-   * from being swept until it is re-observed.
+   * What the row names cannot be told or cannot be moved. In any prefix: its
+   * payload is not the one its key names, or is too large to read; for the
+   * legacy sweep also a payload whose key names no digest. Outside its own
+   * prefix: the payload is not stored, or a file it names is absent or does
+   * not match its digest. Nothing is written, and the row keeps its source's
+   * older objects from being swept until it is re-observed or repaired.
    */
   UNMOVABLE: "unmovable",
   /** In its own prefix, but its payload or a file it names is not stored. */
@@ -153,7 +156,12 @@ type ReconcileRawRowOptions = {
   signal: AbortSignal;
 };
 
-type RawRowReconciliation = { outcome: RawLayoutRowOutcome; copies: number };
+type RawRowReconciliation = {
+  outcome: RawLayoutRowOutcome;
+  copies: number;
+  /** The stored object to repair, where the outcome is about one. */
+  detail?: string;
+};
 
 /**
  * The row to judge. A plan writes nothing, so it judges the one its page read:
@@ -176,6 +184,78 @@ const rowToReconcile = async ({
             .where(eq(caseLawDecisions.id, pageRow.id))
         ).at(0),
       );
+
+type ReadRowPayloadOptions = {
+  row: RawLayoutRow;
+  storedKey: string;
+  /** Whether the payload is in the decision's own prefix. */
+  own: boolean;
+  readEveryPayload: boolean;
+  signal: AbortSignal;
+};
+
+type RowPayload =
+  | { type: "read"; bytes: Uint8Array }
+  | { type: "settled"; reconciliation: RawRowReconciliation };
+
+/** The row's payload as it was stored, or what reading it settles the row as. */
+const readRowPayload = async ({
+  row,
+  storedKey,
+  own,
+  readEveryPayload,
+  signal,
+}: ReadRowPayloadOptions): Promise<RowPayload> => {
+  const settled = (
+    outcome: RawLayoutRowOutcome,
+    detail?: string,
+  ): RowPayload => ({
+    type: "settled",
+    reconciliation: {
+      outcome,
+      copies: 0,
+      ...(detail === undefined ? {} : { detail }),
+    },
+  });
+  const payload = checkedPayloadReader(
+    async (key) =>
+      await readAdmittedCaseLawStoredRaw(
+        caseLawPayloadOwnerFromRow({
+          decisionId: row.id,
+          generation: storedKey,
+          redactedAt: row.redactedAt,
+          textWithdrawnAt: row.textWithdrawnAt,
+        }),
+        key,
+        RAW_ENVELOPE_READ_MAX_BYTES,
+        signal,
+      ),
+  );
+  const read = await payload.read(storedKey);
+  const mismatch = payload.mismatch();
+  if (mismatch !== null) {
+    // A damaged envelope may name no files, or others: written again it
+    // would become a payload its key vouches for, and counted as current it
+    // would release the objects the whole one names.
+    return settled(RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, mismatch);
+  }
+  if (Result.isError(read)) {
+    return settled(RAW_LAYOUT_ROW_OUTCOME.RETRY);
+  }
+  if (read.value === null) {
+    return settled(
+      own ? RAW_LAYOUT_ROW_OUTCOME.DANGLING : RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
+    );
+  }
+  if (readEveryPayload && payload.unnamed() !== undefined) {
+    // Nothing says whether these are the bytes that were stored.
+    return settled(
+      RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
+      `${storedKey} names no digest to check its bytes by`,
+    );
+  }
+  return { type: "read", bytes: read.value };
+};
 
 /** Reconcile one decision's raw pointer with the per-decision layout. */
 const reconcileRawRow = async ({
@@ -230,7 +310,7 @@ const reconcileRawRow = async ({
   const readable =
     head.contentLength !== null &&
     head.contentLength <= RAW_ENVELOPE_READ_MAX_BYTES;
-  if (!envelope && !(readEveryPayload && readable)) {
+  if (!envelope && !readEveryPayload) {
     return own
       ? { outcome: RAW_LAYOUT_ROW_OUTCOME.CURRENT, copies: 0 }
       : await movePayload({
@@ -249,34 +329,22 @@ const reconcileRawRow = async ({
         });
   }
   if (!readable) {
-    // An envelope too large to read may name anything; the census cannot
+    // A payload too large to read may name anything; the census cannot
     // vouch for it, so it blocks the legacy sweep like any unmoved row.
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, copies: 0 };
   }
 
-  const read = await readAdmittedCaseLawStoredRaw(
-    caseLawPayloadOwnerFromRow({
-      decisionId: row.id,
-      generation: storedKey,
-      redactedAt: row.redactedAt,
-      textWithdrawnAt: row.textWithdrawnAt,
-    }),
+  const read = await readRowPayload({
+    row,
     storedKey,
-    RAW_ENVELOPE_READ_MAX_BYTES,
+    own,
+    readEveryPayload,
     signal,
-  );
-  if (Result.isError(read)) {
-    return { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 };
+  });
+  if (read.type === "settled") {
+    return read.reconciliation;
   }
-  if (read.value === null) {
-    return {
-      outcome: own
-        ? RAW_LAYOUT_ROW_OUTCOME.DANGLING
-        : RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
-      copies: 0,
-    };
-  }
-  const storedBytes = read.value;
+  const storedBytes = read.bytes;
   const text = payloadText(storedBytes);
   const homing = homeRawPayloadObjects({ payload: text, owner });
   if (Result.isError(homing)) {
@@ -497,6 +565,8 @@ export type RawLayoutPageResult = {
   reported: {
     decisionId: SafeId<"caseLawDecision">;
     outcome: ReportedRawLayoutOutcome;
+    /** The stored object to repair, where the outcome is about one. */
+    detail?: string;
   }[];
 };
 
@@ -576,7 +646,9 @@ export const reconcileCaseLawRawLayoutPage = async ({
     signal.throwIfAborted();
     // In id order, so the checkpoint can stop before a decision to retry.
     const reconciled = await reconcile(row);
-    const { outcome, copies } = Result.isError(reconciled)
+    const { outcome, copies, detail }: RawRowReconciliation = Result.isError(
+      reconciled,
+    )
       ? { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 }
       : reconciled.value;
     switch (outcome) {
@@ -608,7 +680,11 @@ export const reconcileCaseLawRawLayoutPage = async ({
       outcome === RAW_LAYOUT_ROW_OUTCOME.DANGLING ||
       outcome === RAW_LAYOUT_ROW_OUTCOME.RETRY
     ) {
-      reported.push({ decisionId: row.id, outcome });
+      reported.push({
+        decisionId: row.id,
+        outcome,
+        ...(detail === undefined ? {} : { detail }),
+      });
     }
   }
   signal.throwIfAborted();

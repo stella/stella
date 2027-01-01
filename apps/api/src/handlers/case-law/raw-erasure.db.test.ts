@@ -56,6 +56,7 @@ import {
   caseLawSources,
   corpusAddressHolds,
   relations,
+  schedulerJobs,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
@@ -108,13 +109,20 @@ import {
   RAW_SOURCE_FAMILY,
   rawDocumentPrefix,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { logger } from "@/api/lib/observability/logger";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { createReconcileCaseLawRawRowsTask } from "@/api/lib/scheduler/tasks/case-law-raw-storage";
+import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import {
   applyRepublishedDecisionBatch,
   reverseRepublishedDecisionBatch,
 } from "@/api/scripts/link-republished-decisions-plan";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   interruptedScopedDb,
   testTransaction,
@@ -1791,6 +1799,260 @@ describe("the older layout's sweep", () => {
       );
     }
   });
+
+  /**
+   * Two decisions of one source: a neighbor that names only its own objects,
+   * and one whose payload, in its own prefix, names a source-wide file.
+   */
+  const sourceWithPayloadNamingLegacyFile = async (
+    payloadName: (digest: string) => string = (digest) => digest,
+  ) => {
+    const sourceId = await createSource();
+    const neighbor = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 3/2026",
+      listing: '{"id":3}',
+      file: "%PDF neighbor",
+    });
+    const held = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 4/2026",
+      listing: '{"id":4}',
+      file: "%PDF named source-wide",
+    });
+    const envelope =
+      fake.objects.get(bucketId(held.payloadKey))?.bytes ??
+      panic("The fixture stores its envelope");
+    const ownKey = `${prefixOf(sourceId, held.decisionId)}payloads/${payloadName(sha256(envelope))}`;
+    fake.put(
+      envBase.S3_BUCKET,
+      ownKey,
+      envelope,
+      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    );
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: ownKey })
+      .where(eq(caseLawDecisions.id, held.decisionId));
+    const neighborEnvelope = encodeSourceRawEnvelope({ listing: '{"id":3}' });
+    const neighborKey = `${prefixOf(sourceId, neighbor.decisionId)}payloads/${sha256(neighborEnvelope)}`;
+    fake.put(
+      envBase.S3_BUCKET,
+      neighborKey,
+      neighborEnvelope,
+      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    );
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: neighborKey })
+      .where(eq(caseLawDecisions.id, neighbor.decisionId));
+    return { sourceId, ...held, envelope, ownKey };
+  };
+
+  test.each([...DAMAGED_PAYLOADS])(
+    "refuses while a payload is $form, whatever the whole one names",
+    async ({ damage }) => {
+      const { sourceId, decisionId, envelope, fileKey, ownKey } =
+        await sourceWithPayloadNamingLegacyFile();
+      const damaged = damage(envelope);
+      expect(sha256(damaged)).not.toBe(sha256(envelope));
+      fake.put(
+        envBase.S3_BUCKET,
+        ownKey,
+        damaged,
+        SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      );
+      const before = [...fake.objects.keys()].toSorted();
+
+      const outcome = await sweepLegacy(sourceId);
+
+      expect([...fake.objects.keys()].toSorted()).toEqual(before);
+      expect(stored(fileKey)).toBe(true);
+      expect(outcome).toMatchObject({
+        type: "refused",
+        reason: "payload",
+        census: { current: 1, unmovable: 1, migrated: 0, retry: 0 },
+        reported: [{ decisionId, detail: expect.stringContaining(ownKey) }],
+      });
+    },
+  );
+
+  test("refuses while a payload's key names no digest to check it by", async () => {
+    const { sourceId, fileKey, ownKey } =
+      await sourceWithPayloadNamingLegacyFile(() => "first-layout");
+    // Cut so that it names nothing: nothing can tell it was ever whole.
+    fake.put(
+      envBase.S3_BUCKET,
+      ownKey,
+      encodeSourceRawEnvelope({ listing: '{"id":4}' }),
+      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    );
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "payload",
+      census: { current: 1, unmovable: 1 },
+    });
+    expect(stored(fileKey)).toBe(true);
+    // The recurring pass treats such a row as before: in place.
+    expect((await migrateSource(sourceId)).counts).toMatchObject({
+      current: 2,
+      unmovable: 0,
+    });
+  });
+
+  test("refuses while a payload is too large to read", async () => {
+    const { sourceId, decisionId, fileKey } =
+      await sourceWithPayloadNamingLegacyFile();
+    const large = new Uint8Array(64 * 1024 * 1024 + 1);
+    const largeKey = `${prefixOf(sourceId, decisionId)}payloads/${sha256(large)}`;
+    fake.put(envBase.S3_BUCKET, largeKey, large, "application/json");
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: largeKey })
+      .where(eq(caseLawDecisions.id, decisionId));
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "payload",
+      census: { current: 1, unmovable: 1 },
+    });
+    expect(stored(fileKey)).toBe(true);
+  });
+});
+
+describe("a payload of the older layout that is not what its key names", () => {
+  /** A damaged decision and, after it in the walk, an intact one. */
+  const damagedThenIntact = async () => {
+    const sourceId = await createSource();
+    const rows = [
+      await legacyDecision({
+        sourceId,
+        caseNumber: "XV. ÚS 2/2026",
+        listing: '{"id":2}',
+        file: "%PDF two",
+      }),
+      await legacyDecision({
+        sourceId,
+        caseNumber: "XV. ÚS 3/2026",
+        listing: '{"id":3}',
+        file: "%PDF three",
+      }),
+    ].toSorted((a, b) => (a.decisionId < b.decisionId ? -1 : 1));
+    return {
+      sourceId,
+      damaged: rows[0] ?? panic("Two decisions are seeded"),
+      intact: rows[1] ?? panic("Two decisions are seeded"),
+    };
+  };
+
+  /** One run of the scheduled pass over a source, and what it reported. */
+  const runScheduledPass = async (sourceId: SafeId<"caseLawSource">) => {
+    const jobId = `raw-rows-${sourceId}`;
+    await db.insert(schedulerJobs).values(
+      createLeasedSchedulerJobFixture({
+        id: jobId,
+        task: jobId,
+        nextRunAt: new Date("2026-01-01T00:00:00Z"),
+        payload: { cursor: null },
+      }),
+    );
+    const readJob = async () =>
+      (
+        await db.select().from(schedulerJobs).where(eq(schedulerJobs.id, jobId))
+      ).at(0) ?? panic("The job row is missing");
+    const job = await readJob();
+    const warned: unknown[] = [];
+    await createReconcileCaseLawRawRowsTask({
+      scopedDb,
+      reconcilePage: async (options) =>
+        await reconcileCaseLawRawLayoutPage({ ...options, sourceId }),
+    })(
+      asTestRaw<SchedulerTaskContext>({
+        db,
+        dueAt: DueSlot.of(job),
+        job,
+        logger: {
+          ...logger,
+          warn: (event: string, attributes?: Record<string, unknown>) => {
+            warned.push({ event, ...attributes });
+          },
+        },
+        payload: job.payload,
+        runId: createSafeId<"schedulerJobRun">(),
+        scheduleContinuation: () => undefined,
+        signal: signal(),
+      }),
+    );
+    return { warned, payload: (await readJob()).payload };
+  };
+
+  test.each([...DAMAGED_PAYLOADS])(
+    "is named, left as it is and passed by the scheduled pass when $form",
+    async ({ damage }) => {
+      const { sourceId, damaged, intact } = await damagedThenIntact();
+      const envelope =
+        fake.objects.get(bucketId(damaged.payloadKey))?.bytes ??
+        panic("The fixture stores its envelope");
+      fake.put(
+        envBase.S3_BUCKET,
+        damaged.payloadKey,
+        damage(envelope),
+        SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      );
+
+      const requestsBefore = fake.requests.length;
+      const { warned, payload } = await runScheduledPass(sourceId);
+      const readsOf = (key: string) =>
+        fake.requests
+          .slice(requestsBefore)
+          .filter((request) => request.method === "GET" && request.key === key)
+          .length;
+      // Checking a payload costs no further read, damaged or not.
+      expect(readsOf(damaged.payloadKey)).toBe(1);
+      expect(readsOf(intact.payloadKey)).toBe(1);
+
+      // Nothing is written for it, under no key.
+      expect(keysUnder(prefixOf(sourceId, damaged.decisionId))).toEqual([]);
+      expect((await rowOf(damaged.decisionId))?.sourceRawS3Key).toBe(
+        damaged.payloadKey,
+      );
+      expect(warned).toEqual([
+        {
+          event: "case_law.raw_storage.row_unreconciled",
+          decisionId: damaged.decisionId,
+          outcome: "unmovable",
+          detail: expect.stringContaining(damaged.payloadKey),
+        },
+      ]);
+      // The walk goes past it: the next decision moves and the lap ends.
+      expect((await rowOf(intact.decisionId))?.sourceRawS3Key).toStartWith(
+        prefixOf(sourceId, intact.decisionId),
+      );
+      expect(payload).toEqual({ cursor: null });
+    },
+  );
+
+  test.each([...DAMAGED_PAYLOADS])(
+    "is refused by the copy of a payload that names no files when $form",
+    async ({ damage }) => {
+      const { sourceId, damaged } = await damagedThenIntact();
+      const page = bytesOf("<html><p>Rozhodnutie o veci samej.</p></html>");
+      const pageKey = `case-law/raw/${sourceId}/${sha256(page)}`;
+      fake.put(envBase.S3_BUCKET, pageKey, damage(page), "text/html");
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRawS3Key: pageKey, sourceRawContentType: "text/html" })
+        .where(eq(caseLawDecisions.id, damaged.decisionId));
+
+      expect((await migrateSource(sourceId)).counts).toMatchObject({
+        migrated: 1,
+        unmovable: 1,
+      });
+      expect((await rowOf(damaged.decisionId))?.sourceRawS3Key).toBe(pageKey);
+      expect(keysUnder(prefixOf(sourceId, damaged.decisionId))).toEqual([]);
+    },
+  );
 });
 
 describe("an attachment its publisher removed", () => {

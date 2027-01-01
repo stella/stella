@@ -16,9 +16,10 @@ import {
  * put them back into it.
  *
  * A decision parks after `MAX_DOCUMENT_FETCH_ATTEMPTS` failed attempts, or at
- * once when the parser cannot read its download. This is the way back once
- * the cause is fixed. Requeued decisions are fetched by the running walk at
- * its own pace, so this script sends nothing to the publisher itself.
+ * once when the parser cannot read its download or the envelope stored for it
+ * is not the one its key names. This is the way back once the cause is fixed.
+ * Requeued decisions are fetched by the running walk at its own pace, so this
+ * script sends nothing to the publisher itself.
  *
  *   # how many are parked (the default; writes nothing)
  *   bun run src/scripts/requeue-sk-documents.ts

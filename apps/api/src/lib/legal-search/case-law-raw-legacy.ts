@@ -47,11 +47,13 @@ export type LegacyRawSweepResult =
       type: "refused";
       /**
        * `pointer`: a live row points outside its own prefix and the pack layout.
-       * `payload`: a live payload names a file outside its own prefix, or
-       * could not be read.
+       * `payload`: a live payload names a file outside its own prefix, could
+       * not be read, or cannot be told to be the one that was stored.
        */
       reason: "pointer" | "payload";
       census: CensusCounts | null;
+      /** The first decisions the census could not vouch for. */
+      reported: RawLayoutPageResult["reported"];
     }
   | {
       type: "swept";
@@ -72,6 +74,14 @@ type SweepLegacyRawSourceOptions = {
 };
 
 const LIST_PAGE_KEYS = 1000;
+
+/** Decisions a refusal names; its census counts them all. */
+const MAX_REPORTED_DECISIONS = 100;
+
+type SourceCensus = {
+  counts: CensusCounts;
+  reported: RawLayoutPageResult["reported"];
+};
 
 const emptyCounts = (): CensusCounts => ({
   current: 0,
@@ -95,11 +105,12 @@ const censusSource = async ({
   sourceId: SafeId<"caseLawSource">;
   pageLimit: number;
   signal: AbortSignal;
-}): Promise<CensusCounts> => {
+}): Promise<SourceCensus> => {
   const counts = emptyCounts();
+  const reported: SourceCensus["reported"] = [];
   const walk = async (
     cursor: SafeId<"caseLawDecision"> | null,
-  ): Promise<CensusCounts> => {
+  ): Promise<SourceCensus> => {
     const page = await reconcileCaseLawRawLayoutPage({
       scopedDb,
       cursor,
@@ -113,8 +124,17 @@ const censusSource = async ({
       counts[outcome] += page.counts[outcome];
     }
     counts.copies += page.counts.copies;
+    for (const row of page.reported) {
+      // A dangling row lets the sweep go ahead.
+      if (
+        row.outcome !== RAW_LAYOUT_ROW_OUTCOME.DANGLING &&
+        reported.length < MAX_REPORTED_DECISIONS
+      ) {
+        reported.push(row);
+      }
+    }
     if (page.counts.retry > 0 || page.resumeAfter === null) {
-      return counts;
+      return { counts, reported };
     }
     return await walk(page.resumeAfter);
   };
@@ -133,9 +153,9 @@ export const sweepCaseLawLegacyRawSource = async ({
       async (tx) => await sourceHasLiveLegacyReferences(tx, { sourceId }),
     );
   if (await pointed()) {
-    return { type: "refused", reason: "pointer", census: null };
+    return { type: "refused", reason: "pointer", census: null, reported: [] };
   }
-  const census = await censusSource({
+  const { counts: census, reported } = await censusSource({
     scopedDb,
     sourceId,
     pageLimit,
@@ -145,7 +165,7 @@ export const sweepCaseLawLegacyRawSource = async ({
   // may name a legacy object; only rows proven to name their own objects
   // (stored or not) let the sweep go ahead.
   if (census.migrated > 0 || census.unmovable > 0 || census.retry > 0) {
-    return { type: "refused", reason: "payload", census };
+    return { type: "refused", reason: "payload", census, reported };
   }
 
   const prefix = legacyCaseLawRawPrefix(sourceId);

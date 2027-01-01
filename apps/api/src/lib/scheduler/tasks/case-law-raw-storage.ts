@@ -240,10 +240,11 @@ export const createReconcileCaseLawRawRowsTask =
       "caseLawRawRows.copies": page.counts.copies,
       "caseLawRawRows.passComplete": page.resumeAfter === null,
     });
-    for (const { decisionId, outcome } of page.reported) {
+    for (const { decisionId, outcome, detail } of page.reported) {
       logger.warn("case_law.raw_storage.row_unreconciled", {
         decisionId,
         outcome,
+        ...(detail === undefined ? {} : { detail }),
       });
     }
     // A page that moved decisions is the backfill still running: the next

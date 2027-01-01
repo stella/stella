@@ -104,6 +104,7 @@ import type { Transaction } from "@/api/db/types";
 import { corpusStorageMode } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isStoredPayloadMismatch } from "@/api/lib/case-law/checked-payload-reader";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
@@ -294,6 +295,11 @@ const DOCUMENT_FETCH_FAILURES = [
   "unparseable",
   /** The download is larger than {@link MAX_DOCUMENT_PDF_BYTES}. */
   "too-large",
+  /**
+   * The envelope stored for the decision is not the one its key names, so
+   * the download cannot be kept beside it. The same on every attempt.
+   */
+  "stored-envelope",
 ] as const;
 
 export type DocumentFetchFailure = (typeof DOCUMENT_FETCH_FAILURES)[number];
@@ -303,6 +309,7 @@ export const DOCUMENT_FETCH_FAILURE = {
   NETWORK: DOCUMENT_FETCH_FAILURES[1],
   UNPARSEABLE: DOCUMENT_FETCH_FAILURES[2],
   TOO_LARGE: DOCUMENT_FETCH_FAILURES[3],
+  STORED_ENVELOPE: DOCUMENT_FETCH_FAILURES[4],
 } as const satisfies Record<string, DocumentFetchFailure>;
 
 /**
@@ -330,7 +337,7 @@ export type PdfFetchResult =
   | { type: "refused"; refusal: Error }
   | {
       type: "failed";
-      failure: Exclude<DocumentFetchFailure, "unparseable" | "too-large">;
+      failure: Extract<DocumentFetchFailure, "publisher-status" | "network">;
       /** A short tag for telemetry: the status or the error's code. */
       detail: string;
     };
@@ -1678,7 +1685,8 @@ const markDocumentUnavailableOwned = async ({
  * Take a decision out of the walk now rather than after its remaining
  * attempts. For a download the parser cannot read: fetching the same bytes
  * again would cost the publisher a request per cooldown and read no better,
- * while a parser fix is exactly what `requeueParkedDocuments` is for.
+ * while a parser fix is exactly what `requeueParkedDocuments` is for. The
+ * same holds for a stored envelope that is not the one its key names.
  * Fenced on the claimed source version like `markDocumentUnavailable`, so
  * unreadable bytes from before a refresh cannot park the refreshed row.
  */
@@ -2245,7 +2253,26 @@ const processClaimedDocument = async ({
         })
       : Result.ok(undefined);
   if (Result.isError(capture)) {
-    return capture;
+    if (!isStoredPayloadMismatch(capture.error)) {
+      return capture;
+    }
+    // Every attempt would download the document again and find the same
+    // envelope, so the decision leaves the walk until that is repaired.
+    const parked = await parkDocumentFetchOwned({ decision, fence });
+    logger.warn("case_law.ingestion.sk_document_envelope_mismatched", {
+      decisionId: decision.id,
+      outcome: parked,
+      key: decision.sourceRawS3Key,
+    });
+    return Result.ok(
+      parked === "parked"
+        ? {
+            status: "parked",
+            failure: DOCUMENT_FETCH_FAILURE.STORED_ENVELOPE,
+            detail: capture.error.message,
+          }
+        : { status: "superseded" },
+    );
   }
   const capturedRaw = capture.value;
   const retainCapturedRaw = async () => {
@@ -2426,6 +2453,8 @@ export const fetchDecisionDocument = async (
               DOCUMENT_FETCH_OUTCOME.bodyShape,
             [DOCUMENT_FETCH_FAILURE.TOO_LARGE]:
               DOCUMENT_FETCH_OUTCOME.bodyShape,
+            // The publisher answered with the document.
+            [DOCUMENT_FETCH_FAILURE.STORED_ENVELOPE]: DOCUMENT_FETCH_OUTCOME.ok,
           } as const satisfies Record<
             DocumentFetchFailure,
             DocumentFetchOutcome
