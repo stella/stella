@@ -36,21 +36,29 @@ export const RememberFixBar = ({
   source: AccessTokenSource;
 }) => {
   const t = useTranslations("quickDictation");
-  const [found, setFound] = useState<readonly Correction[]>([]);
+  const [found, setFound] = useState<{
+    base: string;
+    edited: string;
+    fixes: readonly Correction[];
+  }>();
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
   const [failed, setFailed] = useState<string>();
   const [saving, startSaving] = useTransition();
 
   useExternalSyncEffect(() => {
     const timer = setTimeout(() => {
-      setFound(correctionsBetween(base, edited));
+      setFound({ base, edited, fixes: correctionsBetween(base, edited) });
     }, PAUSE_MS);
     return () => {
       clearTimeout(timer);
     };
   }, [base, edited]);
 
-  const current = found.find((fix) => !handled.has(keyOf(fix)));
+  // Found in the text as it is now: one taken back since is no correction.
+  const current =
+    found?.base === base && found.edited === edited
+      ? found.fixes.find((fix) => !handled.has(keyOf(fix)))
+      : undefined;
   if (current === undefined) {
     return null;
   }
