@@ -29,5 +29,11 @@
     "parserVersion": 17,
     "type": "pending-enrolment-wave",
     "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-lvwg",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-ris-structure"
   }
 ]

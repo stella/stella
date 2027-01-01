@@ -262,7 +262,7 @@ describe("RIS retention projection", () => {
     ).toBe(false);
   });
 
-  test("stores a decision whose reading differs from print, with a typed marker", async () => {
+  test("refuses a decision whose reading differs from print by name", async () => {
     const xml = (
       await Bun.file(new URL("at-ris-vwgh-randnummern.xml", PARSERS_DIR)).text()
     ).replace(
@@ -275,15 +275,10 @@ describe("RIS retention projection", () => {
       item,
       { documentXml: stampXmlForListing(xml, item) },
     );
-    expect(decision.isListingOnly).not.toBe(true);
-    expect(hasUsableAst(decision.documentAst)).toBe(true);
-    const fidelity: unknown = decision.metadata["textFidelity"];
-    expect(fidelity).toEqual({
-      status: "mismatch",
-      missingChars: "verloren".length,
-      extraChars: 0,
-      firstDifferenceAt: expect.any(Number),
-    });
+    expect(decision.isListingOnly).toBe(true);
+    expect(decision.fulltext).toBeUndefined();
+    const detailStatus: unknown = decision.metadata["detailStatus"];
+    expect(detailStatus).toBe("text-fidelity-mismatch");
   });
 
   test("leaves the page header and footer out of the publisher text", async () => {

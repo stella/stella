@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_VERG",
   "key": "at-verg",
-  "parserVersion": 17,
+  "parserVersion": 18,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Report detail identity differences without refusing."
+    "reason": "Read RIS margin numbers, marked list depth, data tables, and emphasis."
   }
 }

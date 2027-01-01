@@ -3,6 +3,8 @@
 // parser-output-unchanged: [case-law-reviews] Replay preserves the derived review stream across the spacing changes.
 // parser-output-unchanged: signed indices leave recorded decision fixtures unchanged and the law projection is opt-in.
 // parser-output-unchanged: [case-law-citations] fixture citation text and offsets retain their rendered axis.
+// parser-output-unchanged: adding the optional "holding" table role changes no existing parser output.
+// parser-output-unchanged: [case-law-citations] adding the optional "holding" table role changes no citation extraction output.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 import { panic } from "better-result";
 /**
@@ -320,7 +322,11 @@ export type TableCell = {
   header?: true | undefined;
 };
 
-export const TABLE_ROLES = ["related-proceedings", "metadata-table"] as const;
+export const TABLE_ROLES = [
+  "related-proceedings",
+  "metadata-table",
+  "holding",
+] as const;
 
 export type TableRole = (typeof TABLE_ROLES)[number];
 
@@ -1614,6 +1620,7 @@ const HEADING_STARTS_BODY = {
 const TABLE_STARTS_BODY = {
   "related-proceedings": false,
   "metadata-table": false,
+  holding: true,
 } as const satisfies Record<TableRole, boolean>;
 
 /** Shared positional boundary for parsers and persisted-reader validation. */

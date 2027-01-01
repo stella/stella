@@ -752,17 +752,46 @@ describe("Austrian RIS adapter", () => {
       new Response(xml),
     ]);
     const adapter = createAtCourtsAdapter({ readText, sleep: async () => {} });
+    const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
+    try {
+      const decision = (await adapter.fetchPage(null, {})).unwrap()
+        .decisions[0];
 
-    const decision = (await adapter.fetchPage(null, {})).unwrap().decisions[0];
+      expect(decision?.isListingOnly).not.toBe(true);
+      expect(decision?.metadata["documentParts"]).toHaveLength(2);
+      expect(decision?.metadata["contentFormats"]).toContain("Xml");
+      expect(decision?.metadata["embeddedFiles"]).toMatchObject({
+        type: "absent",
+        markers: 0,
+        files: [{ listed: true, placed: false }],
+      });
+      const EVENT = "case_law.ingestion.ris_embedded_files_not_held";
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([
+        [
+          EVENT,
+          {
+            adapterKey: "at-courts",
+            caseNumber: CASE_NUMBER,
+            markers: 0,
+            files: 1,
+          },
+        ],
+      ]);
 
-    expect(decision?.isListingOnly).not.toBe(true);
-    expect(decision?.metadata["documentParts"]).toHaveLength(2);
-    expect(decision?.metadata["contentFormats"]).toContain("Xml");
-    expect(decision?.metadata["embeddedFiles"]).toMatchObject({
-      type: "absent",
-      markers: 0,
-      files: [{ listed: true, placed: false }],
-    });
+      // The file has no mark in the text, so the text is the one the same
+      // document gives when the listing names no file.
+      const withoutFile = assembleAtRisDecision(
+        AT_COURTS_SOURCE,
+        listingItem(),
+        { documentXml: xml },
+      );
+      expect(withoutFile.metadata["embeddedFiles"]).toBeUndefined();
+      expect(withoutFile.fulltext).toBeTruthy();
+      expect(decision?.fulltext).toBe(withoutFile.fulltext);
+      expect(decision?.documentAst).toEqual(withoutFile.documentAst);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("stores the headnotes the publisher indexes under the decision", async () => {
@@ -1106,6 +1135,20 @@ describe("Austrian RIS detail identity verification", () => {
     ]) {
       expect(withoutRaw).not.toContain(wrongSentinel);
     }
+  });
+
+  it("refuses a decision by name when textFidelity finds a word difference", () => {
+    const mismatchedXml = xmlFor({}).replace(
+      "</absatz></abschnitt>",
+      "</absatz><abstand>verloren</abstand></abschnitt>",
+    );
+    const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: mismatchedXml,
+    });
+    expect(decision.isListingOnly).toBe(true);
+    const detailStatus: unknown = decision.metadata["detailStatus"];
+    expect(detailStatus).toBe("text-fidelity-mismatch");
+    expect(decision.fulltext).toBeUndefined();
   });
 
   it("refuses conflicts on day, docket, ECLI (even when court, day, and docket agree), and court without a confirming pair", () => {
@@ -1454,6 +1497,48 @@ describe("Austrian RIS detail identity verification", () => {
           mode: "report-only",
         }),
       );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("reports margin numbers left without a name, and only those", () => {
+    const xml = (opening: string) =>
+      xmlFor().replace(
+        "</abschnitt>",
+        () =>
+          `${[
+            "1<tab/>Eins.",
+            "2<tab/>Zwei.",
+            opening,
+            "3<tab/>Drei.",
+            "4<tab/>Vier.",
+          ]
+            .map((text) => `<absatz ct="begruendung">${text}</absatz>`)
+            .join("")}</abschnitt>`,
+      );
+    const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
+    try {
+      const assemble = (documentXml: string) =>
+        assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), { documentXml });
+      const EVENT = "case_law.ingestion.ris_margin_numbers_unnamed";
+
+      assemble(xml("„Zitat“ im Satz."));
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([]);
+
+      const decision = assemble(xml("„Zitat:"));
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([
+        [
+          EVENT,
+          {
+            adapterKey: "at-courts",
+            caseNumber: CASE_NUMBER,
+            reason: "open-quotation",
+            paragraphs: 2,
+          },
+        ],
+      ]);
+      expect(JSON.stringify(decision)).not.toContain("unnamedMarginNumbers");
     } finally {
       warnSpy.mockRestore();
     }

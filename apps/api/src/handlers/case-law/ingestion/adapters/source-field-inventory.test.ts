@@ -80,7 +80,7 @@ import { readSourceRawField } from "@/api/lib/legal-search/source-raw-field";
 import type { SourceRecordPaths } from "@/api/lib/legal-search/source-record-fields";
 import { isRecord } from "@/api/lib/type-guards";
 import {
-  atRisFixture,
+  atFindokFixture,
   CASE_LAW_CONFORMANCE_FIXTURES,
   coeEchrPlaceholderFixture,
   huBhgyFixture,
@@ -341,9 +341,10 @@ const metadataDisplayTextCensus = (
 };
 
 const additionalFieldFixtures = (key: SourceRegistrationKey) => {
-  if (key === ADAPTER_KEYS.AT_COURTS) {
-    // RIS spacing elements with text produce a nonempty fidelity report.
-    return [() => atRisFixture(key, "with-text")];
+  if (key === ADAPTER_KEYS.AT_FINDOK) {
+    // States `metadata.textFidelity`, which no RIS fixture can: RIS refuses a
+    // document whose reading differs from its print (`at-courts.test.ts`).
+    return [() => atFindokFixture("with-exponent")];
   }
   if (key === ADAPTER_KEYS.HU_BHGY) {
     return [
