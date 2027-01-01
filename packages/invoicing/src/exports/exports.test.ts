@@ -11,6 +11,7 @@ import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { allocateAdvanceDeduction } from "../advance-deduction";
+import { calculateDocumentTotals } from "../invoice-document";
 import {
   ADVANCE_INVOICE,
   CREDIT_NOTE,
@@ -21,12 +22,14 @@ import {
 } from "./exports.fixtures";
 import { buildFlexibeeXml } from "./flexibee";
 import { buildIsdocFiles } from "./isdoc";
+import { issuedAmounts } from "./issued-amounts";
 import { buildLedes1998b } from "./ledes";
 import { buildMoneyS3Xml } from "./money-s3";
 import { buildPeppolSkFiles } from "./peppol-sk";
 import { buildPohodaXml } from "./pohoda";
 import {
   amountText,
+  effectiveVatRateBps,
   type InvoiceExportRecord,
   invoiceXmlExportConflicts,
   quantityText,
@@ -1497,6 +1500,32 @@ describe("final invoices after paid advances", () => {
             ["001", "2023-10-12"],
             ["002", "2023-10-24"],
           ]);
+          const [isdoc] = buildIsdocFiles([record]).unwrap();
+          const contents = isdoc?.content ?? "";
+          expect(between(contents, "AlreadyClaimedTaxExclusiveAmount")).toEqual(
+            [amountText(amount(row?.at(20)), record.currency)],
+          );
+          expect(
+            between(contents, "AlreadyClaimedTaxInclusiveAmount").at(-1),
+          ).toBe(amountText(amount(row?.at(22)), record.currency));
+          expect(between(contents, "PayableAmount")).toEqual([
+            amountText(amount(row?.at(15)), record.currency),
+          ]);
+          const rates = new Set(record.lines.map(effectiveVatRateBps));
+          expect(between(contents, "AlreadyClaimedTaxAmount")).toEqual(
+            Array.from(rates, (vatRateBps) =>
+              amountText(
+                advanceDeductions
+                  .filter(
+                    (part) =>
+                      part.vatTreatment === "domestic_vat" &&
+                      part.vatRateBps === vatRateBps,
+                  )
+                  .reduce((sum, part) => sum + part.vatAmountMinor, 0),
+                record.currency,
+              ),
+            ),
+          );
           for (const index of [0, 1, 2]) {
             expect(
               amount(row?.at(13 + index)) + amount(row?.at(20 + index)),
@@ -1507,6 +1536,78 @@ describe("final invoices after paid advances", () => {
         },
       ),
     );
+  });
+
+  test("issued sums retain a credit's sign and an empty deduction list is zero", () => {
+    expect(issuedAmounts(CREDIT_NOTE, "lines")).toEqual({
+      netAmountMinor: cents(-100_000),
+      vatAmountMinor: cents(-21_000),
+      grossAmountMinor: cents(-121_000),
+    });
+    expect(issuedAmounts(CREDIT_NOTE, "advanceDeductions")).toEqual({
+      netAmountMinor: cents(0),
+      vatAmountMinor: cents(0),
+      grossAmountMinor: cents(0),
+    });
+  });
+
+  test("two independently rounded advances keep both cents of VAT", () => {
+    const advanceDeductions = ["001", "002"].flatMap((advanceNumber) => {
+      const advance = exportRecord({
+        documentType: "advance",
+        number: advanceNumber,
+        lines: [{ description: "Consultation", netAmountMinor: cents(3) }],
+      });
+      return advance.totals.vatBreakdown.map((part) => ({
+        ...part,
+        advanceNumber,
+        advanceIssueDate: advance.issueDate,
+      }));
+    });
+    const final = exportRecord({
+      number: "20260020",
+      advanceDeductions,
+      lines: [
+        { description: "Consultation", netAmountMinor: cents(100) },
+        { description: "Books", netAmountMinor: cents(25), vatRateBps: 0 },
+      ],
+    });
+    const [file] = buildIsdocFiles([final]).unwrap();
+    const xml = file?.content ?? "";
+    expect(between(xml, "AlreadyClaimedTaxableAmount")).toEqual([
+      "0.06",
+      "0.00",
+    ]);
+    expect(between(xml, "AlreadyClaimedTaxAmount")).toEqual(["0.02", "0.00"]);
+    expect(between(xml, "AlreadyClaimedTaxInclusiveAmount")).toEqual([
+      "0.08",
+      "0.00",
+      "0.08",
+    ]);
+    expect(between(xml, "DifferenceTaxAmount")).toEqual(["0.19", "0.00"]);
+    expect(between(xml, "PayableAmount")).toEqual(["1.38"]);
+  });
+
+  test("a plain deposit larger than the final invoice is refused before export", () => {
+    const plain = { vatRateBps: 0, vatTreatment: "not_vat_payer" } as const;
+    const result = calculateDocumentTotals({
+      documentType: "invoice",
+      lines: [
+        { ...plain, description: "Consultation", netAmountMinor: cents(100) },
+      ],
+      advanceDeductions: [
+        {
+          ...plain,
+          netAmountMinor: cents(101),
+          vatAmountMinor: cents(0),
+          grossAmountMinor: cents(101),
+        },
+      ],
+    });
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("exceeds the invoice");
+    }
   });
 });
 

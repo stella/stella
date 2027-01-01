@@ -1,10 +1,10 @@
 import { panic, Result } from "better-result";
 
-import { advanceDeductionTotals } from "../advance-deduction";
 import { invalidInput, type InvoicingResult } from "../errors";
 import { normalizeIban } from "../iban";
 import { invoiceTransferScheme } from "../transfer-scheme";
 import type { InvoiceParty } from "../types";
+import { issuedAmounts } from "./issued-amounts";
 import {
   amountText,
   checkXmlInvoices,
@@ -315,13 +315,11 @@ const document = (
       deduction.advanceIssueDate,
     ]),
   );
-  const { netAmountMinor: allowanceTotal } = advanceDeductionTotals(
-    record.advanceDeductions,
+  const { netAmountMinor: allowanceTotal } = issuedAmounts(
+    record,
+    "advanceDeductions",
   );
-  const lineExtension = record.lines.reduce(
-    (sum, item) => sum + item.netAmountMinor,
-    0,
-  );
+  const { netAmountMinor: lineExtension } = issuedAmounts(record, "lines");
   const request = record.paymentInstruction;
   const payment = request
     ? el(
