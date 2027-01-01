@@ -25,6 +25,7 @@ import type {
 } from "../apps/web/e2e/marketing/captures";
 import { offlineGitIn } from "../packages/scripts/src/git-objects";
 import {
+  localMediaPath,
   readProductMediaManifestSync,
   recordingArtifactPaths,
   recordingArtifactsHashFromManifest,
@@ -139,10 +140,8 @@ export const recordingArtifactsHash = (
   captureId: string,
   theme: CaptureTheme,
 ): string => {
-  const paths = recordingArtifactPaths(captureId, theme).map(
-    (path) => `apps/landing/public/${path}`,
-  );
-  if (paths.every((path) => !existsSync(nodePath.join(ROOT_DIR, path)))) {
+  const paths = recordingArtifactPaths(captureId, theme);
+  if (paths.every((path) => !existsSync(localMediaPath(ROOT_DIR, path)))) {
     const manifestHash = recordingArtifactsHashFromManifest(
       readProductMediaManifestSync(),
       captureId,
@@ -156,8 +155,8 @@ export const recordingArtifactsHash = (
   for (const path of paths) {
     updateRecordingArtifactDigest({
       hasher,
-      path,
-      bytes: readFileSync(nodePath.join(ROOT_DIR, path)),
+      path: `apps/landing/public/${path}`,
+      bytes: readFileSync(localMediaPath(ROOT_DIR, path)),
     });
   }
   return hasher.digest("hex");

@@ -15,7 +15,10 @@ import {
 import { products } from "../apps/landing/src/data/products/registry";
 import { securityControls } from "../apps/landing/src/data/security-controls";
 import { checkReadmeImages } from "./check-readme-images";
-import { readProductMediaManifestSync } from "./product-media";
+import {
+  readProductMediaManifestSync,
+  recordingArtifactPaths,
+} from "./product-media";
 
 const POLICY_EVIDENCE_PATH = "docs/policies/evidence.json";
 const CLI_REGISTRY_SNAPSHOT_PATH =
@@ -43,7 +46,7 @@ export const checkMarketingContent = async (
   const errors: string[] = [];
   const capabilityIds = await getCapabilityIds();
   const productMediaPaths = new Set(
-    readProductMediaManifestSync(rootDir).assets.map(({ path }) => `/${path}`),
+    readProductMediaManifestSync(rootDir).assets.map(({ path }) => path),
   );
 
   const cliRegistry: unknown = JSON.parse(
@@ -78,17 +81,10 @@ export const checkMarketingContent = async (
   ];
   for (const [sceneId, media] of storyMediaEntries) {
     for (const asset of [
-      media.videoSrc,
-      media.darkVideoSrc,
-      media.posterSrc,
-      media.darkPosterSrc,
+      ...recordingArtifactPaths(media.captureId, "light"),
+      ...recordingArtifactPaths(media.captureId, "dark"),
     ]) {
-      const assetPath = nodePath.join(
-        rootDir,
-        "apps/landing/public",
-        asset.replace(/^\//u, ""),
-      );
-      if (!existsSync(assetPath) && !productMediaPaths.has(asset)) {
+      if (!productMediaPaths.has(asset)) {
         errors.push(`${sceneId}: missing product story asset ${asset}`);
       }
     }

@@ -24,6 +24,7 @@ import {
   PRODUCT_MEDIA_BASE_URL,
   PRODUCT_MEDIA_MANIFEST_PATH,
   PRODUCT_MEDIA_PUBLIC_DIR,
+  PRODUCT_RECORDINGS_DIR,
   type ProductMediaAsset,
   productMediaPutObjectArgs,
   recordingArtifactPaths,
@@ -256,7 +257,13 @@ describe("product media manifest", () => {
       await syncProductMedia(rootDir);
       const videoPath = nodePath.join(
         rootDir,
-        "apps/landing/public/media/products/story-editor.mp4",
+        PRODUCT_RECORDINGS_DIR,
+        "story-editor.mp4",
+      );
+      const publicCopy = nodePath.join(
+        rootDir,
+        PRODUCT_MEDIA_PUBLIC_DIR,
+        "story-editor.mp4",
       );
       expect(await readFile(videoPath)).toEqual(videoBytes);
       expect(
@@ -267,8 +274,10 @@ describe("product media manifest", () => {
       expect(requests).toBe(3);
 
       await writeFile(videoPath, "changed");
+      await Bun.write(publicCopy, videoBytes);
       await syncProductMedia(rootDir);
       expect(await readFile(videoPath)).toEqual(videoBytes);
+      expect(await Bun.file(publicCopy).exists()).toBe(false);
       expect(requests).toBe(3);
     } finally {
       await server.stop(true);
@@ -385,13 +394,15 @@ describe("manifest regeneration", () => {
   const checkout = async (local: Readonly<Record<string, string>>) => {
     const rootDir = await mkdtemp(nodePath.join(tmpdir(), "product-media-"));
     temporaryDirectories.push(rootDir);
-    const productsDir = nodePath.join(rootDir, PRODUCT_MEDIA_PUBLIC_DIR);
+    const recordingsDir = nodePath.join(rootDir, PRODUCT_RECORDINGS_DIR);
     const writeMedia = async (files: Readonly<Record<string, string>>) =>
       await Promise.all(
         Object.entries(files).map(
           async ([path, text]) =>
             await Bun.write(
-              nodePath.join(rootDir, "apps/landing/public", path),
+              path.startsWith("media/products/")
+                ? nodePath.join(recordingsDir, nodePath.basename(path))
+                : nodePath.join(rootDir, "apps/landing/public", path),
               text,
             ),
         ),
@@ -410,7 +421,7 @@ describe("manifest regeneration", () => {
       recordings: [
         {
           artifactsHash: await hashProductRecordingArtifacts(
-            productsDir,
+            recordingsDir,
             "editor",
             "light",
           ),
@@ -425,8 +436,13 @@ describe("manifest regeneration", () => {
     await rm(nodePath.join(rootDir, "apps/landing/public/media"), {
       recursive: true,
     });
+    await rm(recordingsDir, { recursive: true });
     await Bun.write(
-      nodePath.join(productsDir, "recordings-manifest.json"),
+      nodePath.join(
+        rootDir,
+        PRODUCT_MEDIA_PUBLIC_DIR,
+        "recordings-manifest.json",
+      ),
       JSON.stringify({ entries: [{ captureId: "editor", theme: "light" }] }),
     );
     await writeMedia(local);
