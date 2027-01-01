@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { appearanceTokens } from "../plain-button-placement-only.ts";
+import { appearanceTokens } from "@stll/oxlint-plugin/plain-button-placement-only";
+
 import { runSingleRule } from "./lint-single-rule.ts";
 
 const RULE = "plain-button-placement-only";
@@ -21,8 +22,10 @@ describe("plain-button-placement-only", () => {
         "{x} shadow-xs`} />;",
       'export const f = <Button variant="plain" className={cn({ "font-medium": on })} />;',
       'export const g = <Button variant="plain" className="[mask-image:none]" />;',
+      'export const h = <Button variant="plain"',
+      '  className="rounded-md" />;',
     ].join("\n");
-    expect(await lint(source)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(await lint(source)).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
   });
 
   test.concurrent(
@@ -57,7 +60,7 @@ describe("appearanceTokens", () => {
 test("an arbitrary placement utility stays one token", () => {
   expect(
     appearanceTokens(
-      "w-[calc(100%-2rem)] w-[var(--button-width)] sm:h-[calc(100%-1px)]",
+      "w-[calc(100%-2rem)] w-[var(--button-width)] sm:h-[calc(100%-1px)] w-[length:var(--width)]",
     ),
   ).toEqual([]);
 });
