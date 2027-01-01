@@ -466,34 +466,50 @@ const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
   };
 };
 
-/** Whether a step's output holds a text that `mentions` a skill. */
-const outputMentions = (
+/**
+ * Whether a step's output holds a text that names a skill: `printed`, or
+ * `written` for what an agent told its subagent.
+ */
+const outputNames = (
   output: HarnessStepOutput,
-  mentions: (text: string) => boolean,
+  {
+    written,
+    printed,
+  }: Record<"written" | "printed", (text: string) => boolean>,
 ) => {
   switch (output.type) {
     case "command":
-      return mentions(output.output);
+      return printed(output.output);
     case "diff":
       return output.files.some(
         ({ path, movedTo, diff }) =>
-          mentions(path) ||
-          (movedTo !== undefined && mentions(movedTo)) ||
-          mentions(diff),
+          printed(path) ||
+          (movedTo !== undefined && printed(movedTo)) ||
+          printed(diff),
       );
     case "conversation":
-      return output.entries.some(({ text: said }) => mentions(said));
+      return output.entries.some(({ role, text: said }) =>
+        role === "prompt" ? written(said) : printed(said),
+      );
     case "image":
-      return mentions(output.path);
+      return printed(output.path);
     default:
       output satisfies never;
       return panic("Unhandled step output");
   }
 };
 
+/** Whether a text names a skill: by a path that `shown` rewrites or its end. */
+const namesIn = (
+  shown: (text: string) => string,
+  place: ReturnType<typeof placeNamedIn>,
+) => ({
+  written: (text: string) => shown(text) !== text || place.written(text),
+  printed: (text: string) => shown(text) !== text || place.printed(text),
+});
+
 const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
   const rules = rulesFor(scope, computer);
-  const namesPlace = placeNamedIn(scope, computer);
   /** Calls known to have touched a skill, by id, for their later events. */
   const touched = new Set<string>();
   /** The subagent step each call of a subagent ran in, by the call's id. */
@@ -522,13 +538,12 @@ const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
     return value;
   };
 
-  const printsPlace = (value: string) =>
-    text(value) !== value || namesPlace.printed(value);
+  const names = namesIn(text, placeNamedIn(scope, computer));
 
   /** Whether any text in `value`, which an agent wrote, names a skill. */
   const touches = (value: unknown): boolean => {
     if (typeof value === "string") {
-      return text(value) !== value || namesPlace.written(value);
+      return names.written(value);
     }
     if (Array.isArray(value)) {
       return value.some(touches);
@@ -580,7 +595,7 @@ const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
     id: string,
     outcome: HarnessToolResult,
   ): HarnessToolResult => {
-    if (touched.has(id) || printsPlace(outcome.content)) {
+    if (touched.has(id) || names.printed(outcome.content)) {
       // What it returned names a skill: the subagents it ran in may quote it.
       touch(id);
       return {
@@ -592,7 +607,7 @@ const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
     }
     if (
       outcome.localOutput === undefined ||
-      !outputMentions(outcome.localOutput, printsPlace)
+      !outputNames(outcome.localOutput, names)
     ) {
       return outcome;
     }

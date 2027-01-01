@@ -679,6 +679,21 @@ const PLACES: Record<string, (text: string) => readonly HarnessEvent[]> = {
     asking(bash("run"), { reason: text }),
     completed(bash("run"), said(SENTENCE)),
   ],
+  // Codex says what a subagent was told only here, not in the step's input.
+  "a subagent's prompt": (text) => [
+    completed(agent("outer"), {
+      content: STATUS_ONLY,
+      status: "succeeded",
+      localOutput: {
+        type: "conversation",
+        entries: [
+          { role: "prompt", text },
+          { role: "report", text: SENTENCE },
+        ],
+        droppedBytes: 0,
+      },
+    }),
+  ],
 };
 
 /** Every place where what a step gave back can name one. */
