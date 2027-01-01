@@ -353,7 +353,8 @@ test("the focus moves to the next expense, then to the day, as the list loses th
     "Actions: Train",
   );
   await deleteRow("Train");
-  expect(document.activeElement?.textContent).toContain("October");
+  const day = screen.getByRole("region", { name: /October/u });
+  expect(document.activeElement === day).toBe(true);
 });
 
 test("a row names its work item, and its state only once it is no draft", async () => {

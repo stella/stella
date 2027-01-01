@@ -122,24 +122,20 @@ const isAlike = (element: Element, other: Element) =>
       slotOf(element) !== undefined ||
       element.className === other.className));
 
-const isShown = (element: Element) =>
-  element.closest('[aria-hidden="true"]') === null;
-
 const opensIn = (element: Element) =>
-  [element, ...element.querySelectorAll(OPENS)].filter(
-    (control) => control.matches(OPENS) && isShown(control),
+  [element, ...element.querySelectorAll(OPENS)].filter((control) =>
+    control.matches(OPENS),
   );
+
+const isHeading = (element: Element) =>
+  element.matches(HEADING) && element.closest(WIDGET) === null;
 
 const headingsIn = (element: Element) =>
-  [...element.querySelectorAll(HEADING)].filter(
-    (heading) => heading.closest(WIDGET) === null,
-  );
+  [...element.querySelectorAll(HEADING)].filter(isHeading);
 
 /** The item itself, unless it answers to keys or takes text. */
 const isPlainItem = (element: Element) =>
-  !element.matches(FOCUSABLE) &&
-  element.closest(WIDGET) === null &&
-  isShown(element);
+  !element.matches(FOCUSABLE) && element.closest(WIDGET) === null;
 
 type Surroundings = {
   /** What came in its place, such as the view shown without the item. */
@@ -179,7 +175,7 @@ function* placesAround({
   replacements,
 }: Surroundings): Generator<Element> {
   for (const replacement of replacements) {
-    if (replacement.matches(LABELLED)) {
+    if (replacement.matches(LABELLED) || isHeading(replacement)) {
       yield replacement;
     }
     yield* headingsIn(replacement);
@@ -285,15 +281,21 @@ const takesFocus = (element: Element, focusVisible: boolean): boolean => {
   return true;
 };
 
+/**
+ * Whether a place other than the opener may take the focus. What is hidden from
+ * a screen reader says nothing there, and a heading in the text of an editor
+ * would open the keyboard of a touch screen.
+ */
+const mayTakeFocus = (place: Element) =>
+  place.closest('[aria-hidden="true"]') === null &&
+  !(place instanceof HTMLElement && place.isContentEditable);
+
 const land = (steps: readonly Step[], focusVisible: boolean) => {
   for (const place of placesNear(steps)) {
-    // A heading in the text of an editor would open the keyboard of a touch
-    // screen.
-    const isInEditor =
-      !isOpenerIn(steps, place) &&
-      place instanceof HTMLElement &&
-      place.isContentEditable;
-    if (!isInEditor && takesFocus(place, focusVisible)) {
+    if (
+      (isOpenerIn(steps, place) || mayTakeFocus(place)) &&
+      takesFocus(place, focusVisible)
+    ) {
       return;
     }
   }
@@ -343,7 +345,18 @@ const moveOnceOpenerGoes = (
   ended.signal.addEventListener("abort", () => observer.disconnect());
 
   const options = { capture: true, signal: ended.signal };
-  document.addEventListener("focusin", () => queueMicrotask(check), options);
+  document.addEventListener(
+    "focusin",
+    ({ target }) => {
+      if (target instanceof Element && isOpenerIn(steps, target)) {
+        queueMicrotask(check);
+        return;
+      }
+      // What took the focus may be gone by the time a later check looks.
+      ended.abort();
+    },
+    options,
+  );
   document.addEventListener("pointerdown", () => ended.abort(), options);
   // Back and Forward leave the page without a press on it.
   window.addEventListener("popstate", () => ended.abort(), options);

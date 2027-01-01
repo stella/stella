@@ -379,6 +379,22 @@ describe("a focus someone moved stays", () => {
     expect(focused()).toBe("Elsewhere");
   });
 
+  test("where the page moved it, also once that is gone again", async () => {
+    const { rerender } = render(<Single onConfirm={done} />);
+    await ask("Delete");
+    await confirm();
+    await dialogGone();
+    expect(focused()).toBe("Delete");
+    await act(async () => {
+      const passing = document.createElement("button");
+      document.body.append(passing);
+      passing.focus();
+      passing.remove();
+    });
+    await act(async () => rerender(<Single gone onConfirm={done} />));
+    expect(focused()).toBe("nothing");
+  });
+
   test("where the person pressed beside everything", async () => {
     const { rerender } = render(<Single onConfirm={done} />);
     await ask("Delete");
@@ -1260,6 +1276,30 @@ test.each([
       </section>
     ),
     lands: "No expenses yet",
+  },
+  {
+    what: "itself, a heading",
+    next: <h2>No expenses yet</h2>,
+    lands: "No expenses yet",
+  },
+  {
+    what: "its shown heading, never a hidden one",
+    next: (
+      <section>
+        <h2 aria-hidden="true">Loading</h2>
+        <h2>No expenses yet</h2>
+      </section>
+    ),
+    lands: "No expenses yet",
+  },
+  {
+    what: "the heading above, never a hidden list",
+    next: (
+      <ul aria-hidden="true" aria-label="Expenses">
+        <li>Other</li>
+      </ul>
+    ),
+    lands: "Page",
   },
   {
     what: "its name",
