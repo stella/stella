@@ -514,7 +514,7 @@
       "deleteAccount": "Kustuta konto",
       "deleteAccountConfirmDescription": "<b>Kustutatakse:</b> teie vestlused koos failidega, teie failid kolleegide vestlustes, privaatsed märkmed ja oskused, teie isiklik mälu rakenduses stella ja dokumendimuudatused, mida teised veel ei näe. Kolleegid kaotavad vestlused, mida te nendega jagate.",
       "deleteAccountConfirmationPhrase": "Kustutamine on pöördumatu",
-      "deleteAccountKeptInMatters": "<b>Alles jäävad:</b> dokumendid, ülesanded ja ajakanded toimikutes.",
+      "deleteAccountKeptInMatters": "<b>Alles jäävad:</b> dokumendid, ülesanded ja ajakanded toimikutes ning koopiad, mille kolleegid on jagatud vestlustest teinud.",
       "deleteAccountOtpDescription": "Saatsime teie e-postile 6-kohalise kinnituskoodi. Sisestage see allpool kustutamise kinnitamiseks.",
       "deleteAccountSuccess": "Teie konto on edukalt kustutatud.",
       "deleteAccountTaskBulkReassign": "Kõik selle toimiku ülesanded",

@@ -514,7 +514,7 @@
       "deleteAccount": "Dzēst kontu",
       "deleteAccountConfirmDescription": "<b>Tiks dzēsts:</b> jūsu tērzēšanas un to faili, jūsu faili kolēģu tērzēšanās, privātās piezīmes un prasmes, jūsu personīgā atmiņa lietotnē stella un dokumentu izmaiņas, ko citi vēl neredz. Kolēģi zaudēs tērzēšanas, ko ar viņiem kopīgojat.",
       "deleteAccountConfirmationPhrase": "Dzēšana ir neatgriezeniska",
-      "deleteAccountKeptInMatters": "<b>Paliks:</b> dokumenti, uzdevumi un laika ieraksti lietās.",
+      "deleteAccountKeptInMatters": "<b>Paliks:</b> dokumenti, uzdevumi un laika ieraksti lietās, kā arī kopijas, ko kolēģi izveidojuši no kopīgotajām tērzēšanām.",
       "deleteAccountOtpDescription": "Mēs nosūtījām 6 ciparu apstiprinājuma kodu uz jūsu e-pastu. Ievadiet to zemāk, lai apstiprinātu dzēšanu.",
       "deleteAccountSuccess": "Jūsu konts ir veiksmīgi dzēsts.",
       "deleteAccountTaskBulkReassign": "Visi šīs lietas uzdevumi",

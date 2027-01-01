@@ -514,7 +514,7 @@
       "deleteAccount": "Vymazať účet",
       "deleteAccountConfirmDescription": "<b>Vymaže sa:</b> vaše chaty aj s ich súbormi, vaše súbory v chatoch kolegov, súkromné poznámky a zručnosti, vaša osobná pamäť v aplikácii stella a zmeny dokumentov, ktoré ostatní ešte nevidia. Kolegovia prídu o chaty, ktoré s nimi zdieľate.",
       "deleteAccountConfirmationPhrase": "Vymazanie je nezvratný krok",
-      "deleteAccountKeptInMatters": "<b>Zostane:</b> dokumenty, úlohy a časové záznamy v spisoch.",
+      "deleteAccountKeptInMatters": "<b>Zostane:</b> dokumenty, úlohy a časové záznamy v spisoch a tiež kópie, ktoré si kolegovia urobili zo zdieľaných chatov.",
       "deleteAccountOtpDescription": "Na váš e-mail sme odoslali 6-miestny overovací kód. Pre potvrdenie vymazania ho zadajte nižšie.",
       "deleteAccountSuccess": "Váš účet bol úspešne vymazaný.",
       "deleteAccountTaskBulkReassign": "Všetky úlohy v tomto spise",
