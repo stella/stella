@@ -8,14 +8,17 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 const previousFetch = globalThis.fetch;
 
 const { waitFor } = await import("@testing-library/react");
 const { QueryClient } = await import("@tanstack/react-query");
-const { __resetChatRequestStateForTests } =
+const { __resetChatRequestStateForTests, isChatSendUnderway } =
   await import("@/features/chat/chat-runtime-registry");
+const { dropEndedMatterAnswers } =
+  await import("@/lib/workspaces/delete-matter-queries");
 const { createChatThreadId } = await import("@/lib/chat-thread-ref");
 const { startNewThreadCommandHandoff } =
   await import("./start-new-thread-command-handoff");
@@ -131,6 +134,10 @@ afterAll(async () => {
 const startNewThread = async (
   runTarget: ChatLocalRunTarget | undefined,
   sendMode: ChatSendMode = CHAT_SEND_MODE.rawOverride,
+  toThreadRef: (threadId: ChatThreadId) => ChatThreadRef = (threadId) => ({
+    scope: "global",
+    threadId,
+  }),
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -148,9 +155,9 @@ const startNewThread = async (
     html: "<p>Run the tests</p>",
     queryClient,
     runTarget,
-    threadRef: { scope: "global", threadId },
+    threadRef: toThreadRef(threadId),
   });
-  return { result, threadId };
+  return { queryClient, result, threadId };
 };
 
 test("a new thread started from a chat on the member's computer sends its first turn there", async () => {
@@ -187,4 +194,53 @@ test("a question asked where there is no composer runs where the server starts t
     expect(server.sends.at(0)).toMatchObject({ forwardedProps: { runTarget } });
     expect(server.unexpected).toEqual([]);
   }
+});
+
+/** A server that reads the chat but leaves every send on its way. */
+const serveWithoutAnswer = () => {
+  serve();
+  const answer = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      return request.method === "POST" && request.url.endsWith("/chat")
+        ? await Promise.withResolvers<Response>().promise
+        : await answer(request);
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+};
+
+test("a matter that ends keeps the chat whose first message is on its way", async () => {
+  serveWithoutAnswer();
+  const { queryClient, threadId } = await startNewThread(undefined);
+  expect(isChatSendUnderway(threadId)).toBe(true);
+
+  dropEndedMatterAnswers(queryClient, "ended-matter");
+
+  expect(isChatSendUnderway(threadId)).toBe(true);
+});
+
+test("a chat goes with the matter it is in, its message on its way or not", async () => {
+  serveWithoutAnswer();
+  const { queryClient, threadId } = await startNewThread(
+    undefined,
+    undefined,
+    (id) => ({ scope: "workspace", threadId: id, workspaceId: "ended-matter" }),
+  );
+  expect(isChatSendUnderway(threadId)).toBe(true);
+
+  dropEndedMatterAnswers(queryClient, "ended-matter");
+
+  expect(isChatSendUnderway(threadId)).toBe(false);
+});
+
+test("a visitor who leaves takes the chat along, its message on its way or not", async () => {
+  serveWithoutAnswer();
+  const { queryClient, threadId } = await startNewThread(undefined);
+  expect(isChatSendUnderway(threadId)).toBe(true);
+
+  queryClient.removeQueries();
+
+  expect(isChatSendUnderway(threadId)).toBe(false);
 });
