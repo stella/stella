@@ -403,6 +403,7 @@ const DocxFilePreview = ({
   onWheelZoom,
   onZoom,
 }: DocxFilePreviewProps) => {
+  const t = useTranslations();
   const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
   const bindings = { ...docxEditor.bindings, onResetZoom, onWheelZoom, onZoom };
   const docxDocument = {
@@ -411,7 +412,16 @@ const DocxFilePreview = ({
     propertyId: entity.filePropertyId ?? "",
     workspaceId: tab.workspaceId,
   };
-  const docxFallback = <DocxLoadingSheet scaleOffset={scaleOffset} />;
+  const docxFallback = (
+    <div
+      aria-busy="true"
+      aria-label={t("common.loading")}
+      className="flex h-full min-h-0 w-full flex-1 flex-col"
+      role="status"
+    >
+      <DocxLoadingSheet scaleOffset={scaleOffset} />
+    </div>
+  );
   if (entity.filePropertyId === undefined) {
     // Still resolving the field's property, or the entity no longer
     // holds this field: never fall through to the PDF viewer, which has
