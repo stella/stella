@@ -1026,7 +1026,7 @@ const TaskDetailPanelContent = ({
             />
           )}
           {section === "details" && (
-            <>
+            <MetadataGrid>
               <LinksSection
                 workspaceId={workspaceId}
                 linkedFrom={linkedFrom}
@@ -1209,7 +1209,7 @@ const TaskDetailPanelContent = ({
                   </div>
                 </div>
               )}
-            </>
+            </MetadataGrid>
           )}
         </MetadataGrid>
         <TaskComments taskId={taskId} workspaceId={workspaceId} />
