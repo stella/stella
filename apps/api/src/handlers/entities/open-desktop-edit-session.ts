@@ -439,6 +439,35 @@ const versionsOfOwnEdit = ({
     ? [baseVersionId]
     : [baseVersionId, versions.currentVersionId];
 
+const EDIT_PERMISSION_REVOKED = {
+  code: "forbidden",
+  message: "Desktop edit permission was revoked.",
+  statusCode: 403,
+} as const;
+
+const canResumeShownEdit = (
+  own: Extract<OwnSession, { type: "open" }>,
+  shown: ShownVersionOfFile,
+  now: Date,
+) => {
+  const { session, versions } = own;
+  // A PDF starts from the displayed bytes. A second tab may recover a
+  // retained copy, but must leave an active edit of this version alone.
+  if (
+    shown.type !== "notNamed" &&
+    session.fileType === "pdf" &&
+    session.checkpointUpdatedAt !== null
+  ) {
+    return (
+      shown.type === "version" &&
+      shown.versionId === versions?.currentVersionId &&
+      (shown.versionId !== session.baseVersionId ||
+        session.tokenExpiresAt <= now)
+    );
+  }
+  return startsFromShown(shown, versionsOfOwnEdit(own));
+};
+
 /** The person's own edit to continue, or the one a newer version replaces. */
 const takeUpOwnSession = async (
   params: Parameters<typeof expireStaleOwnDesktopEditSessions>[0],
@@ -858,15 +887,7 @@ export const openDesktopEditSessionHandler = async function* ({
         openOwnDesktopEditSessionTargetPredicates(target),
       );
       if (locked === null) {
-        return {
-          value: {
-            error: {
-              code: "forbidden" as const,
-              message: "Desktop edit permission was revoked.",
-              statusCode: 403 as const,
-            },
-          },
-        };
+        return { value: { error: EDIT_PERMISSION_REVOKED } };
       }
 
       const { rooms } = locked;
@@ -887,30 +908,9 @@ export const openDesktopEditSessionHandler = async function* ({
       if (own.type === "open") {
         const { session: existingSession, versions } = own;
         if (versions?.readOnly) {
-          return {
-            value: {
-              error: {
-                code: "forbidden" as const,
-                message: "Desktop edit permission was revoked.",
-                statusCode: 403 as const,
-              },
-            },
-          };
+          return { value: { error: EDIT_PERMISSION_REVOKED } };
         }
-        // PDF editing begins on the displayed bytes. Never rotate another
-        // tab's token or overwrite a checkpoint with that older view.
-        if (
-          shownFieldId !== undefined &&
-          existingSession.fileType === "pdf" &&
-          existingSession.checkpointUpdatedAt !== null &&
-          (shown.type !== "version" ||
-            shown.versionId !== versions?.currentVersionId ||
-            (shown.versionId === existingSession.baseVersionId &&
-              existingSession.tokenExpiresAt > now))
-        ) {
-          return { value: { error: OLDER_VERSION_ERROR } };
-        }
-        if (!startsFromShown(shown, versionsOfOwnEdit(own))) {
+        if (!canResumeShownEdit(own, shown, now)) {
           return { value: { error: OLDER_VERSION_ERROR } };
         }
         // While a session is live nobody types in the shared edit. Once it
