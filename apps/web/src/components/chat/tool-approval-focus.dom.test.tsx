@@ -144,9 +144,10 @@ test("a question that cannot be allowed yet takes the focus too, and allows noth
   expect(answered).toEqual([]);
 });
 
-test("a question the reader is not taken to leaves the focus where it is", () => {
+/** A chat that scrolls, with the card of `call` in it. */
+const scrollingChat = () => {
   const queryClient = new QueryClient();
-  const chat = (call: string | null) => (
+  return (call: string | null) => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ChatApprovalContext value={testChatApprovalContextValue}>
@@ -167,6 +168,19 @@ test("a question the reader is not taken to leaves the focus where it is", () =>
       </IntlProvider>
     </QueryClientProvider>
   );
+};
+
+// The card takes the focus before the chat knows its reader, who follows a
+// chat that was just opened.
+test("a chat opened with a question that waits gives it the focus", () => {
+  const view = render(scrollingChat()("first"));
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: messages.chat.approval.allowOnce }),
+  );
+});
+
+test("a question the reader is not taken to leaves the focus where it is", () => {
+  const chat = scrollingChat();
   const view = render(chat(null));
   const box = view.container.querySelector<HTMLElement>(
     '[data-slot="scroll-area-viewport"]',
@@ -193,5 +207,4 @@ test("a question the reader is not taken to leaves the focus where it is", () =>
   expect(document.activeElement).toBe(
     view.getByRole("button", { name: messages.chat.approval.allowOnce }),
   );
-  queryClient.clear();
 });
