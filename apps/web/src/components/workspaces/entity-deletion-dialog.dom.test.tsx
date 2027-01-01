@@ -59,21 +59,34 @@ type Server = {
   accepts?: string;
   /** Holds the read's answer back until it resolves. */
   answersAfter?: Promise<undefined>;
+  refreshAfter?: Promise<undefined>;
 };
 
-const Rows = ({ read }: { read: () => string[] }) => {
+const windowKey = entitiesKeys.window({
+  workspaceId: WORKSPACE,
+  filters: [],
+  sorts: [],
+});
+const rowPages = (ids: string[]) => ({
+  pages: ids.map((entityId) => ({ entities: [{ entityId }] })),
+  pageParams: ids.map((_, index) => index),
+});
+
+const initialRows = [DOCUMENT, OTHER_DOCUMENT, "neighbor"];
+const Rows = ({
+  read,
+}: {
+  read: () => Promise<ReturnType<typeof rowPages>>;
+}) => {
   const pending = usePendingEntityDeletes(WORKSPACE);
-  const { data } = useQuery({
-    queryKey: entitiesKeys.window({
-      workspaceId: WORKSPACE,
-      filters: [],
-      sorts: [],
-    }),
+  const {
+    data: { pages },
+  } = useQuery({
+    queryKey: windowKey,
     queryFn: read,
-    initialData: read,
+    initialData: () => rowPages(initialRows),
     staleTime: Infinity,
   });
-  const pages = data.map((entityId) => ({ entities: [{ entityId }] }));
   return (
     <ul>
       {visibleEntityRows(pages, pending).map(({ entityId }) => (
@@ -84,7 +97,7 @@ const Rows = ({ read }: { read: () => string[] }) => {
 };
 
 const mount = (
-  { questions, accepts, answersAfter }: Server,
+  { questions, accepts, answersAfter, refreshAfter }: Server,
   locale: "en" | "cs" = "en",
   entityIds = [DOCUMENT],
   returnFocus: HTMLElement | null = null,
@@ -94,7 +107,7 @@ const mount = (
   });
   clients.push(client);
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
-  let rows = [DOCUMENT, OTHER_DOCUMENT, "neighbor"];
+  let rows = initialRows;
   const asked: unknown[] = [];
   const deletions: unknown[] = [];
   // The notice with "Undo" closes at once; the deletion is sent when it does.
@@ -168,7 +181,12 @@ const mount = (
               wordEditShortcut: null,
             }}
           >
-            <Rows read={() => rows} />
+            <Rows
+              read={async () => {
+                await refreshAfter;
+                return rowPages(rows);
+              }}
+            />
             <EntityDeletionDialog />
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -183,7 +201,7 @@ const mount = (
       returnFocus,
     }),
   );
-  return { asked, deletions, notices, view };
+  return { asked, deletions, notices, view, client };
 };
 
 const button = async (name: string) =>
@@ -226,6 +244,45 @@ test("confirming hides the selection immediately and Undo restores it without a 
       .map((row) => row.textContent),
   ).toEqual([DOCUMENT, OTHER_DOCUMENT, "neighbor"]);
   expect(deletions).toEqual([]);
+});
+
+test("a confirmed deletion stays out of flat and grouped pages while the refresh waits", async () => {
+  const refresh = Promise.withResolvers<undefined>();
+  const { client, deletions } = mount({
+    questions: [null],
+    refreshAfter: refresh.promise,
+  });
+  const groupKey = entitiesKeys.kanbanGroup({
+    workspaceId: WORKSPACE,
+    filters: [],
+    sorts: [],
+    groupByPropertyId: "_kind",
+    groupValue: "document",
+  });
+  client.setQueryData(groupKey, rowPages([DOCUMENT, OTHER_DOCUMENT]));
+  await waitFor(async () =>
+    expect(
+      (await button(en.common.delete)).getAttribute("aria-busy"),
+    ).toBeNull(),
+  );
+  fireEvent.click(await button(en.common.delete));
+  try {
+    await waitFor(() => expect(deletions).toHaveLength(1));
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(client.isFetching({ queryKey: windowKey })).toBe(1);
+    expect(screen.queryByText(DOCUMENT)).toBeNull();
+    expect(screen.getByText(OTHER_DOCUMENT)).toBeTruthy();
+    expect(client.getQueryData(groupKey)).toEqual({
+      pages: [{ entities: [] }, { entities: [{ entityId: OTHER_DOCUMENT }] }],
+      pageParams: [0, 1],
+    });
+  } finally {
+    refresh.resolve(undefined);
+  }
+  await waitFor(() =>
+    expect(client.isFetching({ queryKey: windowKey })).toBe(0),
+  );
+  expect(screen.queryByText(DOCUMENT)).toBeNull();
 });
 
 test("the deletion waits for the answer and goes through when nobody has unpublished text", async () => {

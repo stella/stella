@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -20,7 +20,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { replaceCachedFileName } from "@/lib/files/queries";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { toSafeId } from "@/lib/safe-id";
-import type { EntityKind } from "@/lib/types";
+import type { EntityKind, WorkspaceEntity } from "@/lib/types";
 import {
   resourceMutation,
   useResourceMutation,
@@ -35,6 +35,10 @@ import {
   isUnsavedTextRefusal,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
+import {
+  entitiesKeys,
+  isEntityRowsKey,
+} from "@/lib/workspaces/queries/entities.logic";
 
 type CreateEntitiesVars = {
   type: "manual-input";
@@ -110,10 +114,38 @@ export const useDeleteEntities = () => {
       // Before the matter's reads refresh, so no open tab reads what is gone.
       if (attempt.isCurrent()) {
         closeInspectorTabsForEntities(entityIds);
+        // The resource refresh runs in the background. Remove confirmed rows
+        // before releasing the Undo filter, even if the next read fails.
+        const removed = new Set(entityIds);
+        queryClient.setQueriesData<
+          InfiniteData<{ entities: WorkspaceEntity[] }>
+        >(
+          {
+            queryKey: entitiesKeys.all(workspaceId),
+            predicate: ({ queryKey }) => isEntityRowsKey(queryKey),
+          },
+          (data) => {
+            if (
+              !data?.pages.some(({ entities }) =>
+                entities.some(({ entityId }) => removed.has(entityId)),
+              )
+            ) {
+              return undefined;
+            }
+            return {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                entities: page.entities.filter(
+                  ({ entityId }) => !removed.has(entityId),
+                ),
+              })),
+            };
+          },
+        );
       }
       return { changedEntities: { type: "named", entityIds } } as const;
     },
-    // Resource mutations await the refresh. Keep rows hidden through that read.
     onSettled: (_data, _error, { finish }) => finish(),
     onError: (error, { workspaceId, entityIds, name }, attempt): void => {
       // Text saved since the question: nothing was deleted, so ask again.

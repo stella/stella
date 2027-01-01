@@ -121,6 +121,12 @@ export const isEntityCollectionQueryKey = (
   return queryKey.length > 3 && !isOwnEntityRead(queryKey.at(3));
 };
 
+const WINDOW = "window";
+const KANBAN_GROUP = "kanban-group";
+
+export const isEntityRowsKey = (queryKey: readonly unknown[]) =>
+  queryKey[2] === WINDOW || queryKey[2] === KANBAN_GROUP;
+
 export const entitiesKeys = {
   all: entitiesRootKey,
   detail: entityDetailKey,
@@ -172,7 +178,7 @@ export const entitiesKeys = {
     const normalizedFind = normalizeFind(find);
     return [
       ...entitiesKeys.all(workspaceId),
-      "window",
+      WINDOW,
       {
         filters,
         sorts,
@@ -232,7 +238,7 @@ export const entitiesKeys = {
     const normalizedFind = normalizeFind(find);
     return [
       ...entitiesKeys.all(workspaceId),
-      "kanban-group",
+      KANBAN_GROUP,
       {
         filters,
         sorts,
@@ -300,7 +306,7 @@ const isKeyParams = (
  */
 const kanbanRowsIdentity = (queryKey: readonly unknown[]): string | null => {
   const [root, workspaceId, kind, params] = queryKey;
-  if (root !== "entities" || kind !== "kanban-group" || !isKeyParams(params)) {
+  if (root !== "entities" || kind !== KANBAN_GROUP || !isKeyParams(params)) {
     return null;
   }
   return hashKey([
