@@ -140,6 +140,7 @@
     "scripts/check-pr-guards.test.ts": [
       "scripts/check-pr-guards.ts",
       "scripts/check-grant-release-order.ts",
+      "scripts/grant-order-sources.ts",
       "apps/api/src/lib/public-law-relations.ts",
       "apps/api/src/lib/case-law/review-column-grants.ts"
     ],

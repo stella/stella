@@ -9,6 +9,7 @@ import path from "node:path";
 
 import { failCheck } from "../packages/scripts/src/check-failure";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+import { GRANT_ORDER_INPUT } from "./grant-order-sources";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const CHILD_MAX_BUFFER = 16 * 1024 * 1024;
@@ -55,10 +56,6 @@ const isDesignBaselineScope = (file: string): boolean =>
 const isScriptTestFile = (file: string): boolean =>
   (file.startsWith("scripts/") && file.endsWith(".test.ts")) ||
   file === "scripts/script-test-inputs.json";
-
-/** What the release-order check compares: migrations, grant map and census. */
-export const GRANT_ORDER_INPUT =
-  /^apps\/api\/(?:drizzle\/.+\.sql|src\/lib\/public-law-relations\.ts|src\/lib\/case-law\/review-column-grants\.ts|src\/lib\/db\/role-privilege-census\.json)$|^scripts\/check-grant-release-order\./u;
 
 /** Select the fast local repo guards relevant to `changedFiles`. */
 export const selectPrGuards = (

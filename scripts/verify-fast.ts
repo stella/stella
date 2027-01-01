@@ -4,8 +4,8 @@ import path from "node:path";
 import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
-import { GRANT_ORDER_INPUT } from "./check-pr-guards";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
+import { GRANT_ORDER_INPUT } from "./grant-order-sources";
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
 import { RATCHET_SOURCE_RE } from "./ratchet-sources";
 import {

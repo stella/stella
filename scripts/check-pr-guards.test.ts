@@ -8,7 +8,8 @@ import {
   GRANT_MAP_ENTRY,
   relativeImports,
 } from "./check-grant-release-order.ts";
-import { GRANT_ORDER_INPUT, selectPrGuards } from "./check-pr-guards.ts";
+import { selectPrGuards } from "./check-pr-guards.ts";
+import { GRANT_ORDER_INPUT } from "./grant-order-sources.ts";
 
 const ids = (files: readonly string[], baseRef?: string) =>
   selectPrGuards(files, baseRef === undefined ? {} : { baseRef }).map(
