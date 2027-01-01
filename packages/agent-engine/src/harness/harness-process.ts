@@ -30,6 +30,40 @@ import type { Detached, HarnessExit } from "./turn-lifecycle";
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 /** Maximum stderr tail kept in memory when `captureStderr` is on. */
 const MAX_STDERR_BYTES = 16 * 1024;
+/**
+ * How long stdout and stderr get to reach EOF after the harness and its tree
+ * have exited before their readers are cancelled.
+ */
+const DEFAULT_EOF_GRACE_MS = 250;
+
+/**
+ * Append a chunk to a bounded stderr tail without allocating more than
+ * `limit` bytes when a single chunk is larger than the window.
+ */
+export const appendStderrTail = (
+  tail: Uint8Array,
+  chunk: Uint8Array,
+  limit = MAX_STDERR_BYTES,
+): Uint8Array => {
+  if (chunk.length === 0 || limit <= 0) {
+    return limit <= 0 ? new Uint8Array(0) : tail;
+  }
+  if (chunk.length >= limit) {
+    return chunk.slice(chunk.length - limit);
+  }
+  const combined = tail.length + chunk.length;
+  if (combined <= limit) {
+    const next = new Uint8Array(combined);
+    next.set(tail);
+    next.set(chunk, tail.length);
+    return next;
+  }
+  const keepFromTail = limit - chunk.length;
+  const next = new Uint8Array(limit);
+  next.set(tail.subarray(tail.length - keepFromTail));
+  next.set(chunk, keepFromTail);
+  return next;
+};
 
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -79,6 +113,12 @@ export type HarnessProcessDeadlines = {
    * SIGTERM before SIGKILL.
    */
   terminateMs: number;
+  /**
+   * How long stdout and stderr get to reach EOF after the process and its
+   * tree have ended before the readers are cancelled, so a detached process
+   * that inherited a pipe cannot hold `exited` open indefinitely.
+   */
+  eofGraceMs?: number | undefined;
   /** Times the requests; the system's timers when unset. */
   schedule?: ScheduleTimeout | undefined;
 };
@@ -175,6 +215,69 @@ type HarnessProcess<TId, TError> = {
   kill: () => Promise<HarnessExit>;
 };
 
+const drainStream = async (
+  stream: ReadableStream<Uint8Array>,
+  cancels: (() => Promise<void>)[],
+  onChunk: (chunk: Uint8Array) => void,
+  onEof?: () => void,
+): Promise<void> => {
+  const control = { cancelled: false, finished: false };
+  const reader = stream.getReader();
+  try {
+    cancels.push(async () => {
+      if (control.finished) {
+        return;
+      }
+      control.cancelled = true;
+      await reader.cancel();
+    });
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      onChunk(value);
+    }
+    if (!control.cancelled) {
+      onEof?.();
+    }
+  } finally {
+    // Stops the producer on every early exit; a no-op after EOF.
+    try {
+      control.finished = true;
+      await reader.cancel();
+    } finally {
+      reader.releaseLock();
+    }
+  }
+};
+
+type SettleOutputOptions = {
+  schedule: ScheduleTimeout;
+  graceMs: number;
+  detached: Detached;
+  name: string;
+};
+
+const settleOutputWithin = async (
+  reading: Promise<unknown>,
+  cancels: readonly (() => Promise<void>)[],
+  { schedule, graceMs, detached, name }: SettleOutputOptions,
+): Promise<void> => {
+  const grace = Promise.withResolvers<"timed_out">();
+  const cancelGrace = schedule(() => grace.resolve("timed_out"), graceMs);
+  const drained = await Promise.race([
+    reading.then(() => "eof" as const),
+    grace.promise,
+  ]);
+  cancelGrace();
+  if (drained === "timed_out") {
+    for (const cancel of cancels) {
+      detached(cancel(), `${name}.cancel-output`);
+    }
+  }
+};
+
 /** Start the harness; refused when its executable is missing or cannot run. */
 export const startHarnessProcess = <TId, TError>({
   command,
@@ -251,7 +354,7 @@ export const startHarnessProcess = <TId, TError>({
   };
 
   const dispatch = (line: string) => {
-    if (line.trim() === "") {
+    if (state.closed || line.trim() === "") {
       return;
     }
     tap("in", line);
@@ -272,58 +375,58 @@ export const startHarnessProcess = <TId, TError>({
     }
   };
 
-  const readStdout = async () => {
-    const lines = createLineReader({
-      maxLineBytes: MAX_LINE_BYTES,
-      line: dispatch,
-      oversized: () => {
-        violation("The harness wrote an oversized message.");
-        terminate();
-      },
-    });
-    for await (const bytes of child.stdout) {
-      lines.push(bytes);
-    }
-    lines.end(
-      protocol.channel === "claude-code"
-        ? () =>
-            violation("The harness wrote a message without a final newline.")
-        : undefined,
-    );
-  };
+  const lines = createLineReader({
+    maxLineBytes: MAX_LINE_BYTES,
+    line: dispatch,
+    oversized: () => {
+      violation("The harness wrote an oversized message.");
+      terminate();
+    },
+  });
+  const cancels: (() => Promise<void>)[] = [];
+  const readStdout = drainStream(
+    child.stdout,
+    cancels,
+    (value) => lines.push(value),
+    () =>
+      lines.end(
+        protocol.channel === "claude-code"
+          ? () =>
+              violation("The harness wrote a message without a final newline.")
+          : undefined,
+      ),
+  );
 
   // The newest bytes of stderr, decoded only when they are read. The tail
   // holds bytes [stderrSeen - stderrTail.length, stderrSeen) of the stream.
   let stderrTail: Uint8Array = new Uint8Array(0);
   let stderrSeen = 0;
-  const readStderr = async () => {
-    const stderrStream = child.stderr;
-    if (
-      !captureStderr ||
-      stderrStream === undefined ||
-      typeof stderrStream === "number"
-    ) {
-      return;
-    }
-    for await (const bytes of stderrStream) {
-      stderrSeen += bytes.length;
-      const joined = new Uint8Array(stderrTail.length + bytes.length);
-      joined.set(stderrTail);
-      joined.set(bytes, stderrTail.length);
-      stderrTail =
-        joined.length > MAX_STDERR_BYTES
-          ? joined.slice(-MAX_STDERR_BYTES)
-          : joined;
-    }
-  };
-  const reading = Promise.allSettled([readStdout(), readStderr()]);
+  const stderrStream = child.stderr;
+  const readStderr =
+    captureStderr &&
+    stderrStream !== undefined &&
+    typeof stderrStream !== "number"
+      ? drainStream(stderrStream, cancels, (value) => {
+          stderrSeen += value.length;
+          stderrTail = appendStderrTail(stderrTail, value);
+        })
+      : Promise.resolve();
+  const reading = Promise.allSettled([readStdout, readStderr]);
   const exited = (async (): Promise<HarnessExit> => {
     await child.exited;
     // What it started goes with it, however it exited: a turn's end, a stop
     // or a crash leaves nothing running in the chat's folder. They may hold
     // its stdout, which ends only once they are gone.
     await tree.end();
-    await reading;
+    // A process that started its own session (`setsid`) is outside the tree
+    // and can still hold a pipe open; bound the EOF wait so `exited` and
+    // pending requests always settle.
+    await settleOutputWithin(reading, cancels, {
+      schedule: scheduleTimeout,
+      graceMs: deadlines.eofGraceMs ?? DEFAULT_EOF_GRACE_MS,
+      detached,
+      name,
+    });
     state.closed = true;
     for (const settle of pending.values()) {
       settle(
