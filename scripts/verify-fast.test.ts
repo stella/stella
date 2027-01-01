@@ -708,6 +708,15 @@ const guardCases = [
     command: ["bun", "run", "check:tailwind-sources"],
   },
   {
+    id: "grant-release-order",
+    files: [
+      "apps/api/drizzle/20260823190000_public_law_reader_role/migration.sql",
+      "apps/api/src/lib/public-law-relations.ts",
+      "apps/api/src/lib/db/role-privilege-census.json",
+    ],
+    command: ["bun", "scripts/check-grant-release-order.ts"],
+  },
+  {
     id: "projection-totality",
     files: [
       "apps/api/src/handlers/entities/citations/list.ts",
