@@ -1966,6 +1966,18 @@ export const OUTPUT_RULES = {
             "packages/agent-engine/src/harness/acp/turn.ts",
             "packages/agent-engine/src/harness/claude-code/turn.ts",
             "packages/agent-engine/src/harness/codex/turn.ts",
+            // Both adapters' tests, with the stand-ins they start.
+            "packages/agent-engine/src/harness/*",
+            "packages/agent-engine/src/protocol-log.ts",
+            "packages/agent-engine/src/slots.ts",
+            "packages/agent-engine/src/sidecar/protocol.ts",
+            "packages/agent-engine/src/sidecar/browser/*.ts",
+            "packages/agent-engine/package.json",
+            "packages/agent-engine/bunfig.toml",
+            "packages/agent-engine/scripts/fake-*.ts",
+            "packages/agent-engine/scripts/start*.ts",
+            "packages/agent-engine/scripts/held-deadlines.ts",
+            "packages/agent-engine/scripts/background-count.ts",
             "packages/api-contract/src/chat-local-run-approval-paths.ts",
             "packages/api-contract/src/chat-local-run-shown-text.ts",
             // The folders the pinned Codex reports there.
