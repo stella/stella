@@ -785,6 +785,26 @@ const AlwaysAllowSiteButton = ({
   );
 };
 
+type CardLabelOptions = {
+  askedId: string;
+  part: ApprovalToolPart;
+  scope: ChatLocalRunApprovalScope | null;
+  titleId: string;
+};
+
+/** What names the card: its title and what it asks. A coding agent's step
+ *  without a line of its own is named by its title alone. */
+const useCardLabel = ({ askedId, part, scope, titleId }: CardLabelOptions) => {
+  const localRunSubtitleText = useLocalRunSubtitleText();
+  const name = getApprovalToolName(part);
+  const input = getApprovalPartInput(part);
+  const isTitleOnly =
+    isChatLocalRunToolName(name) &&
+    localRunProposedPlan({ name, input }) === null &&
+    !localRunSubtitleText(localRunApprovalSubtitle({ name, input, scope }));
+  return isTitleOnly ? titleId : `${titleId} ${askedId}`;
+};
+
 /** The card's box. While it waits on the member (`awaits`, the approval's
  * id), the chat keeps its answers in view for a reader who follows. */
 const ApprovalCardFrame = ({
@@ -937,6 +957,7 @@ export const ToolApprovalCard = ({
   const t = useTranslations();
   const titleId = useId();
   const askedId = useId();
+  const labelledBy = useCardLabel({ askedId, part, scope, titleId });
   const name = getApprovalToolName(part);
   const approvalId =
     part.state === "approval-requested" ? getApprovalId(part) : null;
@@ -1120,7 +1141,7 @@ export const ToolApprovalCard = ({
           ? approvalId
           : null
       }
-      labelledBy={`${titleId} ${askedId}`}
+      labelledBy={labelledBy}
     >
       {automaticResponse?.shouldRespond && (
         <AutomaticApprovalResponse
@@ -1409,7 +1430,11 @@ const ToolApprovalSummary = ({
   const memory =
     name === "remember" ? v.safeParse(rememberInputSchema, input) : null;
   if (memory?.success) {
-    return <RememberSummary memory={memory.output} />;
+    return (
+      <div id={askedId}>
+        <RememberSummary memory={memory.output} />
+      </div>
+    );
   }
   const proposedPlan = localRunProposedPlan({ name, input });
   // A run's approval of a tool that is not its agent's own: every argument
@@ -2312,18 +2337,20 @@ const KeptInputShown = ({ toolCallId }: { toolCallId: string }) => {
 };
 
 const WaitingInputNotice = ({
+  askedId,
   view,
 }: {
+  askedId: string;
   view: Exclude<WaitingInputView, { type: "shown" }>;
 }) => {
   const t = useTranslations();
   return (
     <div className="border-border-subtle flex items-center gap-2 border-t px-3 py-2 text-xs">
       {view.type === "loading" ? (
-        <Loader label={t("common.loading")} size="sm" />
+        <Loader id={askedId} label={t("common.loading")} size="sm" />
       ) : (
         <>
-          <span className="text-destructive" role="alert">
+          <span className="text-destructive" id={askedId} role="alert">
             {t("common.somethingWentWrong")}
           </span>
           <Button
@@ -2359,7 +2386,7 @@ const SentInputSummary = ({
   waitingInput: WaitingInputView;
 }) => {
   if (waitingInput.type !== "shown") {
-    return <WaitingInputNotice view={waitingInput} />;
+    return <WaitingInputNotice askedId={call.askedId} view={waitingInput} />;
   }
   const { kept } = waitingInput;
   if (kept === null) {

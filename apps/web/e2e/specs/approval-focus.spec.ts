@@ -1049,8 +1049,18 @@ for (const key of ["Space", "Enter"] as const) {
       await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
       const askNow = await holdQuestion(page);
       const chat = await open(page, world);
+      // A new chat gives its field the focus once it has an address.
+      await askIn(chat, "Compare the contracts");
+      await expect(
+        chat.getByRole("button", {
+          name: messages.common.regenerate,
+          exact: true,
+        }),
+      ).toBeVisible(ready);
       await askIn(chat);
-      const sent = chat.getByText(MOCK_CHAT_PROMPT.askApproval);
+      const sent = chat
+        .getByRole("paragraph")
+        .filter({ hasText: MOCK_CHAT_PROMPT.askApproval });
       await expect(sent).toBeInViewport(ready);
       // Nobody writes now.
       await sent.click();
@@ -1123,12 +1133,18 @@ test("full page: the next question gives its card the focus once the first one i
   );
   await expect(card).toBeFocused(ready);
   await page.keyboard.down("Enter");
-  await page.keyboard.up("Enter");
   await settled(page);
   await expect(card).toBeFocused();
 
+  // Enter is still down.
   await tabTo(answer);
   await page.keyboard.type("Czech law");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await settled(page);
+  await expect(answer).toBeFocused();
+  await expect(answer).toHaveValue("Czech law");
+
   await page.keyboard.press("Enter");
   await expect(chat.getByText("Done.", { exact: true })).toBeVisible(ready);
 });

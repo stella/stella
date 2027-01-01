@@ -1,11 +1,11 @@
-import { focusUnlessWriting } from "@stll/ui/editable-target";
+import {
+  focusUnlessWriting,
+  isEditableEventTarget,
+} from "@stll/ui/editable-target";
 import { cn } from "@stll/ui/utils";
 
 const AWAITS_READER = "data-awaits-reader";
 const CHAT_END = "data-chat-end";
-
-/** What a key presses inside a card. */
-const PRESSED_BY_KEYS = "a, button, [role='button'], [role='checkbox']";
 
 /** The ring of every control of @stll/ui, which a card shows after a key. */
 const QUESTION_RING_CLASS =
@@ -74,6 +74,14 @@ export const focusChatEnd = (content: Element) => {
   (firstWaitingCard(content)?.card ?? end)?.focus({ preventScroll: true });
 };
 
+/** Whether a key pressed in `target` is text there. Enter writes a line only
+ *  where there can be several; elsewhere it sends the form. */
+const writesKey = (key: string, target: EventTarget | null) =>
+  key === "Enter"
+    ? target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    : isEditableEventTarget(target);
+
 type QuestionFocusOptions = {
   content: Element;
   /** Whether the chat shows its reader the first question. */
@@ -83,8 +91,8 @@ type QuestionFocusOptions = {
 /**
  * Gives the focus to the card of the first question that waits in `content`,
  * unless the person writes: as it starts to wait, and once the question that
- * held the focus is answered. The card itself does nothing on Enter or space,
- * and its controls take a new press only, no repeated key.
+ * held the focus is answered. Inside a card, Enter and space count as they are
+ * pressed: a repeat reaches only a field that writes it as text.
  *
  * The chat does this, not the card: only the chat knows its reader. It decides
  * once the commit that drew the card is over, when it knows them for sure.
@@ -179,9 +187,8 @@ export const giveFocusToQuestions = ({
       event instanceof KeyboardEvent &&
       event.repeat &&
       (event.key === "Enter" || event.key === " ") &&
-      event.target instanceof Element &&
-      event.target.closest(PRESSED_BY_KEYS) !== null &&
-      cardAround(event.target) !== null
+      cardAround(event.target) !== null &&
+      !writesKey(event.key, event.target)
     ) {
       event.preventDefault();
       // A control may answer on the key itself.

@@ -48,18 +48,40 @@ const pending = (id: string) =>
 const asksToSearch = (name: string) =>
   name.includes(messages.chat.approval.externalMcpDescription);
 
-/** A key goes to the focused element; Enter and space press a button, also
- *  each time a key that is held repeats. */
-const press = (key: string, { repeat = false } = {}) => {
+/** The button that space is down on. */
+let armed: HTMLButtonElement | null = null;
+
+/** What a browser does with a key at the focused element: Enter presses a
+ *  button and sends the form of a one-line field, each time it repeats; space
+ *  presses a button as it is released. */
+const keyDown = (key: string, { repeat = false } = {}) => {
   const target = document.activeElement ?? document.body;
-  const goesOn = fireEvent.keyDown(target, { key, repeat });
-  if (
-    goesOn &&
-    target instanceof HTMLButtonElement &&
-    (key === "Enter" || key === " ")
-  ) {
+  if (!fireEvent.keyDown(target, { key, repeat })) {
+    return;
+  }
+  if (target instanceof HTMLButtonElement && key === " ") {
+    armed = target;
+  }
+  if (key !== "Enter") {
+    return;
+  }
+  if (target instanceof HTMLButtonElement) {
+    fireEvent.click(target);
+  } else if (target instanceof HTMLInputElement) {
+    target.form?.requestSubmit();
+  }
+};
+const keyUp = (key: string) => {
+  const target = document.activeElement ?? document.body;
+  const pressed = armed;
+  armed = null;
+  if (fireEvent.keyUp(target, { key }) && key === " " && pressed === target) {
     fireEvent.click(target);
   }
+};
+const press = (key: string) => {
+  keyDown(key);
+  keyUp(key);
 };
 
 const cardsIn = (chat: HTMLElement) =>
@@ -197,11 +219,12 @@ for (const key of ["Enter", " "]) {
   const keyName = key === " " ? "Space" : key;
   test(`${keyName} on the focused card answers nothing, held or pressed again`, async () => {
     const { answered, ask, view } = chatWith(FIELDS["a text field"]);
-    press(key);
+    keyDown(key);
     await ask("first");
     for (let repeat = 0; repeat < 3; repeat++) {
-      press(key, { repeat: true });
+      keyDown(key, { repeat: true });
     }
+    keyUp(key);
     press(key);
     expect(answered).toEqual([]);
     const [card] = cardsIn(view.container);
@@ -219,12 +242,13 @@ for (const key of ["Enter", " "]) {
     // The next question comes once the first one is gone.
     await ask(null);
     expect(document.activeElement).toBe(document.body);
-    press(key, { repeat: true });
+    keyDown(key, { repeat: true });
     await ask("second");
-    press(key, { repeat: true });
+    keyDown(key, { repeat: true });
     const [second] = cardsIn(view.container);
     tabToAllow(second);
-    press(key, { repeat: true });
+    keyDown(key, { repeat: true });
+    keyUp(key);
     expect(answered).toEqual([engineApprovalId("first")]);
 
     press(key);
@@ -554,7 +578,7 @@ test("a key that repeats as the first question is answered allows nothing on the
   const [first] = cardsIn(view.container);
   tabToAllow(first);
   for (let presses = 0; presses < 5; presses++) {
-    press("Enter", { repeat: presses > 0 });
+    keyDown("Enter", { repeat: presses > 0 });
     await settled();
   }
   expect(answered).toEqual([engineApprovalId("first")]);
@@ -646,5 +670,56 @@ test("a chat closed before it gave the focus gives none", async () => {
   const close = open();
   await settled();
   expect(document.activeElement).toBe(card);
+  close();
+});
+
+test("a repeated key reaches only a field that writes it as text", async () => {
+  const sent: string[] = [];
+  const view = render(
+    <div>
+      <div {...awaitsReader({ id: "first", label: "Question" }, "")}>
+        <div aria-checked="false" role="switch" tabIndex={0} />
+        <div aria-checked="false" role="radio" tabIndex={0} />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            sent.push("form");
+          }}
+        >
+          <Input aria-label="Line" />
+          <Textarea aria-label="Lines" />
+        </form>
+      </div>
+    </div>,
+  );
+  const card = view.getByRole("group", { name: "Question" });
+  let reached = 0;
+  card.addEventListener("keydown", () => {
+    reached += 1;
+  });
+  const close = giveFocusToQuestions({
+    content: card.parentElement ?? document.body,
+    showsQuestion: () => true,
+  });
+  for (const [target, written] of [
+    [card, []],
+    [view.getByRole("switch"), []],
+    [view.getByRole("radio"), []],
+    [view.getByRole("textbox", { name: "Line" }), [" "]],
+    [view.getByRole("textbox", { name: "Lines" }), [" ", "Enter"]],
+  ] as const) {
+    act(() => target.focus());
+    for (const key of ["Enter", " "]) {
+      reached = 0;
+      keyDown(key, { repeat: true });
+      keyUp(key);
+      expect(reached).toBe(written.some((text) => text === key) ? 1 : 0);
+    }
+  }
+  expect(sent).toEqual([]);
+
+  act(() => view.getByRole("textbox", { name: "Line" }).focus());
+  press("Enter");
+  expect(sent).toEqual(["form"]);
   close();
 });
