@@ -1,3 +1,4 @@
+// parser-output-unchanged: The listing window ends on its last day; each decision is parsed as before.
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Naming the transport bytes before their existing checked read preserves each parsed response.
 import { panic, Result } from "better-result";

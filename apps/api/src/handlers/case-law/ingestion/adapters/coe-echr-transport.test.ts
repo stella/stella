@@ -252,7 +252,8 @@ test("the publisher total classifies a challenge with an invalid UTF-8 byte as a
 });
 
 /** The listing as the publisher answers it: both bounds are days, compared by
- * day, and a day named by either bound is in the answer. */
+ * day, and a day named by either bound is in the answer. Its dates carry
+ * midnight; a row with another time is this test's own assumption. */
 const answerByDay = (kpdates: readonly string[]) =>
   asFetchMock(async (input: string | URL | Request) => {
     const url = new URL(
