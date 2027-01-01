@@ -45,8 +45,9 @@ const MAX_UNPLUGGED: usize = 8;
 const LOWERED_SHARE: f32 = 0.2;
 /// At or below this the output is silent already: nothing to lower.
 const SILENT: f32 = 0.01;
-/// A volume within this of the one set is still the one set.
-const SAME_VOLUME: f32 = 0.02;
+/// A volume within this of the one read back after lowering is still that
+/// one. Less than the finest step of a Mac's volume keys, 1/64.
+const SAME_VOLUME: f32 = 0.005;
 
 /// What happens to other sound while dictation records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,31 +290,65 @@ fn hold(held: Held) {
   *HELD.lock().unwrap_or_else(|error| error.into_inner()) = Some(held);
 }
 
+/// Reads and sets the volume of an output by its id.
+trait Volumes {
+  fn read(&self, device: &str) -> Option<f32>;
+  /// Whether it took.
+  fn set(&self, device: &str, volume: f32) -> bool;
+}
+
+/// The outputs of this computer.
+struct Outputs;
+
+impl Volumes for Outputs {
+  fn read(&self, device: &str) -> Option<f32> {
+    platform::output_volume(device)
+  }
+
+  fn set(&self, device: &str, volume: f32) -> bool {
+    platform::set_output_volume(device, volume)
+  }
+}
+
 fn lower() -> Option<Held> {
-  let device = platform::default_output_device_id()?;
-  let previous = platform::output_volume(&device)?;
+  lower_output(
+    &Outputs,
+    platform::default_output_device_id()?,
+    write_record,
+  )
+}
+
+/// Lowers `device` and returns what to put back, also when setting it
+/// reports an error but the volume went down or cannot be read any more.
+fn lower_output(
+  outputs: &impl Volumes,
+  device: String,
+  record: impl Fn(Option<&Held>),
+) -> Option<Held> {
+  let previous = outputs.read(&device)?;
   if previous <= SILENT {
     return None;
   }
   let lowered = previous * LOWERED_SHARE;
   // Recorded before the change, so a crash right after it is put back.
-  write_record(Some(&Held::Lowered {
+  record(Some(&Held::Lowered {
     device: device.clone(),
     previous,
     lowered,
   }));
-  if !platform::set_output_volume(&device, lowered) {
-    write_record(None);
+  let took = outputs.set(&device, lowered);
+  let now = outputs.read(&device);
+  if !took && now.is_some_and(|now| now >= previous) {
+    record(None);
     return None;
   }
-  tracing::info!("dictation lowered other sound");
+  tracing::info!(took, "dictation lowered other sound");
   // The device may round the volume set: what it reads back is what is
   // compared when it is put back.
-  let lowered = platform::output_volume(&device).unwrap_or(lowered);
   Some(Held::Lowered {
     device,
     previous,
-    lowered,
+    lowered: now.unwrap_or(lowered),
   })
 }
 
@@ -329,7 +364,7 @@ fn undo(held: Held) {
         previous,
         lowered,
       };
-      if !output.put_back() {
+      if !output.put_back(&Outputs) {
         remember_unplugged(output);
       }
     }
@@ -338,7 +373,7 @@ fn undo(held: Held) {
   }
 }
 
-/// An output that was gone when its volume was to be put back.
+/// An output whose volume could not be put back: it was gone, or refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Unplugged {
@@ -349,19 +384,21 @@ struct Unplugged {
 
 impl Unplugged {
   /// Puts the volume back if it is still the one dictation set. Whether
-  /// this is settled: false only while the output is not there.
-  fn put_back(&self) -> bool {
-    let Some(now) = platform::output_volume(&self.device) else {
+  /// this is settled: false while the output is not there or refuses.
+  fn put_back(&self, outputs: &impl Volumes) -> bool {
+    let Some(now) = outputs.read(&self.device) else {
       return false;
     };
-    if should_restore_volume(now, self.lowered) {
-      if platform::set_output_volume(&self.device, self.previous) {
-        tracing::info!("dictation put the volume back");
-      } else {
-        tracing::warn!("dictation could not put the volume back");
-      }
+    if !should_restore_volume(now, self.lowered) {
+      return true;
     }
-    true
+    let took = outputs.set(&self.device, self.previous);
+    if took {
+      tracing::info!("dictation put the volume back");
+    } else {
+      tracing::warn!("dictation could not put the volume back");
+    }
+    took
   }
 }
 
@@ -388,14 +425,20 @@ fn put_back_unplugged() {
   if waiting.is_empty() {
     return;
   }
-  let gone = waiting
-    .iter()
-    .filter(|output| !output.put_back())
-    .cloned()
-    .collect::<Vec<_>>();
-  if gone != waiting {
-    write_unplugged(&gone);
+  let left = still_waiting(&Outputs, &waiting);
+  if left != waiting {
+    write_unplugged(&left);
   }
+}
+
+/// Puts back each of `waiting` whose volume still stands where dictation
+/// left it. What stays to be tried again: one the speaker changed does not.
+fn still_waiting(outputs: &impl Volumes, waiting: &[Unplugged]) -> Vec<Unplugged> {
+  waiting
+    .iter()
+    .filter(|output| !output.put_back(outputs))
+    .cloned()
+    .collect()
 }
 
 fn read_unplugged() -> Vec<Unplugged> {
@@ -737,6 +780,11 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
+  use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+  };
+
   use super::*;
 
   #[test]
@@ -763,7 +811,8 @@ mod tests {
   #[test]
   fn only_the_volume_dictation_set_is_put_back() {
     assert!(should_restore_volume(0.1, 0.1));
-    assert!(should_restore_volume(0.11, 0.1));
+    assert!(should_restore_volume(0.102, 0.1));
+    assert!(!should_restore_volume(0.11, 0.1));
     // The speaker turned it up or down meanwhile.
     assert!(!should_restore_volume(0.5, 0.1));
     assert!(!should_restore_volume(0.0, 0.1));
@@ -779,7 +828,7 @@ mod tests {
 
   #[test]
   fn an_unplugged_output_waits_with_the_volume_it_had_first() {
-    assert!(!unplugged("stella-no-such-audio-device", 0.5).put_back());
+    assert!(!unplugged("stella-no-such-audio-device", 0.5).put_back(&Outputs));
     let waiting = with_unplugged(vec![unplugged("dock", 0.5)], unplugged("dock", 0.1));
     assert_eq!(waiting, vec![unplugged("dock", 0.5)]);
     let waiting = with_unplugged(waiting, unplugged("desk", 0.7));
@@ -792,6 +841,167 @@ mod tests {
       serde_json::from_str::<Vec<Unplugged>>(&stored).unwrap(),
       waiting
     );
+  }
+
+  /// One output. Each set takes the next answer: whether the volume
+  /// changes and whether the call reports success; then all succeed.
+  struct FakeOutput {
+    volume: Cell<Option<f32>>,
+    answers: RefCell<VecDeque<(bool, bool)>>,
+    unplugs_on_set: bool,
+  }
+
+  impl FakeOutput {
+    fn new(volume: f32, answers: &[(bool, bool)]) -> Self {
+      Self {
+        volume: Cell::new(Some(volume)),
+        answers: RefCell::new(answers.iter().copied().collect()),
+        unplugs_on_set: false,
+      }
+    }
+  }
+
+  impl Volumes for FakeOutput {
+    fn read(&self, device: &str) -> Option<f32> {
+      self.volume.get().filter(|_| device == "desk")
+    }
+
+    fn set(&self, device: &str, volume: f32) -> bool {
+      assert_eq!(device, "desk");
+      if self.unplugs_on_set {
+        self.volume.set(None);
+        return false;
+      }
+      let (changes, succeeds) = self
+        .answers
+        .borrow_mut()
+        .pop_front()
+        .unwrap_or((true, true));
+      if changes {
+        self.volume.set(Some(volume));
+      }
+      succeeds
+    }
+  }
+
+  /// Lowers `output`; what is held and what the record says afterwards.
+  fn lowered_and_recorded(output: &FakeOutput) -> (Option<Held>, Option<Held>) {
+    let record = RefCell::new(None);
+    let held = lower_output(output, "desk".to_string(), |held| {
+      record.replace(held.cloned());
+    });
+    (held, record.into_inner())
+  }
+
+  fn to_put_back(held: Option<Held>) -> Unplugged {
+    let Some(Held::Lowered {
+      device,
+      previous,
+      lowered,
+    }) = held
+    else {
+      panic!("nothing is held");
+    };
+    Unplugged {
+      device,
+      previous,
+      lowered,
+    }
+  }
+
+  #[test]
+  fn a_refused_change_holds_and_records_nothing() {
+    let output = FakeOutput::new(0.5, &[(false, false)]);
+    assert_eq!(lowered_and_recorded(&output), (None, None));
+    assert_eq!(output.volume.get(), Some(0.5));
+  }
+
+  #[test]
+  fn a_change_that_took_but_reports_an_error_is_put_back() {
+    let output = FakeOutput::new(0.5, &[(true, false)]);
+    let (held, recorded) = lowered_and_recorded(&output);
+    assert!(recorded.is_some());
+    assert!(to_put_back(held).put_back(&output));
+    assert_eq!(output.volume.get(), Some(0.5));
+  }
+
+  #[test]
+  fn an_output_unplugged_while_it_is_lowered_is_put_back_later() {
+    let mut output = FakeOutput::new(0.5, &[]);
+    output.unplugs_on_set = true;
+    let (held, recorded) = lowered_and_recorded(&output);
+    assert!(recorded.is_some());
+    let waiting = to_put_back(held);
+    assert!(!waiting.put_back(&output));
+    output.unplugs_on_set = false;
+    output.volume.set(Some(waiting.lowered));
+    assert!(waiting.put_back(&output));
+    assert_eq!(output.volume.get(), Some(0.5));
+  }
+
+  #[test]
+  fn an_output_that_refuses_to_be_put_back_is_tried_again() {
+    let output = FakeOutput::new(0.5, &[(true, true), (false, false)]);
+    let waiting = to_put_back(lowered_and_recorded(&output).0);
+    assert!(!waiting.put_back(&output));
+    assert!(waiting.put_back(&output));
+    assert_eq!(output.volume.get(), Some(0.5));
+  }
+
+  #[test]
+  fn a_volume_changed_meanwhile_is_left_alone() {
+    let output = FakeOutput::new(0.5, &[]);
+    let waiting = to_put_back(lowered_and_recorded(&output).0);
+    output.volume.set(Some(0.8));
+    assert!(waiting.put_back(&output));
+    assert_eq!(output.volume.get(), Some(0.8));
+  }
+
+  /// The output refused to be put back; its note as a later launch reads it.
+  fn note_after_a_restart(output: &FakeOutput) -> Vec<Unplugged> {
+    let waiting = vec![to_put_back(lowered_and_recorded(output).0)];
+    let waiting = still_waiting(output, &waiting);
+    assert_eq!(waiting.len(), 1);
+    serde_json::from_str(&serde_json::to_string(&waiting).unwrap()).unwrap()
+  }
+
+  #[test]
+  fn after_a_restart_an_untouched_volume_is_put_back_once() {
+    let output = FakeOutput::new(0.5, &[(true, true), (false, false)]);
+    let waiting = note_after_a_restart(&output);
+    assert_eq!(still_waiting(&output, &waiting), []);
+    assert_eq!(output.volume.get(), Some(0.5));
+  }
+
+  #[test]
+  fn after_a_restart_a_volume_the_speaker_changed_stays_and_the_note_goes() {
+    // The last one is the finest step of a Mac's volume keys.
+    for theirs in [0.0, 0.3, 0.5, 0.8, 0.1 + 1.0 / 64.0] {
+      let output = FakeOutput::new(0.5, &[(true, true), (false, false)]);
+      let waiting = note_after_a_restart(&output);
+      output.volume.set(Some(theirs));
+      assert_eq!(still_waiting(&output, &waiting), []);
+      assert_eq!(output.volume.get(), Some(theirs));
+    }
+  }
+
+  #[test]
+  fn after_a_restart_another_output_is_never_touched() {
+    let output = FakeOutput::new(0.1, &[]);
+    let waiting = vec![unplugged("dock", 0.5)];
+    assert_eq!(still_waiting(&output, &waiting), waiting);
+    assert_eq!(output.volume.get(), Some(0.1));
+  }
+
+  /// Asks this computer, sound device or not, and changes nothing on it.
+  #[test]
+  fn this_computers_outputs_answer_without_a_panic() {
+    let _ = platform::plays_on_headphones();
+    let _ = platform::default_output_device_id();
+    let missing = "stella-no-such-audio-device";
+    assert_eq!(Outputs.read(missing), None);
+    assert!(!Outputs.set(missing, 0.5));
+    platform::resume_sessions(&["stella-no-such-app".to_string()]);
   }
 
   #[test]
