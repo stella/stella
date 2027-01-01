@@ -425,6 +425,8 @@ const TABLE_CLASSIFICATIONS = {
   legalReaderAnswers: FORMAT_SCOPE_EXCLUSION,
   legislationAmendmentSnapshots: RESEARCH_CORPUS_EXCLUSION,
   legislationAmendments: RESEARCH_CORPUS_EXCLUSION,
+  legislationCorrectionPlaces: RESEARCH_CORPUS_EXCLUSION,
+  legislationCorrigenda: RESEARCH_CORPUS_EXCLUSION,
   legislationDocuments: RESEARCH_CORPUS_EXCLUSION,
   legislationFacetCounts: RESEARCH_CORPUS_EXCLUSION,
   legislationFacetRefreshes: RESEARCH_CORPUS_EXCLUSION,

@@ -86,6 +86,7 @@ import {
 } from "@/api/lib/desktop-runner/run-transitions";
 import { PROVIDER_WEBHOOK_RESULT_TRANSITIONS } from "@/api/lib/hosted-usage-provider/webhook-result-transitions";
 import { REQUEST_IDEMPOTENCY_RECEIPT_TRANSITIONS } from "@/api/lib/idempotency/request-receipt-transition-spec";
+import { CORRIGENDUM_TRANSITIONS } from "@/api/lib/legal-search/corrigendum-transitions";
 import { WITHDRAWAL_HOLD_TRANSITIONS } from "@/api/lib/legal-search/withdrawal-hold-transitions";
 import { LIBRARY_INGESTION_JOB_LIFECYCLE } from "@/api/lib/library/revision-transitions";
 import {
@@ -855,6 +856,7 @@ export const TRANSITIONS = {
   legalLists: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   legalListVerificationRuns: { unmanaged: UNMANAGED_REASONS.workerRun },
   legalReaderAnswerMessages: READER_ANSWER_MESSAGE_TRANSITIONS,
+  legislationCorrigenda: CORRIGENDUM_TRANSITIONS,
   legislationDocuments: { unmanaged: UNMANAGED_REASONS.projection },
   legislationIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
   matterDeadlines: MATTER_DEADLINE_TRANSITIONS,

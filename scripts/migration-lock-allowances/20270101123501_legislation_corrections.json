@@ -1,0 +1,6 @@
+{
+  "create-table-references": "Both tables are new and empty, so the foreign keys validate nothing. The one on legislation_sources waits at most 1s for its lock.",
+  "row-level-security": "The table was created in the same migration; no session can use it yet.",
+  "create-policy": "The table was created in the same migration; no session can use it yet.",
+  "create-trigger": "Installing the row triggers only changes the catalog. Lock acquisition is bounded by 1s."
+}

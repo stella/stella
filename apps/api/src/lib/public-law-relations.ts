@@ -73,6 +73,8 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   legislationDocuments: "legislation_documents",
   legislationAmendments: "legislation_amendments",
   legislationAmendmentSnapshots: "legislation_amendment_snapshots",
+  legislationCorrectionPlaces: "legislation_correction_places",
+  legislationCorrigenda: "legislation_corrigenda",
   legislationFacetCounts: "legislation_facet_counts",
   legislationFacetRefreshes: "legislation_facet_refreshes",
   legislationSearchDocuments: "legislation_search_documents",
@@ -161,6 +163,42 @@ export const LEGISLATION_PUBLISHER_DATES_COLUMN_GRANTS_BY_RELATION = {
     applicability_dates: "permitted",
     validity_end_dates: "permitted",
     text_changed_on: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
+ * Expansion release: permit an act's corrigenda and corrected places before a
+ * later release grants the columns and its readers return them. This release
+ * neither grants nor reads them.
+ */
+export const LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION = {
+  legislation_corrigenda: {
+    source_id: "permitted",
+    eli: "permitted",
+    language: "permitted",
+    corrigendum: "permitted",
+    published_on: "permitted",
+    url: "permitted",
+    state: "permitted",
+    recorded_at: "permitted",
+  },
+  legislation_correction_places: {
+    source_id: "permitted",
+    eli: "permitted",
+    language: "permitted",
+    ordinal: "permitted",
+    number_kind: "permitted",
+    printed: "permitted",
+    words_before: "permitted",
+    words_after: "permitted",
+    anchor: "permitted",
+    corrigendum: "permitted",
+    corrected: "permitted",
+    corrected_phrase: "permitted",
+    other_readings: "permitted",
+    read_unit: "permitted",
+    read_number: "permitted",
+    read_value: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -1111,6 +1149,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     descriptor: "required",
     ...LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION.legislation_sources,
   },
+  ...LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION,
   legislation_work_identifiers: {
     source_id: "required",
     identifier: "required",

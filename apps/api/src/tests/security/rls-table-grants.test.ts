@@ -341,6 +341,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Work-identifier aliases are served through the public-law reader; the
   // request role has no direct access to this ingestion-owned relation.
   "legislation_work_identifiers",
+  // Corrections are written by ingestion and read through the same reader.
+  "legislation_corrigenda",
+  "legislation_correction_places",
   "synthetic_session_control",
   // Guidance is ingestion-owned; reads go through the public-law reader only.
   "soft_law_sources",

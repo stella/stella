@@ -293,6 +293,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "legal_reader_answer_messages.usage",
   "legal_reader_answers.continuation_spans",
   // Revision references and aggregate public-text counts contain no member identifiers.
+  "legislation_correction_places.other_readings",
   "legislation_documents.applicability_dates",
   "legislation_documents.change_summary",
   "legislation_documents.sections",

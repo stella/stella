@@ -21,6 +21,7 @@ import {
   publicLawDatabaseRolePermissionsSql,
 } from "@/api/lib/public-law-read-db";
 import {
+  LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_PUBLISHER_DATES_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
   publicLawColumnPairs,
@@ -224,6 +225,7 @@ if (!databaseUrl || !runPostgresTests) {
     // may omit one the table has, or name one it has not.
     test.each(
       Object.entries({
+        ...LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION,
         ...LEGISLATION_PUBLISHER_DATES_COLUMN_GRANTS_BY_RELATION,
       }),
     )(
@@ -253,7 +255,13 @@ if (!databaseUrl || !runPostgresTests) {
             .filter((pair) => pair.relation === relation)
             .map(({ column }) => column),
         );
-        expect(names.filter((name) => !declared.has(name))).toEqual([]);
+        const ofNewTable =
+          relation in LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION;
+        expect(
+          ofNewTable
+            ? [...columns.keys()].filter((name) => !declared.has(name))
+            : names.filter((name) => !declared.has(name)),
+        ).toEqual([]);
       },
     );
 
