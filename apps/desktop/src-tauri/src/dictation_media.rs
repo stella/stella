@@ -170,11 +170,10 @@ impl Changes {
 
   /// Waits for a change in progress, then runs `restore`.
   fn quit(&self, restore: impl FnOnce()) {
-    let mut quitting = self
+    *self
       .quitting
       .lock()
-      .unwrap_or_else(|error| error.into_inner());
-    *quitting = true;
+      .unwrap_or_else(|error| error.into_inner()) = true;
     restore();
   }
 }
