@@ -740,6 +740,7 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
+  // timeout: the first launch of a run waits for a cold runner; Windows took six seconds once.
   test.each(["missing", "mismatched"])(
     "refuses a %s profile before sending a prompt",
     async (profile) => {
@@ -756,6 +757,7 @@ describe("Codex adapter over a stdio app-server", () => {
       expect(methods).toContain("thread/start");
       expect(methods).not.toContain("turn/start");
     },
+    30_000,
   );
 
   test("a protected run refuses an older server before opening any thread", async () => {
