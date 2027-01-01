@@ -114,9 +114,9 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     return true;
   };
 
-  const handleFinalize = async (): Promise<boolean> => {
+  const leave = async (way: Parameters<typeof finish>[0]): Promise<boolean> => {
     if (unpublishableRoom === null) {
-      return await finish();
+      return await finish(way);
     }
     // A change of the session has one question for all of the open work.
     if (leavePhase() !== "idle") {
@@ -132,6 +132,8 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     leavingRef.current = { room, answer };
     return await answer;
   };
+  const handleFinalize = async () => await leave("close");
+  const goOn = async () => await leave("go on");
 
   // The panes hand the editor around within the app's frame. A page with a
   // frame of its own takes the editor down, and unsent text with it.
@@ -161,7 +163,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
             }),
           onSessionChange: {
             type: "save",
-            save: handleFinalize,
+            save: goOn,
             canSave: canFinish,
           },
         }
@@ -169,7 +171,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     shouldBlockNavigation: async () =>
       hasUnsentText && unpublishableRoom === null
         ? (await askOnce()) === "stay"
-        : !(await handleFinalize()),
+        : !(await goOn()),
   });
 
   const saveCopy = async () => {

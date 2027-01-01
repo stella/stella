@@ -41,6 +41,7 @@ import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isVersionConflict, toAPIError } from "@/lib/errors/api";
+import type { APIError } from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -115,6 +116,27 @@ class UnkeptTextError extends TaggedError("UnkeptTextError")<{
 }> {}
 
 const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
+
+type FinishOutcome =
+  | "finished"
+  | "stays"
+  /** The edit is still open on the server, which makes the version itself. */
+  | "left to the server"
+  /** The edit ended, and not with a version: that would have been the answer. */
+  | "ended";
+
+/** What a refused finish means for text the server already has. Null for a
+ *  refusal the person is told about. */
+const storedEditRefusal = ({
+  code,
+  status,
+}: APIError): Extract<FinishOutcome, "left to the server" | "ended"> | null => {
+  // The edit's hold is over, or the person's own session.
+  if (status === 401 || code === "desktop_edit_session_taken_over") {
+    return "left to the server";
+  }
+  return status === 403 || status === 404 ? "ended" : null;
+};
 type SessionCredentials = { sessionId: string; sessionToken: string };
 /** The session this editor writes to, and the draft it shows. */
 type OpenSession = SessionCredentials & {
@@ -286,6 +308,8 @@ export const useEditSession = ({
   const [isDirty, setIsDirty] = useState(false);
   const sessionRef = useRef<OpenSession | null>(null);
   const hasDraft = useRef(false);
+  /** The draft whose version the server makes, because it took no finish. */
+  const leftToServer = useRef<DocxDraft | null>(null);
   const latestDraft = useRef<ArrayBuffer | null>(null);
   const localOnly = useRef<File | null>(null);
   // An upload the server may have stored without its reply reaching us. Its
@@ -947,17 +971,19 @@ export const useEditSession = ({
     return discard ? await send("discard") : null;
   };
 
-  const finalizeSession = async () => {
+  const finalizeSession = async (
+    text: "any" | "stored",
+  ): Promise<FinishOutcome> => {
     // A checkpoint still in flight rotates the session token when it lands;
     // a finalize sent beside it would carry the old token and be refused as
     // a take-over. Join the checkpoint queue, then read the session.
     await (checkpointQueueRef.current ?? Promise.resolve());
     const session = sessionRef.current;
     if (localOnly.current) {
-      return false;
+      return "stays";
     }
     if (!session) {
-      return true;
+      return "finished";
     }
 
     finishing.current = true;
@@ -985,15 +1011,23 @@ export const useEditSession = ({
         { id: noticeId },
       );
       restore();
-      return false;
+      return "stays";
     }
     const response = sent.value;
     if (!response) {
       restore();
-      return false;
+      return "stays";
     }
     if (response.error) {
       const error = toAPIError(response.error);
+      const refusal = text === "stored" ? storedEditRefusal(error) : null;
+      if (refusal !== null) {
+        if (refusal === "left to the server") {
+          leftToServer.current = session.draft;
+        }
+        restore();
+        return refusal;
+      }
       const released = resolveTakenOverSession({
         hasUnsavedChanges: isDirty,
         status: response.error.status,
@@ -1018,7 +1052,7 @@ export const useEditSession = ({
         }
         restore();
       }
-      return false;
+      return "stays";
     }
     stellaToast.close(noticeId);
     sessionRef.current = null;
@@ -1072,14 +1106,15 @@ export const useEditSession = ({
 
     setState({ status: "idle" });
     onFinalized?.(response.data);
-    return true;
+    return "finished";
   };
 
-  const finalize = async () => {
+  const finalizeText = async (text: "any" | "stored") => {
     const draft = sessionRef.current?.draft;
+    const finish = async () => await finalizeSession(text);
     return draft === undefined
-      ? await finalizeSession()
-      : await finishDocxDraft(draft, finalizeSession);
+      ? await finish()
+      : await finishDocxDraft(draft, finish);
   };
 
   const resetError = () => {
@@ -1103,7 +1138,9 @@ export const useEditSession = ({
     /** Whether the edit holds text no version has yet, stored or not. */
     holdsUnfinishedEdit: () =>
       record.holdsUnsavedWork() ||
-      (sessionRef.current !== null && hasDraft.current),
+      (sessionRef.current !== null &&
+        hasDraft.current &&
+        sessionRef.current.draft !== leftToServer.current),
     /** Keep the text of a document the editor could not write. */
     keepUnwritten,
     watchMember,
@@ -1113,7 +1150,16 @@ export const useEditSession = ({
     /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
-    finalize,
+    finalize: async () => (await finalizeText("any")) === "finished",
+    /** Whether the server has confirmed the very text on screen, and no version
+     *  has it yet. */
+    holdsStoredEdit: () =>
+      sessionRef.current !== null &&
+      hasDraft.current &&
+      unanswered.current === null &&
+      !record.holdsUnsavedWork(),
+    /** Makes the version of what is stored, without a save before it. */
+    finalizeStored: async () => await finalizeText("stored"),
     explainBlockedSave: () => {
       const session = sessionRef.current;
       return session !== null && !stillOwns(session, true);

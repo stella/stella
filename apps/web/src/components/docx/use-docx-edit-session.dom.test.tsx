@@ -1543,6 +1543,137 @@ describe("going on to another page from a document in the side panel", () => {
       unmount();
     }
   };
+  describe("a stored edit the server no longer holds open", () => {
+    const ENDED_EDITS = [
+      {
+        ended: "its hold is over",
+        code: "desktop_edit_session_token_expired",
+        status: 401,
+        finishAnswered: false,
+      },
+      {
+        ended: "the person is signed out",
+        code: "unauthorized",
+        status: 401,
+        finishAnswered: false,
+      },
+      {
+        ended: "another tab has it",
+        code: "desktop_edit_session_taken_over",
+        status: 409,
+        finishAnswered: false,
+      },
+      {
+        // The server answers the finish of such an edit with that version.
+        ended: "it has a version",
+        code: "desktop_edit_session_ended",
+        status: 404,
+        finishAnswered: true,
+      },
+    ] as const;
+    type EndedEdit = {
+      code: string;
+      status: number;
+      finishAnswered: boolean;
+    };
+    afterEach(() => jest.restoreAllMocks());
+
+    const openEnded = async ({ code, status, finishAnswered }: EndedEdit) => {
+      const opened = await openLateEditor();
+      const { server, type } = opened;
+      type(LATE);
+      await act(async () => switchToAnotherTab());
+      await waitFor(() =>
+        expect(server.autosaveStatuses.at(-1)).toBe("synced"),
+      );
+      const refusals = () =>
+        Array.from({ length: 6 }, () =>
+          Response.json({ code, message: "The edit has ended." }, { status }),
+        );
+      server.checkpointAnswers.push(...refusals());
+      if (!finishAnswered) {
+        server.finalizeFailures.push(...refusals());
+      }
+      const addToast = jest.spyOn(stellaToast, "add");
+      /** Without the one every new version of this document brings. */
+      const notices = () =>
+        addToast.mock.calls
+          .map(([{ title }]) => title)
+          .filter((title) => title !== "Save to SharePoint or OneDrive");
+      return { ...opened, notices };
+    };
+    const ENDED_WITHOUT_VERSION = {
+      code: "desktop_edit_session_ended",
+      status: 404,
+      finishAnswered: false,
+    } as const;
+
+    test("keeps a copy and says so when it ended without a version", async () => {
+      const { notices, server } = await openEnded(ENDED_WITHOUT_VERSION);
+      await goTo(server, LAW_PATH);
+      await settled(server);
+
+      expect(server.copies).toHaveLength(1);
+      expect(notices()).toHaveLength(1);
+      expect(history.location.pathname).toBe(LAW_PATH);
+    });
+
+    test("keeps a copy of words typed since the last confirmed save", async () => {
+      const { server, type } = await openEnded(ENDED_EDITS[0]);
+      type(EARLIER);
+      await goTo(server, LAW_PATH);
+      await settled(server);
+
+      expect(server.copies).toHaveLength(1);
+      const file = (await server.copies.at(0)?.formData())?.get("file");
+      if (!(file instanceof File)) {
+        panic("Missing copy");
+      }
+      expect(await file.text()).toBe(`${LATE}${EARLIER}`);
+    });
+
+    test("stays and says so when the document has a newer version", async () => {
+      const { notices, server, session } = await openEnded({
+        code: "desktop_edit_session_base_changed",
+        status: 409,
+        finishAnswered: false,
+      });
+      await goTo(server, LAW_PATH);
+
+      expect(history.location.pathname).toBe(MATTER_PATH);
+      expect(notices()).toHaveLength(1);
+      expect(session().state.status).toBe("editing");
+      expect(server.copies).toHaveLength(0);
+    });
+
+    test.each(ENDED_EDITS)(
+      "goes on to another page without a copy ($ended)",
+      async (ended) => {
+        const { notices, server } = await openEnded(ended);
+        await goTo(server, LAW_PATH);
+        await settled(server);
+
+        expect(server.copies).toHaveLength(0);
+        expect(history.location.pathname).toBe(LAW_PATH);
+        expect(notices()).toEqual([]);
+      },
+    );
+
+    test.each(ENDED_EDITS)(
+      "lets the session change without a copy or a question ($ended)",
+      async (ended) => {
+        const { notices, server } = await openEnded(ended);
+        const { asked, outcome } = await changeSession("sign-out");
+        await settled(server);
+
+        expect(server.copies).toHaveLength(0);
+        expect(asked).toEqual([]);
+        expect(outcome).toEqual({ type: "ran", result: "changed" });
+        expect(notices()).toEqual([]);
+      },
+    );
+  });
+
   /** Opens the editor on a page the server takes nothing from any more. */
   const openOnRefusedPage = async (
     refusedFor: "another organization" | "ended session",

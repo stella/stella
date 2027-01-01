@@ -69,7 +69,7 @@ const EDITING = {
 const renderDesktopSession = (
   session: Omit<
     UseDocxSessionFinishOptions["editSession"],
-    "state" | "explainBlockedSave"
+    "state" | "explainBlockedSave" | "finalizeStored" | "holdsStoredEdit"
   > &
     Partial<Pick<EditSession, "state">> &
     Pick<EditSession, "saveCheckpoint">,
@@ -79,6 +79,8 @@ const renderDesktopSession = (
   const editSession = {
     state: EDITING,
     explainBlockedSave: () => false,
+    finalizeStored: () => panic("Closing finishes with a save"),
+    holdsStoredEdit: () => false,
     ...session,
   };
   const onClose = mock(() => {});
@@ -299,6 +301,8 @@ test.each([
             finalize,
             isDirty: changed,
             explainBlockedSave: () => false,
+            finalizeStored: () => panic("A room has no stored edit"),
+            holdsStoredEdit: () => false,
             state: { status: "idle" },
           },
           editorRef: { current: null },
