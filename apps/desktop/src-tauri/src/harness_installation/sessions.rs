@@ -170,19 +170,22 @@ pub(super) fn sweep(inner: &Inner, folders: &Path, now: SystemTime) {
       if !slot.leases.is_empty() || !matches!(slot.operation, Operation::Idle) {
         break;
       }
-      let cursor = &mut slot.sessions;
-      if cursor.stack.is_empty() {
+      if slot.sessions.stack.is_empty() {
         if step != 0 {
           break;
         }
         match harness {
           ManagedHarness::ClaudeCode => {
-            cursor.enter(home.join("projects"), Layout::Projects)
+            slot
+              .sessions
+              .enter(home.join("projects"), Layout::Projects)
           }
-          ManagedHarness::Codex => cursor.enter(home.join("sessions"), Layout::Years),
+          ManagedHarness::Codex => {
+            slot.sessions.enter(home.join("sessions"), Layout::Years)
+          }
         }
       }
-      cursor.step(folders, cutoff);
+      slot.sessions.step(folders, cutoff);
     }
   }
 }
