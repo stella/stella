@@ -347,7 +347,7 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("playbook document type references on Postgres", () => {
-    test.each(["delete", "rename"] as const)(
+    test.each(["delete", "rename", "rename request"] as const)(
       "a concurrent %s after the playbook check leaves one audit of the actual deleted row",
       async (operation) => {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -394,6 +394,28 @@ if (!databaseUrl || !runPostgresTests) {
               operation === "delete" ? fixture.label : "Updated agreement";
             if (operation === "delete") {
               expect(await remove(createSafeTestDb(db))).toEqual({});
+            } else if (operation === "rename request") {
+              expect(
+                await renameDocumentType.handler(
+                  createTestHandlerContext<
+                    Parameters<typeof renameDocumentType.handler>[0]
+                  >({
+                    scopedDb: NO_DB,
+                    session: { activeOrganizationId: organizationId },
+                    user: { id: userId },
+                    params: { documentTypeId },
+                    body: { label },
+                    safeDb: createSafeTestDb(db),
+                    audit: noopAuditRecorder,
+                  }),
+                ),
+              ).toMatchObject({ label });
+              expect(
+                await db.query.documentTypes.findFirst({
+                  columns: { formerNames: true },
+                  where: { id: { eq: documentTypeId } },
+                }),
+              ).toEqual({ formerNames: [fixture.label] });
             } else {
               await db
                 .update(documentTypes)
