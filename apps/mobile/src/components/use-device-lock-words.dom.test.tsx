@@ -1,5 +1,6 @@
 import { act } from "react";
 
+import { panic } from "better-result";
 import { afterAll, expect, mock, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
@@ -80,9 +81,21 @@ test("the lock and prompt follow the phone when the app returns", async () => {
       await foreground();
       expect(host.textContent).toBe(`Vyžadovat ${label}|${prompt}`);
     }
-    bridge.lockMethod = () => "future";
-    await foreground();
-    expect(host.textContent).toContain(messages.devicePrivacy.appLock);
+    for (const lockMethod of [
+      () => panic("lock method unavailable"),
+      () => "unknown",
+      () => "future",
+    ]) {
+      bridge.lockMethod = () => "face";
+      await foreground();
+      bridge.lockMethod = lockMethod;
+      press();
+      expect(prompt).toBe(messages.devicePrivacy.unlockReason);
+      await foreground();
+      expect(host.textContent).toBe(
+        `${messages.devicePrivacy.appLock}|${messages.devicePrivacy.lockedHint}`,
+      );
+    }
     available = false;
     await foreground();
     expect(host.textContent).toBe(`|${messages.devicePrivacy.lockedHint}`);

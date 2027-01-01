@@ -21,8 +21,13 @@ export const DEVICE_PRIVACY_AVAILABLE = devicePrivacy !== null;
 export const canAuthenticateDevice = (): boolean =>
   devicePrivacy?.canAuthenticate() ?? false;
 
-/** Older builds identify no method, so keep their generic wording. */
-export const deviceLockMethod = () => devicePrivacy?.lockMethod?.();
+/** Older builds and a failed read identify no method, so the caller keeps its
+ * generic wording. The app has no telemetry capture, and this runs inside the
+ * lock gate: a failure must cost only the specific wording. */
+export const deviceLockMethod = () => {
+  const outcome = Result.try(() => devicePrivacy?.lockMethod?.());
+  return Result.isOk(outcome) ? outcome.value : undefined;
+};
 
 /** Prompts the device owner with Face ID, Touch ID or passcode. */
 export const authenticateDevice = async (reason: string): Promise<boolean> => {

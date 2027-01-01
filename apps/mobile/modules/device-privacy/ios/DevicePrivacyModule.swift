@@ -20,7 +20,7 @@ public class DevicePrivacyModule: Module {
       switch context.biometryType {
       case .faceID: return "face"
       case .touchID: return "touch"
-      default: return "passcode"
+      default: return "unknown"
       }
     }
 
