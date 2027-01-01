@@ -391,6 +391,8 @@ const settlementContextOf = ({
     userMessage,
     ...(owningAssistantMessage === undefined ? [] : [owningAssistantMessage]),
   ];
+  // As a send does when its run starts.
+  registry.startReads();
   return {
     turn: {
       execution,
