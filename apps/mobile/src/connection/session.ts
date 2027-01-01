@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { SignedOutError, TokenError } from "./errors";
 import type { Fetch } from "./http";
+import { readAccessTokenIdentity } from "./id-token";
 import { createServerRequestFields } from "./server-request-fields";
 import type { ServerRequestFields } from "./server-request-fields";
 import { refreshTokens } from "./tokens";
@@ -30,6 +31,12 @@ export const storedSessionSchema = v.object({
    * again.
    */
   userId: v.pipe(v.string(), v.minLength(1)),
+  /**
+   * The organization the sign-in was granted for, which it keeps for good:
+   * read from an access token once and never replaced. Absent in a session
+   * kept before it existed, until its next refresh.
+   */
+  organizationId: v.optional(v.pipe(v.string(), v.minLength(1))),
 });
 
 export type StoredSession = v.InferOutput<typeof storedSessionSchema>;
@@ -264,6 +271,8 @@ export const createAccessTokenSource = ({
   readonly store: SessionStore;
 }): AccessTokenSource => {
   let current = session;
+  /** The session as the phone keeps it. */
+  let stored = session;
   let access = initialAccess;
   let refreshing:
     Promise<Result<string, SignedOutError | TokenError>> | undefined;
@@ -282,7 +291,11 @@ export const createAccessTokenSource = ({
       successor !== undefined &&
       sameSessionIdentity(successor, current);
     if (!adopted && sameSession && successor.refreshToken !== presented) {
-      current = successor;
+      stored = successor;
+      current = {
+        ...successor,
+        organizationId: current.organizationId ?? successor.organizationId,
+      };
       return await refresh(true);
     }
     // Only a keychain read as empty or still holding the refused token is
@@ -330,11 +343,18 @@ export const createAccessTokenSource = ({
       return Result.err(refreshed.error);
     }
     const tokens = refreshed.value;
+    const next = {
+      ...current,
+      refreshToken: tokens.refresh_token ?? current.refreshToken,
+      organizationId:
+        current.organizationId ??
+        organizationOf(tokens.access_token, current.userId),
+    };
     if (
-      tokens.refresh_token !== undefined &&
-      tokens.refresh_token !== current.refreshToken
+      next.refreshToken !== stored.refreshToken ||
+      next.organizationId !== stored.organizationId
     ) {
-      current = { ...current, refreshToken: tokens.refresh_token };
+      current = next;
       const persisted = await Result.tryPromise({
         try: async () => await store.write(current, generation),
         catch: (cause) =>
@@ -351,6 +371,7 @@ export const createAccessTokenSource = ({
           new SignedOutError({ message: "The session is no longer current" }),
         );
       }
+      stored = next;
     }
     if (!store.isCurrent(generation)) {
       return Result.err(
@@ -388,6 +409,15 @@ export const createAccessTokenSource = ({
       serverUrl: session.serverUrl,
     }),
   };
+};
+
+/** The organization a token is for, when it is this person's and says so. */
+export const organizationOf = (
+  accessToken: string,
+  userId: string,
+): string | undefined => {
+  const identity = readAccessTokenIdentity(accessToken);
+  return identity?.userId === userId ? identity.organizationId : undefined;
 };
 
 /** Whether two stored sessions are the same sign-in, whatever their refresh token. */

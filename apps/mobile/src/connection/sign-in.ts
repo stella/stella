@@ -21,6 +21,7 @@ import {
 } from "./pkce";
 import { parseServerUrl } from "./server-url";
 import type { TransportPolicy } from "./server-url";
+import { organizationOf } from "./session";
 import type { AccessToken, StoredSession } from "./session";
 import { redeemAuthorizationCode } from "./tokens";
 
@@ -154,6 +155,7 @@ export const signIn = async ({
         resource,
         refreshToken: tokens.refresh_token,
         userId,
+        organizationId: organizationOf(tokens.access_token, userId),
       },
       access: {
         token: tokens.access_token,

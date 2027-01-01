@@ -15,9 +15,11 @@ import {
   NOTHING_NOTICES,
   recordingsToTranscribe,
   retryDelayMs,
+  standingOf,
 } from "@/state/dictation-kept";
 import type {
   DictationField,
+  KeptAccount,
   KeptDictation,
   KeptPiece,
   KeptRefusal,
@@ -93,6 +95,8 @@ type KeptStatus =
   | "needs-model"
   /** Its model did not answer: the person tries later or picks another. */
   | "unanswered"
+  /** Not sent, as the server answered for another organization. */
+  | "other-organization"
   /** Transcribed after its field closed: offered for pasting. */
   | "recovered";
 
@@ -111,6 +115,11 @@ export type KeptView = {
   readonly refused: boolean;
   /** The person tried it again and it was refused for the same reason. */
   readonly refusedAgain: boolean;
+  /**
+   * Nobody knows which organization it was recorded in: the person says it
+   * is for this one (`adopt`) before it is tried again.
+   */
+  readonly unbound: boolean;
 };
 
 /** A finished dictation's pieces, as `keep` takes them. */
@@ -132,7 +141,8 @@ export type KeptSetup = {
 };
 
 type KeptDictationsDeps = {
-  readonly account: { readonly serverUrl: string; readonly userId: string };
+  /** The sign-in the store is for, read anew as it may yet learn its organization. */
+  readonly account: () => KeptAccount;
   readonly files: KeptFiles;
   /** Transcribes a waiting dictation's recordings that have no text yet. */
   readonly retry: (kept: WaitingDictation) => Promise<RetryOutcome>;
@@ -155,6 +165,10 @@ type Entry = {
   inFlight: Promise<void> | null;
   /** The field the person asked that retry from, which its text goes to. */
   askedFrom: string | null;
+  /** On its way to a screen that will show it. */
+  handed: boolean;
+  /** How many screens show its text, which is then offered nowhere else. */
+  screens: number;
 };
 
 /** An open field. */
@@ -165,6 +179,12 @@ type KeptOwner = {
    */
   readonly deliver: (dictated: Dictated, from: "dictated" | "kept") => boolean;
   readonly field: DictationField;
+  /**
+   * It says itself when the text is safe elsewhere, and until then the text
+   * stays kept: a screen that keeps nothing (`discard`), or a box whose draft
+   * is yet to be written (`draftedIn`).
+   */
+  readonly opens: boolean;
   /** Tells the person of a dictation that came to no text; false while the field takes none. */
   readonly onNothing: (notice: NothingNotice) => boolean;
 };
@@ -178,7 +198,7 @@ type Store = {
   readonly ownerOf: Map<string, string>;
   readonly publish: () => void;
   /** Dictations in the app that are not kept: being recorded, on their way to text, or unsaved on a screen. */
-  readonly inHand: Set<symbol>;
+  readonly inHand: Map<symbol, string | undefined>;
   /** The phone's files being read, and whether all of them could be. */
   reading: Promise<boolean> | null;
   stopped: boolean;
@@ -206,7 +226,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
         listener();
       }
     },
-    inHand: new Set(),
+    inHand: new Map(),
     reading: null,
     stopped: false,
   };
@@ -220,11 +240,12 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
 
     /**
      * A dictation in hand, which no file holds: it counts as `held` until the
-     * returned function is called.
+     * returned function is called. One opened from the kept ones (`keptId`)
+     * counts once.
      */
-    hold: () => {
+    hold: (keptId?: string) => {
       const mark = Symbol("dictation in hand");
-      store.inHand.add(mark);
+      store.inHand.set(mark, keptId);
       return () => {
         store.inHand.delete(mark);
       };
@@ -232,7 +253,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
 
     /** What signing out now would delete, once the phone's files are read. */
     held: async (): Promise<HeldDictations> =>
-      (await allRead(store)) ? views.length + store.inHand.size : "unknown",
+      (await allRead(store)) ? heldBy(store) : "unknown",
 
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -307,11 +328,22 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       await retryEntry(store, entry);
     },
 
+    /** The person says a dictation of no known organization is for the one signed in to. */
+    adopt: (id: string) => {
+      const entry = store.entries.get(id);
+      if (entry !== undefined && standing(store, entry) === "unknown") {
+        const { organizationId, signInId } = store.deps.account();
+        entry.kept = { ...entry.kept, organizationId, signInId };
+        store.deps.files.update(entry.kept);
+        store.publish();
+      }
+    },
+
     /** Tries every dictation that retries by itself, as the phone comes online or back to the front. */
     retryWaiting: async () => {
       await Promise.all(
         [...store.entries.values()]
-          .filter(({ needsPerson }) => !needsPerson)
+          .filter((entry) => !entry.needsPerson && isHere(store, entry))
           .map(async (entry) => {
             await retryEntry(store, entry);
           }),
@@ -323,16 +355,47 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       store.publish();
     },
 
-    /** The recovered text, gone from the offer once taken. */
+    /** The recovered text, gone from the phone: for a field that keeps its draft. */
     take: (id: string): Dictated | undefined => {
-      const kept = store.entries.get(id)?.kept;
-      if (kept?.state.type !== "recovered") {
-        return undefined;
+      const text = recoveredText(store, id);
+      if (text !== undefined) {
+        drop(store, id);
+        store.publish();
       }
-      drop(store, id);
-      store.publish();
-      const { text, names, partly } = kept.state;
-      return { text, names, partly };
+      return text;
+    },
+
+    /** The recovered text, for a screen that keeps nothing: it stays kept. */
+    open: (id: string): Dictated | undefined => {
+      const text = recoveredText(store, id);
+      return text === undefined ? undefined : { ...text, keptId: id };
+    },
+
+    /**
+     * A screen shows this text, so no field offers it, until the returned
+     * function is called: then it is offered again, unless it was discarded.
+     */
+    showing: (id: string) => showOn(store, id),
+
+    /**
+     * A chat put the text into its draft: it goes once that is `written`,
+     * and is offered again when it could not be.
+     */
+    draftedIn: async (id: string, written: () => Promise<boolean>) => {
+      const close = showOn(store, id);
+      if (await written()) {
+        drop(store, id);
+      }
+      close();
+    },
+
+    /** The screen that shows this text passes it to the next one, which says so with `showing`. */
+    handOn: (id: string) => {
+      const entry = store.entries.get(id);
+      if (entry !== undefined) {
+        entry.handed = true;
+        store.publish();
+      }
     },
 
     stop: () => {
@@ -352,6 +415,7 @@ const SHOWN_FIRST = [
   "waiting",
   "needs-model",
   "unanswered",
+  "other-organization",
   "needs-person",
 ] as const satisfies readonly KeptStatus[];
 
@@ -398,36 +462,111 @@ export const keptForField = (
   };
 };
 
-const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
-  [...entries.values()].flatMap(
-    ({ askedFrom, kept, retrying, needsPerson, refusedAgain }) => {
-      const status = statusOf(kept.state, retrying, needsPerson);
-      const owner = askedFrom ?? ownerOf.get(kept.id);
-      return status === null
-        ? []
-        : [
-            {
-              id: kept.id,
-              field: kept.field,
-              owner: owner !== undefined && owners.has(owner) ? owner : null,
-              status,
-              keptAt: kept.keptAt,
-              recordings:
-                kept.state.type === "waiting"
-                  ? kept.state.pieces.flatMap((piece) =>
-                      piece.type === "audio" ? [piece.file] : [],
-                    )
-                  : [],
-              triedModel: {
-                modelId: kept.modelId,
-                modelClass: kept.modelClass,
-              },
-              refused: kept.state.type === "waiting" && kept.state.refused,
-              refusedAgain,
+/**
+ * Dictations the account would lose, shown or not: one open on a screen, or
+ * of another organization, too. One that came to nothing holds no words.
+ */
+const heldBy = ({ entries, inHand }: Store): number =>
+  [...entries.values()].filter(({ kept }) => kept.state.type !== "nothing")
+    .length +
+  [...inHand.values()].filter((id) => id === undefined || !entries.has(id))
+    .length;
+
+const standing = ({ deps }: Store, { kept }: Entry) =>
+  standingOf(kept, deps.account());
+
+const isHere = (store: Store, entry: Entry): boolean =>
+  standing(store, entry) === "here";
+
+/**
+ * Writes the organization into what this sign-in recorded before it knew:
+ * a sign-in has one for good.
+ */
+const bindOwn = (store: Store) => {
+  const { organizationId } = store.deps.account();
+  if (organizationId === null) {
+    return;
+  }
+  for (const entry of store.entries.values()) {
+    if (entry.kept.organizationId === null && isHere(store, entry)) {
+      entry.kept = { ...entry.kept, organizationId };
+      store.deps.files.update(entry.kept);
+    }
+  }
+};
+
+const recoveredText = (store: Store, id: string): Dictated | undefined => {
+  const entry = store.entries.get(id);
+  const state = entry?.kept.state;
+  return entry !== undefined &&
+    state?.type === "recovered" &&
+    isHere(store, entry)
+    ? { text: state.text, names: state.names, partly: state.partly }
+    : undefined;
+};
+
+const showOn = (store: Store, id: string) => {
+  const entry = store.entries.get(id);
+  if (entry === undefined) {
+    return () => undefined;
+  }
+  entry.handed = false;
+  entry.screens += 1;
+  store.publish();
+  let over = false;
+  return () => {
+    if (!over) {
+      over = true;
+      entry.screens -= 1;
+      store.publish();
+    }
+  };
+};
+
+const viewsOf = (store: Store): KeptView[] =>
+  [...store.entries.values()].flatMap((entry) => {
+    const { owners, ownerOf } = store;
+    const {
+      askedFrom,
+      kept,
+      retrying,
+      needsPerson,
+      refusedAgain,
+      handed,
+      screens,
+    } = entry;
+    const where = standing(store, entry);
+    const unbound = where === "unknown";
+    const status =
+      handed || screens > 0 || where === "elsewhere"
+        ? null
+        : statusOf(kept.state, retrying, needsPerson || unbound);
+    const owner = askedFrom ?? ownerOf.get(kept.id);
+    return status === null
+      ? []
+      : [
+          {
+            id: kept.id,
+            field: kept.field,
+            owner: owner !== undefined && owners.has(owner) ? owner : null,
+            status,
+            keptAt: kept.keptAt,
+            recordings:
+              kept.state.type === "waiting"
+                ? kept.state.pieces.flatMap((piece) =>
+                    piece.type === "audio" ? [piece.file] : [],
+                  )
+                : [],
+            triedModel: {
+              modelId: kept.modelId,
+              modelClass: kept.modelClass,
             },
-          ];
-    },
-  );
+            refused: kept.state.type === "waiting" && kept.state.refused,
+            refusedAgain,
+            unbound,
+          },
+        ];
+  });
 
 const newEntry = (kept: KeptDictation, failures: number): Entry => ({
   kept,
@@ -438,6 +577,8 @@ const newEntry = (kept: KeptDictation, failures: number): Entry => ({
   cancelTimer: null,
   inFlight: null,
   askedFrom: null,
+  handed: false,
+  screens: 0,
 });
 
 /** How long a sign-out waits for the phone's files before it asks anyway. */
@@ -472,7 +613,7 @@ const loadKept = async (store: Store): Promise<boolean> => {
   }
   const now = store.deps.now();
   for (const kept of listed.value.kept) {
-    if (!keptFor(kept, store.deps.account) || store.entries.has(kept.id)) {
+    if (!keptFor(kept, store.deps.account()) || store.entries.has(kept.id)) {
       continue;
     }
     const expiry = expiryOf(kept);
@@ -490,6 +631,7 @@ const loadKept = async (store: Store): Promise<boolean> => {
     store.entries.set(kept.id, entry);
     expire(store, entry);
   }
+  bindOwn(store);
   tellNothing(store);
   store.publish();
   return listed.value.unread === 0;
@@ -515,8 +657,7 @@ const keepFinished = (
   const recordings: { file: string; uri: string }[] = [];
   const kept: KeptDictation = {
     id: deps.newId(),
-    serverUrl: deps.account.serverUrl,
-    userId: deps.account.userId,
+    ...deps.account(),
     ...setup,
     keptAt: deps.now(),
     state: {
@@ -561,8 +702,7 @@ const offerText = (
   const recoveredAt = deps.now();
   const kept: KeptDictation = {
     id: deps.newId(),
-    serverUrl: deps.account.serverUrl,
-    userId: deps.account.userId,
+    ...deps.account(),
     ...setup,
     keptAt: recoveredAt,
     state: { type: "recovered", text, names, partly, recoveredAt },
@@ -617,11 +757,13 @@ const openOwner = (store: Store, id: string): KeptOwner | undefined => {
  * into, or another open one of its kind. While none takes it, it stays.
  */
 const tellNothing = (store: Store) => {
-  const nothings = [...store.entries.values()].flatMap(({ kept }) =>
-    kept.state.type === "nothing"
+  const nothings = [...store.entries.values()].flatMap((entry) => {
+    const { kept } = entry;
+    return kept.state.type === "nothing" &&
+      standing(store, entry) !== "elsewhere"
       ? [{ id: kept.id, field: kept.field, notice: kept.state.notice }]
-      : [],
-  );
+      : [];
+  });
   for (const { id, field, notice } of nothings.toSorted(
     (one, other) =>
       NOTHING_NOTICES.indexOf(one.notice) -
@@ -638,10 +780,14 @@ const tellNothing = (store: Store) => {
   }
 };
 
-/** A transcribed text goes to its open field, else it is offered. */
+/**
+ * A transcribed text goes to its open field, else it is offered. A screen
+ * that keeps nothing gets it once it is written, and it stays written.
+ */
 const settle = (store: Store, entry: Entry, dictated: Dictated) => {
   const previous = entry.kept;
-  if (openOwner(store, previous.id)?.deliver(dictated, "kept") === true) {
+  const owner = openOwner(store, previous.id);
+  if (owner?.opens === false && owner.deliver(dictated, "kept")) {
     drop(store, previous.id);
     return;
   }
@@ -649,6 +795,8 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
     id: previous.id,
     serverUrl: previous.serverUrl,
     userId: previous.userId,
+    organizationId: previous.organizationId,
+    signInId: previous.signInId,
     field: previous.field,
     matterId: previous.matterId,
     modelId: previous.modelId,
@@ -674,6 +822,13 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
     store.deps.files.removeRecordings(recovered.id);
   }
   expire(store, entry);
+  if (owner?.opens === true) {
+    // Before it is handed over, which may already end on the way.
+    entry.handed = true;
+    if (!owner.deliver({ ...dictated, keptId: recovered.id }, "kept")) {
+      entry.handed = false;
+    }
+  }
 };
 
 /** Deletes the recordings `before` had that `after` no longer needs. */
@@ -704,7 +859,7 @@ const retryEntry = async (store: Store, entry: Entry) => {
 
 const runRetry = async (store: Store, entry: Entry) => {
   const { kept } = entry;
-  if (kept.state.type !== "waiting") {
+  if (kept.state.type !== "waiting" || !isHere(store, entry)) {
     return;
   }
   const waiting: WaitingDictation = { ...kept, state: kept.state };
@@ -775,6 +930,8 @@ const runRetry = async (store: Store, entry: Entry) => {
       panic("A retry came to no known outcome");
   }
   entry.askedFrom = null;
+  // The try may have brought the first access token that says.
+  bindOwn(store);
   store.publish();
 };
 
@@ -801,6 +958,8 @@ const statusOf = (
       return "needs-model";
     case "unanswered":
       return "unanswered";
+    case "organization":
+      return "other-organization";
     case null:
       return "needs-person";
     default:

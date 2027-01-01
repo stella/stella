@@ -51,6 +51,8 @@ export const useKeptReason = ({
       return t("dictationKeptModelWithdrawn");
     case "unanswered":
       return t("dictationKeptUnanswered");
+    case "other-organization":
+      return t("dictationKeptOtherOrganization");
     default:
       status satisfies never;
       return panic("A kept dictation has no known status");

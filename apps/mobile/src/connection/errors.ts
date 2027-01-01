@@ -42,6 +42,8 @@ export class TokenError extends TaggedError("TokenError")<{
   oauthError?: string | undefined;
   /** The token endpoint's HTTP status, when it answered with a refusal. */
   status?: number | undefined;
+  /** It was not used: it names another organization than the one expected. */
+  otherOrganization?: true;
   cause?: unknown;
 }> {}
 

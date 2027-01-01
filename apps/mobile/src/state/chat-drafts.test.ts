@@ -61,6 +61,7 @@ const mount = async (
     close,
     drafts: ready.drafts,
     accepted: ready.accepted,
+    written: ready.written,
     text: () => ready.drafts.read().active.text,
   };
 };
@@ -92,6 +93,39 @@ test("a restart restores exact Unicode text only to its grant, matter and conver
     const editor = await mount(restarted, destination);
     expect(editor.text()).toBe(`${index} ${"📄 §".repeat(900)}\n`);
   }
+});
+
+test("a draft counts as written while the phone still has it", async () => {
+  const { storage } = device();
+  const drafts = createChatDrafts(storage);
+  const fresh = { ...target, fresh: true };
+  const below = await mount(drafts, { ...fresh, threadId: "below" });
+  below.drafts.setText("dictated");
+  expect(await below.written()).toBe(true);
+
+  // Another new chat of the matter takes the draft they share.
+  const above = await mount(drafts, { ...fresh, threadId: "above" });
+  below.drafts.setText("dictated again");
+  above.drafts.setText("shared");
+  expect(await below.written()).toBe(false);
+  expect(await above.written()).toBe(true);
+
+  // An edit below goes to its own conversation, which no start finds again.
+  below.drafts.setText("dictated once more");
+  expect(await below.written()).toBe(false);
+  below.accepted();
+  expect(await below.written()).toBe(true);
+
+  // Once the share is gone, the draft is free for the one below.
+  const other = await mount(drafts, { ...fresh, threadId: "other" });
+  above.drafts.setText("");
+  other.drafts.setText("dictated here");
+  expect(await other.written()).toBe(true);
+  expect(
+    (
+      await mount(createChatDrafts(storage), { ...fresh, threadId: "next" })
+    ).text(),
+  ).toBe("dictated here");
 });
 
 test("clearing after a send wins over a delayed write and a remount", async () => {

@@ -154,6 +154,7 @@ const kept = (
   triedModel: { modelId: null, modelClass: null },
   refused: true,
   refusedAgain: false,
+  unbound: false,
   uris: ["a.m4a"],
   ...over,
 });

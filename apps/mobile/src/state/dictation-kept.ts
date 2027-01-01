@@ -54,6 +54,8 @@ const KEPT_REFUSALS = [
   "model",
   /** The model's provider gave no answer, and the server expects none. */
   "unanswered",
+  /** The server answered for another organization than it was recorded in. */
+  "organization",
 ] as const;
 
 export type KeptRefusal = (typeof KEPT_REFUSALS)[number];
@@ -101,6 +103,13 @@ export type KeptDictation = {
   readonly id: string;
   readonly serverUrl: string;
   readonly userId: string;
+  /**
+   * The organization it was recorded in, which alone may see or transcribe
+   * it; null while that is not known.
+   */
+  readonly organizationId: string | null;
+  /** The sign-in it was recorded in, which has one organization for good. */
+  readonly signInId: string | null;
   readonly field: DictationField;
   readonly matterId: string | null;
   readonly modelId: string | null;
@@ -127,6 +136,9 @@ export const keptDictationSchema = v.object({
   id: v.pipe(v.string(), v.regex(/^[\w-]+$/u)),
   serverUrl: v.string(),
   userId: v.string(),
+  // Kept before the organization was: unknown, so it waits for the person.
+  organizationId: v.optional(v.nullable(v.string()), null),
+  signInId: v.optional(v.nullable(v.string()), null),
   field: v.picklist(DICTATION_FIELDS),
   matterId: v.nullable(v.string()),
   modelId: v.nullable(v.string()),
@@ -186,6 +198,31 @@ export const keptFor = (
 ): boolean =>
   kept.serverUrl === account.serverUrl && kept.userId === account.userId;
 
+/** The sign-in whose kept dictations are shown. */
+export type KeptAccount = {
+  readonly serverUrl: string;
+  readonly userId: string;
+  readonly signInId: string;
+  /** Null until an access token has said. */
+  readonly organizationId: string | null;
+};
+
+/**
+ * Where a dictation of the account was recorded: in the organization signed
+ * in to, in another, or nobody knows, as it was kept before that was.
+ */
+export const standingOf = (
+  kept: Pick<KeptDictation, "organizationId" | "signInId">,
+  account: KeptAccount,
+): "here" | "elsewhere" | "unknown" => {
+  if (kept.organizationId !== null) {
+    return kept.organizationId === account.organizationId
+      ? "here"
+      : "elsewhere";
+  }
+  return kept.signInId === account.signInId ? "here" : "unknown";
+};
+
 /**
  * Whether a failed transcription is tried again by itself: the phone was
  * offline, the server busy or down, or the sign-in could not be refreshed.
@@ -210,7 +247,7 @@ export const retriesByItself = (error: PieceFailure): boolean => {
         error.status >= 500
       );
     case "TokenError":
-      return true;
+      return error.otherOrganization !== true;
     case "SignedOutError":
     case "RecordingReadError":
       return false;
@@ -222,6 +259,9 @@ export const retriesByItself = (error: PieceFailure): boolean => {
 
 /** Why a failure waits for the person, where there is more to say than that. */
 export const refusalOf = (error: PieceFailure): KeptRefusal | null => {
+  if (error._tag === "TokenError" && error.otherOrganization === true) {
+    return "organization";
+  }
   if (error._tag !== "ApiRequestError") {
     return null;
   }

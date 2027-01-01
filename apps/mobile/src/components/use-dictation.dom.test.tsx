@@ -1,6 +1,7 @@
 import { plugin } from "bun";
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+import * as v from "valibot";
 
 import {
   registerDomEnvironment,
@@ -60,14 +61,28 @@ void mock.module("expo-audio", () => ({
   },
   useAudioRecorderState: () => ({ isRecording: false, durationMillis: 0 }),
 }));
-/** Every file is there and does as it is told; the kept folder starts empty. */
+/** What an earlier run of the app kept, by its description. */
+const earlier: string[] = [];
+/** Every file is there and does as it is told. */
 class Entry {
-  readonly exists = true;
+  readonly #name: string | undefined;
+  readonly #description: string | undefined;
+  constructor(parent?: unknown, name?: string, description?: string) {
+    this.#name = name;
+    this.#description =
+      description ??
+      (parent instanceof Entry ? parent.#description : undefined);
+  }
+  get exists() {
+    return this.#name !== "forget.json";
+  }
   async text() {
-    return await Promise.resolve("sign-in-1");
+    return await Promise.resolve(this.#description ?? "sign-in-1");
   }
   list() {
-    return [];
+    return this.#name === "dictation-kept"
+      ? earlier.map((description) => new Entry(this, "kept", description))
+      : [];
   }
   create() {
     return undefined;
@@ -144,6 +159,8 @@ const { SessionProvider } = await import("@/connection/session-provider");
 const { KeptDictationsProvider, useKeptDictations } =
   await import("@/components/kept-dictations");
 const { DictationStage } = await import("@/components/dictation-stage");
+const { KeptDictationBar } = await import("@/components/kept-dictation-bar");
+const { useDictation } = await import("@/components/use-dictation");
 const { default: messages } = await import("@/i18n/langs/en.json");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -160,6 +177,18 @@ afterAll(async () => {
 });
 
 const texts: string[] = [];
+
+// Each test starts with no screen, and with nothing an earlier one left.
+beforeEach(() => {
+  act(() => {
+    root.render(null);
+  });
+  texts.length = 0;
+  answers.length = 0;
+  earlier.length = 0;
+  device.agrees = false;
+});
+
 /** The screen, a dictation kept before it opened, and how many are held. */
 const Screen = () => {
   const store = useKeptDictations();
@@ -235,21 +264,161 @@ const counted = async () => {
 
 const { chat, quickDictation } = messages;
 
-test("a kept dictation that gets its text waits while another is recorded", async () => {
+const open = async (run: string, screen = <Screen />) => {
   await act(async () => {
     root.render(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <IntlProvider key={run} locale="en" messages={messages} timeZone="UTC">
         <Suspense>
           <SessionProvider>
-            <KeptDictationsProvider>
-              <Screen />
-            </KeptDictationsProvider>
+            <KeptDictationsProvider>{screen}</KeptDictationsProvider>
           </SessionProvider>
         </Suspense>
       </IntlProvider>,
     );
   });
   await settled();
+};
+
+/** A chat's box, whose draft is written or not. */
+const ChatBox = ({ isWritten }: { isWritten: Promise<boolean> }) => {
+  const store = useKeptDictations();
+  const [held, setHeld] = useState<HeldDictations>();
+  const dictation = useDictation(
+    ({ text }) => {
+      texts.push(text);
+    },
+    { field: "chat", written: async () => await isWritten },
+  );
+  return (
+    <>
+      <KeptDictationBar dictation={dictation} />
+      <button
+        onClick={() => {
+          void store?.held().then(setHeld);
+        }}
+        type="button"
+      >
+        count
+      </button>
+      <data value={held} />
+    </>
+  );
+};
+
+test.each([
+  { road: "pasted", isWritten: true },
+  { road: "pasted", isWritten: false },
+  { road: "tried again", isWritten: true },
+  { road: "tried again", isWritten: false },
+])(
+  "a text $road into a chat is let go only once its draft is written: $isWritten",
+  async ({ isWritten, road }) => {
+    earlier.push(
+      JSON.stringify({
+        ...v.parse(v.record(v.string(), v.unknown()), JSON.parse(unbound({}))),
+        field: "chat",
+        signInId: device.session?.signInId,
+        state:
+          road === "pasted"
+            ? {
+                type: "recovered",
+                text: "Kept.",
+                names: [],
+                recoveredAt: 1,
+              }
+            : {
+                type: "waiting",
+                refused: true,
+                pieces: [{ type: "audio", file: "0.m4a" }],
+              },
+      }),
+    );
+    const draft = Promise.withResolvers<boolean>();
+    await open(
+      `${road} ${String(isWritten)}`,
+      <ChatBox isWritten={draft.promise} />,
+    );
+    if (road === "pasted") {
+      await press(chat.dictationPaste);
+    } else {
+      await press(chat.retry);
+      answers.splice(0).at(0)?.resolve("Kept.");
+      await settled();
+      await settled();
+    }
+    expect(texts.splice(0)).toEqual(["Kept."]);
+    // In the box, not yet on the phone: counted, and offered nowhere.
+    expect(await counted()).toBe("1");
+    expect(host.textContent).not.toContain(chat.dictationPaste);
+
+    await act(async () => {
+      draft.resolve(isWritten);
+    });
+    await settled();
+    expect(await counted()).toBe(isWritten ? "0" : "1");
+    expect(host.textContent.includes(chat.dictationPaste)).toBe(!isWritten);
+  },
+);
+
+/** What an app from before the organization was kept left on the phone. */
+const unbound = (state: object) =>
+  JSON.stringify({
+    id: "old",
+    serverUrl: device.session?.serverUrl,
+    userId: device.session?.userId,
+    field: "document",
+    matterId: null,
+    modelId: null,
+    locale: "en",
+    cleanup: false,
+    keptAt: 1,
+    state,
+  });
+
+test("a recording of no known organization is sent only after a yes", async () => {
+  earlier.push(
+    unbound({
+      type: "waiting",
+      refused: false,
+      pieces: [{ type: "audio", file: "0.m4a" }],
+    }),
+  );
+  await open("recording-from-before");
+  expect(answers).toHaveLength(0);
+  await press(chat.retry);
+  expect(answers).toHaveLength(0);
+  expect(await counted()).toBe("1");
+
+  device.agrees = true;
+  await press(chat.retry);
+  expect(answers).toHaveLength(1);
+  answers.splice(0).at(0)?.resolve("From before.");
+  await settled();
+  await settled();
+  expect(texts.splice(0)).toEqual(["From before."]);
+});
+
+test("a text of no known organization is shown only after a yes", async () => {
+  earlier.push(
+    unbound({
+      type: "recovered",
+      text: "From before.",
+      names: [],
+      recoveredAt: 1,
+    }),
+  );
+  await open("text-from-before");
+  await press(chat.dictationPaste);
+  expect(texts).toEqual([]);
+  expect(await counted()).toBe("1");
+
+  device.agrees = true;
+  await press(chat.dictationPaste);
+  expect(texts.splice(0)).toEqual(["From before."]);
+});
+
+test("a kept dictation that gets its text waits while another is recorded", async () => {
+  await open("recording");
   await press("keep");
   await press(chat.retry);
   expect(answers).toHaveLength(1);

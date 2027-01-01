@@ -77,3 +77,33 @@ export const readIdTokenSubject = ({
         }),
       );
 };
+
+const accessClaimsSchema = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.object({
+    sub: v.pipe(v.string(), v.minLength(1)),
+    org_id: v.pipe(v.string(), v.minLength(1)),
+  }),
+);
+
+/**
+ * Whose requests an access token makes, and in which organization; undefined
+ * for a token that does not say. Read only to know what the phone may show
+ * and send with it: what it opens is the server's decision.
+ */
+export const readAccessTokenIdentity = (
+  accessToken: string,
+): { readonly userId: string; readonly organizationId: string } | undefined => {
+  const payload = accessToken.split(".").at(1);
+  if (payload === undefined) {
+    return undefined;
+  }
+  const claims = v.safeParse(
+    accessClaimsSchema,
+    Result.try(() => decodeBase64Url(payload)).unwrapOr(""),
+  );
+  return claims.success
+    ? { userId: claims.output.sub, organizationId: claims.output.org_id }
+    : undefined;
+};

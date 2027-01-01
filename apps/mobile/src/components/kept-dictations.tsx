@@ -10,7 +10,8 @@ import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { transcribePiece } from "@/components/dictation-transcription";
 import { epochMilliseconds } from "@/connection/clock";
-import type { AccessTokenSource } from "@/connection/session";
+import { withinOrganization } from "@/connection/organization-source";
+import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
 import { watchNetwork } from "@/native/dictation-device";
@@ -68,7 +69,7 @@ export const KeptDictationsProvider = ({
     // Each sign-in has its own token source, so its own store.
     <AccountKeptDictations
       key={`${session.serverUrl} ${session.userId} ${session.signInId}`}
-      account={{ serverUrl: session.serverUrl, userId: session.userId }}
+      session={session}
       source={state.source}
     >
       {children}
@@ -81,16 +82,21 @@ export const useKeptDictations = (): KeptDictations | null =>
   use(KeptDictationsContext);
 
 const AccountKeptDictations = ({
-  account,
   children,
+  session,
   source,
 }: React.PropsWithChildren<{
-  account: { readonly serverUrl: string; readonly userId: string };
+  session: StoredSession;
   source: AccessTokenSource;
 }>) => {
   const [store] = useState(() =>
     createKeptDictations({
-      account,
+      account: () => ({
+        serverUrl: session.serverUrl,
+        userId: session.userId,
+        signInId: session.signInId,
+        organizationId: source.session()?.organizationId ?? null,
+      }),
       files: {
         list: listKeptDictations,
         keep: keepDictation,
@@ -99,7 +105,9 @@ const AccountKeptDictations = ({
         removeRecordings: removeKeptRecordings,
         forget: forgetKeptDictation,
       },
-      retry: async (kept) => await retryKept(source, kept),
+      // Checked at each request it makes: the names, the audio, the clean-up.
+      retry: async (kept) =>
+        await retryKept(withinOrganization(source, kept.organizationId), kept),
       now: epochMilliseconds,
       later: (run, ms) => {
         const timer = setTimeout(run, ms);

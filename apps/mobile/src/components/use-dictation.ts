@@ -17,8 +17,8 @@ import type {
   RecordingStatus,
 } from "expo-audio";
 import { randomUUID } from "expo-crypto";
-import { AppState } from "react-native";
-import { useLocale } from "use-intl";
+import { Alert, AppState } from "react-native";
+import { useLocale, useTranslations } from "use-intl";
 
 import type { LearnedFix } from "@stll/transcript/corrections";
 import {
@@ -209,7 +209,10 @@ export const useDictation = (
     field,
     matterId,
     takesOne = false,
+    written,
   }: {
+    /** Whether the field's draft is on the phone by now: a kept dictation goes only then. */
+    readonly written?: (() => Promise<boolean>) | undefined;
     /** The screen becomes the text it gets: it takes one, and none from before while the person dictates. */
     readonly takesOne?: boolean;
     /** While its field takes no text (its draft being sent), a recovered text is offered instead. */
@@ -265,6 +268,7 @@ export const useDictation = (
     setNotice,
     disabled,
     takesOne,
+    written,
     dictating,
   });
 
@@ -611,6 +615,29 @@ const NO_KEPT: readonly KeptView[] = [];
 const NO_SUBSCRIPTION = () => () => undefined;
 
 /**
+ * Asks before a dictation of no known organization is transcribed or pasted
+ * in the one signed in to, which it then belongs to.
+ *
+ * Only for those kept by an app from before `organizationId` was written.
+ * Remove it, with `unbound` and `adopt`, once the oldest app version the
+ * server still supports writes it.
+ */
+const useAskOrganization = () => {
+  const t = useTranslations("chat");
+  const link = useTranslations("link");
+  return (what: "recording" | "text", onYes: () => void) => {
+    const [title, yes] =
+      what === "recording"
+        ? [t("dictationAdoptTitle"), t("dictationAdopt")]
+        : [t("dictationAdoptPasteTitle"), t("dictationAdoptPaste")];
+    Alert.alert(title, t("dictationAdoptMessage"), [
+      { style: "cancel", text: link("cancel") },
+      { onPress: onYes, text: yes },
+    ]);
+  };
+};
+
+/**
  * A field's part in the kept dictations while it is open, as `owner`: the
  * texts of those it keeps go to `onText`, as `deliver` hands them; it shows
  * its own waiting ones, else those of closed fields of its kind, with a
@@ -624,8 +651,10 @@ const useKeptControls = ({
   setNotice,
   disabled,
   takesOne,
+  written,
   dictating,
 }: {
+  written: (() => Promise<boolean>) | undefined;
   kept: KeptDictations | null;
   takesOne: boolean;
   dictating: { readonly current: boolean };
@@ -636,6 +665,7 @@ const useKeptControls = ({
   disabled: boolean;
 }) => {
   const [owner] = useState(randomUUID);
+  const askOrganization = useAskOrganization();
   // The latest `onText` and whether the field takes text, for a dictation
   // that ends after a render changed them.
   const deliver = useLatest((dictated: Dictated) => {
@@ -643,7 +673,11 @@ const useKeptControls = ({
     if (dictated.partly) {
       setNotice("failed");
     }
+    if (written !== undefined && dictated.keptId !== undefined) {
+      void kept?.draftedIn(dictated.keptId, written);
+    }
   });
+  const opens = takesOne || written !== undefined;
   const taking = useLatest(!disabled);
   const tookOne = useRef(false);
   useExternalSyncEffect(
@@ -662,6 +696,7 @@ const useKeptControls = ({
           return true;
         },
         field,
+        opens,
         onNothing: (notice) => {
           if (taking.current) {
             setNotice(notice);
@@ -669,7 +704,17 @@ const useKeptControls = ({
           return taking.current;
         },
       }),
-    [kept, owner, field, deliver, setNotice, taking, takesOne, dictating],
+    [
+      kept,
+      owner,
+      field,
+      deliver,
+      setNotice,
+      taking,
+      takesOne,
+      opens,
+      dictating,
+    ],
   );
   useExternalSyncEffect(() => {
     if (!disabled) {
@@ -700,7 +745,17 @@ const useKeptControls = ({
     /** The one a field with room for one shows. */
     shownId,
     retryWaiting: (id: string) => {
-      void kept?.retry(id, owner);
+      const retry = () => {
+        void kept?.retry(id, owner);
+      };
+      if (waiting.find((view) => view.id === id)?.unbound !== true) {
+        retry();
+        return;
+      }
+      askOrganization("recording", () => {
+        kept?.adopt(id);
+        retry();
+      });
     },
     /** Only the one asked about: each holds the one record of what was said. */
     discardWaiting: (id: string) => {
@@ -715,10 +770,24 @@ const useKeptControls = ({
     },
     /** Adds the offered text to this field, through `onText`. */
     pasteOffered: () => {
-      const taken = offered === undefined ? undefined : kept?.take(offered.id);
-      if (taken !== undefined) {
-        deliver.current(taken);
+      if (offered === undefined) {
+        return;
       }
+      const { id, unbound } = offered;
+      const paste = () => {
+        const text = opens ? kept?.open(id) : kept?.take(id);
+        if (text !== undefined) {
+          deliver.current(text);
+        }
+      };
+      if (!unbound) {
+        paste();
+        return;
+      }
+      askOrganization("text", () => {
+        kept?.adopt(id);
+        paste();
+      });
     },
   };
 };
