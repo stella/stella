@@ -719,6 +719,10 @@ export const ENUM_COLUMN_ROLES = {
     change_kind: ATTRIBUTE,
     effective_type: ATTRIBUTE,
   },
+  legislation_correction_places: {
+    read_unit: ATTRIBUTE,
+    number_kind: ATTRIBUTE,
+  },
   legislation_documents: {
     expression_kind: ATTRIBUTE,
     identity_mode: ATTRIBUTE,

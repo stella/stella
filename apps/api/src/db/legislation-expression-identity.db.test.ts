@@ -30,7 +30,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { stripDangerousChars } from "@/api/lib/legal-search/corpus-sanitize";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-import { LEGISLATION_WINDOW_MISSING_END_CONSTRAINTS } from "./legislation-window-missing-end-constraint-validation";
+import { LEGISLATION_APPLICABILITY_AND_TAKEN_DOWN_CONSTRAINTS } from "./legislation-applicability-and-taken-down-constraint-validation";
 import { LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS } from "./legislation-wording-publication-constraint-validation";
 
 /**
@@ -65,6 +65,25 @@ const MISSING_END_MIGRATION_SQL = readFileSync(
   ),
   "utf-8",
 );
+
+/**
+ * Widens the pairing by one more basis, in one statement with a column the
+ * test database already has: only the pairing's own two clauses are replayed.
+ */
+const TAKEN_DOWN_PAIRING_STATEMENT = `ALTER TABLE "legislation_documents" ${
+  /DROP CONSTRAINT IF EXISTS "legislation_documents_window_disposition_basis_pairing",[\s\S]*?NOT VALID/u.exec(
+    readFileSync(
+      new URL(
+        "../../drizzle/20270101123500_legislation_applicability_and_taken_down/migration.sql",
+        import.meta.url,
+      ),
+      "utf-8",
+    ),
+  )?.[0] ?? panic("expected the migration to replace the pairing check")
+}`;
+
+/** The bases the two later migrations add to the first pairing. */
+const LATER_BASES: readonly string[] = ["missing-end", "taken-down"];
 
 const constraintStatementsOf = (migration: string): string[] =>
   migration
@@ -271,8 +290,9 @@ describe("legislation expression identity columns", () => {
       'ALTER TABLE "legislation_documents" DROP CONSTRAINT "legislation_documents_wording_publication_shape"',
       ...publication,
       ...missingEnd,
+      TAKEN_DOWN_PAIRING_STATEMENT,
       ...[
-        ...LEGISLATION_WINDOW_MISSING_END_CONSTRAINTS,
+        ...LEGISLATION_APPLICABILITY_AND_TAKEN_DOWN_CONSTRAINTS,
         ...LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS,
       ].map(
         ({ tableName, constraintName }) =>
@@ -288,7 +308,7 @@ describe("legislation expression identity columns", () => {
     expect(await definitions()).toEqual(fromSchema);
   });
 
-  test("the wider pairing takes every row the former one holds, unchanged", async () => {
+  test("each wider pairing takes every row the former one holds, unchanged", async () => {
     const PAIRING = "legislation_documents_window_disposition_basis_pairing";
     const former = constraintStatementsOf(MIGRATION_SQL).filter((statement) =>
       statement.includes(PAIRING),
@@ -297,7 +317,7 @@ describe("legislation expression identity columns", () => {
     const pairs = Object.entries(LEGISLATION_WINDOW_DISPOSITION_BASES).flatMap(
       ([disposition, bases]) =>
         bases
-          .filter((basis) => basis !== "missing-end")
+          .filter((basis) => !LATER_BASES.includes(basis))
           .map((basis) => ({ disposition, basis })),
     );
     const rolledBack = await rejectionOf(
@@ -328,9 +348,10 @@ describe("legislation expression identity columns", () => {
         await tx.execute(sql`SET CONSTRAINTS ALL IMMEDIATE`);
         const before = await read();
         expect(before).toHaveLength(pairs.length + 1);
-        for (const statement of constraintStatementsOf(
-          MISSING_END_MIGRATION_SQL,
-        )) {
+        for (const statement of [
+          ...constraintStatementsOf(MISSING_END_MIGRATION_SQL),
+          TAKEN_DOWN_PAIRING_STATEMENT,
+        ]) {
           await tx.execute(sql.raw(statement));
         }
         await tx.execute(

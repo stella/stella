@@ -168,6 +168,13 @@ test("state-column ownership covers every scoped runtime transition", () => {
         stateColumn: "phase",
       },
       outboundAction,
+      // How far a corrigendum has been read, per act and language.
+      {
+        tableName: "legislationCorrigenda",
+        key: "corrigendum",
+        scope: ["sourceId", "eli", "language"],
+        stateColumn: "state",
+      },
       // A provider event receipt moves by its event id.
       {
         tableName: "hostedUsageWebhookEvents",

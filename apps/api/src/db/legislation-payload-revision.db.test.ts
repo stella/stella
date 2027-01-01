@@ -334,6 +334,7 @@ describe("trigger definitions", () => {
       ORDER BY tgname COLLATE "C"
     `);
     expect(triggers.rows.map(({ tgname }) => tgname)).toEqual([
+      "legislation_applicability_dates",
       // Derive and validate the source-owned mode before any other row guard
       // or payload trigger observes the proposed document identity.
       "legislation_documents_derive_identity_mode",

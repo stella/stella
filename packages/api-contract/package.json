@@ -337,6 +337,7 @@
     "./statute-version": "./src/statute-version.ts",
     "./statute-version-changes": "./src/statute-version-changes.ts",
     "./legislation-publisher-evidence": "./src/legislation-publisher-evidence.ts",
+    "./legislation-corrections": "./src/legislation-corrections.ts",
     "./legislation-expression": "./src/legislation-expression.ts",
     "./legislation-wording-publication": "./src/legislation-wording-publication.ts",
     "./hosted-checkout": "./src/hosted-checkout.ts",

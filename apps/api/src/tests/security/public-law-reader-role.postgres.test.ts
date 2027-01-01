@@ -21,6 +21,8 @@ import {
   publicLawDatabaseRolePermissionsSql,
 } from "@/api/lib/public-law-read-db";
 import {
+  LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION,
+  LEGISLATION_PUBLISHER_DATES_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
   publicLawColumnPairs,
 } from "@/api/lib/public-law-relations";
@@ -218,6 +220,50 @@ if (!databaseUrl || !runPostgresTests) {
         [],
       );
     });
+
+    // A permitted column nobody granted is in neither direction above: the map
+    // may omit one the table has, or name one it has not.
+    test.each(
+      Object.entries({
+        ...LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION,
+        ...LEGISLATION_PUBLISHER_DATES_COLUMN_GRANTS_BY_RELATION,
+      }),
+    )(
+      "declares the migrated %s and grants none of it",
+      async (relation, map) => {
+        const rows = await withClient(
+          databaseUrl,
+          async (database) =>
+            await database.execute<{ name: string; granted: boolean }>(sql`
+            SELECT
+              attname AS name,
+              has_column_privilege(${READER_ROLE}, attrelid, attnum, 'SELECT')
+                AS granted
+            FROM pg_attribute
+            WHERE attrelid = to_regclass(${`public.${relation}`})
+              AND attnum > 0
+              AND NOT attisdropped
+          `),
+        );
+        const columns = new Map(
+          rows.map(({ name, granted }) => [name, granted]),
+        );
+        const names = Object.keys(map);
+        expect(names.filter((name) => columns.get(name) !== false)).toEqual([]);
+        const declared = new Set(
+          publicLawColumnPairs(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION)
+            .filter((pair) => pair.relation === relation)
+            .map(({ column }) => column),
+        );
+        const ofNewTable =
+          relation in LEGISLATION_CORRECTIONS_COLUMN_GRANTS_BY_RELATION;
+        expect(
+          ofNewTable
+            ? [...columns.keys()].filter((name) => !declared.has(name))
+            : names.filter((name) => !declared.has(name)),
+        ).toEqual([]);
+      },
+    );
 
     test("reads ingestion status across the four operational tables", async () => {
       const sourceId = createSafeId<"caseLawSource">();

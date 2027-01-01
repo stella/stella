@@ -902,6 +902,8 @@ const NOT_IN_USE_BY: Readonly<Record<string, readonly string[]>> = {
     "legislation_amendments.amending_eli",
     "legislation_amendments.publisher_id",
     "legislation_amendments.target_eli",
+    "legislation_correction_places.eli",
+    "legislation_corrigenda.eli",
     "legislation_documents.eli",
     "legislation_matter_links.statute_id",
     "legislation_work_changes.eli",
