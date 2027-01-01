@@ -82,10 +82,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
 import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
-import type {
-  InlinePdfReceipt,
-  InlinePdfSource,
-} from "@/lib/pdf/page-editor/use-inline-pdf-save";
+import type { InlinePdfSource } from "@/lib/pdf/page-editor/use-inline-pdf-save";
 import {
   PDFProvider,
   usePDFStore,
@@ -598,7 +595,7 @@ function RouteComponentInner({
   const [pdfEditable, setPdfEditable] = useState(false);
   const [pdfDirty, setPdfDirty] = useState(false);
   const pdfEditor = useRef<InlinePdfEditorHandle>(null);
-  const [receipt, setReceipt] = useState<InlinePdfReceipt | null>(null);
+  const [savedPdfFieldId, setSavedPdfFieldId] = useState<string | null>(null);
   const pdfSource =
     pinned ??
     (pdfSignTarget && {
@@ -633,27 +630,27 @@ function RouteComponentInner({
   const settlePdf = useLatestCallback(() => {
     if (
       leavingPdf.current ||
-      !receipt ||
+      !savedPdfFieldId ||
       pdfDirty ||
       pdfEditor.current?.dirty ||
       !pdfEditor.current ||
-      receipt.fieldId === fieldId
+      savedPdfFieldId === fieldId
     ) {
       return;
     }
     setSavedHistory({
-      fieldId: receipt.fieldId,
+      fieldId: savedPdfFieldId,
       entityId,
       workspaceId,
       history: pdfEditor.current.history,
     });
-    openSavedPdfField(receipt.fieldId, pageNumber);
+    openSavedPdfField(savedPdfFieldId, pageNumber);
   });
   useExternalSyncEffect(() => {
-    if (receipt && !pdfDirty) {
+    if (savedPdfFieldId && !pdfDirty) {
       settlePdf();
     }
-  }, [receipt, pdfDirty, settlePdf]);
+  }, [savedPdfFieldId, pdfDirty, settlePdf]);
   const downloadRenditions = getEntityFileDownloadRenditions({
     entityData: entity,
     fieldId,
@@ -785,7 +782,7 @@ function RouteComponentInner({
   useExternalSyncEffect(() => {
     if (
       pdfDirty ||
-      receipt !== null ||
+      savedPdfFieldId !== null ||
       isPDFPageOrganizerOpen ||
       latestFileFieldForProperty === undefined ||
       latestFileFieldForProperty.id === fieldId
@@ -837,7 +834,7 @@ function RouteComponentInner({
     fieldId,
     isLeavingDocx,
     pdfDirty,
-    receipt,
+    savedPdfFieldId,
     isPDFPageOrganizerOpen,
     latestFileFieldForProperty,
     navigate,
@@ -939,7 +936,7 @@ function RouteComponentInner({
         )}
       <OlderVersionNotice
         entityId={entityId}
-        fieldId={fieldId}
+        fieldId={savedPdfFieldId ?? fieldId}
         filePropertyId={filePropertyId}
         workspaceId={workspaceId}
       />
@@ -1182,7 +1179,8 @@ function RouteComponentInner({
                               source: pdfSource,
                               canUpdateEntity,
                               currentVersionId: entity.currentVersionId,
-                              onSaved: setReceipt,
+                              onSaved: (saved) =>
+                                setSavedPdfFieldId(saved.fieldId),
                               editorRef: pdfEditor,
                               onDirtyChange: (dirty) => {
                                 setPdfDirty(dirty);

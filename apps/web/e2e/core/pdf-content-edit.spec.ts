@@ -63,6 +63,16 @@ test(
     await expect(draft).toHaveValue(ORIGINAL);
     await draft.fill(EDITED);
 
+    // Keep the first save in flight until the next draft is open.
+    const nextDraft = "Rent 300";
+    await page.route(
+      ({ pathname }) => pathname.endsWith(`/uploads/${matter.id}/presign`),
+      async (route) => {
+        await expect(draft).toHaveValue(nextDraft, ready);
+        await route.continue();
+      },
+      { times: 1 },
+    );
     const presign = page.waitForRequest(
       (req) =>
         req.method() === "POST" &&
@@ -70,9 +80,29 @@ test(
       ready,
     );
     await draft.press("Enter");
+    const savedLine = page
+      .locator("[data-text-layer] span", { hasText: EDITED })
+      .first();
+    await savedLine.click(ready);
+    await draft.fill(nextDraft);
     expect((await presign).postDataJSON()).toMatchObject({
       expectedCurrentVersionId: opened.versions.at(0)?.id,
     });
+    await expect
+      .poll(
+        async () =>
+          (await readDocumentHistory(request, historyPath)).versions.length,
+        ready,
+      )
+      .toBe(2);
+    await expect(draft).toHaveValue(nextDraft);
+    await expect(
+      page.getByRole("button", {
+        name: messages.fileDetail.openCurrent,
+        exact: true,
+      }),
+    ).toBeHidden();
+    await draft.press("Escape");
     await expect(page).toHaveURL(
       ({ searchParams }) =>
         searchParams.get("entity") === entityId &&
@@ -81,9 +111,6 @@ test(
       ready,
     );
     await expect(draft).toBeHidden(ready);
-    const savedLine = page
-      .locator("[data-text-layer] span", { hasText: EDITED })
-      .first();
     await expect(savedLine).toBeVisible(ready);
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(savedLine).toBeVisible(ready);
