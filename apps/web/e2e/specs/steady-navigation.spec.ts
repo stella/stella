@@ -446,7 +446,8 @@ const FRAME_PARTS = {
 };
 
 type FrameRecord = {
-  /** Every place each part stood at, in order. */
+  /** Every place each part stood at, in order, and `gone` where it was there
+   *  before and is not. */
   places: Record<string, string[]>;
   /** Each time a document's page was wider than what it stood in. */
   tooWide: string[];
@@ -466,8 +467,12 @@ const recordFrame = (parts: Record<string, string>) => {
     [...document.querySelectorAll(selector)]
       .map((element) => element.getBoundingClientRect())
       .filter(({ height, width }) => height > 0 && width > 0);
-  const note = (part: string, place: string) => {
+  const note = (part: string, stands: string | undefined) => {
     const places = frame.places[part] ?? [];
+    if (stands === undefined && places.length === 0) {
+      return;
+    }
+    const place = stands ?? "gone";
     frame.places[part] = places;
     if (place !== places.at(-1)) {
       places.push(place);
@@ -483,7 +488,7 @@ const recordFrame = (parts: Record<string, string>) => {
     if (panel !== undefined) {
       note("panel", `${panel.left} to ${panel.right}`);
       for (const sheet of document.querySelectorAll(
-        ".folio-docx-preview > div",
+        ".folio-docx-preview > div, .folio-docx-preview .layout-page",
       )) {
         const { width } = sheet.getBoundingClientRect();
         if (width > panel.width) {
@@ -492,24 +497,18 @@ const recordFrame = (parts: Record<string, string>) => {
       }
     }
     const [back] = standing(parts["back"] ?? "");
-    if (back !== undefined) {
-      note("back", `${back.left}, ${back.top}`);
-    }
+    note("back", back && `${back.left}, ${back.top}`);
     for (const part of ["strip", "matters"]) {
       const rows = standing(parts[part] ?? "");
-      if (rows.length > 0) {
-        // A row is a tile in the middle of its place: to the nearest 8px.
-        note(
-          part,
-          rows
-            .map(({ height, top }) =>
-              part === "matters"
-                ? Math.round(top / 8)
-                : Math.round((top + height / 2) / 8),
-            )
-            .join(" "),
-        );
-      }
+      // A row is a tile in the middle of its place: to the nearest 8px.
+      const stands = rows
+        .map(({ height, top }) =>
+          part === "matters"
+            ? Math.round(top / 8)
+            : Math.round((top + height / 2) / 8),
+        )
+        .join(" ");
+      note(part, stands === "" ? undefined : stands);
     }
     requestAnimationFrame(look);
   };
@@ -579,6 +578,11 @@ const expectSteadyRefresh = async (
     const { places, tooWide, withoutPanel } =
       (await page.evaluate(() => globalThis.__steadyRefresh)) ??
       panic("The refreshed page was not recorded");
+    expect(Object.keys(places).toSorted()).toEqual(
+      kind === "phone"
+        ? ["back", "page", "panel"]
+        : ["matters", "page", "panel", "strip"],
+    );
     expect(
       {
         moved: Object.entries(places)
