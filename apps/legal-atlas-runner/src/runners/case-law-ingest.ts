@@ -973,32 +973,24 @@ const runAdapterLoop = async (
     }
   });
 
-const hasStoredRawReader = (key: string): boolean =>
-  getAdapter(key)?.reparseStoredRaw !== undefined;
-
 export const runSelectedCaseLawSources = async (
   selection: RunnableSelection,
   { maxPages, maxDecisions }: CycleBounds,
 ): Promise<number> => {
-  if (selection.type === "manual") {
-    if (!hasStoredRawReader(selection.source.key)) {
-      logError(storedRawReaderRefusal(selection.source.key));
-      return 1;
-    }
-  } else {
-    const missing = [
-      ...new Set(
-        [...selection.cycles, ...selection.reconciliation]
-          .map(({ adapterKey }) => adapterKey)
-          .filter((key) => !hasStoredRawReader(key)),
-      ),
-    ];
-    if (missing.length > 0) {
-      for (const key of missing) {
-        logError(storedRawReaderRefusal(key));
-      }
-      return 1;
-    }
+  const selected =
+    selection.type === "manual"
+      ? [selection.source.key]
+      : [
+          ...selection.cycles,
+          ...selection.reconciliation,
+          ...selection.publisherTotals,
+        ].map(({ adapterKey }) => adapterKey);
+  const withoutReader = [...new Set(selected)].filter((key) => {
+    const hasReader = getAdapter(key)?.reparseStoredRaw !== undefined;
+    return !hasReader;
+  });
+  if (withoutReader.length > 0) {
+    return panic(withoutReader.map(storedRawReaderRefusal).join("\n"));
   }
   const publisherGate = registerSharedPublisherGate();
   drainOnSigterm();

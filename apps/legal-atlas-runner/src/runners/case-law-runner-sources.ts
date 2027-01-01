@@ -38,7 +38,9 @@ export const selectCaseLawRunnerSources = ({
       return {
         type: "unknown",
         key: filterKey,
-        validKeys: active.map(({ key }) => key),
+        validKeys: active
+          .map(({ key }) => key)
+          .filter((key) => adapterHasStoredRawReader(key)),
       } as const;
     }
     return adapterHasStoredRawReader(source.key)

@@ -84,7 +84,6 @@ import {
   isStoredReadAbsence,
   READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
-  type ReadRefusalScope,
   type StoredReadOutcome,
 } from "@stll/case-law-ingestion-core/read-outcome";
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
@@ -1291,6 +1290,20 @@ const buildListingOnly = ({
   return { ...listing, sourceDocumentId, isListingOnly: true };
 };
 
+/** A whole document too short to be a decision, listed without its text. */
+const shortDocumentListing = (
+  source: AtRisSourceDefinition,
+  item: RisListingItem,
+  documentXml: string,
+): IngestionResult =>
+  buildListingOnly({
+    identity: identityOf(source, item),
+    item,
+    reason: "detail-body-too-short",
+    source,
+    rawDetail: documentXml,
+  });
+
 type BuildDecisionOptions = {
   cursor: string | null;
   dependencies: AtRisDependencies;
@@ -1342,12 +1355,10 @@ const buildDecision = async ({
       break;
     case "absent":
       return assembleAtRisDecision(source, item, {
-        listingOnlyReason: `detail-${outcome.evidence}`,
         readOutcome: { type: "absent", evidence: outcome.evidence },
       });
     case "refused":
       return assembleAtRisDecision(source, item, {
-        listingOnlyReason: `detail-http-${outcome.status}`,
         readOutcome: outcome,
       });
     case "unavailable":
@@ -1378,10 +1389,7 @@ const buildDecision = async ({
   }
   const xml = outcome.value;
   if (xml.length < MIN_DOCUMENT_LENGTH) {
-    return assembleAtRisDecision(source, item, {
-      documentXml: xml,
-      listingOnlyReason: "detail-body-too-short",
-    });
+    return shortDocumentListing(source, item, xml);
   }
 
   let headnoteListing: string | undefined;
@@ -1451,8 +1459,6 @@ export type AtRisDecisionPayloads = {
   readonly headnoteListing?: string | undefined;
   /** The typed outcome when the headnote query did not return a listing. */
   readonly headnotesReadOutcome?: StoredReadOutcome | undefined;
-  /** Why a listing-only row holds no parsed document. */
-  readonly listingOnlyReason?: string | undefined;
   /** The typed outcome when the document read did not return one. */
   readonly readOutcome?: StoredReadOutcome | undefined;
 };
@@ -1899,6 +1905,29 @@ const reportZeroHeightRows = (
   }
 };
 
+/** Why a row was built without its document, from what the read established. */
+const documentAbsenceReason = (
+  source: AtRisSourceDefinition,
+  item: RisListingItem,
+  sourceDocumentId: string,
+  readOutcome: StoredReadOutcome | undefined,
+): string => {
+  if (readOutcome?.type === "absent") {
+    return `detail-${readOutcome.evidence}`;
+  }
+  if (readOutcome?.type === "refused") {
+    return `detail-http-${readOutcome.status}`;
+  }
+  const xmlUrl = listedDocumentUrl({
+    source,
+    item,
+    sourceDocumentId,
+    dataType: "Xml",
+    extension: "xml",
+  });
+  return xmlUrl === undefined ? "xml-not-listed" : "detail-not-fetched";
+};
+
 /**
  * Build one decision from the payloads the publisher served for it.
  *
@@ -1914,7 +1943,6 @@ export const assembleAtRisDecision = (
     documentXml,
     headnoteListing,
     headnotesReadOutcome,
-    listingOnlyReason,
     readOutcome,
   }: AtRisDecisionPayloads,
 ): IngestionResult => {
@@ -1939,35 +1967,18 @@ export const assembleAtRisDecision = (
     });
   }
   if (documentXml === undefined) {
-    const xmlUrl = listedDocumentUrl({
-      source,
-      item,
-      sourceDocumentId,
-      dataType: "Xml",
-      extension: "xml",
-    });
     return buildListingOnly({
       identity,
       item,
-      reason:
-        listingOnlyReason ??
-        (xmlUrl === undefined ? "xml-not-listed" : "detail-not-fetched"),
+      reason: documentAbsenceReason(
+        source,
+        item,
+        sourceDocumentId,
+        readOutcome,
+      ),
       source,
       headnoteListing,
       readOutcome,
-    });
-  }
-  if (
-    listingOnlyReason === "detail-body-too-short" &&
-    documentXml.length < MIN_DOCUMENT_LENGTH
-  ) {
-    return buildListingOnly({
-      identity,
-      item,
-      reason: listingOnlyReason,
-      source,
-      rawDetail: documentXml,
-      headnoteListing,
     });
   }
 
@@ -2337,43 +2348,9 @@ const buildReconciliationDecision = async (
       });
 };
 
-const LISTING_ONLY_FETCH_STATUSES = new Set<string>([
-  "xml-not-listed",
-  "detail-not-fetched",
-  "detail-http-404",
-  "detail-http-410",
-  "detail-stated-zero",
-  "detail-publisher-typed-absence",
-  "detail-http-401",
-  "detail-http-403",
-  "detail-http-451",
-]);
-
-const storedReadOutcomeOf = (
-  value: unknown,
-  scope: Extract<ReadRefusalScope, "document" | "part">,
-): StoredReadOutcome | undefined => {
-  if (isStoredReadAbsence(value)) {
-    return { type: "absent", evidence: value.evidence };
-  }
-  if (!isReadRefusal(value) || value.scope !== scope) {
-    return undefined;
-  }
-  const cause = asRecord(value.cause);
-  const retryAfter = cause?.["retryAfter"];
-  if (
-    cause?.["kind"] !== "http-status" ||
-    (retryAfter !== null && typeof retryAfter !== "string")
-  ) {
-    return undefined;
-  }
-  return {
-    type: "refused",
-    status: value.status,
-    scope,
-    cause: { kind: "http-status", retryAfter },
-  };
-};
+/** The absence or refusal a stored row states for a read, as the fetch passes it. */
+const storedReadOutcomeOf = (value: unknown): StoredReadOutcome | undefined =>
+  isStoredReadAbsence(value) || isReadRefusal(value) ? value : undefined;
 
 const risStoredListingIdentity = (
   source: AtRisSourceDefinition,
@@ -2419,55 +2396,31 @@ const reparseAtRisStoredRaw = (
   const documentXml = read.parts[AT_RIS_PART.DOCUMENT_XML];
   const headnoteListing = read.parts[AT_RIS_PART.HEADNOTE_LISTING];
   if (documentXml === undefined) {
-    const readOutcome = storedReadOutcomeOf(
-      stored.metadata[READ_OUTCOME_METADATA_KEY],
-      "document",
-    );
-    const storedStatus = stored.metadata["detailStatus"];
-    let listingOnlyReason: string | undefined;
-    if (readOutcome?.type === "absent") {
-      listingOnlyReason = `detail-${readOutcome.evidence}`;
-    } else if (readOutcome?.type === "refused") {
-      listingOnlyReason = `detail-http-${readOutcome.status}`;
-    } else if (
-      typeof storedStatus === "string" &&
-      LISTING_ONLY_FETCH_STATUSES.has(storedStatus)
-    ) {
-      listingOnlyReason = storedStatus;
-    }
     const result = assembleAtRisDecision(source, read.listing, {
       headnoteListing,
-      listingOnlyReason,
-      readOutcome,
+      readOutcome: storedReadOutcomeOf(
+        stored.metadata[READ_OUTCOME_METADATA_KEY],
+      ),
     });
     return {
       type: "parsed",
       result: replayUnavailableListing(result, stored, { hasDocument: false }),
     };
   }
-  if (
-    documentXml.length < MIN_DOCUMENT_LENGTH &&
-    stored.metadata["detailStatus"] === "detail-body-too-short"
-  ) {
+  if (documentXml.length < MIN_DOCUMENT_LENGTH) {
     return {
       type: "parsed",
-      result: assembleAtRisDecision(source, read.listing, {
-        documentXml,
-        headnoteListing,
-        listingOnlyReason: "detail-body-too-short",
-      }),
+      result: shortDocumentListing(source, read.listing, documentXml),
     };
   }
-  const headnotesReadOutcome =
-    headnoteListing === undefined
-      ? storedReadOutcomeOf(stored.metadata["headnotesReadOutcome"], "part")
-      : undefined;
   return {
     type: "parsed",
     result: assembleAtRisDecision(source, read.listing, {
       documentXml,
       headnoteListing,
-      headnotesReadOutcome,
+      headnotesReadOutcome: storedReadOutcomeOf(
+        stored.metadata["headnotesReadOutcome"],
+      ),
     }),
   };
 };

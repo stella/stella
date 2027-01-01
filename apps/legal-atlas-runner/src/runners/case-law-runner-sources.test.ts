@@ -245,3 +245,72 @@ test("the load command refuses a source without a stored-raw reader by name", as
     storedRawReaderRefusal(ADAPTER_KEYS.AT_FINDOK),
   );
 });
+
+test("an unknown source is not told to use one the load command refuses", async () => {
+  const streams = captureOutput();
+  const code = await runCaseLawIngest(["no-such-source"], {
+    ...streams,
+    activation: readAdapterActivation({}),
+    start: async () => await Promise.resolve(0),
+  });
+  expect(code).toBe(1);
+  const [message = ""] = streams.errors;
+  const offered = message.split("Valid keys: ").at(1)?.split(", ");
+  expect(offered).toContain(ADAPTER_KEYS.AT_COURTS);
+  expect(offered).not.toContain(ADAPTER_KEYS.AT_FINDOK);
+});
+
+const refusedSource = {
+  adapterKey: ADAPTER_KEYS.AT_FINDOK,
+  name: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_FINDOK].name,
+};
+const noSources = { cycles: [], reconciliation: [], publisherTotals: [] };
+
+// timeout: the child loads the whole worker, slow on a busy machine.
+test("the worker refuses every selection holding a source without a stored-raw reader", () => {
+  const worker = fileURLToPath(new URL("case-law-ingest.ts", import.meta.url));
+  const selections = [
+    {
+      type: "manual",
+      source: { key: refusedSource.adapterKey, name: refusedSource.name },
+    },
+    { type: "daemon", ...noSources, cycles: [refusedSource] },
+    { type: "daemon", ...noSources, reconciliation: [refusedSource] },
+    { type: "daemon", ...noSources, publisherTotals: [refusedSource] },
+  ];
+  const run = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `const { runSelectedCaseLawSources } = await import(${JSON.stringify(worker)});
+       for (const selection of ${JSON.stringify(selections)}) {
+         // A daemon that started anyway never returns.
+         const ended = await Promise.race([
+           runSelectedCaseLawSources(selection, {}).catch(({ message }) => message),
+           Bun.sleep(1000).then(() => "no refusal"),
+         ]);
+         console.error(selection.type + " ended with " + ended);
+       }
+       process.exit(0);`,
+    ],
+    // Nothing listens there: a worker that went on could reach no service.
+    env: {
+      PATH: process.env["PATH"] ?? "",
+      DATABASE_URL: "postgres://test:test@127.0.0.1:1/test",
+      S3_BUCKET: "test",
+      S3_ENDPOINT: "http://127.0.0.1:1",
+      S3_REGION: "eu-central-1",
+    },
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  const refusal = storedRawReaderRefusal(refusedSource.adapterKey);
+  const ended = run.stderr
+    .toString()
+    .split("\n")
+    .filter((line) => line.includes(" ended with "));
+  expect(ended).toEqual(
+    selections.map(({ type }) => `${type} ended with ${refusal}`),
+  );
+}, 30_000);
