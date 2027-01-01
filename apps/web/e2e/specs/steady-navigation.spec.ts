@@ -490,8 +490,11 @@ const recordFrame = (parts: Record<string, string>) => {
       for (const sheet of document.querySelectorAll(
         ".folio-docx-preview > div, .folio-docx-preview .layout-page",
       )) {
+        // Until the editor has fitted its page to the panel, the page stands
+        // hidden at full size under the loading sheet: nobody sees it.
+        const isSeen = sheet.checkVisibility({ visibilityProperty: true });
         const { width } = sheet.getBoundingClientRect();
-        if (width > panel.width) {
+        if (isSeen && width > panel.width) {
           frame.tooWide.push(`${width} in ${panel.width}`);
         }
       }
@@ -526,6 +529,30 @@ const recordFrame = (parts: Record<string, string>) => {
 
 const PRESENTATION_COOKIE = "stella-presentation";
 const UPRIGHT_TABLET = { width: 820, height: 1180 };
+
+/**
+ * Holds the document's page wider than its panel, first hidden and then in
+ * sight: the record must leave out the one and hold the other.
+ */
+const expectWidePagesRecorded = async (page: Page) => {
+  const sheet = page.locator(".folio-docx-preview .layout-page").first();
+  const widePages = async (visibility: "hidden" | "visible") => {
+    await sheet.evaluate((element, shown) => {
+      if (!(element instanceof HTMLElement)) {
+        throw new TypeError("The document's page is not an HTML element");
+      }
+      element.style.width = "400vw";
+      element.style.maxWidth = "none";
+      element.style.visibility = shown;
+    }, visibility);
+    await framesDrawn(page, REPLY_FRAMES);
+    return await page.evaluate(
+      () => globalThis.__steadyRefresh?.tooWide.length ?? 0,
+    );
+  };
+  expect(await widePages("hidden")).toBe(0);
+  expect(await widePages("visible")).toBeGreaterThan(0);
+};
 
 /**
  * A refresh draws the page anew from the server's first paint, which knows the
@@ -616,6 +643,7 @@ const expectSteadyRefresh = async (
       `${address} moved while it was refreshed. The loading frame must stand as the member's frame last stood (frame-hints.ts).`,
     ).toEqual({ moved: [], tooWide: [], withoutPanel: 0 });
   }
+  await expectWidePagesRecorded(page);
 };
 
 /** Where the reader comes from: the contacts, unless they are going there. */
