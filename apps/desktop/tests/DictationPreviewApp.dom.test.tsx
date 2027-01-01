@@ -46,6 +46,7 @@ type Snapshot = {
   cloudWaiting?: boolean;
   skipKey?: string;
   noSoundDevice?: string;
+  awaitingSound?: boolean;
   switchFailure?: "lidClosed" | "microphone" | null;
   finishKey?: string;
 };
@@ -70,6 +71,7 @@ const openPanel = (first: Snapshot) => {
             icon: null,
             id: null,
             noSoundDevice: null,
+            awaitingSound: false,
             skipKey: "notTaken",
             ...snapshot,
           }

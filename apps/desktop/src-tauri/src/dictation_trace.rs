@@ -143,6 +143,14 @@ pub struct InsertionTrace {
   pub paste_replaced_refused: bool,
 }
 
+/// How the dictation microphone is connected, without naming the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionKind {
+  BuiltIn,
+  Bluetooth,
+  Other,
+}
+
 /// How a Bluetooth start-cue wait ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BluetoothOutcome {
@@ -163,6 +171,20 @@ pub struct BluetoothStart {
 /// One line of the local log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
+  /// Press until the microphone was running and delivered its first buffer.
+  Start {
+    /// Time from key press until the microphone stream was playing.
+    mic_ready: Duration,
+    /// Time from key press until the first audio buffer arrived; `None` if
+    /// recording ended before any buffer arrived.
+    first_buffer: Option<Duration>,
+    /// Time from key press until the first non-zero audio sample arrived
+    /// (`stream_signal`); `None` if recording ended with only zeros or no
+    /// buffers.
+    first_sound: Option<Duration>,
+    /// How the microphone is connected; never a device name.
+    connection: ConnectionKind,
+  },
   /// Press until release.
   Hold {
     duration: Duration,
@@ -214,6 +236,7 @@ pub enum Line {
 impl Line {
   const fn span(&self) -> &'static str {
     match self {
+      Self::Start { .. } => "DictationStart",
       Self::Hold { .. } => "DictationHold",
       Self::Transcribe { .. } => "DictationTranscribe",
       Self::Cleanup { .. } => "DictationCleanup",
@@ -224,6 +247,18 @@ impl Line {
 
   const fn duration(&self) -> Duration {
     match self {
+      Self::Start {
+        mic_ready,
+        first_buffer,
+        first_sound,
+        ..
+      } => match first_sound {
+        Some(first_sound) => *first_sound,
+        None => match first_buffer {
+          Some(first_buffer) => *first_buffer,
+          None => *mic_ready,
+        },
+      },
       Self::Hold { duration, .. }
       | Self::Transcribe { duration, .. }
       | Self::Cleanup { duration, .. }
@@ -303,6 +338,21 @@ impl fmt::Display for Line {
       millis(self.duration())
     )?;
     match self {
+      Self::Start {
+        mic_ready,
+        first_buffer,
+        first_sound,
+        connection,
+      } => {
+        write!(f, " mic_ready_ms={}", millis(*mic_ready))?;
+        if let Some(first_buffer) = first_buffer {
+          write!(f, " first_buffer_ms={}", millis(*first_buffer))?;
+        }
+        if let Some(first_sound) = first_sound {
+          write!(f, " first_sound_ms={}", millis(*first_sound))?;
+        }
+        write!(f, " connection={connection:?}")
+      }
       Self::Hold {
         audio,
         stretches,
@@ -453,6 +503,10 @@ impl Trace {
 
   pub fn since_press(&self) -> Duration {
     self.pressed.elapsed()
+  }
+
+  pub const fn pressed_at(&self) -> Instant {
+    self.pressed
   }
 }
 
@@ -701,6 +755,82 @@ mod tests {
         .to_string()
         .ends_with("duration_ms=1020 focus_read_ms=1001 method=pasted clipboard=Restored early_read=false read_ms=7 kept_in_history=true")
     );
+  }
+
+  #[test]
+  fn start_logs_only_times_and_connection_kind_without_free_text() {
+    let built_in = Line::Start {
+      mic_ready: ms(14),
+      first_buffer: Some(ms(42)),
+      first_sound: Some(ms(42)),
+      connection: ConnectionKind::BuiltIn,
+    };
+    assert_eq!(
+      built_in.to_string(),
+      "window=Dictation span=DictationStart duration_ms=42 \
+       mic_ready_ms=14 first_buffer_ms=42 first_sound_ms=42 connection=BuiltIn"
+    );
+
+    let bluetooth_waking = Line::Start {
+      mic_ready: ms(85),
+      first_buffer: Some(ms(120)),
+      first_sound: Some(ms(1_420)),
+      connection: ConnectionKind::Bluetooth,
+    };
+    assert_eq!(
+      bluetooth_waking.to_string(),
+      "window=Dictation span=DictationStart duration_ms=1420 \
+       mic_ready_ms=85 first_buffer_ms=120 first_sound_ms=1420 connection=Bluetooth"
+    );
+
+    let bluetooth_no_buffer = Line::Start {
+      mic_ready: ms(85),
+      first_buffer: None,
+      first_sound: None,
+      connection: ConnectionKind::Bluetooth,
+    };
+    assert_eq!(
+      bluetooth_no_buffer.to_string(),
+      "window=Dictation span=DictationStart duration_ms=85 \
+       mic_ready_ms=85 connection=Bluetooth"
+    );
+    assert!(!bluetooth_no_buffer.to_string().contains("first_buffer_ms"));
+    assert!(!bluetooth_no_buffer.to_string().contains("first_sound_ms"));
+
+    let other = Line::Start {
+      mic_ready: ms(20),
+      first_buffer: Some(ms(55)),
+      first_sound: Some(ms(60)),
+      connection: ConnectionKind::Other,
+    };
+    let rendered = other.to_string();
+    assert_eq!(
+      rendered,
+      "window=Dictation span=DictationStart duration_ms=60 \
+       mic_ready_ms=20 first_buffer_ms=55 first_sound_ms=60 connection=Other"
+    );
+    for token in rendered.split_whitespace() {
+      let (key, value) = token.split_once('=').expect("key=value token");
+      assert!(
+        matches!(
+          key,
+          "window"
+            | "span"
+            | "duration_ms"
+            | "mic_ready_ms"
+            | "first_buffer_ms"
+            | "first_sound_ms"
+            | "connection"
+        ),
+        "unexpected field {key}"
+      );
+      if key.ends_with("_ms") {
+        assert!(
+          value.parse::<u128>().is_ok(),
+          "non-numeric duration {value}"
+        );
+      }
+    }
   }
 
   #[test]

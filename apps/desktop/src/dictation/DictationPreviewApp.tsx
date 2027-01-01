@@ -74,6 +74,8 @@ export type PreviewSnapshot = {
   /** The key named in the tap or hands-free instructions. */
   finishKey: string | null;
   noSoundDevice: string | null;
+  /** Waiting for the first real sound of this recording, switch, or resume. */
+  awaitingSound: boolean;
   /** stella AI does not answer at the moment; what was said waits for it. */
   cloudWaiting: boolean;
   menuOpen: boolean;
@@ -95,6 +97,7 @@ const HIDDEN: PreviewSnapshot = {
   anchor: "top",
   finishKey: null,
   noSoundDevice: null,
+  awaitingSound: false,
   cloudWaiting: false,
   menuOpen: false,
   switchFailure: null,
@@ -117,6 +120,8 @@ const isSwitchFailure = (value: unknown): value is SwitchFailure | null =>
   (typeof value === "string" && Object.keys(SWITCH_FAILURES).includes(value));
 
 const hasMicrophoneState = (value: object) =>
+  "awaitingSound" in value &&
+  typeof value.awaitingSound === "boolean" &&
   "cloudWaiting" in value &&
   typeof value.cloudWaiting === "boolean" &&
   "activeChoice" in value &&
@@ -206,6 +211,7 @@ const isPreviewVisible = ({
 
 const acceptsPreviewLevel = (snapshot: PreviewSnapshot): boolean =>
   !snapshot.paused &&
+  !snapshot.awaitingSound &&
   isPreviewVisible(snapshot) &&
   (snapshot.stage === "listening" || snapshot.stage === "locked");
 
@@ -345,7 +351,10 @@ const DictationPreviewApp = () => {
     false,
   );
 
-  const { cancel, finishKey, noSoundDevice, skipKey, stage } = snapshot;
+  const { awaitingSound, cancel, finishKey, noSoundDevice, skipKey, stage } =
+    snapshot;
+  const waitingForSound =
+    awaitingSound && (stage === "listening" || stage === "locked");
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
   // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
@@ -485,8 +494,9 @@ const DictationPreviewApp = () => {
               stage === "hidden"
                 ? null
                 : {
-                    label: tStage(STAGE_LABELS[stage]),
+                    label: waitingForSound ? "" : tStage(STAGE_LABELS[stage]),
                     phase: dotScopePhaseFor(stage),
+                    muted: waitingForSound,
                   }
             }
           >

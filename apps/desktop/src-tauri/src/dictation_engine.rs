@@ -34,7 +34,7 @@ use crate::{
   dictation_audio::{ChannelMixer, level_dbfs, level_dbfs_from},
   dictation_citations,
   dictation_cleanup::{self, CleanedUp},
-  dictation_cloud::{self, CloudSession, Destination},
+  dictation_cloud::{self, CaptureAccess, CloudSession, Destination},
   dictation_context::{self, CleanupContext, Sharing},
   dictation_continuation,
   dictation_focus::{self, FocusTarget, Insertion},
@@ -58,8 +58,8 @@ use crate::{
     self, Candidate, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
   },
   dictation_trace::{
-    self, BluetoothOutcome, BluetoothStart, Cleanup, InsertionTrace, Line, Method,
-    Outcome, Trace,
+    self, BluetoothOutcome, BluetoothStart, Cleanup, ConnectionKind, InsertionTrace,
+    Line, Method, Outcome, Trace,
   },
   dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, LocalProcess, LocalWorkers, Response, Seat},
@@ -144,9 +144,10 @@ struct Active {
 
 impl Active {
   /// Has cleanup on this computer ready for the end of the dictation, if it
-  /// began with cleanup on and cleanup is still on.
+  /// began with cleanup on, is no longer waiting on an access check, and
+  /// cleanup is still on.
   fn warm_up(&mut self, app: &AppHandle) {
-    if self.capture.cleanup {
+    if self.capture.cleanup && !self.capture.live.is_pending() {
       self.warmed = Some(Instant::now());
       let identifier = self
         .focus
@@ -161,32 +162,32 @@ impl Active {
   fn open(&mut self, app: &AppHandle, event: OpeningEvent) {
     let before = self.capture.opening;
     let rec = &self.capture.recorder;
-    let tape = lock(&rec.tape);
-    let ended = capture_end(&tape, rec.limit).is_some();
-    let elapsed = tape
-      .stream_started
-      .map_or(Duration::ZERO, |at| at.elapsed());
-    let (after, bt_start) = opening_from_tape(
-      before,
-      event,
-      &tape,
-      rec.limit,
-      self.capture.keying,
-      elapsed,
-      CUE_TIMING,
-    );
-    drop(tape);
-    self.capture.opening = after;
+    let step = {
+      let tape = lock(&rec.tape);
+      let elapsed = tape
+        .stream_started
+        .map_or(Duration::ZERO, |at| at.elapsed());
+      let step = open_step(
+        before,
+        event,
+        &tape,
+        rec.limit,
+        self.capture.keying,
+        elapsed,
+        CUE_TIMING,
+        self.capture.media_started,
+      );
+      drop(tape);
+      step
+    };
+    self.capture.opening = step.after;
     if self.capture.bluetooth_start.is_none() {
-      self.capture.bluetooth_start = bt_start;
+      self.capture.bluetooth_start = step.bt_start;
     }
-    match start_action(
-      before,
-      after,
-      self.capture.keying,
-      ended,
-      self.capture.media_started,
-    ) {
+    if step.notify_sound_heard {
+      dictation_preview::sound_heard(app, self.id, &self.capture.cancelled);
+    }
+    match step.action {
       StartAction::SoundAndMedia => self.sound_start(app, true),
       StartAction::MediaOnly => self.sound_start(app, false),
       StartAction::None => {}
@@ -231,6 +232,9 @@ const CUE_TIMING: CueTiming = if cfg!(target_os = "macos") {
 /// How often a dictation that waits for the microphone's first audio
 /// looks for it, so the start sound follows close behind.
 const FIRST_AUDIO_POLL: Duration = Duration::from_millis(10);
+/// Poll step while `finish()` waits for an in-flight access check after key
+/// release, so Escape, sign-out, or quit interrupts it promptly.
+const ACCESS_WAIT_POLL_STEP: Duration = Duration::from_millis(5);
 /// Bluetooth chunks below this still count as profile-switch silence (~-86 dBFS).
 const BLUETOOTH_FIRST_AUDIO_DBFS: f32 = -70.0;
 /// Maximum wait for Bluetooth sound before playing the start cue anyway.
@@ -380,11 +384,126 @@ fn opening_from_tape(
   (after, start)
 }
 
+/// Result of advancing `Opening` under `tape`'s lock: keeps the start cue
+/// (`action`, which follows `timing`) separate from whether the microphone
+/// actually hears real sound (`notify_sound_heard`, which always requires
+/// [`stream_hearing_sound`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OpenStep {
+  after: Opening,
+  bt_start: Option<BluetoothStart>,
+  action: StartAction,
+  notify_sound_heard: bool,
+}
+
+#[expect(
+  clippy::too_many_arguments,
+  reason = "pure step mirroring Active::open under one tape lock"
+)]
+fn open_step(
+  before: Opening,
+  event: OpeningEvent,
+  tape: &Tape,
+  limit: usize,
+  keying: Keying,
+  elapsed: Duration,
+  timing: CueTiming,
+  media_started: bool,
+) -> OpenStep {
+  let ended = capture_end(tape, limit).is_some();
+  let (after, bt_start) =
+    opening_from_tape(before, event, tape, limit, keying, elapsed, timing);
+  let action = start_action(before, after, keying, ended, media_started);
+  let notify_sound_heard =
+    action == StartAction::SoundAndMedia && stream_hearing_sound(tape, elapsed);
+  OpenStep {
+    after,
+    bt_start,
+    action,
+    notify_sound_heard,
+  }
+}
+
+/// Whether the current stream has delivered real sound yet: for Bluetooth,
+/// matches [`opening_from_tape`] (audible sound or the profile-switch cap
+/// after non-zero signal); for every other microphone, `stream_signal`.
+fn stream_hearing_sound(tape: &Tape, elapsed: Duration) -> bool {
+  let bt = tape.input.as_ref().is_some_and(|i| i.bluetooth);
+  if bt {
+    let delivered = tape.taken + tape.samples.len() > 0;
+    let capped = tape.stream_signal && elapsed >= BLUETOOTH_FIRST_AUDIO_CAP;
+    delivered && (tape.audible || capped)
+  } else {
+    tape.stream_signal
+  }
+}
+
+/// Preview state for whether the active microphone stream has delivered real
+/// sound yet, kept in step with [`opening_from_tape`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StreamSoundState {
+  /// New recording still inside `SOUND_WAIT_GRACE` with no real sound yet.
+  Awaiting,
+  /// Grace elapsed (or switched/resumed) with no real sound yet: calm row shown.
+  Revealed,
+  /// First real sound arrived on this stream: live listening strip shown.
+  Heard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StreamSoundAction {
+  RevealWait,
+  SoundHeard,
+}
+
+impl StreamSoundState {
+  fn step(
+    &mut self,
+    heard: bool,
+    elapsed: Duration,
+    grace: Duration,
+  ) -> Option<StreamSoundAction> {
+    match *self {
+      Self::Awaiting => {
+        if heard {
+          *self = Self::Heard;
+          Some(StreamSoundAction::SoundHeard)
+        } else if elapsed >= grace {
+          *self = Self::Revealed;
+          Some(StreamSoundAction::RevealWait)
+        } else {
+          None
+        }
+      }
+      Self::Revealed => {
+        if heard {
+          *self = Self::Heard;
+          Some(StreamSoundAction::SoundHeard)
+        } else {
+          None
+        }
+      }
+      Self::Heard => None,
+    }
+  }
+}
+
 /// How long the dictation thread waits for a command before it ticks.
 const fn listen_every(opening: Opening) -> Duration {
   match opening {
     Opening::AwaitingAudio => FIRST_AUDIO_POLL,
     Opening::Pressed | Opening::Begun | Opening::Retired => LISTEN,
+  }
+}
+
+/// While a background access check is still running beside the open
+/// microphone, tick at [`FIRST_AUDIO_POLL`] so its answer starts
+/// transcription promptly without blocking key commands.
+const fn engine_wait(opening: Opening, access_pending: bool) -> Duration {
+  if access_pending {
+    FIRST_AUDIO_POLL
+  } else {
+    listen_every(opening)
   }
 }
 
@@ -668,9 +787,9 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
   };
   let mut active: Option<Active> = None;
   loop {
-    let wait = active
-      .as_ref()
-      .map_or(WORKER_IDLE, |current| listen_every(current.capture.opening));
+    let wait = active.as_ref().map_or(WORKER_IDLE, |current| {
+      engine_wait(current.capture.opening, current.capture.live.is_pending())
+    });
     if !step_engine_event(
       commands.recv_timeout(wait),
       &mut active,
@@ -820,12 +939,11 @@ fn press(
   worker: &mut LocalSpeech,
 ) -> Option<Active> {
   let trace = Trace::pressed();
+  // Read first, closest to the press.
+  let continues = dictation_continuation::at_press();
   // Any temporary in-memory dictation from a prior refusal ends on the next start.
   dictation::drop_temporary_last(app);
   let temporary_epoch = dictation::temporary_epoch(app);
-  // Read first, closest to the press.
-  let continues = dictation_continuation::at_press();
-  dictation::clear_failure(app);
   // The microphone belongs to the dictation, not to a test of it.
   dictation_microphone::stop_test(app);
   // Read before capture starts: the microphone never opens for a password
@@ -843,9 +961,10 @@ fn press(
     return None;
   }
   let model = dictation::start_recording(app);
-  dictation_preview::start(app, focus.as_ref(), id);
-  match begin(app, model, focus.as_ref(), account, worker) {
+  match begin(app, id, model, focus.as_ref(), account, worker) {
     Ok(capture) => {
+      dictation::clear_failure(app);
+      dictation_preview::start(app, focus.as_ref(), id);
       // Read once recording runs, so it never delays capture; the context
       // is where the speaker pressed the shortcut.
       let context = dictation_context::read(focus.as_ref(), capture.sharing);
@@ -904,11 +1023,7 @@ fn act(
       else {
         return Some(active);
       };
-      // Before the owner can open the microphone, never after.
-      if capture.keying == Keying::Resuming {
-        capture.on_resume();
-        dictation_preview::paused(app, false);
-      } else {
+      if capture.keying != Keying::Resuming {
         retire_opening_on_pause(
           &signal,
           &mut capture.opening,
@@ -917,7 +1032,15 @@ fn act(
           CUE_TIMING,
         );
       }
-      if capture.recorder.stop.0.send(signal).is_err() {
+      // Before the owner can open the microphone, never after.
+      let stop_tx = capture.recorder.stop.0.clone();
+      if !dispatch_pause_signal(
+        capture.keying,
+        signal,
+        || capture.on_resume(),
+        || dictation_preview::paused(app, false),
+        |signal| stop_tx.send(signal).is_ok(),
+      ) {
         capture.keying = previous;
         lock(&capture.recorder.tape).lost = true;
       }
@@ -945,6 +1068,97 @@ fn act(
   }
 }
 
+/// Shared refusal cleanup for `tick()` and unit tests: marks `cancelled`
+/// before dropping the recorder (`StopOnDrop`), logs `Line::Start` once,
+/// recovers the worker slot, and reports the refusal.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "keeps the tick refusal teardown testable without a one-off wrapper"
+)]
+fn refuse_pending_in_tick_with<R, M, S>(
+  cancelled: &AtomicBool,
+  recorder: R,
+  media: M,
+  setup: Option<S>,
+  failure: Failure,
+  recover_setup: impl FnOnce(S),
+  log_start_once: impl FnOnce(&R),
+  clear_active_cancelled: impl FnOnce(),
+  report_failure: impl FnOnce(Failure),
+  finish_ui: impl FnOnce(Failure),
+) {
+  cancelled.store(true, Ordering::SeqCst);
+  if let Some(setup) = setup {
+    recover_setup(setup);
+  }
+  log_start_once(&recorder);
+  clear_active_cancelled();
+  drop(recorder);
+  drop(media);
+  report_failure(failure);
+  finish_ui(failure);
+}
+
+/// Polls `live` on a `tick()` and runs the real refusal teardown when the
+/// background access check refused without a local model.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "keeps the tick access poll + refusal teardown testable without a one-off wrapper"
+)]
+fn poll_tick_access_with<T, S, R, M>(
+  live: LiveGate<T, S>,
+  cancelled: &AtomicBool,
+  recorder: R,
+  media: M,
+  start_live: impl FnOnce(S, Destination) -> Result<Live<T>, Failure>,
+  recover_setup: impl FnOnce(S),
+  log_start_once: impl FnOnce(&R),
+  clear_active_cancelled: impl FnOnce(),
+  report_failure: impl FnOnce(Failure),
+  finish_ui: impl FnOnce(Failure),
+) -> Option<(LiveGate<T, S>, R, M)>
+where
+  T: Transcribe + Send + 'static,
+{
+  match live.poll_access(cancelled, start_live) {
+    Ok(live) => Some((live, recorder, media)),
+    Err((failure, setup)) => {
+      refuse_pending_in_tick_with(
+        cancelled,
+        recorder,
+        media,
+        setup,
+        failure,
+        recover_setup,
+        log_start_once,
+        clear_active_cancelled,
+        report_failure,
+        finish_ui,
+      );
+      None
+    }
+  }
+}
+
+/// Dispatches a pause/resume signal to the capture thread. Used by both
+/// `act()` and `tick()` so the ordering rule exists in one place: on resume,
+/// `on_resume_capture` (draining the pre-pause tape and advancing the
+/// stop-phrase boundary) and `on_preview_resuming` always run BEFORE the
+/// signal can wake the capture thread to open the microphone.
+fn dispatch_pause_signal(
+  keying: Keying,
+  signal: CaptureSignal,
+  on_resume_capture: impl FnOnce(),
+  on_preview_resuming: impl FnOnce(),
+  send_signal: impl FnOnce(CaptureSignal) -> bool,
+) -> bool {
+  if keying == Keying::Resuming {
+    on_resume_capture();
+    on_preview_resuming();
+  }
+  send_signal(signal)
+}
+
 /// A tick while recording: the audio so far goes on to transcription, and a
 /// recording that cannot go on is transcribed now.
 fn tick(
@@ -952,6 +1166,45 @@ fn tick(
   mut active: Active,
   worker: &mut LocalSpeech,
 ) -> Option<Active> {
+  // Poll any in-flight access check before draining audio or starting cues:
+  // on refusal without a local model, stop recording and drop buffered audio.
+  let was_pending = active.capture.live.is_pending();
+  let id = active.id;
+  let mic_ready_at = active.capture.mic_ready_at;
+  let (live, recorder, media) = poll_tick_access_with(
+    active.capture.live,
+    &active.capture.cancelled,
+    active.capture.recorder,
+    active.capture.media,
+    PendingLive::start_resolved,
+    |setup| worker.slot = setup.worker,
+    |recorder| {
+      log_start(
+        &active.trace,
+        mic_ready_at,
+        recorder.first_buffer_at(),
+        recorder.first_sound_at(),
+        recorder.connection_kind(),
+      );
+    },
+    || dictation::clear_active_cancelled(app, &active.capture.cancelled),
+    |failure| dictation::report_input_failure(app, failure, None),
+    |failure| {
+      dictation::set_phase(app, Phase::Idle);
+      dictation::ended_without_key(app, id);
+      end(app, &active.trace, Outcome::Failed(failure.into()), None);
+    },
+  )?;
+  active.capture.live = live;
+  active.capture.recorder = recorder;
+  active.capture.media = media;
+  if was_pending
+    && !active.capture.live.is_pending()
+    && active.capture.opening != Opening::Pressed
+    && active.warmed.is_none()
+  {
+    active.warm_up(app);
+  }
   // Read pause state before draining the tape: once `pause.is_on()` is true
   // the capture thread has already dropped the microphone, so `listen()`
   // drains the complete pre-pause tail before any resume snapshot.
@@ -967,9 +1220,11 @@ fn tick(
   {
     active.warm_up(app);
   }
-  if let Some(ending) =
-    tick_ending(active.capture.recorder.ended(), &active.capture.live)
-  {
+  let ending = match &active.capture.live {
+    LiveGate::Running(live) => tick_ending(active.capture.recorder.ended(), live),
+    LiveGate::Pending { .. } => active.capture.recorder.ended().map(Ending::Capture),
+  };
+  if let Some(ending) = ending {
     let mut slot = Some(active);
     finish_tick_ending(&mut slot, Some(ending), |slot, end| {
       end_recording(app, slot, worker, end);
@@ -991,10 +1246,14 @@ fn tick(
     dictation_preview::paused(app, paused);
   }
   if let Some(signal) = signal {
-    if capture.keying == Keying::Resuming {
-      capture.on_resume();
-    }
-    if capture.recorder.stop.0.send(signal).is_err() {
+    let stop_tx = capture.recorder.stop.0.clone();
+    if !dispatch_pause_signal(
+      capture.keying,
+      signal,
+      || capture.on_resume(),
+      || dictation_preview::resuming(app),
+      |signal| stop_tx.send(signal).is_ok(),
+    ) {
       lock(&capture.recorder.tape).lost = true;
     }
   }
@@ -1119,6 +1378,7 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
           channels,
           rate,
           recorded: capture.recorded,
+          mic_ready_at: capture.mic_ready_at,
           bluetooth_start,
           mixer: capture.mixer,
           segmenter: capture.segmenter,
@@ -1214,6 +1474,26 @@ fn apply_complete_outcome(
   outcome
 }
 
+/// Logs startup timing from key press to the microphone running, to the first
+/// audio buffer, and to the first real sound (`stream_signal`), with
+/// connection kind only (never a device or app name).
+fn log_start(
+  trace: &Trace,
+  mic_ready_at: Instant,
+  first_buffer_at: Option<Instant>,
+  first_sound_at: Option<Instant>,
+  connection: ConnectionKind,
+) {
+  let pressed = trace.pressed_at();
+  Line::Start {
+    mic_ready: mic_ready_at.saturating_duration_since(pressed),
+    first_buffer: first_buffer_at.map(|at| at.saturating_duration_since(pressed)),
+    first_sound: first_sound_at.map(|at| at.saturating_duration_since(pressed)),
+    connection,
+  }
+  .log();
+}
+
 /// Logs the hold: how long, how much audio, how many stretches were cut
 /// while the key was down, and on fn what the system itself does with that
 /// key.
@@ -1236,6 +1516,41 @@ fn log_hold(
   .log();
 }
 
+enum CancelledLive<T, S> {
+  Running(Live<T>),
+  Pending(S),
+}
+
+/// Shared cancel teardown for `cancel()` and unit tests: marks `cancelled`
+/// before dropping the recorder (`StopOnDrop`), logs `Line::Start` and
+/// `Line::Hold` once, aborts or discards transcription, and finishes UI state.
+fn cancel_capture_with<R, T, S>(
+  cancelled: &AtomicBool,
+  recorder: R,
+  live: LiveGate<T, S>,
+  log_start_and_hold: impl FnOnce(&R, usize),
+  clear_active_cancelled: impl FnOnce(),
+  release_live: impl FnOnce(CancelledLive<T, S>),
+  finish_ui: impl FnOnce(),
+) where
+  T: Transcribe + Send + 'static,
+{
+  cancelled.store(true, Ordering::SeqCst);
+  let stretches = live.stretches_count();
+  log_start_and_hold(&recorder, stretches);
+  clear_active_cancelled();
+  drop(recorder);
+  let released = match live {
+    LiveGate::Running(live) => CancelledLive::Running(live),
+    LiveGate::Pending { check, setup, .. } => {
+      drop(check);
+      CancelledLive::Pending(setup)
+    }
+  };
+  release_live(released);
+  finish_ui();
+}
+
 /// Discards a dictation in progress and logs it as cancelled.
 fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   let Active {
@@ -1245,22 +1560,46 @@ fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
     ..
   } = active;
   let held = trace.release();
-  let frames = capture.recorded + capture.recorder.waiting_frames();
-  let bluetooth_start = capture
-    .bluetooth_start
-    .or_else(|| capture.recorder.bluetooth_ended(capture.opening));
-  log_hold(
-    app,
-    held,
-    frames,
-    capture.recorder.rate,
-    capture.live.sent(),
+  let Capture {
+    recorder,
+    live,
+    cancelled,
+    recorded,
+    mic_ready_at,
+    opening,
     bluetooth_start,
+    media,
+    ..
+  } = capture;
+  cancel_capture_with(
+    &cancelled,
+    recorder,
+    live,
+    |recorder, stretches| {
+      let frames = recorded + recorder.waiting_frames();
+      let bluetooth_start =
+        bluetooth_start.or_else(|| recorder.bluetooth_ended(opening));
+      log_start(
+        &trace,
+        mic_ready_at,
+        recorder.first_buffer_at(),
+        recorder.first_sound_at(),
+        recorder.connection_kind(),
+      );
+      log_hold(app, held, frames, recorder.rate, stretches, bluetooth_start);
+    },
+    || dictation::clear_active_cancelled(app, &cancelled),
+    |released| match released {
+      CancelledLive::Running(live) => discard(live, worker),
+      CancelledLive::Pending(setup) => worker.slot = setup.worker,
+    },
+    || {
+      drop(media);
+      dictation::set_phase(app, Phase::Idle);
+      dictation_preview::discard(app, id);
+      log_end(&trace, Outcome::Cancelled, None);
+    },
   );
-  capture.cancel(app, worker);
-  dictation::set_phase(app, Phase::Idle);
-  dictation_preview::discard(app, id);
-  log_end(&trace, Outcome::Cancelled, None);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1406,13 +1745,454 @@ fn log_end(trace: &Trace, outcome: Outcome, moved: Option<dictation_focus::Moved
   .log();
 }
 
+/// Background access check running beside an open microphone when
+/// `AiUse::Unknown`. Dropping it aborts the refresh wait immediately.
+struct AccessCheck {
+  receiver: Receiver<Result<Destination, Failure>>,
+  local_fallback: bool,
+  on_drop: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl AccessCheck {
+  fn spawn(
+    app: AppHandle,
+    account: Option<crate::dictation_ai::Binding>,
+    local_fallback: bool,
+  ) -> Self {
+    let (tx, receiver) = mpsc::channel();
+    let task = tauri::async_runtime::spawn(async move {
+      let gates = app.state::<crate::feature_gate::FeatureGates>();
+      let decision =
+        dictation_cloud::before_capture(&gates, account.as_ref(), local_fallback).await;
+      if tx.send(decision).is_err() {
+        tracing::debug!("dictation ended before access check answered");
+      }
+    });
+    Self {
+      receiver,
+      local_fallback,
+      on_drop: Some(Box::new(move || task.abort())),
+    }
+  }
+
+  #[cfg(test)]
+  fn from_receiver(
+    receiver: Receiver<Result<Destination, Failure>>,
+    local_fallback: bool,
+    on_drop: impl FnOnce() + Send + 'static,
+  ) -> Self {
+    Self {
+      receiver,
+      local_fallback,
+      on_drop: Some(Box::new(on_drop)),
+    }
+  }
+
+  const fn disconnected_decision(&self) -> Result<Destination, Failure> {
+    if self.local_fallback {
+      Ok(Destination::Local)
+    } else {
+      Err(Failure::CloudTranscription)
+    }
+  }
+
+  fn try_take(&self) -> Option<Result<Destination, Failure>> {
+    match self.receiver.try_recv() {
+      Ok(decision) => Some(decision),
+      Err(mpsc::TryRecvError::Empty) => None,
+      Err(mpsc::TryRecvError::Disconnected) => Some(self.disconnected_decision()),
+    }
+  }
+
+  fn wait_interruptible(
+    self,
+    cancelled: &AtomicBool,
+  ) -> Option<Result<Destination, Failure>> {
+    loop {
+      if cancelled.load(Ordering::SeqCst) {
+        return None;
+      }
+      match self.receiver.recv_timeout(ACCESS_WAIT_POLL_STEP) {
+        Ok(decision) => return Some(decision),
+        Err(RecvTimeoutError::Timeout) => {}
+        Err(RecvTimeoutError::Disconnected) => {
+          return Some(self.disconnected_decision());
+        }
+      }
+    }
+  }
+}
+
+impl Drop for AccessCheck {
+  fn drop(&mut self) {
+    if let Some(on_drop) = self.on_drop.take() {
+      on_drop();
+    }
+  }
+}
+
+/// Inputs buffered in memory while an `AiUse::Unknown` access check runs
+/// beside the open microphone; nothing leaves the computer until it answers.
+enum BufferedInput {
+  Stretch(Vec<f32>),
+  Rest(crate::dictation_pauses::Rest),
+  Resume,
+}
+
+/// Outcome of resolving a [`LiveGate`] once recording stops in `finish()`.
+enum ResolvedLive<T, S> {
+  Running(Live<T>),
+  Cancelled(S),
+  Failed(Failure, Option<S>),
+}
+
+/// Either waiting for the access check beside an open microphone, or running
+/// live transcription on [`Live`].
+enum LiveGate<T, S> {
+  Pending {
+    check: AccessCheck,
+    setup: S,
+    buffered: Vec<BufferedInput>,
+  },
+  Running(Live<T>),
+}
+
+impl<T: Transcribe + Send + 'static, S> LiveGate<T, S> {
+  const fn is_pending(&self) -> bool {
+    matches!(self, Self::Pending { .. })
+  }
+
+  fn send(&mut self, stretch: Vec<f32>) {
+    match self {
+      Self::Pending { buffered, .. } => {
+        buffered.push(BufferedInput::Stretch(stretch));
+      }
+      Self::Running(live) => live.send(stretch),
+    }
+  }
+
+  fn send_rest(&mut self, rest: crate::dictation_pauses::Rest) {
+    match self {
+      Self::Pending { buffered, .. } => buffered.push(BufferedInput::Rest(rest)),
+      Self::Running(live) => live.send_rest(rest),
+    }
+  }
+
+  fn resume(&mut self) {
+    match self {
+      Self::Pending { buffered, .. } => buffered.push(BufferedInput::Resume),
+      Self::Running(live) => live.resume(),
+    }
+  }
+
+  fn stretches_count(&self) -> usize {
+    match self {
+      Self::Pending { buffered, .. } => buffered
+        .iter()
+        .filter(|input| matches!(input, BufferedInput::Stretch(_)))
+        .count(),
+      Self::Running(live) => live.sent(),
+    }
+  }
+
+  fn replay_into(buffered: Vec<BufferedInput>, live: &mut Live<T>) {
+    for event in buffered {
+      match event {
+        BufferedInput::Stretch(stretch) => live.send(stretch),
+        BufferedInput::Rest(rest) => live.send_rest(rest),
+        BufferedInput::Resume => live.resume(),
+      }
+    }
+  }
+
+  fn poll_access(
+    self,
+    cancelled: &AtomicBool,
+    start_live: impl FnOnce(S, Destination) -> Result<Live<T>, Failure>,
+  ) -> Result<Self, (Failure, Option<S>)> {
+    let Self::Pending {
+      check,
+      setup,
+      buffered,
+    } = self
+    else {
+      return Ok(self);
+    };
+    if cancelled.load(Ordering::SeqCst) {
+      return Ok(Self::Pending {
+        check,
+        setup,
+        buffered,
+      });
+    }
+    let Some(decision) = check.try_take() else {
+      return Ok(Self::Pending {
+        check,
+        setup,
+        buffered,
+      });
+    };
+    match decision {
+      Ok(initial) => {
+        if cancelled.load(Ordering::SeqCst) {
+          return Ok(Self::Pending {
+            check,
+            setup,
+            buffered,
+          });
+        }
+        let mut live = start_live(setup, initial).map_err(|failure| (failure, None))?;
+        Self::replay_into(buffered, &mut live);
+        Ok(Self::Running(live))
+      }
+      Err(failure) => Err((failure, Some(setup))),
+    }
+  }
+
+  fn resolve_for_finish(
+    self,
+    cancelled: &AtomicBool,
+    start_live: impl FnOnce(S, Destination) -> Result<Live<T>, Failure>,
+  ) -> ResolvedLive<T, S> {
+    match self {
+      Self::Running(live) => ResolvedLive::Running(live),
+      Self::Pending {
+        check,
+        setup,
+        buffered,
+      } => {
+        let Some(decision) = check.wait_interruptible(cancelled) else {
+          return ResolvedLive::Cancelled(setup);
+        };
+        if cancelled.load(Ordering::SeqCst) {
+          return ResolvedLive::Cancelled(setup);
+        }
+        match decision {
+          Ok(initial) => match start_live(setup, initial) {
+            Ok(mut live) => {
+              Self::replay_into(buffered, &mut live);
+              ResolvedLive::Running(live)
+            }
+            Err(failure) => ResolvedLive::Failed(failure, None),
+          },
+          Err(failure) => ResolvedLive::Failed(failure, Some(setup)),
+        }
+      }
+    }
+  }
+}
+
+/// Whether [`PendingLive::start`] was entered from an already-known press
+/// decision or after a pending background check answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartOrigin {
+  KnownAtPress,
+  ResolvedFromPending,
+}
+
+/// Re-checks `FeatureGates` right before starting `Live` so a changed binding,
+/// sign-out, or refusal between check and use never starts a cloud session.
+/// When access was already known permitted at the press and the same binding
+/// and cloud feature still match, `AiUse::Unknown` (cache TTL expiry while
+/// opening the microphone) continues as cloud because every upload checks
+/// again; a dictation whose access was still pending at the press requires
+/// `AiUse::Permitted`.
+fn recheck_destination_for_start(
+  initial: Destination,
+  origin: StartOrigin,
+  gates: &crate::feature_gate::FeatureGates,
+  binding: Option<&crate::dictation_ai::Binding>,
+  local_installed: bool,
+) -> Result<Destination, Failure> {
+  use crate::feature_gate::AiUse;
+
+  if initial == Destination::Local {
+    return Ok(Destination::Local);
+  }
+  let Some(owner) = binding else {
+    return if local_installed {
+      Ok(Destination::Local)
+    } else {
+      Err(Failure::CloudTranscription)
+    };
+  };
+  match gates.dictation_ai(owner, true) {
+    Some(AiUse::Permitted) => Ok(Destination::Cloud),
+    Some(AiUse::Unknown) if origin == StartOrigin::KnownAtPress => {
+      Ok(Destination::Cloud)
+    }
+    Some(AiUse::Unknown) => {
+      if local_installed {
+        Ok(Destination::Local)
+      } else {
+        Err(Failure::CloudTranscription)
+      }
+    }
+    Some(AiUse::ServerUpdate) => {
+      if local_installed {
+        Ok(Destination::Local)
+      } else {
+        Err(Failure::ServerUpdate)
+      }
+    }
+    Some(AiUse::Withheld) => {
+      if local_installed {
+        Ok(Destination::Local)
+      } else {
+        Err(Failure::AiNotPermitted)
+      }
+    }
+    None => {
+      if local_installed {
+        Ok(Destination::Local)
+      } else {
+        Err(match gates.dictation_ai(owner, false) {
+          Some(AiUse::ServerUpdate) => Failure::ServerUpdate,
+          Some(AiUse::Withheld) => Failure::AiNotPermitted,
+          _ => Failure::CloudTranscription,
+        })
+      }
+    }
+  }
+}
+
+/// Everything needed to start [`Live`] once the access decision is known.
+struct PendingLive {
+  app: AppHandle,
+  focus: Option<FocusTarget>,
+  account: Option<crate::dictation_ai::Binding>,
+  cloud_model: Option<String>,
+  model: Option<PathBuf>,
+  language_hint: Option<&'static str>,
+  automatic_languages: Vec<&'static str>,
+  words: Vec<String>,
+  vocabulary: Vec<String>,
+  stop_phrases: Vec<String>,
+  destination: Destination,
+  worker: WorkerSlot<Engines>,
+  workers: Arc<LocalWorkers>,
+  cancelled: Arc<AtomicBool>,
+  rate: u32,
+}
+
+impl PendingLive {
+  fn start_known(self, initial: Destination) -> Result<Live<Engines>, Failure> {
+    self.start_with_origin(initial, StartOrigin::KnownAtPress)
+  }
+
+  fn start_resolved(self, initial: Destination) -> Result<Live<Engines>, Failure> {
+    self.start_with_origin(initial, StartOrigin::ResolvedFromPending)
+  }
+
+  fn start_with_origin(
+    self,
+    initial: Destination,
+    origin: StartOrigin,
+  ) -> Result<Live<Engines>, Failure> {
+    let local_installed = self.model.is_some();
+    let gates = self.app.state::<crate::feature_gate::FeatureGates>();
+    let initial = recheck_destination_for_start(
+      initial,
+      origin,
+      &gates,
+      self.account.as_ref(),
+      local_installed,
+    )?;
+    let mut cloud = CloudSession::new(
+      self.app.clone(),
+      self.account,
+      self.cloud_model,
+      self.language_hint,
+      self.words,
+    )
+    .with_cancelled(Arc::clone(&self.cancelled));
+    if initial == Destination::Cloud {
+      // Beside recording, so no request waits for the list after the release.
+      cloud.look_up_models();
+    }
+    let engines = Engines {
+      cloud,
+      worker: self.worker,
+      workers: self.workers,
+      cancelled: Arc::clone(&self.cancelled),
+      model: self.model,
+      language: self.language_hint,
+      vocabulary: self.vocabulary,
+      destination: self.destination,
+      preview: PreviewFeed {
+        app: self.app,
+        focus: self.focus,
+      },
+    };
+    let mut transcription =
+      Transcription::new(engines, self.destination, local_installed)
+        .with_budget(crate::dictation_live::CloudBudget::shared())
+        .with_own_languages(self.automatic_languages, self.language_hint)
+        .listening_for(self.stop_phrases);
+    if initial != self.destination {
+      transcription.use_local_fallback();
+    }
+    Live::start(transcription, self.rate, Arc::clone(&self.cancelled)).map_err(
+      |error| {
+        self.cancelled.store(true, Ordering::SeqCst);
+        tracing::warn!(%error, "dictation transcription failed to start");
+        dictation_cloud::failure(self.destination, local_installed)
+      },
+    )
+  }
+}
+
+/// Shared startup ordering for `begin()` and unit tests:
+/// local-only model check, input access check, synchronous cached cloud access
+/// check, open microphone, then start live transcription or run the `Unknown`
+/// access check beside the open microphone.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "keeps the testable startup sequence in one place without a one-off wrapper"
+)]
+fn begin_capture_with<R, T, S>(
+  destination: Destination,
+  local_installed: bool,
+  request_input_access: impl FnOnce() -> bool,
+  check_cloud_access: impl FnOnce() -> Result<CaptureAccess, Failure>,
+  open_recorder: impl FnOnce() -> Result<R, Failure>,
+  prepare_live: impl FnOnce(&R) -> S,
+  start_live: impl FnOnce(S, Destination) -> Result<Live<T>, Failure>,
+  spawn_access_check: impl FnOnce() -> AccessCheck,
+) -> Result<(R, LiveGate<T, S>), Failure>
+where
+  T: Transcribe + Send + 'static,
+{
+  if destination == Destination::Local && !local_installed {
+    return Err(Failure::ModelMissing);
+  }
+  if !request_input_access() {
+    return Err(Failure::Accessibility);
+  }
+  let access = match destination {
+    Destination::Local => CaptureAccess::Known(Destination::Local),
+    Destination::Cloud => check_cloud_access()?,
+  };
+  let recorder = open_recorder()?;
+  let setup = prepare_live(&recorder);
+  let live = match access {
+    CaptureAccess::Known(initial) => LiveGate::Running(start_live(setup, initial)?),
+    CaptureAccess::Pending => LiveGate::Pending {
+      check: spawn_access_check(),
+      setup,
+      buffered: Vec::new(),
+    },
+  };
+  Ok((recorder, live))
+}
+
 /// A dictation while the key is down: audio arrives, and every stretch of
 /// speech it completes goes to the background to be transcribed.
 struct Capture {
   recorder: Recorder,
   mixer: ChannelMixer,
   segmenter: Segmenter,
-  live: Live<Engines>,
+  live: LiveGate<Engines, PendingLive>,
   cancelled: Arc<AtomicBool>,
   language: SpeakerLanguage,
   /// Whether the text goes through AI cleanup, and what cleanup may read
@@ -1421,6 +2201,8 @@ struct Capture {
   sharing: Sharing,
   /// Mono samples taken so far, for the local log.
   recorded: usize,
+  /// When `Recorder::start_inner` returned with the stream playing.
+  mic_ready_at: Instant,
   /// How far the press came towards a dictation that began, and whether
   /// the start sound played then, so the stop sound plays too.
   opening: Opening,
@@ -1460,11 +2242,19 @@ impl Capture {
   /// boundary so only post-resume text can finish the dictation.
   fn on_resume(&mut self) {
     self.listen();
-    resume_stop_phrases(
-      &mut self.segmenter,
-      &mut self.live,
-      !self.stop_phrases.is_empty(),
-    );
+    match &mut self.live {
+      LiveGate::Running(live) => {
+        resume_stop_phrases(&mut self.segmenter, live, !self.stop_phrases.is_empty());
+      }
+      LiveGate::Pending { .. } => {
+        if !self.stop_phrases.is_empty() {
+          if let Some(rest) = self.segmenter.cut_for_resume() {
+            self.live.send_rest(rest);
+          }
+          self.live.resume();
+        }
+      }
+    }
   }
 
   fn recorded_duration(&self) -> Duration {
@@ -1476,26 +2266,22 @@ impl Capture {
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
     let recorded = self.recorded_duration();
-    check_stop_phrase(
-      &mut self.segmenter,
-      &mut self.live,
-      self.keying,
-      !self.stop_phrases.is_empty(),
-      recorded,
-    )
-  }
-
-  /// Discards the dictation, texts in progress included, without waiting
-  /// for its thread; the worker stays warm.
-  fn cancel(self, app: &AppHandle, worker: &mut LocalSpeech) {
-    dictation::clear_active_cancelled(app, &self.cancelled);
-    drop(self.recorder);
-    discard(self.live, worker);
+    match &mut self.live {
+      LiveGate::Running(live) => check_stop_phrase(
+        &mut self.segmenter,
+        live,
+        self.keying,
+        !self.stop_phrases.is_empty(),
+        recorded,
+      ),
+      LiveGate::Pending { .. } => false,
+    }
   }
 }
 
 fn begin(
   app: &AppHandle,
+  id: DictationId,
   model: Option<PathBuf>,
   focus: Option<&FocusTarget>,
   account: Option<crate::dictation_ai::Binding>,
@@ -1503,83 +2289,76 @@ fn begin(
 ) -> Result<Capture, Failure> {
   // stella AI transcribes without the speech model on this computer.
   let (destination, cloud_model) = dictation::destination(app);
-  if destination == Destination::Local && model.is_none() {
-    return Err(Failure::ModelMissing);
-  }
-  if !dictation_input::request_access() {
-    return Err(Failure::Accessibility);
-  }
+  let local_installed = model.is_some();
   // Keep this binding through every replacement and retry. A missing
   // grant can still use the same local fallback as a refused upload.
   let gates = app.state::<crate::feature_gate::FeatureGates>();
   let account = account.filter(|pressed| gates.dictation_ai(pressed, false).is_some());
-  let initial = match destination {
-    Destination::Local => Destination::Local,
-    Destination::Cloud => tauri::async_runtime::block_on(
-      dictation_cloud::before_capture(&gates, account.as_ref(), model.is_some()),
-    )?,
-  };
   let cancelled = Arc::<AtomicBool>::default();
-  let recorder = Recorder::start_inner(
-    dictation::microphone_choice(),
-    Some((app.clone(), Arc::clone(&cancelled))),
-  )?;
-  if let Some(chosen) = &recorder.missing {
-    dictation::report_missing_microphone(app, chosen, recorder.device.clone());
-  }
-  // The app in front at the press decides cleanup and the language.
-  let dictation::ForApp {
-    cleanup,
-    language,
-    sharing,
-  } = dictation::for_app(app, focus);
-  let local_installed = model.is_some();
-  let stop_phrases = dictation::stop_phrases(app, &language.speaker);
-  let custom_words = account
-    .as_ref()
-    .map(|(_, namespace)| crate::dictation_words::custom_words_for(namespace))
-    .unwrap_or_default();
-  let words = words_of(&custom_words);
-  let vocabulary = crate::dictation_words::local_vocabulary(&words);
-  let mut cloud = CloudSession::new(
-    app.clone(),
-    account.clone(),
-    cloud_model,
-    language.hint,
-    words,
-  )
-  .with_cancelled(Arc::clone(&cancelled));
-  if initial == Destination::Cloud {
-    // Beside recording, so no request waits for the list after the release.
-    cloud.look_up_models();
-  }
-  let engines = Engines {
-    cloud,
-    worker: worker.slot.take(),
-    workers: Arc::clone(&worker.workers),
-    cancelled: Arc::clone(&cancelled),
-    model,
-    language: language.hint,
-    vocabulary,
+  let mut mic_ready_at = Instant::now();
+  let mut app_settings: Option<(
+    dictation::ForApp,
+    Vec<String>,
+    Vec<crate::dictation_words::CustomWord>,
+  )> = None;
+  let (recorder, live) = begin_capture_with(
     destination,
-    preview: PreviewFeed {
-      app: app.clone(),
-      focus: focus.cloned(),
+    local_installed,
+    dictation_input::request_access,
+    || dictation_cloud::check_before_capture(&gates, account.as_ref(), local_installed),
+    || {
+      let recorder = Recorder::start_inner(
+        dictation::microphone_choice(),
+        Some((app.clone(), id, Arc::clone(&cancelled))),
+      )?;
+      mic_ready_at = Instant::now();
+      Ok(recorder)
     },
-  };
-  let mut transcription = Transcription::new(engines, destination, local_installed)
-    .with_budget(crate::dictation_live::CloudBudget::shared())
-    .with_own_languages(language.automatic_languages.clone(), language.hint)
-    .listening_for(stop_phrases.clone());
-  if initial != destination {
-    transcription.use_local_fallback();
-  }
-  let live = Live::start(transcription, recorder.rate, Arc::clone(&cancelled))
-    .map_err(|error| {
-      cancelled.store(true, Ordering::SeqCst);
-      tracing::warn!(%error, "dictation transcription failed to start");
-      dictation_cloud::failure(destination, local_installed)
-    })?;
+    |recorder| {
+      if let Some(chosen) = &recorder.missing {
+        dictation::report_missing_microphone(app, chosen, recorder.device.clone());
+      }
+      // The app in front at the press decides cleanup and the language.
+      let for_app = dictation::for_app(app, focus);
+      let stop_phrases = dictation::stop_phrases(app, &for_app.language.speaker);
+      let custom_words = account
+        .as_ref()
+        .map(|(_, namespace)| crate::dictation_words::custom_words_for(namespace))
+        .unwrap_or_default();
+      let words = words_of(&custom_words);
+      let vocabulary = crate::dictation_words::local_vocabulary(&words);
+      let setup = PendingLive {
+        app: app.clone(),
+        focus: focus.cloned(),
+        account: account.clone(),
+        cloud_model,
+        model,
+        language_hint: for_app.language.hint,
+        automatic_languages: for_app.language.automatic_languages.clone(),
+        words,
+        vocabulary,
+        stop_phrases: stop_phrases.clone(),
+        destination,
+        worker: worker.slot.take(),
+        workers: Arc::clone(&worker.workers),
+        cancelled: Arc::clone(&cancelled),
+        rate: recorder.rate,
+      };
+      app_settings = Some((for_app, stop_phrases, custom_words));
+      setup
+    },
+    PendingLive::start_known,
+    || AccessCheck::spawn(app.clone(), account.clone(), local_installed),
+  )?;
+  let (
+    dictation::ForApp {
+      cleanup,
+      language,
+      sharing,
+    },
+    stop_phrases,
+    custom_words,
+  ) = app_settings.expect("prepare_live runs once the recorder opens");
   dictation::register_active_cancelled(app, Arc::clone(&cancelled));
   Ok(Capture {
     segmenter: Segmenter::new(recorder.rate),
@@ -1591,6 +2370,7 @@ fn begin(
     cleanup,
     sharing,
     recorded: 0,
+    mic_ready_at,
     opening: Opening::Pressed,
     sounded: false,
     media_started: false,
@@ -1643,16 +2423,74 @@ struct StoppedCapture {
   channels: usize,
   rate: u32,
   recorded: usize,
+  mic_ready_at: Instant,
   bluetooth_start: Option<BluetoothStart>,
   mixer: ChannelMixer,
   segmenter: Segmenter,
-  live: Live<Engines>,
+  live: LiveGate<Engines, PendingLive>,
   cancelled: Arc<AtomicBool>,
   language: SpeakerLanguage,
   cleanup: bool,
   stop_phrases: Vec<String>,
   account: Option<crate::dictation_ai::Binding>,
   custom_words: Vec<crate::dictation_words::CustomWord>,
+}
+
+/// Shared finish sequence for `finish()` and unit tests: logs `Line::Start`
+/// and `Line::Hold` once, resolves any pending `LiveGate` (replaying buffered
+/// stretches, rests, and resumes in order), feeds final audio last, and runs
+/// `finish_interruptible`.
+enum FinishGateOutcome<T, S> {
+  Done(Ended, T, crate::dictation_live::Tally),
+  CancelledLive(crate::dictation_live::CancelledRun<T>),
+  CancelledPending(S),
+  Failed(Failure, Option<S>),
+  Silent(Live<T>),
+}
+
+fn finish_live_gate_with<T, S>(
+  live: LiveGate<T, S>,
+  cancelled: &AtomicBool,
+  last: &[f32],
+  mixer: &mut ChannelMixer,
+  mut segmenter: Segmenter,
+  log_start_and_hold: impl FnOnce(usize),
+  start_live: impl FnOnce(S, Destination) -> Result<Live<T>, Failure>,
+) -> FinishGateOutcome<T, S>
+where
+  T: Transcribe + Send + 'static,
+{
+  let stretches = live.stretches_count();
+  log_start_and_hold(stretches);
+  let mut live = match live.resolve_for_finish(cancelled, start_live) {
+    ResolvedLive::Running(live) => live,
+    ResolvedLive::Cancelled(setup) => {
+      return FinishGateOutcome::CancelledPending(setup);
+    }
+    ResolvedLive::Failed(failure, setup) => {
+      return FinishGateOutcome::Failed(failure, setup);
+    }
+  };
+  for stretch in segmenter.push(&mixer.mix(last)) {
+    live.send(stretch);
+  }
+  let rest = segmenter.finish();
+  if !rest.signal {
+    return FinishGateOutcome::Silent(live);
+  }
+  // A soft last word the pause gate heard is transcribed, not judged again.
+  live.send_rest(rest);
+  match live.finish_interruptible() {
+    crate::dictation_live::FinishRun::Done(ended, engines, tally) => {
+      FinishGateOutcome::Done(ended, engines, tally)
+    }
+    crate::dictation_live::FinishRun::Cancelled(returning) => {
+      FinishGateOutcome::CancelledLive(returning)
+    }
+    crate::dictation_live::FinishRun::Panicked => {
+      FinishGateOutcome::Failed(Failure::Transcription, None)
+    }
+  }
 }
 
 fn finish(
@@ -1671,14 +2509,23 @@ fn finish(
     temporary_epoch,
   } = delivery;
   let StoppedCapture {
-    finished: Finished { last, lost, signal },
+    finished:
+      Finished {
+        last,
+        lost,
+        signal,
+        first_buffer_at,
+        first_sound_at,
+        connection,
+      },
     channels,
     rate,
     recorded,
+    mic_ready_at,
     bluetooth_start,
     mut mixer,
-    mut segmenter,
-    mut live,
+    segmenter,
+    live,
     cancelled,
     language,
     cleanup: cleanup_enabled,
@@ -1687,41 +2534,17 @@ fn finish(
     custom_words,
   } = capture;
   let words = words_of(&custom_words);
-  let stretches = live.sent();
   let held = trace.held();
-  // Counted once the stream stopped, so the last frames it delivered count.
-  log_hold(
-    app,
-    held,
-    recorded + last.len() / channels.max(1),
-    rate,
-    stretches,
-    bluetooth_start,
-  );
-  for stretch in segmenter.push(&mixer.mix(&last)) {
-    live.send(stretch);
-  }
-  // Keep `active_cancelled` registered through transcription, AI cleanup, and
-  // `wait_for_released_modifiers()` until right before the first key or paste.
+  // Keep `active_cancelled` registered through access resolution, transcription,
+  // AI cleanup, and `wait_for_released_modifiers()` until right before the
+  // first key or paste.
   let dictation_state = app.state::<dictation::DictationState>();
   let clear_cancel = ClearActiveCancelOnDrop {
     state: dictation_state.inner(),
     cancelled: Arc::clone(&cancelled),
   };
-  let rest = segmenter.finish();
-  // A denied input and a silent driver can deliver identical samples.
-  if !rest.signal {
-    discard(live, worker);
-    // A mix can cancel opposite channels. Only raw zeros mean no input.
-    if signal {
-      return Err(Failure::NothingHeard.into());
-    }
-    return Err(silent_failure(crate::permissions::microphone_status()).into());
-  }
-  // A soft last word the pause gate heard is transcribed, not judged again.
-  live.send_rest(rest);
-  // Claim Escape while waiting for the final transcription so pressing Esc
-  // interrupts a blocked final upload wait immediately; drop it before AI
+  // Claim Escape while waiting for any pending access check and for the final
+  // transcription so pressing Esc interrupts immediately; drop it before AI
   // cleanup so Esc during cleanup keeps its meaning (skip cleanup).
   let escape_claim = dictation::claim_escape_for_cleanup(
     app,
@@ -1736,18 +2559,57 @@ fn finish(
     });
     claim
   });
-  let finish_result = live.finish_interruptible();
+  let finish_outcome = finish_live_gate_with(
+    live,
+    &cancelled,
+    &last,
+    &mut mixer,
+    segmenter,
+    |stretches| {
+      // Counted once the stream stopped, so the last frames it delivered count.
+      log_start(
+        trace,
+        mic_ready_at,
+        first_buffer_at,
+        first_sound_at,
+        connection,
+      );
+      log_hold(
+        app,
+        held,
+        recorded + last.len() / channels.max(1),
+        rate,
+        stretches,
+        bluetooth_start,
+      );
+    },
+    PendingLive::start_resolved,
+  );
   drop(escape_claim);
-  let (ended, engines, tally) = match finish_result {
-    crate::dictation_live::FinishRun::Done(ended, engines, tally) => {
-      (ended, engines, tally)
-    }
-    crate::dictation_live::FinishRun::Cancelled(returning) => {
+  let (ended, engines, tally) = match finish_outcome {
+    FinishGateOutcome::Done(ended, engines, tally) => (ended, engines, tally),
+    FinishGateOutcome::CancelledLive(returning) => {
       worker.slot = WorkerSlot::Returning(returning);
       return Ok(Delivered::Cancelled);
     }
-    crate::dictation_live::FinishRun::Panicked => {
-      return Err(Failure::Transcription.into());
+    FinishGateOutcome::CancelledPending(setup) => {
+      worker.slot = setup.worker;
+      return Ok(Delivered::Cancelled);
+    }
+    FinishGateOutcome::Failed(failure, setup) => {
+      if let Some(setup) = setup {
+        worker.slot = setup.worker;
+      }
+      return Err(failure.into());
+    }
+    FinishGateOutcome::Silent(live) => {
+      discard(live, worker);
+      // A denied input and a silent driver can deliver identical samples.
+      // A mix can cancel opposite channels. Only raw zeros mean no input.
+      if signal {
+        return Err(Failure::NothingHeard.into());
+      }
+      return Err(silent_failure(crate::permissions::microphone_status()).into());
     }
   };
   // Some stretches went to the speech model on this computer, which takes
@@ -2703,7 +3565,10 @@ struct Tape {
   /// Tape position and source format at the last stream change.
   source: Option<(usize, Format)>,
   stream_signal: bool,
+  /// When the stream format was opened (used for Mac start-cue cap and `waited_ms`).
   stream_started: Option<Instant>,
+  /// When `play_stream` returned with the stream playing (used for the 120 ms calm-row grace).
+  stream_playing: Option<Instant>,
   audible: bool,
   silence_dbfs: Option<f32>,
   no_sound_warned: bool,
@@ -2715,6 +3580,10 @@ struct Tape {
   /// Buffers the streams delivered, whatever was in them and whether or not
   /// the tape still had room.
   buffers: u64,
+  /// When the first non-empty audio buffer arrived on this recording.
+  first_buffer_at: Option<Instant>,
+  /// When the first non-zero audio sample (`stream_signal`) arrived on this recording.
+  first_sound_at: Option<Instant>,
   /// The system default took over from a chosen microphone midway, and the
   /// speaker was not told yet.
   fallback: Option<Fallback>,
@@ -2733,8 +3602,13 @@ impl Tape {
     self.source = Some((self.taken + self.samples.len(), format));
     self.stream_signal = false;
     self.stream_started = Some(Instant::now());
+    self.stream_playing = None;
     self.audible = false;
     self.silence_dbfs = None;
+  }
+
+  fn mark_stream_playing(&mut self, at: Instant) {
+    self.stream_playing = Some(at);
   }
 
   fn bluetooth_summary(&self, outcome: BluetoothOutcome) -> BluetoothStart {
@@ -2755,18 +3629,21 @@ impl Tape {
     if data.is_empty() {
       return;
     }
+    if self.first_buffer_at.is_none() {
+      self.first_buffer_at = Some(Instant::now());
+    }
     self.buffers += 1;
     if !heard.load(Ordering::Relaxed)
       && data.iter().any(|sample| sample.to_sample::<f32>() != 0.0)
     {
       self.signal = true;
       self.stream_signal = true;
+      if self.first_sound_at.is_none() {
+        self.first_sound_at = Some(Instant::now());
+      }
       heard.store(true, Ordering::Relaxed);
     }
-    if CUE_TIMING == CueTiming::AfterFirstAudio
-      && !self.audible
-      && self.input.as_ref().is_some_and(|input| input.bluetooth)
-    {
+    if !self.audible && self.input.as_ref().is_some_and(|input| input.bluetooth) {
       let dbfs = level_dbfs_from(data, |s| s.to_sample::<f32>());
       if dbfs >= BLUETOOTH_FIRST_AUDIO_DBFS {
         self.audible = true;
@@ -3071,7 +3948,7 @@ impl Recorder {
 
   fn start_inner(
     choice: Option<Choice>,
-    meter: Option<(AppHandle, Arc<AtomicBool>)>,
+    meter: Option<(AppHandle, DictationId, Arc<AtomicBool>)>,
   ) -> Result<Self, OpenFailure> {
     let (signals_tx, signals_rx) = mpsc::channel();
     let capture_signals = signals_tx.clone();
@@ -3123,6 +4000,21 @@ impl Recorder {
       .input
       .as_ref()
       .map(|input| input.name.clone())
+  }
+
+  /// When the first non-empty audio buffer arrived on this recording, if any.
+  fn first_buffer_at(&self) -> Option<Instant> {
+    lock(&self.tape).first_buffer_at
+  }
+
+  /// When the first non-zero audio sample arrived on this recording, if any.
+  fn first_sound_at(&self) -> Option<Instant> {
+    lock(&self.tape).first_sound_at
+  }
+
+  /// How the current input device is connected, without naming it.
+  fn connection_kind(&self) -> ConnectionKind {
+    connection_kind(lock(&self.tape).input.as_deref())
   }
 
   /// The switch to the system default the speaker was not told yet.
@@ -3179,14 +4071,24 @@ impl Recorder {
     } = self;
     drop(stop);
     let survived = thread.join().is_ok();
-    let (last, lost, signal) = {
+    let (last, lost, signal, first_buffer_at, first_sound_at, connection) = {
       let mut tape = lock(&tape);
-      (take_frames(&mut tape, channels), tape.lost, tape.signal)
+      (
+        take_frames(&mut tape, channels),
+        tape.lost,
+        tape.signal,
+        tape.first_buffer_at,
+        tape.first_sound_at,
+        connection_kind(tape.input.as_deref()),
+      )
     };
     Finished {
       last,
       lost: lost || !survived,
       signal,
+      first_buffer_at,
+      first_sound_at,
+      connection,
     }
   }
 }
@@ -3198,6 +4100,12 @@ struct Finished {
   last: Vec<f32>,
   /// The device went away or capture failed before the key came up.
   lost: bool,
+  /// When the first non-empty audio buffer arrived, if any.
+  first_buffer_at: Option<Instant>,
+  /// When the first non-zero audio sample arrived, if any.
+  first_sound_at: Option<Instant>,
+  /// How the input device was connected.
+  connection: ConnectionKind,
 }
 
 /// What the capture thread hands over once its stream plays.
@@ -3509,7 +4417,7 @@ impl Startup {
 
 fn capture(
   choice: Option<&Choice>,
-  meter: Option<&(AppHandle, Arc<AtomicBool>)>,
+  meter: Option<&(AppHandle, DictationId, Arc<AtomicBool>)>,
   ready: &Sender<Result<Opened, OpenFailure>>,
   signals: &Signals,
 ) {
@@ -3527,6 +4435,7 @@ fn capture(
   };
   let started = Instant::now();
   let mut startup = Startup::default();
+  let mut sound_state = StreamSoundState::Awaiting;
   // Settings may change independently while this stream is open.
   let mut active_choice = choice
     .filter(|_| opened.missing.is_none())
@@ -3549,7 +4458,7 @@ fn capture(
     |stream, generation, resumed| {
       let request = lock(&opened.tape).switch.take();
       if let Some((id, device)) = request
-        && let Some((app, cancelled)) = meter
+        && let Some((app, _, cancelled)) = meter
         && !cancelled.load(Ordering::SeqCst)
       {
         let outcome = switch_microphone(
@@ -3563,6 +4472,7 @@ fn capture(
           active_choice = device;
           *generation += 1;
           startup = Startup::default();
+          sound_state = StreamSoundState::Revealed;
         }
         dictation_preview::switched(
           app,
@@ -3576,6 +4486,35 @@ fn capture(
       }
       if resumed {
         startup = Startup::default();
+        sound_state = StreamSoundState::Revealed;
+      }
+      if let Some((app, id, cancelled)) = meter {
+        let (heard, grace_elapsed) = {
+          let tape = lock(&opened.tape);
+          let cue_elapsed = tape
+            .stream_started
+            .map_or(Duration::ZERO, |at| at.elapsed());
+          let grace_elapsed = tape
+            .stream_playing
+            .or(tape.stream_started)
+            .map_or(Duration::ZERO, |at| at.elapsed());
+          let heard = stream_hearing_sound(&tape, cue_elapsed);
+          drop(tape);
+          (heard, grace_elapsed)
+        };
+        match sound_state.step(
+          heard,
+          grace_elapsed,
+          dictation_preview::SOUND_WAIT_GRACE,
+        ) {
+          Some(StreamSoundAction::RevealWait) => {
+            dictation_preview::reveal_sound_wait(app, *id, cancelled);
+          }
+          Some(StreamSoundAction::SoundHeard) => {
+            dictation_preview::sound_heard(app, *id, cancelled);
+          }
+          None => {}
+        }
       }
       startup.look(
         &opened,
@@ -3606,7 +4545,7 @@ fn capture(
           )
           .map(|(stream, _)| stream)
         },
-        meter.map(|(app, cancelled)| {
+        meter.map(|(app, _, cancelled)| {
           let tape = &opened.tape;
           let active_choice = &active_choice;
           move |warning: bool| {
@@ -3625,7 +4564,7 @@ fn capture(
           }
         }),
       );
-      let Some((app, _)) = meter else { return };
+      let Some((app, _, _)) = meter else { return };
       if !stream.is_open() {
         // Format recovery can leave no stream at all. The warning still
         // offers a new input until the speaker releases the key.
@@ -3868,6 +4807,14 @@ impl Connection {
     } else {
       input.built_in.then_some(Self::BuiltIn)
     }
+  }
+}
+
+fn connection_kind(input: Option<&InputDevice>) -> ConnectionKind {
+  match input.and_then(Connection::of) {
+    Some(Connection::BuiltIn) => ConnectionKind::BuiltIn,
+    Some(Connection::Bluetooth) => ConnectionKind::Bluetooth,
+    None => ConnectionKind::Other,
   }
 }
 
@@ -4530,6 +5477,7 @@ fn replace_input<S>(
   {
     let mut tape = lock(tape);
     tape.begin_format(format);
+    tape.mark_stream_playing(Instant::now());
     tape.input = Some(Arc::new(input));
     tape.latest_dbfs = None;
     tape.awaiting_input = false;
@@ -4569,6 +5517,21 @@ fn open_in(
   ))
 }
 
+/// Resets format state on `tape`, opens and plays the stream, and stamps
+/// `stream_started` only AFTER `open_and_play` returns so the 120 ms grace
+/// window counts from the stream playing rather than from before device open.
+fn start_stream_on_tape<R>(
+  tape: &Shared,
+  format: Format,
+  open_and_play: impl FnOnce() -> Option<R>,
+  now: impl FnOnce() -> Instant,
+) -> Option<R> {
+  lock(tape).begin_format(format);
+  let started = open_and_play()?;
+  lock(tape).mark_stream_playing(now());
+  Some(started)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn open_into_tape(
   device: &cpal::Device,
@@ -4581,23 +5544,29 @@ fn open_into_tape(
   signals: &Sender<CaptureSignal>,
   generation: u64,
 ) -> Option<(cpal::Stream, Arc<std::sync::atomic::AtomicBool>)> {
-  lock(tape).begin_format(format);
-  play_stream(
-    device,
+  start_stream_on_tape(
+    tape,
     format,
-    TapeTarget {
-      tape: Arc::clone(tape),
-      source_channels: usize::from(format.channels),
-      source_rate: format.rate,
-      target_channels,
-      target_rate,
-      limit,
-      metered,
-      signals: signals.clone(),
-      generation,
-      heard_sound: Arc::default(),
-      probe: None,
+    || {
+      play_stream(
+        device,
+        format,
+        TapeTarget {
+          tape: Arc::clone(tape),
+          source_channels: usize::from(format.channels),
+          source_rate: format.rate,
+          target_channels,
+          target_rate,
+          limit,
+          metered,
+          signals: signals.clone(),
+          generation,
+          heard_sound: Arc::default(),
+          probe: None,
+        },
+      )
     },
+    Instant::now,
   )
 }
 
@@ -4949,17 +5918,24 @@ mod tests {
   }
 
   #[test]
-  fn bluetooth_start_cue_plays_when_this_system_times_it() {
-    match CUE_TIMING {
-      CueTiming::AfterFirstAudio => bluetooth_start_cue_waits_for_audio(),
-      CueTiming::AtHold => bluetooth_start_cue_plays_at_the_hold(),
-    }
+  fn bluetooth_start_cue_follows_each_timing() {
+    // Both timings, whichever one this system uses.
+    bluetooth_start_cue_waits_for_audio();
+    bluetooth_start_cue_plays_at_the_hold();
   }
 
   fn bluetooth_start_cue_plays_at_the_hold() {
     let go = |opening, event, tape: &Tape, keying| {
       let at = BLUETOOTH_FIRST_AUDIO_CAP;
-      opening_from_tape(opening, event, tape, 16_000 * 60, keying, at, CUE_TIMING)
+      opening_from_tape(
+        opening,
+        event,
+        tape,
+        16_000 * 60,
+        keying,
+        at,
+        CueTiming::AtHold,
+      )
     };
     let quiet = [0.00005_f32, -0.00005].repeat(800);
     // Before any audio, in near-silence and with sound: at the hold, no
@@ -4974,8 +5950,8 @@ mod tests {
         go(Opening::Pressed, HOLD, &tape, Keying::Held),
         (Opening::Begun, None)
       );
-      // Nothing waits for the microphone's level, so nothing measures it.
-      assert!(!tape.audible && tape.silence_dbfs.is_none());
+      // The bar needs the level to show real sound; the cue never waits for it.
+      assert_eq!(tape.audible, data == [0.1, -0.1]);
     }
     assert_eq!(
       start_action(Opening::Pressed, Opening::Begun, Keying::Held, false, false),
@@ -5139,10 +6115,9 @@ mod tests {
 
   #[test]
   fn queued_pause_in_tick_never_plays_the_bluetooth_start_cue_late() {
-    match CUE_TIMING {
-      CueTiming::AfterFirstAudio => queued_pause_retires_a_waiting_start_cue(),
-      CueTiming::AtHold => queued_pause_leaves_a_played_start_cue(),
-    }
+    // Both timings, whichever one this system uses.
+    queued_pause_retires_a_waiting_start_cue();
+    queued_pause_leaves_a_played_start_cue();
   }
 
   fn queued_pause_leaves_a_played_start_cue() {
@@ -5160,7 +6135,7 @@ mod tests {
         &mut opening,
         &mut bluetooth_start,
         &tape,
-        CUE_TIMING,
+        CueTiming::AtHold,
       );
       assert_eq!((opening, bluetooth_start), (Opening::Begun, None));
       let after = opening_from_tape(
@@ -5170,7 +6145,7 @@ mod tests {
         16_000 * 60,
         *keying,
         BLUETOOTH_FIRST_AUDIO_CAP,
-        CUE_TIMING,
+        CueTiming::AtHold,
       );
       assert_eq!(after, (Opening::Begun, None));
       assert_eq!(
@@ -5307,10 +6282,9 @@ mod tests {
   #[test]
   fn cloud_failed_at_a_bluetooth_start_plays_the_stop_sound_only_after_the_start_sound()
   {
-    match CUE_TIMING {
-      CueTiming::AfterFirstAudio => cloud_failed_while_the_start_cue_waits(),
-      CueTiming::AtHold => cloud_failed_after_the_start_cue_played(),
-    }
+    // Both timings, whichever one this system uses.
+    cloud_failed_while_the_start_cue_waits();
+    cloud_failed_after_the_start_cue_played();
   }
 
   fn cloud_failed_after_the_start_cue_played() {
@@ -5324,7 +6298,7 @@ mod tests {
       16_000 * 60,
       Keying::Locked,
       millis(800),
-      CUE_TIMING,
+      CueTiming::AtHold,
     );
     let start = start_action(Opening::Pressed, opening, Keying::Locked, false, false);
     let taken = stop_recording_for_finish(
@@ -5340,7 +6314,7 @@ mod tests {
           panic!("CloudFailed must not run the key-release tail");
         },
         close_recorder: |(opening, tape): (Opening, Tape)| {
-          bluetooth_ended_from_tape(opening, &tape, CUE_TIMING)
+          bluetooth_ended_from_tape(opening, &tape, CueTiming::AtHold)
         },
         restore_media: |_: &mut Option<BluetoothStart>| {},
         play_stop: |cue| cue_seen.set(Some(cue)),
@@ -8896,6 +9870,1371 @@ mod tests {
       looks.get(),
       1,
       "second look must not run when nothing was written"
+    );
+  }
+
+  struct FakeRecordingTranscriber {
+    events: Arc<Mutex<Vec<&'static str>>>,
+    cloud_samples: Arc<Mutex<Vec<Vec<f32>>>>,
+    local_samples: Arc<Mutex<Vec<Vec<f32>>>>,
+  }
+
+  impl Transcribe for FakeRecordingTranscriber {
+    fn cloud(&mut self, samples: &[f32]) -> crate::dictation_live::CloudOutcome {
+      self.events.lock().unwrap().push("cloud_transcribe");
+      self.cloud_samples.lock().unwrap().push(samples.to_vec());
+      crate::dictation_live::CloudOutcome::Text("cloud words".to_string())
+    }
+
+    fn local(&mut self, samples: &[f32]) -> Option<String> {
+      self.events.lock().unwrap().push("local_transcribe");
+      self.local_samples.lock().unwrap().push(samples.to_vec());
+      Some("local words".to_string())
+    }
+  }
+
+  fn start_fake_live(
+    events: Arc<Mutex<Vec<&'static str>>>,
+    cloud_samples: Arc<Mutex<Vec<Vec<f32>>>>,
+    local_samples: Arc<Mutex<Vec<Vec<f32>>>>,
+    destination: Destination,
+    local_installed: bool,
+    initial: Destination,
+    cancelled: Arc<AtomicBool>,
+  ) -> Result<Live<FakeRecordingTranscriber>, Failure> {
+    if initial == Destination::Cloud {
+      events.lock().unwrap().push("models_lookup");
+    }
+    let transcriber = FakeRecordingTranscriber {
+      events,
+      cloud_samples,
+      local_samples,
+    };
+    let mut transcription =
+      Transcription::new(transcriber, destination, local_installed);
+    if initial != destination {
+      transcription.use_local_fallback();
+    }
+    Live::start(
+      transcription,
+      crate::dictation_audio::MODEL_SAMPLE_RATE,
+      cancelled,
+    )
+    .map_err(|_error| Failure::CloudTranscription)
+  }
+
+  #[test]
+  fn recorder_opens_before_unknown_access_check_answers_and_nothing_leaves_before_answer()
+   {
+    use crate::{
+      dictation_ai::tests::install,
+      dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs},
+      feature_gate::{AiUse, FeatureGates},
+    };
+
+    let gates = FeatureGates::default();
+    let binding = install(&gates, "a", AiUse::Unknown);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let cloud_samples = Arc::new(Mutex::new(Vec::new()));
+    let local_samples = Arc::new(Mutex::new(Vec::new()));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let (answer_tx, answer_rx) = mpsc::channel();
+
+    let ((), mut gate) = begin_capture_with(
+      Destination::Cloud,
+      false,
+      || true,
+      || dictation_cloud::check_before_capture(&gates, Some(&binding), false),
+      || {
+        events.lock().unwrap().push("recorder_opened");
+        Ok(())
+      },
+      |()| (),
+      |(), initial| {
+        start_fake_live(
+          Arc::clone(&events),
+          Arc::clone(&cloud_samples),
+          Arc::clone(&local_samples),
+          Destination::Cloud,
+          false,
+          initial,
+          Arc::clone(&cancelled),
+        )
+      },
+      || {
+        events.lock().unwrap().push("access_check_spawned");
+        AccessCheck::from_receiver(answer_rx, false, || {})
+      },
+    )
+    .expect("unknown access opens recorder immediately");
+
+    assert!(gate.is_pending());
+    assert_eq!(
+      *events.lock().unwrap(),
+      vec!["recorder_opened", "access_check_spawned"]
+    );
+
+    // Audio recorded before the check answers waits in memory; nothing is sent.
+    let early_audio = tone_at_dbfs(-20.0, 600, MODEL_SAMPLE_RATE);
+    gate.send(early_audio.clone());
+    gate = gate
+      .poll_access(&cancelled, |(), _| {
+        panic!("live must not start before check answers")
+      })
+      .expect("still pending");
+    assert!(gate.is_pending());
+    assert!(cloud_samples.lock().unwrap().is_empty());
+    assert!(local_samples.lock().unwrap().is_empty());
+    assert_eq!(
+      *events.lock().unwrap(),
+      vec!["recorder_opened", "access_check_spawned"]
+    );
+
+    // Access check answers Permitted: models lookup runs and all early audio reaches cloud.
+    answer_tx.send(Ok(Destination::Cloud)).unwrap();
+    gate = gate
+      .poll_access(&cancelled, |(), initial| {
+        start_fake_live(
+          Arc::clone(&events),
+          Arc::clone(&cloud_samples),
+          Arc::clone(&local_samples),
+          Destination::Cloud,
+          false,
+          initial,
+          Arc::clone(&cancelled),
+        )
+      })
+      .expect("permitted transitions to running");
+    assert!(!gate.is_pending());
+
+    let LiveGate::Running(live) = gate else {
+      panic!("expected running live transcription");
+    };
+    let crate::dictation_live::FinishRun::Done(ended, _, tally) =
+      live.finish_interruptible()
+    else {
+      panic!("expected finished transcription");
+    };
+    assert_eq!(ended, Ended::Text("cloud words".to_string()));
+    assert!(!tally.fell_back);
+    assert_eq!(cloud_samples.lock().unwrap().len(), 1);
+    assert_eq!(cloud_samples.lock().unwrap()[0].len(), early_audio.len());
+    assert!(local_samples.lock().unwrap().is_empty());
+    assert_eq!(
+      *events.lock().unwrap(),
+      vec![
+        "recorder_opened",
+        "access_check_spawned",
+        "models_lookup",
+        "cloud_transcribe",
+      ]
+    );
+  }
+
+  #[test]
+  fn audio_from_before_refusal_reaches_local_model_when_installed() {
+    use crate::{
+      dictation_ai::tests::install,
+      dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs},
+      feature_gate::{AiUse, FeatureGates},
+    };
+
+    let gates = FeatureGates::default();
+    let binding = install(&gates, "a", AiUse::Unknown);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let cloud_samples = Arc::new(Mutex::new(Vec::new()));
+    let local_samples = Arc::new(Mutex::new(Vec::new()));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let (answer_tx, answer_rx) = mpsc::channel();
+
+    let ((), mut gate) = begin_capture_with(
+      Destination::Cloud,
+      true,
+      || true,
+      || dictation_cloud::check_before_capture(&gates, Some(&binding), true),
+      || {
+        events.lock().unwrap().push("recorder_opened");
+        Ok(())
+      },
+      |()| (),
+      |(), initial| {
+        start_fake_live(
+          Arc::clone(&events),
+          Arc::clone(&cloud_samples),
+          Arc::clone(&local_samples),
+          Destination::Cloud,
+          true,
+          initial,
+          Arc::clone(&cancelled),
+        )
+      },
+      || {
+        events.lock().unwrap().push("access_check_spawned");
+        AccessCheck::from_receiver(answer_rx, true, || {})
+      },
+    )
+    .expect("unknown access with local model opens recorder immediately");
+
+    let early_audio = tone_at_dbfs(-20.0, 600, MODEL_SAMPLE_RATE);
+    gate.send(early_audio.clone());
+
+    // Refused or timed out with local model resolves to Destination::Local.
+    answer_tx.send(Ok(Destination::Local)).unwrap();
+    gate = gate
+      .poll_access(&cancelled, |(), initial| {
+        start_fake_live(
+          Arc::clone(&events),
+          Arc::clone(&cloud_samples),
+          Arc::clone(&local_samples),
+          Destination::Cloud,
+          true,
+          initial,
+          Arc::clone(&cancelled),
+        )
+      })
+      .expect("local fallback transitions to running");
+
+    let LiveGate::Running(live) = gate else {
+      panic!("expected running live transcription");
+    };
+    let crate::dictation_live::FinishRun::Done(ended, _, tally) =
+      live.finish_interruptible()
+    else {
+      panic!("expected finished transcription");
+    };
+    assert_eq!(ended, Ended::Text("local words".to_string()));
+    assert!(tally.fell_back);
+    assert!(cloud_samples.lock().unwrap().is_empty());
+    assert_eq!(local_samples.lock().unwrap().len(), 1);
+    assert_eq!(local_samples.lock().unwrap()[0].len(), early_audio.len());
+    assert_eq!(
+      *events.lock().unwrap(),
+      vec![
+        "recorder_opened",
+        "access_check_spawned",
+        "local_transcribe",
+      ]
+    );
+  }
+
+  #[test]
+  fn refusal_without_local_model_stops_drops_audio_and_reports_same_failure() {
+    use crate::{
+      dictation_ai::tests::install,
+      dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs},
+      feature_gate::{AiUse, FeatureGates},
+    };
+
+    for expected_failure in [
+      Failure::AiNotPermitted,
+      Failure::ServerUpdate,
+      Failure::CloudTranscription,
+    ] {
+      let gates = FeatureGates::default();
+      let binding = install(&gates, "a", AiUse::Unknown);
+      let (stop_tx, stop_rx) = mpsc::channel();
+      let (answer_tx, answer_rx) = mpsc::channel();
+      let aborted = Arc::new(AtomicBool::new(false));
+      let aborted_flag = Arc::clone(&aborted);
+
+      let (recorder, mut gate) = begin_capture_with(
+        Destination::Cloud,
+        false,
+        || true,
+        || dictation_cloud::check_before_capture(&gates, Some(&binding), false),
+        || Ok(StopOnDrop(stop_tx)),
+        |_| "worker-slot",
+        |_, _| -> Result<Live<FakeRecordingTranscriber>, Failure> {
+          panic!("live must never start on refusal without local model")
+        },
+        || {
+          AccessCheck::from_receiver(answer_rx, false, move || {
+            aborted_flag.store(true, Ordering::SeqCst);
+          })
+        },
+      )
+      .expect("unknown access opens recorder immediately");
+
+      gate.send(tone_at_dbfs(-20.0, 600, MODEL_SAMPLE_RATE));
+      answer_tx.send(Err(expected_failure)).unwrap();
+
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let err = gate.poll_access(&cancelled, |_, _| {
+        panic!("live must never start on refusal without local model")
+      });
+      let Err((failure, Some(recovered_setup))) = err else {
+        panic!("expected refusal failure with recovered setup");
+      };
+      assert_eq!(failure, expected_failure);
+      assert_eq!(recovered_setup, "worker-slot");
+      assert!(aborted.load(Ordering::SeqCst));
+
+      drop(recorder);
+      assert!(matches!(stop_rx.try_recv(), Ok(CaptureSignal::Stop)));
+    }
+  }
+
+  #[test]
+  fn known_refusal_without_local_model_never_opens_microphone() {
+    use crate::{
+      dictation_ai::tests::install,
+      feature_gate::{AiUse, FeatureGates},
+    };
+
+    for (role, expected) in [
+      (Some(AiUse::Withheld), Failure::AiNotPermitted),
+      (Some(AiUse::ServerUpdate), Failure::ServerUpdate),
+      (None, Failure::CloudTranscription),
+    ] {
+      let gates = FeatureGates::default();
+      let binding = role.map(|role| install(&gates, "a", role));
+      let opened = Cell::new(0usize);
+      let result = begin_capture_with(
+        Destination::Cloud,
+        false,
+        || true,
+        || dictation_cloud::check_before_capture(&gates, binding.as_ref(), false),
+        || {
+          opened.set(opened.get() + 1);
+          Ok(())
+        },
+        |()| (),
+        |(), _| -> Result<Live<FakeRecordingTranscriber>, Failure> {
+          panic!("live must not start on known refusal")
+        },
+        || panic!("background check must not spawn on known refusal"),
+      );
+      assert!(matches!(result, Err(failure) if failure == expected));
+      assert_eq!(
+        opened.get(),
+        0,
+        "microphone must never open for {expected:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn release_during_pending_check_closes_recorder_then_resolves_or_cancels() {
+    use crate::dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs};
+
+    // Case 1: Key released while check is still running; recorder closes before
+    // check answers Permitted, and all audio from before release reaches cloud.
+    let (stop_tx, stop_rx) = mpsc::channel();
+    let (answer_tx, answer_rx) = mpsc::channel();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let cloud_samples = Arc::new(Mutex::new(Vec::new()));
+    let local_samples = Arc::new(Mutex::new(Vec::new()));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut gate: LiveGate<FakeRecordingTranscriber, ()> = LiveGate::Pending {
+      check: AccessCheck::from_receiver(answer_rx, false, || {}),
+      setup: (),
+      buffered: Vec::new(),
+    };
+    let early = tone_at_dbfs(-20.0, 500, MODEL_SAMPLE_RATE);
+    gate.send(early.clone());
+
+    let closed_gate = stop_recording_for_finish(
+      (StopOnDrop(stop_tx), gate),
+      Ending::Key,
+      Keying::Held,
+      false,
+      StopRecordingHooks {
+        set_phase: |_| {},
+        release_trace: |_: &mut (
+          StopOnDrop,
+          LiveGate<FakeRecordingTranscriber, ()>,
+        )| {},
+        release_preview: || {},
+        run_tail: |_: &mut (StopOnDrop, LiveGate<FakeRecordingTranscriber, ()>)| {},
+        close_recorder: |(recorder, gate)| {
+          drop(recorder);
+          gate
+        },
+        restore_media: |_: &mut LiveGate<FakeRecordingTranscriber, ()>| {},
+        play_stop: |_| {},
+      },
+    );
+    // Microphone is already closed before the access check answers.
+    assert!(matches!(stop_rx.try_recv(), Ok(CaptureSignal::Stop)));
+    assert!(cloud_samples.lock().unwrap().is_empty());
+
+    answer_tx.send(Ok(Destination::Cloud)).unwrap();
+    let ResolvedLive::Running(live) =
+      closed_gate.resolve_for_finish(&cancelled, |(), initial| {
+        start_fake_live(
+          Arc::clone(&events),
+          Arc::clone(&cloud_samples),
+          Arc::clone(&local_samples),
+          Destination::Cloud,
+          false,
+          initial,
+          Arc::clone(&cancelled),
+        )
+      })
+    else {
+      panic!("expected running live after permitted answer");
+    };
+    let crate::dictation_live::FinishRun::Done(ended, _, _) =
+      live.finish_interruptible()
+    else {
+      panic!("expected finished transcription");
+    };
+    assert_eq!(ended, Ended::Text("cloud words".to_string()));
+    assert_eq!(cloud_samples.lock().unwrap().len(), 1);
+    assert_eq!(cloud_samples.lock().unwrap()[0].len(), early.len());
+
+    // Case 2: Cancel/Escape/sign-out while waiting for check after release
+    // aborts immediately without sending audio.
+    let (_never_tx, never_rx) = mpsc::channel();
+    let aborted = Arc::new(AtomicBool::new(false));
+    let aborted_flag = Arc::clone(&aborted);
+    let cancelled_after_release = Arc::new(AtomicBool::new(true));
+    let gate: LiveGate<FakeRecordingTranscriber, &'static str> = LiveGate::Pending {
+      check: AccessCheck::from_receiver(never_rx, false, move || {
+        aborted_flag.store(true, Ordering::SeqCst);
+      }),
+      setup: "worker-slot",
+      buffered: vec![BufferedInput::Stretch(early)],
+    };
+    let resolved = gate.resolve_for_finish(&cancelled_after_release, |_, _| {
+      panic!("live must not start when cancelled")
+    });
+    assert!(matches!(resolved, ResolvedLive::Cancelled("worker-slot")));
+    assert!(aborted.load(Ordering::SeqCst));
+  }
+
+  #[test]
+  fn second_tap_and_cancel_during_pending_check_do_not_block_engine_loop() {
+    use crate::dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs};
+
+    struct FakeActive {
+      id: DictationId,
+      keying: Keying,
+      recorder: StopOnDrop,
+      live: LiveGate<FakeRecordingTranscriber, ()>,
+    }
+
+    // Second tap (Action::Lock) arrives while access check is still pending:
+    // engine loop handles it immediately, and audio from before and after the
+    // second tap reaches the cloud once the check answers.
+    let (stop_tx, stop_rx) = mpsc::channel();
+    let (answer_tx, answer_rx) = mpsc::channel();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let cloud_samples = Arc::new(Mutex::new(Vec::new()));
+    let local_samples = Arc::new(Mutex::new(Vec::new()));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let id = DictationId::for_tests(1);
+    let mut active = Some(FakeActive {
+      id,
+      keying: Keying::Held,
+      recorder: StopOnDrop(stop_tx),
+      live: LiveGate::Pending {
+        check: AccessCheck::from_receiver(answer_rx, false, || {}),
+        setup: (),
+        buffered: Vec::new(),
+      },
+    });
+    active
+      .as_mut()
+      .unwrap()
+      .live
+      .send(tone_at_dbfs(-20.0, 400, MODEL_SAMPLE_RATE));
+
+    assert_eq!(
+      engine_wait(Opening::Pressed, active.as_ref().unwrap().live.is_pending()),
+      FIRST_AUDIO_POLL
+    );
+
+    let keep_running = step_engine_event(
+      Ok(Command::Key(id, Action::Lock, None)),
+      &mut active,
+      &mut (),
+      |a| a.id,
+      |_, _, _| panic!("lock must not end recording"),
+      |_, _| {},
+      |_, slot, _, action, _| {
+        let mut current = slot.take()?;
+        if action == Action::Lock {
+          current.keying = Keying::Locked;
+        }
+        Some(current)
+      },
+      |_, _, _, _| {},
+      |_, _, _, _| {},
+      |_, slot| slot.take(),
+    );
+    assert!(keep_running);
+    let current = active.as_mut().unwrap();
+    assert_eq!(current.keying, Keying::Locked);
+    assert!(current.live.is_pending());
+    current
+      .live
+      .send(tone_at_dbfs(-20.0, 400, MODEL_SAMPLE_RATE));
+    assert!(cloud_samples.lock().unwrap().is_empty());
+
+    // Now the check answers Permitted while hands-free recording is active.
+    answer_tx.send(Ok(Destination::Cloud)).unwrap();
+    let FakeActive { recorder, live, .. } = active.take().unwrap();
+    let live = live
+      .poll_access(&cancelled, |(), initial| {
+        start_fake_live(
+          Arc::clone(&events),
+          Arc::clone(&cloud_samples),
+          Arc::clone(&local_samples),
+          Destination::Cloud,
+          false,
+          initial,
+          Arc::clone(&cancelled),
+        )
+      })
+      .expect("permitted resolves pending live");
+    drop(recorder);
+    assert!(matches!(stop_rx.try_recv(), Ok(CaptureSignal::Stop)));
+    let LiveGate::Running(live) = live else {
+      panic!("expected running live");
+    };
+    let crate::dictation_live::FinishRun::Done(ended, _, _) =
+      live.finish_interruptible()
+    else {
+      panic!("expected finished transcription");
+    };
+    assert_eq!(ended, Ended::Text("cloud words".to_string()));
+    assert_eq!(
+      cloud_samples
+        .lock()
+        .unwrap()
+        .iter()
+        .map(Vec::len)
+        .sum::<usize>(),
+      tone_at_dbfs(-20.0, 800, MODEL_SAMPLE_RATE).len()
+    );
+
+    // Cancel (Escape / Discard / quit disconnect) while check is still pending:
+    // uses real `cancel_capture_with`: sets cancelled before StopOnDrop drops
+    // recorder, aborts check, and logs start once.
+    for event in [
+      Ok(Command::Key(id, Action::Cancel, None)),
+      Ok(Command::Discard),
+      Err(RecvTimeoutError::Disconnected),
+    ] {
+      let (stop_tx, stop_rx) = mpsc::channel();
+      let (_never_tx, never_rx) = mpsc::channel();
+      let aborted = Arc::new(AtomicBool::new(false));
+      let aborted_flag = Arc::clone(&aborted);
+      let cancel_flag = Arc::new(AtomicBool::new(false));
+      let start_logs = Cell::new(0usize);
+      let mut active = Some(FakeActive {
+        id,
+        keying: Keying::Held,
+        recorder: StopOnDrop(stop_tx),
+        live: LiveGate::Pending {
+          check: AccessCheck::from_receiver(never_rx, false, move || {
+            aborted_flag.store(true, Ordering::SeqCst);
+          }),
+          setup: (),
+          buffered: vec![BufferedInput::Stretch(tone_at_dbfs(
+            -20.0,
+            400,
+            MODEL_SAMPLE_RATE,
+          ))],
+        },
+      });
+      let mut ended_ids = Vec::new();
+      let expect_continue = !matches!(event, Err(RecvTimeoutError::Disconnected));
+      let still_running = step_engine_event(
+        event,
+        &mut active,
+        &mut ended_ids,
+        |a| a.id,
+        |_, current, end| {
+          assert_eq!(end, RecordingEnd::Cancel);
+          cancel_capture_with(
+            &cancel_flag,
+            current.recorder,
+            current.live,
+            |_, _| start_logs.set(start_logs.get() + 1),
+            || {},
+            |_| {},
+            || {},
+          );
+        },
+        |ids, ended_id| ids.push(ended_id),
+        |ids, slot, _, action, _| {
+          if let Some(end) = action_recording_end(action) {
+            end_recording_with(
+              slot,
+              end,
+              |a| a.id,
+              |current, _| {
+                cancel_capture_with(
+                  &cancel_flag,
+                  current.recorder,
+                  current.live,
+                  |_, _| start_logs.set(start_logs.get() + 1),
+                  || {},
+                  |_| {},
+                  || {},
+                );
+              },
+              |ended_id| ids.push(ended_id),
+            );
+          }
+          slot.take()
+        },
+        |_, _, _, _| {},
+        |_, _, _, _| {},
+        |_, slot| slot.take(),
+      );
+      assert_eq!(still_running, expect_continue);
+      assert!(active.is_none());
+      assert_eq!(ended_ids, vec![id]);
+      assert!(cancel_flag.load(Ordering::SeqCst));
+      assert!(aborted.load(Ordering::SeqCst));
+      assert_eq!(start_logs.get(), 1);
+      assert!(matches!(stop_rx.try_recv(), Ok(CaptureSignal::Stop)));
+    }
+  }
+
+  #[test]
+  fn stream_sound_state_distinguishes_waking_headset_silent_headset_and_awake_mic() {
+    use crate::dictation_audio::tone_at_dbfs;
+
+    let grace = dictation_preview::SOUND_WAIT_GRACE;
+    let zeros = vec![0.0_f32; 320];
+    let quiet_bt = tone_at_dbfs(-86.0, 20, 16_000);
+    let speech = tone_at_dbfs(-45.0, 20, 16_000);
+
+    // 1. Headset that sends zeros, then quiet profile-switch silence, then real sound.
+    let mut bt_tape = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "Headset".into(),
+        id: "bt".into(),
+        bluetooth: true,
+        built_in: false,
+      })),
+      ..Tape::default()
+    };
+    let bt_heard = AtomicBool::new(false);
+    let mut state = StreamSoundState::Awaiting;
+
+    bt_tape.observe(&zeros, &bt_heard);
+    bt_tape.samples.extend_from_slice(&zeros);
+    assert!(bt_tape.first_buffer_at.is_some());
+    assert!(bt_tape.first_sound_at.is_none());
+    assert!(!stream_hearing_sound(&bt_tape, Duration::from_millis(50)));
+    assert_eq!(state.step(false, Duration::from_millis(50), grace), None);
+
+    // Grace expires while still zeros -> calm row revealed.
+    assert_eq!(
+      state.step(false, grace, grace),
+      Some(StreamSoundAction::RevealWait)
+    );
+    assert_eq!(state, StreamSoundState::Revealed);
+
+    // Profile-switch noise at -86 dBFS sets first_sound_at (stream_signal),
+    // while Bluetooth audible gate stays waiting until speech (or cap).
+    bt_tape.observe(&quiet_bt, &bt_heard);
+    bt_tape.samples.extend_from_slice(&quiet_bt);
+    assert!(bt_tape.first_sound_at.is_some());
+    assert!(!stream_hearing_sound(&bt_tape, Duration::from_millis(500)));
+    assert_eq!(state.step(false, Duration::from_millis(500), grace), None);
+
+    // Real sound arrives -> live listening strip shown, in step with start cue.
+    bt_tape.observe(&speech, &bt_heard);
+    bt_tape.samples.extend_from_slice(&speech);
+    assert!(stream_hearing_sound(&bt_tape, Duration::from_millis(1_200)));
+    assert_eq!(
+      state.step(true, Duration::from_millis(1_200), grace),
+      Some(StreamSoundAction::SoundHeard)
+    );
+    assert_eq!(state, StreamSoundState::Heard);
+
+    // 2. Headset that never sends sound: never leaves Revealed, first_sound_at stays None.
+    let mut dead_tape = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "Silent Headset".into(),
+        id: "bt-dead".into(),
+        bluetooth: true,
+        built_in: false,
+      })),
+      ..Tape::default()
+    };
+    let dead_heard = AtomicBool::new(false);
+    let mut dead_state = StreamSoundState::Awaiting;
+    dead_tape.observe(&zeros, &dead_heard);
+    dead_tape.samples.extend_from_slice(&zeros);
+    assert!(dead_tape.first_buffer_at.is_some());
+    assert!(dead_tape.first_sound_at.is_none());
+    assert_eq!(
+      dead_state.step(false, grace, grace),
+      Some(StreamSoundAction::RevealWait)
+    );
+    assert!(!stream_hearing_sound(&dead_tape, Duration::from_secs(5)));
+    assert_eq!(dead_state.step(false, Duration::from_secs(5), grace), None);
+
+    // 3. Microphone awake at once: non-zero audio arrives before grace ->
+    // transitions directly to Heard without ever revealing the calm row.
+    let mut wired_tape = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "Built-in".into(),
+        id: "built-in".into(),
+        bluetooth: false,
+        built_in: true,
+      })),
+      ..Tape::default()
+    };
+    let wired_heard = AtomicBool::new(false);
+    let mut wired_state = StreamSoundState::Awaiting;
+    wired_tape.observe(&speech, &wired_heard);
+    wired_tape.samples.extend_from_slice(&speech);
+    assert!(wired_tape.first_buffer_at.is_some());
+    assert!(wired_tape.first_sound_at.is_some());
+    assert!(stream_hearing_sound(&wired_tape, Duration::from_millis(20)));
+    assert_eq!(
+      wired_state.step(true, Duration::from_millis(20), grace),
+      Some(StreamSoundAction::SoundHeard)
+    );
+    assert_eq!(wired_state, StreamSoundState::Heard);
+  }
+
+  #[test]
+  fn open_step_and_observe_use_one_source_across_both_cue_timings() {
+    use crate::dictation_audio::tone_at_dbfs;
+
+    let zeros = vec![0.0_f32; 320];
+    let speech = tone_at_dbfs(-45.0, 20, 16_000);
+    let fmt = Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    };
+
+    for timing in [CueTiming::AtHold, CueTiming::AfterFirstAudio] {
+      // 1. Silent Bluetooth at the hold: never notifies sound_heard, even on AtHold (Windows).
+      let mut bt_silent = Tape {
+        input: Some(Arc::new(InputDevice {
+          name: "Headset".into(),
+          id: "bt".into(),
+          bluetooth: true,
+          built_in: false,
+        })),
+        ..Tape::default()
+      };
+      let bt_heard = AtomicBool::new(false);
+      bt_silent.observe(&zeros, &bt_heard);
+      bt_silent.samples.extend_from_slice(&zeros);
+      let step = open_step(
+        Opening::Pressed,
+        OpeningEvent::HoldReached,
+        &bt_silent,
+        16_000 * 60,
+        Keying::Held,
+        Duration::from_millis(50),
+        timing,
+        false,
+      );
+      assert!(
+        !step.notify_sound_heard,
+        "silent Bluetooth must not clear calm row on {timing:?}"
+      );
+      if timing == CueTiming::AtHold {
+        assert_eq!(step.action, StartAction::SoundAndMedia);
+      }
+
+      // 2. Wired microphone with zeros at the hold: never notifies sound_heard on either timing.
+      let mut wired_zeros = Tape {
+        input: Some(Arc::new(InputDevice {
+          name: "Built-in".into(),
+          id: "wired".into(),
+          bluetooth: false,
+          built_in: true,
+        })),
+        ..Tape::default()
+      };
+      let wired_heard = AtomicBool::new(false);
+      wired_zeros.observe(&zeros, &wired_heard);
+      wired_zeros.samples.extend_from_slice(&zeros);
+      let step = open_step(
+        Opening::Pressed,
+        OpeningEvent::HoldReached,
+        &wired_zeros,
+        16_000 * 60,
+        Keying::Held,
+        Duration::from_millis(50),
+        timing,
+        false,
+      );
+      assert!(
+        !step.notify_sound_heard,
+        "wired zeros must not clear calm row on {timing:?}"
+      );
+
+      // 3. Awake Bluetooth headset (and after resume / switch where begin_format reset state):
+      //    observe records `audible` regardless of timing so stream_hearing_sound becomes true.
+      let mut bt_awake = Tape {
+        input: Some(Arc::new(InputDevice {
+          name: "Headset".into(),
+          id: "bt".into(),
+          bluetooth: true,
+          built_in: false,
+        })),
+        ..Tape::default()
+      };
+      let awake_heard = AtomicBool::new(false);
+      bt_awake.observe(&speech, &awake_heard);
+      bt_awake.samples.extend_from_slice(&speech);
+      assert!(bt_awake.audible, "observe must set audible on {timing:?}");
+      assert!(stream_hearing_sound(&bt_awake, Duration::from_millis(40)));
+      let step = open_step(
+        Opening::Pressed,
+        OpeningEvent::HoldReached,
+        &bt_awake,
+        16_000 * 60,
+        Keying::Held,
+        Duration::from_millis(40),
+        timing,
+        false,
+      );
+      assert!(step.notify_sound_heard);
+
+      // Simulate resume / switch: begin_format resets stream_signal & audible -> calm row;
+      // new real sound sets audible again -> stream_hearing_sound becomes true on both timings.
+      bt_awake.begin_format(fmt);
+      assert!(!stream_hearing_sound(&bt_awake, Duration::from_millis(40)));
+      let after_reopen = AtomicBool::new(false);
+      bt_awake.observe(&speech, &after_reopen);
+      bt_awake.samples.extend_from_slice(&speech);
+      assert!(bt_awake.audible);
+      assert!(stream_hearing_sound(&bt_awake, Duration::from_millis(40)));
+    }
+  }
+
+  #[test]
+  fn grace_counts_from_stream_playing_not_before_slow_open() {
+    let tape = Shared::default();
+    let fmt = Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    };
+    // The base is the start the tape itself took, so no clock runs in the test.
+    let opened_at = std::cell::Cell::new(None);
+    let slow_open = Duration::from_millis(250);
+    let started = start_stream_on_tape(
+      &tape,
+      fmt,
+      || {
+        opened_at.set(lock(&tape).stream_started);
+        Some("playing")
+      },
+      || opened_at.get().expect("the format opens before the stream") + slow_open,
+    );
+    assert_eq!(started, Some("playing"));
+    let (stream_started, stream_playing) = {
+      let guard = lock(&tape);
+      (
+        guard
+          .stream_started
+          .expect("stream_started set at begin_format"),
+        guard.stream_playing.expect("stream_playing set after play"),
+      )
+    };
+    // F2: Mac start cue's `stream_started` stays at format open (pre-slow-open),
+    // while `stream_playing` is stamped after `open_and_play` returns.
+    assert_eq!(Some(stream_started), opened_at.get());
+    assert_eq!(stream_playing, stream_started + slow_open);
+    // 50 ms after stream started playing is still inside the 120 ms grace window,
+    // even though 300 ms passed since `stream_started`.
+    let looked_at = stream_started + slow_open + Duration::from_millis(50);
+    let elapsed_since_playing = looked_at.duration_since(stream_playing);
+    let mut sound_state = StreamSoundState::Awaiting;
+    assert_eq!(
+      sound_state.step(
+        false,
+        elapsed_since_playing,
+        dictation_preview::SOUND_WAIT_GRACE
+      ),
+      None
+    );
+    assert_eq!(sound_state, StreamSoundState::Awaiting);
+  }
+
+  #[test]
+  fn real_cancel_tick_refusal_and_finish_log_start_once_set_cancelled_first_and_replay_in_order()
+   {
+    use crate::dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs};
+
+    // Guard that records whether `cancelled` was already true when the recorder dropped.
+    struct CheckingRecorder {
+      cancelled: Arc<AtomicBool>,
+      cancelled_before_drop: Arc<AtomicBool>,
+      stop: StopOnDrop,
+    }
+    impl Drop for CheckingRecorder {
+      fn drop(&mut self) {
+        self
+          .cancelled_before_drop
+          .store(self.cancelled.load(Ordering::SeqCst), Ordering::SeqCst);
+        let _ = &self.stop;
+      }
+    }
+
+    // 1. Real `cancel_capture_with`: sets cancelled before dropping recorder, logs start once.
+    {
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let cancelled_before_drop = Arc::new(AtomicBool::new(false));
+      let (stop_tx, stop_rx) = mpsc::channel();
+      let (_tx, rx) = mpsc::channel();
+      let aborted = Arc::new(AtomicBool::new(false));
+      let aborted_flag = Arc::clone(&aborted);
+      let start_logs = Cell::new(0usize);
+      let recovered = Cell::new(false);
+      let recorder = CheckingRecorder {
+        cancelled: Arc::clone(&cancelled),
+        cancelled_before_drop: Arc::clone(&cancelled_before_drop),
+        stop: StopOnDrop(stop_tx),
+      };
+      let live: LiveGate<FakeRecordingTranscriber, &'static str> = LiveGate::Pending {
+        check: AccessCheck::from_receiver(rx, false, move || {
+          aborted_flag.store(true, Ordering::SeqCst);
+        }),
+        setup: "worker",
+        buffered: vec![BufferedInput::Stretch(tone_at_dbfs(
+          -20.0,
+          400,
+          MODEL_SAMPLE_RATE,
+        ))],
+      };
+      cancel_capture_with(
+        &cancelled,
+        recorder,
+        live,
+        |_, stretches| {
+          assert_eq!(stretches, 1);
+          start_logs.set(start_logs.get() + 1);
+        },
+        || {},
+        |released| match released {
+          CancelledLive::Running(_) => panic!("was pending"),
+          CancelledLive::Pending(setup) => {
+            assert_eq!(setup, "worker");
+            recovered.set(true);
+          }
+        },
+        || {},
+      );
+      assert!(cancelled_before_drop.load(Ordering::SeqCst));
+      assert!(aborted.load(Ordering::SeqCst));
+      assert!(recovered.get());
+      assert_eq!(start_logs.get(), 1);
+      assert!(matches!(stop_rx.try_recv(), Ok(CaptureSignal::Stop)));
+    }
+
+    // 2. Real `poll_tick_access_with` (F3b): polls pending `LiveGate` refusal
+    //    through the real `tick()` teardown, sets cancelled before dropping
+    //    recorder, recovers worker slot, reports failure, and logs start once.
+    {
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let cancelled_before_drop = Arc::new(AtomicBool::new(false));
+      let (stop_tx, stop_rx) = mpsc::channel();
+      let (answer_tx, answer_rx) = mpsc::channel();
+      answer_tx.send(Err(Failure::AiNotPermitted)).unwrap();
+      let start_logs = Cell::new(0usize);
+      let reported = Cell::new(None);
+      let recovered = Cell::new(false);
+      let recorder = CheckingRecorder {
+        cancelled: Arc::clone(&cancelled),
+        cancelled_before_drop: Arc::clone(&cancelled_before_drop),
+        stop: StopOnDrop(stop_tx),
+      };
+      let live: LiveGate<FakeRecordingTranscriber, &'static str> = LiveGate::Pending {
+        check: AccessCheck::from_receiver(answer_rx, false, || {}),
+        setup: "worker",
+        buffered: vec![BufferedInput::Stretch(tone_at_dbfs(
+          -20.0,
+          400,
+          MODEL_SAMPLE_RATE,
+        ))],
+      };
+      let remaining = poll_tick_access_with(
+        live,
+        &cancelled,
+        recorder,
+        (),
+        |_, _| panic!("live must not start on refusal"),
+        |setup| {
+          assert_eq!(setup, "worker");
+          recovered.set(true);
+        },
+        |_| start_logs.set(start_logs.get() + 1),
+        || {},
+        |failure| reported.set(Some(failure)),
+        |_| {},
+      );
+      assert!(remaining.is_none());
+      assert!(cancelled_before_drop.load(Ordering::SeqCst));
+      assert!(recovered.get());
+      assert_eq!(reported.get(), Some(Failure::AiNotPermitted));
+      assert_eq!(start_logs.get(), 1);
+      assert!(matches!(stop_rx.try_recv(), Ok(CaptureSignal::Stop)));
+    }
+
+    // 3. Real `finish_live_gate_with`: logs start once, replays stretch + Rest + Resume
+    //    in exact order, then feeds final `last` audio last.
+    {
+      struct OrderedLocalTranscriber {
+        calls: Arc<Mutex<Vec<usize>>>,
+      }
+      impl Transcribe for OrderedLocalTranscriber {
+        fn cloud(&mut self, _: &[f32]) -> crate::dictation_live::CloudOutcome {
+          panic!("local only")
+        }
+        fn local(&mut self, samples: &[f32]) -> Option<String> {
+          let idx = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(samples.len());
+            calls.len()
+          };
+          Some(format!("part{idx}"))
+        }
+      }
+
+      let (answer_tx, answer_rx) = mpsc::channel();
+      answer_tx.send(Ok(Destination::Local)).unwrap();
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let calls = Arc::new(Mutex::new(Vec::new()));
+      let stretch1 = tone_at_dbfs(-20.0, 400, MODEL_SAMPLE_RATE);
+      let rest_samples = tone_at_dbfs(-20.0, 500, MODEL_SAMPLE_RATE);
+      let mut pre_seg = Segmenter::new(MODEL_SAMPLE_RATE);
+      let _ = pre_seg.push(&rest_samples);
+      let pre_resume_rest = pre_seg
+        .cut_for_resume()
+        .expect("pre-resume speech produces a Rest");
+      let rest_len = pre_resume_rest.samples.len();
+      let final_audio = tone_at_dbfs(-20.0, 600, MODEL_SAMPLE_RATE);
+
+      let mut gate: LiveGate<OrderedLocalTranscriber, ()> = LiveGate::Pending {
+        check: AccessCheck::from_receiver(answer_rx, true, || {}),
+        setup: (),
+        buffered: Vec::new(),
+      };
+      gate.send(stretch1.clone());
+      gate.send_rest(pre_resume_rest);
+      gate.resume();
+
+      let start_logs = Cell::new(0usize);
+      let mut mixer = ChannelMixer::new(1, MODEL_SAMPLE_RATE);
+      let segmenter = Segmenter::new(MODEL_SAMPLE_RATE);
+      let outcome = finish_live_gate_with(
+        gate,
+        &cancelled,
+        &final_audio,
+        &mut mixer,
+        segmenter,
+        |_| start_logs.set(start_logs.get() + 1),
+        |(), _| {
+          let transcriber = OrderedLocalTranscriber {
+            calls: Arc::clone(&calls),
+          };
+          let mut transcription =
+            Transcription::new(transcriber, Destination::Cloud, true);
+          transcription.use_local_fallback();
+          Live::start(transcription, MODEL_SAMPLE_RATE, Arc::clone(&cancelled))
+            .map_err(|_error| Failure::Transcription)
+        },
+      );
+      let FinishGateOutcome::Done(ended, _, tally) = outcome else {
+        panic!("expected finished transcription");
+      };
+      assert_eq!(start_logs.get(), 1);
+      assert!(tally.fell_back);
+      assert_eq!(ended, Ended::Text("part1 part2 part3".to_string()));
+      let lengths = calls.lock().unwrap().clone();
+      assert_eq!(
+        lengths,
+        vec![stretch1.len(), rest_len, final_audio.len()],
+        "buffered stretch, pre-resume rest, and final audio must arrive in order"
+      );
+    }
+  }
+
+  #[test]
+  fn replay_into_preserves_resume_boundary_for_stop_phrases() {
+    use crate::dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs};
+
+    struct StopPhraseLocalTranscriber;
+    impl Transcribe for StopPhraseLocalTranscriber {
+      fn cloud(&mut self, _: &[f32]) -> crate::dictation_live::CloudOutcome {
+        panic!("local only")
+      }
+      fn local(&mut self, _: &[f32]) -> Option<String> {
+        Some("stop dictating".to_string())
+      }
+    }
+
+    let (answer_tx, answer_rx) = mpsc::channel();
+    answer_tx.send(Ok(Destination::Local)).unwrap();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut gate: LiveGate<StopPhraseLocalTranscriber, ()> = LiveGate::Pending {
+      check: AccessCheck::from_receiver(answer_rx, true, || {}),
+      setup: (),
+      buffered: Vec::new(),
+    };
+    // Pre-resume stretch says the stop phrase, followed by a resume boundary.
+    gate.send(tone_at_dbfs(-20.0, 500, MODEL_SAMPLE_RATE));
+    gate.resume();
+
+    let live = gate
+      .poll_access(&cancelled, |(), _| {
+        let mut transcription =
+          Transcription::new(StopPhraseLocalTranscriber, Destination::Cloud, true)
+            .listening_for(vec!["stop dictating".to_string()]);
+        transcription.use_local_fallback();
+        Live::start(transcription, MODEL_SAMPLE_RATE, Arc::clone(&cancelled))
+          .map_err(|_error| Failure::Transcription)
+      })
+      .expect("resolves to running");
+    let LiveGate::Running(live) = live else {
+      panic!("expected running live");
+    };
+    // Ask at a pause after the resume: because `replay_into` called
+    // `live.resume()`, the pre-resume stop phrase must NOT trigger `stop_heard`.
+    live.pause(Duration::from_secs(2));
+    live.sync();
+    assert!(
+      !live.stop_heard(),
+      "pre-resume stop phrase must not match once live.resume() is replayed"
+    );
+    drop(live.cancel());
+  }
+
+  #[test]
+  fn resume_runs_capture_boundary_and_preview_before_sending_signal() {
+    use crate::dictation_audio::{MODEL_SAMPLE_RATE, tone_at_dbfs};
+
+    struct StopPhraseTranscriber;
+    impl Transcribe for StopPhraseTranscriber {
+      fn cloud(&mut self, _: &[f32]) -> crate::dictation_live::CloudOutcome {
+        panic!("local only")
+      }
+      fn local(&mut self, _: &[f32]) -> Option<String> {
+        Some("stop dictating".to_string())
+      }
+    }
+
+    let id = DictationId::for_tests(51);
+    let mut preview = dictation_preview::Preview::default();
+    preview.start_session(id, true);
+    preview.lock(Some("fn".to_string()));
+    assert!(!preview.snapshot().paused);
+    assert!(!preview.snapshot().awaiting_sound);
+
+    let mut keying = Keying::Pausing;
+    let mut pending = Some(PauseRequest::Resume);
+    let mut opening = Opening::Begun;
+    let mut bt_start = None;
+    let tape = Shared::default();
+    let (signal, preview_paused) = advance_pause_and_opening(
+      &mut keying,
+      &mut pending,
+      true,
+      &mut opening,
+      &mut bt_start,
+      &tape,
+      CueTiming::AfterFirstAudio,
+    );
+    assert_eq!(preview_paused, None);
+    assert_eq!(keying, Keying::Resuming);
+    let signal = signal.expect("queued resume produces CaptureSignal::Resume");
+
+    // Pre-pause speech is still held in the segmenter and would transcribe as
+    // the stop phrase unless `resume_stop_phrases` runs BEFORE the Resume
+    // signal is sent to the capture thread.
+    let mut segmenter = Segmenter::new(MODEL_SAMPLE_RATE);
+    let _ = segmenter.push(&tone_at_dbfs(-20.0, 500, MODEL_SAMPLE_RATE));
+    assert!(segmenter.holds_speech());
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut transcription =
+      Transcription::new(StopPhraseTranscriber, Destination::Local, true)
+        .listening_for(vec!["stop dictating".to_string()]);
+    transcription.use_local_fallback();
+    let live = Live::start(transcription, MODEL_SAMPLE_RATE, Arc::clone(&cancelled))
+      .expect("live starts");
+    let segmenter = std::cell::RefCell::new(segmenter);
+    let live = std::cell::RefCell::new(live);
+    let preview = std::cell::RefCell::new(preview);
+    let (stop_tx, stop_rx) = mpsc::channel();
+
+    let sent = dispatch_pause_signal(
+      keying,
+      signal,
+      || {
+        resume_stop_phrases(&mut segmenter.borrow_mut(), &mut live.borrow_mut(), true);
+      },
+      || {
+        preview.borrow_mut().resuming();
+      },
+      |signal| {
+        // At the moment the capture thread receives Resume and can reopen the
+        // microphone, the pre-pause segmenter must already be drained, the
+        // preview must already show the calm row, and the stop-phrase boundary
+        // in `Live` must already have moved past pre-pause speech.
+        assert!(
+          !segmenter.borrow().holds_speech(),
+          "pre-pause speech must be flushed before Resume signal is sent"
+        );
+        assert!(
+          preview.borrow().snapshot().awaiting_sound,
+          "preview must enter calm row before Resume signal is sent"
+        );
+        let live_ref = live.borrow();
+        live_ref.pause(Duration::from_secs(2));
+        live_ref.sync();
+        assert!(
+          !live_ref.stop_heard(),
+          "stop-phrase boundary must advance before Resume signal is sent"
+        );
+        stop_tx.send(signal).is_ok()
+      },
+    );
+    assert!(sent);
+    assert!(matches!(stop_rx.try_recv(), Ok(CaptureSignal::Resume)));
+    drop(live.into_inner().cancel());
+  }
+
+  #[test]
+  fn account_change_between_answer_and_use_never_sends_to_cloud() {
+    use crate::{
+      dictation_ai::tests::{decision, install},
+      feature_gate::{AccountDecision, AiUse, DesktopFeature, FeatureGates},
+    };
+
+    let install_cloud = |gates: &FeatureGates, ns: &str, role: AiUse| {
+      let binding = install(gates, ns, role);
+      let mut granted = decision(ns, role);
+      let AccountDecision::Answered { enabled, .. } = &mut granted else {
+        unreachable!();
+      };
+      enabled.insert(DesktopFeature::DictationCloud);
+      gates.install(binding.0, granted).unwrap();
+      binding
+    };
+
+    // 1. Permitted with matching binding continues as Cloud.
+    let gates = FeatureGates::default();
+    let binding = install_cloud(&gates, "a", AiUse::Permitted);
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::KnownAtPress,
+        &gates,
+        Some(&binding),
+        false,
+      ),
+      Ok(Destination::Cloud)
+    );
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::ResolvedFromPending,
+        &gates,
+        Some(&binding),
+        false,
+      ),
+      Ok(Destination::Cloud)
+    );
+
+    // 2. F1: Unknown with a MATCHING binding continues as Cloud when access was
+    //    already KnownAtPress, but NOT when it was ResolvedFromPending.
+    let _unknown = install_cloud(&gates, "a", AiUse::Unknown);
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::KnownAtPress,
+        &gates,
+        Some(&binding),
+        false,
+      ),
+      Ok(Destination::Cloud)
+    );
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::ResolvedFromPending,
+        &gates,
+        Some(&binding),
+        false,
+      ),
+      Err(Failure::CloudTranscription)
+    );
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::ResolvedFromPending,
+        &gates,
+        Some(&binding),
+        true,
+      ),
+      Ok(Destination::Local)
+    );
+
+    // 3. F1: Withheld and ServerUpdate report their own failures (never CloudTranscription).
+    let _withheld = install_cloud(&gates, "a", AiUse::Withheld);
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::KnownAtPress,
+        &gates,
+        Some(&binding),
+        false,
+      ),
+      Err(Failure::AiNotPermitted)
+    );
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::KnownAtPress,
+        &gates,
+        Some(&binding),
+        true,
+      ),
+      Ok(Destination::Local)
+    );
+    let _update = install_cloud(&gates, "a", AiUse::ServerUpdate);
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::KnownAtPress,
+        &gates,
+        Some(&binding),
+        false,
+      ),
+      Err(Failure::ServerUpdate)
+    );
+
+    // 4. Account switch / sign-out between answer and use never starts Cloud.
+    gates.invalidate();
+    gates.finish_account_change();
+    let _other = install_cloud(&gates, "b", AiUse::Permitted);
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::KnownAtPress,
+        &gates,
+        Some(&binding),
+        false,
+      ),
+      Err(Failure::CloudTranscription)
+    );
+    assert_eq!(
+      recheck_destination_for_start(
+        Destination::Cloud,
+        StartOrigin::KnownAtPress,
+        &gates,
+        Some(&binding),
+        true,
+      ),
+      Ok(Destination::Local)
     );
   }
 }

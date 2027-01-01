@@ -180,6 +180,71 @@ impl Destination {
   }
 }
 
+/// Synchronous pre-capture access decision for cloud dictation.
+///
+/// Only `AiUse::Unknown` requires a network refresh; every other decision is
+/// already known and never delays opening the microphone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureAccess {
+  /// Access is already known: start immediately with this destination.
+  Known(Destination),
+  /// Access is `AiUse::Unknown`: open the microphone first and run
+  /// [`before_capture`] beside it while audio waits in memory.
+  Pending,
+}
+
+/// Checks cached feature-gate state synchronously before opening the
+/// microphone. Returns `Err` only for known refusals when no local fallback
+/// model exists, so the microphone never opens for a known refusal.
+pub(crate) fn check_before_capture(
+  gates: &FeatureGates,
+  binding: Option<&Binding>,
+  local_fallback: bool,
+) -> Result<CaptureAccess, Failure> {
+  use crate::feature_gate::AiUse;
+
+  let Some(binding) = binding else {
+    return if local_fallback {
+      Ok(CaptureAccess::Known(Destination::Local))
+    } else {
+      Err(Failure::CloudTranscription)
+    };
+  };
+  match gates.dictation_ai(binding, false) {
+    Some(AiUse::Permitted) => {
+      if gates.dictation_ai(binding, true) == Some(AiUse::Permitted) {
+        Ok(CaptureAccess::Known(Destination::Cloud))
+      } else if local_fallback {
+        Ok(CaptureAccess::Known(Destination::Local))
+      } else {
+        Err(Failure::CloudTranscription)
+      }
+    }
+    Some(AiUse::Unknown) => Ok(CaptureAccess::Pending),
+    Some(AiUse::ServerUpdate) => {
+      if local_fallback {
+        Ok(CaptureAccess::Known(Destination::Local))
+      } else {
+        Err(Failure::ServerUpdate)
+      }
+    }
+    Some(AiUse::Withheld) => {
+      if local_fallback {
+        Ok(CaptureAccess::Known(Destination::Local))
+      } else {
+        Err(Failure::AiNotPermitted)
+      }
+    }
+    None => {
+      if local_fallback {
+        Ok(CaptureAccess::Known(Destination::Local))
+      } else {
+        Err(Failure::CloudTranscription)
+      }
+    }
+  }
+}
+
 /// Decide before opening the microphone. Only ordinary dictation has
 /// an automatic fallback to an installed model. Transcribe uses exactly
 /// the model the speaker confirmed in its window.
@@ -2034,6 +2099,80 @@ mod tests {
       default_model_id: default.map(ToString::to_string),
       unavailable: None,
     }
+  }
+
+  #[test]
+  fn check_before_capture_returns_pending_only_when_unknown_and_rejects_known_refusals()
+  {
+    use crate::{dictation_ai::tests::install, feature_gate::AiUse};
+
+    let gates = FeatureGates::default();
+
+    // Known refusals without a local model fail immediately (mic never opens).
+    let withheld = install(&gates, "a", AiUse::Withheld);
+    assert_eq!(
+      check_before_capture(&gates, Some(&withheld), false),
+      Err(Failure::AiNotPermitted)
+    );
+    assert_eq!(
+      check_before_capture(&gates, Some(&withheld), true),
+      Ok(CaptureAccess::Known(Destination::Local))
+    );
+
+    let update = install(&gates, "a", AiUse::ServerUpdate);
+    assert_eq!(
+      check_before_capture(&gates, Some(&update), false),
+      Err(Failure::ServerUpdate)
+    );
+    assert_eq!(
+      check_before_capture(&gates, Some(&update), true),
+      Ok(CaptureAccess::Known(Destination::Local))
+    );
+
+    // No account binding is a known refusal without a local model.
+    assert_eq!(
+      check_before_capture(&gates, None, false),
+      Err(Failure::CloudTranscription)
+    );
+    assert_eq!(
+      check_before_capture(&gates, None, true),
+      Ok(CaptureAccess::Known(Destination::Local))
+    );
+
+    // Unknown is the only state that defers to a background check beside the mic.
+    let unknown = install(&gates, "a", AiUse::Unknown);
+    assert_eq!(
+      check_before_capture(&gates, Some(&unknown), false),
+      Ok(CaptureAccess::Pending)
+    );
+    assert_eq!(
+      check_before_capture(&gates, Some(&unknown), true),
+      Ok(CaptureAccess::Pending)
+    );
+
+    // Permitted without DictationCloud feature is known refused / local fallback.
+    let role_only = install(&gates, "a", AiUse::Permitted);
+    assert_eq!(
+      check_before_capture(&gates, Some(&role_only), false),
+      Err(Failure::CloudTranscription)
+    );
+    assert_eq!(
+      check_before_capture(&gates, Some(&role_only), true),
+      Ok(CaptureAccess::Known(Destination::Local))
+    );
+
+    // Permitted with DictationCloud feature is known Cloud (no wait).
+    let mut granted = crate::dictation_ai::tests::decision("a", AiUse::Permitted);
+    let crate::feature_gate::AccountDecision::Answered { enabled, .. } = &mut granted
+    else {
+      unreachable!()
+    };
+    enabled.insert(DesktopFeature::DictationCloud);
+    gates.install(role_only.0, granted).unwrap();
+    assert_eq!(
+      check_before_capture(&gates, Some(&role_only), false),
+      Ok(CaptureAccess::Known(Destination::Cloud))
+    );
   }
 
   #[tokio::test]

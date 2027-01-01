@@ -40,6 +40,12 @@ const MENU_HEIGHT: f64 = 280.0;
 const GAP: f64 = 6.0;
 /// Between the panel and the edge of the screen.
 const MARGIN: f64 = 8.0;
+/// Grace window before showing the calm waiting row on a new recording.
+/// Awake built-in/USB microphones deliver their first real sound in ~10–40 ms
+/// (well under 120 ms), so they appear directly in the listening strip without
+/// flashing the calm row; waking Bluetooth headsets (1.1–1.7 s) show the calm
+/// row after 120 ms until real sound arrives.
+pub(crate) const SOUND_WAIT_GRACE: Duration = Duration::from_millis(120);
 
 /// Where a dictation is, as the panel shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -127,6 +133,10 @@ pub struct PreviewSnapshot {
   pub finish_key: Option<String>,
   /// The input device that is currently producing no sound.
   pub no_sound_device: Option<String>,
+  /// Waiting for the first real sound of this recording (or after a microphone
+  /// switch or resume from pause). While true, the bar and card show the calm
+  /// single row of dots and no listening label.
+  pub awaiting_sound: bool,
   /// Whether stella AI is currently not answering and audio waits.
   pub cloud_waiting: bool,
   pub cancel: CancelPrompt,
@@ -143,6 +153,14 @@ struct TapHint {
   /// On the hint clock, which starts with the first tap.
   due: Duration,
   pointer: u64,
+}
+
+/// Progress of the active dictation's first-sound wait when reported by the
+/// capture thread before `dictation_preview::start` runs for the same id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EarlySound {
+  Revealed,
+  Heard,
 }
 
 /// What the panel shows for the dictation in progress. Pure: the engine and
@@ -164,6 +182,13 @@ pub struct Preview {
   password: PasswordBlock,
   /// The cleanup the panel shows, and whose Escape it may offer.
   cleanup: Option<CleanupId>,
+  /// True during [`SOUND_WAIT_GRACE`] at the start of a recording while
+  /// `awaiting_sound` is still true, so an awake microphone never flashes the
+  /// calm row before its first real sound arrives.
+  sound_grace: bool,
+  /// First-sound progress that arrived from the capture thread before
+  /// `start_session` ran for the same dictation id.
+  early_sound: Option<(DictationId, EarlySound)>,
 }
 
 /// A password field was focused during this dictation: transcript text
@@ -249,13 +274,70 @@ impl Preview {
     }
   }
 
-  fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
+  pub(crate) fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
+    let same_hint = self.hint.filter(|hint| hint.id == id);
     self.start();
+    self.hint = same_hint;
     self.snapshot.floating = floating;
     self.snapshot.id = Some(id);
     self.snapshot.icon = None;
     self.floating_position = None;
     true
+  }
+
+  /// Marks this recording as waiting for its first real sound, applying any
+  /// early progress the capture thread already reported for `id`, or holding
+  /// the window back during [`SOUND_WAIT_GRACE`] otherwise.
+  fn await_sound(&mut self, id: DictationId) -> bool {
+    if !matches!(self.snapshot.stage, Stage::Listening | Stage::Locked) {
+      return false;
+    }
+    let early = self
+      .early_sound
+      .take()
+      .filter(|(early_id, _)| *early_id == id)
+      .map(|(_, progress)| progress);
+    let (awaiting, grace) = match early {
+      Some(EarlySound::Heard) => (false, false),
+      Some(EarlySound::Revealed) => (true, false),
+      None => (true, true),
+    };
+    let changed = self.snapshot.awaiting_sound != awaiting || self.sound_grace != grace;
+    self.snapshot.awaiting_sound = awaiting;
+    self.sound_grace = grace;
+    changed
+  }
+
+  /// Ends the startup grace window while still awaiting sound so the calm row
+  /// becomes visible for a waking microphone. If `start_session` has not run
+  /// yet for `id`, records `Revealed` so `await_sound` applies it on arrival.
+  fn reveal_sound_wait(&mut self, id: DictationId) -> bool {
+    if self.snapshot.id != Some(id) {
+      if !matches!(self.early_sound, Some((early_id, EarlySound::Heard)) if early_id == id)
+      {
+        self.early_sound = Some((id, EarlySound::Revealed));
+      }
+      return false;
+    }
+    if !self.sound_grace {
+      return false;
+    }
+    self.sound_grace = false;
+    true
+  }
+
+  /// First real sound arrived on the active stream: leave the calm row and
+  /// show the live listening strip. If `start_session` has not run yet for
+  /// `id`, records `Heard` so `await_sound` skips the calm row on arrival.
+  fn sound_heard(&mut self, id: DictationId) -> bool {
+    if self.snapshot.id != Some(id) {
+      self.early_sound = Some((id, EarlySound::Heard));
+      return false;
+    }
+    let changed = self.snapshot.awaiting_sound || self.sound_grace;
+    self.snapshot.awaiting_sound = false;
+    self.sound_grace = false;
+    changed
   }
 
   /// The status-icon preview waits for text. The floating meter starts immediately.
@@ -329,6 +411,14 @@ impl Preview {
   /// A reused window must not flash on its previous display while the
   /// new recording resolves its destination.
   fn ready(&self) -> bool {
+    if self.sound_grace
+      && self.snapshot.awaiting_sound
+      && self.snapshot.no_sound_device.is_none()
+      && self.snapshot.cancel == CancelPrompt::Hidden
+      && matches!(self.snapshot.stage, Stage::Listening | Stage::Locked)
+    {
+      return false;
+    }
     self.visible() && (!self.snapshot.floating || self.floating_position.is_some())
   }
 
@@ -370,7 +460,13 @@ impl Preview {
     }
     self.switching = false;
     match outcome {
-      Ok(()) => self.no_sound(None),
+      Ok(()) => {
+        let cleared = self.no_sound(None);
+        let awaiting = !self.snapshot.awaiting_sound || self.sound_grace;
+        self.snapshot.awaiting_sound = true;
+        self.sound_grace = false;
+        cleared || awaiting
+      }
       Err(failure) => {
         self.snapshot.switch_failure = Some(failure);
         true
@@ -383,8 +479,25 @@ impl Preview {
       return false;
     }
     self.snapshot.paused = paused;
+    self.snapshot.awaiting_sound = !paused;
+    self.sound_grace = false;
     self.no_sound(None);
     true
+  }
+
+  /// Resuming while a pause was still closing (`paused` was never announced):
+  /// show the calm row until the reopened microphone delivers real sound.
+  pub(crate) fn resuming(&mut self) -> bool {
+    if !self.hands_free() {
+      return false;
+    }
+    let changed =
+      self.snapshot.paused || !self.snapshot.awaiting_sound || self.sound_grace;
+    self.snapshot.paused = false;
+    self.snapshot.awaiting_sound = true;
+    self.sound_grace = false;
+    let cleared = self.no_sound(None);
+    changed || cleared
   }
 
   /// A long dictation's first cancel: the panel asks for a second. Shown
@@ -509,6 +622,9 @@ impl Preview {
     self.hint = None;
     self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
+    self.snapshot.awaiting_sound = false;
+    self.sound_grace = false;
+    self.early_sound = None;
     let waiting = std::mem::replace(&mut self.snapshot.cloud_waiting, false);
     let prompt = self.set_cancel(CancelPrompt::Hidden);
     self.set(Stage::Hidden, String::new()) || prompt || waiting
@@ -536,6 +652,7 @@ impl Preview {
   /// reactive audio levels.
   pub fn accepts_level(&self) -> bool {
     !self.snapshot.paused
+      && !self.snapshot.awaiting_sound
       && self.visible()
       && matches!(self.snapshot.stage, Stage::Listening | Stage::Locked)
   }
@@ -563,6 +680,10 @@ impl Preview {
     }
     if stage != Stage::Locked {
       self.snapshot.paused = false;
+    }
+    if !matches!(stage, Stage::Listening | Stage::Locked) {
+      self.snapshot.awaiting_sound = false;
+      self.sound_grace = false;
     }
     self.snapshot.stage = stage;
     self.snapshot.text = text;
@@ -740,7 +861,11 @@ pub fn start(
   id: DictationId,
 ) {
   let floating = dictation::floating(app);
-  apply(app, |preview| preview.start_session(id, floating));
+  apply(app, |preview| {
+    let started = preview.start_session(id, floating);
+    let awaiting = preview.await_sound(id);
+    started || awaiting
+  });
   if !floating {
     return;
   }
@@ -784,6 +909,24 @@ pub fn start(
       });
     }
   });
+}
+
+pub(crate) fn reveal_sound_wait(
+  app: &AppHandle,
+  id: DictationId,
+  cancelled: &AtomicBool,
+) {
+  if cancelled.load(Ordering::SeqCst) {
+    return;
+  }
+  apply(app, |preview| preview.reveal_sound_wait(id));
+}
+
+pub(crate) fn sound_heard(app: &AppHandle, id: DictationId, cancelled: &AtomicBool) {
+  if cancelled.load(Ordering::SeqCst) {
+    return;
+  }
+  apply(app, |preview| preview.sound_heard(id));
 }
 
 pub(crate) fn no_sound(
@@ -840,6 +983,10 @@ pub fn finish_key(app: &AppHandle, key: Option<String>) {
 
 pub fn paused(app: &AppHandle, paused: bool) {
   apply(app, |preview| preview.paused(paused));
+}
+
+pub fn resuming(app: &AppHandle) {
+  apply(app, Preview::resuming);
 }
 
 pub fn ask_cancel(app: &AppHandle) {
@@ -911,31 +1058,41 @@ pub fn level(app: &AppHandle, dbfs: f32) {
 }
 
 /// Paces the password-field check between transcription results: every
-/// [`PASSWORD_CHECK_TICKS`] ticks of the recording loop while the panel
-/// shows, and never while it is hidden, since reading focus waits on the
-/// main thread.
+/// [`PASSWORD_CHECK_INTERVAL`] while the panel shows, regardless of engine
+/// tick rate (10 ms while awaiting audio/access vs 100 ms normally), and
+/// never while it is hidden, since reading focus waits on the main thread.
 #[derive(Debug, Default)]
 pub struct PasswordWatch {
-  ticks: u32,
+  /// The first tick; the times below count from it.
+  first_tick: Option<Instant>,
+  next_check: Option<Duration>,
 }
 
-/// At the recording loop's 100 ms tick, a check every 300 ms.
-const PASSWORD_CHECK_TICKS: u32 = 3;
+/// From the tick that first sees the panel to the first check.
+const PASSWORD_FIRST_CHECK: Duration = Duration::from_millis(200);
+/// Between checks while the panel shows.
+const PASSWORD_CHECK_INTERVAL: Duration = Duration::from_millis(300);
 
 impl PasswordWatch {
-  /// Called once per tick; whether to check now.
+  /// Called once per tick; whether to check now. `Instant` never goes back.
+  /// Time asleep may count or not, by system: a check then comes at the next
+  /// tick or after what was left of the wait, never later than that.
   pub fn due(&mut self, showing: bool) -> bool {
+    let first_tick = *self.first_tick.get_or_insert_with(Instant::now);
+    self.due_at(showing, first_tick.elapsed())
+  }
+
+  fn due_at(&mut self, showing: bool, now: Duration) -> bool {
     if !showing {
-      self.ticks = 0;
+      self.next_check = None;
       return false;
     }
-    self.ticks += 1;
-    if self.ticks >= PASSWORD_CHECK_TICKS {
-      self.ticks = 0;
-      true
-    } else {
-      false
+    let next_check = *self.next_check.get_or_insert(now + PASSWORD_FIRST_CHECK);
+    if now < next_check {
+      return false;
     }
+    self.next_check = Some(now + PASSWORD_CHECK_INTERVAL);
+    true
   }
 }
 
@@ -2100,25 +2257,71 @@ mod tests {
     let mut watch = PasswordWatch::default();
     preview.start();
     preview.text("dear sir");
-    // No new result arrives; the watch checks while the panel shows.
-    let checks = (0..6).filter(|_| watch.due(preview.visible())).count();
+    // Even at 10 ms ticks (while awaiting audio or access), checks stay paced at 300 ms.
+    let checks = (0..61)
+      .filter(|tick| watch.due_at(preview.visible(), Duration::from_millis(tick * 10)))
+      .count();
     assert_eq!(checks, 2);
     assert!(preview.block());
     assert!(!preview.visible());
     // Hidden, the watch stops asking, and later text stays hidden.
-    assert!(!(0..10).any(|_| watch.due(preview.visible())));
+    assert!(!(0..10).any(|tick| {
+      watch.due_at(preview.visible(), Duration::from_millis(700 + tick * 100))
+    }));
     assert!(!preview.text("dear sir, my password"));
     assert!(!preview.visible());
+  }
+
+  /// When the watch checks, for looks at these milliseconds with the panel shown.
+  fn checks_at(watch: &mut PasswordWatch, looks: &[u64]) -> Vec<u64> {
+    looks
+      .iter()
+      .copied()
+      .filter(|at| watch.due_at(true, Duration::from_millis(*at)))
+      .collect()
+  }
+
+  #[test]
+  fn the_watch_checks_at_the_same_times_as_every_third_100_ms_tick() {
+    let ticks: Vec<u64> = (0..12).map(|tick| tick * 100).collect();
+    assert_eq!(
+      checks_at(&mut PasswordWatch::default(), &ticks),
+      [200, 500, 800, 1_100]
+    );
+  }
+
+  #[test]
+  fn the_watch_checks_at_the_edge_and_not_before() {
+    let mut watch = PasswordWatch::default();
+    assert_eq!(checks_at(&mut watch, &[0, 199, 200, 201]), [200]);
+    assert_eq!(checks_at(&mut watch, &[499, 500, 501]), [500]);
+    // A look just over the edge checks too, and the next wait counts from it.
+    assert_eq!(
+      checks_at(&mut watch, &[799, 801, 1_100, 1_101]),
+      [801, 1_101]
+    );
+  }
+
+  #[test]
+  fn a_late_first_look_waits_no_longer_and_a_long_gap_checks_at_once() {
+    let mut watch = PasswordWatch::default();
+    assert_eq!(checks_at(&mut watch, &[5_000, 5_199, 5_200]), [5_200]);
+    // A busy or sleeping computer: one check at the next look, then the usual pace.
+    assert_eq!(
+      checks_at(&mut watch, &[3_600_000, 3_600_299, 3_600_300]),
+      [3_600_000, 3_600_300]
+    );
   }
 
   #[test]
   fn the_watch_starts_over_each_time_the_panel_appears() {
     let mut watch = PasswordWatch::default();
-    assert!(!watch.due(true));
-    assert!(!watch.due(false));
-    assert!(!watch.due(true));
-    assert!(!watch.due(true));
-    assert!(watch.due(true));
+    assert!(checks_at(&mut watch, &[0, 190]).is_empty());
+    assert!(!watch.due_at(false, Duration::from_millis(195)));
+    assert_eq!(checks_at(&mut watch, &[300, 499, 500]), [500]);
+    // Hidden right after a check, it starts over the same way.
+    assert!(!watch.due_at(false, Duration::from_millis(510)));
+    assert_eq!(checks_at(&mut watch, &[900, 1_099, 1_100]), [1_100]);
   }
 
   #[test]
@@ -2540,5 +2743,139 @@ mod tests {
     assert!(preview.visible());
     assert!(preview.block());
     assert!(!preview.visible());
+  }
+
+  #[test]
+  fn awake_microphone_skips_calm_row_and_waking_headset_shows_it_until_sound() {
+    let id = DictationId::for_tests(21);
+    let make_pos = || FloatingPosition {
+      area: area(0., 0., 800., 600.),
+      origin: LogicalPosition::new(0., 0.),
+      file: String::new(),
+    };
+
+    // 1. Start before heard (awake mic): never shows calm row.
+    let mut awake = Preview::default();
+    awake.start_session(id, true);
+    awake.floating_position = Some(make_pos());
+    assert!(awake.await_sound(id));
+    assert!(!awake.ready(), "held back during grace window");
+    assert!(awake.snapshot.awaiting_sound);
+    assert!(!awake.accepts_level());
+    assert!(awake.sound_heard(id));
+    assert!(awake.ready());
+    assert!(!awake.snapshot.awaiting_sound);
+    assert!(awake.accepts_level());
+
+    // 2. Heard BEFORE start_session (capture thread raced ahead of preview::start).
+    let mut early_heard = Preview::default();
+    assert!(!early_heard.sound_heard(id));
+    early_heard.start_session(id, true);
+    early_heard.floating_position = Some(make_pos());
+    early_heard.await_sound(id);
+    assert!(
+      early_heard.ready(),
+      "already heard before start -> ready immediately"
+    );
+    assert!(!early_heard.snapshot.awaiting_sound);
+    assert!(early_heard.accepts_level());
+
+    // 3. Grace over (reveal) BEFORE start_session.
+    let mut early_reveal = Preview::default();
+    assert!(!early_reveal.reveal_sound_wait(id));
+    early_reveal.start_session(id, true);
+    early_reveal.floating_position = Some(make_pos());
+    assert!(early_reveal.await_sound(id));
+    assert!(
+      early_reveal.ready(),
+      "grace already over before start -> calm row visible"
+    );
+    assert!(early_reveal.snapshot.awaiting_sound);
+    assert!(!early_reveal.accepts_level());
+    assert!(early_reveal.sound_heard(id));
+    assert!(!early_reveal.snapshot.awaiting_sound);
+
+    // 4. Start before reveal (cold Bluetooth headset): grace expires -> calm row -> sound.
+    let mut headset = Preview::default();
+    headset.start_session(id, true);
+    headset.floating_position = Some(make_pos());
+    assert!(headset.await_sound(id));
+    assert!(!headset.ready());
+    assert!(headset.reveal_sound_wait(id));
+    assert!(headset.ready(), "calm row becomes visible after grace");
+    assert!(headset.snapshot.awaiting_sound);
+    assert!(!headset.accepts_level());
+    assert!(headset.sound_heard(id));
+    assert!(headset.ready());
+    assert!(!headset.snapshot.awaiting_sound);
+    assert!(headset.accepts_level());
+
+    // 5. Headset that never sends sound: warning still appears.
+    let mut silent = Preview::default();
+    silent.start_session(id, true);
+    silent.floating_position = Some(make_pos());
+    silent.await_sound(id);
+    silent.reveal_sound_wait(id);
+    assert!(silent.no_sound(Some("Headset".to_string())));
+    assert_eq!(silent.snapshot.no_sound_device.as_deref(), Some("Headset"));
+    assert!(silent.ready());
+
+    // 6. Pause -> resume, resume while pause was still closing (L5), and switch
+    //    all enter awaiting_sound without hiding the bar, then sound_heard clears it.
+    headset.lock(Some("fn".to_string()));
+    assert!(headset.paused(true));
+    assert!(!headset.snapshot.awaiting_sound);
+    assert!(headset.paused(false));
+    assert!(headset.snapshot.awaiting_sound);
+    assert!(headset.ready(), "bar stays visible while resumed mic wakes");
+    assert!(headset.sound_heard(id));
+    assert!(!headset.snapshot.awaiting_sound);
+
+    // L5: resume queued while pause was still closing (paused was still false).
+    assert!(!headset.snapshot.paused);
+    assert!(headset.resuming());
+    assert!(headset.snapshot.awaiting_sound);
+    assert!(headset.ready());
+    assert!(headset.sound_heard(id));
+    assert!(!headset.snapshot.awaiting_sound);
+
+    headset.switching = true;
+    assert!(headset.switched(id, Ok(())));
+    assert!(headset.snapshot.awaiting_sound);
+    assert!(
+      headset.ready(),
+      "bar stays visible while switched mic wakes"
+    );
+    assert!(headset.sound_heard(id));
+    assert!(!headset.snapshot.awaiting_sound);
+  }
+
+  #[test]
+  fn start_session_keeps_tap_hint_reserved_for_same_dictation_id_and_retires_older() {
+    let id1 = DictationId::for_tests(31);
+    let id2 = DictationId::for_tests(32);
+
+    let mut preview = Preview::default();
+    preview.prepare_hint(TapHint {
+      id: id1,
+      due: Duration::from_millis(100),
+      pointer: 7,
+    });
+    // Starting the same dictation preserves its reserved single-tap hint.
+    preview.start_session(id1, true);
+    preview.discard(id1);
+    assert!(preview.show_hint(id1, "fn".to_string(), Duration::from_millis(120), 7));
+    assert_eq!(preview.snapshot.stage, Stage::TapHint);
+
+    // Starting a different dictation retires the older hint.
+    let mut preview2 = Preview::default();
+    preview2.prepare_hint(TapHint {
+      id: id1,
+      due: Duration::from_millis(100),
+      pointer: 7,
+    });
+    preview2.start_session(id2, true);
+    preview2.discard(id2);
+    assert!(!preview2.show_hint(id1, "fn".to_string(), Duration::from_millis(120), 7));
   }
 }

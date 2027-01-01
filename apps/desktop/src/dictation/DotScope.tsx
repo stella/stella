@@ -37,6 +37,7 @@ type CapsuleProps = {
 type DotScopeProps = {
   variant?: "matrix";
   readonly phase: DotScopePhase;
+  readonly muted?: boolean | undefined;
   /** Mutable ref carrying the latest microphone loudness in dBFS. */
   readonly loudnessRef: RefObject<number>;
   readonly className?: string;
@@ -162,7 +163,11 @@ export const DotScope = (props: DotScopeProps | CapsuleProps) => {
     );
   }
   return props.phase === "listening" ? (
-    <RecentSpeech className={props.className} loudnessRef={props.loudnessRef} />
+    <RecentSpeech
+      className={props.className}
+      loudnessRef={props.loudnessRef}
+      muted={props.muted}
+    />
   ) : (
     <TransitionScope {...props} />
   );
@@ -172,7 +177,7 @@ type RecentSpeechProps = {
   readonly loudnessRef: RefObject<number>;
   readonly className?: string | undefined;
   readonly slot?: string;
-  readonly muted?: boolean;
+  readonly muted?: boolean | undefined;
   readonly theme?: "dark" | "light";
   readonly scale?: number;
 };
@@ -249,7 +254,7 @@ const RecentSpeech = ({
     <canvas
       aria-hidden="true"
       className={className}
-      data-muted={slot ? muted : undefined}
+      data-muted={muted}
       data-slot={slot}
       ref={ref}
     />

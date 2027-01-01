@@ -15,7 +15,11 @@ type DictationBubbleProps = {
   /** The latest loudness in dBFS. */
   loudnessRef: RefObject<number>;
   /** What the dictation does now; `null` while it has nothing to show. */
-  stage: { label: string; phase: DotScopePhase } | null;
+  stage: {
+    label: string;
+    phase: DotScopePhase;
+    muted?: boolean | undefined;
+  } | null;
   /** Every status the bubble will show. It is then as wide as the longest from
    *  the start; a bubble that fills its window needs none. */
   statuses?: readonly string[];
@@ -60,6 +64,7 @@ export const DictationBubble = ({
             film === undefined ? "h-6 w-[174px]" : "h-5 w-[108px]",
           )}
           loudnessRef={loudnessRef}
+          muted={stage.muted}
           phase={stage.phase}
         />
       </div>
