@@ -97,14 +97,23 @@ const OVERRIDDEN: WorkspaceCellMetadata = {
   },
 };
 
+/** The same column, holding whole numbers. */
+const numberProperty = {
+  ...property,
+  content: { version: 1, type: "int" },
+} as const satisfies WorkspaceProperty;
+const NUMBER = 30;
+
 type EntityOptions = {
   answer: Answer;
+  column?: typeof property | typeof numberProperty;
   file?: "attached" | "none";
   metadata?: WorkspaceCellMetadata | undefined;
 };
 
 const entityWith = ({
   answer,
+  column = property,
   file = "attached",
   metadata,
 }: EntityOptions): WorkspaceEntity => ({
@@ -171,7 +180,10 @@ const entityWith = ({
       entityId: ENTITY_ID,
       id: answer.id,
       propertyId: property.id,
-      content: { type: "text", version: 1, value: answer.value },
+      content:
+        column.content.type === "int"
+          ? { type: "int", version: 1, value: NUMBER, currency: null }
+          : { type: "text", version: 1, value: answer.value },
     },
   },
 });
@@ -306,7 +318,7 @@ const setup = (initial: EntityOptions, { open = true } = {}) => {
               <TableCellOpen value={isOpen}>
                 <PropertyCell
                   entity={entityWith(options)}
-                  property={property}
+                  property={options.column ?? property}
                 />
               </TableCellOpen>
             </ActionCapabilitiesProvider>
@@ -430,11 +442,10 @@ test("a correction being saved while its source arrives is saved once and shown"
 
 test("a replaced answer without a document shows who replaced it, why, and the AI's value", async () => {
   jest.useFakeTimers();
-  const { ui } = setup({
-    answer: FIRST_ANSWER,
-    file: "none",
-    metadata: OVERRIDDEN,
-  });
+  const { ui } = setup(
+    { answer: FIRST_ANSWER, file: "none", metadata: OVERRIDDEN },
+    { open: false },
+  );
   const mark = ui.getByRole("img", { name: messages.common.edited });
   const frame = mark.parentElement ?? panic("The mark has no cell");
   fireEvent.pointerEnter(frame, { pointerType: "mouse" });
@@ -468,7 +479,7 @@ for (const { away, by } of [
 ] as const) {
   test(`a source that returns after ${away} stays closed over an editor opened by ${by}`, async () => {
     jest.useFakeTimers();
-    const { show, ui } = setup({ answer: FIRST_ANSWER });
+    const { show, ui } = setup({ answer: FIRST_ANSWER }, { open: false });
     enter("source", show);
     await hoverAnswer(ui);
     expect(shownCard()?.textContent).toContain(SOURCE_TEXT);
@@ -493,6 +504,121 @@ for (const { away, by } of [
     });
     expect(shownCard()).toBeNull();
     expect(document.activeElement === editor).toBe(true);
+  });
+}
+
+const pass = async (ms: number) =>
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+
+for (const name of keysOf({
+  source: CARDS.source,
+  override: CARDS.override,
+})) {
+  for (const { column, label } of [
+    { column: property, label: FIRST_ANSWER.value },
+    { column: numberProperty, label: String(NUMBER) },
+  ]) {
+    test(`an open ${column.content.type} editor closes the ${name} card, and none opens over it`, async () => {
+      jest.useFakeTimers();
+      const { show, ui } = setup(
+        { answer: FIRST_ANSWER, column },
+        { open: false },
+      );
+      const { source, metadata } = CARDS[name];
+      setSource(source);
+      show({ answer: FIRST_ANSWER, column, metadata });
+      await hoverAnswer(ui);
+      expect(shownCard()).not.toBeNull();
+
+      const answer = ui.getByRole("button", { name: label });
+      // A key on a button arrives as a click without a pointer event.
+      fireEvent.click(answer);
+      await pass(0);
+      const editor = ui.getByRole("textbox", { name: column.name });
+      expect(document.activeElement === editor).toBe(true);
+      // The focus alone would open a card after its delay.
+      await pass(750);
+      expect(shownCard()).toBeNull();
+
+      const frame = ui.container.firstElementChild ?? panic("No answer");
+      fireEvent.pointerDown(editor, { pointerType: "mouse" });
+      fireEvent.pointerLeave(frame, { pointerType: "mouse" });
+      fireEvent.mouseLeave(frame);
+      await pass(750);
+      expect(shownCard()).toBeNull();
+      await hoverAnswer(ui);
+      expect(shownCard()).toBeNull();
+
+      fireEvent.keyDown(editor, { key: "Escape" });
+      await pass(0);
+      expect(ui.queryByRole("textbox")).toBeNull();
+      fireEvent.pointerLeave(frame, { pointerType: "mouse" });
+      fireEvent.mouseLeave(frame);
+      await pass(750);
+      await hoverAnswer(ui);
+      expect(shownCard()).not.toBeNull();
+    });
+  }
+
+  test(`a cell opening over the rows below closes its ${name} card, and none opens`, async () => {
+    jest.useFakeTimers();
+    const { show, ui } = setup({ answer: FIRST_ANSWER }, { open: false });
+    enter(name, show);
+    await hoverAnswer(ui);
+    expect(shownCard()).not.toBeNull();
+
+    const { metadata } = CARDS[name];
+    show({ answer: FIRST_ANSWER, metadata }, true);
+    expect(shownCard()).toBeNull();
+    await hoverAnswer(ui);
+    expect(shownCard()).toBeNull();
+  });
+}
+
+test("a source that arrives under a resting pointer opens, and closes when it leaves", async () => {
+  jest.useFakeTimers();
+  const { show, ui } = setup({ answer: FIRST_ANSWER }, { open: false });
+  await hoverAnswer(ui);
+  expect(shownCard()).toBeNull();
+
+  enter("source", show);
+  expect(shownCard()).toBeNull();
+  await pass(750);
+  expect(shownCard()?.textContent).toContain(SOURCE_TEXT);
+
+  const frame = ui.container.firstElementChild ?? panic("No answer");
+  fireEvent.pointerLeave(frame, { pointerType: "mouse" });
+  fireEvent.mouseLeave(frame);
+  await pass(750);
+  expect(shownCard()).toBeNull();
+});
+
+for (const { what, move } of [
+  {
+    what: "leaves",
+    move: (frame: Element) => {
+      fireEvent.pointerLeave(frame, { pointerType: "mouse" });
+      fireEvent.mouseLeave(frame);
+    },
+  },
+  {
+    what: "presses",
+    move: (frame: Element) => {
+      fireEvent.pointerDown(frame, { pointerType: "mouse" });
+    },
+  },
+]) {
+  test(`a source stays closed when the pointer it arrived under ${what}`, async () => {
+    jest.useFakeTimers();
+    const { show, ui } = setup({ answer: FIRST_ANSWER }, { open: false });
+    await hoverAnswer(ui);
+    enter("source", show);
+
+    move(ui.container.firstElementChild ?? panic("No answer"));
+    await pass(750);
+    expect(shownCard()).toBeNull();
   });
 }
 

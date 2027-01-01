@@ -708,6 +708,7 @@ const AiAnswer = ({
         })}
         entity={entity}
         onClick={handleCellClick}
+        open={isOpen}
         property={property}
       >
         {reviewControls}
