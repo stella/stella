@@ -1,5 +1,0 @@
-{
-  "metric": "throw-outside-boundary",
-  "delta": 4,
-  "reason": "Three of the four are thrown inside the transaction that writes an act's corrigenda, which only a throw rolls back: a row another writer added in between, a failed statement, and a refused change of state. The fourth, a list whose places name a corrigendum it lacks, is thrown before that transaction opens; it becomes a returned outcome with the next change of the file."
-}

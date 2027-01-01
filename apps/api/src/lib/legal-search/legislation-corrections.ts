@@ -28,6 +28,10 @@ import {
   lockLegislationVersionRows,
 } from "@/api/lib/db/aggregate-lock";
 import {
+  abortTransaction,
+  transactionResult,
+} from "@/api/lib/db/transaction-abort";
+import {
   transitionScopedBatch,
   transitionUpsertBatch,
 } from "@/api/lib/db/transitions";
@@ -96,15 +100,18 @@ export class StaleCorrigendumError extends TaggedError(
   "StaleCorrigendumError",
 )<{ message: string; corrigenda: readonly string[] }> {}
 
-/** Rolls the transaction back, so a stale write never counts as done. */
-const assertNotOvertaken = (corrigenda: readonly string[]) => {
-  if (corrigenda.length > 0) {
-    throw new StaleCorrigendumError({
-      message: `Corrigenda changed while they were written: ${corrigenda.join(", ")}`,
-      corrigenda,
-    });
-  }
-};
+/** Refused inside `transactionResult`, a stale write is rolled back whole. */
+const refuseOvertaken = (
+  corrigenda: readonly string[],
+): Result<void, StaleCorrigendumError> =>
+  corrigenda.length === 0
+    ? Result.ok()
+    : Result.err(
+        new StaleCorrigendumError({
+          message: `Corrigenda changed while they were written: ${corrigenda.join(", ")}`,
+          corrigenda,
+        }),
+      );
 
 const correctionsOf = ({ sourceId, eli, language }: CorrectedAct) =>
   and(
@@ -118,9 +125,9 @@ const upsertCorrigendaTx = async (
   tx: Transaction,
   act: CorrectedAct,
   corrigenda: readonly LegislationCorrigendumInput[],
-) => {
+): Promise<Result<void, StaleCorrigendumError>> => {
   if (corrigenda.length === 0) {
-    return;
+    return Result.ok();
   }
   const { sourceId, eli, language } = act;
   const before = new Map(
@@ -167,7 +174,7 @@ const upsertCorrigendaTx = async (
   // A refused move can be another writer's row: that one is named below. After
   // a failed statement the transaction answers nothing more.
   if (written.isErr() && !isPanic(written.error)) {
-    throw written.error;
+    return abortTransaction(written.error);
   }
   const added = values.flatMap(({ corrigendum }) =>
     before.has(corrigendum) ? [] : [corrigendum],
@@ -183,10 +190,12 @@ const upsertCorrigendaTx = async (
         ne(legislationCorrigenda.recordedAt, sql`now()`),
       ),
     );
-  assertNotOvertaken(overtaken.map(({ corrigendum }) => corrigendum));
-  if (written.isErr()) {
-    throw written.error;
-  }
+  const current = refuseOvertaken(
+    overtaken.map(({ corrigendum }) => corrigendum),
+  );
+  return current.isOk() && written.isErr()
+    ? abortTransaction(written.error)
+    : current;
 };
 
 /**
@@ -202,14 +211,14 @@ export const recordLegislationCorrigenda = async ({
 }: CorrectedAct & {
   db: ScopedDb;
   corrigenda: readonly ListedCorrigendum[];
-}): Promise<void> => {
-  await db(async (tx) => {
+}): Promise<Result<void, StaleCorrigendumError>> =>
+  await transactionResult(db, async (tx) => {
     await lockActiveCorpusProjectionSourceByIdTx(tx, {
       family: "legislation",
       sourceId: act.sourceId,
     });
     await lockLegislationCorrections(tx, act);
-    await upsertCorrigendaTx(
+    return await upsertCorrigendaTx(
       tx,
       act,
       corrigenda.map(({ corrigendum, publishedOn, url }) => ({
@@ -220,7 +229,6 @@ export const recordLegislationCorrigenda = async ({
       })),
     );
   });
-};
 
 export type ReplaceLegislationCorrectionsOutcome =
   | {
@@ -277,12 +285,12 @@ const placedAmountsAndDates = (
     ),
   );
 
-/** A list that contradicts itself is a defect of its writer. */
-const assertPlacesNameCorrigenda = (
+/** Asked before the transaction opens. */
+const refuseUnlisted = (
   act: CorrectedAct,
   corrigenda: readonly LegislationCorrigendumInput[],
   places: readonly LegislationCorrectionPlaceInput[],
-) => {
+): Result<void, UnlistedCorrigendaError> => {
   const read = new Set(
     corrigenda.flatMap(({ corrigendum, publishedOn, state }) =>
       publishedOn === null || state === "not-read" ? [] : [corrigendum],
@@ -295,15 +303,25 @@ const assertPlacesNameCorrigenda = (
         : [],
     ),
   );
-  if (unlisted.size > 0) {
-    const names = [...unlisted];
-    throw new UnlistedCorrigendaError({
+  if (unlisted.size === 0) {
+    return Result.ok();
+  }
+  const names = [...unlisted];
+  return Result.err(
+    new UnlistedCorrigendaError({
       message: `A corrected place of ${act.eli} (${act.language}) names no read and dated corrigendum of its list: ${names.join(", ")}`,
       eli: act.eli,
       language: act.language,
       corrigenda: names,
-    });
-  }
+    }),
+  );
+};
+
+/** A list that contradicts itself is a defect of its writer. */
+const assertListIsConsistent = (
+  corrigenda: readonly LegislationCorrigendumInput[],
+  places: readonly LegislationCorrectionPlaceInput[],
+) => {
   for (const { basis, printed } of places) {
     if (
       basis.type === "other-languages" &&
@@ -372,16 +390,25 @@ export const replaceLegislationCorrections = async ({
   db: ScopedDb;
   corrigenda: readonly LegislationCorrigendumInput[];
   places: readonly LegislationCorrectionPlaceInput[];
-}): Promise<ReplaceLegislationCorrectionsOutcome> => {
+}): Promise<
+  Result<
+    ReplaceLegislationCorrectionsOutcome,
+    StaleCorrigendumError | UnlistedCorrigendaError
+  >
+> => {
   if (
     places.length > CORRECTION_ROWS_PER_ACT_MAX ||
     corrigenda.length > CORRECTION_ROWS_PER_ACT_MAX
   ) {
     return panic("Too many corrections for one act");
   }
-  assertPlacesNameCorrigenda(act, corrigenda, places);
+  const listed = refuseUnlisted(act, corrigenda, places);
+  if (listed.isErr()) {
+    return Result.err(listed.error);
+  }
+  assertListIsConsistent(corrigenda, places);
   const { sourceId, eli, language } = act;
-  return await db(async (tx) => {
+  return await transactionResult(db, async (tx) => {
     // The source before the version, as every legislation writer locks them.
     await lockActiveCorpusProjectionSourceByIdTx(tx, {
       family: "legislation",
@@ -414,12 +441,15 @@ export const replaceLegislationCorrections = async ({
         .limit(1)
     ).at(0);
     if (readable === undefined) {
-      return { type: "no-readable-version" };
+      return Result.ok({ type: "no-readable-version" } as const);
     }
     if (!correctsBesideText(readable.country)) {
       return panic("Corrections given for a country that corrects in its text");
     }
-    await upsertCorrigendaTx(tx, act, corrigenda);
+    const recorded = await upsertCorrigendaTx(tx, act, corrigenda);
+    if (recorded.isErr()) {
+      return Result.err(recorded.error);
+    }
     // audit: skip - background corpus import of public publisher data
     await tx
       .delete(legislationCorrectionPlaces)
@@ -486,15 +516,17 @@ export const replaceLegislationCorrections = async ({
       recordTransitionAuditEvent: () => undefined,
     });
     const done = new Set(moved.map(({ identity }) => identity["corrigendum"]));
-    assertNotOvertaken(
+    return refuseOvertaken(
       unplaced.flatMap(({ corrigendum }) =>
         done.has(corrigendum) ? [] : [corrigendum],
       ),
+    ).map(
+      () =>
+        ({
+          type: "written",
+          corrigenda: corrigenda.length,
+          places: rows.length,
+        }) as const,
     );
-    return {
-      type: "written",
-      corrigenda: corrigenda.length,
-      places: rows.length,
-    };
   });
 };

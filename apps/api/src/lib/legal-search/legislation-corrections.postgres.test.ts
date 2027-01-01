@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray, is, SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, is, SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
@@ -26,6 +26,7 @@ import {
 import { withdrawLegislationDocuments } from "@/api/handlers/legislation/withdrawal";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
   recordLegislationCorrigenda,
   replaceLegislationCorrections,
@@ -81,6 +82,20 @@ const rejectionOrDone = async (step: Promise<unknown>) =>
     () => null,
     (error: unknown) => error,
   );
+
+/** What was written; a refusal fails the test by its own words. */
+const replaceList = async (
+  options: Parameters<typeof replaceLegislationCorrections>[0],
+) => {
+  const outcome = await replaceLegislationCorrections(options);
+  return outcome.isErr() ? panic(outcome.error.message) : outcome.value;
+};
+const recordList = async (
+  options: Parameters<typeof recordLegislationCorrigenda>[0],
+) => {
+  const outcome = await recordLegislationCorrigenda(options);
+  return outcome.isErr() ? panic(outcome.error.message) : outcome.value;
+};
 
 /** The country codes the first condition on `country` lists. */
 const countriesIn = (definition: string) => {
@@ -257,7 +272,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       through: ScopedDb = ingestion,
       places: readonly LegislationCorrectionPlaceInput[] = [PLACE],
     ) =>
-      await replaceLegislationCorrections({
+      await replaceList({
         db: through,
         ...act,
         corrigenda: [CORRIGENDUM],
@@ -346,7 +361,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     test("what is known of a corrigendum is never lost to a bare listing", async () => {
       const { act } = await storedAct();
       await write(act);
-      await recordLegislationCorrigenda({
+      await recordList({
         db: ingestion,
         ...act,
         corrigenda: [{ ...CORRIGENDUM, publishedOn: null }],
@@ -367,7 +382,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     )("$from, then written as $to", async ({ from, to }) => {
       const { act } = await storedAct();
       const writeAs = async (state: (typeof CORRIGENDUM_STATES)[number]) =>
-        await replaceLegislationCorrections({
+        await replaceList({
           db: ingestion,
           ...act,
           corrigenda: [{ ...CORRIGENDUM, state }],
@@ -393,7 +408,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         publishedOn: "2025-08-02",
         url: `${CORRIGENDUM.url}/2`,
       };
-      await replaceLegislationCorrections({
+      await replaceList({
         db: ingestion,
         ...act,
         corrigenda: [again],
@@ -423,7 +438,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       const first = await versionsOf();
       const places = await placesOf(act);
       await write(act);
-      await recordLegislationCorrigenda({
+      await recordList({
         db: ingestion,
         ...act,
         corrigenda: [CORRIGENDUM],
@@ -438,7 +453,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       const held = heldBeforeCommit(1);
       const one = write(act, held.through, [PLACE, UNCONFIRMED]);
       const pid = await held.reached;
-      const two = replaceLegislationCorrections({
+      const two = replaceList({
         db: ingestion,
         ...act,
         corrigenda: [{ ...CORRIGENDUM, state: "no-amount-or-date" }],
@@ -457,105 +472,157 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       ]);
     });
 
-    test("one place of a corrigendum the list lacks refuses the act by name and writes nothing", async () => {
+    /** Both tables' rows of the act, whole, with the transaction that wrote each. */
+    const storedRowsOf = async ({ eli }: Act) => ({
+      places: await db
+        .select({
+          row: legislationCorrectionPlaces,
+          writtenBy: sql<string>`xmin::text`,
+        })
+        .from(legislationCorrectionPlaces)
+        .where(eq(legislationCorrectionPlaces.eli, eli))
+        .orderBy(legislationCorrectionPlaces.ordinal),
+      corrigenda: await db
+        .select({
+          row: legislationCorrigenda,
+          writtenBy: sql<string>`xmin::text`,
+        })
+        .from(legislationCorrigenda)
+        .where(eq(legislationCorrigenda.eli, eli))
+        .orderBy(legislationCorrigenda.corrigendum),
+    });
+
+    /** A lock that outlived its transaction fails this at once. */
+    const expectNoLockHeld = async (act: Act) => {
+      await write(
+        act,
+        async (run) =>
+          await ingestion(async (tx) => {
+            await tx.execute(sql`SET LOCAL lock_timeout = '250ms'`);
+            return await run(tx);
+          }),
+      );
+    };
+
+    /** Runs a step of another connection right before the first statement it names. */
+    const interposed = (
+      steps: readonly {
+        before: (statement: string) => boolean;
+        run: () => Promise<unknown>;
+      }[],
+    ) => {
+      const dialect = new PgDialect();
+      const pending = [...steps];
+      const through: ScopedDb = async (run) =>
+        await ingestion(
+          async (tx) =>
+            await run(
+              new Proxy(tx, {
+                get: (target, key): unknown => {
+                  const value: unknown = Reflect.get(target, key, target);
+                  if (typeof value !== "function") {
+                    return value;
+                  }
+                  return key === "execute"
+                    ? async (statement: unknown, ...rest: unknown[]) => {
+                        const text = is(statement, SQL)
+                          ? dialect.sqlToQuery(statement).sql
+                          : "";
+                        if (pending.at(0)?.before(text) === true) {
+                          await pending.shift()?.run();
+                        }
+                        const result: unknown = await Reflect.apply(
+                          value,
+                          target,
+                          [statement, ...rest],
+                        );
+                        return result;
+                      }
+                    : value.bind(target);
+                },
+              }),
+            ),
+        );
+      return { through, pending };
+    };
+    const insertsCorrigenda = (statement: string) =>
+      statement.includes("INSERT INTO");
+    /** The batch move, not an update the upsert joins to its list. */
+    const movesCorrigenda = (statement: string) =>
+      statement.trimStart().startsWith("UPDATE") &&
+      !statement.includes("jsonb_to_recordset");
+
+    const SECOND = { ...CORRIGENDUM, corrigendum: "32999R0001R(02)" };
+
+    test("one place of a corrigendum the list lacks refuses the act by name and opens no transaction", async () => {
       const { act } = await storedAct();
       await write(act);
-      const stored = {
-        places: await placesOf(act),
-        corrigenda: await corrigendaOf(act),
-      };
+      const stored = await storedRowsOf(act);
       const unlisted = ["32999R0001R(08)", "32999R0001R(09)"];
-      const error = await rejectionOf(
-        replaceLegislationCorrections({
-          db: ingestion,
-          ...act,
-          corrigenda: [
-            CORRIGENDUM,
-            { ...CORRIGENDUM, corrigendum: "32999R0001R(02)" },
-          ],
-          places: [
-            PLACE,
-            UNCONFIRMED,
-            ...unlisted.map((corrigendum) => ({
-              ...PLACE,
-              basis: { ...PLACE.basis, corrigendum },
-            })),
-          ],
-        }),
-      );
+      let opened = 0;
+      const outcome = await replaceLegislationCorrections({
+        db: async (run) => {
+          opened += 1;
+          return await ingestion(run);
+        },
+        ...act,
+        corrigenda: [CORRIGENDUM, SECOND],
+        places: [
+          PLACE,
+          UNCONFIRMED,
+          ...unlisted.map((corrigendum) => ({
+            ...PLACE,
+            basis: { ...PLACE.basis, corrigendum },
+          })),
+        ],
+      });
+      const error = outcome.isErr() ? outcome.error : null;
       expect(error).toBeInstanceOf(UnlistedCorrigendaError);
       expect(error).toMatchObject({
         eli: act.eli,
         language: act.language,
         corrigenda: unlisted,
       });
-      expect({
-        places: await placesOf(act),
-        corrigenda: await corrigendaOf(act),
-      }).toEqual(stored);
+      expect(opened).toBe(0);
+      expect(await storedRowsOf(act)).toEqual(stored);
+      await expectNoLockHeld(act);
     });
 
     test.each(["read", "listed"] as const)(
-      "a corrigendum another writer adds in between fails by name and keeps nothing: %s here",
+      "a corrigendum another writer adds in between is refused by name and keeps nothing: %s here",
       async (how) => {
         const { act } = await storedAct();
-        const other = { ...CORRIGENDUM, corrigendum: "32999R0001R(02)" };
-        const dialect = new PgDialect();
         // A writer that takes no lock, right after the rows were read.
-        const overtaken: ScopedDb = async (run) =>
-          await ingestion(
-            async (tx) =>
-              await run(
-                new Proxy(tx, {
-                  get: (target, key): unknown => {
-                    const value: unknown = Reflect.get(target, key, target);
-                    if (typeof value !== "function") {
-                      return value;
-                    }
-                    return key === "execute"
-                      ? async (statement: unknown, ...rest: unknown[]) => {
-                          if (
-                            is(statement, SQL) &&
-                            dialect
-                              .sqlToQuery(statement)
-                              .sql.includes("INSERT INTO")
-                          ) {
-                            await db.insert(legislationCorrigenda).values({
-                              ...act,
-                              ...CORRIGENDUM,
-                              state: "read-in-part",
-                            });
-                          }
-                          const result: unknown = await Reflect.apply(
-                            value,
-                            target,
-                            [statement, ...rest],
-                          );
-                          return result;
-                        }
-                      : value.bind(target);
-                  },
-                }),
-              ),
-          );
-        const corrigenda = [CORRIGENDUM, other].map((row) => ({
+        const { through, pending } = interposed([
+          {
+            before: insertsCorrigenda,
+            run: async () =>
+              await db.insert(legislationCorrigenda).values({
+                ...act,
+                ...CORRIGENDUM,
+                state: "read-in-part",
+              }),
+          },
+        ]);
+        const corrigenda = [CORRIGENDUM, SECOND].map((row) => ({
           ...row,
           state: "no-amount-or-date" as const,
         }));
-        const error = await rejectionOf(
+        const outcome =
           how === "read"
-            ? replaceLegislationCorrections({
-                db: overtaken,
+            ? await replaceLegislationCorrections({
+                db: through,
                 ...act,
                 corrigenda,
                 places: [],
               })
-            : recordLegislationCorrigenda({
-                db: overtaken,
+            : await recordLegislationCorrigenda({
+                db: through,
                 ...act,
                 corrigenda,
-              }),
-        );
+              });
+        const error = outcome.isErr() ? outcome.error : null;
+        expect(pending).toEqual([]);
         expect(error).toBeInstanceOf(StaleCorrigendumError);
         expect(error).toMatchObject({ corrigenda: [CORRIGENDUM.corrigendum] });
         expect(await corrigendaOf(act)).toEqual([
@@ -568,9 +635,111 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
     );
 
+    test("a refusal after the whole list was written takes all of it back", async () => {
+      const { act } = await storedAct();
+      await write(act);
+      const stored = await storedRowsOf(act);
+      const other = { ...CORRIGENDUM, corrigendum: "32999R0001R(03)" };
+      let writtenBefore: unknown;
+      const isOther = and(
+        eq(legislationCorrigenda.eli, act.eli),
+        eq(legislationCorrigenda.corrigendum, other.corrigendum),
+      );
+      // Another writer's row appears, then changes, where no lock holds it.
+      const { through, pending } = interposed([
+        {
+          before: insertsCorrigenda,
+          run: async () =>
+            await db.insert(legislationCorrigenda).values({ ...act, ...other }),
+        },
+        {
+          before: movesCorrigenda,
+          run: async () =>
+            // audit: skip - test row
+            await db
+              .update(legislationCorrigenda)
+              .set({ state: "read-in-part" })
+              .where(isOther),
+        },
+      ]);
+      const outcome = await replaceLegislationCorrections({
+        db: async (run) =>
+          await through(async (tx) => {
+            const answer = await Result.tryPromise({
+              try: async () => await run(tx),
+              catch: (cause) => cause,
+            });
+            writtenBefore = {
+              places: await tx.$count(
+                legislationCorrectionPlaces,
+                eq(legislationCorrectionPlaces.eli, act.eli),
+              ),
+              corrigenda: await tx.$count(
+                legislationCorrigenda,
+                eq(legislationCorrigenda.eli, act.eli),
+              ),
+            };
+            return answer.isErr()
+              ? abortTransaction(answer.error)
+              : answer.value;
+          }),
+        ...act,
+        corrigenda: [CORRIGENDUM, { ...SECOND, state: "read-in-part" }],
+        places: [PLACE, UNCONFIRMED],
+      });
+      const error = outcome.isErr() ? outcome.error : null;
+      expect(pending).toEqual([]);
+      // The refusal came last: the new rows stood beside the other writer's.
+      expect(writtenBefore).toEqual({ places: 2, corrigenda: 3 });
+      expect(error).toBeInstanceOf(StaleCorrigendumError);
+      expect(error).toMatchObject({ corrigenda: [other.corrigendum] });
+      // audit: skip - test row
+      await db.delete(legislationCorrigenda).where(isOther);
+      expect(await storedRowsOf(act)).toEqual(stored);
+      await expectNoLockHeld(act);
+    });
+
+    // Postgres stores no NUL, so the statement that carries it fails.
+    test.each([
+      {
+        statement: "corrigenda",
+        corrigenda: [
+          CORRIGENDUM,
+          { ...SECOND, state: "read-in-part", url: "https://a.example/\0" },
+        ],
+        places: [PLACE],
+      },
+      {
+        statement: "places",
+        corrigenda: [CORRIGENDUM, { ...SECOND, state: "read-in-part" }],
+        places: [PLACE, { ...UNCONFIRMED, anchor: "art_\0" }],
+      },
+    ] as const)(
+      "a failed statement of $statement reaches the caller as a failure and keeps nothing",
+      async ({ corrigenda, places }) => {
+        const { act } = await storedAct();
+        await write(act);
+        const stored = await storedRowsOf(act);
+        const error = await rejectionOf(
+          replaceLegislationCorrections({
+            db: ingestion,
+            ...act,
+            corrigenda,
+            places,
+          }),
+        );
+        expect(error).not.toBeInstanceOf(StaleCorrigendumError);
+        expect(
+          String(Error.isError(error) ? (error.cause ?? error) : error),
+        ).toMatch(/0x00|null character|unicode/iu);
+        expect(await storedRowsOf(act)).toEqual(stored);
+        await expectNoLockHeld(act);
+      },
+    );
+
     test("a list waits for a row another writer is changing, and keeps what that one says", async () => {
       const { act } = await storedAct();
-      await recordLegislationCorrigenda({
+      await recordList({
         db: ingestion,
         ...act,
         corrigenda: [CORRIGENDUM],
@@ -584,7 +753,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           .where(eq(legislationCorrigenda.eli, act.eli));
       });
       const pid = await held.reached;
-      const listing = recordLegislationCorrigenda({
+      const listing = recordList({
         db: ingestion,
         ...act,
         corrigenda: [{ ...CORRIGENDUM, url: `${CORRIGENDUM.url}/2` }],
@@ -603,7 +772,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     test("two first lists of one act at once are both stored", async () => {
       const { act } = await storedAct();
       const list = async (through: ScopedDb) =>
-        await recordLegislationCorrigenda({
+        await recordList({
           db: through,
           ...act,
           corrigenda: [CORRIGENDUM],
@@ -646,7 +815,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         ...CORRIGENDUM,
         corrigendum: `32999R0001R(${String(index)})`,
       }));
-      await recordLegislationCorrigenda({ db: counted, ...act, corrigenda });
+      await recordList({ db: counted, ...act, corrigenda });
       expect(await corrigendaOf(act)).toHaveLength(1000);
       expect(statements).toBeGreaterThan(1);
       expect(statements).toBeLessThan(50);
@@ -661,7 +830,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       async ({ places, state }) => {
         const { act } = await storedAct();
         const error = await rejectionOf(
-          replaceLegislationCorrections({
+          replaceList({
             db: ingestion,
             ...act,
             corrigenda: [{ ...CORRIGENDUM, state }],
@@ -678,7 +847,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     test("a place of another kind also needs a corrigendum that was read", async () => {
       const { act } = await storedAct();
       const error = await rejectionOf(
-        replaceLegislationCorrections({
+        replaceList({
           db: ingestion,
           ...act,
           corrigenda: [{ ...CORRIGENDUM, state: "not-read" }],
@@ -694,7 +863,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       const replace = async (
         places: readonly LegislationCorrectionPlaceInput[],
       ) =>
-        await replaceLegislationCorrections({
+        await replaceList({
           db: ingestion,
           ...act,
           corrigenda,
@@ -723,7 +892,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       ] as const) {
         const { act } = await storedAct();
         await write(act);
-        await replaceLegislationCorrections({
+        await replaceList({
           db: ingestion,
           ...act,
           corrigenda,
@@ -745,7 +914,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       async ({ readings }) => {
         const { act } = await storedAct();
         const error = await rejectionOf(
-          replaceLegislationCorrections({
+          replaceList({
             db: ingestion,
             ...act,
             corrigenda: [],
@@ -760,7 +929,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
 
     test("how to read two numbers in one row is no correction", async () => {
       const { act } = await storedAct();
-      await replaceLegislationCorrections({
+      await replaceList({
         db: ingestion,
         ...act,
         corrigenda: [],
@@ -819,7 +988,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           reading: `${"a sentence the text lacks, ".repeat(40)}end.`,
         },
       ];
-      await replaceLegislationCorrections({
+      await replaceList({
         db: ingestion,
         ...act,
         corrigenda: [],
