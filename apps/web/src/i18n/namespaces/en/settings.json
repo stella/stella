@@ -514,7 +514,7 @@
       "deleteAccount": "Delete account",
       "deleteAccountConfirmDescription": "<b>Deleted:</b> your chats and their files, your files in colleagues’ chats, private notes and skills, your personal memory in stella, and document changes others can’t see yet. Colleagues lose the chats you share with them.",
       "deleteAccountConfirmationPhrase": "Deletion is irreversible",
-      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters, and copies colleagues made of shared chats.",
+      "deleteAccountKeptInMatters": "<b>Kept:</b> documents, tasks and time entries in matters, copies colleagues made of shared chats, and anything under a legal hold.",
       "deleteAccountOtpDescription": "We sent a 6-digit verification code to your email. Enter it below to confirm deletion.",
       "deleteAccountSuccess": "Your account has been successfully deleted.",
       "deleteAccountTaskBulkReassign": "All tasks in this matter",

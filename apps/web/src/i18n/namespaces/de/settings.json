@@ -514,7 +514,7 @@
       "deleteAccount": "Konto löschen",
       "deleteAccountConfirmDescription": "<b>Gelöscht werden:</b> Ihre Chats samt Dateien, Ihre Dateien in den Chats anderer, private Notizen und Skills, Ihr persönliches Gedächtnis in stella und Dokumentänderungen, die andere noch nicht sehen. Kolleginnen und Kollegen verlieren die Chats, die Sie mit ihnen teilen.",
       "deleteAccountConfirmationPhrase": "Die Löschung ist endgültig",
-      "deleteAccountKeptInMatters": "<b>Erhalten bleiben:</b> Dokumente, Aufgaben und Zeiteinträge in Akten sowie Kopien, die andere von geteilten Chats erstellt haben.",
+      "deleteAccountKeptInMatters": "<b>Erhalten bleiben:</b> Dokumente, Aufgaben und Zeiteinträge in Akten, Kopien, die andere von geteilten Chats erstellt haben, sowie alles, was Ihre Kanzlei vor dem Löschen schützt.",
       "deleteAccountOtpDescription": "Wir haben einen 6-stelligen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Löschung zu bestätigen.",
       "deleteAccountSuccess": "Ihr Konto wurde erfolgreich gelöscht.",
       "deleteAccountTaskBulkReassign": "Alle Aufgaben in dieser Akte",

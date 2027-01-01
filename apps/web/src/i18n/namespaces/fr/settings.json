@@ -514,7 +514,7 @@
       "deleteAccount": "Supprimer le compte",
       "deleteAccountConfirmDescription": "<b>Sont supprimés :</b> vos conversations et leurs fichiers, vos fichiers dans les conversations de vos collègues, les notes et compétences privées, votre mémoire personnelle dans stella et les modifications de documents que les autres ne voient pas encore. Vos collègues perdent les conversations que vous partagez avec eux.",
       "deleteAccountConfirmationPhrase": "La suppression est irréversible",
-      "deleteAccountKeptInMatters": "<b>Sont conservés :</b> les documents, les tâches et les saisies de temps dans les dossiers, ainsi que les copies que vos collègues ont faites des conversations partagées.",
+      "deleteAccountKeptInMatters": "<b>Sont conservés :</b> les documents, les tâches et les saisies de temps dans les dossiers, les copies que vos collègues ont faites des conversations partagées, ainsi que tout ce que votre cabinet protège contre la suppression.",
       "deleteAccountOtpDescription": "Nous avons envoyé un code de vérification à 6 chiffres à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer la suppression.",
       "deleteAccountSuccess": "Votre compte a été supprimé avec succès.",
       "deleteAccountTaskBulkReassign": "Toutes les tâches de ce dossier",
