@@ -115,6 +115,12 @@ describe("a saved answer with review tags", () => {
 });
 
 describe("everything else stays as it is", () => {
+  test("a long run of backslashes, read in one pass", () => {
+    const text = `${"\\".repeat(100_000)}review-`;
+    const parts = savedReading({ id: "call-1", text });
+    expect(readsAs(parts)).toBe(parts);
+  });
+
   test("words a person or the model wrote", () => {
     const messages = [
       { parts: [{ type: "text", content: MARKED_DOCX_TEXT.stored }] },

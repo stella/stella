@@ -24,6 +24,7 @@ import { Temporal } from "@stll/time";
 import { synchronizeToolResultContent } from "@/api/handlers/chat/chat-message-parts";
 import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
+import { withoutTaggedReadings } from "@/api/lib/chat/document-reading-projection";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -454,7 +455,10 @@ export const settleDraftVerification = async <TMessage extends ChatMessage>({
 }: SettleDraftVerificationOptions<TMessage>): Promise<
   SettledDraftVerification<TMessage>
 > => {
-  const plan = planDraftVerification({ messages, owningAssistantMessageId });
+  const plan = planDraftVerification({
+    messages: withoutTaggedReadings(messages),
+    owningAssistantMessageId,
+  });
   let verification: DraftVerification;
   switch (plan.type) {
     case "none":

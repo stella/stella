@@ -198,9 +198,12 @@ const TAG_NAME_STARTS = [
   ),
 ];
 
-/** `<` may be written as its JSON escape, itself escaped once per nesting. */
+/**
+ * `<` may be written as its JSON escape, itself escaped once per nesting. Only
+ * the last backslash before it is matched: a run of them is read once.
+ */
 const SERIALIZED_TAG_PATTERN = new RegExp(
-  `(?:<|\\\\+u003[cC])\\\\*/?(?:${TAG_NAME_STARTS.join("|")})(?![a-z\\d-])`,
+  `(?:<|\\\\u003[cC])\\\\*/?(?:${TAG_NAME_STARTS.join("|")})(?![a-z\\d-])`,
   "u",
 );
 

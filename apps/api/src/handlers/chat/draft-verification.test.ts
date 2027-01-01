@@ -22,13 +22,16 @@ import {
 import { createDraftVerifierGenerate } from "@/api/handlers/chat/draft-verification-model";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { EARLIER_READING_NOTE } from "@/api/lib/chat/document-reading-projection";
 import type { generateTanStackChatObject } from "@/api/lib/tanstack-ai-generate";
+import { MARKED_DOCX_TEXT } from "@/api/tests/helpers/marked-docx-text";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { openTestSend } from "@/api/tests/helpers/provider-send";
 import {
   installRecordingLogger,
   type RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+import { savedReading } from "@/api/tests/helpers/saved-document-reading";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createUnreachableTextModel } from "@/api/tests/helpers/unreachable-text-model";
 
@@ -326,6 +329,26 @@ describe("a draft check in a chat turn", () => {
       );
     },
   );
+
+  test("a reading with review tags is checked as the model reads it", async () => {
+    const messages = history(
+      readCall,
+      ...savedReading({ id: "earlier", text: MARKED_DOCX_TEXT.stored }),
+      draftCall(FIRST_DRAFT_ID, REVISED_DRAFT),
+    );
+    const verifier = answering([]);
+
+    const settled = await settle(messages, verifier.generate);
+
+    const sent = JSON.stringify(verifier.calls);
+    expect(sent).toContain("12 500 000");
+    expect(sent).toContain(EARLIER_READING_NOTE.note);
+    expect(sent).not.toContain("gross-up");
+    // Only the check's copy changes: the turn goes on with its stored answer.
+    expect(settled.messages.at(-1)?.parts.slice(0, 3)).toEqual(
+      messages.at(-1)?.parts.slice(0, 3) ?? [],
+    );
+  });
 
   test("a draft written from no material is left as it is, without a model call", async () => {
     const verifier = answering([DATE_FINDING]);
