@@ -460,6 +460,7 @@ const expectDefersThenCompletes = async ({
     expect(await run(contendedGate(scratch, records)), name).toEqual({
       type: "deferred",
       step: name,
+      attempt: "stopped",
       retryAfterMs: RETRY_MS,
     });
   } finally {
@@ -750,6 +751,7 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
         ).toEqual({
           type: "deferred",
           step: constraint.constraintName,
+          attempt: "stopped",
           retryAfterMs: RETRY_MS,
         });
       } finally {
@@ -846,6 +848,7 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
         expect(await run(healthyGate(scratch))).toEqual({
           type: "deferred",
           step: cutover,
+          attempt: "stopped",
           retryAfterMs: RETRY_MS,
         });
       } finally {
@@ -908,6 +911,7 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
         expect(await run(healthyGate(scratch))).toEqual({
           type: "deferred",
           step: constraint.constraintName,
+          attempt: "stopped",
           retryAfterMs: RETRY_MS,
         });
       } finally {

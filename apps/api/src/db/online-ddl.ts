@@ -40,6 +40,7 @@ import { readDdlFunctionDeclaration } from "./online-ddl-functions";
 import type { OnlineDdlFunctionName } from "./online-ddl-functions";
 import { createOnlineIndexGate } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
+import { ONLINE_DEFERRED_ATTEMPT } from "./online-migration-connection";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationOutcome,
@@ -702,6 +703,10 @@ export const runGatedTableWork = async ({
           return {
             type: "deferred",
             step: target.name,
+            attempt:
+              outcome === "retry"
+                ? ONLINE_DEFERRED_ATTEMPT.stopped
+                : ONLINE_DEFERRED_ATTEMPT.notStarted,
             retryAfterMs: runtime.retryAfterMs,
           };
         default:
@@ -1181,6 +1186,7 @@ export const organizationKeyRepair = (
 ): OnlineRepair => ({
   name: key.foreignKey.name,
   introducedBy,
+  needsIndexes: [key.index.name],
   readCompletion: async (connection) => {
     const state = await readTenantKeyState(connection, key);
     switch (state.type) {

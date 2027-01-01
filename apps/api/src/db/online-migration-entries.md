@@ -120,3 +120,17 @@ migrate run holds it, the drain retries later. `runNextPendingOnlineUnit` is
 the unit step it repeats. A repair a step reads complete is passed over for
 the rest of the drain; one whose read the disk balance holds waits with the
 held repairs.
+
+A unit the gate defers is set aside for a pause while the units after it
+build. One that never started waits the gate's delay, without limit. One that
+started and was stopped waits 30 seconds, then 5, 15 and 60 minutes; after the
+fifth stop it is set aside for the run with type `starts_spent`, and the drain
+names it and exits 1. The count is kept in `database_backfill_states` as
+`pending-online-unit:<kind>:<name>` with the definition it was counted for, so
+a restarted drain counts on and a changed definition starts again at one. The
+next drain starts a set-aside unit once; completing it clears the count.
+
+A repair that reads or installs on an index names it in `needsIndexes`, and the
+drain passes over the repair while that index is set aside. The pending-row
+backfills and the organization keys derive theirs; any other repair that
+depends on an index built by a pending entry has to state it.

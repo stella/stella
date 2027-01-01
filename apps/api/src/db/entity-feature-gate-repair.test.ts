@@ -89,7 +89,12 @@ const recordingGate = (
   const tables: OnlineTableGate = {
     run: async ({ target, work }) => {
       if (defer.has(target.name)) {
-        return { type: "deferred", step: target.name, retryAfterMs: 5 };
+        return {
+          type: "deferred",
+          step: target.name,
+          attempt: "stopped",
+          retryAfterMs: 5,
+        };
       }
       await work({
         // The gate's CHECK constraints reach no forced row security.
@@ -158,6 +163,7 @@ describe("entity feature gate cutover", () => {
     expect(await repair.repair(state.connection, held.tables)).toEqual({
       type: "deferred",
       step: "beta.workspace_entity_feature",
+      attempt: "stopped",
       retryAfterMs: 5,
     });
     // alpha was already cut over; gamma waits behind beta.

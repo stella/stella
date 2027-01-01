@@ -61,7 +61,10 @@ import {
   validateOnlineConstraints,
 } from "./online-ddl";
 import type { OnlineCheckConstraint, OnlineTableGate } from "./online-ddl";
-import { onlineMigrationParams } from "./online-migration-connection";
+import {
+  ONLINE_DEFERRED_ATTEMPT,
+  onlineMigrationParams,
+} from "./online-migration-connection";
 import type {
   MigrationOwnedOnlineRepair,
   OnlineMigrationConnection,
@@ -237,6 +240,7 @@ const nowMs = () => Temporal.Now.instant().epochMilliseconds;
 const LOCK_WAIT_DEFERRAL = {
   type: "deferred",
   step: REPAIR_NAME,
+  attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
   retryAfterMs: RETRY_FLOOR_MS,
 } as const satisfies OnlineMigrationOutcome;
 
@@ -255,6 +259,7 @@ const walk = async (
       return {
         type: "deferred",
         step: REPAIR_NAME,
+        attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
         retryAfterMs: Math.max(
           RETRY_FLOOR_MS,
           (error.holdUntil ?? 0) - (options.clock ?? nowMs)(),

@@ -11,6 +11,7 @@ import {
 } from "../lib/db/aggregate-lock";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import { readMaintenanceReceipt } from "./online-maintenance-receipt";
+import { ONLINE_DEFERRED_ATTEMPT } from "./online-migration-connection";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -424,6 +425,7 @@ const saveReceipt = async (
 const defer = (step: string, reason: string): OnlineMigrationOutcome => ({
   type: "deferred",
   step,
+  attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
   reason,
   retryAfterMs: RETRY_AFTER_MS,
 });

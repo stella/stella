@@ -408,6 +408,7 @@ describe.skipIf(!enabled)(
             expect(outcome).toEqual({
               type: "deferred",
               step: staged.name,
+              attempt: "not_started",
               retryAfterMs: config.retryMs,
             });
             expect(await readFinal()).toEqual(before);
@@ -925,6 +926,7 @@ describe.skipIf(!enabled)(
             await Promise.resolve({
               type: "deferred",
               step: "late-repair",
+              attempt: "not_started",
               retryAfterMs: 1,
             }),
         );

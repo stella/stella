@@ -89,7 +89,26 @@ export type OnlineRepairCompletion =
  */
 export type OnlineMigrationOutcome =
   | { type: "complete" }
-  | { type: "deferred"; step: string; retryAfterMs: number; reason?: string };
+  | {
+      type: "deferred";
+      step: string;
+      attempt: OnlineDeferredAttempt;
+      retryAfterMs: number;
+      reason?: string;
+    };
+
+/**
+ * What became of the work a deferral names. `stopped` work began and was
+ * cancelled, so a retry repeats it from the start; the drain bounds those
+ * retries. `not_started` work was held before it began, or at a durable
+ * checkpoint it resumes from, so waiting costs nothing and is never counted.
+ */
+export const ONLINE_DEFERRED_ATTEMPT = {
+  stopped: "stopped",
+  notStarted: "not_started",
+} as const;
+export type OnlineDeferredAttempt =
+  (typeof ONLINE_DEFERRED_ATTEMPT)[keyof typeof ONLINE_DEFERRED_ATTEMPT];
 
 /** A code-owned step follows its source's live postcondition on every boot. */
 export type CodeOwnedOnlineStep = {
@@ -129,6 +148,11 @@ export type OnlineStepIntroduction = string | CodeOwnedOnlineStep;
 export type OnlineRepair = {
   introducedBy: OnlineStepIntroduction;
   name: string;
+  /**
+   * The indexes this repair reads or installs on. The drain passes over the
+   * repair while one of them is set aside, unbuilt.
+   */
+  needsIndexes?: readonly string[];
   readCompletion: (
     connection: OnlineMigrationConnection,
   ) => Promise<OnlineRepairCompletion>;
@@ -151,7 +175,7 @@ export type OnlineRepair = {
  */
 export type OnlineMaintenanceUnit = Omit<
   OnlineRepair,
-  "repair" | "readCompletion"
+  "repair" | "readCompletion" | "needsIndexes"
 > & {
   /**
    * Whether the receipt the unit last recorded (null before its first run)

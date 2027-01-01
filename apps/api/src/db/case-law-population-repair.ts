@@ -19,6 +19,7 @@ import {
   createBackfillRuntime,
   decodeCheckpoint,
 } from "./backfill-runtime";
+import { ONLINE_DEFERRED_ATTEMPT } from "./online-migration-connection";
 import type { OnlineRepair } from "./online-migration-connection";
 
 const HOLD_RETRY_FLOOR_MS = 1000;
@@ -106,6 +107,7 @@ export const CASE_LAW_POPULATION_REPAIR = {
         return {
           type: "deferred",
           step: CASE_LAW_POPULATION_SEED_REPAIR_NAME,
+          attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
           retryAfterMs: Math.max(
             HOLD_RETRY_FLOOR_MS,
             (pass.error.holdUntil ?? 0) -

@@ -698,6 +698,9 @@ export const createPendingRowBackfill = (
   const repair = {
     name,
     introducedBy,
+    needsIndexes: [pendingRowWalk.pageIndex, pendingRowWalk.probeIndex].filter(
+      (index) => index !== null,
+    ),
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
       // A pass that stopped on its way resumes, whatever the rows show.
       const open = await connection.query(

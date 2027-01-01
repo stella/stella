@@ -25,6 +25,7 @@ import type {
   PendingOnlineUnitOutcome,
 } from "../db/online-migrations";
 import { drainPendingOnlineUnits } from "../db/pending-online-drain";
+import { createPendingOnlineStops } from "../db/pending-online-stops";
 import { createRdsFreeStorageReader } from "../lib/db/ebs-balance-reader";
 import {
   requireEbsConfiguration,
@@ -41,8 +42,10 @@ const usage = `Usage: db:drain-pending-online [${SELECTOR_PREFIX}<unit>]
 Without an argument, builds every pending online unit and waits out each
 deferral until nothing is pending. A repair blocked on rows or a key only an
 operator corrects, or held by an admission signal whose owning scheduler job
-a running scheduler will not run, is set aside while the rest build; the
-drain then exits 1, naming each one.
+a running scheduler will not run, is set aside while the rest build; so is a
+unit whose work started and was stopped five times, over every run since it
+last completed. The drain then exits 1, naming each one, and the next drain
+tries each once more.
 
 Maintenance units: ${ONLINE_MAINTENANCE_UNIT_NAMES.join(", ")}.
 
@@ -223,11 +226,13 @@ await runScriptWithErrorOutput(async () => {
   const { units, blocked } = await drainPendingOnlineUnits({
     runUnit,
     sleep: Bun.sleep,
+    now: () => performance.now(),
+    stops: createPendingOnlineStops({ pool }),
     emit,
     ownerStopped,
   });
-  // A blocked, unread or owner-stopped unit fails the drain, so its alert
-  // reaches an operator; each line names the unit and why it was set aside.
+  // A unit set aside for the run fails the drain, so its alert reaches an
+  // operator; each line names the unit and why it was set aside.
   for (const { step, outcome } of blocked) {
     process.stdout.write(
       `${JSON.stringify({ event: "online.pending_unit_blocked", step, ...outcome })}\n`,

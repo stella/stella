@@ -907,6 +907,7 @@ if (!runPostgresTests || databaseUrl === undefined) {
           const deferred = {
             type: "deferred",
             step: "probe_idx",
+            attempt: "not_started",
             retryAfterMs: 7,
           } as const satisfies OnlineMigrationOutcome;
           const connection = await openClient().reserve();

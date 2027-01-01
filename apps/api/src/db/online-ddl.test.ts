@@ -233,7 +233,12 @@ describe("validateOnlineConstraints", () => {
     const held: OnlineTableGate = {
       run: async ({ target }) => {
         requested.push(target.name);
-        return { type: "deferred", step: target.name, retryAfterMs: 5 };
+        return {
+          type: "deferred",
+          step: target.name,
+          attempt: "stopped",
+          retryAfterMs: 5,
+        };
       },
     };
     expect(
@@ -242,7 +247,12 @@ describe("validateOnlineConstraints", () => {
         tables: held,
         constraints,
       }),
-    ).toEqual({ type: "deferred", step: "first_check", retryAfterMs: 5 });
+    ).toEqual({
+      type: "deferred",
+      step: "first_check",
+      attempt: "stopped",
+      retryAfterMs: 5,
+    });
     expect(requested).toEqual(["first_check"]);
   });
 
@@ -578,6 +588,7 @@ test("writer-blocking work cancelled at its hold budget defers without a retry",
   expect(result).toEqual({
     type: "deferred",
     step: POLICY.name,
+    attempt: "stopped",
     retryAfterMs: config.retryMs,
   });
   const block = statements.findIndex((text) => text.startsWith("DO "));

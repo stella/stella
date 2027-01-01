@@ -1331,6 +1331,64 @@ describe("online migrations", () => {
       });
     });
 
+    test("passes over a repair while an index it needs is set aside", async () => {
+      const [skillKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+      const index = skillKey?.needsIndexes?.at(0);
+      if (skillKey === undefined || index === undefined) {
+        throw new TypeError("Expected a key repair that names its index");
+      }
+      let reads = 0;
+      const repair = {
+        ...skillKey,
+        readCompletion: async () => {
+          reads += 1;
+          return await Promise.resolve(
+            reads === 1
+              ? ({ type: "incomplete", reason: "fixture" } as const)
+              : ({ type: "complete" } as const),
+          );
+        },
+        repair: async () =>
+          await Promise.resolve({ type: "complete" } as const),
+      } satisfies OnlineRepair;
+      const run = async (skip: ReadonlySet<string>) =>
+        await runNextPendingOnlineUnit(createHarness().pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [repair],
+          reserveObserver: reserveHealthyObserver,
+          skip,
+        });
+      expect(
+        await run(
+          new Set([pendingOnlineUnitKey({ kind: "index", name: index })]),
+        ),
+      ).toEqual({ type: "idle", proven: [] });
+      expect(reads).toBe(0);
+      expect(await run(new Set())).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: skillKey.name },
+        outcome: { type: "complete" },
+      });
+    });
+
+    test("a repair that walks a pending index names it", () => {
+      const needed = new Set(
+        ONLINE_MIGRATION_REPAIRS.flatMap(
+          ({ needsIndexes }) => needsIndexes ?? [],
+        ),
+      );
+      expect(
+        pendingIndexes.filter(({ name }) => needed.has(name)).length,
+      ).toBeGreaterThan(0);
+      expect(
+        ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).filter(
+          ({ needsIndexes, pendingRowWalk: { pageIndex } }) =>
+            pageIndex !== null && needsIndexes?.includes(pageIndex) !== true,
+        ),
+      ).toEqual([]);
+    });
+
     test("reports a repair its health verdict holds as held, not complete", async () => {
       const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
         ({ name }) =>
@@ -1673,12 +1731,25 @@ describe("online migrations", () => {
             await Promise.resolve({ type: "complete" } as const),
         } satisfies OnlineRepair;
         const outcomes: string[] = [];
+        let clock = 0;
         expect(
           await drainPendingOnlineUnits({
             runUnit: async (skip) =>
               await run(harness, [slow, later], { skip }),
-            sleep: async () => {
+            now: () => clock,
+            sleep: async (milliseconds) => {
+              clock += milliseconds;
               await Promise.resolve();
+            },
+            stops: {
+              record: async () =>
+                await Promise.reject(new Error("No unit is stopped here")),
+              clear: async () => {
+                await Promise.resolve();
+              },
+              clearAll: async () => {
+                await Promise.resolve();
+              },
             },
             ownerStopped: async () => await Promise.resolve(undefined),
             emit: (outcome) => {
@@ -2120,6 +2191,7 @@ describe("online migrations", () => {
         Result.ok({
           type: "deferred",
           step: repairStep.name,
+          attempt: "not_started",
           retryAfterMs: healthyIndexGate.config.retryMs,
           reason: "fixture hold",
         }),
@@ -2387,6 +2459,7 @@ describe("online migrations", () => {
     expect(held).toEqual({
       type: "deferred",
       step: REPORT_EXPORT_INDEX,
+      attempt: "not_started",
       retryAfterMs: healthyIndexGate.config.retryMs,
     });
     expect(waits).toEqual([]);
@@ -2458,6 +2531,7 @@ describe("online migrations", () => {
         ).toEqual({
           type: "deferred",
           step: staged.name,
+          attempt: "not_started",
           retryAfterMs: heldIndexGate.config.retryMs,
         });
         expect(waits).toEqual([]);
@@ -2863,6 +2937,7 @@ describe("online migrations", () => {
     expect(outcome).toEqual({
       type: "deferred",
       step: firstLegacy,
+      attempt: "not_started",
       retryAfterMs: heldIndexGate.config.retryMs,
     });
     expect(records.at(-1)).toEqual({
@@ -2925,6 +3000,7 @@ describe("online migrations", () => {
       ).toEqual({
         type: "deferred",
         step: name,
+        attempt: "not_started",
         retryAfterMs: heldIndexGate.config.retryMs,
       });
       expect(records.at(-1)).toEqual({
@@ -3589,6 +3665,7 @@ describe("online migrations", () => {
         await Promise.resolve({
           type: "deferred",
           step: "deferring-fixture",
+          attempt: "not_started",
           retryAfterMs: 1,
         } as const),
     } satisfies OnlineRepair;
@@ -3739,6 +3816,7 @@ describe("online migrations", () => {
     ).toEqual({
       type: "deferred",
       step: repair.name,
+      attempt: "not_started",
       retryAfterMs: heldIndexGate.config.retryMs,
       reason: "the disk balance holds a completion read past its budget",
     });
@@ -4492,7 +4570,12 @@ describe("online repair observations", () => {
       repair: async () => {
         attempts += 1;
         return attempts === 1
-          ? ({ type: "deferred", step: "resume", retryAfterMs: 1 } as const)
+          ? ({
+              type: "deferred",
+              step: "resume",
+              attempt: "not_started",
+              retryAfterMs: 1,
+            } as const)
           : ({ type: "complete" } as const);
       },
     } satisfies OnlineRepair;

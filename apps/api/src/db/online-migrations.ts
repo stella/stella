@@ -43,6 +43,7 @@ import type {
 import { readOnlineGateAdmission } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
 import { readMaintenanceReceipt } from "./online-maintenance-receipt";
+import { ONLINE_DEFERRED_ATTEMPT } from "./online-migration-connection";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -366,7 +367,7 @@ export const runOnlineMigrations = async (
     settlement,
   );
 
-type PendingOnlineMigrationStep = {
+export type PendingOnlineMigrationStep = {
   kind: "index" | "cutover" | "replacement_drop" | "repair";
   name: string;
   introducedBy: OnlineStepIntroduction;
@@ -449,6 +450,41 @@ export const pendingOnlineUnitKey = ({
   name,
 }: Pick<PendingOnlineMigrationStep, "kind" | "name">): string =>
   `${kind}:${name}`;
+
+/**
+ * What a pending unit builds, as text that changes when its definition does.
+ * A repair has no declared text, so its name and migration stand for it.
+ */
+export const pendingOnlineUnitDefinition = ({
+  kind,
+  name,
+  introducedBy,
+}: PendingOnlineMigrationStep): string => {
+  switch (kind) {
+    case "index":
+      return JSON.stringify(
+        ONLINE_MIGRATION_INDEXES.find((index) => index.name === name) ??
+          panic(`Online index ${name} is not registered`),
+      );
+    case "cutover":
+      return JSON.stringify(
+        ONLINE_MIGRATION_INDEX_CUTOVERS.find(
+          ({ final }) => final.name === name,
+        ) ?? panic(`Online cutover ${name} is not registered`),
+      );
+    case "replacement_drop":
+      return JSON.stringify(
+        ONLINE_INDEX_REPLACEMENTS.find(
+          ({ legacyName }) => legacyName === name,
+        ) ?? panic(`Online replacement of ${name} is not registered`),
+      );
+    case "repair":
+      return JSON.stringify({ name, introducedBy });
+    default:
+      kind satisfies never;
+      return panic("Unknown pending online unit kind");
+  }
+};
 
 /**
  * A pending repair its health verdict stopped at a durable checkpoint.
@@ -549,6 +585,17 @@ const isReplacementSkipped = (
       ),
   );
 
+/** A repair waits while an index it needs is set aside, unbuilt. */
+const needsSkippedIndex = (
+  { needsIndexes = [] }: OnlineRepair,
+  skip: ReadonlySet<string>,
+): boolean =>
+  needsIndexes.some(
+    (name) =>
+      skip.has(pendingOnlineUnitKey({ kind: "index", name })) ||
+      skip.has(pendingOnlineUnitKey({ kind: "cutover", name })),
+  );
+
 /**
  * The repair an unbuilt index waits for, which is the unit to run until it
  * reads complete; without one, the registered repairs stay the candidates.
@@ -570,7 +617,12 @@ const requirementOf = (
   const required =
     step?.kind === "index" ? requiredRepairs.get(step.name) : undefined;
   if (step === undefined || required === undefined) {
-    return { required, repairs, heldBack: {}, waiting: undefined };
+    return {
+      required,
+      repairs: repairs.filter((repair) => !needsSkippedIndex(repair, skip)),
+      heldBack: {},
+      waiting: undefined,
+    };
   }
   const { name, introducedBy } = required;
   const repair = { kind: "repair", name, introducedBy } as const;
@@ -1337,6 +1389,7 @@ const probeRepair = async ({
     return {
       type: "deferred",
       step: repair.name,
+      attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
       retryAfterMs: admission.retryAfterMs,
       reason: "the disk balance holds a completion read past its budget",
     };
@@ -1882,6 +1935,7 @@ const completeRequiredRepair = async ({
       return {
         type: "deferred",
         step: repair.name,
+        attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
         retryAfterMs: (mode.indexGate.config ?? readOnlineIndexConfig())
           .retryMs,
         reason: result.reason,
