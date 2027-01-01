@@ -49,11 +49,37 @@ const { AuthenticatedUserProvider } =
 const { askedLocalRunCall, awaitedLocalRunApproval } =
   await import("./local-run-request.logic");
 
+/** What a card that waits is named by, where that is not on the page or says
+ *  nothing: in every state these tests draw. */
+const unnamed = new Set<string>();
+const noteUnnamed = () => {
+  for (const card of document.querySelectorAll("[data-awaits-reader]")) {
+    const ids = card.getAttribute("aria-labelledby")?.split(" ") ?? [""];
+    for (const id of ids) {
+      const words = document.querySelector(`[id="${id}"]`);
+      if (!(words?.textContent || words?.getAttribute("aria-label"))) {
+        unnamed.add(`${id || "no name"}: ${card.textContent}`);
+      }
+    }
+  }
+};
+const drawn = new MutationObserver(noteUnnamed);
+drawn.observe(document.body, {
+  attributes: true,
+  childList: true,
+  subtree: true,
+});
+
 afterEach(() => {
+  noteUnnamed();
+  const found = [...unnamed];
+  unnamed.clear();
   cleanup();
+  expect(found).toEqual([]);
   mock.restore();
 });
 afterAll(async () => {
+  drawn.disconnect();
   await unregisterDomEnvironment();
 });
 

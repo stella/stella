@@ -135,12 +135,12 @@ export const useThreadScroll = (shown: ShownThread) => {
     isAtBottom: leftBox !== viewport,
     // A closed thread has nothing to scroll.
     isScrollable: viewport !== null && isScrollable,
-    scrollToBottom: () => {
+    scrollToBottom: (press) => {
       const content = viewport?.firstElementChild;
       if (viewport === null || !content) {
         return;
       }
-      requestEnd({ content, state: followState, viewport });
+      requestEnd({ content, press, state: followState, viewport });
       setLeftBox(null);
     },
   };

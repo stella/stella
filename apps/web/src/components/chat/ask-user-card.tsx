@@ -75,6 +75,7 @@ import {
   askUserCardDrafts,
   type QuestionPicks,
 } from "@/features/chat/chat-question-drafts";
+import { awaitsReader } from "@/hooks/chat-question-focus";
 import {
   useFormattingLocale,
   useStepsMarkerStyle,
@@ -641,6 +642,7 @@ export const AskUserCard = ({
   restorationPairs,
 }: AskUserCardProps) => {
   const t = useTranslations();
+  const cardId = useId();
   const formattingLocale = useFormattingLocale();
   const markerStyle = useStepsMarkerStyle();
   // Stable empty fallback so useMemo deps don't churn when the
@@ -736,19 +738,33 @@ export const AskUserCard = ({
     );
   }
 
+  const questionId = (index: number) => `${cardId}-${index}`;
   return (
     <div
-      className={cn(
-        "my-1 rounded-lg border text-sm",
-        isDone
-          ? "bg-muted-subtle border-transparent"
-          : "border-border bg-muted-subtle",
+      {...awaitsReader(
+        isAnswered
+          ? null
+          : {
+              id: part.id,
+              labelledBy: [
+                cardId,
+                ...input.questions.map((_, index) => questionId(index)),
+              ].join(" "),
+            },
+        cn(
+          "my-1 rounded-lg border text-sm",
+          isDone
+            ? "bg-muted-subtle border-transparent"
+            : "border-border bg-muted-subtle",
+        ),
       )}
     >
       {/* Header */}
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
-        <span className="font-medium">{t("chat.tool.ask-user")}</span>
+        <span className="font-medium" id={cardId}>
+          {t("chat.tool.ask-user")}
+        </span>
         {isDone && <AskUserAnswerStatus answer={answer} />}
         {/* Nothing the server does not hold yet can be edited. */}
         {isDelivered && canRerun && answeredOutput !== null && (
@@ -799,7 +815,11 @@ export const AskUserCard = ({
                 return (
                   <Step key={q.question}>
                     <div className="space-y-1.5">
-                      <p className="text-xs font-medium" dir="auto">
+                      <p
+                        className="text-xs font-medium"
+                        dir="auto"
+                        id={questionId(i)}
+                      >
                         {renderAnonPills(q.question, pairs)}
                       </p>
 

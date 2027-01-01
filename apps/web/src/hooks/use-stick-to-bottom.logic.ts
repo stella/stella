@@ -18,7 +18,11 @@ export type ScrollMetrics = {
 /** The first question in the chat that waits on the reader. */
 export type WaitingQuestion = {
   readonly id: string;
-  /** Where in the content a view that shows its answers ends. */
+  /** Where its card starts in the content. */
+  readonly start: number;
+  /** Where a view that just shows its answers ends. */
+  readonly answersEnd: number;
+  /** Where a view that shows them ends, with the room a chat leaves there. */
   readonly viewEnd: number;
 };
 
@@ -40,16 +44,20 @@ export type FollowState = {
 };
 
 /** The offset a reader who follows is at: the end, or the end of a question
- *  that waits on them, whatever stands below it. */
+ *  that waits on them, whatever stands below it. The room below the question
+ *  gives way to its first lines, and those to its answers. */
 export const followTarget = ({
   clientHeight,
   question,
   scrollHeight,
 }: Omit<ChatView, "scrollTop">): number => {
   const end = Math.max(0, scrollHeight - clientHeight);
-  return question === null
-    ? end
-    : Math.min(end, Math.max(0, question.viewEnd - clientHeight));
+  if (question === null) {
+    return end;
+  }
+  const withRoom = Math.min(question.viewEnd - clientHeight, question.start);
+  const target = Math.max(0, withRoom, question.answersEnd - clientHeight);
+  return Math.min(end, target);
 };
 
 /**
@@ -141,6 +149,25 @@ export const followAfterOwnScroll = (
   { scrollTop }: Pick<ScrollMetrics, "scrollTop">,
 ): FollowState => ({ ...state, lastScrollTop: scrollTop });
 
+/** Whether the question waited here before: the view is not taken up to it. */
+const isKnownQuestion = (state: FollowState, { question }: ChatView) =>
+  question !== null && question.id === state.question;
+
+/** Whether the view is at the waiting question, or goes there as it starts to
+ *  wait: not for a reader who is further up, went on below it or selects text. */
+export const showsQuestion = (
+  state: FollowState,
+  view: ChatView,
+  isSelecting: () => boolean,
+): boolean =>
+  view.question !== null &&
+  !state.userScrolledUp &&
+  !(
+    isKnownQuestion(state, view) &&
+    view.scrollTop - followTarget(view) > PINNED_BOTTOM_THRESHOLD_PX
+  ) &&
+  !isSelecting();
+
 export type ContentResizeDecision = {
   /** Where the view goes, if it moves. */
   readonly scrollTo: number | null;
@@ -164,8 +191,11 @@ export const decideContentResize = (
   const { question, scrollTop } = view;
   const seen = { ...state, question: question?.id ?? state.question };
   const ahead = followTarget(view) - scrollTop;
-  const staysBelow = question !== null && question.id === state.question;
-  if (state.userScrolledUp || ahead === 0 || (ahead < 0 && staysBelow)) {
+  if (
+    state.userScrolledUp ||
+    ahead === 0 ||
+    (ahead < 0 && isKnownQuestion(state, view))
+  ) {
     return { scrollTo: null, state: seen };
   }
   if (isSelecting()) {

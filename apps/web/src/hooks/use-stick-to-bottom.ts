@@ -6,6 +6,12 @@ import { panic } from "better-result";
 import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
+import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
+import {
+  firstWaitingCard,
+  focusChatEnd,
+  giveFocusToQuestions,
+} from "@/hooks/chat-question-focus";
 import {
   attachFollowState,
   decideContentResize,
@@ -15,14 +21,18 @@ import {
   followAfterScroll,
   followAfterWheel,
   followTarget,
+  showsQuestion,
 } from "@/hooks/use-stick-to-bottom.logic";
 import type { ChatView, FollowState } from "@/hooks/use-stick-to-bottom.logic";
+
+/** What pressed the button: from the keyboard, the focus goes along. */
+export type ButtonPress = "keyboard" | "pointer";
 
 /** What the scroll-to-bottom button needs of the chat it stands under. */
 export type ScrollToEnd = {
   isAtBottom: boolean;
   isScrollable: boolean;
-  scrollToBottom: () => void;
+  scrollToBottom: (press: ButtonPress) => void;
 };
 
 type StickToBottomContextValue = ScrollToEnd & {
@@ -80,16 +90,13 @@ const isSelectingInside = (scrollEl: Element | null): boolean => {
   return ancestor.contains(scrollEl) || scrollEl.contains(ancestor);
 };
 
-const AWAITS_READER = "data-awaits-reader";
-
-/** Marks a card that waits on the reader, by the id of what it asks. */
-export const awaitsReader = (id: string | null) => ({
-  [AWAITS_READER]: id ?? undefined,
-});
-
 /** Room between a question's card and the end of the view: as much as a chat
  *  leaves below its last card, so that there the two ends are one. */
 const QUESTION_GAP_PX = 24;
+
+const DOCKED_CLEARANCE = Object.keys(DOCKED_COMPOSER_CLEARANCE)
+  .map((attribute) => `[${attribute}]`)
+  .join("");
 
 type FollowedChat = {
   content: Element;
@@ -103,24 +110,6 @@ const readers = new WeakMap<Element, FollowedChat["state"]>();
 
 export const readerOf = (viewport: Element) => readers.get(viewport);
 
-/** Whether the chat around `element` keeps it in view: not for a reader who is
- *  further up or selects text, nor while an earlier question waits. */
-export const isInFollowedView = (element: Element): boolean => {
-  let box = element.parentElement;
-  while (box && !readers.has(box)) {
-    box = box.parentElement;
-  }
-  const first = (box ?? element.ownerDocument).querySelector(
-    `[${AWAITS_READER}]`,
-  );
-  if (first && !first.contains(element)) {
-    return false;
-  }
-  // A chat that opens follows before it knows its reader.
-  const reader = box && readers.get(box);
-  return !reader?.current.userScrolledUp && !isSelectingInside(box);
-};
-
 const metricsOf = ({ clientHeight, scrollHeight, scrollTop }: HTMLElement) => ({
   clientHeight,
   scrollHeight,
@@ -132,28 +121,46 @@ export const readChatView = ({
   viewport,
 }: Omit<FollowedChat, "state">): ChatView => {
   const view = metricsOf(viewport);
-  const card = content.querySelector(`[${AWAITS_READER}]`);
-  const id = card?.getAttribute(AWAITS_READER);
-  if (!card || !id) {
+  const waiting = firstWaitingCard(content);
+  if (waiting === null) {
     return { ...view, question: null };
   }
-  const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+  const { card, id } = waiting;
   const box = viewport.getBoundingClientRect();
-  // A docked composer covers the room below the last thing in the content.
-  const covered =
-    bottomOf(content) - bottomOf(content.lastElementChild ?? card);
   // A thread card that opens is drawn smaller than it is laid out.
   const scale = box.height / viewport.offsetHeight || 1;
-  const cardEnd = view.scrollTop + (bottomOf(card) - box.top + covered) / scale;
-  return { ...view, question: { id, viewEnd: cardEnd + QUESTION_GAP_PX } };
+  const offsetOf = (y: number) => view.scrollTop + (y - box.top) / scale;
+  const { bottom, top } = card.getBoundingClientRect();
+  const room =
+    content.getBoundingClientRect().bottom -
+    (content.lastElementChild ?? card).getBoundingClientRect().bottom;
+  // A docked composer covers the room below the last thing in the content;
+  // elsewhere that room is only space.
+  const covered = content.matches(DOCKED_CLEARANCE) ? room : 0;
+  return {
+    ...view,
+    question: {
+      answersEnd: offsetOf(bottom + covered),
+      id,
+      start: offsetOf(top),
+      viewEnd: offsetOf(bottom + room) + QUESTION_GAP_PX,
+    },
+  };
 };
 
 /** The reader asks for the end, or for what waits on them: the view goes there
  *  and follows it again. */
-export const requestEnd = ({ state, ...chat }: FollowedChat) => {
+export const requestEnd = ({
+  press,
+  state,
+  ...chat
+}: FollowedChat & { press: ButtonPress }) => {
   const view = readChatView(chat);
   state.current = followAfterRequest(state.current, view);
   chat.viewport.scrollTo({ top: followTarget(view), behavior: "smooth" });
+  if (press === "keyboard") {
+    focusChatEnd(chat.content);
+  }
 };
 
 /**
@@ -218,7 +225,13 @@ export const followChat = ({
   observer.observe(content, { box: "border-box" });
   // An in-flow composer changes the viewport height instead.
   observer.observe(viewport, { box: "border-box" });
+  const stopGivingFocus = giveFocusToQuestions({
+    content,
+    showsQuestion: () =>
+      showsQuestion(state.current, readChatView(chat), isSelecting),
+  });
   return () => {
+    stopGivingFocus();
     viewport.removeEventListener("scroll", onScroll);
     viewport.removeEventListener("wheel", onWheel);
     cancelAnimationFrame(raf);
@@ -280,12 +293,12 @@ export const useStickToBottom = () => {
     setIsScrollable(el !== null && el.scrollHeight > el.clientHeight);
   });
 
-  const scrollToBottom = () => {
+  const scrollToBottom = (press: ButtonPress) => {
     const viewport = scrollElementRef.current;
     if (!viewport || !content) {
       return;
     }
-    requestEnd({ content, state: followState, viewport });
+    requestEnd({ content, press, state: followState, viewport });
     onChange();
   };
 

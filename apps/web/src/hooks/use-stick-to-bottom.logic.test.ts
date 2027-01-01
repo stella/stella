@@ -409,7 +409,14 @@ describe("a new viewport after a thread switch", () => {
 });
 
 describe("a question that waits, with cards below it", () => {
-  const FIRST = { id: "first", viewEnd: 3900 };
+  /** A question of 300 px that a view which ends at `viewEnd` shows. */
+  const asks = (id: string, viewEnd: number): WaitingQuestion => ({
+    answersEnd: viewEnd - 24,
+    id,
+    start: viewEnd - 324,
+    viewEnd,
+  });
+  const FIRST = asks("first", 3900);
   const AT_FIRST = 3900 - 600;
   /** 900 px of cards stand below the question. */
   const asked = () => {
@@ -424,9 +431,19 @@ describe("a question that waits, with cards below it", () => {
     expect(viewport.buttonVisible).toBe(false);
 
     // The card itself gets higher.
-    viewport.ask({ id: "first", viewEnd: 3960 }, 60);
+    viewport.ask(asks("first", 3960), 60);
     expect(viewport.scrollTop).toBe(AT_FIRST + 60);
     expect(viewport.buttonVisible).toBe(false);
+  });
+
+  test.each([
+    ["fits with the room below it", 500, 3900 - 600],
+    ["fits without that room", 590, 3876 - 590],
+    ["does not fit", 900, 3876 - 600],
+  ])("the view of one that %s", (_what, height, expected) => {
+    const viewport = followingTranscript();
+    viewport.ask({ ...FIRST, start: FIRST.answersEnd - height }, 800);
+    expect(viewport.scrollTop).toBe(expected);
   });
 
   test("a reader who went on below it stays there as things grow", () => {
@@ -434,7 +451,7 @@ describe("a question that waits, with cards below it", () => {
     viewport.wheel(500);
     viewport.resizeContent(200);
     viewport.resizeContent(-100);
-    viewport.ask({ id: "first", viewEnd: 3960 }, 60);
+    viewport.ask(asks("first", 3960), 60);
     expect(viewport.scrollTop).toBe(AT_FIRST + 500);
 
     // Turning back towards it is no way up past it yet.
@@ -454,7 +471,7 @@ describe("a question that waits, with cards below it", () => {
     viewport.resizeContent(50);
     expect(viewport.scrollTop).toBe(below);
 
-    viewport.ask({ id: "second", viewEnd: 3800 });
+    viewport.ask(asks("second", 3800));
     expect(viewport.scrollTop).toBe(3800 - 600);
   });
 
@@ -494,7 +511,7 @@ describe("a question that waits, with cards below it", () => {
 
   test("once answered the next one is followed, then the end", () => {
     const viewport = asked();
-    viewport.ask({ id: "second", viewEnd: 4300 });
+    viewport.ask(asks("second", 4300));
     expect(viewport.scrollTop).toBe(4300 - 600);
     viewport.ask(null);
     expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
@@ -504,7 +521,7 @@ describe("a question that waits, with cards below it", () => {
   test("answered or withdrawn, it leaves a reader who scrolled up where they are", () => {
     const viewport = asked();
     viewport.drag(-500);
-    viewport.ask({ id: "second", viewEnd: 4300 });
+    viewport.ask(asks("second", 4300));
     viewport.ask(null, -60);
     viewport.resizeContent(300);
     expect(viewport.scrollTop).toBe(AT_FIRST - 500);
@@ -514,7 +531,7 @@ describe("a question that waits, with cards below it", () => {
   test("it comes while text is selected: the view holds and the button goes to it", () => {
     const viewport = followingTranscript();
     viewport.selecting = true;
-    viewport.ask({ id: "first", viewEnd: 4200 }, 800);
+    viewport.ask(asks("first", 4200), 800);
     expect(viewport.scrollTop).toBe(4000 - 600);
     expect(viewport.buttonVisible).toBe(true);
 
