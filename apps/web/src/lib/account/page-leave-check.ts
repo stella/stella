@@ -109,9 +109,18 @@ const inHistory = (location: ParsedLocation): HistoryLocation => ({
   state: location.state,
 });
 
+/** A guard's answer: true keeps the page. The router types it as `any`. */
+type PageGuard = {
+  blockerFn: (step: {
+    action: "PUSH";
+    currentLocation: HistoryLocation;
+    nextLocation: HistoryLocation;
+  }) => Promise<boolean> | boolean;
+};
+
 /** What of the router tells where a step leads, and from where. */
 type StepRouter = {
-  history: Pick<RouterHistory, "_getBlockers">;
+  history: { _getBlockers: () => readonly PageGuard[] };
   latestLocation: ParsedLocation;
   state: { resolvedLocation?: ParsedLocation | undefined };
 };

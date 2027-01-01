@@ -154,9 +154,9 @@ test("who agreed to leave for the first of two checks is not asked for the secon
     },
   });
   const { signal } = new AbortController();
-  const waitOnce = () => {
+  const waitOnce = async () => {
     let asked = 0;
-    return holdStepUntilAnswered(async () => {
+    return await holdStepUntilAnswered(async () => {
       asked += 1;
       return await (asked === 1 ? refuse(503)() : Promise.resolve("in"));
     }, signal);
