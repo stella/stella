@@ -1,13 +1,18 @@
-import { useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
 import { panic } from "better-result";
+import { useFocusEffect } from "expo-router";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
 import type { WaitingRecording } from "@/components/use-dictation";
 import { useRecordingLength } from "@/components/use-recording-playback";
 import { epochMilliseconds } from "@/connection/clock";
+import { useSession } from "@/connection/session-provider";
+import { deviceAccountStore } from "@/native/account-store";
 import { threadDay } from "@/state/chat-threads";
 import { isOffline, subscribeConnectivity } from "@/state/connectivity";
+import { readDictationChoice } from "@/state/dictation-preferences";
+import type { TriedModel } from "@/state/kept-dictations";
 
 /** Minutes and seconds, as a recorder counts: 0:07, 1:00. */
 export const dictationClock = (milliseconds: number): string => {
@@ -80,7 +85,51 @@ export const useKeptStamp = ({ keptAt, uris }: WaitingRecording): string => {
 export const takesOtherModel = ({ status }: WaitingRecording): boolean =>
   status === "needs-model" || status === "unanswered";
 
-/** Whether that choice is offered openly, as trying again alone did not or cannot help. */
-export const needsOtherModel = (recording: WaitingRecording): boolean =>
-  recording.status === "needs-model" ||
-  (recording.status === "unanswered" && recording.refusedAgain);
+/**
+ * The way on a recording offers openly, its main button last. A model no
+ * longer offered cannot succeed, so there only another one leads on, until
+ * the person has picked one.
+ */
+export type WayOn = "retry" | "model-or-retry" | "model";
+
+export const useWayOn = (recording: WaitingRecording): WayOn => {
+  const { status, refusedAgain, triedModel } = recording;
+  const withdrawn = status === "needs-model";
+  const picked = usePickedModel(withdrawn);
+  if (withdrawn) {
+    return picked !== undefined &&
+      (picked.modelId !== triedModel.modelId ||
+        picked.modelClass !== triedModel.modelClass)
+      ? "retry"
+      : "model";
+  }
+  return status === "unanswered" && refusedAgain ? "model-or-retry" : "retry";
+};
+
+/** The model picked for dictation, read again as the person comes back from choosing it. */
+const usePickedModel = (needed: boolean): TriedModel | undefined => {
+  const { state } = useSession();
+  const source = state.status === "signed-in" ? state.source : undefined;
+  const [picked, setPicked] = useState<TriedModel>();
+  useFocusEffect(
+    useCallback(() => {
+      if (!needed) {
+        return undefined;
+      }
+      const left = new AbortController();
+      void (async () => {
+        const choice = await readDictationChoice(
+          deviceAccountStore,
+          source?.session(),
+        );
+        if (!left.signal.aborted) {
+          setPicked(choice.unwrapOr(undefined));
+        }
+      })();
+      return () => {
+        left.abort();
+      };
+    }, [needed, source]),
+  );
+  return picked;
+};

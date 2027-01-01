@@ -1479,7 +1479,7 @@
     "retentionShort": "{provider} speichert Audio und Transkript. Prüfen Sie die Nutzungsbedingungen.",
     "server": "Server",
     "signOut": "Abmelden",
-    "signOutDictationsMessage": "Auf dem Server gibt es keine Kopie.",
+    "signOutDictationsMessage": "{count, plural, one {Es ist nirgendwo sonst gespeichert.} other {Sie sind nirgendwo sonst gespeichert.}}",
     "signOutDictationsTitle": "{count, plural, one {Abmelden und # Diktat löschen?} other {Abmelden und # Diktate löschen?}}",
     "signOutFailed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuchen Sie es erneut.",
     "styleWording": "Behält Ihre Formulierungen bei.",

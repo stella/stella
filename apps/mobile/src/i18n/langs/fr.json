@@ -1479,7 +1479,7 @@
     "retentionShort": "{provider} garde l’audio et la transcription. Vérifiez ses conditions d’utilisation.",
     "server": "Serveur",
     "signOut": "Se déconnecter",
-    "signOutDictationsMessage": "Il n’y a aucune copie sur le serveur.",
+    "signOutDictationsMessage": "{count, plural, one {Elle n’est enregistrée nulle part ailleurs.} many {Elles ne sont enregistrées nulle part ailleurs.} other {Elles ne sont enregistrées nulle part ailleurs.}}",
     "signOutDictationsTitle": "{count, plural, one {Se déconnecter et supprimer # dictée ?} many {Se déconnecter et supprimer # de dictées ?} other {Se déconnecter et supprimer # dictées ?}}",
     "signOutFailed": "La déconnexion n’a pas pu aboutir. Réessayez.",
     "styleWording": "Conserve vos formulations.",

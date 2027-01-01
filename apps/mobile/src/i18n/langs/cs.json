@@ -1479,7 +1479,7 @@
     "retentionShort": "{provider} ukládá zvuk i přepis. Zkontrolujte jeho obchodní podmínky.",
     "server": "Server",
     "signOut": "Odhlásit se",
-    "signOutDictationsMessage": "Kopie na serveru není.",
+    "signOutDictationsMessage": "{count, plural, one {Není uložený nikde jinde.} few {Nejsou uložené nikde jinde.} many {Nejsou uložené nikde jinde.} other {Nejsou uložené nikde jinde.}}",
     "signOutDictationsTitle": "{count, plural, one {Odhlásit se a smazat # diktát?} few {Odhlásit se a smazat # diktáty?} many {Odhlásit se a smazat # diktátu?} other {Odhlásit se a smazat # diktátů?}}",
     "signOutFailed": "Odhlášení se nepodařilo dokončit. Zkuste to znovu.",
     "styleWording": "Zachová vaše formulace.",

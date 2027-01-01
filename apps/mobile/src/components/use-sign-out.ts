@@ -25,7 +25,7 @@ export const useSignOut = () => {
     await new Promise<boolean>((resolve) => {
       Alert.alert(
         t("signOutDictationsTitle", { count }),
-        t("signOutDictationsMessage"),
+        t("signOutDictationsMessage", { count }),
         [
           {
             onPress: () => {

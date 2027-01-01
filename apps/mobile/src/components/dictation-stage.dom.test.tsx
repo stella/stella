@@ -7,7 +7,20 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 
-import "@/test-support/device-modules";
+import { device } from "@/test-support/device-modules";
+
+// Signed in on this phone, with dictation as it comes: no model picked.
+device.session = {
+  serverUrl: "https://stella.example.com",
+  issuer: "https://stella.example.com/api/auth",
+  clientId:
+    "https://stella.example.com/v1/mcp/oauth/mobile-client-metadata.json",
+  tokenEndpoint: "https://stella.example.com/api/auth/oauth2/token",
+  resource: "https://stella.example.com/v1",
+  signInId: "sign-in-1",
+  refreshToken: "refresh-1",
+  userId: "user-1",
+};
 
 // The phone's bundler picks the native file behind these names too.
 plugin({
@@ -29,10 +42,18 @@ plugin({
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 
-const { act } = await import("react");
+// Before the app's modules: the restored sign-in keeps the fetch it finds.
+const previousFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  async () => await Promise.resolve(new Response(null, { status: 503 })),
+  { preconnect: () => undefined },
+);
+
+const { act, Suspense } = await import("react");
 const { createRoot } = await import("react-dom/client");
 
 const { IntlProvider } = await import("use-intl");
+const { SessionProvider } = await import("@/connection/session-provider");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { DictationStageView } = await import("@/components/dictation-stage");
 
@@ -72,15 +93,23 @@ afterEach(async () => {
   root = createRoot(host);
 });
 afterAll(async () => {
+  globalThis.fetch = previousFetch;
   await unregisterDomEnvironment();
 });
 
 /** The screen's words, and what its buttons say in reading order. */
 const shown = async (state: Partial<Dictation>, silent = false) => {
-  act(() => {
+  await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <DictationStageView dictation={{ ...IDLE, ...state }} silent={silent} />
+        <Suspense>
+          <SessionProvider>
+            <DictationStageView
+              dictation={{ ...IDLE, ...state }}
+              silent={silent}
+            />
+          </SessionProvider>
+        </Suspense>
       </IntlProvider>,
     );
   });
@@ -121,6 +150,7 @@ const kept = (
   status: "unanswered",
   keptAt: 1,
   recordings: ["a.m4a"],
+  triedModel: { modelId: null, modelClass: null },
   refused: true,
   refusedAgain: false,
   uris: ["a.m4a"],
@@ -155,6 +185,29 @@ test("unanswered twice, another model stands beside trying again, which stays la
     chat.retry,
     quickDictation.newRecording,
   ]);
+});
+
+test("a model no longer offered leaves one way on: another model", async () => {
+  const { buttons } = await shown({
+    waiting: [kept({ status: "needs-model" })],
+    shownId: "kept-1",
+  });
+  expect(buttons).toContain(chat.dictationChooseModel);
+  expect(buttons).not.toContain(chat.retry);
+});
+
+test("once the person has picked another model, trying again leads on", async () => {
+  const { buttons } = await shown({
+    waiting: [
+      kept({
+        status: "needs-model",
+        triedModel: { modelId: "withdrawn", modelClass: null },
+      }),
+    ],
+    shownId: "kept-1",
+  });
+  expect(buttons).toContain(chat.retry);
+  expect(buttons).not.toContain(chat.dictationChooseModel);
 });
 
 test("one that goes on by itself is not called failed", async () => {

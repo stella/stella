@@ -1,20 +1,21 @@
 import { useState } from "react";
 
-import { useRouter } from "expo-router";
 import { useWindowDimensions, View } from "react-native";
+import type { TextStyle } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
-import { DisclosureIcon } from "@/components/direction-icons";
+import { UnfoldIcon } from "@/components/direction-icons";
 import { useKeptRecordingActions } from "@/components/kept-recording-actions";
 import {
-  needsOtherModel,
   useKeptReason,
   useKeptStamp,
   useKeptTitle,
+  useWayOn,
 } from "@/components/kept-recording-words";
+import { KeptWayOn } from "@/components/kept-way-on";
 import type { WaitingRecording } from "@/components/use-dictation";
 import { useRecordingPlayback } from "@/components/use-recording-playback";
 import { EllipsisIcon, PauseIcon, PlayIcon } from "@/icons.gen";
@@ -22,6 +23,15 @@ import { useUiColors } from "@/theme";
 
 /** From this text size on, a row's words stand over its buttons. */
 const STACKED_SCALE = 1.5;
+
+/** The screen's first line, clearly above the rows' own. */
+const TITLE = { fontSize: 22, letterSpacing: -0.5, lineHeight: 28 } as const;
+/** A recording's date and length: a row's size in the title's weight. */
+const STAMP = {
+  fontSize: 16,
+  fontVariant: ["tabular-nums"],
+  lineHeight: 22,
+} satisfies TextStyle;
 
 /**
  * The recordings the phone keeps until they have a text, in one card: each
@@ -49,7 +59,8 @@ export const KeptRecordings = ({
       <Text
         accessibilityLiveRegion="polite"
         accessibilityRole="header"
-        variant="title"
+        style={TITLE}
+        variant="headline"
       >
         {title}
       </Text>
@@ -108,7 +119,14 @@ const KeptRecording = ({
   const { fontScale } = useWindowDimensions();
   const stamp = useKeptStamp(recording);
   const reason = useKeptReason(recording);
-  const openActions = useKeptRecordingActions({ onDiscard, recording, stamp });
+  const way = useWayOn(recording);
+  const openActions = useKeptRecordingActions({
+    onDiscard,
+    onRetry,
+    recording,
+    stamp,
+    way,
+  });
   const stacked = fontScale > STACKED_SCALE;
   const words = (
     <Button
@@ -119,7 +137,9 @@ const KeptRecording = ({
     >
       <View className="min-h-11 flex-row items-center gap-2">
         <View className="flex-1">
-          <Text variant="rowTitle">{stamp}</Text>
+          <Text style={STAMP} variant="headline">
+            {stamp}
+          </Text>
           {open && reason !== undefined ? (
             <Text accessibilityLiveRegion="polite" variant="caption">
               {reason}
@@ -128,7 +148,7 @@ const KeptRecording = ({
         </View>
         {open ? null : (
           <View className="size-11 items-center justify-center">
-            <DisclosureIcon color={ui.mutedForeground} open={false} size={20} />
+            <UnfoldIcon color={ui.mutedForeground} size={20} />
           </View>
         )}
       </View>
@@ -168,43 +188,16 @@ const KeptRecording = ({
           {more}
         </View>
       )}
-      {open ? <TryAgain onRetry={onRetry} recording={recording} /> : null}
-    </View>
-  );
-};
-
-/** Trying again, with another model beside it once the same one failed twice. */
-const TryAgain = ({
-  onRetry,
-  recording,
-}: {
-  onRetry: () => void;
-  recording: WaitingRecording;
-}) => {
-  const t = useTranslations("chat");
-  const router = useRouter();
-  return (
-    <View className="flex-row flex-wrap gap-2 pb-3">
-      {needsOtherModel(recording) ? (
-        <Button
-          className="grow"
-          onPress={() => {
-            router.push("/dictation-settings");
-          }}
-          size="lg"
-          variant="outline"
-        >
-          {t("dictationChooseModel")}
-        </Button>
+      {open ? (
+        <View className="pb-3">
+          <KeptWayOn
+            fill
+            onRetry={onRetry}
+            retrying={recording.status === "retrying"}
+            way={way}
+          />
+        </View>
       ) : null}
-      <Button
-        className="grow"
-        loading={recording.status === "retrying"}
-        onPress={onRetry}
-        size="lg"
-      >
-        {t("retry")}
-      </Button>
     </View>
   );
 };

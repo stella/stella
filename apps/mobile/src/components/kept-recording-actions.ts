@@ -3,6 +3,7 @@ import { ActionSheetIOS, Alert, Platform } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { takesOtherModel } from "@/components/kept-recording-words";
+import type { WayOn } from "@/components/kept-recording-words";
 import type { WaitingRecording } from "@/components/use-dictation";
 
 type Action = {
@@ -18,15 +19,20 @@ type Action = {
  */
 export const useKeptRecordingActions = ({
   onDiscard,
+  onRetry,
   playback,
   recording,
   stamp,
+  way,
 }: {
   onDiscard: () => void;
+  onRetry: () => void;
   /** Where the recording has no play button of its own. */
   playback?: { playing: boolean; toggle: () => void } | undefined;
   recording: WaitingRecording;
   stamp: string;
+  /** What the recording offers openly already. */
+  way: WayOn;
 }) => {
   const t = useTranslations("chat");
   const player = useTranslations("quickDictation");
@@ -58,7 +64,9 @@ export const useKeptRecordingActions = ({
               text: playback.playing ? player("pause") : player("play"),
             },
           ]),
-      ...(takesOtherModel(recording)
+      // The server may offer the same model again.
+      ...(way === "model" ? [{ onPress: onRetry, text: t("retry") }] : []),
+      ...(way === "retry" && takesOtherModel(recording)
         ? [
             {
               onPress: () => {

@@ -285,6 +285,9 @@ void mock.module("expo-router", () => ({
   DarkTheme: { colors: {} },
   DefaultTheme: { colors: {} },
   Stack: { Screen: Nothing },
+  useFocusEffect: (onFocus: () => (() => void) | undefined) => {
+    useExternalSyncEffect(onFocus, [onFocus]);
+  },
   useGlobalSearchParams: () => ({}),
   useRouter: () => ({}),
   useSegments: () => [],

@@ -191,7 +191,7 @@ const retryKept = async (
     if (error === undefined) {
       return panic("A recording was left without text and without a failure");
     }
-    return { type: "failed", pieces, error };
+    return { type: "failed", pieces, error, model };
   }
   const joined = joinChunks(all);
   if (joined === "") {

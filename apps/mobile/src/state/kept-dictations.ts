@@ -55,7 +55,12 @@ export type RetryOutcome =
       readonly type: "failed";
       readonly pieces: readonly KeptPiece[];
       readonly error: PieceFailure;
+      /** What it was tried with, which may be newer than the recording. */
+      readonly model: TriedModel;
     };
+
+/** The model a dictation was last tried with. */
+export type TriedModel = Pick<KeptDictation, "modelId" | "modelClass">;
 
 export type WaitingDictation = KeptDictation & {
   readonly state: {
@@ -90,6 +95,7 @@ export type KeptView = {
   readonly keptAt: number;
   /** Its recordings not transcribed yet, in spoken order, by file name. */
   readonly recordings: readonly string[];
+  readonly triedModel: TriedModel;
   /** Its last try was refused, which stands while it is tried again. */
   readonly refused: boolean;
   /** The person tried it again and it was refused for the same reason. */
@@ -387,6 +393,10 @@ const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
                       piece.type === "audio" ? [piece.file] : [],
                     )
                   : [],
+              triedModel: {
+                modelId: kept.modelId,
+                modelClass: kept.modelClass,
+              },
               refused: kept.state.type === "waiting" && kept.state.refused,
               refusedAgain,
             },
@@ -687,6 +697,7 @@ const runRetry = async (store: Store, entry: Entry) => {
       const { refused, refusedFor } = keptAfter([outcome.error]);
       const moved: KeptDictation = {
         ...kept,
+        ...outcome.model,
         state: {
           type: "waiting",
           pieces: outcome.pieces,

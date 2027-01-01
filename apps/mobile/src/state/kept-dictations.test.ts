@@ -12,6 +12,9 @@ import type { FinishedPiece, KeptFiles, RetryOutcome } from "./kept-dictations";
 
 const ACCOUNT = { serverUrl: "https://stella.example.com", userId: "user-1" };
 
+/** What the recordings are tried with. */
+const MODEL = { modelId: null, modelClass: null };
+
 const SETUP = {
   field: "chat",
   matterId: null,
@@ -113,6 +116,7 @@ const setUp = ({
 const offline = (): RetryOutcome => ({
   type: "failed",
   pieces: [{ type: "audio", file: "0.m4a" }],
+  model: MODEL,
   error: new ApiRequestError({ message: "synthetic offline" }),
 });
 
@@ -163,6 +167,7 @@ describe("kept dictations", () => {
             { type: "lost" },
             { type: "audio", file: "2.m4a" },
           ],
+          model: MODEL,
           error: new ApiRequestError({ message: "synthetic", status: 503 }),
         },
         { type: "transcribed", dictated: whole },
@@ -390,6 +395,7 @@ describe("kept dictations", () => {
         status: "waiting",
         keptAt: 1_000_000,
         recordings: ["0.m4a"],
+        triedModel: MODEL,
         refused: false,
         refusedAgain: false,
       },
@@ -434,6 +440,7 @@ describe("kept dictations", () => {
         status: "recovered",
         keptAt: 1_000_000,
         recordings: [],
+        triedModel: MODEL,
         refused: false,
         refusedAgain: false,
       },
@@ -472,6 +479,7 @@ describe("kept dictations", () => {
         {
           type: "failed",
           pieces: [{ type: "audio", file: "0.m4a" }],
+          model: MODEL,
           error: new ApiRequestError({ message: "synthetic", status: 400 }),
         },
         {
@@ -524,6 +532,7 @@ describe("kept dictations", () => {
             { type: "text", text: "First." },
             { type: "audio", file: "1.m4a" },
           ],
+          model: MODEL,
           error: new ApiRequestError({ message: "synthetic", status: 503 }),
         },
       ],
@@ -598,6 +607,7 @@ describe("kept dictations", () => {
         status: "recovered",
         keptAt: 1_000_000,
         recordings: [],
+        triedModel: MODEL,
         refused: false,
         refusedAgain: false,
       },
@@ -676,6 +686,7 @@ describe("kept dictations", () => {
     const refused: RetryOutcome = {
       type: "failed",
       pieces: [{ type: "audio", file: "2.m4a" }],
+      model: MODEL,
       error: new ApiRequestError({ message: "synthetic", status: 503 }),
     };
     const kept = setUp({
@@ -697,10 +708,35 @@ describe("kept dictations", () => {
     expect(texts).toEqual([whole.text]);
   });
 
+  test("the model it was last tried with is the one it goes on with", async () => {
+    const picked = { modelId: "picked", modelClass: null };
+    const { disk, store } = setUp({
+      outcomes: [
+        {
+          type: "failed",
+          pieces: [{ type: "audio", file: "0.m4a" }],
+          model: picked,
+          error: new ApiRequestError({ message: "synthetic", status: 503 }),
+        },
+      ],
+    });
+    store.keep({
+      owner: "here",
+      setup: SETUP,
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      refused: true,
+      refusedFor: "model",
+    });
+    await store.retry("kept-1", "here");
+    expect(store.views().at(0)?.triedModel).toEqual(picked);
+    expect(disk.described.get("kept-1")).toMatchObject(picked);
+  });
+
   test("a model that leaves the person's retry unanswered too is marked", async () => {
     const unanswered: RetryOutcome = {
       type: "failed",
       pieces: [{ type: "audio", file: "0.m4a" }],
+      model: MODEL,
       error: new ApiRequestError({
         message: "synthetic",
         status: 502,
@@ -812,6 +848,7 @@ describe("kept dictations", () => {
         status: "recovered",
         keptAt: 1_000_000,
         recordings: [],
+        triedModel: MODEL,
         refused: false,
         refusedAgain: false,
       },
@@ -844,6 +881,7 @@ describe("kept dictations", () => {
         {
           type: "failed",
           pieces: [{ type: "audio", file: "0.m4a" }],
+          model: MODEL,
           error: new ApiRequestError({
             message: "synthetic",
             status: 503,
@@ -873,6 +911,7 @@ describe("kept dictations", () => {
         {
           type: "failed",
           pieces: [{ type: "audio", file: "0.m4a" }],
+          model: MODEL,
           error: new ApiRequestError({
             message: "synthetic",
             status: 502,

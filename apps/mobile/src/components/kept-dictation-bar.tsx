@@ -1,4 +1,3 @@
-import { useRouter } from "expo-router";
 import { useWindowDimensions, View } from "react-native";
 import { useTranslations } from "use-intl";
 
@@ -7,12 +6,13 @@ import { Text } from "@stll/ui/text";
 
 import { useKeptRecordingActions } from "@/components/kept-recording-actions";
 import {
-  needsOtherModel,
   useKeptReason,
   useKeptStamp,
   useKeptTitle,
+  useWayOn,
 } from "@/components/kept-recording-words";
 import { MoreButton } from "@/components/kept-recordings";
+import { KeptWayOn } from "@/components/kept-way-on";
 import type {
   useDictation,
   WaitingRecording,
@@ -82,13 +82,16 @@ const WaitingRow = ({
   onRetry: () => void;
   recording: WaitingRecording;
 }) => {
-  const t = useTranslations("chat");
-  const router = useRouter();
   const { fontScale } = useWindowDimensions();
   const title = useKeptTitle(all);
   const reason = useKeptReason(recording);
   const stamp = useKeptStamp(recording);
   const playback = useRecordingPlayback();
+  const way = useWayOn(recording);
+  const tryAgain = () => {
+    playback.stop();
+    onRetry();
+  };
   const openActions = useKeptRecordingActions({
     onDiscard: () => {
       playback.stop();
@@ -100,11 +103,12 @@ const WaitingRow = ({
         void playback.toggle(recording);
       },
     },
+    onRetry: tryAgain,
     recording,
     stamp,
+    way,
   });
-  const otherModel = needsOtherModel(recording);
-  const stacked = fontScale > STACKED_SCALE || otherModel;
+  const stacked = fontScale > STACKED_SCALE || way === "model-or-retry";
   return (
     <View
       className={
@@ -122,26 +126,12 @@ const WaitingRow = ({
       </View>
       <View className="flex-row flex-wrap items-center justify-end gap-1">
         <MoreButton onPress={openActions} stamp={stamp} />
-        {otherModel ? (
-          <Button
-            onPress={() => {
-              router.push("/dictation-settings");
-            }}
-            variant="outline"
-          >
-            {t("dictationChooseModel")}
-          </Button>
-        ) : null}
-        <Button
+        <KeptWayOn
           disabled={disabled}
-          loading={recording.status === "retrying"}
-          onPress={() => {
-            playback.stop();
-            onRetry();
-          }}
-        >
-          {t("retry")}
-        </Button>
+          onRetry={tryAgain}
+          retrying={recording.status === "retrying"}
+          way={way}
+        />
       </View>
     </View>
   );
