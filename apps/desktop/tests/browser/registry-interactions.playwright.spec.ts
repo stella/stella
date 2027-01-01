@@ -118,7 +118,8 @@ type BoundaryMode =
   | "reject-first-state"
   | "defer-first-state"
   | "reject-first-connect"
-  | "reject-first-activity";
+  | "reject-first-activity"
+  | "unreachable-first-activity";
 type BoundaryOptions = {
   mode?: BoundaryMode;
   welcome?: boolean;
@@ -281,7 +282,7 @@ const installNativeBoundary = async (
       );
       return {
         account_disconnect: () => "erased",
-        account_record_use: (args) => {
+        account_record_use: async (args) => {
           activityCount += 1;
           if (Object.keys(args).length !== 0) {
             unexpected.push("account_record_use arguments");
@@ -289,6 +290,13 @@ const installNativeBoundary = async (
           }
           if (initialMode === "reject-first-activity" && activityCount === 1) {
             throw new TypeError("Deliberate account activity failure");
+          }
+          if (
+            initialMode === "unreachable-first-activity" &&
+            activityCount === 1
+          ) {
+            // oxlint-disable-next-line prefer-promise-reject-errors -- a native command rejects with a plain string
+            await Promise.reject("Registry search is unavailable");
           }
           return null;
         },
@@ -1984,9 +1992,33 @@ test("activity failure reports only the existing telemetry classification", asyn
           report: {
             code: "invokeFailed",
             operation: "runtime",
+            reason: "typeError",
             window: "clipboard",
           },
         },
       },
     ]);
+});
+
+test("account use the server did not answer is asked again, not reported", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openClipboard(page, connected(), "unreachable-first-activity");
+  await searchBox(page).click();
+  await page.clock.fastForward(30_000);
+  await page.keyboard.press("ArrowLeft");
+  await expect
+    .poll(
+      async () =>
+        (await tauriInvocations(page)).filter(
+          ({ command }) => command === "account_record_use",
+        ).length,
+    )
+    .toBe(2);
+  expect(
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "desktop_report_error",
+    ),
+  ).toEqual([]);
 });

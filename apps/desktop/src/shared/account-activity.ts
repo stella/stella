@@ -31,7 +31,7 @@ type InstallAccountActivityOptions = {
   document: Document;
   windowLabel: string;
   recordUse: () => Promise<unknown>;
-  onFailure: () => void;
+  onFailure: (rejection: unknown) => void;
   now?: () => number;
 };
 
@@ -63,7 +63,7 @@ export const installAccountActivity = ({
     // Reserve the interval before IPC; failures and overlapping input cannot
     // turn a held key or pointer gesture into a burst of renewal requests.
     lastRecordedAt = timestamp;
-    void recordUse().catch(() => onFailure());
+    void recordUse().catch(onFailure);
   };
   document.addEventListener("pointerdown", handleActivity, true);
   document.addEventListener("keydown", handleActivity, true);

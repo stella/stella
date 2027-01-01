@@ -53,6 +53,7 @@
     "featureUnavailable",
     "windowRefused",
     "billingRequestFailed",
+    "serverUnreachable",
     "typeError",
     "referenceError",
     "rangeError",

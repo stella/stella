@@ -12,6 +12,10 @@ use crate::logging::{json_cause_logged, request_cause_logged, with_cause_logged}
 const MAX_RESPONSE_BYTES: usize = 512 * 1024;
 const MAX_COPY_BYTES: usize = 32_768;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// What a request answers when the server was not reached. Windows classify
+/// these texts through `fixtures/native-refusals.json`.
+const REQUEST_UNANSWERED: &str = "Registry search is unavailable";
+const RESPONSE_CUT_OFF: &str = "Registry response failed";
 // One client keeps the connection pool alive across interactive searches.
 fn registry_client() -> Result<&'static DesktopHttpClient, String> {
   static CLIENT: OnceLock<DesktopHttpClient> = OnceLock::new();
@@ -22,7 +26,7 @@ fn registry_client() -> Result<&'static DesktopHttpClient, String> {
     redirect: reqwest::redirect::Policy::none(),
     timeout: Some(REQUEST_TIMEOUT),
   })
-  .map_err(request_cause_logged("Registry search is unavailable"))?;
+  .map_err(request_cause_logged(REQUEST_UNANSWERED))?;
   Ok(CLIENT.get_or_init(|| client))
 }
 
@@ -119,14 +123,14 @@ async fn request_path(
   )?
   .send()
   .await
-  .map_err(request_cause_logged("Registry search is unavailable"))?;
+  .map_err(request_cause_logged(REQUEST_UNANSWERED))?;
   let status = response.status();
   let headers = response.headers().clone();
   let mut bytes = Vec::new();
   while let Some(chunk) = response
     .chunk()
     .await
-    .map_err(request_cause_logged("Registry response failed"))?
+    .map_err(request_cause_logged(RESPONSE_CUT_OFF))?
   {
     if bytes.len() + chunk.len() > MAX_RESPONSE_BYTES {
       return Err("Registry response is too large".into());
@@ -344,6 +348,19 @@ pub async fn registry_set_default_format(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn an_unanswered_request_has_a_reason_windows_know() {
+    let reasons: std::collections::HashMap<String, String> =
+      serde_json::from_str(include_str!("../../fixtures/native-refusals.json"))
+        .unwrap();
+    for message in [REQUEST_UNANSWERED, RESPONSE_CUT_OFF] {
+      assert_eq!(
+        reasons.get(message).map(String::as_str),
+        Some("serverUnreachable")
+      );
+    }
+  }
 
   #[test]
   fn registry_can_discover_the_missing_device_key_before_settings() {
