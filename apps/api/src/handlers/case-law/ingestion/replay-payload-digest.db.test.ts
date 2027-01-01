@@ -7,7 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -21,6 +21,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { SHARED_TEXT_RULE_BASELINE_VERSIONS } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
@@ -37,8 +38,11 @@ import {
   REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
+  replaySelectionPredicate,
 } from "@/api/handlers/case-law/ingestion/replay";
 import type { ReplayRowReport } from "@/api/handlers/case-law/ingestion/replay";
+import { parseReplayArguments } from "@/api/handlers/case-law/ingestion/replay-arguments";
+import type { ReplayArguments } from "@/api/handlers/case-law/ingestion/replay-arguments";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
@@ -278,9 +282,19 @@ type StoredDecision = Awaited<ReturnType<typeof storeDecision>>;
 const packKeyOf = ({ rawKey }: StoredDecision): string =>
   rawKey.slice("pack:".length, rawKey.lastIndexOf("@"));
 
+type ReplayWalk = Pick<ReplayArguments, "bound" | "rejectionPolicy" | "scope">;
+
+const WHOLE_SOURCE: ReplayWalk = {
+  scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+  bound: { type: "all" },
+  // The policy that may empty a row: a refusal here must not reach it.
+  rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+};
+
 const replay = async (
   { sourceId }: StoredDecision,
   mode: "apply" | "dry-run" = "apply",
+  { bound, rejectionPolicy, scope }: ReplayWalk = WHOLE_SOURCE,
 ) => {
   const scopedDb = createIngestionRoleScopedDb(db);
   const rows: ReplayRowReport[] = [];
@@ -294,11 +308,10 @@ const replay = async (
       sourceId,
       sourceLease,
       fieldPreview: false,
-      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
-      bound: { type: "all" },
+      scope,
+      bound,
       pageSize: 10,
-      // The policy that may empty a row: a refusal here must not reach it.
-      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+      rejectionPolicy,
       readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload, {
         reads: "paged",
         readTombstones: async () => await Promise.resolve(new Set<string>()),
@@ -399,30 +412,33 @@ for (const [name, damage] of Object.entries(damages)) {
   });
 }
 
-test("a refused row ends its background reservation instead of queueing a retry", async () => {
-  const stored = await storeDecision();
-  damages["a cut document part"](stored);
-  const { row } = await replay(stored, "dry-run");
+const PARSER_VERSION = 1;
+
+/** End a row's background reservation on its report, as the runner does. */
+const completeReservation = async (
+  stored: StoredDecision,
+  report: ReplayRowReport,
+) => {
   const { parserVersion, corpusMirrorStatus } = await rowOf(stored);
-  const completion = await completeReplayReceipt({
+  return await completeReplayReceipt({
     batch: {
       id: `reserved-${stored.id}`,
       source: {
         id: stored.sourceId,
-        adapterKey: ADAPTER_KEYS.EU_ECJ,
-        currentParserVersion: 2,
+        adapterKey: ADAPTER_KEYS.AT_BVWG,
+        currentParserVersion: PARSER_VERSION,
         dailyBudget: 1,
         mode: "enrolled",
         rowsBehind: 1,
       },
       decisionId: stored.id,
-      parserVersionFrom: 1,
-      targetParserVersion: 2,
+      parserVersionFrom: null,
+      targetParserVersion: PARSER_VERSION,
       targetSharedTextRuleEpoch: 0,
       sourceRawS3Key: stored.rawKey,
       claimReadmission: 0,
     },
-    report: row,
+    report,
     decision: {
       parserVersion,
       corpusMirrorStatus,
@@ -435,26 +451,132 @@ test("a refused row ends its background reservation instead of queueing a retry"
       await db.insert(caseLawReplayBlocked).values(receipt);
     },
   });
-  expect(completion.type).toBe("terminal");
-  expect(row.detail).toContain(stored.rawKey);
+};
+
+/** The source's rows the background replay would still choose by itself. */
+const backgroundChoice = async ({ sourceId }: StoredDecision) =>
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.sourceId, sourceId),
+          replaySelectionPredicate(
+            {
+              type: "background",
+              currentParserVersion: PARSER_VERSION,
+              targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
+              mode: "enrolled",
+            },
+            tx,
+          ),
+        ),
+      );
+    return rows.map(({ id }) => id);
+  });
+
+test("a refused row ends its background reservation, countable apart from a parser's refusal", async () => {
+  const stored = await storeDecision();
+  const parserRefused = await storeDecision(
+    "own",
+    stored.sourceId,
+    "W247 2/26",
+  );
+  damages["a cut document part"](stored);
+  const { row } = await replay(stored, "dry-run");
+  const reason = STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST;
+  for (const completion of [
+    await completeReservation(stored, row),
+    await completeReservation(parserRefused, {
+      id: parserRefused.id,
+      caseNumber: "W247 2/26",
+      language: "de",
+      replayedSourceRawS3Key: parserRefused.rawKey,
+      outcome: REPLAY_ROW_OUTCOME.REJECTED,
+      rejection: reason,
+    }),
+  ]) {
+    expect(completion.type).toBe("terminal");
+  }
+
+  // Both stand under one reason; the text's first word is the run report's
+  // own name for the mismatch, and only its receipt starts with it.
+  const firstWord = sql<string>`split_part(${caseLawReplayBlocked.detail}, ':', 1)`;
+  const receiptsOfSource = eq(caseLawReplayBlocked.sourceId, stored.sourceId);
   expect(
     await db
       .select({
-        outcome: caseLawReplayBlocked.outcome,
         reason: caseLawReplayBlocked.reason,
+        receipts: sql<number>`count(*)::int`,
+      })
+      .from(caseLawReplayBlocked)
+      .where(receiptsOfSource)
+      .groupBy(caseLawReplayBlocked.reason),
+  ).toEqual([{ reason, receipts: 2 }]);
+  expect(
+    await db
+      .select({
+        decisionId: caseLawReplayBlocked.decisionId,
+        outcome: caseLawReplayBlocked.outcome,
         detail: caseLawReplayBlocked.detail,
         sourceRawS3Key: caseLawReplayBlocked.sourceRawS3Key,
       })
       .from(caseLawReplayBlocked)
-      .where(eq(caseLawReplayBlocked.decisionId, stored.id)),
+      .where(
+        and(
+          receiptsOfSource,
+          eq(firstWord, REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH),
+        ),
+      ),
   ).toEqual([
     {
+      decisionId: stored.id,
       outcome: "rejected",
-      reason: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
-      detail: `payload-mismatch: ${row.detail ?? panic("Expected a detail")}`,
+      detail: expect.stringContaining(stored.rawKey),
       sourceRawS3Key: stored.rawKey,
     },
   ]);
+});
+
+test("naming a refused decision replays it once its stored copy is repaired", async () => {
+  const stored = await storeDecision();
+  const untouched = await storeDecision("own", stored.sourceId, "W247 2/26");
+  const intact =
+    fake.objects.get(`${envBase.S3_BUCKET}/${stored.rawKey}`)?.bytes ??
+    panic("Expected the stored payload");
+  damages["a cut document part"](stored);
+  expect((await backgroundChoice(stored)).toSorted()).toEqual(
+    [stored.id, untouched.id].toSorted(),
+  );
+
+  const named = parseReplayArguments([
+    "--adapter",
+    ADAPTER_KEYS.AT_BVWG,
+    "--decision",
+    stored.id,
+    "--apply",
+  ]).unwrap();
+  expect(named.apply).toBe(true);
+  const refused = await replay(stored, "apply", named);
+  expect(refused.row.outcome).toBe(REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH);
+  await completeReservation(stored, refused.row);
+  expect(await backgroundChoice(stored)).toEqual([untouched.id]);
+
+  // The copy is good again under the key it always had. The background
+  // replay still passes it by; the named run reads it.
+  putRaw(stored.rawKey, intact);
+  expect(await backgroundChoice(stored)).toEqual([untouched.id]);
+  const repaired = await replay(stored, "apply", named);
+  expect(repaired.report.visited).toBe(1);
+  expect(repaired.row).toMatchObject({
+    id: stored.id,
+    outcome: REPLAY_ROW_OUTCOME.APPLIED,
+  });
+  const written = await rowOf(stored);
+  expect(written.fulltext).toContain("Die Begründung folgt dem Erkenntnis.");
+  expect(written.parserVersion).toBe(PARSER_VERSION);
+  expect((await rowOf(untouched)).fulltext).toBeNull();
 });
 
 test("every mismatched row is counted and named with its key, past the listing cap", async () => {

@@ -1186,7 +1186,9 @@ if (!databaseUrl || !enabled) {
                   {
                     decisionId: refusedId,
                     reason: "raw-fidelity-lost",
-                    detail: expect.stringContaining(rawKey),
+                    detail: expect.stringContaining(
+                      `${REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH}: ${rawKey}`,
+                    ),
                   },
                 ]);
               }
