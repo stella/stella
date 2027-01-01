@@ -6,7 +6,7 @@ import {AlertDialogFooter} from "../alert-dialog";
 import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
 import {DestructiveConfirm, DestructiveConfirmDialog} from "../destructive-confirm-dialog";
-import {DialogFooter} from "../dialog";
+import {Dialog, DialogFooter, DialogPopup, DialogTitle} from "../dialog";
 import {DialogProvider} from "../dialog-context";
 import {Input} from "../input";
 import {Menu, MenuItem, MenuPopup, MenuTrigger} from "../menu";
@@ -102,10 +102,26 @@ const LongConfirmations = () => {
   );
 };
 
-/** A list far down the page that drops an item only on `drop-item`. */
+/**
+ * A list far down the page that drops an item only on `drop-item`. `items` says
+ * how many there are. With `at-once` the question, and the dialog an item is
+ * edited in, leave with the item in one commit after the awaited write.
+ */
 const DeletableItems = () => {
-  const [items, setItems] = useState(["First", "Second", "Third"]);
+  const params = new URLSearchParams(location.search);
+  const atOnce = params.has("at-once");
+  const [items, setItems] = useState(
+    ["First", "Second", "Third"].slice(0, Number(params.get("items")) || 3),
+  );
   const [asked, setAsked] = useState<string | null>(null);
+  const [edited, setEdited] = useState<string | null>(null);
+  const dropped = async () => {
+    await new Promise((resolve) => {
+      window.addEventListener("drop-item", resolve, { once: true });
+    });
+    setItems((current) => current.filter((item) => item !== asked));
+    setEdited(null);
+  };
   return (
     <DialogProvider
       labels={{ close: "Close", unsavedChanges: "", unsavedChangesClose: "" }}
@@ -118,6 +134,9 @@ const DeletableItems = () => {
             <li className="flex gap-2" key={item}>
               <Input aria-label={`Note ${item}`} />
               <Button onClick={() => setAsked(item)}>{`Delete ${item}`}</Button>
+              {atOnce && (
+                <Button onClick={() => setEdited(item)}>{`Edit ${item}`}</Button>
+              )}
               <Menu>
                 <MenuTrigger render={<Button />}>{`More ${item}`}</MenuTrigger>
                 <MenuPopup>
@@ -129,22 +148,31 @@ const DeletableItems = () => {
         </ul>
         <div style={{ height: 1200 }} />
       </main>
-      <DestructiveConfirm
-        cancelLabel="Cancel"
-        confirmLabel="Delete item"
-        describeFailure={() => "Could not delete"}
-        onConfirm={async () => {
-          window.addEventListener(
-            "drop-item",
-            () => setItems((current) => current.filter((i) => i !== asked)),
-            { once: true },
-          );
-          return await Promise.resolve("done" as const);
-        }}
-        onOpenChange={() => setAsked(null)}
-        open={asked !== null}
-        title="Delete item?"
-      />
+      {edited !== null && (
+        <Dialog onOpenChange={() => setEdited(null)} open>
+          <DialogPopup>
+            <DialogTitle>{edited}</DialogTitle>
+            <Button onClick={() => setAsked(edited)}>Delete this</Button>
+          </DialogPopup>
+        </Dialog>
+      )}
+      {(!atOnce || asked !== null) && (
+        <DestructiveConfirm
+          cancelLabel="Cancel"
+          confirmLabel="Delete item"
+          describeFailure={() => "Could not delete"}
+          onConfirm={async () => {
+            const gone = dropped();
+            if (atOnce) {
+              await gone;
+            }
+            return "done" as const;
+          }}
+          onOpenChange={() => setAsked(null)}
+          open={asked !== null}
+          title="Delete item?"
+        />
+      )}
     </DialogProvider>
   );
 };
