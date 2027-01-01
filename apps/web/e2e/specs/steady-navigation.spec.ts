@@ -78,6 +78,8 @@ const PLACEHOLDER =
   'main :is([data-slot$="skeleton"], [data-slot$="pending"]):visible';
 
 type SteadyRecord = {
+  /** The frames in which neither page was on screen. */
+  blank: number;
   /** The frames drawn since the previous page gave way. */
   frames: number;
   /** Every shift but those of the frame that swaps the pages. */
@@ -93,6 +95,7 @@ declare global {
 const record = async (page: Page) => {
   await page.evaluate((slots) => {
     const steady: SteadyRecord = {
+      blank: 0,
       frames: 0,
       shifts: [],
       tops: {},
@@ -150,6 +153,7 @@ const record = async (page: Page) => {
       keep(observer.takeRecords());
       const main = visibleMain();
       if (main === undefined) {
+        steady.blank += 1;
         requestAnimationFrame(look);
         return;
       }
@@ -427,7 +431,7 @@ const expectSteadyArrival = async (
   await expect(loaded).toBeVisible();
   await waitForStableGeometry(page, main);
 
-  const { shifts, tops } =
+  const { blank, shifts, tops } =
     (await page.evaluate(() => globalThis.__steadyNavigation)) ??
     panic(`${to} reloaded the document instead of navigating`);
   await page.unrouteAll({ behavior: "wait" });
@@ -441,11 +445,12 @@ const expectSteadyArrival = async (
     .map(([part, stood]) => `${part} stood at ${stood.join(", ")}`);
   expect(
     {
+      blank,
       moved: shift > MAX_SHIFT ? [`by ${shift.toFixed(4)}`, ...moves] : [],
       travelled,
     },
-    `${to} moved while it loaded. Its placeholder must keep the page's layout, and a part that pushes others must arrive with the page (settlePageParts).`,
-  ).toEqual({ moved: [], travelled: [] });
+    `${to} moved while it loaded. Its placeholder must keep the page's layout, and a part that pushes others must arrive with the page (settlePageParts). One of the two pages is on screen in every frame.`,
+  ).toEqual({ blank: 0, moved: [], travelled: [] });
 };
 
 /** Each part of the frame, by what stands for it while the page loads and after. */
