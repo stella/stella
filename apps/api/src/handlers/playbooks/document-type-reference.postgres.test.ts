@@ -470,7 +470,11 @@ if (!databaseUrl || !runPostgresTests) {
         const fixture = await seedFixture(db);
         const { organizationId, userId, documentTypeId } = fixture;
         const removed = createBarrier();
-        const remover = Promise.withResolvers<number>();
+        // The client keeps one connection, so the removal runs in this session.
+        const [session] = await deleteDb.execute<{ pid: number }>(
+          sql`select pg_backend_pid() as pid`,
+        );
+        const { pid } = session ?? panic("The client has no session");
         const context = {
           scopedDb: NO_DB,
           session: { activeOrganizationId: organizationId },
@@ -484,20 +488,14 @@ if (!databaseUrl || !runPostgresTests) {
             ...context,
             safeDb: createSafeTestDb(deleteDb),
             // The row is gone by then, and not yet for anybody else.
-            audit: async (tx) => {
-              const [session] = await tx.execute<{ pid: number }>(
-                sql`select pg_backend_pid() as pid`,
-              );
-              remover.resolve(
-                (session ?? panic("The transaction has no session")).pid,
-              );
+            audit: async () => {
               await removed.hold();
             },
           }),
         );
         try {
-          const pid = await Promise.race([
-            remover.promise,
+          await Promise.race([
+            removed.reached,
             removing.then(() => panic("Delete finished before its audit")),
           ]);
           const renaming = renameDocumentType.handler(
