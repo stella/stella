@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { ENTITIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
 
 import { newestCachedData } from "@/components/pending-cache-reads.logic";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
+import { entitySummariesCountKey } from "@/lib/workspaces/queries/entity-keys.logic";
 
 export const isEntitiesCountAtLimit = (count: number): boolean =>
   count >= ENTITIES_PER_WORKSPACE_MAX;
@@ -21,7 +21,7 @@ export const isCachedEntitiesCountAtLimit = (
     queryClient,
     queryClient.getQueriesData<number>({
       exact: true,
-      queryKey: entitiesKeys.summariesCount(workspaceId),
+      queryKey: entitySummariesCountKey(workspaceId),
     }),
   );
   return count !== undefined && isEntitiesCountAtLimit(count);
