@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as fc from "fast-check";
 import * as v from "valibot";
 
@@ -898,17 +898,185 @@ test.each([
   ["15", [" 2)"], "15 ^2)"],
   ["e", ["- 0,3", " . P"], "e^-0,3 . P"],
   ["e", ["-", " 0,3", " . P"], "e^-0,3 . P"],
+  ["m", ["–1", "(3", "e)"], "m^-1(3e)"],
+  ["m", ["-", "1(3e)"], "m^-1(3e)"],
+  ["e", ["-", "1(3e)"], "e^-1(3e)"],
+  ["5 m", ["2", "-1", "(3e)"], "5 m2^-1^(3e)"],
+  ["5 m", ["-1", "-2"], "5 m^-1^-2"],
 ])("%s with %j raised reads %s", (base, pieces, expected) => {
   expect(
     flattenInlineText([line(base), ...pieces.map(superscript)], "law"),
   ).toBe(expected);
 });
 
+test("a number raised behind a letter and a dash on the line takes no mark", () => {
+  const read = (base: string, raised: string) =>
+    flattenInlineText([line(base), superscript(raised)], "law");
+  for (const printed of PRINTED_SIGNS) {
+    for (const word of [
+      ..."m cm s min kg K non item a x".split(" "),
+      "5 m",
+      "(cm",
+      "písm. m",
+      "v souladu s",
+      "spolu s",
+      "1990s",
+    ]) {
+      for (const raised of ["1", "14", "1)", "(1)", "0,5", "a"]) {
+        expect(read(`${word}${printed}`, raised)).toBe(
+          `${word}${printed}${raised}`,
+        );
+      }
+    }
+    // Behind a digit the sign is the power's.
+    expect(read(`10${printed}`, "3")).toBe(`10${printed}^3`);
+  }
+});
+
+const LINE_BREAKS = ["\n", "\r\n", "\r", "\u2028", "\u2029", "\v", "\f"];
+
+test.each<[string, (text: string) => Inline[]]>([
+  ["a line break", (text: string) => [line(text)]],
+  ["a raised line break", (text: string) => [superscript(text)]],
+  ["a line break of its own", () => [{ type: "line-break" }]],
+  [
+    "a line break of its own, raised",
+    () => [{ type: "superscript", children: [{ type: "line-break" }] }],
+  ],
+])("%s stays, and what is raised behind it takes no mark", (_, broken) => {
+  for (const text of LINE_BREAKS) {
+    for (const base of ["min.", "%", ",", "word", "(a)", "10", "5 m"]) {
+      for (const printed of ["", ...PRINTED_SIGNS]) {
+        const nodes: Inline[] = [
+          line(base),
+          ...broken(text),
+          superscript(`${printed}1`),
+        ];
+        expect(flattenInlineText(nodes, "law")).toBe(
+          flattenInlineText(nodes, "rendered"),
+        );
+      }
+    }
+  }
+});
+
+test("a raised piece keeps every line break it holds", () => {
+  const read = (base: string, raised: string) =>
+    flattenInlineText([line(base), superscript(raised)], "law");
+  for (const text of LINE_BREAKS) {
+    for (const raised of [`${text}-1`, ` ${text} -1`, `${text}2`]) {
+      for (const base of ["10", "word", "(a)"]) {
+        expect(read(base, raised)).toBe(`${base}${raised}`);
+      }
+    }
+    for (const [raised, law] of [
+      [`-${text}1`, `^-${text}1`],
+      [`-1${text}`, `^-1${text}`],
+      [`-1 ·${text}P`, `^-1 ·${text}P`],
+    ] as const) {
+      expect(read("10", raised)).toBe(`10${law}`);
+    }
+    for (const raised of [`${text}-1`, `-${text}1`]) {
+      expect(read("min.", raised)).toBe(`min.${raised}`);
+    }
+  }
+});
+
+/**
+ * The work of one law reading, counted and not timed, so that a busy machine
+ * changes nothing: the signs handed to a pattern, and every look into a node.
+ */
+const workOf = (nodes: readonly Inline[]): number => {
+  let looks = 0;
+  const counted = (inline: Inline): Inline => {
+    if (!hasInlineChildren(inline)) {
+      return inline;
+    }
+    const children = inline.children.map(counted);
+    return Object.defineProperty({ ...inline }, "children", {
+      enumerable: true,
+      get: () => {
+        looks += 1;
+        return children;
+      },
+    });
+  };
+  const input = nodes.map(counted);
+  looks = 0;
+  const tests = spyOn(RegExp.prototype, "test");
+  const replacements = spyOn(String.prototype, "replaceAll");
+  try {
+    flattenInlineText(input, "law");
+    return [
+      ...tests.mock.calls.map(([text]) => text),
+      ...replacements.mock.contexts,
+    ].reduce<number>((sum, text) => sum + String(text).length, looks);
+  } finally {
+    tests.mockRestore();
+    replacements.mockRestore();
+  }
+};
+
+const nestedBold = (depth: number): Inline => {
+  let inline: Inline = line("2");
+  for (let level = 0; level < depth; level += 1) {
+    inline = { type: "bold", children: [inline] };
+  }
+  return inline;
+};
+
+test.each<[string, number, (size: number) => Inline[]]>([
+  [
+    "one raised number in pieces",
+    20_000,
+    (size) => [
+      line("10"),
+      ...Array.from({ length: size }, (_, index) =>
+        superscript(index % 2 === 0 ? "," : "1"),
+      ),
+    ],
+  ],
+  [
+    "raised signs side by side",
+    20_000,
+    (size) => [
+      line("10"),
+      ...Array.from({ length: size }, () => superscript("x")),
+    ],
+  ],
+  [
+    "numbers side by side",
+    20_000,
+    (size) => [
+      line("10"),
+      ...Array.from({ length: size }, () => superscript("-1")),
+    ],
+  ],
+  [
+    "a raised number deep in emphasis",
+    1000,
+    (size) => [
+      line("10"),
+      ...Array.from({ length: 20 }, (): Inline => ({
+        type: "superscript",
+        children: [nestedBold(size)],
+      })),
+      ...Array.from({ length: 20 }, () => nestedBold(size)),
+    ],
+  ],
+])("the work to read %s grows with its length", (_, size, build) => {
+  const work = workOf(build(size));
+  expect(work).toBeGreaterThan(size);
+  // Twice as much is twice the work; four times would be its square.
+  expect(workOf(build(size * 2)) / work).toBeLessThan(2.2);
+});
+
 /**
  * Where a split of raised signs can change what they say, so no reading keeps
  * it: two digits side by side are one number or two notes ("12"), and a sign
  * with its number behind a digit is a range or a second power ("2-1"). A
- * bracket raised by itself is the sign of a note ("1" and "(3e)").
+ * bracket raised by itself, and nothing else, is the sign of a note ("1" and
+ * "(3e)").
  */
 const canChangeMeaning = (left: string, right: string): boolean =>
   /\p{Nd}\s*$/u.test(left) && /^\s*(?:[+⁺\p{Dash}]\s*)?\p{Nd}/u.test(right);
@@ -940,7 +1108,7 @@ test("inline/scripts a raised piece reads the same in one, two or three pieces",
             (cut) => !canChangeMeaning(raised.slice(0, cut), raised.slice(cut)),
           ) &&
             (pieces.length === 1 ||
-              !pieces.some((piece) => /\(.*\)/u.test(piece))),
+              !pieces.some((piece) => /^\s*\(.*\)\s*$/u.test(piece))),
         );
         const read = (parts: readonly string[]) =>
           flattenInlineText([line(base), ...parts.map(superscript)], "law");
@@ -948,6 +1116,51 @@ test("inline/scripts a raised piece reads the same in one, two or three pieces",
       },
     ),
   );
+});
+
+test("inline/scripts two powers side by side keep a mark each", async () => {
+  const signed = fc.constantFrom(...PRINTED_SIGNS);
+  const space = fc.constantFrom("", " ");
+  const number = fc.constantFrom("1", "3", "12", "0,5", "2.65");
+  await assertProperty(
+    "inline/scripts two powers side by side keep a mark each",
+    fc.property(
+      fc.constantFrom("10", "m", "kg", "%", "(a)"),
+      fc.tuple(signed, space, number),
+      fc.boolean(),
+      fc.tuple(signed, space, number),
+      (base, first, isCut, second) => {
+        // Only the first may be cut behind its sign: a sign raised by itself
+        // behind a number may as well be the dash of a range ("2", "-", "3").
+        const pieces = [
+          ...(isCut ? [first[0], `${first[1]}${first[2]}`] : [first.join("")]),
+          second.join(""),
+        ];
+        expect(
+          flattenInlineText([line(base), ...pieces.map(superscript)], "law"),
+        ).toBe(
+          `${base}^${signOf(first[0])}${first[2]}^${signOf(second[0])}${second[2]}`,
+        );
+      },
+    ),
+  );
+});
+
+test.each([
+  [["1"]],
+  [["1", "4"]],
+  [["12", "3"]],
+  [["1", "2", "3"]],
+  [["1", "2", "3", "4"]],
+])("plain digits raised in pieces are one number: %j", (pieces) => {
+  for (const base of ["10", "477", "art. 5"]) {
+    expect(
+      flattenInlineText(
+        [line(base), ...pieces.map((piece) => superscript(piece))],
+        "law",
+      ),
+    ).toBe(`${base}^${pieces.join("")}`);
+  }
 });
 
 test("two numbers raised after a word or a plain bracket stay as they are printed", () => {
@@ -1158,12 +1371,12 @@ test.each<[string, Inline[], string]>([
   [
     "three raised digits",
     [line("10"), superscript("1"), superscript("2"), superscript("3")],
-    "10^1^2^3",
+    "10^123",
   ],
   [
     "raised numbers of more than one digit",
     [line("10"), superscript("12"), superscript("3")],
-    "10^12^3",
+    "10^123",
   ],
   [
     "raised digits with a space between",
@@ -1814,9 +2027,8 @@ const isOneNumber = (printed: Printed, index: number): boolean => {
   ) {
     return true;
   }
-  const [before, first, second, after] = [-1, 0, 1, 2].map((step) =>
-    numberAt(printed, index + step),
-  );
+  const first = numberAt(printed, index);
+  const second = numberAt(printed, index + 1);
   // A sign raised with the pair makes its first digit the power of a letter.
   let sign = index - 1;
   while (
@@ -1836,13 +2048,7 @@ const isOneNumber = (printed: Printed, index: number): boolean => {
   ) {
     return false;
   }
-  return (
-    first?.text.length === 1 &&
-    second?.text.length === 1 &&
-    first.parent === second.parent &&
-    before?.parent !== first.parent &&
-    after?.parent !== first.parent
-  );
+  return first !== null && second !== null && first.parent === second.parent;
 };
 
 test("inline/scripts only digits of one printed number touch", async () => {

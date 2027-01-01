@@ -9,6 +9,7 @@ import * as v from "valibot";
 // parser-output-unchanged: the citation target identifier bound keeps its value 32 under its own name.
 // parser-output-unchanged: a statute's text may mark a place where words are missing; no parser writes the kind yet and decisions refuse it, so stored output is unchanged.
 // parser-output-unchanged: [case-law-citations] the gap kind is written for statutes only; citation extraction reads decisions, which refuse it.
+// parser-output-unchanged: [case-law-citations] citation extraction reads the search and rendered texts, which take their own path; only the law reading changed.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [pl-nsa] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: [at-courts] registered replay fixture fields are unchanged by numeric index normalization.
@@ -522,9 +523,12 @@ const withoutInvisible = (text: string): string =>
 
 /** What may stand between a number and the sign raised behind it. */
 const SKIPPED_BEFORE_SCRIPT = {
-  law: /[^\S\n]|\u200B|\u200C|\u200D|\u2060/u,
+  law: /[^\S\n\v\f\r\u2028\u2029]|\u200B|\u200C|\u200D|\u2060/u,
   search: /[ \t\r\f]/u,
 } as const;
+
+/** Any end of a line: what follows it has no base, and it is never dropped. */
+const LINE_BREAK = /[\n\v\f\r\u2028\u2029]/u;
 
 const WHOLE_NUMBER = /^(?:[+⁺\p{Dash}]\s*)?\p{Nd}+$/u;
 const DECIMAL = /^\p{Nd}+[.,]\p{Nd}+$/u;
@@ -575,18 +579,35 @@ const isPowerOfWord = (before: readonly string[], value: string): boolean =>
  * closes right behind the number belongs to a note's own number ("-1)").
  */
 const OPENS_WITH_SIGNED_NUMBER =
-  /^[+⁺\p{Dash}]\s*\p{Nd}+(?:[.,]\p{Nd}+)?(?![\p{Nd}.,]*\s*\))/u;
+  /^[+⁺\p{Dash}][^\S\n\v\f\r\u2028\u2029]*\p{Nd}+(?:[.,]\p{Nd}+)?(?![\p{Nd}.,]*\s*\))/u;
 
 /** A sign on the line, directly behind a digit: "10-" before a raised "3,5". */
 const ENDS_IN_SIGNED_BASE = /\p{Nd}[+⁺\p{Dash}]$/u;
 const OPENS_WITH_NUMBER = /^\p{Nd}+(?:[.,]\p{Nd}+)?(?:\s|$)/u;
 
+/**
+ * The units whose powers the law prints. A raised digit behind such a power
+ * calls a note: "m" with a raised "2" and "1" is a square metre and note 1.
+ */
+const UNITS_WITH_POWERS: ReadonlySet<string> = new Set([
+  "nm",
+  "\u00B5m",
+  "\u03BCm",
+  "mm",
+  "cm",
+  "dm",
+  "m",
+  "km",
+  "s",
+]);
 /** The sign and the spaces behind it of a raised number the text goes on after. */
 const SIGN_AND_SPACES = /^([+⁺\p{Dash}])(\s*)(.*)$/su;
 
 /**
  * Whether a number raised behind a printed character is a power by its sign,
- * raised with it or left on the line. Space or a line's start is no base.
+ * raised with it or left on the line. Space or a line's start is no base. A
+ * sign on the line is the power's behind a digit alone: behind a letter it may
+ * be a dash before a note.
  */
 const isPowerBySign = (before: readonly string[], text: string): boolean => {
   const base = endOf(before);
@@ -596,14 +617,19 @@ const isPowerBySign = (before: readonly string[], text: string): boolean => {
   );
 };
 
-/** A letter or a closing bracket, with or without space before the number. */
-const isPowerBehindWord = (
+/**
+ * Whether a number raised where no digit stands is a power: by its sign behind
+ * any character of its line, or behind a letter or a closing bracket, with or
+ * without space before it.
+ */
+const isRaisedPower = (
   before: readonly string[],
   precedingCharacter: string,
   value: string,
 ): boolean =>
-  /[\p{L}\p{M}\p{Pe}]/u.test(precedingCharacter) &&
-  isPowerOfWord(before, value);
+  isPowerBySign(before, value) ||
+  (/[\p{L}\p{M}\p{Pe}]/u.test(precedingCharacter) &&
+    isPowerOfWord(before, value));
 
 /** A raised or lowered text by its sign, the spaces behind it and the rest. */
 const splitSign = (value: string, isLaw: boolean) => {
@@ -613,12 +639,15 @@ const splitSign = (value: string, isLaw: boolean) => {
       ? SIGN_AND_SPACES.exec(value)
       : null);
   const [, sign = "", spaces = "", number = value] = signed ?? [];
-  return { sign, spaces, number };
+  // A break of the line behind the sign is printed, so nothing is taken out.
+  return isLaw && LINE_BREAK.test(spaces)
+    ? { sign: "", spaces: "", number: value }
+    : { sign, spaces, number };
 };
 
 /** Whether a raised text is a power by its sign, behind a character on the line. */
 const isPowerOnLine = (before: readonly string[], value: string): boolean =>
-  !/^\^/u.test(before.at(-1) ?? "") && isPowerBySign(before, value);
+  !(before.at(-1) ?? "").startsWith("^") && isPowerBySign(before, value);
 
 /** Where a delimiter was put, and how many spaces its number's sign lost. */
 type ScriptDelimiter = { at: number; spacesAfterSign: number };
@@ -650,111 +679,140 @@ const holdsOnlyWords = (nodes: readonly Inline[]): boolean =>
       (isEmphasis(node) && holdsOnlyWords(node.children)),
   );
 
-/** The digits of a raised number that is neither a note nor a link's text. */
-const raisedNumberOf = (inline: Inline): string | null => {
-  if (
-    inline.type !== "superscript" ||
-    inline.role === "note-mark" ||
-    !holdsOnlyWords(inline.children)
-  ) {
-    return null;
+/** A raised number that is neither a note nor a link's text. */
+const isRaisedNumber = (inline: Inline): boolean =>
+  inline.type === "superscript" &&
+  inline.role !== "note-mark" &&
+  holdsOnlyWords(inline.children) &&
+  /^\p{Nd}+$/u.test(
+    withoutInvisible(flattenInlineText(inline.children, "rendered")),
+  );
+
+/** Every inline that prints nothing, each looked at once. */
+const withoutPrint = (inlines: readonly Inline[]): ReadonlySet<Inline> => {
+  const empty = new Set<Inline>();
+  const visit = (inline: Inline): void => {
+    if (inline.type === "text") {
+      if (withoutInvisible(inline.text) === "") {
+        empty.add(inline);
+      }
+      return;
+    }
+    if (!hasInlineChildren(inline)) {
+      return;
+    }
+    for (const child of inline.children) {
+      visit(child);
+    }
+    if (inline.children.every((child) => empty.has(child))) {
+      empty.add(inline);
+    }
+  };
+  for (const inline of inlines) {
+    visit(inline);
   }
-  const text = withoutInvisible(flattenInlineText(inline.children, "rendered"));
-  return /^\p{Nd}+$/u.test(text) ? text : null;
+  return empty;
 };
 
 /**
- * The second of two raised digits that are one number: "477" and a raised "1"
- * and "4". Exactly two, of one digit each, with nothing between them. A link
- * of its own makes a digit the call of a note, and longer numbers side by
- * side stay two.
+ * The raised numbers that go on from the one before: "477" and a raised "1"
+ * and "4", however many pieces there are, with nothing between them. A link
+ * of its own makes a number the call of a note, which stays apart.
  */
-const secondRaisedDigitsOf = (
+const continuedRaisedNumbersOf = (
   inlines: readonly Inline[],
 ): ReadonlySet<Inline> => {
-  const seconds = new Set<Inline>();
-  let run: { inline: Inline; text: string }[] = [];
-  const close = (): void => {
-    const second = run[1];
-    if (
-      second !== undefined &&
-      run.length === 2 &&
-      run.every(({ text }) => text.length === 1)
-    ) {
-      seconds.add(second.inline);
-    }
-    run = [];
-  };
+  const continued = new Set<Inline>();
+  const empty = withoutPrint(inlines);
+  let isBehindNumber = false;
   const visit = (nodes: readonly Inline[]): void => {
     for (const inline of nodes) {
-      if (
-        inline.type !== "page-anchor" &&
-        withoutInvisible(flattenInlineText([inline], "rendered")) === ""
-      ) {
+      if (empty.has(inline)) {
         continue;
       }
-      const text = raisedNumberOf(inline);
-      if (text !== null) {
-        run.push({ inline, text });
+      if (isRaisedNumber(inline)) {
+        if (isBehindNumber) {
+          continued.add(inline);
+        }
+        isBehindNumber = true;
       } else if (isEmphasis(inline)) {
         visit(inline.children);
       } else {
-        close();
+        isBehindNumber = false;
         if (hasInlineChildren(inline)) {
           visit(inline.children);
-          close();
+          isBehindNumber = false;
         }
       }
     }
   };
   visit(inlines);
-  close();
-  return seconds;
+  return continued;
 };
 
-const WHOLE_BRACKET = /\p{Ps}[^\p{Ps}\p{Pe}]*\p{Pe}/u;
+/** What the end of a run says of the piece behind it. */
+type RunEnd = {
+  /** The first signs of the run without its spaces, as many as a power needs. */
+  opening: string;
+  /** Spaces left aside, the last sign is a digit. */
+  isDigit: boolean;
+  /** Spaces left aside, the run ends with a bracket around words. */
+  isWholeBracket: boolean;
+  hasOpenBracket: boolean;
+};
+
+const OPENING_LENGTH = 3;
+const NEW_RUN: Readonly<RunEnd> = {
+  opening: "",
+  isDigit: false,
+  isWholeBracket: false,
+  hasOpenBracket: false,
+};
+
+/** The end of a run that goes on with `text`, read without the run before it. */
+const runEndAfter = (end: Readonly<RunEnd>, text: string): RunEnd => {
+  const next = { ...end };
+  for (const sign of withoutInvisible(text).replaceAll(/\s/gu, "")) {
+    if (next.opening.length < OPENING_LENGTH) {
+      next.opening += sign;
+    }
+    next.isDigit = /\p{Nd}/u.test(sign);
+    next.isWholeBracket = next.hasOpenBracket && /\p{Pe}/u.test(sign);
+    next.hasOpenBracket =
+      /\p{Ps}/u.test(sign) || (next.hasOpenBracket && !/\p{Pe}/u.test(sign));
+  }
+  return next;
+};
+
+const OPENS_WITH_BRACKET = /^\s*\p{Ps}[^\p{Ps}\p{Pe}]*\p{Pe}/u;
 
 /**
  * Whether two pieces at one height are one number. Where a digit meets a
  * digit, only a piece that opens with its decimal sign is surely unfinished:
- * a raised ",0" and "2" are one. Two raised digits are read as a pair before
- * (`secondRaisedDigitsOf`); any other number beside a number stays apart, and
- * so does one behind a space or beside a bracket. A piece that opens with a
+ * a raised ",0" and "2" are one. Raised numbers with nothing between them are
+ * joined before (`continuedRaisedNumbersOf`); any other number beside a number
+ * stays apart, and so does one behind a space or beside a bracket. A piece that opens with a
  * sign and its number is a second value: "m" with a raised "2" and "-1".
  */
-const isOneRun = (run: string, last: string, after: string): boolean => {
+const isOneRun = (
+  run: Readonly<RunEnd>,
+  last: string,
+  after: string,
+): boolean => {
   const before = withoutInvisible(last);
   const next = withoutInvisible(after);
-  if (WHOLE_BRACKET.test(run) || WHOLE_BRACKET.test(after)) {
+  if (run.isWholeBracket || OPENS_WITH_BRACKET.test(next)) {
     return false;
   }
-  if (
-    /\p{Nd}\s*$/u.test(withoutInvisible(run)) &&
-    /^\s*[+⁺\p{Dash}]\s*\p{Nd}/u.test(next)
-  ) {
-    return false;
+  if (!run.isDigit) {
+    return true;
   }
   return (
-    !(/\p{Nd}\s*$/u.test(withoutInvisible(run)) && /^\s*\p{Nd}/u.test(next)) ||
-    (/^[.,]/u.test(before) && /\S$/u.test(before) && /^\S/u.test(next))
+    !/^\s*(?:[+⁺\p{Dash}]\s*)?\p{Nd}/u.test(next) ||
+    (/^[.,]/u.test(before) && /\S$/u.test(before) && /^\p{Nd}/u.test(next))
   );
 };
 
-/**
- * The units whose powers the law prints. A raised digit behind such a power
- * calls a note: "m" with a raised "2" and "1" is a square metre and note 1.
- */
-const UNITS_WITH_POWERS: ReadonlySet<string> = new Set([
-  "nm",
-  "\u00B5m",
-  "\u03BCm",
-  "mm",
-  "cm",
-  "dm",
-  "m",
-  "km",
-  "s",
-]);
 const UNIT_POWER = /^[2-4]$/u;
 
 /**
@@ -764,13 +822,16 @@ const UNIT_POWER = /^[2-4]$/u;
  */
 const UNIT_AT_END =
   /(?:^\s*|\p{Nd}\s*|[/·⋅×∙•*]\s*|(?:\p{Nd}|(?<!\p{L})\p{L}{1,2})\.)(?<unit>\p{L}{1,2})$/u;
-const ONE_DIGIT = /^\s*(?<sign>[+⁺\p{Dash}]?)\s*(?<digit>\p{Nd})\s*$/u;
+const ONE_DIGIT = /^(?<sign>[+⁺\p{Dash}]?)(?<digit>\p{Nd})$/u;
 
 /** What a raised digit may be the power of, by the text it stands behind. */
 type PowerBase = "unit" | "letter" | "other";
 
-const powerBaseOf = (base: string, power: string): PowerBase => {
-  const { digit, sign } = ONE_DIGIT.exec(withoutInvisible(power))?.groups ?? {};
+const powerBaseOf = (
+  base: string,
+  { opening }: Readonly<RunEnd>,
+): PowerBase => {
+  const { digit, sign } = ONE_DIGIT.exec(opening)?.groups ?? {};
   if (digit === undefined) {
     return "other";
   }
@@ -781,11 +842,11 @@ const powerBaseOf = (base: string, power: string): PowerBase => {
   return sign !== "" && /\p{L}\s*$/u.test(base) ? "letter" : "other";
 };
 
-/** Whether a raised sign opens with a number, bare or in a bracket. */
+/** Whether a raised sign opens with a number, bare or in a whole bracket. */
 const opensWithNumber = (inline: Inline): boolean =>
   inline.type === "superscript" &&
   holdsOnlyWords(inline.children) &&
-  /^\p{Ps}?\p{Nd}/u.test(
+  /^(?:\p{Nd}|\p{Ps}\p{Nd}.*\p{Pe})/su.test(
     withoutInvisible(flattenInlineText(inline.children, "rendered")),
   );
 
@@ -804,7 +865,13 @@ const printedRuns = ({
   line,
   parts,
 }: PrintedRunsOptions) => {
-  const pending = { piece: line, text: "", lastText: "", isContinued: true };
+  const pending = {
+    piece: line,
+    text: "",
+    end: NEW_RUN,
+    lastText: "",
+    isContinued: true,
+  };
   /** Where the last script and the last note ended, and the link around it. */
   const last: { scriptEnd: number; noteEnd: number; noteLink: Inline | null } =
     { scriptEnd: 0, noteEnd: 0, noteLink: null };
@@ -827,6 +894,7 @@ const printedRuns = ({
       return;
     }
     pending.text = "";
+    pending.end = NEW_RUN;
     const isNumber = /^\p{Nd}/u.test(withoutInvisible(text));
     if (isContinued) {
       // Back from a script or a note: its number ends where this one begins.
@@ -855,7 +923,7 @@ const printedRuns = ({
       pending.text.length > 0 &&
       (pending.piece === piece ||
         (pending.piece.level === piece.level &&
-          isOneRun(pending.text, pending.lastText, text)));
+          isOneRun(pending.end, pending.lastText, text)));
     if (!isSameRun) {
       flushRun();
       pending.isContinued = piece.isOpened;
@@ -866,6 +934,7 @@ const printedRuns = ({
     pending.piece = piece;
     piece.isOpened = true;
     pending.text += text;
+    pending.end = runEndAfter(pending.end, text);
     pending.lastText += text;
   };
   const printNote = (text: string, link: Inline | null): void => {
@@ -893,7 +962,7 @@ const printedRuns = ({
     /** What the raised number printed last, and not yet written, belongs to. */
     lastPowerBase: (): PowerBase =>
       pending.piece.level === SCRIPT_LEVELS.superscript
-        ? powerBaseOf(endOf(parts), pending.text)
+        ? powerBaseOf(endOf(parts), pending.end)
         : "other",
   };
 };
@@ -950,13 +1019,19 @@ export const flattenInlineText = (
   const appendScript = (text: string, raised: boolean) => {
     const value = text.trim();
     const at = text.indexOf(value);
-
+    const before = text.slice(0, at);
+    const after = text.slice(at + value.length);
     const law = projection === "law";
+    /** Set at the start of a line: no base stands in front of it. */
+    const isOnNewLine = law && LINE_BREAK.test(before);
+
     const shown = law ? withoutInvisible(value) : value;
     const numeric = WHOLE_NUMBER.test(shown);
     let glyph = value;
     let delimited = false;
-    if (
+    if (isOnNewLine) {
+      // Written as printed, whatever the line above ends with.
+    } else if (
       law &&
       raised &&
       precedingCharacter === "." &&
@@ -974,12 +1049,8 @@ export const flattenInlineText = (
           !(raised && /^(?:er|re|e|ème|st|nd|rd|th|º|ª|°)$/iu.test(value));
       }
     } else if (law && raised) {
-      delimited =
-        isPowerBySign(parts, shown) ||
-        isPowerBehindWord(parts, precedingCharacter, shown);
+      delimited = isRaisedPower(parts, precedingCharacter, shown);
     }
-    const before = text.slice(0, at);
-    const after = text.slice(at + value.length);
     if (delimited) {
       const { sign, spaces, number } = splitSign(value, law);
       // A space raised in front of a power parts nothing on the line; in front
@@ -998,8 +1069,10 @@ export const flattenInlineText = (
     adjacentNumericSuperscript = raised && numeric && !law;
   };
   const line: PrintedPiece = { level: "", isOpened: true };
-  const secondDigits =
-    projection === "law" ? secondRaisedDigitsOf(inlines) : new Set<Inline>();
+  const continuedNumbers =
+    projection === "law"
+      ? continuedRaisedNumbersOf(inlines)
+      : new Set<Inline>();
   // Law text reads a number raised in pieces, however they are wrapped, as one.
   const runs = printedRuns({ appendScript, appendText, line, parts });
   const print = (text: string, piece: PrintedPiece): void => {
@@ -1054,7 +1127,7 @@ export const flattenInlineText = (
         runs.printNote(flattenInlineText(inline.children, "rendered"), null);
         continue;
       }
-      if (powerBase === "other" && secondDigits.has(inline)) {
+      if (powerBase === "other" && continuedNumbers.has(inline)) {
         walk(inline.children, noteLink, runs.printOn());
         continue;
       }
