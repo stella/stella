@@ -1,0 +1,238 @@
+// Bytes of a stored source payload are handed out by one reader, after they
+// were compared with the digest their key names.
+//
+// `checkedPayloadReader` (`apps/api/src/lib/case-law/checked-payload-reader.ts`)
+// takes the transport that reads a stored object and answers a reader that
+// refuses a copy whose bytes are not the ones its key names. Every transport
+// is named `read…StoredRaw…` or `create…StoredRaw…`; this rule keeps such a
+// name from being used anywhere but inside that call.
+//
+// A tracked name may appear only
+//   - inside the argument of `checkedPayloadReader(...)`, imported from its
+//     owner;
+//   - where it is bound to, or passed on under, another tracked name: an
+//     option `readStoredRaw: readStoredRawFromS3`, a function
+//     `readBackgroundStoredRaw` that calls one. Whoever calls that name is
+//     held to the same rule;
+//   - inside `Parameters<typeof …>` or a comparison, which read nothing.
+//
+// Everything else is reported, so an alias, a rename at import, a renamed
+// option and a direct call all fail closed:
+//   const bytes = await readStoredRawFromS3(key);        // reported
+//   const { readStoredRawFromS3: load } = readers;       // reported
+//   type Io = { read: typeof readAdmittedCaseLawStoredRaw };  // reported
+//   checkedPayloadReader(async (key) => await readStoredRaw(key));  // fine
+//
+// Detection boundary: names only. A reader handed on inside a whole object
+// (`{ ...readers }`) or reached through a computed key is not seen, and a
+// helper's own parameter is the helper's business: what it returns must be
+// bound to a tracked name again.
+
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
+
+import {
+  type AstNode,
+  canonicalModuleId,
+  directValueImport,
+  getPropertyName,
+  isAstNode,
+  isIdentifier,
+  isIdentifierReference,
+  repoRelativeFilename,
+  staticStringValue,
+} from "./utils.ts";
+
+const OWNER_MODULE = "apps/api/src/lib/case-law/checked-payload-reader";
+const OWNER_CALL = "checkedPayloadReader";
+
+const TRANSPORT = /^(?:read|create)[A-Za-z0-9]*StoredRaw/u;
+
+/** Named alike, but they take bytes or answer a hash: none reads an object. */
+const NOT_A_TRANSPORT: ReadonlySet<string> = new Set([
+  "readStoredRawListing",
+  "readStoredRawReparseResult",
+  "readSourceFingerprintFromStoredRaw",
+]);
+
+const isTransportName = (name: string | null): boolean =>
+  name !== null && TRANSPORT.test(name) && !NOT_A_TRANSPORT.has(name);
+
+/** The names a binding target introduces: `x`, `x = d`, `{ x, y: z }`. */
+const boundNames = (target: unknown): string[] => {
+  if (!isAstNode(target)) {
+    return [];
+  }
+  if (isIdentifier(target)) {
+    return [target.name];
+  }
+  if (target.type === "AssignmentPattern") {
+    return boundNames(target.left);
+  }
+  return target.type === "ObjectPattern" && Array.isArray(target.properties)
+    ? target.properties.flatMap((property: unknown) =>
+        isAstNode(property) ? boundNames(property.value) : [],
+      )
+    : [];
+};
+
+const bindsTransport = (target: unknown): boolean =>
+  boundNames(target).some(isTransportName);
+
+/** Whether `child`, a part of `parent`, is bound to a tracked name there. */
+const bindsToTransport = (parent: AstNode, child: AstNode): boolean => {
+  switch (parent.type) {
+    case "VariableDeclarator":
+      return bindsTransport(parent.id);
+    case "AssignmentPattern":
+    case "AssignmentExpression":
+      return bindsTransport(parent.left);
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+      return bindsTransport(parent.id);
+    case "Property":
+      // A pattern renames: `{ readStoredRaw: load }` leaves `load` untracked.
+      return isAstNode(parent.parent) && parent.parent.type === "ObjectPattern"
+        ? bindsTransport(parent.value)
+        : parent.computed !== true &&
+            isTransportName(getPropertyName(parent.key));
+    case "TSPropertySignature":
+    case "TSMethodSignature":
+      return (
+        parent.computed !== true && isTransportName(getPropertyName(parent.key))
+      );
+    case "ImportSpecifier":
+      return isTransportName(getPropertyName(parent.local));
+    case "ExportSpecifier":
+      return isTransportName(getPropertyName(parent.exported));
+    case "Identifier":
+      // The type annotation of a tracked parameter or variable.
+      return child !== parent && isTransportName(getPropertyName(parent));
+    default:
+      return false;
+  }
+};
+
+const isOwnerCall = (context: Context, node: AstNode): boolean => {
+  if (
+    node.type !== "CallExpression" ||
+    !isIdentifierReference(node.callee) ||
+    node.callee.name !== OWNER_CALL
+  ) {
+    return false;
+  }
+  const imported = directValueImport(context, node.callee);
+  return (
+    imported?.imported === OWNER_CALL &&
+    canonicalModuleId(imported.source, repoRelativeFilename(context)) ===
+      OWNER_MODULE
+  );
+};
+
+const isParametersType = (node: AstNode): boolean =>
+  node.type === "TSTypeReference" && isIdentifier(node.typeName, "Parameters");
+
+const isAdmitted = (context: Context, use: AstNode): boolean => {
+  let child = use;
+  while (isAstNode(child.parent)) {
+    const { parent } = child;
+    if (
+      bindsToTransport(parent, child) ||
+      isParametersType(parent) ||
+      (isOwnerCall(context, parent) && child !== parent.callee)
+    ) {
+      return true;
+    }
+    child = parent;
+  }
+  return false;
+};
+
+/** A plain parameter of that name, or a comparison that reads nothing. */
+const isNoUse = (node: AstNode): boolean => {
+  const member = isAstNode(node.parent) ? node.parent : null;
+  // `options.readStoredRaw === undefined` compares the member.
+  const parent =
+    member?.type === "MemberExpression" && isAstNode(member.parent)
+      ? member.parent
+      : member;
+  if (parent === null) {
+    return false;
+  }
+  return (
+    ((parent.type === "ArrowFunctionExpression" ||
+      parent.type === "FunctionDeclaration" ||
+      parent.type === "FunctionExpression") &&
+      Array.isArray(parent.params) &&
+      parent.params.includes(node)) ||
+    parent.type === "TSFunctionType" ||
+    parent.type === "BinaryExpression"
+  );
+};
+
+/**
+ * A string that reaches a reader: `readers["readStoredRaw"]`, a pattern's
+ * quoted key, or the type `Readers["readStoredRaw"]`. Any other string, such
+ * as the keys of a `Pick`, only names one.
+ */
+const isKeyString = (node: AstNode): boolean => {
+  const { parent } = node;
+  if (!isAstNode(parent)) {
+    return false;
+  }
+  return (
+    (parent.type === "MemberExpression" && parent.property === node) ||
+    (parent.type === "Property" && parent.key === node) ||
+    (parent.type === "TSLiteralType" &&
+      isAstNode(parent.parent) &&
+      parent.parent.type === "TSIndexedAccessType")
+  );
+};
+
+export default {
+  meta: { name: "checked-stored-payload-read" },
+  rules: {
+    "checked-stored-payload-read": {
+      meta: {
+        type: "problem",
+        messages: {
+          unchecked:
+            "`{{name}}` hands out stored payload bytes nothing has compared with their key. Read through checkedPayloadReader(...) (@/api/lib/case-law/checked-payload-reader), or pass the reader on under a read…StoredRaw name.",
+        },
+      },
+      createOnce(context) {
+        const check = (node: ESTree.Node, name: string | null) => {
+          if (
+            !isAstNode(node) ||
+            name === null ||
+            !isTransportName(name) ||
+            isNoUse(node) ||
+            isAdmitted(context, node)
+          ) {
+            return;
+          }
+          context.report({
+            node,
+            messageId: "unchecked",
+            data: { name },
+          });
+        };
+        const checkKey = (node: ESTree.Node) => {
+          if (isAstNode(node) && isKeyString(node)) {
+            check(node, staticStringValue(node));
+          }
+        };
+        return {
+          Identifier(node) {
+            check(node, node.name);
+          },
+          Literal(node) {
+            checkKey(node);
+          },
+          TemplateLiteral(node) {
+            checkKey(node);
+          },
+        };
+      },
+    },
+  },
+} satisfies Plugin;
