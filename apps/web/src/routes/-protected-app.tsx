@@ -5,17 +5,11 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMatch, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
 } from "@stll/ui/entity-actions";
-import { PanelRightIcon } from "@stll/ui/icons";
-import {
-  InspectorDock,
-  resolveInspectorDockWidth,
-  SIDE_RAIL_ICON_BUTTON_SIZE,
-} from "@stll/ui/inspector";
+import { InspectorDock, resolveInspectorDockWidth } from "@stll/ui/inspector";
 import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { matterChromeStyle, resolveMatterColor } from "@stll/ui/matter-colors";
 import type { MatterChromeStyle } from "@stll/ui/matter-colors";
@@ -25,7 +19,6 @@ import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
 import { TOAST_RIGHT_OFFSET_VAR } from "@stll/ui/toast";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
 import { cn } from "@stll/ui/utils";
-import { WorkspaceEndRail } from "@stll/ui/workspace-shell";
 import { WorkspaceFrame } from "@stll/workspace-ui/workspace-frame";
 
 import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-refresh";
@@ -101,6 +94,7 @@ import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { rememberFrameHints } from "@/lib/account/presentation-prefs/frame-hints";
+import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
@@ -120,6 +114,7 @@ import {
 } from "@/routes/-protected-app/-components/chat-menu-content";
 import { ExactDuplicateUploadDialog } from "@/routes/-protected-app/-components/exact-duplicate-upload-dialog";
 import { PaymentRetryBanner } from "@/routes/-protected-app/-components/payment-retry-banner";
+import { pendingDock } from "@/routes/-protected-pending-skeleton";
 import {
   createSessionActivity,
   isSessionActivityCancelled,
@@ -140,40 +135,6 @@ const LazyNewChatMenuItem = framePart(
   chatMenuFailure,
   ({ label }) => <ChatMenuPending label={label} />,
 );
-
-// Visual shell for the inspector rail while the panel chunk is
-// loading. Mirrors the real rail's chrome (top toggle, bottom
-// "new chat") so the rail doesn't render as an empty strip during
-// the lazy chunk fetch. Buttons are inert; they activate once the
-// real panel mounts.
-const InspectorRailFallback = () => {
-  const t = useTranslations();
-
-  return (
-    <div className="flex h-full border-s bg-(--matter-background-tint) shadow-lg">
-      <WorkspaceEndRail
-        chatAction={{
-          label: t("chat.newChat"),
-          reason: t("common.loading"),
-          status: "unavailable",
-        }}
-        className="h-full bg-(--matter-sidebar-tint)"
-        label={t("inspector.title")}
-        topAction={
-          <span
-            aria-hidden="true"
-            className={cn(
-              "text-muted-foreground flex items-center justify-center",
-              SIDE_RAIL_ICON_BUTTON_SIZE,
-            )}
-          >
-            <DirectionalIcon className="size-4" icon={PanelRightIcon} />
-          </span>
-        }
-      />
-    </div>
-  );
-};
 
 /**
  * The signed-in app chrome: sidebar, inspector dock, chat providers and the
@@ -676,6 +637,7 @@ function WorkspaceInspectorSidePanel({
 }) {
   const t = useTranslations();
   const { isMobile } = useSidebar();
+  const { prefs } = usePresentationPrefs();
   const projectMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId",
     shouldThrow: false,
@@ -830,7 +792,15 @@ function WorkspaceInspectorSidePanel({
             </InspectorLoadFailure>
           ),
         }}
-        pending={<InspectorRailFallback />}
+        pending={
+          <div
+            aria-label={t("common.loading")}
+            className="flex h-full w-full"
+            role="status"
+          >
+            {pendingDock(prefs, showPaneContent)}
+          </div>
+        }
       />
     </InspectorDock>
   );

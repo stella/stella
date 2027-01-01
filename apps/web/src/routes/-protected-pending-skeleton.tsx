@@ -175,6 +175,15 @@ const pendingStrip = ({ paneStrip }: FrameHints) => (
 
 const PENDING_PANE = <div className="min-w-0 flex-1">{PENDING_HEAD}</div>;
 
+/** The inspector's dock until its code and tabs are there: the page load's
+ *  first paint and the loaded frame both draw it, so nothing changes between. */
+export const pendingDock = (hints: FrameHints, isOpen: boolean) => (
+  <div className="bg-muted-subtle text-muted-foreground flex h-full w-full">
+    {pendingStrip(hints)}
+    {isOpen && PENDING_PANE}
+  </div>
+);
+
 /**
  * A phone shows the pane over the page, so it is there first too: Back, the
  * file's mark and name and Close where the tab's header has them
@@ -463,15 +472,11 @@ function ProtectedPendingSkeletonContent({
       {/* Reserve the member's pane while its code and tabs load. */}
       <div
         aria-hidden={decoration}
-        className={cn(
-          "bg-muted-subtle text-muted-foreground hidden shrink-0 md:flex",
-          SIDE_RAIL_WIDTH,
-        )}
+        className={cn("hidden shrink-0 md:flex", SIDE_RAIL_WIDTH)}
         data-slot="inspector-pending-dock"
         style={paneWidth === undefined ? undefined : { width: paneWidth }}
       >
-        {pendingStrip(prefs)}
-        {paneRequested && PENDING_PANE}
+        {pendingDock(prefs, paneRequested)}
       </div>
       {paneRequested && content === undefined && PENDING_SHEET}
     </div>
