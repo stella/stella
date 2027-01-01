@@ -1791,8 +1791,9 @@ describe("docx-parser-host (binary light lane)", () => {
 
   test("worker that sleeps before ready until timeout answers busy (503 service_busy), not document timeout", async () => {
     const workerPath = makeTempWorker(`
-      // Never sends { ready: true }; stalls during cold start.
-      await new Promise(() => {});
+      // Never sends { ready: true }; holds an active timer so the process
+      // stays alive on Linux and macOS until the host's call timeout kills it.
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
     `);
     const host = createRawDocxLightWorkerHost({
       workerPath,
@@ -1805,6 +1806,7 @@ describe("docx-parser-host (binary light lane)", () => {
         bytes: toAb("SLOW_START"),
         priority: "interactive",
       });
+      expect(host.stats().outcomes).toEqual({ busy: 1 });
       expect(Result.isError(result)).toBe(true);
       if (Result.isError(result)) {
         expect(WorkRefusal.is(result.error)).toBe(true);
@@ -1921,6 +1923,10 @@ describe("docx-parser-host (binary light lane)", () => {
         if (SubprocessError.is(result.error)) {
           expect(result.error.workerStarted).toBe(false);
         }
+        // Interactively, a worker dying before ready is our 500 error, never a
+        // 422 "document too large" refusal.
+        expect(docxParserRefusalHandlerError(result.error)).toBeNull();
+        expect(httpFailureAnswer(result.error).status).toBe(500);
         expect(classifyCourtDocxBrakeError(result.error)).toEqual({
           kind: "rollback",
         });
