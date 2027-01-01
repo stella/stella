@@ -114,7 +114,7 @@ test("neither names, audio nor text go out once another one is answered for", as
     await transcribeWithinClass({
       fetch,
       source: source(),
-      audio: new Blob(["synthetic"]),
+      audio: new File(["synthetic"], "0.m4a", { type: "audio/mp4" }),
       choice: {
         modelId: undefined,
         modelClass: null,
