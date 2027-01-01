@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, getColumns, inArray } from "drizzle-orm";
+import { Buffer } from "node:buffer";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -184,7 +185,7 @@ const exportedFiles = async (
       await countLeftOutChatContent({ ...options, scopedDatabase }),
     openObject: async () => panic("The fixture has no personal files"),
     publish: async ({ bytes }) => {
-      published.push(new Uint8Array(await bytes.arrayBuffer()));
+      published.push(Buffer.concat(await Array.fromAsync(bytes.chunks())));
     },
   } satisfies AccountExportArchiveDeps;
   await buildAccountExportArchive({

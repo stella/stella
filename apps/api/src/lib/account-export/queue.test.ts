@@ -31,7 +31,7 @@ import {
   requestAccountExport,
 } from "@/api/lib/account-export/store";
 import type { AccountExportDb } from "@/api/lib/account-export/store";
-import { deleteS3Keys } from "@/api/lib/files/utils";
+import { deleteS3Keys, S3Error } from "@/api/lib/files/utils";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -129,6 +129,37 @@ const archives = () =>
     key.replace(`${envBase.S3_BUCKET}/`, ""),
   );
 
+/** One pass of the sweep over the export; what it failed with, if it did. */
+const sweep = async (id: string): Promise<unknown> => {
+  const [row] = await database
+    .select()
+    .from(accountExports)
+    .where(eq(accountExports.id, id));
+  return await recoverAccountExport({
+    row: row ?? panic("The export has no row"),
+    db: workerDb(),
+    signal: new AbortController().signal,
+  }).then(
+    () => null,
+    (error: unknown) => error,
+  );
+};
+
+const endAvailability = async (id: string) => {
+  await database
+    .update(accountExports)
+    .set({ expiresAt: dbClock.fromNow(-1000) })
+    .where(eq(accountExports.id, id));
+};
+
+/** Past the time in which an upload of any attempt can still arrive. */
+const endAttempts = async (id: string) => {
+  await database
+    .update(accountExports)
+    .set({ updatedAt: dbClock.fromNow(-DAY_IN_MS) })
+    .where(eq(accountExports.id, id));
+};
+
 describe("account export worker", () => {
   test("a finished export is ready with its archive, and running it again changes nothing", async () => {
     const id = await requestedExport();
@@ -218,28 +249,14 @@ describe("account export worker", () => {
     });
     expect(await work(id, {})).toEqual({ failure: null, reported: [] });
     const published = await stored(id);
-    const sweep = async () => {
-      const [row] = await database
-        .select()
-        .from(accountExports)
-        .where(eq(accountExports.id, id));
-      await recoverAccountExport({
-        row: row ?? panic("The export has no row"),
-        db: workerDb(),
-        signal: new AbortController().signal,
-      });
-    };
 
-    await sweep();
+    expect(await sweep(id)).toBeNull();
     expect(archives()).toEqual([published.objectKey ?? ""]);
 
-    await database
-      .update(accountExports)
-      .set({ expiresAt: dbClock.fromNow(-1000) })
-      .where(eq(accountExports.id, id));
+    await endAvailability(id);
     // The upload of the failed attempt arrives only now.
     store.put(envBase.S3_BUCKET, earlierKey, "late", "application/zip");
-    await sweep();
+    expect(await sweep(id)).toBeNull();
 
     expect(await stored(id)).toMatchObject({
       status: "expired",
@@ -247,11 +264,27 @@ describe("account export worker", () => {
     });
     expect(archives()).toEqual([earlierKey]);
 
-    await database
-      .update(accountExports)
-      .set({ updatedAt: dbClock.fromNow(-DAY_IN_MS) })
-      .where(eq(accountExports.id, id));
-    await sweep();
+    await endAttempts(id);
+    expect(await sweep(id)).toBeNull();
+    expect(archives()).toEqual([]);
+  });
+
+  test("an archive storage did not delete at its end goes with a later sweep", async () => {
+    const id = await requestedExport();
+    await work(id, {});
+    const { objectKey } = await stored(id);
+    await endAvailability(id);
+    store.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
+
+    expect(await sweep(id)).toBeInstanceOf(S3Error);
+    expect(await stored(id)).toMatchObject({
+      status: "expired",
+      objectKey: null,
+    });
+    expect(archives()).toEqual([objectKey ?? ""]);
+
+    await endAttempts(id);
+    expect(await sweep(id)).toBeNull();
     expect(archives()).toEqual([]);
   });
 
