@@ -377,7 +377,7 @@ test("an over-cap window returns pages from both disjoint date ranges and reject
       const start = Number(url.searchParams.get("start"));
       const length = Number(url.searchParams.get("length"));
       const first = query.includes('kpdate>="2018-04-05');
-      const last = query.includes('kpdate<"2018-04-07');
+      const last = query.includes('kpdate<="2018-04-06');
       const rightCount = drifted ? 5000 : 5001;
       const partitionCount = first ? 5000 : rightCount;
       const count = first && last ? 10_001 : partitionCount;
