@@ -13,7 +13,7 @@
  * new untrusted content.
  */
 
-import { Panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { compareDocx, CompareDocxApplyError } from "@stll/folio-core";
@@ -279,45 +279,6 @@ export const openScannedRoomBase = async (
   return await FolioDocxReviewer.openRoomBase(file.bytes);
 };
 
-// A decision may succeed in memory while its mark remains in a saved part.
-// Count the changes in the bytes that actually enter the comparison.
-const savedComparisonInput = async (
-  file: ScannedFile,
-  reviewer: FolioDocxReviewer,
-) => {
-  const output = derivedScannedFile(file, await reviewer.toBuffer());
-  const saved = await openScannedDocxReviewer(output);
-  return { file: output, saved, unresolved: saved.getChanges() };
-};
-
-// Remove this fallback after upgrading to a release containing folio PR #5155.
-// The engine exposes this specific batch refusal only by its message.
-const JOINED_INSERTION = "A facing insertion is a pending change with joins.";
-
-const rejectIndividually = async (file: ScannedFile, failure: Error) => {
-  // Start afresh because the failed batch may have changed the session.
-  const fresh = await openScannedDocxReviewer(file);
-  for (const change of fresh.getChanges()) {
-    if (change.type !== "unsupported") {
-      fresh.rejectChange(change);
-    }
-  }
-  const {
-    file: output,
-    saved,
-    unresolved,
-  } = await savedComparisonInput(file, fresh);
-  if (unresolved.length > 0) {
-    // Ask the engine on a disposable copy which remaining changes are
-    // intentionally kept (including locked controls). Never save that probe.
-    const { resolved, skipped } = saved.rejectAll();
-    if (resolved !== 0 || skipped.length !== unresolved.length) {
-      return Result.err(failure);
-    }
-  }
-  return Result.ok({ file: output, unresolved });
-};
-
 /**
  * Apply the requested decisions and list any tracked changes still present
  * in the saved document.
@@ -325,7 +286,6 @@ const rejectIndividually = async (file: ScannedFile, failure: Error) => {
 export const resolveScannedTrackedChanges = async (
   file: ScannedFile,
   resolution: "accept" | "reject",
-  onIndividualRejection?: () => void,
 ) => {
   if (!(await canEditDocxShapes(file.bytes))) {
     return Result.err(readOnlyError());
@@ -337,26 +297,11 @@ export const resolveScannedTrackedChanges = async (
     catch: (cause) => cause,
   });
   if (Result.isError(result)) {
-    const { error } = result;
-    if (
-      resolution !== "reject" ||
-      !Panic.is(error) ||
-      error.message !== JOINED_INSERTION
-    ) {
-      return Result.err(error);
-    }
-    onIndividualRejection?.();
-    // If even the single decisions fail, preserve the original refusal for
-    // the comparison boundary, regardless of which retry step stopped.
-    const retry = await Result.tryPromise({
-      try: async () => await rejectIndividually(file, error),
-      catch: () => error,
-    });
-    return Result.isError(retry) ? Result.err(retry.error) : retry.value;
+    return Result.err(result.error);
   }
-  const { file: output, unresolved } = await savedComparisonInput(
-    file,
-    reviewer,
-  );
-  return Result.ok({ file: output, unresolved });
+  // A decision may succeed in memory while its mark remains in a saved part.
+  // Count the changes in the bytes that actually enter the comparison.
+  const output = derivedScannedFile(file, await reviewer.toBuffer());
+  const saved = await openScannedDocxReviewer(output);
+  return Result.ok({ file: output, unresolved: saved.getChanges() });
 };
