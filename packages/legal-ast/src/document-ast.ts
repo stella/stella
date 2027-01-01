@@ -1,6 +1,10 @@
 // parser-output-unchanged: Recorded outputs retain identical letter spacing for sources keeping their versions.
 // parser-output-unchanged: [case-law-citations] Replay preserves the derived citation stream across the spacing changes.
 // parser-output-unchanged: [case-law-reviews] Replay preserves the derived review stream across the spacing changes.
+// parser-output-unchanged: signed indices leave recorded decision fixtures unchanged and the law projection is opt-in.
+// parser-output-unchanged: [case-law-citations] fixture citation text and offsets retain their rendered axis.
+// parser-output-unchanged: adding the optional "holding" table role changes no existing parser output.
+// parser-output-unchanged: [case-law-citations] adding the optional "holding" table role changes no citation extraction output.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 import { panic } from "better-result";
 /**
@@ -76,6 +80,7 @@ import type { DocumentIssuer, GuidanceKind } from "./document-kind.js";
 import {
   flattenInlineText,
   gaplessInlineSchema,
+  hasInlineChildren,
   imagePlaceholderTextCheck,
   inlineSchema,
   isKnownInlineType,
@@ -317,7 +322,11 @@ export type TableCell = {
   header?: true | undefined;
 };
 
-export const TABLE_ROLES = ["related-proceedings", "metadata-table"] as const;
+export const TABLE_ROLES = [
+  "related-proceedings",
+  "metadata-table",
+  "holding",
+] as const;
 
 export type TableRole = (typeof TABLE_ROLES)[number];
 
@@ -671,8 +680,9 @@ const SPACE_BEFORE_NEWLINE = /(?<![ \t])[ \t]+\n/gu;
 export const projectPlainText = (
   inlines: readonly Inline[],
   reading?: LetterSpacingOptions["reading"],
+  projection: "search" | "law" = "search",
 ): string => {
-  const text = flattenInlineText(inlines)
+  const text = flattenInlineText(inlines, projection)
     .replaceAll("\u00a0", " ")
     .replace(SPACE_BEFORE_NEWLINE, "\n")
     .trim();
@@ -796,6 +806,67 @@ const fillBlockPlainText = (block: WireBlock): Block => {
  */
 const TABLE_CELL_SEPARATOR = "\t";
 const TABLE_ROW_SEPARATOR = "\n";
+
+// Only script-bearing runs need rebuilding. Older rows can carry publisher
+// spacing and wording beyond the fields that survive in the inline tree.
+const carriesScript = (inline: Inline): boolean =>
+  inline.type === "superscript" ||
+  inline.type === "subscript" ||
+  (hasInlineChildren(inline) && inline.children.some(carriesScript));
+
+type TextRun = { inlines?: readonly Inline[] | undefined; plainText: string };
+export type ScriptTextBlock = TextRun & {
+  rows?: readonly (readonly TextRun[])[] | undefined;
+};
+
+export const projectBlockText = (
+  block: ScriptTextBlock,
+  projection: "law" | "index" | "read" | "rendered",
+  transform?: (nodes: readonly Inline[]) => readonly Inline[] | undefined,
+): string => {
+  // A decision's saved wording and table separators anchor its quote offsets.
+  if (projection === "read" && transform === undefined) {
+    return block.plainText;
+  }
+  const runText = ({ inlines, plainText }: TextRun): string => {
+    if (inlines === undefined) {
+      return plainText;
+    }
+    if (projection === "rendered") {
+      return plainTextOf(inlines).trim();
+    }
+    const converted = transform?.(inlines);
+    const isRebuilt =
+      converted !== undefined ||
+      projection === "index" ||
+      (projection === "law" && inlines.some(carriesScript));
+    if (!isRebuilt) {
+      return plainText;
+    }
+    const { reading } = blockSpacingReading({ inlines, plainText });
+    return projectPlainText(
+      converted ?? inlines,
+      reading,
+      projection === "law" ? "law" : "search",
+    );
+  };
+  if (block.rows === undefined || block.rows.length === 0) {
+    return runText(block);
+  }
+  let changed = projection !== "read";
+  const rows = block.rows.map((row) =>
+    row.map((cell) => {
+      const text = runText(cell);
+      changed ||= text !== cell.plainText;
+      return text;
+    }),
+  );
+  return changed
+    ? rows
+        .map((row) => row.join(TABLE_CELL_SEPARATOR))
+        .join(TABLE_ROW_SEPARATOR)
+    : block.plainText;
+};
 
 /**
  * Every `plainText` recomputed from the fields beside it.
@@ -1549,6 +1620,7 @@ const HEADING_STARTS_BODY = {
 const TABLE_STARTS_BODY = {
   "related-proceedings": false,
   "metadata-table": false,
+  holding: true,
 } as const satisfies Record<TableRole, boolean>;
 
 /** Shared positional boundary for parsers and persisted-reader validation. */

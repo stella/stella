@@ -13,6 +13,7 @@ import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 
+import { useKeptDictations } from "@/components/kept-dictations";
 import { useChatAttachments } from "@/components/use-chat-attachments";
 import { useSharedDraft } from "@/components/use-shared-draft";
 import { getChatDrafts } from "@/native/chat-drafts";
@@ -35,6 +36,8 @@ type Props = {
   /** The thread's sends and answers whose outcome is open. */
   commands: ChatCommandLedger;
   dictated: string | undefined;
+  /** The kept dictation that text is, which goes once the draft is written. */
+  keptId: string | undefined;
   refreshing: boolean;
   shareId: string | undefined;
 };
@@ -47,26 +50,46 @@ export const ThreadDrafts = ({
 }) => {
   const [editor] = useState(() => getChatDrafts().open(destination));
   const saved = useSyncExternalStore(editor.subscribe, editor.snapshot);
-  return saved ? <LoadedDrafts {...props} saved={saved} /> : <Loader />;
+  return saved ? (
+    <LoadedDrafts {...props} saved={saved} />
+  ) : (
+    <LoadingDrafts keptId={props.keptId} />
+  );
+};
+
+/** A chat left before its draft is read gives the kept text back. */
+const LoadingDrafts = ({ keptId }: Pick<Props, "keptId">) => {
+  const kept = useKeptDictations();
+  useExternalSyncEffect(
+    () => (keptId === undefined ? undefined : kept?.showing(keptId)),
+    [kept, keptId],
+  );
+  return <Loader />;
 };
 
 const LoadedDrafts = ({
   children,
   commands,
   dictated,
+  keptId,
   refreshing,
   saved,
   shareId,
 }: Props & { saved: DraftSnapshot }) => {
-  const { drafts } = saved;
+  const { drafts, written } = saved;
+  const kept = useKeptDictations();
   const initialText = useRef(dictated);
   useExternalSyncEffect(() => {
     const text = initialText.current;
     initialText.current = undefined;
-    if (text) {
-      drafts.receiveShare({ text, attachments: [] });
+    if (!text) {
+      return;
     }
-  }, [drafts]);
+    drafts.receiveShare({ text, attachments: [] });
+    if (keptId !== undefined) {
+      void kept?.draftedIn(keptId, written);
+    }
+  }, [drafts, kept, keptId, written]);
   const files = useChatAttachments(drafts);
   useSharedDraft({
     receiveShare: drafts.receiveShare,

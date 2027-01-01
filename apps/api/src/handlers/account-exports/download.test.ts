@@ -1,11 +1,12 @@
 import { APIError } from "better-call";
 import { Result } from "better-result";
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract";
 import { AI_CLIENT_ACCESS_STATUS } from "@stll/api-contract/ai-client-access";
 import type { AiClientAccessStatus } from "@stll/api-contract/ai-client-access";
 
+import { envBase } from "@/api/env-base";
 import { createDownloadPersonalDataExport } from "@/api/handlers/account-exports/download";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
@@ -20,10 +21,13 @@ import type { AiClientLookup } from "@/api/lib/db/ai-client-access";
 import { recordContentDeliveryReceipt } from "@/api/lib/files/content-delivery";
 import { logger } from "@/api/lib/observability/logger";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { openS3ObjectStreamIfPresent } from "@/api/lib/s3";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { authenticateAccountExportRequest } from "@/api/mcp/auth";
 import { McpTokenVerificationError } from "@/api/mcp/errors";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
 const EXPORT_ID = "11111111-1111-4111-8111-111111111111";
@@ -65,7 +69,19 @@ type MembershipFixture = {
   refusals?: OrganizationRefusalAudit[];
 };
 
-const createDownloadRoute = (membership: MembershipFixture) =>
+const OBJECT_KEY = `account-exports/${OWNER_ID}/${EXPORT_ID}/archive.zip`;
+
+type OpenArchive = typeof openS3ObjectStreamIfPresent;
+
+const openArchive: OpenArchive = async () => ({
+  body: new Blob([ARCHIVE]).stream(),
+  contentLength: ARCHIVE.length,
+});
+
+const createDownloadRoute = (
+  membership: MembershipFixture,
+  openObjectStream: OpenArchive,
+) =>
   createDownloadPersonalDataExport({
     authenticateOAuth: async (token) => {
       switch (token) {
@@ -137,24 +153,82 @@ const createDownloadRoute = (membership: MembershipFixture) =>
         attemptCount: 1,
         claimToken: null,
         leaseExpiresAt: null,
-        objectKey: `account-exports/${OWNER_ID}/${EXPORT_ID}/archive.zip`,
+        objectKey: OBJECT_KEY,
         attemptObjectKeys: [],
         expiresAt: new Date("2030-01-01T00:00:00.000Z"),
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
         updatedAt: new Date("2026-01-01T00:00:00.000Z"),
       };
     },
-    openObjectStream: async () => ({
-      body: new Blob([ARCHIVE]).stream(),
-      contentLength: ARCHIVE.length,
-    }),
+    openObjectStream,
   });
 
-const createRoute = (membership: MembershipFixture) =>
+const createRoute = (
+  membership: MembershipFixture,
+  openObjectStream = openArchive,
+) =>
   routes(
-    { "/:exportId/download": { GET: createDownloadRoute(membership) } },
+    {
+      "/:exportId/download": {
+        GET: createDownloadRoute(membership, openObjectStream),
+      },
+    },
     { prefix: "/me/data-exports" },
   );
+
+describe("an archive deleted around its download", () => {
+  let store: FakeS3;
+  beforeEach(() => {
+    store = startFakeS3();
+  });
+  afterEach(() => {
+    store.stop();
+  });
+
+  const archive = new Uint8Array(8 * 1024 * 1024).fill(7);
+
+  /** A server whose route reads through the real storage client. */
+  const serveArchive = (beforeOpening: () => void) => {
+    store.put(envBase.S3_BUCKET, OBJECT_KEY, archive, "application/zip");
+    return serveForTest(
+      createHttpApp({
+        routes: createRoute({ currentId: MEMBER_ID }, async (key, signal) => {
+          beforeOpening();
+          return await openS3ObjectStreamIfPresent(key, signal);
+        }),
+        middleware: [errorBoundary],
+      }),
+    );
+  };
+
+  const downloadRequest = () =>
+    new Request(`http://localhost/me/data-exports/${EXPORT_ID}/download`, {
+      headers: { authorization: "Bearer consented" },
+    });
+
+  test("a download begun before the archive is deleted gets all of it", async () => {
+    await using server = serveArchive(() => undefined);
+    const response = await server.fetch(downloadRequest());
+
+    store.objects.clear();
+
+    expect(response.status).toBe(200);
+    expect((await response.bytes()).byteLength).toBe(archive.byteLength);
+  });
+
+  test("a download the deletion overtakes is told that the export expired", async () => {
+    await using server = serveArchive(() => {
+      store.objects.clear();
+    });
+    const response = await server.fetch(downloadRequest());
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      code: "account_export_download_unavailable",
+      message: "Export is unavailable or expired.",
+    });
+  });
+});
 
 describe("account export download route", () => {
   test("admits only a consented OAuth token for the archive owner", async () => {

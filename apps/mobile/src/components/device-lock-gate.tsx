@@ -1,4 +1,4 @@
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 
 import { Result } from "better-result";
 import { AppState, StyleSheet, View } from "react-native";
@@ -12,6 +12,7 @@ import { Text } from "@stll/ui/text";
 
 import { FlutedBrandBackdrop } from "@/components/fluted-brand-backdrop";
 import { useDeviceLockWords } from "@/components/use-device-lock-words";
+import { useSignOut } from "@/components/use-sign-out";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
 import { textStartingWithLatinName } from "@/i18n/latin-name-first";
@@ -48,12 +49,12 @@ export const DeviceLockGate = () => {
   const lock = useDeviceLockWords();
   const settingsT = useTranslations("settings");
   const locale = useLocale();
-  const { signOut, state } = useSession();
+  const { state } = useSession();
   const session =
     state.status === "signed-in" ? (state.source.session() ?? null) : null;
   const [gate, setGate] = useState<GateState | null>(null);
   const [unlocking, setUnlocking] = useState(false);
-  const [signingOut, startSignOut] = useTransition();
+  const { leave, leaving: signingOut } = useSignOut();
   const prefsRef = useRef<DevicePrivacyPreferences>(
     DEFAULT_DEVICE_PRIVACY_PREFERENCES,
   );
@@ -217,11 +218,8 @@ export const DeviceLockGate = () => {
               disabled={signingOut}
               loading={signingOut}
               onPress={() => {
-                startSignOut(async () => {
-                  const outcome = await signOut();
-                  if (outcome.isOk()) {
-                    setGate(null);
-                  }
+                leave(() => {
+                  setGate(null);
                 });
               }}
               variant="ghost"

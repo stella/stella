@@ -411,6 +411,8 @@ addresses.
 | `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_CLIENT_REGISTRATION_MAX` / `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_CLIENT_REGISTRATION_WINDOW_SECONDS` |                   300 |                                                         60 s |
 | `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_ADDRESS_MAX` / `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_ADDRESS_WINDOW_SECONDS`                         |                 3,000 |                                                         60 s |
 | `RATE_LIMIT_API_API_MAX` / `RATE_LIMIT_API_API_DURATION_MS`                                                                      |                 1,000 |                                                    60,000 ms |
+| `RATE_LIMIT_API_SIGNED_IN_ADDRESS_MAX` / `RATE_LIMIT_API_SIGNED_IN_ADDRESS_DURATION_MS`                                          |                 4,000 |                                                    60,000 ms |
+| `RATE_LIMIT_API_USER_MAX` / `RATE_LIMIT_API_USER_DURATION_MS`                                                                    |                 1,000 |                                                    60,000 ms |
 | `RATE_LIMIT_API_LEGAL_RESOLVE_MAX` / `RATE_LIMIT_API_LEGAL_RESOLVE_DURATION_MS`                                                  |                   120 |                                                    60,000 ms |
 | `RATE_LIMIT_API_PUBLIC_SANCTIONS_SEARCH_MAX` / `RATE_LIMIT_API_PUBLIC_SANCTIONS_SEARCH_DURATION_MS`                              |                    20 |                                                    60,000 ms |
 | `RATE_LIMIT_API_PUBLIC_SANCTIONS_SEARCH_MAX_CONCURRENT`                                                                          | 2 concurrent requests |                        Public sanctions search window above. |
@@ -468,6 +470,26 @@ server. A server older than the desktop app accepts it. Where in-app updates are
 turned off or the download feed is unreachable, deploy a desktop build at or
 above the new release's floor before upgrading the server. No server setting
 lowers or disables the floor.
+
+### Proxies and the request header limit
+
+stella desktop signs its requests with an ML-DSA-65 device key. The signature
+travels in one `DPoP` request header of about 8.3 KB, which is over the default
+limit of some proxies for HTTP/1.1: nginx and Apache httpd then answer 400
+before the request reaches stella, and the app says that a proxy refused the
+connection. Raise the limit to 16 KB:
+
+- nginx: `large_client_header_buffers 4 16k;` in the `http` block or the
+  default `server` block.
+- Apache httpd: `LimitRequestFieldSize 16384` in the first virtual host for the
+  address.
+
+If the limit cannot be raised, set `DESKTOP_LINK_KEY_ALGORITHM=ES256` for the
+API. New links then use a P-256 key, whose header is under 1 KB. The setting
+chooses only the key of a new link: the API always accepts both kinds, so
+existing links keep working after a change in either direction. To move a
+computer to the other key, disconnect its account in stella desktop and connect
+it again.
 
 ## Database migrations
 

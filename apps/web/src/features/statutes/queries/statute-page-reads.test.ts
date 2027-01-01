@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 
 import {
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
@@ -12,6 +12,7 @@ import {
   statuteBySlugOptions,
   statuteOptions,
   statutePageOptions,
+  statuteVersionsOptions,
 } from "@/features/statutes/queries/statutes";
 
 const notFound = () => Response.json({ message: "Not found" }, { status: 404 });
@@ -142,5 +143,41 @@ test.each([undefined, "2027-01-01"])(
     );
     expect(await client.query(statuteOptions(DOCUMENT_ID))).toEqual(expected);
     client.clear();
+  },
+);
+
+test.each([
+  ["current", "unknown"],
+  ["historical", "unknown"],
+  ["repealed", "repealed"],
+] as const)(
+  "an answer without its day proves no window: %s reads as %s",
+  async (status, shown) => {
+    const { statusDay: _day, ...answer } = publicStatuteFixture;
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    reply = () => Response.json({ ...answer, status });
+    setSystemTime(new Date("2026-12-31T23:30:00Z"));
+    try {
+      const expected = { status: shown, statusDay: "2027-01-01" };
+      expect(
+        await client.query(publicStatuteOptions(DOCUMENT_ID)),
+      ).toMatchObject(expected);
+      expect(await client.query(statuteOptions(DOCUMENT_ID))).toMatchObject(
+        expected,
+      );
+      reply = () =>
+        Response.json({
+          items: [{ ...answer, status, isDefault: true }],
+          nextCursor: null,
+        });
+      const versions = await client.query(statuteVersionsOptions(DOCUMENT_ID));
+      expect(versions).toHaveLength(1);
+      expect(versions[0]).toMatchObject(expected);
+    } finally {
+      setSystemTime();
+      client.clear();
+    }
   },
 );

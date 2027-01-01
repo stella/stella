@@ -1,10 +1,13 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
+import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import type { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
+import { buildReaderAnswerPrompt } from "@/api/handlers/legal-reader/answers/prompt";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 
@@ -604,6 +607,120 @@ describe("private reader answer corpus excerpts", () => {
     }
     expect(result.error).toBeInstanceOf(ReaderAnswerCorpusError);
     expect(result.error.cause).toBe(failure);
+  });
+});
+
+/** A decision whose first paragraph sets 25 above the 10 before it. */
+const powerSource = (decisionId: SafeId<"caseLawDecision">, before: string) => {
+  const read = source({ decisionId, texts: ["Costs follow."] });
+  return {
+    ...read,
+    ast: {
+      ...read.ast,
+      blocks: [
+        {
+          type: "paragraph" as const,
+          id: "power",
+          anchorId: "power",
+          plainText: `${before}10^25 Bq damages`,
+          inlines: [
+            { type: "text" as const, text: `${before}10` },
+            {
+              type: "superscript" as const,
+              children: [{ type: "text" as const, text: "25" }],
+            },
+            { type: "text" as const, text: " Bq damages" },
+          ],
+        },
+        ...read.ast.blocks,
+      ],
+    },
+  };
+};
+
+test.each([
+  ["a short paragraph", "Under "],
+  ["a paragraph cut to the context", "word ".repeat(9000)],
+])(
+  "an explained power reaches the model as it reads, in %s",
+  async (_case, before) => {
+    const decisionId = createSafeId<"caseLawDecision">();
+    const read = await readReaderAnswerDecision(decisionId, {
+      readDecision: async () => powerSource(decisionId, before),
+    });
+    if (read.isErr()) {
+      throw read.error;
+    }
+    const decision = read.value ?? panic("Missing decision");
+    // The selection stays on the rendered letters, where both sides check it.
+    expect(decision.paragraphs.at(0)?.text).toBe(`${before}1025 Bq damages`);
+    const prompt = buildReaderAnswerPrompt({
+      anchor: [
+        {
+          endOffset: before.length + 7,
+          paragraphId: "power",
+          quote: "1025 Bq",
+          startOffset: before.length,
+        },
+      ],
+      decision,
+      locale: undefined,
+    });
+    const context = v.parse(
+      v.object({
+        paragraphs: v.array(
+          v.strictObject({ paragraphId: v.string(), text: v.string() }),
+        ),
+        selection: v.object({
+          spans: v.tuple([
+            v.object({
+              endOffset: v.number(),
+              quote: v.string(),
+              startOffset: v.number(),
+            }),
+          ]),
+        }),
+      }),
+      JSON.parse(unwrapUntrustedContentFence(prompt.context) ?? ""),
+    );
+    const [span] = context.selection.spans;
+    expect(span.quote).toBe("10^25 Bq");
+    const paragraph = context.paragraphs.find(
+      ({ paragraphId }) => paragraphId === "power",
+    );
+    expect(paragraph?.text.slice(span.startOffset, span.endOffset)).toBe(
+      "10^25 Bq",
+    );
+  },
+);
+
+test("a related excerpt gives a power as it reads", async () => {
+  const origin = createSafeId<"caseLawDecision">();
+  const related = createSafeId<"caseLawDecision">();
+  const result = await readReaderAnswerRelated(
+    {
+      decisionId: origin,
+      direction: "cited",
+      paragraphId: "power",
+      query: "damages",
+    },
+    {
+      readDecision: async ({ decisionId }) => powerSource(decisionId, "Under "),
+      readRelatedCandidates: async () => [
+        { decisionId: related, direction: "cited" },
+      ],
+    },
+  );
+  if (result.isErr()) {
+    throw result.error;
+  }
+  expect(result.value.at(0)).toEqual({
+    court: "Test court",
+    decisionDate: "2026-01-01",
+    decisionId: related,
+    direction: "cited",
+    paragraphId: "power",
+    text: "Under 10^25 Bq damages",
   });
 });
 

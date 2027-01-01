@@ -10,6 +10,7 @@ import {
 import {
   accessibilityLabel,
   accessibilityValue,
+  disabled as disabledWhen,
   font,
   foregroundStyle,
   frame,
@@ -29,6 +30,7 @@ const LABEL_SIZE = 14;
  */
 export const ChoiceMenu = <Value extends string>({
   action,
+  disabled = false,
   onChange,
   options,
   title,
@@ -72,7 +74,11 @@ export const ChoiceMenu = <Value extends string>({
             />
           </HStack>
         }
-        modifiers={[accessibilityLabel(title), accessibilityValue(label)]}
+        modifiers={[
+          accessibilityLabel(title),
+          accessibilityValue(label),
+          disabledWhen(disabled),
+        ]}
       >
         <Section title={title}>
           {options.map((option) => (

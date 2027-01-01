@@ -6,6 +6,7 @@ import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { readerBreadcrumbPaths } from "./reader-breadcrumb-paths";
+import type { ReaderDocumentKind } from "./reader-breadcrumb-paths";
 
 const blocks = [
   {
@@ -57,7 +58,7 @@ const blocks = [
 
 test("reader breadcrumb titles equal the shared passage paths at every anchor", () => {
   const shared = headingPathsByAnchor(blocks);
-  const { paths, headings } = readerBreadcrumbPaths(blocks);
+  const { paths, headings } = readerBreadcrumbPaths(blocks, "decision");
   expect([...paths.keys()]).toEqual([...shared.keys()]);
   for (const [anchorId, path] of paths) {
     const block = blocks.find((value) => value.anchorId === anchorId);
@@ -77,7 +78,7 @@ test("reader breadcrumb titles equal the shared passage paths at every anchor", 
 });
 
 test("reader breadcrumb binds repeated sibling titles to their own jump anchors", () => {
-  const { paths } = readerBreadcrumbPaths(blocks);
+  const { paths } = readerBreadcrumbPaths(blocks, "decision");
   expect(paths.get("intro")).toEqual([]);
   expect(paths.get("first-text")?.map(({ anchorId }) => anchorId)).toEqual([
     "root",
@@ -118,7 +119,7 @@ test("reader breadcrumb marks only known gaps with an ellipsis and preserves oth
       inlines: [{ type: "text", text: "Body" }],
     },
   ];
-  const { headings, paths } = readerBreadcrumbPaths(sample);
+  const { headings, paths } = readerBreadcrumbPaths(sample, "law");
   expect(headings.map(({ title }) => title)).toEqual([
     "Part I […]",
     `§ 1 ${OBJECT_SIGN}`,
@@ -145,12 +146,31 @@ test("a passage keeps the heading above it when a later heading shares its ancho
     plainText: "Body",
     inlines: [{ type: "text", text: "Body" }],
   });
-  const { paths } = readerBreadcrumbPaths([
-    part("Part I"),
-    body("p-1"),
-    part("Part II"),
-    body("p-2"),
-  ]);
+  const { paths } = readerBreadcrumbPaths(
+    [part("Part I"), body("p-1"), part("Part II"), body("p-2")],
+    "law",
+  );
   expect(paths.get("p-1")).toEqual([{ anchorId: "part", title: "Part I" }]);
   expect(paths.get("p-2")).toEqual([{ anchorId: "part", title: "Part II" }]);
+});
+
+test("a raised number stands apart in a law's path and keeps the stored text elsewhere", () => {
+  const raised: readonly Block[] = [
+    {
+      id: "rate",
+      anchorId: "rate",
+      type: "heading",
+      level: 1,
+      plainText: "Sazba 100,25",
+      inlines: [
+        { type: "text", text: "Sazba 10" },
+        { type: "superscript", children: [{ type: "text", text: "0,25" }] },
+      ],
+    },
+  ];
+  const titleFor = (kind: ReaderDocumentKind) =>
+    readerBreadcrumbPaths(raised, kind).headings.at(0)?.title;
+  expect(titleFor("law")).toBe("Sazba 10^0,25");
+  expect(titleFor("decision")).toBe("Sazba 100,25");
+  expect(titleFor("library")).toBe("Sazba 100,25");
 });

@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { apiRoutes } from "@/api/api-routes";
 import { env } from "@/api/env";
 import { createHttpApp } from "@/api/http/app";
 import { mount, routes } from "@/api/http/route";
+import { toSafeId } from "@/api/lib/branded-types";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { API_RATE_LIMITS } from "@/api/lib/limits";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -20,6 +21,7 @@ import {
   scopedGenerator,
 } from "@/api/lib/rate-limit/rate-limit";
 import type { createRedisRateLimit } from "@/api/lib/rate-limit/redis-context";
+import type { ApiCallerReader } from "@/api/lib/rate-limit/standard-api";
 import {
   getPublicCorpusClassPolicy,
   PUBLIC_CORPUS_ROUTE_POLICY,
@@ -236,6 +238,8 @@ describe("public corpus search request budget", () => {
           (
             [
               { scope: "api", failurePolicy: "fail_open_local" },
+              { scope: "api-signed-in", failurePolicy: "fail_open_local" },
+              { scope: "api-user", failurePolicy: "fail_open_local" },
               {
                 scope: "public-corpus-search",
                 failurePolicy: "fail_open_local",
@@ -302,6 +306,28 @@ describe("public corpus search request budget", () => {
     });
   }
 
+  test("a signed-in search spends none of the shared budgets", async () => {
+    const { server, searchKeys, sharedKeys, kill } = createBudgetApp({
+      carriesCredential: async () => await Promise.resolve(true),
+      readUserId: async () =>
+        await Promise.resolve(Result.ok(toSafeId<"user">("user-1"))),
+    });
+    try {
+      expect((await server.fetch(request(searchPath))).status).toBe(200);
+      expect(sharedKeys).toEqual([]);
+      const address = loopbackAddressOf("public-corpus-search", searchKeys);
+
+      expect((await server.fetch(request("/v1/other"))).status).toBe(200);
+      expect(sharedKeys).toEqual([
+        `api-signed-in:${address}`,
+        "api-user:user-1",
+      ]);
+      expect(searchKeys).toHaveLength(1);
+    } finally {
+      await kill();
+    }
+  });
+
   test("exhausting the production shared quota leaves search available", async () => {
     const { server, searchKeys, sharedKeys, kill } = createBudgetApp();
     try {
@@ -321,7 +347,13 @@ describe("public corpus search request budget", () => {
   });
 });
 
-const createBudgetApp = () => {
+const SHARED_SCOPES: ReadonlySet<string> = new Set([
+  "api",
+  "api-signed-in",
+  "api-user",
+]);
+
+const createBudgetApp = (caller?: ApiCallerReader) => {
   const bindings: Parameters<typeof createRedisRateLimit>[0][] = [];
   const sharedKeys: string[] = [];
   const searchKeys: string[] = [];
@@ -352,10 +384,11 @@ const createBudgetApp = () => {
     kill: () => searchContext.kill(),
   };
   const composition = createPublicCorpusRateLimitComposition({
+    ...(caller === undefined ? {} : { caller }),
     createRedisBinding: (options) => {
       bindings.push(options);
       const context = (() => {
-        if (options.scope === "api") {
+        if (SHARED_SCOPES.has(options.scope)) {
           return sharedCounter;
         }
         if (options.scope === "public-corpus-search") {

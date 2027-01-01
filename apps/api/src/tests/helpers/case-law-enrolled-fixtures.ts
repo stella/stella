@@ -2323,6 +2323,12 @@ export const atRisListingItem = (
   };
 };
 
+/**
+ * `with-text` puts a word inside a spacing element, where the reader looks for
+ * none. The adapter refuses such a document and lists the decision without its
+ * text (`at-courts.test.ts`, "refuses a decision by name when textFidelity
+ * finds a word difference"), so it states no document field.
+ */
 type RisFixtureSpacing = "omitted" | "with-text";
 
 /** The document, printing a section for every content type the profile names. */
@@ -2515,6 +2521,19 @@ export const AT_FINDOK_DECISION_XML =
   `<Segk>${findokSegmentBookkeeping()}<ngesamt_sub><ngesamt>§ 2 Abs. 1 EKBSG</ngesamt></ngesamt_sub><txt>${AT_FINDOK_DECISION_XHTML}</txt><txtascii>Zusatz</txtascii><rsnr>2</rsnr>` +
   `</Segk></Segment></Segmente>`;
 
+/**
+ * `with-exponent` adds a power printed as a superscript. The stored text
+ * writes it with a caret the document does not print, so the reading differs
+ * from the printed text and the decision carries `metadata.textFidelity`.
+ */
+const AT_FINDOK_DECISION_XML_BY_TEXT = {
+  plain: AT_FINDOK_DECISION_XML,
+  "with-exponent": AT_FINDOK_DECISION_XML.replace(
+    "&lt;/body&gt;",
+    "&lt;p&gt;Die Anlage erzeugte im Zeitraum 10&lt;sup&gt;6&lt;/sup&gt; kWh Strom.&lt;/p&gt;&lt;/body&gt;",
+  ),
+} as const;
+
 export const AT_FINDOK_HEADNOTE_XML =
   `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Antrag", "RV/1000002/2025")}` +
   `<Segk>${findokSegmentBookkeeping()}<rsnr>1</rsnr>` +
@@ -2522,26 +2541,30 @@ export const AT_FINDOK_HEADNOTE_XML =
   `<txt>Hinweis</txt><txtascii>Der Energiekrisenbeitrag Strom begegnet keinen verfassungsrechtlichen Bedenken.</txtascii>` +
   `</Segk></Segment></Segmente>`;
 
-export const atFindokFixture = (): EnrolledAdapterFixture => ({
+export const atFindokFixture = (
+  text: keyof typeof AT_FINDOK_DECISION_XML_BY_TEXT = "plain",
+): EnrolledAdapterFixture => ({
   rawFieldValues: {
     gueltig: true,
     inFindokSeit: "17.09.2026 02:15:26",
     ...Object.fromEntries(
-      [AT_FINDOK_DECISION_XML, AT_FINDOK_HEADNOTE_XML].flatMap((xml) => {
-        const prefix = xml === AT_FINDOK_HEADNOTE_XML ? "headnote/" : "";
-        const inventory = listFindokDocumentFields(xml);
-        if (inventory.type !== "present") {
-          return panic("Expected a readable fiscal fixture");
-        }
-        return inventory.names.map((name) => [`${prefix}${name}`, xml]);
-      }),
+      [AT_FINDOK_DECISION_XML_BY_TEXT[text], AT_FINDOK_HEADNOTE_XML].flatMap(
+        (xml) => {
+          const prefix = xml === AT_FINDOK_HEADNOTE_XML ? "headnote/" : "";
+          const inventory = listFindokDocumentFields(xml);
+          if (inventory.type !== "present") {
+            return panic("Expected a readable fiscal fixture");
+          }
+          return inventory.names.map((name) => [`${prefix}${name}`, xml]);
+        },
+      ),
     ),
   },
   buildDecision: async () => {
     const zip = new ZipArchive();
     zip.set(
       `Gesamt/${AT_FINDOK_STAMM_NR}.Entscheidungstext.xml`,
-      AT_FINDOK_DECISION_XML,
+      AT_FINDOK_DECISION_XML_BY_TEXT[text],
     );
     zip.set(
       `Gesamt/${AT_FINDOK_STAMM_NR}.Rechtssaetze.xml`,

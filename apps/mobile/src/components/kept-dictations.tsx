@@ -10,7 +10,8 @@ import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { transcribePiece } from "@/components/dictation-transcription";
 import { epochMilliseconds } from "@/connection/clock";
-import type { AccessTokenSource } from "@/connection/session";
+import { withinOrganization } from "@/connection/organization-source";
+import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
 import { watchNetwork } from "@/native/dictation-device";
@@ -68,7 +69,7 @@ export const KeptDictationsProvider = ({
     // Each sign-in has its own token source, so its own store.
     <AccountKeptDictations
       key={`${session.serverUrl} ${session.userId} ${session.signInId}`}
-      account={{ serverUrl: session.serverUrl, userId: session.userId }}
+      session={session}
       source={state.source}
     >
       {children}
@@ -81,16 +82,21 @@ export const useKeptDictations = (): KeptDictations | null =>
   use(KeptDictationsContext);
 
 const AccountKeptDictations = ({
-  account,
   children,
+  session,
   source,
 }: React.PropsWithChildren<{
-  account: { readonly serverUrl: string; readonly userId: string };
+  session: StoredSession;
   source: AccessTokenSource;
 }>) => {
   const [store] = useState(() =>
     createKeptDictations({
-      account,
+      account: () => ({
+        serverUrl: session.serverUrl,
+        userId: session.userId,
+        signInId: session.signInId,
+        organizationId: source.session()?.organizationId ?? null,
+      }),
       files: {
         list: listKeptDictations,
         keep: keepDictation,
@@ -99,7 +105,9 @@ const AccountKeptDictations = ({
         removeRecordings: removeKeptRecordings,
         forget: forgetKeptDictation,
       },
-      retry: async (kept) => await retryKept(source, kept),
+      // Checked at each request it makes: the names, the audio, the clean-up.
+      retry: async (kept) =>
+        await retryKept(withinOrganization(source, kept.organizationId), kept),
       now: epochMilliseconds,
       later: (run, ms) => {
         const timer = setTimeout(run, ms);
@@ -191,7 +199,7 @@ const retryKept = async (
     if (error === undefined) {
       return panic("A recording was left without text and without a failure");
     }
-    return { type: "failed", pieces, error };
+    return { type: "failed", pieces, error, model };
   }
   const joined = joinChunks(all);
   if (joined === "") {
@@ -236,7 +244,7 @@ const retryKept = async (
 
 /**
  * The model a retry names: the one the dictation was recorded with, or,
- * for one refused because that model is no longer offered, the one the
+ * for one whose model is not offered or did not answer, the one the
  * person has picked since, as the refusal told them to.
  */
 const modelFor = async (
@@ -244,7 +252,7 @@ const modelFor = async (
   kept: WaitingDictation,
 ): Promise<Pick<DictationPreferences, "modelId" | "modelClass">> => {
   const session = source.session();
-  if (kept.state.refusedFor !== "model" || session === undefined) {
+  if (kept.state.refusedFor === null || session === undefined) {
     return { modelId: kept.modelId, modelClass: kept.modelClass };
   }
   // Choices the phone cannot read keep the dictation's own model, which the

@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { PdfSignableFile } from "@/components/inspector/pdf-signing";
 import { getAddressedWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
@@ -41,11 +42,13 @@ export const isPdfInFrontInspectorTab: IsPdfSelected = ({
   workspaceId,
 }) => {
   const { activeId, tabs } = useInspectorTabsStore.getState();
+  const sessions = useInlinePdfTabs.getState();
   return tabs.some(
     (tab) =>
       tab.id === activeId &&
       tab.type === "pdf" &&
-      tab.id === fieldId &&
+      (sessions[tab.id]?.receipt?.fieldId ?? tab.id) === fieldId &&
+      !sessions[tab.id]?.dirty &&
       tab.entityId === entityId &&
       tab.workspaceId === workspaceId,
   );

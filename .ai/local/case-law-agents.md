@@ -294,18 +294,21 @@ filter for the class that matters. All four carry `caseNumber`,
 a document: a court publishing in 24 languages emits 24 variants under
 one number, and a case can carry both a judgment and an opinion.
 
-| Event                                         | Level | Meaning                                                                                                            |
-| --------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ |
-| `case_law.ingestion.decision_empty`           | ERROR | Stored with neither text nor AST. Nothing is readable.                                                             |
-| `case_law.ingestion.ast_content_lost`         | ERROR | Source text did not survive into the AST (`CONTENT_LOSS`, `MISSING_WORDS`, `EMPTY_AST`, `TEXT_FIDELITY_MISMATCH`). |
-| `case_law.ingestion.ast_markup_residue`       | ERROR | The source's own markup survived into the text (`MARKUP_RESIDUE`).                                                 |
-| `case_law.ingestion.text_misdecoded`          | ERROR | The text reads as decoded with the wrong character set (`parsers/text-encoding.ts`).                               |
-| `case_law.ingestion.ast_missing`              | WARN  | Text stored, no AST: the unstructured-wall-of-text state.                                                          |
-| `case_law.ingestion.ast_structure_degraded`   | WARN  | Text is complete, structure is imperfect.                                                                          |
-| `case_law.ingestion.text_encoding_incomplete` | WARN  | The encoding check stopped at a work bound with nothing found (`encodingLimit`).                                   |
-| `case_law.ingestion.ris_unknown_element`      | WARN  | A RIS document printed an element outside `RIS_ELEMENTS`; its text is kept.                                        |
-| `case_law.retention.unverifiable`             | ERROR | A parsed decision whose retention could not be measured; `reason` says why.                                        |
-| `case_law.retention.unchecked`                | INFO  | Text held in a separately stored document (`separate-document`), a known blind spot.                               |
+| Event                                             | Level | Meaning                                                                                                            |
+| ------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ |
+| `case_law.ingestion.decision_empty`               | ERROR | Stored with neither text nor AST. Nothing is readable.                                                             |
+| `case_law.ingestion.ast_content_lost`             | ERROR | Source text did not survive into the AST (`CONTENT_LOSS`, `MISSING_WORDS`, `EMPTY_AST`, `TEXT_FIDELITY_MISMATCH`). |
+| `case_law.ingestion.ast_markup_residue`           | ERROR | The source's own markup survived into the text (`MARKUP_RESIDUE`).                                                 |
+| `case_law.ingestion.text_misdecoded`              | ERROR | The text reads as decoded with the wrong character set (`parsers/text-encoding.ts`).                               |
+| `case_law.ingestion.ast_missing`                  | WARN  | Text stored, no AST: the unstructured-wall-of-text state.                                                          |
+| `case_law.ingestion.ast_structure_degraded`       | WARN  | Text is complete, structure is imperfect.                                                                          |
+| `case_law.ingestion.text_encoding_incomplete`     | WARN  | The encoding check stopped at a work bound with nothing found (`encodingLimit`).                                   |
+| `case_law.ingestion.ris_unknown_element`          | WARN  | A RIS document printed an element outside `RIS_ELEMENTS`; its text is kept.                                        |
+| `case_law.ingestion.ris_margin_numbers_unnamed`   | WARN  | Printed RIS margin numbers left in the text: `open-quotation` from an open quotation on, or `sequence`.            |
+| `case_law.ingestion.ris_zero_height_rows_removed` | INFO  | Blank rows of no height at the end of RIS tables, which only set column widths, left out; `rows` counts them.      |
+| `case_law.ingestion.ris_zero_height_rows_kept`    | WARN  | RIS table rows of no height that stay: `blank` above the last row, `printed` with text or a picture.               |
+| `case_law.retention.unverifiable`                 | ERROR | A parsed decision whose retention could not be measured; `reason` says why.                                        |
+| `case_law.retention.unchecked`                    | INFO  | Text held in a separately stored document (`separate-document`), a known blind spot.                               |
 
 The ERROR events are the ones to act on. Sweep for them to find
 decisions worth re-ingesting after a parser fix; `sourceRaw` in S3

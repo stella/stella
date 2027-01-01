@@ -511,6 +511,10 @@ impl Inner {
     changed
   }
 
+  fn heard_key(&self) -> Option<HoldChoice> {
+    heard_key(self.hold_key, &self.listening, self.hold_key_waiting)
+  }
+
   fn local_cleanup(&self) -> dictation_local_cleanup::Settings {
     dictation_local_cleanup::Settings {
       running: self.commands.is_some(),
@@ -934,6 +938,8 @@ const fn should_warm_preview(
 /// waiting for the next dictation depends on.
 struct Changed<T> {
   value: T,
+  /// The key presses arrive from, when that changed.
+  heard_key: Option<Option<HoldChoice>>,
   local_cleanup: bool,
   started: bool,
   listening: bool,
@@ -945,9 +951,12 @@ struct Changed<T> {
 impl<T> Changed<T> {
   fn by(inner: &mut Inner, apply: impl FnOnce(&mut Inner) -> T) -> Self {
     let before = inner.local_cleanup();
+    let heard_before = inner.heard_key();
     let value = apply(inner);
+    let heard_key = inner.heard_key();
     Self {
       value,
+      heard_key: (heard_key != heard_before).then_some(heard_key),
       local_cleanup: inner.local_cleanup() != before,
       started: inner.started,
       listening: !matches!(inner.listening, Listening::None),
@@ -972,6 +981,9 @@ impl<T> Changed<T> {
       self.floating,
     ) {
       crate::dictation_preview::warm_window(app);
+    }
+    if let Some(key) = self.heard_key {
+      crate::dictation_preview::finish_key(app, key.map(HoldChoice::named));
     }
     publish(app);
     self.value
@@ -1330,6 +1342,25 @@ pub(crate) fn tap_hint_key(app: &AppHandle) -> Option<HoldChoice> {
 /// The key dictation listens for.
 pub fn hold_key(app: &AppHandle) -> HoldChoice {
   app.state::<DictationState>().update(|inner| inner.hold_key)
+}
+
+/// The chosen key while presses of it arrive: its listener was started and
+/// is not waiting for the system to let it listen.
+fn heard_key(
+  hold_key: HoldChoice,
+  listening: &Listening,
+  hold_key_waiting: bool,
+) -> Option<HoldChoice> {
+  (!matches!(listening, Listening::None) && !hold_key_waiting).then_some(hold_key)
+}
+
+/// The key that finishes a locked dictation; `None` while no press of it
+/// arrives.
+pub fn finish_key(app: &AppHandle) -> Option<String> {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.heard_key())
+    .map(HoldChoice::named)
 }
 
 /// What a dictation into the app focused at the press runs with.
@@ -4179,5 +4210,32 @@ pub(crate) mod tests {
       true,
       BarPlacement::UnderIcon == BarPlacement::Floating,
     ));
+  }
+
+  #[test]
+  fn a_key_finishes_a_dictation_only_while_its_listener_runs() {
+    let key = HoldChoice::Combination;
+    assert_eq!(heard_key(key, &Listening::Combination, false), Some(key));
+    // The listener waits for the system to let it listen.
+    assert_eq!(heard_key(key, &Listening::Combination, true), None);
+    // It could not start: another app holds the shortcut, or the key cannot
+    // be watched.
+    assert_eq!(heard_key(key, &Listening::None, false), None);
+    assert_eq!(heard_key(key, &Listening::None, true), None);
+  }
+
+  #[test]
+  fn a_change_reports_the_heard_key_only_when_it_moves() {
+    let state = state(true);
+    state.update(|inner| {
+      inner.listening = Listening::None;
+      let key = inner.hold_key;
+      let started =
+        Changed::by(inner, |inner| inner.listening = Listening::Combination);
+      assert_eq!(started.heard_key, Some(Some(key)));
+      assert_eq!(Changed::by(inner, |_| ()).heard_key, None);
+      let waits = Changed::by(inner, |inner| inner.hold_key_waiting = true);
+      assert_eq!(waits.heard_key, Some(None));
+    });
   }
 }

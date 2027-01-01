@@ -1,3 +1,6 @@
+import { speechColumns } from "./speech-columns";
+import type { SpeechSample } from "./speech-columns";
+
 // The automatic level is adapted from Hex (MIT, see NOTICE).
 export const SILENT_DBFS = -120;
 
@@ -111,7 +114,7 @@ const QUIET_MS = 5000;
 /** Keep levels only. Gaps in capture have no sound to draw. */
 export const recentSpeech = () => {
   const auto = createAutoLevel();
-  const history: { time: number; level: number }[] = [];
+  const samples: SpeechSample[] = [];
   let lastVoice = 0;
   return (time: number, db: number) => {
     const level = stepAutoLevel(auto, {
@@ -123,39 +126,26 @@ export const recentSpeech = () => {
     if (level >= 0.035) {
       lastVoice = time;
     }
-    history.push({ time, level });
-    while (
-      history.length > HISTORY_MS / SPEECH_FRAME_MS ||
-      (history[0]?.time ?? time) < time - HISTORY_MS
-    ) {
-      history.shift();
+    samples.push({ time, level });
+    // One sample from before the strip stays: the oldest column may need it.
+    while ((samples[1]?.time ?? time) < time - HISTORY_MS) {
+      samples.shift();
     }
     const quiet = time - lastVoice >= QUIET_MS;
-    const start = history[0]?.time ?? time;
     return {
       quiet,
-      dim: level < 0.035,
-      at(position: number, still: boolean) {
-        if (quiet) {
-          return 0;
+      /** The level of each column, oldest first. */
+      bars(columns: number, still: boolean): number[] {
+        if (quiet || still) {
+          return Array.from({ length: columns }, () => (quiet ? 0 : level));
         }
-        if (still) {
-          return level;
-        }
-        const target = start + (time - start) * position;
-        const next = history.findIndex((point) => point.time >= target);
-        const b = history[next];
-        const a = history[next - 1];
-        if (!a || !b) {
-          return b?.level ?? 0;
-        }
-        const span = b.time - a.time;
-        if (span > SPEECH_FRAME_MS * 3 && target < b.time) {
-          return 0;
-        }
-        return span === 0
-          ? b.level
-          : a.level + ((b.level - a.level) * (target - a.time)) / span;
+        return speechColumns({
+          samples,
+          time,
+          columns,
+          shown: HISTORY_MS,
+          frame: SPEECH_FRAME_MS,
+        });
       },
     };
   };
@@ -209,8 +199,7 @@ export const paintSpeech = (
     Math.min(4, Math.floor((height - 3.8 * scale) / (2 * pitch))),
   );
   const rtl = getComputedStyle(canvas).direction === "rtl";
-  for (let x = 0; x < cols; x++) {
-    const level = reading.at(x / (cols - 1), still);
+  for (const [x, level] of reading.bars(cols, still).entries()) {
     const cx = ((rtl ? cols - x - 0.5 : x + 0.5) * width) / cols;
     for (let y = -radius; y <= radius; y++) {
       if (reading.quiet && y !== 0) {
@@ -224,9 +213,7 @@ export const paintSpeech = (
               Math.max(0, level * (radius + 0.6) - Math.abs(y) + 0.55),
             );
       const side = (still ? 3.6 : 2.1 + power * 1.7) * scale;
-      ctx.globalAlpha = reading.quiet
-        ? 0.32
-        : 0.085 + 0.915 * power * (reading.dim ? 0.28 : 1);
+      ctx.globalAlpha = reading.quiet ? 0.32 : 0.085 + 0.915 * power;
       ctx.fillRect(
         cx - side / 2,
         height / 2 + y * pitch - side / 2,

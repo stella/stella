@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { watchColleague } from "../core/evidence";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDownloadFileField, apiPost } from "../helpers/api";
+import { itemDeleted } from "../helpers/deleted-item";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import {
   findFileFieldForProperty,
@@ -118,13 +119,14 @@ test(
       "Your unpublished changes are saved here. If you continue, you can download your changes from Saved drafts in this matter for 30 days.",
       ready,
     );
-    await question
-      .getByRole("button", { exact: true, name: "Delete anyway" })
-      .click(ready);
-    // The document goes only after the time to undo has passed.
-    await expect(
-      page.getByText(`Deleted: ${LEASE}`, { exact: true }),
-    ).toBeVisible(ready);
+    await itemDeleted(
+      page,
+      { ...ready, matterId: matter.id, name: LEASE },
+      async () =>
+        await question
+          .getByRole("button", { exact: true, name: "Delete anyway" })
+          .click(ready),
+    );
 
     // Nobody is told of their own deletion, so the matter itself leads there.
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {

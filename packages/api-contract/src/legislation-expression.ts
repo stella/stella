@@ -81,6 +81,7 @@ export const LEGISLATION_WINDOW_DISPOSITION_BASES = {
     "publisher-unlisted",
     "listed-not-stored",
     "deferred-promulgated",
+    "taken-down",
   ],
 } as const satisfies Record<
   Exclude<LegislationWindowDisposition, "effective">,

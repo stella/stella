@@ -38,10 +38,8 @@ import {
   type FeatureAccessSnapshot,
   isFeatureEnabled,
 } from "@/api/lib/feature-access/policy";
+import { STELLA_MCP_SERVER_NAME } from "@/api/lib/mcp-upstream/namespace";
 import { getMcpResourceUrl, type McpMode } from "@/api/mcp/constants";
-
-/** The MCP server name a local run reaches the workspace through. */
-const MCP_SERVER_NAME = "stella";
 
 /**
  * The MCP surface a local run is handed. The run's prompt lists the skill
@@ -231,7 +229,7 @@ export const resolveChatLocalRun = async ({
     chatThreadId,
     workspaceIds,
     mcp: {
-      serverName: MCP_SERVER_NAME,
+      serverName: STELLA_MCP_SERVER_NAME,
       url: getMcpResourceUrl(LOCAL_RUN_MCP_MODE),
     },
   };
@@ -359,7 +357,7 @@ export const adoptChatLocalRun = async ({
         chatThreadId,
         workspaceIds,
         mcp: {
-          serverName: MCP_SERVER_NAME,
+          serverName: STELLA_MCP_SERVER_NAME,
           url: getMcpResourceUrl(LOCAL_RUN_MCP_MODE),
         },
       },

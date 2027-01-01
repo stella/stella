@@ -1,0 +1,5 @@
+{
+  "add-column": "Nullable jsonb without a default needs no scan or rewrite. Lock acquisition is bounded by 1s and each statement by 5s.",
+  "add-constraint": "Both checks are added NOT VALID in the single ALTER TABLE that adds the nullable column and drops the superseded pairing check, so no row is scanned; the online phase validates both.",
+  "create-trigger": "Installing the row trigger only changes the catalog. Existing rows remain null until a metadata write, and lock acquisition is bounded by 1s."
+}

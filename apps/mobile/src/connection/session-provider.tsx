@@ -35,6 +35,7 @@ import type { SignInError } from "@/connection/sign-in";
 import { APP_VARIANT } from "@/env";
 import { pushRegistrationFor } from "@/native/push-device";
 import { stopTimerActivityUpdates } from "@/native/timer-activity-device";
+import type { KeptDictationsAtSignOut } from "@/state/sign-out";
 
 type SessionContextValue = {
   readonly state: SessionState;
@@ -42,7 +43,14 @@ type SessionContextValue = {
     serverUrlInput: string,
     provider?: SignInOption,
   ) => Promise<Result<void, SignInError>>;
-  readonly signOut: () => Promise<Result<void, TokenError>>;
+  /**
+   * Deletes what the phone keeps for the account, dictations included, so
+   * the caller says that there are none or that the person agreed
+   * (`components/use-sign-out`).
+   */
+  readonly signOut: (
+    keptDictations: KeptDictationsAtSignOut,
+  ) => Promise<Result<void, TokenError>>;
   /**
    * The server refused `source`'s session; the person has to sign in again.
    * A source left over from an earlier sign-in ends nothing.

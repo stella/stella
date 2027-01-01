@@ -52,6 +52,7 @@ import {
   selectFormat,
   terminalWidth,
   valueAtPath,
+  writePageWarning,
   type Writers,
 } from "./output.js";
 import {
@@ -838,6 +839,32 @@ type AllOutcome = {
   count: number;
 };
 
+/** Adds the page's own note: beside its text, or beside its items. */
+const keepPageWarning = (
+  warnings: Set<string>,
+  page: {
+    payload: unknown;
+    textPath: string | undefined;
+    itemsKey: string | undefined;
+  },
+): void => {
+  const plan = buildRenderPlan({
+    ...page,
+    singleReadActive: false,
+    columns: undefined,
+  });
+  const warning =
+    plan.kind === "windowed-text"
+      ? plan.inlineScriptWarning
+      : stringField(page.payload, "inlineScriptWarning");
+  if (typeof warning === "string") {
+    warnings.add(warning);
+  }
+};
+
+const mergedWarning = (warnings: ReadonlySet<string>) =>
+  warnings.size === 0 ? {} : { inlineScriptWarning: [...warnings].join("; ") };
+
 /**
  * Follow `nextCursor` under `--all`, concatenating items/text within ceilings.
  * With a `stream` callback (JSONL mode, spec 049 §3) each item is emitted as it
@@ -873,6 +900,8 @@ const followAll = async ({
   requestTimeoutMs?: number;
 }): Promise<Result<AllOutcome, AllFailure>> => {
   const items: unknown[] = [];
+  // Each page states its own; the merged answer needs every one of them.
+  const inlineScriptWarnings = new Set<string>();
   let text = "";
   let accumulated: Record<string, unknown> = {};
   let cursor: string | null = null;
@@ -903,6 +932,7 @@ const followAll = async ({
         pages === 0 ? payload : withLastPageEnd(accumulated, payload);
     }
     pages += 1;
+    keepPageWarning(inlineScriptWarnings, { payload, textPath, itemsKey });
 
     // A first window without text has nothing to concatenate: render it as
     // it came, so the plan types the absence instead of merging it into "".
@@ -956,6 +986,7 @@ const followAll = async ({
     firstWindow.kind === "windowed-text"
       ? {
           ...(firstWindow.url === undefined ? {} : { url: firstWindow.url }),
+          ...mergedWarning(inlineScriptWarnings),
           ...(firstWindow.source_url === undefined
             ? {}
             : { source_url: firstWindow.source_url }),
@@ -968,6 +999,7 @@ const followAll = async ({
     textPath === undefined
       ? {
           ...accumulated,
+          ...mergedWarning(inlineScriptWarnings),
           [itemsKey ?? "items"]: items,
           nextCursor: cursor,
         }
@@ -1086,7 +1118,9 @@ export const streamOrRenderAllPages = async ({
       }
     }
     measureOutput(() => {
-      if (!streaming) {
+      if (streaming) {
+        writePageWarning(writers, outcome.value.payload);
+      } else {
         const plan = buildRenderPlan({
           payload: outcome.value.payload,
           itemsKey,

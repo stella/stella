@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 
+import { SIGNAL_STATUS } from "@stll/api-contract/signals";
 import { withTestConfig } from "@stll/test-state";
 
 import {
@@ -11,6 +12,7 @@ import {
   agentSkills,
   aiExecutionRecords,
   auditLogs,
+  signals,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import updateSwitch from "@/api/handlers/organization-settings/law-suggestions/update";
@@ -989,6 +991,36 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           expect(await members.read(fixture.userId, START)).toMatchObject({
             running: "idle",
           });
+        });
+      },
+    );
+
+    test.each([{ key: true }, { key: false }])(
+      "a calculated figure saves no proposal and ends as one to look at (own key: $key)",
+      async ({ key }) => {
+        await withAgreedAuthor({ key }, async (world) => {
+          const { db, fixture, members, run, signalIds } = world;
+          const [signalId = panic("Missing signal")] = signalIds;
+          await db
+            .update(signals)
+            .set({
+              evidence: sql`jsonb_set(${signals.evidence}, '{now}', to_jsonb('Nejvýše 3 × 106 Bq.'::text))`,
+            })
+            .where(eq(signals.id, signalId));
+          await members.connect(fixture.userId, START);
+          const line = CITED.replace("do 15 dnů", "do 3 000 000 Bq");
+          expect(
+            await run({
+              answer: { object: { ...LAW_REVISION, replacements: [line] } },
+            }),
+          ).toBe("figure_unclear");
+          expect(await proposalsOf(db, signalId)).toHaveLength(0);
+          expect(await jobOf(db, signalId)).toBeUndefined();
+          const [signal] = await db
+            .select({ status: signals.status })
+            .from(signals)
+            .where(eq(signals.id, signalId));
+          expect(signal).toEqual({ status: SIGNAL_STATUS.NEW });
         });
       },
     );

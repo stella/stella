@@ -1480,7 +1480,10 @@
         "ink": "Desenhar à mão livre",
         "line": "Desenhar uma linha",
         "rectangle": "Desenhar um retângulo",
-        "text": "Adicionar texto"
+        "text": "Adicionar texto",
+        "unsignedAction": "Editar cópia sem assinatura",
+        "unsignedDescription": "Suas alterações serão salvas como uma nova versão sem assinaturas digitais. O original assinado continuará no histórico de versões.",
+        "unsignedTitle": "Editar este PDF assinado?"
       },
       "evidence": "Justificativa",
       "hiddenText": {

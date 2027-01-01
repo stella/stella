@@ -29,6 +29,7 @@ const VERSION: PublicStatuteVersion = {
   documentType: "act",
   claimCutoff: null,
   status: "current",
+  statusDay: "2026-09-10",
   effectiveDate: null,
   versionValidFrom: null,
   versionValidTo: null,

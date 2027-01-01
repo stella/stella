@@ -29,7 +29,7 @@ export type ViewerRequest =
 export type ViewerReply =
   | { op: "glyphs"; text: string; boxes: Float32Array }
   | { op: "attachments"; files: PDFAttachment[] }
-  | { op: "open"; count: number; xfa: boolean }
+  | { op: "open"; count: number; xfa: boolean; encrypted: boolean }
   | { op: "geometry"; geometry: PageGeometry }
   | { op: "paint"; pixels: Uint8Array }
   | { op: "lines"; lines: ViewerLine[] }

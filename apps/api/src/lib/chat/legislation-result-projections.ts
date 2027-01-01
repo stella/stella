@@ -123,6 +123,7 @@ const TEXT_GAP_KIND_NAMES = {
  * known, which is not a statement that the text is complete.
  */
 export const statuteTextGapsProjection = {
+  inlineScriptWarning: v.optional(v.string()),
   textComplete: v.optional(
     v.pipe(
       v.literal(false),

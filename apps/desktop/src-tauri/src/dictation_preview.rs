@@ -398,14 +398,24 @@ impl Preview {
     self.set_cancel(CancelPrompt::Hidden)
   }
 
-  /// The dictation goes on hands-free until `key` is pressed again.
-  pub fn lock(&mut self, key: String) -> bool {
+  /// The dictation goes on hands-free until `key` is pressed again; `None`
+  /// when no key finishes it.
+  pub fn lock(&mut self, key: Option<String>) -> bool {
     if self.snapshot.stage != Stage::Listening {
       return false;
     }
-    self.snapshot.finish_key = Some(key);
+    self.snapshot.finish_key = key;
     let text = self.snapshot.text.clone();
     self.set(Stage::Locked, text)
+  }
+
+  /// What finishes a hands-free dictation changed while it goes on.
+  pub fn rekey(&mut self, key: Option<String>) -> bool {
+    if self.snapshot.stage != Stage::Locked || self.snapshot.finish_key == key {
+      return false;
+    }
+    self.snapshot.finish_key = key;
+    true
   }
 
   /// The text so far, in recording order. Empty when a fallback or a
@@ -817,10 +827,15 @@ pub fn release(app: &AppHandle) {
   apply(app, Preview::release);
 }
 
-pub fn lock(app: &AppHandle, key: String, id: DictationId) {
+pub fn lock(app: &AppHandle, key: Option<String>, id: DictationId) {
   apply(app, |preview| {
     preview.snapshot.id == Some(id) && preview.lock(key)
   });
+}
+
+/// The key that finishes a dictation changed, or stopped or started working.
+pub fn finish_key(app: &AppHandle, key: Option<String>) {
+  apply(app, |preview| preview.rekey(key));
 }
 
 pub fn paused(app: &AppHandle, paused: bool) {
@@ -1740,7 +1755,7 @@ mod tests {
     assert!(preview.pointer_target(Some((190., 245.)), DRAG_HOLD));
     let id = DictationId::for_tests(10);
     preview.start_session(id, true);
-    preview.lock("fn".into());
+    preview.lock(Some("fn".into()));
     preview.floating_position = Some(FloatingPosition {
       area: area(0., 0., 800., 600.),
       origin: LogicalPosition::new(0., 0.),
@@ -1783,7 +1798,7 @@ mod tests {
     assert!(!preview.interactive());
     assert!(!preview.paused(true));
     preview.text("before");
-    preview.lock("Option".into());
+    preview.lock(Some("Option".into()));
     assert!(preview.interactive());
     preview.no_sound(Some("Headset".into()));
     assert!(preview.paused(true));
@@ -1885,7 +1900,7 @@ mod tests {
     assert!(preview.snapshot().text.is_empty());
     assert_eq!(preview.snapshot().finish_key.as_deref(), Some("fn"));
     assert!(preview.start());
-    preview.lock("Right ⌘".into());
+    preview.lock(Some("Right ⌘".into()));
     assert!(!preview.expire_hint(first));
     assert_eq!(preview.snapshot().stage, Stage::Locked);
     preview.end();
@@ -2110,7 +2125,7 @@ mod tests {
   fn a_locked_dictation_shows_how_to_finish_before_any_text() {
     let mut preview = Preview::default();
     preview.start();
-    assert!(preview.lock("fn".to_string()));
+    assert!(preview.lock(Some("fn".to_string())));
     assert!(preview.visible());
     assert_eq!(preview.snapshot().stage, Stage::Locked);
     assert_eq!(preview.snapshot().finish_key.as_deref(), Some("fn"));
@@ -2120,8 +2135,38 @@ mod tests {
     assert_eq!(preview.snapshot().stage, Stage::Finishing);
     assert_eq!(preview.snapshot().finish_key, None);
     preview.end();
-    assert!(!preview.lock("fn".to_string()), "no dictation to lock");
+    assert!(
+      !preview.lock(Some("fn".to_string())),
+      "no dictation to lock"
+    );
     assert!(!preview.visible());
+  }
+
+  #[test]
+  fn a_locked_dictation_with_a_taken_shortcut_carries_no_finish_key() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(preview.lock(None));
+    assert!(preview.visible());
+    assert_eq!(preview.snapshot().stage, Stage::Locked);
+    assert_eq!(preview.snapshot().finish_key, None);
+  }
+
+  #[test]
+  fn a_locked_dictation_follows_the_key_that_works() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(!preview.rekey(Some("fn".to_string())), "not locked yet");
+    assert_eq!(preview.snapshot().finish_key, None);
+    preview.lock(Some("fn".to_string()));
+    assert!(!preview.rekey(Some("fn".to_string())));
+    assert!(preview.rekey(None));
+    assert_eq!(preview.snapshot().finish_key, None);
+    assert!(preview.rekey(Some("Right ⌘".to_string())));
+    assert_eq!(preview.snapshot().finish_key.as_deref(), Some("Right ⌘"));
+    preview.release();
+    assert!(!preview.rekey(Some("fn".to_string())));
+    assert_eq!(preview.snapshot().finish_key, None);
   }
 
   #[test]
@@ -2129,7 +2174,7 @@ mod tests {
     let mut preview = Preview::default();
     preview.start();
     preview.block();
-    assert!(!preview.lock("fn".to_string()));
+    assert!(!preview.lock(Some("fn".to_string())));
     assert!(!preview.visible());
   }
 
@@ -2290,7 +2335,7 @@ mod tests {
     assert!(!preview.accepts_level());
 
     preview.start();
-    preview.lock("fn".to_string());
+    preview.lock(Some("fn".to_string()));
     assert!(
       preview.accepts_level(),
       "locked panel is visible before text and accepts levels"

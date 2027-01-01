@@ -336,3 +336,38 @@ describe("markSide", () => {
     ).toThrow("does not spell");
   });
 });
+
+test("script changes compare as words while marks stay on rendered characters", () => {
+  const block = {
+    type: "paragraph",
+    id: "p",
+    anchorId: "par_5a",
+    inlines: [
+      text("§ 5a 10⁶, 10"),
+      { type: "superscript", children: [text("−6")] },
+      text(" in 2026"),
+      { type: "superscript", role: "note-mark", children: [text("3)")] },
+      text(" 10"),
+      { type: "subscript", children: [text("2")] },
+      text(" Bq"),
+    ],
+    plainText: "§ 5a 10⁶, 10−6 in 20263) 102 Bq",
+  } satisfies Block;
+  const segments = [
+    { type: "equal", text: "§ 5a 10^6, 10" },
+    { type: "ins", text: "^-6" },
+    { type: "equal", text: " in 2026 3) 10_2 " },
+    { type: "ins", text: "Bq" },
+  ] satisfies StatuteWordDiffSegment[];
+  expect(compareText([block])).toBe(
+    segments.map((segment) => segment.text).join(""),
+  );
+  const marked = markSide({ blocks: [block], segments });
+  expect(
+    marked
+      .at(0)
+      ?.rangesByPieceId["p"]?.map(({ start, end }) =>
+        plainTextOf(block.inlines).slice(start, end),
+      ),
+  ).toEqual(["−6", "Bq"]);
+});

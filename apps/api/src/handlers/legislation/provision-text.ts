@@ -25,9 +25,9 @@ import { unfiledAnchor } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   blockGaps,
-  blockText,
   concernsWholeAct,
   joinTextsWithGaps,
+  lawBlockText,
   trimTextWithGaps,
 } from "@stll/legal-ast/text-gap";
 import type { PlacedGap, TextWithGaps } from "@stll/legal-ast/text-gap";
@@ -134,7 +134,7 @@ export type ProvisionReading = {
 const joinedText = (blocks: readonly Block[]): TextWithGaps<PlacedGap> =>
   joinTextsWithGaps(
     blocks
-      .map((block) => trimTextWithGaps(blockText(block)))
+      .map((block) => trimTextWithGaps(lawBlockText(block)))
       .filter(({ gaps, text }) => text.length > 0 || gaps.length > 0),
     "\n",
   );
@@ -233,7 +233,7 @@ const readSettled = (
   const { owned, provision } = subdivision;
   const governingUnits = governingWording(statute, target);
   const governingAll = governingUnits.flatMap(({ block, position }) => {
-    const body = trimTextWithGaps(blockText(block));
+    const body = trimTextWithGaps(lawBlockText(block));
     return body.text === "" && body.gaps.length === 0
       ? []
       : [{ anchor: block.anchorId, position, body, block }];
@@ -396,6 +396,33 @@ export const everyPrintedReading = (
           allGoverning.length > LIMITS.legislationGoverningTextMax,
       };
     }
+    default:
+      read satisfies never;
+      return panic("Unhandled provision read");
+  }
+};
+
+/**
+ * The whole provision each wording of a read stands in: what is said about a
+ * subdivision's text is decided on all of its provision. The act answers for a
+ * provision its anchor does not find again.
+ */
+export const readProvisionBlocks = (
+  statute: StatuteBlocks<Block>,
+  read: ProvisionRead,
+): readonly Block[] => {
+  switch (read.type) {
+    case "absent":
+      return [];
+    case "found":
+      return (
+        provisionBlocks(statute, read.reading.provisionAnchor) ?? statute.blocks
+      );
+    case "undetermined":
+      return read.printed.flatMap(
+        ({ reading }) =>
+          provisionBlocks(statute, reading.provisionAnchor) ?? statute.blocks,
+      );
     default:
       read satisfies never;
       return panic("Unhandled provision read");

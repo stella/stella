@@ -15,6 +15,8 @@
 @source "../../packages/decision-reader/src/reader-text-pieces.logic.ts";
 /* The one module the app takes from @stll/chat; it draws nothing. */
 @source "../../packages/chat/src/html-to-markdown.ts";
+/* The editor a cleaned-up dictation opens in, drawn in a web view. */
+@source "../../packages/markdown-editor/src/**/*.{ts,tsx}";
 
 @theme {
   /* The web's typeface, DM Sans, by the names the expo-font plugin embeds. */

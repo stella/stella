@@ -26,6 +26,7 @@ export const citedStatute = ({ asOf, ...statute }: CitedStatuteFixture) => {
     ...statute,
     claimCutoff: null,
     status: "current",
+    statusDay: "2026-12-01",
     expressionKind: "consolidation",
     windowDisposition: "effective",
     windowDispositionBasis: null,

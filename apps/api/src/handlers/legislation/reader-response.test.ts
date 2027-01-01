@@ -11,8 +11,13 @@ import {
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
+import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import { assertProperty } from "@stll/property-testing";
 
+import {
+  everyPrintedReading,
+  readProvision,
+} from "@/api/handlers/legislation/provision-text";
 import {
   PREVIEW_BLOCK_MAX,
   PREVIEW_HEADING_MAX,
@@ -36,6 +41,7 @@ import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
 import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { LegislationAmendmentRelation } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { buildProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import { effectOpensVersion } from "@/api/lib/legal-search/legislation-validity-window";
 import { LIMITS } from "@/api/lib/limits";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -44,6 +50,7 @@ import { projectPublicErrorBody } from "@/api/lib/search/public-error-response";
 import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
 import { responseSchemaByteBound } from "@/api/tests/helpers/response-schema-byte-bound";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+import { scriptAct } from "@/api/tests/inline-script-act";
 
 import {
   projectInconsistentVersion,
@@ -87,6 +94,7 @@ const version = (text: string) =>
     language: text,
     documentType: text,
     status: "historical",
+    statusDay: "2026-12-01",
     claimCutoff: null,
     effectiveDate: text,
     versionValidFrom: text,
@@ -216,6 +224,7 @@ test("provision history pages keep each preview wording inside its byte budget",
         windowDisposition: "effective",
         windowDispositionBasis: null,
         status: "found",
+        statusDay: "2026-12-01",
         wordingChange: "changed",
         text,
       } as const;
@@ -855,9 +864,18 @@ test("ordinary legislation keeps the recorded public response fields", async () 
           blocks: [],
         } as const;
         const claimCutoff = null;
+        const statusDay = "2026-12-01";
         const actual = {
-          version: projectStatuteVersion({ ...versionRow, claimCutoff }),
-          detail: projectStatuteReader({ ...detail, claimCutoff }),
+          version: projectStatuteVersion({
+            ...versionRow,
+            claimCutoff,
+            statusDay,
+          }),
+          detail: projectStatuteReader({
+            ...detail,
+            claimCutoff,
+            statusDay,
+          }),
           history: projectProvisionHistoryItem({ ...history, claimCutoff }),
           listing: projectStatuteListItem({ ...listing, claimCutoff }),
           resolved: projectResolveStatutesResponse({
@@ -882,8 +900,13 @@ test("ordinary legislation keeps the recorded public response fields", async () 
         };
         const unchecked = { wordingCheck: "date_unchecked" };
         const recorded = {
-          version: { ...versionRow, ...unchecked, changes: null },
-          detail: { ...detail, ...unchecked },
+          version: {
+            ...versionRow,
+            ...unchecked,
+            statusDay,
+            changes: null,
+          },
+          detail: { ...detail, ...unchecked, statusDay },
           history,
           listing,
           resolved: { items: [{ ...work, statute }] },
@@ -896,4 +919,54 @@ test("ordinary legislation keeps the recorded public response fields", async () 
       },
     ),
   );
+});
+
+test("provision history keeps the limits and the table boundaries of the printed act", () => {
+  const reading = everyPrintedReading(
+    readProvision(
+      { blocks: scriptAct.blocks, scheme: E_SBIRKA_ANCHORS },
+      { anchorId: "par_5a", day: "2026-01-01" },
+    ),
+  );
+  if (reading === null) {
+    throw new TypeError("No provision for § 5a");
+  }
+  const item = projectProvisionHistoryItem({
+    documentId: id,
+    allowsDerivedAi: true,
+    claimCutoff: null,
+    documentStatus: "historical",
+    versionValidFrom: "2025-01-01",
+    versionValidTo: "2026-01-02",
+    expressionKind: "consolidation",
+    windowDisposition: "effective",
+    windowDispositionBasis: null,
+    status: "found",
+    wordingChange: "changed",
+    text: reading.body.text,
+    governingText: [],
+    country: "CZE",
+    slug: null,
+    sourceUrl: null,
+  });
+  expect(item.status === "found" && item.text).toContain(
+    "10^6\t222Rn\t10^-6\t10^2,6",
+  );
+});
+
+test("citation previews carry the raised article number and formula in the act", () => {
+  const read = (anchor: string) =>
+    buildProvisionPreview({
+      version: { country: "CZE", id, language: "cs" },
+      blocks: scriptAct.blocks,
+      anchor,
+      citedAnchor: undefined,
+      day: "2026-01-01",
+    });
+  expect(read("cl_18").heading?.text).toBe("Čl. 18^3a");
+  expect(
+    read("par_5a")
+      .blocks.map((block) => block.text)
+      .join(" "),
+  ).toContain("10^x−1");
 });

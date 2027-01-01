@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 
 import {
   isLegislationWindowStatus,
@@ -10,12 +10,39 @@ import {
   STATUTE_STATUS_LABEL_KEYS,
 } from "@/features/statutes/statute-status";
 
+afterEach(() => {
+  setSystemTime();
+});
+
 describe("statute display status", () => {
+  test.each([
+    { clock: "2026-12-31T04:00:00Z", reader: "a day behind" },
+    { clock: "2027-01-01T12:00:00Z", reader: "on the day" },
+    { clock: "2027-01-03T12:00:00Z", reader: "ahead" },
+  ])(
+    "the day comes with the status, not from a reader $reader",
+    ({ clock }) => {
+      setSystemTime(new Date(clock));
+      const from = { end: { type: "open" }, validFrom: "2027-01-01" } as const;
+      expect(
+        (
+          [
+            ["historical", "2026-12-31"],
+            ["current", "2027-01-01"],
+            ["current", "2027-01-02"],
+          ] as const
+        ).map(([status, statusDay]) =>
+          resolveStatuteDisplayStatus({ ...from, status, statusDay }),
+        ),
+      ).toEqual(["future", "current", "current"]);
+    },
+  );
+
   test("an unstated lifecycle remains visible as unclear when dates are absent", () => {
     const status = resolveStatuteDisplayStatus({
       end: { type: "open" },
       status: "unknown",
-      today: "2026-10-16",
+      statusDay: "2026-10-16",
       validFrom: null,
     });
 
@@ -30,7 +57,7 @@ describe("statute display status", () => {
       resolveStatuteDisplayStatus({
         end: { type: "open" },
         status: "historical",
-        today: "2026-09-10",
+        statusDay: "2026-09-10",
         validFrom: "2027-01-01",
       }),
     ).toBe("future");
@@ -43,7 +70,7 @@ describe("statute display status", () => {
         resolveStatuteDisplayStatus({
           end: { type: "stated-until", on: "2027-01-02" },
           status,
-          today: "2026-09-10",
+          statusDay: "2026-09-10",
           validFrom: "2027-01-01",
         }),
       ).toBe("unknown");
@@ -60,7 +87,7 @@ describe("statute display status", () => {
         resolveStatuteDisplayStatus({
           end: { type: "open" },
           status,
-          today: "2026-09-10",
+          statusDay: "2026-09-10",
           validFrom,
         }),
       ).toBe(status);
@@ -72,7 +99,7 @@ describe("statute display status", () => {
       resolveStatuteDisplayStatus({
         end: { type: "open" },
         status: "current",
-        today: "2026-09-10",
+        statusDay: "2026-09-10",
         validFrom: "2026-01-01",
       }),
     ).toBe("current");
@@ -80,7 +107,7 @@ describe("statute display status", () => {
       resolveStatuteDisplayStatus({
         end: { type: "open" },
         status: "historical",
-        today: "2026-09-10",
+        statusDay: "2026-09-10",
         validFrom: "2024-01-01",
       }),
     ).toBe("historical");

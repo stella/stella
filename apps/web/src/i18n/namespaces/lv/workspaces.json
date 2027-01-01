@@ -1480,7 +1480,10 @@
         "ink": "Zīmēt ar brīvu roku",
         "line": "Zīmēt līniju",
         "rectangle": "Zīmēt taisnstūri",
-        "text": "Pievienot tekstu"
+        "text": "Pievienot tekstu",
+        "unsignedAction": "Rediģēt neparakstītu kopiju",
+        "unsignedDescription": "Izmaiņas tiks saglabātas kā jauna versija bez digitālajiem parakstiem. Parakstītais oriģināls paliks versiju vēsturē.",
+        "unsignedTitle": "Rediģēt šo parakstīto PDF?"
       },
       "evidence": "Pamatojums",
       "hiddenText": {

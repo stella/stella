@@ -49,7 +49,6 @@ import { readFileHandler } from "@/api/lib/files/read-file";
 import { buildDocumentUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
-import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { brandPersistedUserFileId } from "@/api/lib/safe-id-boundaries";
@@ -355,21 +354,13 @@ type PreparedSide = { file: ScannedFile; unresolvedCount: number };
 const applyDisposition = async (
   file: ScannedFile,
   disposition: TrackedChangeDisposition,
-  operationSignal: AbortSignal,
 ): Promise<Result<PreparedSide, unknown>> => {
   switch (disposition) {
     case "keep":
       return Result.ok({ file, unresolvedCount: 0 });
     case "accept":
     case "reject": {
-      const resolved = await resolveScannedTrackedChanges(
-        file,
-        disposition,
-        () => {
-          operationSignal.throwIfAborted();
-          logger.warn("document_comparison.individual_rejection");
-        },
-      );
+      const resolved = await resolveScannedTrackedChanges(file, disposition);
       if (Result.isError(resolved)) {
         return Result.err(resolved.error);
       }
@@ -475,16 +466,8 @@ export const compareDocxBuffers = async (
       await dependencies.withTimeout(
         async (operationSignal) => {
           const inputs = [
-            dependencies.applyDisposition(
-              base.file,
-              base.trackedChanges,
-              operationSignal,
-            ),
-            dependencies.applyDisposition(
-              target.file,
-              target.trackedChanges,
-              operationSignal,
-            ),
+            dependencies.applyDisposition(base.file, base.trackedChanges),
+            dependencies.applyDisposition(target.file, target.trackedChanges),
           ] as const;
           // A refused side must finish the comparison immediately, even
           // while the other input is still opening.

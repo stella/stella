@@ -201,7 +201,10 @@ async fn link(
   settings: &Settings,
   computer: Option<uuid::Uuid>,
 ) -> Result<Linked, String> {
-  let pkcs8 = DeviceKey::generate()?;
+  let algorithm = crate::account::link_key_algorithm(&settings.api)
+    .await
+    .map_err(|error| error.to_string())?;
+  let pkcs8 = DeviceKey::generate(algorithm)?;
   let device = DeviceKey::from_pkcs8(&pkcs8)?;
   let jkt = device.thumbprint()?;
   let correlation = uuid::Uuid::new_v4().to_string();

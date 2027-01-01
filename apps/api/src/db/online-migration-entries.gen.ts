@@ -47,6 +47,7 @@ export { default as constraints_correspondence_drop_reason_constraint } from "./
 export { default as constraints_data_box_constraints } from "./online-migration-entries/constraints-data-box-constraints";
 export { default as constraints_decision_date_ceiling_constraints } from "./online-migration-entries/constraints-decision-date-ceiling-constraints";
 export { default as constraints_desktop_ai_actions_constraint } from "./online-migration-entries/constraints-desktop-ai-actions-constraint";
+export { default as constraints_desktop_edit_pdf_sessions } from "./online-migration-entries/constraints-desktop-edit-pdf-sessions";
 export { default as constraints_desktop_runner_access_ended } from "./online-migration-entries/constraints-desktop-runner-access-ended";
 export { default as constraints_desktop_runner_question_answers_constraints } from "./online-migration-entries/constraints-desktop-runner-question-answers-constraints";
 export { default as constraints_document_derivative_run_ownership_constraints } from "./online-migration-entries/constraints-document-derivative-run-ownership-constraints";
@@ -70,6 +71,7 @@ export { default as constraints_invoice_language_constraints } from "./online-mi
 export { default as constraints_invoice_payment_instruction_constraint } from "./online-migration-entries/constraints-invoice-payment-instruction-constraint";
 export { default as constraints_kept_edit_drafts } from "./online-migration-entries/constraints-kept-edit-drafts";
 export { default as constraints_legal_list_purpose_constraints } from "./online-migration-entries/constraints-legal-list-purpose-constraints";
+export { default as constraints_legislation_applicability_and_taken_down_constraints } from "./online-migration-entries/constraints-legislation-applicability-and-taken-down-constraints";
 export { default as constraints_legislation_binding_status_constraints } from "./online-migration-entries/constraints-legislation-binding-status-constraints";
 export { default as constraints_legislation_matter_link_constraints } from "./online-migration-entries/constraints-legislation-matter-link-constraints";
 export { default as constraints_legislation_window_missing_end_constraints } from "./online-migration-entries/constraints-legislation-window-missing-end-constraints";
@@ -367,6 +369,7 @@ export { default as repairs_data_box_constraint_validations } from "./online-mig
 export { default as repairs_decision_date_ceiling_repair } from "./online-migration-entries/repairs-decision-date-ceiling-repair";
 export { default as repairs_deleted_account_row_repair } from "./online-migration-entries/repairs-deleted-account-row-repair";
 export { default as repairs_desktop_ai_actions_constraint_validation } from "./online-migration-entries/repairs-desktop-ai-actions-constraint-validation";
+export { default as repairs_desktop_edit_pdf_sessions } from "./online-migration-entries/repairs-desktop-edit-pdf-sessions";
 export { default as repairs_desktop_runner_access_ended } from "./online-migration-entries/repairs-desktop-runner-access-ended";
 export { default as repairs_desktop_runner_question_answers_constraint_validations } from "./online-migration-entries/repairs-desktop-runner-question-answers-constraint-validations";
 export { default as repairs_document_derivative_run_ownership_repairs } from "./online-migration-entries/repairs-document-derivative-run-ownership-repairs";
@@ -398,6 +401,7 @@ export { default as repairs_kept_edit_drafts } from "./online-migration-entries/
 export { default as repairs_legal_graph_edge_backfill } from "./online-migration-entries/repairs-legal-graph-edge-backfill";
 export { default as repairs_legal_list_purpose_constraint_validations } from "./online-migration-entries/repairs-legal-list-purpose-constraint-validations";
 export { default as repairs_legal_list_source_decision_backfill } from "./online-migration-entries/repairs-legal-list-source-decision-backfill";
+export { default as repairs_legislation_applicability_and_taken_down_constraint_validation } from "./online-migration-entries/repairs-legislation-applicability-and-taken-down-constraint-validation";
 export { default as repairs_legislation_binding_status_constraint_validation } from "./online-migration-entries/repairs-legislation-binding-status-constraint-validation";
 export { default as repairs_legislation_matter_link_constraint_validations } from "./online-migration-entries/repairs-legislation-matter-link-constraint-validations";
 export { default as repairs_legislation_window_missing_end_constraint_validation } from "./online-migration-entries/repairs-legislation-window-missing-end-constraint-validation";

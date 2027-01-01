@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
 import {
   buildFulltextParagraphBlocks,
   readerAnchorPiecesOf,
@@ -163,6 +164,7 @@ const requestContext = (
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
           status: "available" as const,
+          statute: null,
           readBlocks: async () =>
             await Promise.resolve(
               blocks.length === 0
@@ -175,6 +177,7 @@ const requestContext = (
               : await Promise.resolve({
                   type: "pieces" as const,
                   pieces: blocks.flatMap(readerAnchorPiecesOf),
+                  blocks,
                 }),
           resolveHeldAnchors: async () => await Promise.resolve(moved),
         }),
@@ -242,10 +245,11 @@ const createWithoutContext = async (
     endOffset: number;
     quote: string;
   },
+  targetType: ReaderDocumentTargetType = "decision",
 ) => {
   const body = v.parse(createAnnotationBodySchema, {
-    targetType: "decision",
-    targetId: DECISION_ID,
+    targetType,
+    targetId: targetType === "decision" ? DECISION_ID : STATUTE_ID,
     kind: "highlight",
     color: "yellow",
     style: "highlight",
@@ -336,6 +340,7 @@ describe("reader marks across a re-parse of their decision", () => {
         resolveAnnotationTarget: async () =>
           await Promise.resolve({
             status: "available" as const,
+            statute: null,
             readBlocks: async () =>
               await Promise.resolve({ type: "unreadable" as const }),
             readTextPieces: async () =>
@@ -474,6 +479,82 @@ describe("reader marks across a re-parse of their decision", () => {
     expect(listed.annotations.map(({ passages }) => passages)).toEqual([
       [{ placement: "placed", anchor: "par_1", quote }],
     ]);
+  });
+
+  test("a marked power is handed out as the text reads, and stored on its letters", async () => {
+    const caller = await createCaller();
+    const power: Block = {
+      anchorId: "par_1",
+      id: "id-par_1",
+      plainText: "Under 1025 Bq per item.",
+      type: "paragraph",
+      inlines: [
+        { type: "text", text: "Under 10" },
+        { type: "superscript", children: [{ type: "text", text: "25" }] },
+        { type: "text", text: " Bq per item." },
+      ],
+    };
+    const target = { target_type: "statute", target_id: STATUTE_ID } as const;
+    const letters = { startOffset: 6, endOffset: 13, quote: "1025 Bq" };
+    // A highlight the reader saved: its quote and offsets are the letters.
+    await createWithoutContext(
+      caller,
+      { blockAnchorId: "par_1", ...letters },
+      "statute",
+    );
+    // An agent quotes the power as it read it, or as the page copies it.
+    for (const quote of ["10^25 Bq", "1025 Bq"]) {
+      // db-await-in-loop: marks are saved in reading order.
+      const created = payloadOf(
+        await handleMcpToolCall({
+          mode: "advanced",
+          toolName: "create_reader_annotation",
+          context: requestContext(caller, [power]),
+          args: {
+            ...target,
+            mark: { kind: "highlight" },
+            passages: [{ anchor: "par_1", quote }],
+          },
+        }),
+      );
+      expect(created).toMatchObject({
+        passages: [{ anchor: "par_1", quote: "10^25 Bq" }],
+      });
+    }
+
+    const list = async (blocks: readonly Block[]) =>
+      payloadOf(
+        await handleMcpToolCall({
+          mode: "advanced",
+          toolName: "list_reader_annotations",
+          context: requestContext(caller, blocks),
+          args: target,
+        }),
+      ).annotations.map(({ passages }) => passages);
+    const placed = [
+      { placement: "placed", anchor: "par_1", quote: "10^25 Bq" },
+    ];
+    expect(await list([power])).toEqual([placed, placed, placed]);
+
+    // Without its block a passage has no text to be read in.
+    const orphaned = [
+      { placement: "orphaned", reason: "quote_not_found", quote: "1025 Bq" },
+    ];
+    expect(await list([paragraph("par_1", "Repealed.")])).toEqual([
+      orphaned,
+      orphaned,
+      orphaned,
+    ]);
+
+    const stored = await testDb
+      .select({
+        endOffset: legalReaderAnnotations.endOffset,
+        quote: legalReaderAnnotations.quote,
+        startOffset: legalReaderAnnotations.startOffset,
+      })
+      .from(legalReaderAnnotations)
+      .where(eq(legalReaderAnnotations.userId, caller.userId));
+    expect(stored).toEqual([letters, letters, letters]);
   });
 
   test("does not rewrite a marker quote on a decision or gapless block, and returns stored signs verbatim", async () => {

@@ -262,7 +262,7 @@ export const useProvisionHistoryAnchor = ({
     const applied = versionAnchors({
       blocks: ast.blocks,
       version: statute,
-      wording: wordingToday(statute.country),
+      wording: wordingToday(statute),
     });
     const [printed] = anchorsRead(applied(anchorId));
     const heading =

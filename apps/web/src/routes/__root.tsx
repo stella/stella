@@ -68,6 +68,7 @@ import {
   getBrowserPresentationPrefs,
   PresentationPrefsProvider,
 } from "@/lib/account/presentation-prefs/provider";
+import { waitForAnswer } from "@/lib/account/step-wait";
 import type { AnalyticsValue } from "@/lib/analytics/provider";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 import { RouteErrorLifecycleProvider } from "@/lib/analytics/route-error-lifecycle-context";
@@ -115,7 +116,13 @@ export const Route = createRootRouteWithContext<{
 }>()({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
   ssr: ({ location: routeLocation }) => isPublicSsrPath(routeLocation.pathname),
-  beforeLoad: async ({ context, location, matches, preload }) => {
+  beforeLoad: async ({
+    abortController,
+    context,
+    location,
+    matches,
+    preload,
+  }) => {
     const handoffRedirect = await loadMcpHandoff();
     if (handoffRedirect) {
       redirect({ ...handoffRedirect.options, throw: true });
@@ -152,13 +159,17 @@ export const Route = createRootRouteWithContext<{
       return { presentationPrefs };
     }
     claimPageForSession(context.queryClient);
-    await requireProfessionalUseForSignedInRoute({
-      queryClient: context.queryClient,
-      location,
-      entersSignedInFrame: matches.some((match) =>
-        runsSignedInGuard(match.routeId),
-      ),
-    });
+    await waitForAnswer(
+      async () =>
+        await requireProfessionalUseForSignedInRoute({
+          queryClient: context.queryClient,
+          location,
+          entersSignedInFrame: matches.some((match) =>
+            runsSignedInGuard(match.routeId),
+          ),
+        }),
+      preload ? undefined : abortController.signal,
+    );
     return {
       presentationPrefs: await loadDocumentPresentation(context.queryClient),
     };

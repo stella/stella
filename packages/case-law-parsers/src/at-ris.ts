@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import {
   type AtCourtTextSection,
@@ -9,9 +10,10 @@ import {
 } from "@stll/case-law-parsers/at-decision-regions";
 import {
   readRisContent,
+  risBlocksTextFidelity,
   type RisEmbeddedFile,
   type RisItem,
-  risTextFidelity,
+  type ZeroHeightRows,
 } from "@stll/case-law-parsers/at-ris-markup";
 import { ParseXmlError } from "@stll/case-law-parsers/parse-xml-error";
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -30,9 +32,16 @@ import {
   type ParagraphRole,
   plainTextOf,
   startsDecisionBody,
+  type TableBlock,
+  type TableCell,
+  withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
-import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
+import {
+  normalizeInlineLine,
+  stripInlineLinePrefix,
+} from "@stll/legal-ast/inline-line";
+import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
 
 export type ParseRisDecisionInput = {
   sourceDocumentId: string;
@@ -55,6 +64,12 @@ export type ParseRisDecisionInput = {
  */
 export type RisDocumentSections = Readonly<Record<string, string>>;
 
+/** Paragraphs that print a margin number the reader gave no name. */
+type UnnamedMarginNumbers = {
+  readonly reason: "open-quotation" | "sequence";
+  readonly paragraphs: number;
+};
+
 export type ParseRisDecisionOutput = {
   documentAst: DocumentAst;
   /** Set when the text read differs from what the publisher printed. */
@@ -63,6 +78,12 @@ export type ParseRisDecisionOutput = {
   unknownElements: readonly string[];
   /** Files the document embeds; the text holds a marker for each. */
   embeddedFiles: readonly RisEmbeddedFile[];
+  /** Set when a printed margin number stayed in the text; never stored. */
+  unnamedMarginNumbers: UnnamedMarginNumbers | undefined;
+  /** Borderless layout tables read as paragraphs instead of TableBlocks. */
+  layoutTables: number;
+  /** Rows printed with no height: only a blank last one is left out. */
+  zeroHeightRows: Readonly<ZeroHeightRows>;
   fulltext: string;
   sections: RisDocumentSections;
 };
@@ -217,7 +238,7 @@ const SENTENCE_END_RE = /[.!?:;]["'’“”»«)\]]*$/u;
  * that wrapped (`nach Nummer` / `5.3.3 oder …`) is not one.
  */
 const STRUCTURAL_START_RE =
-  /^(?:\(?\d{1,3}[.)](?!\d)|\(?[IVXLC]{1,6}[.)]|\(?\p{L}\)|[-–•*]|\p{Lu}[\p{L}/ ]{1,30}:\s)/u;
+  /^(?:\[\d{1,4}\]|\(?\d{1,3}[.)](?!\d)|\(?[IVXLC]{1,6}[.)]|\(?\p{L}\)|[-–•*]|\p{Lu}[\p{L}/ ]{1,30}:\s)/u;
 
 /** No sentence opens on a lowercase letter or a digit. */
 const CONTINUATION_START_RE = /^[\p{Ll}\d]/u;
@@ -249,7 +270,10 @@ const joinsLine = (
   item: RisParagraphItem,
   { below, spaced }: { below: string; spaced: boolean },
 ): boolean => {
-  if (item.contentType !== current.item.contentType) {
+  if (
+    item.contentType !== current.item.contentType ||
+    item.marginNumber !== undefined
+  ) {
     return false;
   }
   if (current.item.element === "listelem") {
@@ -359,6 +383,236 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
   return isApparatusRole(role) || role === "intro" || role === "case-number";
 };
 
+const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
+const LEADING_BRACKET_MARGIN_RE = /^\[(?<num>[1-9]\d{0,3})\]\s+/u;
+const REASONS_HEADING_RE = /^(?:entscheidungsgründe|begründung|gründe)\s*:?$/iu;
+
+type MarginCandidate = {
+  readonly blockIndex: number;
+  readonly number: number;
+};
+
+const isStrictSequenceFromOne = (values: readonly number[]): boolean =>
+  values.length >= 2 && values.every((value, index) => value === index + 1);
+
+const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
+  block.type === "paragraph" &&
+  block.role !== "closing" &&
+  block.role !== "signature" &&
+  block.role !== "publisher-note" &&
+  block.role !== "intro" &&
+  block.role !== "case-number" &&
+  !isApparatusRole(block.role);
+
+type MarginNumberingArgs = {
+  readonly blocks: readonly Block[];
+  readonly xmlCandidates: readonly MarginCandidate[];
+  readonly tableParagraphBlocks: ReadonlySet<number>;
+};
+
+type MarginNumberingResult = {
+  readonly blocks: Block[];
+  readonly unnamed: UnnamedMarginNumbers | undefined;
+  readonly strippedPrefixes: ReadonlyMap<number, string>;
+};
+
+/**
+ * Resolve XML `N<tab/>` or OGH `[N]` margin numbers through one shared rule:
+ * from the first visible block with an open quotation mark on, no numbered
+ * paragraph receives a name, up to the end of the document; clean names
+ * strictly before it stay. A number without a name stays in the text.
+ */
+const applyMarginNumbering = ({
+  blocks,
+  xmlCandidates,
+  tableParagraphBlocks,
+}: MarginNumberingArgs): MarginNumberingResult => {
+  let candidates: MarginCandidate[];
+  let prefixRe: RegExp;
+  let formatPrefix: (num: number) => string;
+  let refusePrefix = false;
+
+  if (xmlCandidates.length > 0) {
+    candidates = [...xmlCandidates];
+    prefixRe = LEADING_MARGIN_NUMBER_RE;
+    formatPrefix = String;
+  } else {
+    candidates = [];
+    let substantiveUnnumberedBeforeFirst = 0;
+    for (const [blockIndex, block] of blocks.entries()) {
+      if (
+        !isBracketBodyParagraph(block) ||
+        tableParagraphBlocks.has(blockIndex)
+      ) {
+        continue;
+      }
+      const match = LEADING_BRACKET_MARGIN_RE.exec(block.plainText);
+      const number = parseIntegerToken(match?.groups?.["num"], {
+        sign: "unsigned",
+      }).unwrapOr(undefined);
+      if (number !== undefined) {
+        candidates.push({ blockIndex, number });
+      } else if (
+        candidates.length === 0 &&
+        block.role === "argumentation" &&
+        !REASONS_HEADING_RE.test(block.plainText.trim())
+      ) {
+        substantiveUnnumberedBeforeFirst += 1;
+      }
+    }
+    prefixRe = LEADING_BRACKET_MARGIN_RE;
+    formatPrefix = (num) => `[${String(num)}]`;
+    refusePrefix = substantiveUnnumberedBeforeFirst > 0;
+  }
+
+  if (candidates.length === 0) {
+    return {
+      blocks: [...blocks],
+      unnamed: undefined,
+      strippedPrefixes: new Map(),
+    };
+  }
+
+  const firstOpen = firstOpenQuotationBlock(blocks);
+  const beforeOpen =
+    firstOpen === undefined
+      ? candidates
+      : candidates.filter((candidate) => candidate.blockIndex < firstOpen);
+  const kept =
+    !refusePrefix &&
+    isStrictSequenceFromOne(beforeOpen.map(({ number }) => number))
+      ? beforeOpen
+      : [];
+  const unnamed: UnnamedMarginNumbers | undefined =
+    kept.length === candidates.length
+      ? undefined
+      : {
+          reason:
+            beforeOpen.length < candidates.length
+              ? "open-quotation"
+              : "sequence",
+          paragraphs: candidates.length - kept.length,
+        };
+
+  if (kept.length === 0) {
+    return {
+      blocks: [...blocks],
+      unnamed,
+      strippedPrefixes: new Map(),
+    };
+  }
+
+  const byIndex = new Map(
+    kept.map(({ blockIndex, number }) => [blockIndex, number]),
+  );
+  const strippedPrefixes = new Map<number, string>();
+  const numbered = blocks.map((block, index): Block => {
+    const num = byIndex.get(index);
+    if (num === undefined || block.type !== "paragraph") {
+      return block;
+    }
+    const inlines = stripInlineLinePrefix(
+      normalizeInlineLine(block.inlines),
+      prefixRe,
+    ).line.inlines;
+    strippedPrefixes.set(index, formatPrefix(num));
+    return {
+      ...block,
+      number: num,
+      inlines,
+      plainText: plainTextOf(inlines),
+    };
+  });
+  return { blocks: numbered, unnamed, strippedPrefixes };
+};
+
+const SPRUCH_HEADING_RE = /^spruch\b/iu;
+
+const tableRoleInRuling = ({
+  item,
+  index,
+  bodyStarted,
+  blocks,
+  units,
+  courtRoles,
+}: {
+  item: Extract<RisItem, { type: "table" }>;
+  index: number;
+  bodyStarted: boolean;
+  blocks: readonly Block[];
+  units: readonly RisItem[];
+  courtRoles: readonly (ParagraphRole | undefined)[];
+}): "holding" | undefined => {
+  if (item.contentType === "kopf") {
+    return undefined;
+  }
+  if (courtTextSection(item.contentType) === "operative") {
+    return "holding";
+  }
+  const prevBlock = blocks.at(-1);
+  if (
+    prevBlock?.type === "heading" &&
+    SPRUCH_HEADING_RE.test(prevBlock.plainText.trim())
+  ) {
+    return "holding";
+  }
+  const afterRecital =
+    prevBlock?.type === "paragraph" &&
+    prevBlock.role === "intro" &&
+    isAtBenchRecital(prevBlock.plainText);
+  if (!bodyStarted && !afterRecital) {
+    return undefined;
+  }
+  if (
+    afterRecital ||
+    (prevBlock?.type === "paragraph" && prevBlock.role === "holding")
+  ) {
+    for (let next = index + 1; next < units.length; next += 1) {
+      const candidate = units[next];
+      if (candidate?.type === "break") {
+        continue;
+      }
+      const nextRole = courtRoles[next];
+      return nextRole === "holding" ||
+        nextRole === "argumentation" ||
+        candidate?.type === "heading"
+        ? "holding"
+        : undefined;
+    }
+  }
+  return undefined;
+};
+
+const buildTableBlock = (
+  blockIndex: number,
+  rawRows: readonly (readonly TableCell[])[],
+  role?: "holding",
+): TableBlock => ({
+  id: `b${blockIndex}`,
+  anchorId: `t-${blockIndex}`,
+  type: "table",
+  ...(role === undefined ? {} : { role }),
+  rows: rawRows.map((row) => [...row]),
+  // Written by the projection of the finished document.
+  plainText: "",
+});
+
+const appendSectionText = (
+  sections: Map<string, string[]>,
+  contentType: string | undefined,
+  text: string,
+): void => {
+  if (contentType === undefined || text === "") {
+    return;
+  }
+  const existing = sections.get(contentType);
+  if (existing === undefined) {
+    sections.set(contentType, [text]);
+  } else {
+    existing.push(text);
+  }
+};
+
 export const parseRisDecisionXml = (
   input: ParseRisDecisionInput,
 ): Result<ParseRisDecisionOutput, ParseXmlError> => {
@@ -373,23 +627,24 @@ export const parseRisDecisionXml = (
     );
   }
 
-  const { items, embeddedFiles, unknownElements } = readRisContent(content);
+  const { items, ...readingFacts } = readRisContent(content);
   if (items.length === 0) {
     return parseFailure("no-text");
   }
-  const textFidelity = risTextFidelity(content, items);
 
   const blocks: Block[] = [];
+  const blockContentTypes: (string | undefined)[] = [];
+  const xmlCandidates: MarginCandidate[] = [];
+  const tableParagraphBlocks = new Set<number>();
   const sections = new Map<string, string[]>();
   let blockIndex = 0;
   let bodyStarted = false;
   const units = joinWrappedLines(items);
   const rendered = units.map((unit) => {
-    if (unit.type === "break") {
+    if (unit.type === "break" || unit.type === "table") {
       return undefined;
     }
-    const inlines = readInlineLetterSpacing(unit.inlines);
-    return { inlines, text: plainTextOf(inlines) };
+    return { inlines: unit.inlines, text: plainTextOf(unit.inlines) };
   });
   // The court's text is read whole before any role is given: where its
   // parts start and end can depend on lines further down.
@@ -401,6 +656,9 @@ export const parseRisDecisionXml = (
       }
       if (unit.type === "heading") {
         return { type: "heading", text };
+      }
+      if (unit.type === "table") {
+        return { type: "field" };
       }
       const section = courtTextSection(unit.contentType);
       return section === undefined
@@ -417,8 +675,29 @@ export const parseRisDecisionXml = (
     ],
   );
   for (const [index, item] of units.entries()) {
+    if (item.type === "break") {
+      continue;
+    }
+    if (item.type === "table") {
+      blockIndex += 1;
+      const role = tableRoleInRuling({
+        item,
+        index,
+        bodyStarted,
+        blocks,
+        units,
+        courtRoles,
+      });
+      const tableBlock = buildTableBlock(blockIndex, item.rows, role);
+      blocks.push(tableBlock);
+      blockContentTypes.push(item.contentType);
+      if (role === "holding") {
+        bodyStarted = true;
+      }
+      continue;
+    }
     const line = rendered[index];
-    if (item.type === "break" || line === undefined) {
+    if (line === undefined) {
       continue;
     }
     const { inlines, text } = line;
@@ -440,16 +719,9 @@ export const parseRisDecisionXml = (
         plainText: text,
       } satisfies HeadingBlock;
       blocks.push(heading);
+      blockContentTypes.push(undefined);
       bodyStarted ||= startsDecisionBody(heading);
       continue;
-    }
-    if (item.contentType !== undefined) {
-      const sectionText = sections.get(item.contentType);
-      if (sectionText === undefined) {
-        sections.set(item.contentType, [text]);
-      } else {
-        sectionText.push(text);
-      }
     }
     const role =
       courtTextSection(item.contentType) === undefined
@@ -459,6 +731,7 @@ export const parseRisDecisionXml = (
       id: `b${blockIndex}`,
       anchorId: `p-${blockIndex}`,
       type: "paragraph",
+      ...(item.listDepth === undefined ? {} : { listDepth: item.listDepth }),
       ...(role
         ? {
             role:
@@ -468,42 +741,77 @@ export const parseRisDecisionXml = (
       inlines,
       plainText: text,
     } satisfies ParagraphBlock;
+    if (
+      courtTextSection(item.contentType) !== undefined &&
+      item.marginNumber !== undefined
+    ) {
+      xmlCandidates.push({
+        blockIndex: blocks.length,
+        number: item.marginNumber,
+      });
+    }
+    if (item.fromTable === true) {
+      tableParagraphBlocks.add(blocks.length);
+    }
     blocks.push(block);
+    blockContentTypes.push(item.contentType);
     bodyStarted ||= startsDecisionBody(block);
   }
   if (blocks.length === 0) {
     return parseFailure("no-blocks");
   }
 
-  return Result.ok({
-    documentAst: {
-      version: 1,
-      source: {
-        system: "ris.bka.gv.at",
-        documentId: input.sourceDocumentId,
-        webUrl: input.sourceUrl ?? "",
-        printUrl: "",
-      },
-      metadata: {
-        caseNumber: input.caseNumber,
-        ecli: input.ecli ?? null,
-        court: input.court,
-        decisionDate: input.decisionDate ?? null,
-        decisionType: input.decisionType ?? null,
-        keywords: [],
-        statutes: [],
-      },
-      blocks,
+  const {
+    blocks: finalBlocks,
+    unnamed: unnamedMarginNumbers,
+    strippedPrefixes,
+  } = applyMarginNumbering({
+    blocks,
+    xmlCandidates,
+    tableParagraphBlocks,
+  });
+  const textFidelity = risBlocksTextFidelity(
+    content,
+    finalBlocks,
+    strippedPrefixes,
+  );
+
+  // The full text and the sections are made of the block texts ingestion
+  // stores, so a raised or lowered sign reads the same in all of them.
+  const documentAst: DocumentAst = withProjectedPlainText({
+    version: 1,
+    source: {
+      system: "ris.bka.gv.at",
+      documentId: input.sourceDocumentId,
+      webUrl: input.sourceUrl ?? "",
+      printUrl: "",
     },
-    fulltext: blocks.map((block) => block.plainText).join("\n\n"),
+    metadata: {
+      caseNumber: input.caseNumber,
+      ecli: input.ecli ?? null,
+      court: input.court,
+      decisionDate: input.decisionDate ?? null,
+      decisionType: input.decisionType ?? null,
+      keywords: [],
+      statutes: [],
+    },
+    blocks: finalBlocks,
+  });
+  for (const [index, block] of documentAst.blocks.entries()) {
+    appendSectionText(sections, blockContentTypes[index], block.plainText);
+  }
+
+  return Result.ok({
+    documentAst,
+    fulltext: documentAst.blocks.map((block) => block.plainText).join("\n\n"),
     sections: Object.fromEntries(
       [...sections].map(([contentType, printed]) => [
         contentType,
         printed.join("\n\n"),
       ]),
     ),
-    unknownElements,
-    embeddedFiles,
+    ...readingFacts,
+    unnamedMarginNumbers,
     textFidelity,
   });
 };

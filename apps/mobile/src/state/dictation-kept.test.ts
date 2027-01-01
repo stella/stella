@@ -6,12 +6,12 @@ import { ApiRequestError } from "@/state/api-request";
 
 import {
   expiryOf,
+  keptAfter,
   keptDictationSchema,
   keptFor,
   lacksPiece,
   RecordingReadError,
   recordingsToTranscribe,
-  RECOVERED_OFFER_MS,
   refusalOf,
   retriesByItself,
   retryDelayMs,
@@ -24,6 +24,8 @@ const KEPT: KeptDictation = {
   id: "kept-1",
   serverUrl: "https://stella.example.com",
   userId: "user-1",
+  organizationId: "org-a",
+  signInId: "sign-in-1",
   field: "chat",
   matterId: "matter-1",
   modelId: null,
@@ -68,6 +70,23 @@ describe("kept dictations", () => {
     expect(read(styled)).toMatchObject({ success: true, output: styled });
     const { style: _style, translateTo: _translateTo, ...before } = styled;
     expect(read(before)).toMatchObject({ success: true, output: KEPT });
+  });
+
+  test("one kept for a reason this build does not know still reads, and waits for the person", () => {
+    const waiting = { ...KEPT.state, refused: true };
+    const read = (state: object) =>
+      v.parse(keptDictationSchema, { ...KEPT, state });
+    expect(read({ ...waiting, refusedFor: "a-later-reason" }).state).toEqual(
+      read({ ...waiting, refusedFor: null }).state,
+    );
+    expect(read({ ...waiting, refusedFor: "unanswered" }).state).toMatchObject({
+      refusedFor: "unanswered",
+    });
+    const { refusedFor: _refusedFor, ...before } = {
+      ...waiting,
+      refusedFor: null,
+    };
+    expect(read(before).state).toMatchObject({ refusedFor: null });
   });
 
   test("a recording outside the dictation's folder does not read", () => {
@@ -123,6 +142,59 @@ describe("kept dictations", () => {
     ).toBe(false);
   });
 
+  test("a failure the server calls final is not tried again by itself", () => {
+    const answered = (retryable: boolean) =>
+      new ApiRequestError({
+        message: "synthetic",
+        status: 502,
+        code: "provider_unavailable",
+        refusal: { code: "provider_unavailable", retryable },
+      });
+    expect(retriesByItself(answered(false))).toBe(false);
+    expect(refusalOf(answered(false))).toBe("unanswered");
+    expect(retriesByItself(answered(true))).toBe(true);
+    expect(refusalOf(answered(true))).toBeNull();
+  });
+
+  test.each([
+    [408, { retryable: false }],
+    [429, { retryable: false }],
+    [401, undefined],
+    [403, undefined],
+  ])(
+    "a %i the server will not take again is the person's to retry or discard",
+    (status, refusal) => {
+      const error = new ApiRequestError({
+        message: "synthetic",
+        status,
+        refusal,
+      });
+      expect(keptAfter([error])).toEqual({ refused: true, refusedFor: null });
+    },
+  );
+
+  test("a dictation waits for the person only once no failure is tried again", () => {
+    const offline = new ApiRequestError({ message: "synthetic" });
+    const unanswered = new ApiRequestError({
+      message: "synthetic",
+      status: 502,
+      refusal: { retryable: false },
+    });
+    const unreadable = new RecordingReadError({ message: "synthetic" });
+    expect(keptAfter([unanswered, offline])).toEqual({
+      refused: false,
+      refusedFor: null,
+    });
+    expect(keptAfter([unreadable, unanswered])).toEqual({
+      refused: true,
+      refusedFor: "unanswered",
+    });
+    expect(keptAfter([unreadable])).toEqual({
+      refused: true,
+      refusedFor: null,
+    });
+  });
+
   test("waits longer after each failed retry, up to ten minutes", () => {
     const delays = [1, 2, 3, 4, 5, 6, 20].map(retryDelayMs);
     expect(delays).toEqual([
@@ -141,7 +213,7 @@ describe("kept dictations", () => {
         recoveredAt: 5000,
       },
     };
-    expect(expiryOf(recovered)).toBe(5000 + RECOVERED_OFFER_MS);
+    expect(expiryOf(recovered)).toBeNull();
     expect(expiryOf(KEPT)).toBeNull();
   });
 

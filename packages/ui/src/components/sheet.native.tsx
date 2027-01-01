@@ -1,4 +1,4 @@
-import { createContext, use, useCallback } from "react";
+import { createContext, use, useCallback, useRef } from "react";
 import type { ComponentProps } from "react";
 
 import type { ViewProps } from "react-native";
@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 
+import { useExternalSyncEffect, useLatestCallback } from "../effects/effects";
 import { cn } from "../lib/utils";
 import { Button } from "./button.native";
 import type { SheetContract } from "./sheet.shared";
@@ -26,14 +27,27 @@ const SheetCloseContext = createContext<() => void>(() => undefined);
 export const Sheet = ({
   children,
   onOpenChange,
+  onOpenChangeComplete,
   open = false,
 }: SheetContract) => {
   const close = useCallback(() => {
     onOpenChange?.(false);
   }, [onOpenChange]);
+  const closed = useLatestCallback(() => {
+    onOpenChangeComplete?.(false);
+  });
+  // Only iOS says when its modal has gone; elsewhere it goes at once.
+  const wasOpen = useRef(open);
+  useExternalSyncEffect(() => {
+    if (wasOpen.current && !open && Platform.OS !== "ios") {
+      closed();
+    }
+    wasOpen.current = open;
+  }, [open, closed]);
   return (
     <Modal
       animationType="slide"
+      onDismiss={closed}
       onRequestClose={close}
       presentationStyle="pageSheet"
       visible={open}

@@ -1480,7 +1480,10 @@
         "ink": "Dibujar a mano alzada",
         "line": "Dibujar una línea",
         "rectangle": "Dibujar un rectángulo",
-        "text": "Añadir texto"
+        "text": "Añadir texto",
+        "unsignedAction": "Editar copia sin firmar",
+        "unsignedDescription": "Los cambios se guardarán como una versión nueva sin firmas digitales. El original firmado seguirá en el historial de versiones.",
+        "unsignedTitle": "¿Editar este PDF firmado?"
       },
       "evidence": "Justificación",
       "hiddenText": {

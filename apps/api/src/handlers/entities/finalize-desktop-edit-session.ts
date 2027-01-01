@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -107,7 +108,10 @@ import {
 } from "@/api/lib/file-derivative-queue";
 import type { DocxLightPriority } from "@/api/lib/file-scan/docx-parser-host";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
-import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import {
+  officeFileEncryption,
+  pdfCheckpointEncryption,
+} from "@/api/lib/files/detect-file-encryption";
 import {
   allocateFileObject,
   fileContentWithMintedObject,
@@ -337,7 +341,11 @@ const startedFromEditableDocx = async ({
 }: StartedFromEditableOptions): Promise<
   Result<boolean, SafeDbError | HandlerError<503>>
 > => {
-  if (!isBrowserDraft(session) || session.savedSha256Hex === null) {
+  if (
+    session.fileType !== "docx" ||
+    !isBrowserDraft(session) ||
+    session.savedSha256Hex === null
+  ) {
     return Result.ok(true);
   }
   const { fileType, organizationId, workspaceId } = session;
@@ -371,6 +379,13 @@ const startedFromEditableDocx = async ({
   });
   return use.map((value) => value === "editable");
 };
+
+const checkpointEncryption = (
+  mimeType: ReturnType<typeof desktopEditMimeTypeForFileType>,
+) =>
+  mimeType === PDF_MIME_TYPE
+    ? pdfCheckpointEncryption()
+    : officeFileEncryption(mimeType);
 
 const finalizeSession = async (options: FinalizeSessionOptions) => {
   const { sessionId, authorizedSession, tokenHash } = options;
@@ -408,7 +423,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     return observedStatus(
       { sink: FINALIZE_FAILED, cause: savedRooms.error },
       503,
-      { message: "The document's shared edits could not be read. Try again." },
+      {
+        message: "The document's shared edits could not be read. Try again.",
+      },
     );
   }
   const publishable = await startedFromEditableDocx({
@@ -421,7 +438,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     return observedStatus(
       { sink: FINALIZE_FAILED, cause: publishable.error },
       503,
-      { message: "The document could not be checked. Try again." },
+      {
+        message: "The document could not be checked. Try again.",
+      },
     );
   }
   const sourceFileId = allocateFileObject();
@@ -941,6 +960,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
       const validation = await validateDesktopEditFileBuffer({
         buffer: checkpointBuffer,
+        checkpointHash: editSession.checkpointSha256Hex,
         fileType: editSession.fileType,
       });
       if (!validation.valid) {
@@ -991,7 +1011,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       const storedSizeBytes = storedBytes.byteLength;
 
       const nextVersionId = createSafeId<"entityVersion">();
-      const encryption = officeFileEncryption(canonicalMimeType);
+      const encryption = checkpointEncryption(canonicalMimeType);
       await lockObjectCleanupIntentsForWriter(tx, [intentId]);
 
       if (!isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
@@ -1316,7 +1336,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       startFileDerivativeAfterCommit({
         enqueue: enqueuePdfDerivativeOrMarkFailed,
         file: {
-          encrypted: officeFileEncryption(mimeType).encrypted,
+          encrypted: checkpointEncryption(mimeType).encrypted,
           entityId: result.entityId,
           fieldId: result.fieldId,
           mimeType,

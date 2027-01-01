@@ -1480,7 +1480,10 @@
         "ink": "Rysuj odręcznie",
         "line": "Narysuj linię",
         "rectangle": "Narysuj prostokąt",
-        "text": "Dodaj tekst"
+        "text": "Dodaj tekst",
+        "unsignedAction": "Edytuj niepodpisaną kopię",
+        "unsignedDescription": "Zmiany zostaną zapisane jako nowa wersja bez podpisów elektronicznych. Podpisany oryginał pozostanie w historii wersji.",
+        "unsignedTitle": "Edytować ten podpisany PDF?"
       },
       "evidence": "Uzasadnienie",
       "hiddenText": {

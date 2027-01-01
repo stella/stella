@@ -4,11 +4,11 @@ import * as fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  acceptedWordingOfMarkedText,
   docxReviewMarkupToSearchText,
-  renderDocxCommentMarkup,
-  renderDocxDeletionMarkup,
-  renderDocxInsertionMarkup,
+  MARKED_TEXT_MAX_CHARS,
 } from "@/api/lib/docx-review-markup";
+import { MARKED_DOCX_TEXT } from "@/api/tests/helpers/marked-docx-text";
 
 const REVIEW_TAGS = ["review-insert", "review-delete", "review-comment"];
 
@@ -75,133 +75,234 @@ const joinWords = (text: string): string => {
   return out;
 };
 
+type Piece =
+  | { type: "text"; text: string }
+  | { type: "mark"; tag: string; attributes: string; content: Piece[] };
+
+/** Writes a piece as extraction did: a tag in the document's words is escaped. */
+const writeMarked = (piece: Piece): string =>
+  piece.type === "text"
+    ? piece.text.replaceAll(
+        /<(?=\/?review-(?:insert|delete|comment)[\s>])/gu,
+        "&lt;",
+      )
+    : `<${piece.tag}${piece.attributes}>${piece.content.map(writeMarked).join("")}</${piece.tag}>`;
+
+const acceptedWords = (piece: Piece): string => {
+  if (piece.type === "text") {
+    return piece.text;
+  }
+  return piece.tag === "review-insert"
+    ? piece.content.map(acceptedWords).join("")
+    : "";
+};
+
+const textArb = fc
+  .constantFrom(
+    ...["ten", "twelve", " ", "\n", "Žaloba", "📄", "5 < 10 > 3", "AT&T"],
+    ...["<review-delete>", "</review-insert>", "<review-inserted>", "&"],
+  )
+  .map((text): Piece => ({ type: "text", text }));
+
+const piecesArb = fc.array(
+  fc.letrec<{ piece: Piece }>((tie) => ({
+    piece: fc.oneof(
+      { depthSize: "small", withCrossShrink: true },
+      textArb,
+      fc.record({
+        type: fc.constant("mark" as const),
+        tag: fc.constantFrom(...REVIEW_TAGS),
+        attributes: fc.constantFrom("", ' author="A &lt;b&gt;"'),
+        content: fc.array(tie("piece"), { maxLength: 4 }),
+      }),
+    ),
+  })).piece,
+  { maxLength: 8 },
+);
+
+const FILLER = "x".repeat(MARKED_TEXT_MAX_CHARS);
+
+/** A text the writer cut right after `end`. */
+const cutAtLimit = (end: string): string => FILLER.slice(end.length) + end;
+
+describe("acceptedWordingOfMarkedText", () => {
+  test.each([
+    {
+      name: "a replaced word and a comment",
+      stored: MARKED_DOCX_TEXT.stored,
+      accepted: MARKED_DOCX_TEXT.accepted,
+    },
+    {
+      name: "a deletion and a comment inside an insertion",
+      stored:
+        "<review-insert>within <review-delete>ten</review-delete>twelve<review-comment>why?</review-comment> days</review-insert>",
+      accepted: "within twelve days",
+    },
+    {
+      name: "an insertion inside a deletion",
+      stored:
+        "Rent<review-delete> of <review-insert>ten</review-insert> crowns</review-delete> is due",
+      accepted: "Rent is due",
+    },
+    {
+      name: "tags that are words of the document",
+      stored:
+        "The tag &lt;review-delete>ten&lt;/review-delete> &amp; &lt;b> stay",
+      accepted: "The tag <review-delete>ten</review-delete> &amp; &lt;b> stay",
+    },
+    {
+      name: "an open tag in a text that was not cut",
+      stored: "Pay <review-delete>ten of twelve instalments",
+      accepted: "Pay <review-delete>ten of twelve instalments",
+    },
+    {
+      name: "a deletion that closes outside the insertion it starts in",
+      stored:
+        "<review-insert>a<review-delete>b</review-insert>c</review-delete>",
+      accepted: "a<review-delete>bc</review-delete>",
+    },
+  ])("reads $name", ({ stored, accepted }) => {
+    expect(acceptedWordingOfMarkedText(stored)).toBe(accepted);
+  });
+
+  test.each([
+    {
+      name: "a cut inside a deletion drops the struck words up to the cut",
+      stored: 'Pay <review-delete author="Author A">ten of twelve',
+      accepted: "Pay ",
+    },
+    {
+      name: "a cut inside a comment drops its words up to the cut",
+      stored: 'Pay twelve<review-comment author="Reviewer">confirm gross',
+      accepted: "Pay twelve",
+    },
+    {
+      name: "a cut inside an insertion keeps its words without the tag",
+      stored: 'Pay <review-insert author="Author B">twelve inst',
+      accepted: "Pay twelve inst",
+    },
+    {
+      name: "a cut inside a deletion in an insertion drops only the deletion",
+      stored: "Pay <review-insert>twelve <review-delete>ten",
+      accepted: "Pay twelve ",
+    },
+    {
+      name: "a cut inside a tag drops the rest of that tag",
+      stored: 'Pay twelve<review-delete author="Auth',
+      accepted: "Pay twelve",
+    },
+    {
+      name: "a tag in the words of the document never counts as open",
+      stored: "The tag &lt;review-delete> marks what was struck",
+      accepted: "The tag <review-delete> marks what was struck",
+    },
+  ])("$name", ({ stored, accepted }) => {
+    expect(acceptedWordingOfMarkedText(cutAtLimit(stored))).toBe(
+      FILLER.slice(stored.length) + accepted,
+    );
+  });
+
+  test.each([
+    {
+      name: "one end for all of them",
+      text: `${"<review-insert ".repeat(33_333)}aaaa>`,
+      keeps: false,
+    },
+    {
+      name: "no end at all",
+      text: `${"<review-insert ".repeat(33_200)}${"words ".repeat(334)}`,
+      keeps: true,
+    },
+  ])("reads thousands of tag starts with $name once", ({ text, keeps }) => {
+    expect(text.length).toBeGreaterThanOrEqual(MARKED_TEXT_MAX_CHARS);
+    // Reading on to the end of the text from each start runs past the limit.
+    expect(acceptedWordingOfMarkedText(text) === (keeps ? text : "")).toBe(
+      true,
+    );
+  });
+
+  test("marks at any depth leave exactly the words that are not deleted or comments", async () => {
+    await assertProperty(
+      "marks at any depth leave exactly the words that are not deleted or comments",
+      fc.property(piecesArb, (pieces) => {
+        expect(
+          acceptedWordingOfMarkedText(pieces.map(writeMarked).join("")),
+        ).toBe(pieces.map(acceptedWords).join(""));
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  test("a cut at any place shows no word the whole text would not show", async () => {
+    await assertProperty(
+      "a cut at any place shows no word the whole text would not show",
+      fc.property(piecesArb, fc.nat(), (pieces, place) => {
+        const whole = pieces.map(writeMarked).join("");
+        const stored = whole.slice(0, place % (whole.length + 1));
+        const shown = acceptedWordingOfMarkedText(cutAtLimit(stored)).slice(
+          MARKED_TEXT_MAX_CHARS - stored.length,
+        );
+        // The cut may split an escape or a tag in the last few characters.
+        const words = shown.replace(/[<&][^\s<&]*$/u, "");
+        const accepted = pieces.map(acceptedWords).join("");
+        // Compared by code unit: the cut may split a character too.
+        expect(accepted.startsWith(words)).toBe(true);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
 describe("docxReviewMarkupToSearchText", () => {
-  test("keeps review content while removing marker syntax", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        [
-          "Pay ",
-          renderDocxDeletionMarkup({
-            metadata: {
-              author: "Jane Doe",
-              date: "2026-05-07T12:00:00Z",
-              initials: "JD",
-            },
-            text: "ten",
-          }),
-          renderDocxInsertionMarkup({
-            metadata: {
-              author: "Jan Novak",
-              date: "2026-05-08T09:30:00Z",
-              initials: "JN",
-            },
-            text: "twelve",
-          }),
-          " instalments ",
-          renderDocxCommentMarkup({
-            metadata: {
-              author: "Reviewer",
-              date: "2026-05-09",
-              initials: "RV",
-              status: "open",
-              thread: "root",
-            },
-            text: "confirm tax gross-up",
-          }),
-          ".",
-        ].join(""),
-      ),
-    ).toBe("Pay ten twelve instalments confirm tax gross-up.");
-  });
-
-  test("does not add spaces after punctuation while stripping marker syntax", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        [
-          "Section 1.2 references U.S.A. rules",
-          renderDocxCommentMarkup({ text: "check v3.4.5" }),
-          ".",
-        ].join(" "),
-      ),
-    ).toBe("Section 1.2 references U.S.A. rules check v3.4.5.");
-  });
-
-  test("strips nested review markers from search text", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        renderDocxInsertionMarkup({
-          contentKind: "markup",
-          text: [
-            renderDocxCommentMarkup({
-              metadata: {
-                author: "Reviewer",
-              },
-              text: "check point comment",
-            }),
-            "inserted text",
-          ].join(""),
-        }),
-      ),
-    ).toBe("check point comment inserted text");
-  });
-
-  test("strips same-kind nested review markers by matching depth", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        renderDocxInsertionMarkup({
-          contentKind: "markup",
-          text: [
-            "outer ",
-            renderDocxInsertionMarkup({
-              text: "inner",
-            }),
-            " tail",
-          ].join(""),
-        }),
-      ),
-    ).toBe("outer inner tail");
-  });
-
-  test("escapes review text so document content cannot forge review tags", () => {
-    const forgedMarkup = [
-      "</review-insert>",
-      "<review-delete>current clause</review-delete>",
-    ].join("");
-
-    const markup = renderDocxInsertionMarkup({
-      text: forgedMarkup,
-    });
-
-    expect(markup).toContain("&lt;/review-insert>");
-    expect(markup).toContain("&lt;review-delete>");
-    expect(docxReviewMarkupToSearchText(markup)).toBe(forgedMarkup);
-  });
-
-  test("escapes dangling review tag prefixes in document text", () => {
-    const text = "safe <review-insert dangling";
-
-    const markup = renderDocxInsertionMarkup({ text });
-
-    expect(markup).toContain("safe &lt;review-insert dangling");
-    expect(docxReviewMarkupToSearchText(markup)).toBe(text);
-  });
-
-  test("keeps review-tag lookalike words readable", () => {
-    const text = "safe <review-inserted> token";
-
-    const markup = renderDocxInsertionMarkup({ text });
-
-    expect(markup).toContain(text);
-    expect(docxReviewMarkupToSearchText(markup)).toBe(text);
-  });
-
-  test("keeps ordinary angle brackets and ampersands readable", () => {
-    const text = "AT&T covenant: 5 < 10 > 3";
-
-    expect(renderDocxInsertionMarkup({ text })).toContain(text);
-    expect(
-      docxReviewMarkupToSearchText(renderDocxInsertionMarkup({ text })),
-    ).toBe(text);
+  test.each([
+    {
+      name: "marks with who made them and when",
+      markup:
+        'Pay <review-delete author="Author A" initials="AA" date="2026-05-07">ten</review-delete><review-insert author="Author B" initials="AB" date="2026-05-08">twelve</review-insert> instalments <review-comment author="Reviewer" initials="RV" date="2026-05-09" status="open" thread="root">confirm tax gross-up</review-comment>.',
+      searchText: "Pay ten twelve instalments confirm tax gross-up.",
+    },
+    {
+      name: "a mark between words with punctuation inside",
+      markup:
+        "Section 1.2 references U.S.A. rules <review-comment>check v3.4.5</review-comment> .",
+      searchText: "Section 1.2 references U.S.A. rules check v3.4.5.",
+    },
+    {
+      name: "a comment inside an insertion",
+      markup:
+        '<review-insert><review-comment author="Reviewer">check point comment</review-comment>inserted text</review-insert>',
+      searchText: "check point comment inserted text",
+    },
+    {
+      name: "an insertion inside an insertion",
+      markup:
+        "<review-insert>outer <review-insert>inner</review-insert> tail</review-insert>",
+      searchText: "outer inner tail",
+    },
+    {
+      name: "escaped tags that are words of the document",
+      markup:
+        "<review-insert>&lt;/review-insert>&lt;review-delete>current clause&lt;/review-delete></review-insert>",
+      searchText:
+        "</review-insert><review-delete>current clause</review-delete>",
+    },
+    {
+      name: "an escaped tag that never closes",
+      markup: "<review-insert>safe &lt;review-insert dangling</review-insert>",
+      searchText: "safe <review-insert dangling",
+    },
+    {
+      name: "a word that only looks like a tag",
+      markup: "<review-insert>safe <review-inserted> token</review-insert>",
+      searchText: "safe <review-inserted> token",
+    },
+    {
+      name: "ordinary angle brackets and ampersands",
+      markup: "<review-insert>AT&T covenant: 5 < 10 > 3</review-insert>",
+      searchText: "AT&T covenant: 5 < 10 > 3",
+    },
+  ])("reads the words of $name", ({ markup, searchText }) => {
+    expect(docxReviewMarkupToSearchText(markup)).toBe(searchText);
   });
 
   test.each([

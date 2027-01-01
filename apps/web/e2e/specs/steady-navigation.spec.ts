@@ -78,6 +78,8 @@ const PLACEHOLDER =
   'main :is([data-slot$="skeleton"], [data-slot$="pending"]):visible';
 
 type SteadyRecord = {
+  /** The frames in which neither page was on screen. */
+  blank: number;
   /** The frames drawn since the previous page gave way. */
   frames: number;
   /** Every shift but those of the frame that swaps the pages. */
@@ -93,11 +95,17 @@ declare global {
 const record = async (page: Page) => {
   await page.evaluate((slots) => {
     const steady: SteadyRecord = {
+      blank: 0,
       frames: 0,
       shifts: [],
       tops: {},
     };
-    const previousPage = document.querySelector("main")?.textContent;
+    // React can keep the previous main mounted but hidden during the swap.
+    const visibleMain = () =>
+      Array.from(document.querySelectorAll("main")).find((element) =>
+        element.checkVisibility({ visibilityProperty: true }),
+      );
+    const previousPage = visibleMain()?.textContent;
     globalThis.__steadyNavigation = steady;
     let arrival: "awaited" | "underway" | "over" = "awaited";
     const keep = (entries: PerformanceEntryList) => {
@@ -143,8 +151,14 @@ const record = async (page: Page) => {
     const look = () => {
       // What the frame before this one moved, before this one is judged.
       keep(observer.takeRecords());
+      const main = visibleMain();
+      if (main === undefined) {
+        steady.blank += 1;
+        requestAnimationFrame(look);
+        return;
+      }
       if (arrival === "awaited") {
-        if (document.querySelector("main")?.textContent === previousPage) {
+        if (main.textContent === previousPage) {
           requestAnimationFrame(look);
           return;
         }
@@ -154,7 +168,7 @@ const record = async (page: Page) => {
       }
       steady.frames += 1;
       const seen = new Set<string>();
-      for (const heading of document.querySelectorAll("main :is(h1, h2, h3)")) {
+      for (const heading of main.querySelectorAll("h1, h2, h3")) {
         // How many a list has arrives with the list: the heading it joins is
         // the same one.
         const text = heading.textContent.trim().replace(/[\s\d.,]+$/u, "");
@@ -164,7 +178,7 @@ const record = async (page: Page) => {
         }
       }
       for (const slot of slots) {
-        const element = document.querySelector(`main [data-slot="${slot}"]`);
+        const element = main.querySelector(`[data-slot="${slot}"]`);
         if (element !== null) {
           stand(slot, element);
         }
@@ -194,10 +208,13 @@ const nextPaint = async (page: Page) => {
 
 /**
  * A matter's tabs name its layout, which its placeholder is drawn from. And
- * the session's second factor is asked for again before a page is entered:
- * until that is answered, the previous page rightly stays.
+ * what the session may open is asked before a page is entered, its second
+ * factor again each time: until that is answered, the previous page rightly
+ * stays. The first page asks for professional use once, which can be after its
+ * network was idle for a moment.
  */
-const NEVER_HELD = /\/v1\/(?:views\/|me\/two-factor-requirement)/u;
+const NEVER_HELD =
+  /\/v1\/(?:views\/|me\/(?:professional-use|two-factor-requirement))/u;
 
 /**
  * The lists every test's work shows up in: the sidebar's matters, the audit
@@ -356,8 +373,9 @@ const expectSteadyArrival = async (
 ) => {
   const answer = await answerSharedLists(page);
   await gotoWithBusyRetry(page, from, 30_000);
-  const main = page.locator(LOADED_MAIN);
-  await expect(main).toBeVisible({
+  const main = page.locator("main:visible");
+  const loaded = main.and(page.locator(LOADED_MAIN));
+  await expect(loaded).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await waitForHydratedPage(page);
@@ -377,13 +395,13 @@ const expectSteadyArrival = async (
   await pushRouterPath(page, to);
   // The router keeps the previous page for a moment. Every reply is held
   // back, so what takes its place is the placeholder.
-  await expect(page.locator("main")).not.toHaveText(previousPage ?? "");
-  await waitForStableGeometry(page, page.locator("main"));
+  await expect(main).not.toHaveText(previousPage ?? "");
+  await waitForStableGeometry(page, main);
   await page.waitForFunction(
     (frames) => (globalThis.__steadyNavigation?.frames ?? 0) >= frames,
     HELD_FRAMES,
   );
-  await waitForStableGeometry(page, page.locator("main"));
+  await waitForStableGeometry(page, main);
   const takeHeld = () => (order === "newest" ? held.pop() : held.shift());
   // What a reply leads the page to ask for next is held and released too.
   const releaseHeld = async () => {
@@ -410,10 +428,10 @@ const expectSteadyArrival = async (
   // One held since that last look would otherwise never be answered.
   isHolding = false;
   await releaseHeld();
-  await expect(page.locator(LOADED_MAIN)).toBeVisible();
-  await waitForStableGeometry(page, page.locator("main"));
+  await expect(loaded).toBeVisible();
+  await waitForStableGeometry(page, main);
 
-  const { shifts, tops } =
+  const { blank, shifts, tops } =
     (await page.evaluate(() => globalThis.__steadyNavigation)) ??
     panic(`${to} reloaded the document instead of navigating`);
   await page.unrouteAll({ behavior: "wait" });
@@ -427,11 +445,12 @@ const expectSteadyArrival = async (
     .map(([part, stood]) => `${part} stood at ${stood.join(", ")}`);
   expect(
     {
+      blank,
       moved: shift > MAX_SHIFT ? [`by ${shift.toFixed(4)}`, ...moves] : [],
       travelled,
     },
-    `${to} moved while it loaded. Its placeholder must keep the page's layout, and a part that pushes others must arrive with the page (settlePageParts).`,
-  ).toEqual({ moved: [], travelled: [] });
+    `${to} moved while it loaded. Its placeholder must keep the page's layout, and a part that pushes others must arrive with the page (settlePageParts). One of the two pages is on screen in every frame.`,
+  ).toEqual({ blank: 0, moved: [], travelled: [] });
 };
 
 /** Each part of the frame, by what stands for it while the page loads and after. */

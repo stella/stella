@@ -243,6 +243,9 @@
               ],
               "type": "string"
             },
+            "inlineScriptWarning": {
+              "type": "string"
+            },
             "textComplete": {
               "examples": [false],
               "description": "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
@@ -3000,6 +3003,10 @@
                 "$ref": "#/$defs/0"
               }
             },
+            "role": {
+              "examples": ["note-mark"],
+              "type": "string"
+            },
             "href": {
               "type": "string"
             },
@@ -3611,6 +3618,9 @@
                 "examples": ["dated_wording", "date_unchecked"],
                 "type": "string"
               },
+              "inlineScriptWarning": {
+                "type": "string"
+              },
               "windowEnd": {
                 "type": "object",
                 "additionalProperties": true
@@ -3830,6 +3840,9 @@
             "text": {
               "type": ["string", "null"]
             },
+            "inlineScriptWarning": {
+              "type": "string"
+            },
             "textComplete": {
               "examples": [false],
               "description": "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
@@ -3920,7 +3933,8 @@
                     "missing-end",
                     "publisher-unlisted",
                     "listed-not-stored",
-                    "deferred-promulgated"
+                    "deferred-promulgated",
+                    "taken-down"
                   ],
                   "type": "string"
                 },
@@ -4105,6 +4119,9 @@
               "text": {
                 "type": "string"
               },
+              "inlineScriptWarning": {
+                "type": "string"
+              },
               "textComplete": {
                 "examples": [false],
                 "description": "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
@@ -4199,7 +4216,8 @@
                       "missing-end",
                       "publisher-unlisted",
                       "listed-not-stored",
-                      "deferred-promulgated"
+                      "deferred-promulgated",
+                      "taken-down"
                     ],
                     "type": "string"
                   },
@@ -4390,7 +4408,8 @@
                       "missing-end",
                       "publisher-unlisted",
                       "listed-not-stored",
-                      "deferred-promulgated"
+                      "deferred-promulgated",
+                      "taken-down"
                     ],
                     "type": "string"
                   },
@@ -4404,6 +4423,9 @@
                 "type": "string"
               },
               "text": {
+                "type": "string"
+              },
+              "inlineScriptWarning": {
                 "type": "string"
               },
               "textComplete": {
@@ -5532,6 +5554,9 @@
                 "reviewedByTruncated",
                 "reviewsTruncated"
               ]
+            },
+            "inlineScriptWarning": {
+              "type": "string"
             },
             "documentId": {
               "type": "string"
@@ -14485,6 +14510,9 @@
             ]
           }
         },
+        "inlineScriptWarning": {
+          "type": "string"
+        },
         "nextCursor": {
           "type": ["string", "null"]
         }
@@ -14608,6 +14636,9 @@
           "type": "object",
           "properties": {
             "annotationId": {
+              "type": "string"
+            },
+            "inlineScriptWarning": {
               "type": "string"
             },
             "passages": {

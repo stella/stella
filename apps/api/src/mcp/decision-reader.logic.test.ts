@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
+import {
+  type DocumentAst,
+  type ParagraphBlock,
+  persistedDocumentAstSchema,
+} from "@stll/legal-ast/document-ast";
 
+import { locateDecisionBlocks } from "./case-law-decision-outline";
 import {
   openDecisionArgs,
   READER_PAGE_CONTENT_CHARS,
@@ -14,6 +19,7 @@ import {
   readerVersion,
   selectReaderWindow,
 } from "./decision-reader.logic";
+import { toPlainCorpusText } from "./tool-utils";
 
 const astOf = (blocks: ParagraphBlock[]) =>
   ({
@@ -211,5 +217,75 @@ describe("decision reader bounded pages", () => {
     expect(readerVersion({ primary: [paragraph(48)], editions: [] })).not.toBe(
       readerVersion({ primary: [paragraph(48, "Changed")], editions: [] }),
     );
+  });
+});
+
+test("decision windows and quote positions preserve stored scripts and table separators", () => {
+  const ast = v.parse(persistedDocumentAstSchema, {
+    version: 1,
+    blocks: [
+      {
+        ...paragraph(1, "Art. 5059"),
+        inlines: [
+          { type: "text", text: "Art. 505" },
+          { type: "superscript", children: [{ type: "text", text: "9" }] },
+        ],
+      },
+      {
+        type: "table",
+        id: "table",
+        anchorId: "t1",
+        plainText: "A | B",
+        rows: [
+          ["A", "B"].map((text) => ({
+            plainText: text,
+            inlines: [{ type: "text", text }],
+          })),
+        ],
+      },
+      {
+        ...paragraph(2, "10−2"),
+        inlines: [
+          { type: "text", text: "10" },
+          { type: "superscript", children: [{ type: "text", text: "−2" }] },
+        ],
+      },
+    ],
+  });
+  const expected = "¶ 1 Art. 5059\n\nA | B\n\n¶ 2 10−2";
+  const text = toPlainCorpusText({ blocks: ast.blocks, fulltext: null });
+  expect({
+    text,
+    reader: selectReaderWindow({ ast, paragraphs: undefined }),
+    positions: locateDecisionBlocks(ast.blocks, text ?? ""),
+    publisher: toPlainCorpusText({ blocks: ast.blocks, fulltext: expected }),
+  }).toMatchObject({
+    text: expected,
+    reader: {
+      window: [{ text: "Art. 5059" }, { text: "A | B" }, { text: "10−2" }],
+    },
+    positions: [
+      { start: 4, end: 13 },
+      { start: 15, end: 20 },
+      { start: 26, end: 30 },
+    ],
+    publisher: expected,
+  });
+});
+
+test("a fresh decision projection normalizes a typed signed power", () => {
+  const ast = v.parse(persistedDocumentAstSchema, {
+    version: 1,
+    blocks: [
+      {
+        type: "paragraph",
+        id: "p1",
+        anchorId: "p-1",
+        inlines: [{ type: "text", text: "10⁻⁷" }],
+      },
+    ],
+  });
+  expect(selectReaderWindow({ ast, paragraphs: undefined })).toMatchObject({
+    window: [{ text: "10^-7" }],
   });
 });

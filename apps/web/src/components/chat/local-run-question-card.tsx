@@ -38,6 +38,7 @@ import type {
 } from "@/features/chat/chat-question-answers";
 import { localRunCardPicks } from "@/features/chat/chat-question-drafts";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import { awaitsReader } from "@/hooks/chat-question-focus";
 import {
   useFormattingLocale,
   useStepsMarkerStyle,
@@ -145,11 +146,22 @@ export const LocalRunQuestionCard = ({
 
   return (
     <div
-      className={cn(
-        "my-1 rounded-lg border text-sm",
+      {...awaitsReader(
         isDone
-          ? "bg-muted-subtle border-transparent"
-          : "border-border bg-muted-subtle",
+          ? null
+          : {
+              id: pause.interruptId,
+              label: [
+                t("chat.tool.ask-user"),
+                ...questions.map(({ prompt }) => prompt),
+              ].join(" "),
+            },
+        cn(
+          "my-1 rounded-lg border text-sm",
+          isDone
+            ? "bg-muted-subtle border-transparent"
+            : "border-border bg-muted-subtle",
+        ),
       )}
       data-local-run-question={pause.interruptId}
     >

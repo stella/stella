@@ -28,6 +28,7 @@ const handle = (
       op: r.op,
       count: document.pageCount,
       xfa: document.hasXfa,
+      encrypted: document.encrypted,
     };
   }
   const doc = documents.get(file) ?? panic("PDF was closed");

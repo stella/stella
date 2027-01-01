@@ -7,7 +7,7 @@ import {
   MEMBER_PROVIDER_SCOPES,
 } from "@/routes/-app-frame-scope";
 import {
-  loadProtectedContext,
+  guardProtectedStep,
   prefetchProtectedShell,
 } from "@/routes/-protected-guard";
 import { LeafPendingView } from "@/routes/-route-pending-view";
@@ -36,7 +36,7 @@ export const Route = createFileRoute("/knowledge")({
   // a route cannot render on the server where its parent does not.
   ssr: !guarded,
   beforeLoad: async (args) =>
-    guarded ? await loadProtectedContext(args) : { user: undefined },
+    guarded ? await guardProtectedStep(args) : { user: undefined },
   loader: async (args) => {
     if (isKnowledgeSignedInOnly()) {
       await prefetchProtectedShell(args);

@@ -3,6 +3,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { panic, Result } from "better-result";
 import {
   AudioQuality,
+  getRecordingPermissionsAsync,
   IOSOutputFormat,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
@@ -16,7 +17,8 @@ import type {
   RecordingStatus,
 } from "expo-audio";
 import { randomUUID } from "expo-crypto";
-import { useLocale } from "use-intl";
+import { Alert, AppState } from "react-native";
+import { useLocale, useTranslations } from "use-intl";
 
 import type { LearnedFix } from "@stll/transcript/corrections";
 import {
@@ -31,6 +33,7 @@ import {
   transcribePiece,
 } from "@/components/dictation-transcription";
 import { useKeptDictations } from "@/components/kept-dictations";
+import { stopRecordingPlayback } from "@/components/use-recording-playback";
 import { monotonicMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -41,6 +44,7 @@ import {
   tapForDictation,
   watchDictationDevice,
 } from "@/native/dictation-device";
+import { keptRecordingUri } from "@/native/kept-dictation-files";
 import {
   DICTATION_MAX_SECONDS,
   finishDictation,
@@ -54,7 +58,7 @@ import {
   watchChunk,
 } from "@/state/dictation-chunks";
 import type { ChunkWatch } from "@/state/dictation-chunks";
-import { refusalOf, retriesByItself } from "@/state/dictation-kept";
+import { keptAfter } from "@/state/dictation-kept";
 import type {
   DictationField,
   KeptRefusal,
@@ -167,6 +171,8 @@ type Run = {
   watch: ChunkWatch;
   /** Whether the microphone gives any signal at all, across pieces. */
   signal: SignalWatch;
+  /** It counts as a dictation signing out would delete, until this is called. */
+  readonly release: () => void;
 };
 
 /** What came of one piece of a dictation. */
@@ -202,7 +208,13 @@ export const useDictation = (
     disabled = false,
     field,
     matterId,
+    takesOne = false,
+    written,
   }: {
+    /** Whether the field's draft is on the phone by now: a kept dictation goes only then. */
+    readonly written?: (() => Promise<boolean>) | undefined;
+    /** The screen becomes the text it gets: it takes one, and none from before while the person dictates. */
+    readonly takesOne?: boolean;
     /** While its field takes no text (its draft being sent), a recovered text is offered instead. */
     readonly disabled?: boolean;
     /** The kind of field the text is for, where a recovered text is offered. */
@@ -223,7 +235,10 @@ export const useDictation = (
   // A stop the recorder makes by itself, at a piece's limit, is a cut.
   const meaning = useRef<StopMeaning>("cut");
   const run = useRef<Run | null>(null);
+  // From the press until the dictation's text has gone where it goes.
+  const dictating = useRef(false);
   const fail = () => {
+    dictating.current = false;
     setPhase("idle");
     setNotice("failed");
   };
@@ -252,6 +267,9 @@ export const useDictation = (
     onText,
     setNotice,
     disabled,
+    takesOne,
+    written,
+    dictating,
   });
 
   /**
@@ -259,6 +277,9 @@ export const useDictation = (
    * the kept dictations when a piece could not be transcribed.
    */
   const conclude = async (current: Run, how: "finish" | "cancel") => {
+    await releasedAfter(current, endRun(current, how));
+  };
+  const endRun = async (current: Run, how: "finish" | "cancel") => {
     run.current = null;
     const released = await Result.tryPromise(releaseMicrophone);
     // No piece: a tap too short for words, which needs no answer.
@@ -332,28 +353,9 @@ export const useDictation = (
   // recorder is paused and would go on by itself afterwards, which is no
   // longer what the person is saying. What was heard is transcribed.
   // A stop the person already asked for stands.
-  useSystemStops(() => {
-    const current = run.current;
-    if (current === null || meaning.current !== "cut") {
-      return;
-    }
-    const { piece, doneMs: finishedMs } = current;
-    stop(systemStop({ doneMs: finishedMs, ranMs: piece.ranMs() })).catch(fail);
-  });
+  useSystemStops({ run, meaning, stop, fail });
 
-  useCutAtPauses(reading, (latest) => {
-    const current = run.current;
-    if (current === null) {
-      return;
-    }
-    setNoSignal(heardNoSignal(current, latest));
-    const action = current.piece.isStopping()
-      ? null
-      : nextStop(current, latest);
-    if (action !== null) {
-      void stop(action).catch(() => undefined);
-    }
-  });
+  useCutAtPauses({ recorded: reading, run, stop, setNoSignal });
 
   const start = async (id: number) => {
     setNotice(undefined);
@@ -361,12 +363,15 @@ export const useDictation = (
       return;
     }
     const { source } = state;
+    stopRecordingPlayback();
+    dictating.current = true;
     const opened = await openMicrophone({
       recorder,
       source,
       current: () => press.isCurrent(id),
     });
     if (opened.type !== "open") {
+      dictating.current = false;
       if (opened.type !== "stale") {
         setNotice(opened.type);
       }
@@ -384,6 +389,7 @@ export const useDictation = (
       preferences,
       matterId,
       locale,
+      release: heldWhile(dictating, kept),
     });
     run.current = current;
     const first = await recordFirstPiece({ recorder, current, run });
@@ -395,6 +401,10 @@ export const useDictation = (
     setPhase("recording");
   };
 
+  useMicrophoneAllowed(notice === "denied", () => {
+    setNotice(undefined);
+  });
+
   useDropOnClose(recorder, () => {
     press.moveOn();
     const dropped = run.current;
@@ -402,6 +412,7 @@ export const useDictation = (
     meaning.current = "cancel";
     if (dropped !== null) {
       dropped.piece.end();
+      dropped.release();
       discardWhenSettled(dropped.pieces);
     }
   });
@@ -422,6 +433,27 @@ export const useDictation = (
     },
     ...keptControls,
   };
+};
+
+/** Counts a dictation as in hand; the returned function ends that. */
+const heldWhile = (
+  dictating: { current: boolean },
+  kept: KeptDictations | null,
+) => {
+  const release = kept?.hold();
+  return () => {
+    dictating.current = false;
+    release?.();
+  };
+};
+
+/** Lets go of the dictation once its last step is over, however it went. */
+const releasedAfter = async ({ release }: Run, step: Promise<void>) => {
+  try {
+    await step;
+  } finally {
+    release();
+  }
 };
 
 /** Sees a dictation's next step through, whatever becomes of it. */
@@ -462,10 +494,13 @@ const readoutOf = ({
 }) => {
   const recording = phase === "recording";
   return {
-    // Between pieces the recorder still reports one `doneMs` counts.
-    elapsedMs: recording
-      ? doneMs + (reading.isRecording ? reading.durationMillis : 0)
-      : 0,
+    // Between pieces the recorder still reports one `doneMs` counts, and on
+    // the way to text it has counted them all.
+    elapsedMs:
+      phase === "idle"
+        ? 0
+        : doneMs +
+          (recording && reading.isRecording ? reading.durationMillis : 0),
     /** How loud the microphone hears the person, 0 to 1, while recording. */
     level: recording && reading.isRecording ? meterShare(reading.metering) : 0,
     /** The microphone gives no signal at all: muted, taken, or broken. */
@@ -478,11 +513,13 @@ const newRun = ({
   preferences,
   matterId,
   locale,
+  release,
 }: {
   setup: Promise<DictationSetup>;
   preferences: DictationPreferences;
   matterId: string | undefined;
   locale: string;
+  release: () => void;
 }): Run => ({
   setup,
   builtInMicrophone: preferences.microphone === "built-in",
@@ -493,6 +530,7 @@ const newRun = ({
   piece: createRecordedPiece(monotonicMilliseconds),
   watch: NO_PAUSE,
   signal: SIGNAL_UNKNOWN,
+  release,
 });
 
 /** What a dictation is kept with, should it be: as it was recorded. */
@@ -568,15 +606,36 @@ const settleGathered = ({
   }
 };
 
-/** A kept dictation as a field shows it. */
-export type DictationWaiting = {
-  readonly status: "waiting" | "retrying" | "needs-person" | "needs-model";
-  /** Dictated into a field since closed, not this one. */
-  readonly earlier: boolean;
-};
+/** A kept dictation as a field shows it, with where its recordings are. */
+export type WaitingRecording = ReturnType<
+  typeof useKeptControls
+>["waiting"][number];
 
 const NO_KEPT: readonly KeptView[] = [];
 const NO_SUBSCRIPTION = () => () => undefined;
+
+/**
+ * Asks before a dictation of no known organization is transcribed or pasted
+ * in the one signed in to, which it then belongs to.
+ *
+ * Only for those kept by an app from before `organizationId` was written.
+ * Remove it, with `unbound` and `adopt`, once the oldest app version the
+ * server still supports writes it.
+ */
+const useAskOrganization = () => {
+  const t = useTranslations("chat");
+  const link = useTranslations("link");
+  return (what: "recording" | "text", onYes: () => void) => {
+    const [title, yes] =
+      what === "recording"
+        ? [t("dictationAdoptTitle"), t("dictationAdopt")]
+        : [t("dictationAdoptPasteTitle"), t("dictationAdoptPaste")];
+    Alert.alert(title, t("dictationAdoptMessage"), [
+      { style: "cancel", text: link("cancel") },
+      { onPress: onYes, text: yes },
+    ]);
+  };
+};
 
 /**
  * A field's part in the kept dictations while it is open, as `owner`: the
@@ -591,8 +650,14 @@ const useKeptControls = ({
   onText,
   setNotice,
   disabled,
+  takesOne,
+  written,
+  dictating,
 }: {
+  written: (() => Promise<boolean>) | undefined;
   kept: KeptDictations | null;
+  takesOne: boolean;
+  dictating: { readonly current: boolean };
   field: DictationField;
   onText: (dictated: Dictated) => void;
   /** Something said is missing from a text, or a dictation came to none. */
@@ -600,6 +665,7 @@ const useKeptControls = ({
   disabled: boolean;
 }) => {
   const [owner] = useState(randomUUID);
+  const askOrganization = useAskOrganization();
   // The latest `onText` and whether the field takes text, for a dictation
   // that ends after a render changed them.
   const deliver = useLatest((dictated: Dictated) => {
@@ -607,18 +673,30 @@ const useKeptControls = ({
     if (dictated.partly) {
       setNotice("failed");
     }
+    if (written !== undefined && dictated.keptId !== undefined) {
+      void kept?.draftedIn(dictated.keptId, written);
+    }
   });
+  const opens = takesOne || written !== undefined;
   const taking = useLatest(!disabled);
+  const tookOne = useRef(false);
   useExternalSyncEffect(
     () =>
       kept?.own(owner, {
-        deliver: (dictated) => {
-          if (taking.current) {
-            deliver.current(dictated);
+        deliver: (dictated, from) => {
+          // A text from before would close the screen the person speaks to.
+          const full =
+            takesOne &&
+            (tookOne.current || (from === "kept" && dictating.current));
+          if (!taking.current || full) {
+            return false;
           }
-          return taking.current;
+          tookOne.current = true;
+          deliver.current(dictated);
+          return true;
         },
         field,
+        opens,
         onNothing: (notice) => {
           if (taking.current) {
             setNotice(notice);
@@ -626,7 +704,17 @@ const useKeptControls = ({
           return taking.current;
         },
       }),
-    [kept, owner, field, deliver, setNotice, taking],
+    [
+      kept,
+      owner,
+      field,
+      deliver,
+      setNotice,
+      taking,
+      takesOne,
+      opens,
+      dictating,
+    ],
   );
   useExternalSyncEffect(() => {
     if (!disabled) {
@@ -637,7 +725,7 @@ const useKeptControls = ({
     kept?.subscribe ?? NO_SUBSCRIPTION,
     kept?.views ?? (() => NO_KEPT),
   );
-  const { earlier, offeredId, shown, waitingIds } = keptForField(views, {
+  const { offered, shownId, waiting } = keptForField(views, {
     owner,
     field,
   });
@@ -647,28 +735,59 @@ const useKeptControls = ({
       deliver.current(dictated);
     },
     /**
-     * A dictation of this field not transcribed yet, or one from a closed
-     * field of its kind (`earlier`); undefined when there is none.
+     * The dictations not transcribed yet, of this field and of closed ones
+     * of its kind, newest first.
      */
-    waiting:
-      shown === undefined ? undefined : { status: shown.status, earlier },
-    retryWaiting: () => {
-      void kept?.retry(waitingIds);
+    waiting: waiting.map((view) => ({
+      ...view,
+      uris: view.recordings.map((file) => keptRecordingUri(view.id, file)),
+    })),
+    /** The one a field with room for one shows. */
+    shownId,
+    retryWaiting: (id: string) => {
+      const retry = () => {
+        void kept?.retry(id, owner);
+      };
+      if (waiting.find((view) => view.id === id)?.unbound !== true) {
+        retry();
+        return;
+      }
+      askOrganization("recording", () => {
+        kept?.adopt(id);
+        retry();
+      });
     },
-    /** Only the one shown: each holds the one record of what was said. */
-    discardWaiting: () => {
-      if (shown !== undefined) {
-        kept?.discard(shown.id);
+    /** Only the one asked about: each holds the one record of what was said. */
+    discardWaiting: (id: string) => {
+      kept?.discard(id);
+    },
+    /** The text recovered from a closed field of this kind, offered here. */
+    offered: offered === undefined ? undefined : { keptAt: offered.keptAt },
+    discardOffered: () => {
+      if (offered !== undefined) {
+        kept?.discard(offered.id);
       }
     },
-    /** Whether a text recovered from a closed field of this kind is offered. */
-    offered: offeredId !== undefined,
     /** Adds the offered text to this field, through `onText`. */
     pasteOffered: () => {
-      const taken = offeredId === undefined ? undefined : kept?.take(offeredId);
-      if (taken !== undefined) {
-        deliver.current(taken);
+      if (offered === undefined) {
+        return;
       }
+      const { id, unbound } = offered;
+      const paste = () => {
+        const text = opens ? kept?.open(id) : kept?.take(id);
+        if (text !== undefined) {
+          deliver.current(text);
+        }
+      };
+      if (!unbound) {
+        paste();
+        return;
+      }
+      askOrganization("text", () => {
+        kept?.adopt(id);
+        paste();
+      });
     },
   };
 };
@@ -798,6 +917,7 @@ const recordFirstPiece = async ({
     },
     undo: async () => {
       run.current = null;
+      current.release();
       await releaseMicrophone();
     },
   });
@@ -978,6 +1098,9 @@ type Reading = {
  * length and pause watch on the run for the next reading and the stop.
  */
 const nextStop = (current: Run, { durationMillis, metering }: Reading) => {
+  if (current.piece.isStopping()) {
+    return null;
+  }
   if (current.doneMs + durationMillis >= DICTATION_TOTAL_MAX_MS) {
     return "finish";
   }
@@ -1019,7 +1142,6 @@ const gatherText = async (
   const failures = outcomes.flatMap((outcome) =>
     outcome.type === "failed" ? [outcome.error] : [],
   );
-  const refused = !failures.some(retriesByItself);
   if (failures.length > 0) {
     return {
       type: "keep",
@@ -1036,11 +1158,7 @@ const gatherText = async (
             return panic("A piece came to no known outcome");
         }
       }),
-      refused,
-      refusedFor:
-        refused && failures.some((failure) => refusalOf(failure) === "model")
-          ? "model"
-          : null,
+      ...keptAfter(failures),
     };
   }
   const partly = outcomes.some(({ type }) => type === "lost");
@@ -1067,16 +1185,32 @@ const gatherText = async (
 };
 
 /**
- * Hands each reading of the recorder while it records to `onReading`, which
- * cuts the piece at a pause or its limit and stops the whole dictation at
- * its own.
+ * At each reading of the recorder while it records: cuts the piece at a
+ * pause or its limit and stops the whole dictation at its own.
  */
-const useCutAtPauses = (
-  { durationMillis, isRecording, metering }: RecorderState,
-  onReading: (reading: Reading) => void,
-) => {
+const useCutAtPauses = ({
+  recorded: { durationMillis, isRecording, metering },
+  run,
+  stop,
+  setNoSignal,
+}: {
+  recorded: RecorderState;
+  run: { readonly current: Run | null };
+  stop: (how: StopMeaning) => Promise<void>;
+  setNoSignal: (noSignal: boolean) => void;
+}) => {
   // A new reading, not a new render, is what calls it.
-  const read = useLatestCallback(onReading);
+  const read = useLatestCallback((latest: Reading) => {
+    const current = run.current;
+    if (current === null) {
+      return;
+    }
+    setNoSignal(heardNoSignal(current, latest));
+    const action = nextStop(current, latest);
+    if (action !== null) {
+      void stop(action).catch(() => undefined);
+    }
+  });
   useExternalSyncEffect(() => {
     if (isRecording) {
       read({ durationMillis, metering });
@@ -1084,13 +1218,54 @@ const useCutAtPauses = (
   }, [durationMillis, isRecording, metering, read]);
 };
 
+/** Says when the microphone, `denied` before, is allowed as the app comes back. */
+const useMicrophoneAllowed = (denied: boolean, onAllowed: () => void) => {
+  const allow = useLatestCallback(onAllowed);
+  useExternalSyncEffect(() => {
+    if (!denied) {
+      return undefined;
+    }
+    const returns = AppState.addEventListener("change", (next) => {
+      if (next !== "active") {
+        return;
+      }
+      void Result.tryPromise(getRecordingPermissionsAsync).then((read) => {
+        if (read.isOk() && read.value.granted) {
+          allow();
+        }
+        return undefined;
+      });
+    });
+    return () => {
+      returns.remove();
+    };
+  }, [allow, denied]);
+};
+
 /**
- * Hands `onStop` the system's interruptions (a call, Siri) and the loss of
+ * Stops the dictation at the system's interruptions (a call, Siri) and the loss of
  * the microphone recorded from, for as long as the dictation's field is
  * open.
  */
-const useSystemStops = (onStop: () => void) => {
-  const handle = useLatestCallback(onStop);
+const useSystemStops = ({
+  run,
+  meaning,
+  stop,
+  fail,
+}: {
+  run: { readonly current: Run | null };
+  meaning: { readonly current: StopMeaning };
+  stop: (how: StopMeaning) => Promise<void>;
+  fail: () => void;
+}) => {
+  const handle = useLatestCallback(() => {
+    const current = run.current;
+    if (current === null || meaning.current !== "cut") {
+      return;
+    }
+    const { piece, doneMs } = current;
+    stop(systemStop({ doneMs, ranMs: piece.ranMs() })).catch(fail);
+  });
   useMountEffect(() => {
     const subscriptions = watchDictationDevice({
       onInterruption: () => {

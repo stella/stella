@@ -4,6 +4,8 @@
  * its index in the original so a match maps back to original offsets.
  */
 
+import { quotedIndicesWithOffsets } from "@stll/text-normalize";
+
 const EQUIVALENT_CHARACTERS: Readonly<Record<string, string>> = {
   "‘": "'",
   "’": "'",
@@ -33,9 +35,10 @@ export type QuoteFoldWhitespace = "collapse" | "drop";
 
 /** The folded text plus, per folded character, its index in the original. */
 export const foldQuoteText = (
-  text: string,
+  source: string,
   whitespace: QuoteFoldWhitespace,
 ): { folded: string; origin: number[] } => {
+  const { text, original } = quotedIndicesWithOffsets(source);
   let folded = "";
   const origin: number[] = [];
   let previousWasSpace = false;
@@ -44,14 +47,14 @@ export const foldQuoteText = (
     if (WHITESPACE.test(character)) {
       if (whitespace === "collapse" && !previousWasSpace) {
         folded += " ";
-        origin.push(index);
+        origin.push(original(index));
       }
       previousWasSpace = true;
       continue;
     }
     previousWasSpace = false;
     folded += EQUIVALENT_CHARACTERS[character] ?? character;
-    origin.push(index);
+    origin.push(original(index));
   }
   return { folded, origin };
 };

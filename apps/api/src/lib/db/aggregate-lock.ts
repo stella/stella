@@ -110,6 +110,7 @@ import {
   legalListItems,
   legalLists,
   legalReaderAnnotations,
+  legislationCorrigenda,
   legislationDocuments,
   libraryEditions,
   libraryRevisions,
@@ -4913,6 +4914,40 @@ export const lockLegislationVersionRows = async (
     .where(inArray(legislationDocuments.id, documentIds))
     .orderBy(asc(legislationDocuments.id))
     .limit(documentIds.length)
+    .for("update");
+};
+
+/**
+ * Hold one act's corrections in one language, as the triggers on its versions
+ * do, and its corrigenda as they stand. Take the source and the version rows
+ * first.
+ */
+export const lockLegislationCorrections = async (
+  tx: Transaction,
+  {
+    eli,
+    language,
+    sourceId,
+  }: {
+    eli: string;
+    language: string;
+    sourceId: SafeId<"legislationSource">;
+  },
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT public.lock_legislation_corrections(${sourceId}::uuid, ${eli}, ${language})`,
+  );
+  // In any order: whoever locks several holds the act's lock.
+  await tx
+    .select({ corrigendum: legislationCorrigenda.corrigendum })
+    .from(legislationCorrigenda)
+    .where(
+      and(
+        eq(legislationCorrigenda.sourceId, sourceId),
+        eq(legislationCorrigenda.eli, eli),
+        eq(legislationCorrigenda.language, language),
+      ),
+    )
     .for("update");
 };
 

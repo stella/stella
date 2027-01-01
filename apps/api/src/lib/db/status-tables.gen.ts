@@ -95,6 +95,7 @@ export const STATUS_COLUMNS = {
   legalListVerificationRuns: ["status"],
   legalLists: ["status"],
   legalReaderAnswerMessages: ["status"],
+  legislationCorrigenda: ["state"],
   legislationDocuments: ["bindingStatus", "status"],
   legislationIndexJobs: ["status"],
   libraryCitationOccurrences: ["resolutionStatus"],
@@ -271,6 +272,7 @@ export const WRITABLE_STATUS_COLUMNS = {
   legalListVerificationRuns: ["status"],
   legalLists: ["status"],
   legalReaderAnswerMessages: ["status"],
+  legislationCorrigenda: ["state"],
   legislationDocuments: ["bindingStatus", "status"],
   legislationIndexJobs: ["status"],
   libraryCitationOccurrences: ["resolutionStatus"],
@@ -645,6 +647,7 @@ export const ENUM_COLUMNS = {
   legal_reader_answer_messages: ["role"],
   legal_reader_answers: ["kind", "visibility"],
   legislation_amendments: ["change_kind", "effective_type"],
+  legislation_correction_places: ["number_kind", "read_unit"],
   legislation_documents: [
     "expression_kind",
     "identity_mode",

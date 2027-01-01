@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   applyLearnedFixes,
+  correctionsBetween,
   editsOf,
   LEARNED_FIX_LIMIT,
   learnedFixChangesOf,
@@ -210,5 +211,52 @@ describe("applying what was learned", () => {
         text,
       );
     }
+  });
+});
+
+describe("corrections in a text edited as a whole", () => {
+  const BASE = "# Call\n\nI call Mr Novak back.\n\nNovak has the lease.";
+
+  test("one fix made twice is offered once", () => {
+    expect(correctionsBetween(BASE, BASE.replaceAll("Novak", "Novák"))).toEqual(
+      [{ from: "Novak", to: "Novák" }],
+    );
+  });
+
+  test("the fix is offered with its capital, wherever it was made first", () => {
+    const turned = "Novak has the lease.\n\nI call Mr Novak back.";
+    expect(
+      correctionsBetween(turned, turned.replaceAll("Novak", "Novák")),
+    ).toEqual([{ from: "Novak", to: "Novák" }]);
+  });
+
+  test("a text of one line offers it once as well", () => {
+    for (const line of [
+      "Novak has the lease. I call Mr Novak back.",
+      "I call Mr Novak back. Novak has the lease.",
+    ]) {
+      expect(
+        correctionsBetween(line, line.replaceAll("Novak", "Novák")),
+      ).toEqual([{ from: "Novak", to: "Novák" }]);
+    }
+  });
+
+  test("an untouched text, and a line only moved, hold no correction", () => {
+    expect(correctionsBetween(BASE, BASE)).toEqual([]);
+    expect(
+      correctionsBetween(
+        "First point\nSecond point",
+        "Second point\nFirst point",
+      ),
+    ).toEqual([]);
+  });
+
+  test("a line added elsewhere does not hide a fix", () => {
+    expect(
+      correctionsBetween(
+        BASE,
+        `${BASE.replace("Mr Novak", "Mr Novák")}\n\nOne more.`,
+      ),
+    ).toEqual([{ from: "Novak", to: "Novák" }]);
   });
 });

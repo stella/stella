@@ -167,6 +167,10 @@
       "types": "./src/printed-paragraph-labels.ts",
       "import": "./src/printed-paragraph-labels.ts"
     },
+    "./printed-place": {
+      "types": "./src/printed-place.ts",
+      "import": "./src/printed-place.ts"
+    },
     "./polish-document-roles": {
       "types": "./src/polish-document-roles.ts",
       "import": "./src/polish-document-roles.ts"
@@ -191,6 +195,10 @@
       "types": "./src/passage-locate.ts",
       "import": "./src/passage-locate.ts"
     },
+    "./passage-reading": {
+      "types": "./src/passage-reading.ts",
+      "import": "./src/passage-reading.ts"
+    },
     "./provision-numbering": {
       "types": "./src/provision-numbering.ts",
       "import": "./src/provision-numbering.ts"
@@ -198,6 +206,10 @@
     "./provision-reference": {
       "types": "./src/provision-reference.ts",
       "import": "./src/provision-reference.ts"
+    },
+    "./quotation-scope": {
+      "types": "./src/quotation-scope.ts",
+      "import": "./src/quotation-scope.ts"
     },
     "./quote-locate": {
       "types": "./src/quote-locate.ts",

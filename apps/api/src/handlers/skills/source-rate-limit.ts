@@ -16,6 +16,7 @@ import {
   createRedisRateLimit,
   createRedisRateLimitRequestKey,
 } from "@/api/lib/rate-limit/redis-context";
+import { behindSignedInAddressBudget } from "@/api/lib/rate-limit/signed-in-address";
 
 const SKILL_SOURCE_RATE_LIMIT_SCOPE = "skill-source";
 
@@ -112,9 +113,11 @@ export const consumeSkillSourceRateLimit = async ({
 
 /** The skill-source routes' own budget, keyed by user when signed in. */
 export const skillSourceBudget = dedicatedBudget(
-  rateLimit({
-    duration: API_RATE_LIMITS.skillSource.duration,
-    max: API_RATE_LIMITS.skillSource.max,
-    ...skillSourceRateLimitBinding,
-  }),
+  behindSignedInAddressBudget(
+    rateLimit({
+      duration: API_RATE_LIMITS.skillSource.duration,
+      max: API_RATE_LIMITS.skillSource.max,
+      ...skillSourceRateLimitBinding,
+    }),
+  ),
 );

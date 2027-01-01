@@ -36,10 +36,13 @@ const SOURCE = {
   printUrl: "",
 };
 
-const build = (body: string): DocumentAst =>
+const build = (
+  body: string,
+  sup: "keep" | "unwrap-output-unchanged" = "unwrap-output-unchanged",
+): DocumentAst =>
   buildHtmlDocumentAst({
     scripts: {
-      sup: "unwrap-output-unchanged",
+      sup,
       sub: "unwrap-output-unchanged",
     },
     html: `<html><body><nav>Menu</nav><article id="text">${body}</article></body></html>`,
@@ -152,6 +155,49 @@ describe("the HTML builder", () => {
     },
   );
 
+  test.each(["strong", "em", "span", "strong em"])(
+    "a raised note through %s stays separate in paragraphs and table cells",
+    (tags) => {
+      let mark = '<a href="#fn3">3</a>';
+      for (const tag of tags.split(" ")) {
+        mark = `<${tag}>${mark}</${tag}>`;
+      }
+      const date = `2026<sup>${mark}</sup>`;
+      const { blocks } = build(
+        `<p>${date}</p><table><tr><td>${date}</td></tr></table>
+        <p>2026<sup>${mark}4</sup></p>
+        <aside id="fn3" role="doc-footnote">Den účinnosti.</aside>`,
+        "keep",
+      );
+      expect(blocks.map((block) => block.plainText)).toEqual([
+        "2026 3",
+        "2026 3",
+        "2026^34",
+        "Den účinnosti.",
+      ]);
+    },
+  );
+
+  test("a note after a year stays separate in paragraphs and table cells", () => {
+    const date = 'dne 1. ledna 2026<a href="#fn3">3</a>';
+    const { blocks } =
+      build(`<p>${date}</p><table><tr><td>${date}</td></tr></table>
+      <aside id="fn3" role="doc-footnote">Den účinnosti.</aside>`);
+    expect(blocks.map((block) => block.plainText)).toEqual([
+      "dne 1. ledna 2026 3",
+      "dne 1. ledna 2026 3",
+      "Den účinnosti.",
+    ]);
+    const table = blocks.at(1);
+    expect(
+      table?.type === "table" && table.rows.at(0)?.at(0)?.inlines.at(-1),
+    ).toEqual({
+      type: "superscript",
+      role: "note-mark",
+      children: [{ type: "text", text: "3" }],
+    });
+  });
+
   test("sets footnotes after the body under the mark the body printed", () => {
     const ast = build(`
       <p>Body<sup><a href="#fn1" id="r1">1</a></sup> and Word style<a href="#_ftn2" name="_ftnref2">[2]</a>.</p>
@@ -165,6 +211,7 @@ describe("the HTML builder", () => {
     const [body] = ast.blocks;
     expect(body?.type === "paragraph" ? body.inlines : []).toContainEqual({
       type: "superscript",
+      role: "note-mark",
       children: [{ type: "text", text: "1" }],
     });
   });
@@ -194,6 +241,7 @@ describe("the HTML builder", () => {
       { type: "text", text: "Body" },
       {
         type: "superscript",
+        role: "note-mark",
         children: [{ type: "text", text: "1" }],
       },
       { type: "text", text: ". See " },

@@ -1,5 +1,3 @@
-import { useState, useTransition } from "react";
-
 import * as WebBrowser from "expo-web-browser";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -7,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { useSignOut } from "@/components/use-sign-out";
 import { accountSecurityPageUrl } from "@/connection/account-page";
 import { useSession } from "@/connection/session-provider";
 import { needsConsent } from "@/state/api-request";
@@ -51,9 +50,8 @@ export const WriteFailureNotice = ({
   const t = useTranslations("writes");
   const loads = useTranslations("loads");
   const settings = useTranslations("settings");
-  const { signOut, state } = useSession();
-  const [leaving, startLeaving] = useTransition();
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const { state } = useSession();
+  const { failed: signOutFailed, leave, leaving } = useSignOut();
 
   if (failure === null) {
     return null;
@@ -97,10 +95,7 @@ export const WriteFailureNotice = ({
         disabled={leaving}
         loading={leaving}
         onPress={() => {
-          startLeaving(async () => {
-            const outcome = await signOut();
-            setSignOutFailed(outcome.isErr());
-          });
+          leave();
         }}
         variant="outline"
       >

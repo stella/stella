@@ -1,6 +1,5 @@
 import { toResponse } from "@/api/http/respond";
 import type { Middleware } from "@/api/http/route";
-import { API_RATE_LIMITS } from "@/api/lib/limits";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import type { RateLimitOptions } from "@/api/lib/rate-limit/contracts";
 import { hasDedicatedBudget } from "@/api/lib/rate-limit/dedicated-budgets";
@@ -22,12 +21,17 @@ import {
 } from "@/api/lib/rate-limit/rate-limit";
 import { createRedisRateLimit } from "@/api/lib/rate-limit/redis-context";
 import {
+  type ApiCallerReader,
+  createStandardApiBudget,
+} from "@/api/lib/rate-limit/standard-api";
+import {
   CRAWLER_VERIFICATION_CAPACITY_REFUSED,
   createSearchCrawlerVerifier,
   isVerifiedSearchCrawler,
 } from "@/api/lib/rate-limit/verified-search-crawler";
 
 type PublicCorpusRateLimitCompositionOptions = {
+  caller?: ApiCallerReader;
   skipShared?: RateLimitOptions["skip"];
   createRedisBinding?: typeof createRedisRateLimit;
   concurrency?: Parameters<typeof publicCorpusConcurrencyLimit>[0];
@@ -40,6 +44,7 @@ const MAX_CRAWLER_VERIFICATION_WAITERS_PER_ADDRESS = 32;
 // installing only either half leaves public corpus work unbudgeted or charged
 // twice. Every route the policy table classifies alike shares its buckets.
 export const createPublicCorpusRateLimitComposition = ({
+  caller,
   skipShared = () => false,
   createRedisBinding = createRedisRateLimit,
   concurrency,
@@ -107,14 +112,11 @@ export const createPublicCorpusRateLimitComposition = ({
   );
   return [
     verifyCrawler,
-    rateLimit({
-      duration: API_RATE_LIMITS.api.duration,
-      max: API_RATE_LIMITS.api.max,
-      budget: { name: "api.address", keyKind: "address" },
-      ...createRedisBinding({
-        failurePolicy: "fail_open_local",
-        scope: "api",
-      }),
+    createStandardApiBudget({
+      createRedisBinding,
+      ...(caller === undefined ? {} : { caller }),
+      // Public law reads are counted by address, signed in or not.
+      isAddressOnly: (ctx) => publicCorpusBudgetClassOf(ctx) === "browse",
       // A route with a dedicated budget, or a public corpus class with its own
       // buckets, is charged there instead.
       skip: async (request, entry) => {

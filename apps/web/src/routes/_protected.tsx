@@ -9,7 +9,7 @@ import {
   MEMBER_PROVIDER_SCOPES,
 } from "@/routes/-app-frame-scope";
 import {
-  loadProtectedContext,
+  guardProtectedStep,
   prefetchProtectedShell,
 } from "@/routes/-protected-guard";
 
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_protected")({
     providerScopes: MEMBER_PROVIDER_SCOPES,
   },
   ssr: false,
-  beforeLoad: loadProtectedContext,
+  beforeLoad: guardProtectedStep,
   loader: prefetchProtectedShell,
   // Static content only: AppFrameHost owns the first-load and mounted shell.
   pendingComponent: DefaultPendingComponent,

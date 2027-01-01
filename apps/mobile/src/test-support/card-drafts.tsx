@@ -32,6 +32,7 @@ export const openCardDrafts = async (destination: DraftDestination) => {
         commands={commands}
         destination={destination}
         dictated={undefined}
+        keptId={undefined}
         refreshing={false}
         shareId={undefined}
       >

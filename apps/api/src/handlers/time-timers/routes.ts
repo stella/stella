@@ -1,7 +1,6 @@
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 import adminList from "./admin/list";
 import adminStop from "./admin/stop";
@@ -29,9 +28,6 @@ export const timeTimersRoute = routes(
   {
     prefix: "/v1/time-timers",
     deployment: { type: "flag", flag: "FEATURE_TIME_BILLING" },
-    middleware: [
-      featureAccessGate("time-billing"),
-      rateLimit(createStandardApiRateLimitOptions()),
-    ],
+    middleware: [createStandardApiBudget(), featureAccessGate("time-billing")],
   },
 );

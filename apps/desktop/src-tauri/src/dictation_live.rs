@@ -947,6 +947,11 @@ type WaitInputFn = Box<
     + Send,
 >;
 
+/// Called after every message [`Live`] sent its thread, so a [`WaitInputFn`]
+/// that waits on something else than the channel looks at it again.
+#[cfg(test)]
+type InputSentFn = Box<dyn Fn() + Send>;
+
 /// One dictation's transcription, stretch by stretch.
 pub struct Transcription<T> {
   transcriber: T,
@@ -1010,6 +1015,9 @@ pub struct Transcription<T> {
   /// without real sleeps.
   #[cfg(test)]
   wait_input: Option<WaitInputFn>,
+  /// Goes with `wait_input`; [`Live::start`] takes it.
+  #[cfg(test)]
+  input_sent: Option<InputSentFn>,
 }
 
 /// A repair that decoded audio from both sides of a resume as one clip.
@@ -1074,6 +1082,8 @@ impl<T: Transcribe> Transcription<T> {
       sleep: Box::new(sleep),
       #[cfg(test)]
       wait_input: None,
+      #[cfg(test)]
+      input_sent: None,
     }
   }
 
@@ -1117,6 +1127,8 @@ impl<T: Transcribe> Transcription<T> {
     self
   }
 
+  /// Waits for input through `wait_input`, which `input_sent` wakes: it is
+  /// called after every message sent.
   #[cfg(test)]
   fn with_wait_input(
     mut self,
@@ -1126,8 +1138,10 @@ impl<T: Transcribe> Transcription<T> {
     ) -> Result<Input, mpsc::RecvTimeoutError>
     + Send
     + 'static,
+    input_sent: impl Fn() + Send + 'static,
   ) -> Self {
     self.wait_input = Some(Box::new(wait_input));
+    self.input_sent = Some(Box::new(input_sent));
     self
   }
 
@@ -2240,6 +2254,8 @@ pub struct Live<T> {
   /// at a pause.
   heard: Receiver<usize>,
   thread: JoinHandle<(Ended, T, Tally)>,
+  #[cfg(test)]
+  input_sent: Option<InputSentFn>,
 }
 
 impl<T: Transcribe + Send + 'static> Live<T> {
@@ -2256,6 +2272,8 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     let cloud_failed = Arc::new(AtomicBool::new(false));
     let mark_cloud_failed = Arc::clone(&cloud_failed);
     transcription.set_cancelled(Arc::clone(&flag));
+    #[cfg(test)]
+    let input_sent = transcription.input_sent.take();
     let thread = thread::Builder::new()
       .name("dictation-transcription".to_string())
       .spawn(move || {
@@ -2348,7 +2366,19 @@ impl<T: Transcribe + Send + 'static> Live<T> {
       cloud_failed,
       heard,
       thread,
+      #[cfg(test)]
+      input_sent,
     })
+  }
+
+  /// Every message to the thread goes through here.
+  fn hand_over(&self, input: Input) -> Result<(), mpsc::SendError<Input>> {
+    let sent = self.inputs.send(input);
+    #[cfg(test)]
+    if let Some(input_sent) = &self.input_sent {
+      input_sent();
+    }
+    sent
   }
 
   /// Queues the next stretch; recording goes on at once.
@@ -2365,8 +2395,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
 
   fn queue(&mut self, samples: Vec<f32>, speech: Speech) {
     if self
-      .inputs
-      .send(Input::Stretch(self.next, samples, speech))
+      .hand_over(Input::Stretch(self.next, samples, speech))
       .is_err()
     {
       tracing::warn!("dictation transcription stopped early");
@@ -2378,14 +2407,14 @@ impl<T: Transcribe + Send + 'static> Live<T> {
   /// text or late answers cannot finish the resumed dictation.
   pub fn resume(&mut self) {
     self.stop_phrase_from = self.next;
-    if self.inputs.send(Input::Resume(self.next)).is_err() {
+    if self.hand_over(Input::Resume(self.next)).is_err() {
       tracing::warn!("dictation transcription stopped early");
     }
   }
 
   /// Tells the thread the speaker paused after `recorded` of recording.
   pub fn pause(&self, recorded: Duration) {
-    if self.inputs.send(Input::Pause(recorded)).is_err() {
+    if self.hand_over(Input::Pause(recorded)).is_err() {
       tracing::warn!("dictation transcription stopped early");
     }
   }
@@ -2394,7 +2423,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
   #[cfg(test)]
   pub(crate) fn sync(&self) {
     let (tx, rx) = mpsc::channel();
-    if self.inputs.send(Input::Sync(tx)).is_ok() && rx.recv().is_err() {
+    if self.hand_over(Input::Sync(tx)).is_ok() && rx.recv().is_err() {
       tracing::debug!("dictation sync thread exited");
     }
   }
@@ -6727,20 +6756,24 @@ mod tests {
           let clock = clock.clone();
           move |step| clock.advance(step)
         })
-        .with_wait_input({
-          let clock = clock.clone();
-          move |rx, wait| clock.wait_input(rx, wait)
-        });
+        .with_wait_input(
+          {
+            let clock = clock.clone();
+            move |rx, wait| clock.wait_input(rx, wait)
+          },
+          {
+            let clock = clock.clone();
+            move || clock.wake()
+          },
+        );
       let mut live =
         Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
       // Stretch 0 succeeds at t = 0 s.
       live.send(speech(0, 3 * SECOND));
-      clock.wake();
       live.sync();
       // Stretch 1 fails with AWAY at t = 3 s.
       clock.advance_to_at_least(Duration::from_secs(3));
       live.send(speech(1, 5 * SECOND));
-      clock.wake();
       live.sync();
       // Drive Live::start's real timed wakes from t = 3 s to t = 73 s.
       if continuous_speech {
@@ -6748,7 +6781,6 @@ mod tests {
         clock.drive_until(Duration::from_secs(62), || live.cloud_failed());
         if !live.cloud_failed() {
           live.send(speech(2, 59 * SECOND));
-          clock.wake();
           live.sync();
           clock.drive_until(Duration::from_secs(73), || live.cloud_failed());
         }
@@ -7325,18 +7357,22 @@ mod tests {
           let clock = clock.clone();
           move |step| clock.advance(step)
         })
-        .with_wait_input({
-          let clock = clock.clone();
-          move |rx, wait| clock.wait_input(rx, wait)
-        });
+        .with_wait_input(
+          {
+            let clock = clock.clone();
+            move |rx, wait| clock.wait_input(rx, wait)
+          },
+          {
+            let clock = clock.clone();
+            move || clock.wake()
+          },
+        );
       let mut live =
         Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
       live.send(speech(0, 3 * SECOND));
-      clock.wake();
       live.sync();
       clock.advance_to_at_least(Duration::from_secs(10));
       live.send(speech(1, 5 * SECOND));
-      clock.wake();
       live.sync();
       // Jump 2 h while parked in the recording wait, then end recording
       // immediately without another look at the clock (no upload_due first).

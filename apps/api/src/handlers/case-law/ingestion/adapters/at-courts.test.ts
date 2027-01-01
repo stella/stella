@@ -752,17 +752,46 @@ describe("Austrian RIS adapter", () => {
       new Response(xml),
     ]);
     const adapter = createAtCourtsAdapter({ readText, sleep: async () => {} });
+    const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
+    try {
+      const decision = (await adapter.fetchPage(null, {})).unwrap()
+        .decisions[0];
 
-    const decision = (await adapter.fetchPage(null, {})).unwrap().decisions[0];
+      expect(decision?.isListingOnly).not.toBe(true);
+      expect(decision?.metadata["documentParts"]).toHaveLength(2);
+      expect(decision?.metadata["contentFormats"]).toContain("Xml");
+      expect(decision?.metadata["embeddedFiles"]).toMatchObject({
+        type: "absent",
+        markers: 0,
+        files: [{ listed: true, placed: false }],
+      });
+      const EVENT = "case_law.ingestion.ris_embedded_files_not_held";
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([
+        [
+          EVENT,
+          {
+            adapterKey: "at-courts",
+            caseNumber: CASE_NUMBER,
+            markers: 0,
+            files: 1,
+          },
+        ],
+      ]);
 
-    expect(decision?.isListingOnly).not.toBe(true);
-    expect(decision?.metadata["documentParts"]).toHaveLength(2);
-    expect(decision?.metadata["contentFormats"]).toContain("Xml");
-    expect(decision?.metadata["embeddedFiles"]).toMatchObject({
-      type: "absent",
-      markers: 0,
-      files: [{ listed: true, placed: false }],
-    });
+      // The file has no mark in the text, so the text is the one the same
+      // document gives when the listing names no file.
+      const withoutFile = assembleAtRisDecision(
+        AT_COURTS_SOURCE,
+        listingItem(),
+        { documentXml: xml },
+      );
+      expect(withoutFile.metadata["embeddedFiles"]).toBeUndefined();
+      expect(withoutFile.fulltext).toBeTruthy();
+      expect(decision?.fulltext).toBe(withoutFile.fulltext);
+      expect(decision?.documentAst).toEqual(withoutFile.documentAst);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("stores the headnotes the publisher indexes under the decision", async () => {
@@ -1106,6 +1135,20 @@ describe("Austrian RIS detail identity verification", () => {
     ]) {
       expect(withoutRaw).not.toContain(wrongSentinel);
     }
+  });
+
+  it("refuses a decision by name when textFidelity finds a word difference", () => {
+    const mismatchedXml = xmlFor({}).replace(
+      "</absatz></abschnitt>",
+      "</absatz><abstand>verloren</abstand></abschnitt>",
+    );
+    const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: mismatchedXml,
+    });
+    expect(decision.isListingOnly).toBe(true);
+    const detailStatus: unknown = decision.metadata["detailStatus"];
+    expect(detailStatus).toBe("text-fidelity-mismatch");
+    expect(decision.fulltext).toBeUndefined();
   });
 
   it("refuses conflicts on day, docket, ECLI (even when court, day, and docket agree), and court without a confirming pair", () => {
@@ -1455,6 +1498,107 @@ describe("Austrian RIS detail identity verification", () => {
         }),
       );
     } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("reports margin numbers left without a name, and only those", () => {
+    const xml = (opening: string) =>
+      xmlFor().replace(
+        "</abschnitt>",
+        () =>
+          `${[
+            "1<tab/>Eins.",
+            "2<tab/>Zwei.",
+            opening,
+            "3<tab/>Drei.",
+            "4<tab/>Vier.",
+          ]
+            .map((text) => `<absatz ct="begruendung">${text}</absatz>`)
+            .join("")}</abschnitt>`,
+      );
+    const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
+    try {
+      const assemble = (documentXml: string) =>
+        assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), { documentXml });
+      const EVENT = "case_law.ingestion.ris_margin_numbers_unnamed";
+
+      assemble(xml("„Zitat“ im Satz."));
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([]);
+
+      const decision = assemble(xml("„Zitat:"));
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([
+        [
+          EVENT,
+          {
+            adapterKey: "at-courts",
+            caseNumber: CASE_NUMBER,
+            reason: "open-quotation",
+            paragraphs: 2,
+          },
+        ],
+      ]);
+      expect(JSON.stringify(decision)).not.toContain("unnamedMarginNumbers");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("reports rows printed with no height: those left out by court, those that stay as a warning", () => {
+    const cells = (tag: string, texts: readonly string[]) =>
+      `<tr${tag}>${texts
+        .map(
+          (text) =>
+            `<td style="border:solid windowtext 0.5pt"><absatz typ="tabtext" ct="text">${text}</absatz></td>`,
+        )
+        .join("")}</tr>`;
+    const DATA = cells("", ["Land", "Zahl"]) + cells("", ["Kroatien", "460"]);
+    const BLANK = cells(' height="0"', ["", ""]);
+    const PRINTED = cells(' height="0"', ["Summe", ""]);
+    const xml = (rows: string) =>
+      xmlFor().replace(
+        "</abschnitt>",
+        () => `<table>${rows}</table></abschnitt>`,
+      );
+    const sink = getIngestionDiagnosticsSink();
+    const infoSpy = spyOn(sink, "info");
+    const warnSpy = spyOn(sink, "warn");
+    const REMOVED = "case_law.ingestion.ris_zero_height_rows_removed";
+    const KEPT = "case_law.ingestion.ris_zero_height_rows_kept";
+    const subject = {
+      adapterKey: "at-courts",
+      court: "OGH",
+      decisionDate: "2026-01-15",
+    };
+    const reported = (rows: string) => {
+      infoSpy.mockClear();
+      warnSpy.mockClear();
+      const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+        documentXml: xml(rows),
+      });
+      expect(decision.isListingOnly).not.toBe(true);
+      expect(JSON.stringify(decision)).not.toContain("zeroHeightRows");
+      return {
+        info: infoSpy.mock.calls.filter(([name]) => name === REMOVED),
+        warn: warnSpy.mock.calls.filter(([name]) => name === KEPT),
+      };
+    };
+    try {
+      expect(reported(DATA)).toEqual({ info: [], warn: [] });
+      expect(reported(DATA + BLANK)).toEqual({
+        info: [[REMOVED, { ...subject, rows: 1 }]],
+        warn: [],
+      });
+      expect(reported(DATA + PRINTED)).toEqual({
+        info: [],
+        warn: [[KEPT, { ...subject, blank: 0, printed: 1 }]],
+      });
+      expect(reported(DATA + BLANK + PRINTED + BLANK)).toEqual({
+        info: [[REMOVED, { ...subject, rows: 1 }]],
+        warn: [[KEPT, { ...subject, blank: 1, printed: 1 }]],
+      });
+    } finally {
+      infoSpy.mockRestore();
       warnSpy.mockRestore();
     }
   });

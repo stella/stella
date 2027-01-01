@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 
 import type { Block } from "./document-ast";
-import { buildDocumentAstSearchPieces } from "./document-search-pieces";
+import {
+  buildDocumentAstSearchPieces,
+  type DocumentTextPiece,
+} from "./document-search-pieces";
 import type { StatuteWordDiffSegment } from "./statute-comparison-adapter";
 
 /**
@@ -90,18 +93,19 @@ export const isWhitespaceReplacement = (
  * A stretch of a block's text the reader renders as one piece; `id` is null
  * for text the reader shows no characters of (an image's address).
  */
-type ComparePiece = { id: string | null; text: string };
+type ComparePiece = Pick<DocumentTextPiece, "text" | "renderedOffsets"> & {
+  id: string | null;
+};
 
 /**
  * The pieces a block is compared by, in the order the reader writes them.
- * They are the reader's own search pieces, so an offset into one is an offset
- * the renderer walks: comparing `block.plainText` instead would drift, since
- * it is trimmed and collapsed for search.
+ * Compare script-aware words. Inserted delimiters are mapped back to
+ * the glyphs they identify before a mark reaches the renderer.
  */
 const comparePieces = (block: Block): ComparePiece[] =>
   block.type === "image"
     ? [{ id: null, text: block.src }]
-    : buildDocumentAstSearchPieces([block]);
+    : buildDocumentAstSearchPieces([block], "law");
 
 /** Pieces are joined by a line break, which is never itself marked. */
 const PIECE_SEPARATOR = "\n";
@@ -178,8 +182,12 @@ export const markSide = ({
           if (start < end) {
             inPiece.push({
               ...range,
-              start: start - pieceStart,
-              end: end - pieceStart,
+              start:
+                piece.renderedOffsets?.[start - pieceStart] ??
+                start - pieceStart,
+              end:
+                (piece.renderedOffsets?.[end - pieceStart - 1] ??
+                  end - pieceStart - 1) + 1,
             });
           }
         }

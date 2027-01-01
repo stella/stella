@@ -5,6 +5,7 @@ import { hasChatModelContent } from "@stll/api-contract/chat-message-content";
 import { answerHistoryCallsInTheirStep } from "@/api/handlers/chat/step-answers";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withoutTaggedReadings } from "@/api/lib/chat/document-reading-projection";
 import { guardModelMessages } from "@/api/lib/chat/model-ingress-guard";
 import type { GuardedModelMessages } from "@/api/lib/chat/model-ingress-guard";
 
@@ -92,10 +93,10 @@ export const withoutContentlessUserTurns = (
 };
 
 /**
- * The provider's copy of `messages`: no user turn without content, each tool
- * call once, every call answered right after its step, then run through the
- * model-ingress guard, so the answers it adds pass the guard like everything
- * else the provider reads.
+ * The provider's copy of `messages`: no reading with review tags, no user turn
+ * without content, each tool call once, every call answered right after its
+ * step, then run through the model-ingress guard, so the answers it adds pass
+ * the guard like everything else the provider reads.
  */
 export const guardProviderHistory = ({
   messages,
@@ -108,7 +109,9 @@ export const guardProviderHistory = ({
     providerHistorySchema,
     guardModelMessages({
       messages: answerHistoryCallsInTheirStep(
-        withoutRepeatedCalls(withoutContentlessUserTurns(messages)),
+        withoutRepeatedCalls(
+          withoutContentlessUserTurns(withoutTaggedReadings(messages)),
+        ),
       ),
       workspaceIds,
     }),

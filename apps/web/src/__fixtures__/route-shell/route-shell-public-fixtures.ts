@@ -146,6 +146,7 @@ const statute = {
   sourceUrl: null,
   claimCutoff: null,
   status: "current",
+  statusDay: "2026-12-01",
   title: "1/2026 Sb., Fixture act",
   updatedAt: "2026-01-01T00:00:00.000Z",
   versionValidFrom: "2026-01-01",

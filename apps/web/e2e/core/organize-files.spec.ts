@@ -7,6 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
+import { itemDeleted } from "../helpers/deleted-item";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { readOrganizationSession } from "../helpers/member-test";
 import {
@@ -284,14 +285,15 @@ test(
       const object = `${session.activeOrganizationId}/${matter.id}/${agreement.fileId}.docx`;
       expect(await storedObjectStatus(request, object)).toBe(200);
       await chooseAction(fileRow(AGREEMENT), "Delete");
-      await page
-        .getByRole("alertdialog", { name: "Delete item" })
-        .getByRole("button", { exact: true, name: "Delete" })
-        .click(ready);
-      // The file goes only after the time to undo has passed.
-      await expect(
-        page.getByText(`Deleted: ${AGREEMENT}`, { exact: true }),
-      ).toBeVisible(ready);
+      await itemDeleted(
+        page,
+        { ...ready, matterId: matter.id, name: AGREEMENT },
+        async () =>
+          await page
+            .getByRole("alertdialog", { name: "Delete item" })
+            .getByRole("button", { exact: true, name: "Delete" })
+            .click(ready),
+      );
       await expect(fileRow(AGREEMENT)).toHaveCount(0, ready);
       const kept = [
         `${FOLDER}/${MINUTES}`,

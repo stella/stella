@@ -29,5 +29,17 @@
     "parserVersion": 17,
     "type": "pending-enrolment-wave",
     "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-uvs",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-ris-structure"
+  },
+  {
+    "source": "at-uvs",
+    "parserVersion": 19,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-ris-structure"
   }
 ]

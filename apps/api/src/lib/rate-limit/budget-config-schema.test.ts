@@ -31,6 +31,8 @@ describe("rate-limit environment configuration", () => {
       10,
     );
     expect(configuration.RATE_LIMIT_API_API_MAX).toBe(1000);
+    expect(configuration.RATE_LIMIT_API_SIGNED_IN_ADDRESS_MAX).toBe(4000);
+    expect(configuration.RATE_LIMIT_API_USER_MAX).toBe(1000);
     expect(configuration.RATE_LIMIT_API_MCP_TRANSPORT_MAX).toBe(600);
     expect(configuration.RATE_LIMIT_API_MCP_TRANSPORT_ADDRESS_MAX).toBe(3000);
     expect(

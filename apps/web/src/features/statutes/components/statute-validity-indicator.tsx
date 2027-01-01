@@ -40,6 +40,7 @@ type StatuteValidityIndicatorProps = {
   expression: LegislationExpressionEligibility &
     Pick<PublicStatuteVersion, "claimCutoff" | "windowDispositionBasis">;
   status: string;
+  statusDay: string;
   validFrom: string | null;
   validTo: string | null;
 };
@@ -53,14 +54,21 @@ export const StatuteStatusDot = ({
   end,
   expression,
   status,
+  statusDay,
   validFrom,
 }: {
   end: LegislationWindowEnd;
   expression: LegislationExpressionEligibility | null;
   status: string;
+  statusDay: string;
   validFrom: string | null;
 }) => {
-  const displayStatus = resolveStatuteDisplayStatus({ status, validFrom, end });
+  const displayStatus = resolveStatuteDisplayStatus({
+    status,
+    statusDay,
+    validFrom,
+    end,
+  });
 
   if (
     expression === null ||
@@ -87,13 +95,19 @@ export const StatuteStatusDot = ({
 export const StatuteValidityIndicator = ({
   expression,
   status,
+  statusDay,
   validFrom,
   validTo,
 }: StatuteValidityIndicatorProps) => {
   const t = useTranslations();
   const { versionRange } = useStatuteWindowFormat();
   const end = legislationWindowEnd({ ...expression, versionValidTo: validTo });
-  const displayStatus = resolveStatuteDisplayStatus({ status, validFrom, end });
+  const displayStatus = resolveStatuteDisplayStatus({
+    status,
+    statusDay,
+    validFrom,
+    end,
+  });
   const ineligibleLabel = ineligibleExpressionLabelKey(expression);
   const range = versionRange(expression, { validFrom, end });
   const lifecycleLabel =
@@ -109,6 +123,7 @@ export const StatuteValidityIndicator = ({
         end={end}
         expression={expression}
         status={status}
+        statusDay={statusDay}
         validFrom={validFrom}
       />
       <span className="text-foreground font-medium">{statusLabel}</span>

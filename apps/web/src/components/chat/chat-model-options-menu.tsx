@@ -29,10 +29,9 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronRightIcon, InfoIcon } from "@stll/ui/icons";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
+import { AiActionIcon, CheckIcon, InfoIcon } from "@stll/ui/icons";
 import {
-  MenuCheckboxItem,
   MenuGroupLabel,
   MenuItem,
   MenuRadioGroup,
@@ -44,7 +43,6 @@ import {
 } from "@stll/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
 import { AIProviderIcon } from "@/components/ai-provider-icons";
 import type { ProviderValue } from "@/components/ai-providers.logic";
@@ -265,32 +263,10 @@ const CloudModelOptions = ({
     selectModel({ model: option.value, reasoningEffort });
   };
 
-  const disableAuto = () => {
-    if (selectedModel !== null) {
-      return;
-    }
-    const option =
-      data?.options.find(
-        (candidate) => candidate.value === data.defaultValue,
-      ) ?? data?.options.at(0);
-    if (option) {
-      selectOption(option);
-    }
-  };
-
   return (
     <ModelPicker
       consultItem={consultItem}
-      auto={{
-        checked: selectedModel === null,
-        onCheckedChange: (checked) => {
-          if (checked) {
-            selectAuto();
-          } else {
-            disableAuto();
-          }
-        },
-      }}
+      onSelectAuto={selectAuto}
       benchmarks={data?.benchmarkOptions ?? EMPTY_BENCHMARK_OPTIONS}
       failed={null}
       gone={null}
@@ -410,7 +386,7 @@ const LocalModelOptions = ({
   return (
     <ModelPicker
       consultItem={consultItem}
-      auto={null}
+      onSelectAuto={null}
       benchmarks={EMPTY_BENCHMARK_OPTIONS}
       // The where chip says the same of a failed read of the computers.
       failed={
@@ -447,10 +423,7 @@ type ModelPickerProps<TData> = {
   /** What Recommended means, beside its label; `null` for none. */
   recommendedHelp: ReactNode;
   /** Auto routing, offered only where the place routes turns itself. */
-  auto: {
-    checked: boolean;
-    onCheckedChange: (checked: boolean) => void;
-  } | null;
+  onSelectAuto: (() => void) | null;
   selectedValue: string | null;
   selectedReasoningEffort: ReasoningEffort | null;
   onSelect: (
@@ -478,7 +451,7 @@ const ModelPicker = <TData,>({
   benchmarks,
   lineageOf,
   recommendedHelp,
-  auto,
+  onSelectAuto,
   selectedValue,
   selectedReasoningEffort,
   onSelect,
@@ -562,13 +535,12 @@ const ModelPicker = <TData,>({
       <>
         <MenuRadioGroup value={radioValue}>
           <div className="flex items-center">
-            <MenuGroupLabel className="flex-1">
-              {t("common.recommended")}
-            </MenuGroupLabel>
+            <MenuGroupLabel>{t("common.recommended")}</MenuGroupLabel>
             {recommendedHelp}
           </div>
           {view.recommended.map(renderRow)}
         </MenuRadioGroup>
+        <MenuSeparator />
         <MenuItem
           aria-expanded={allModelsExpanded}
           closeOnClick={false}
@@ -580,14 +552,7 @@ const ModelPicker = <TData,>({
           <span className="text-muted-foreground text-xs tabular-nums">
             {format.number(visibleCount)}
           </span>
-          <DirectionalIcon
-            className={cn(
-              "text-muted-foreground size-3.5 transition-transform duration-150",
-              allModelsExpanded && "rotate-90",
-            )}
-            flip={!allModelsExpanded}
-            icon={ChevronRightIcon}
-          />
+          <DisclosureChevron open={allModelsExpanded} />
         </MenuItem>
         {allModelsExpanded && (
           <MenuRadioGroup
@@ -604,28 +569,49 @@ const ModelPicker = <TData,>({
   return (
     <>
       <ComposerSubmenuSearch
+        appearance="header"
         onChange={setSearch}
         placeholder={t("organization.aiConfig.modelIdPlaceholder")}
         ref={searchRef}
         value={search}
       />
-      {auto !== null && (
-        <MenuCheckboxItem
-          checked={auto.checked}
-          closeOnClick={false}
-          onCheckedChange={auto.onCheckedChange}
-          variant="switch"
-        >
-          <span className="flex flex-col py-0.5">
-            <span>{t("chat.modelSelector.autoLabel")}</span>
-            <span className="text-muted-foreground text-2xs text-wrap">
-              {t("chat.modelSelector.autoDescription")}
-            </span>
-          </span>
-        </MenuCheckboxItem>
+      {search.trim() === "" && (
+        <>
+          {onSelectAuto !== null && (
+            <div className="has-[[data-checked]]:bg-info/8 rounded-sm">
+              <MenuRadioGroup value={radioValue}>
+                <MenuRadioItem
+                  closeOnClick
+                  indicator="none"
+                  onClick={onSelectAuto}
+                  value=""
+                >
+                  <AiActionIcon
+                    aria-hidden="true"
+                    className="mt-1 size-4 self-start"
+                  />
+                  <span className="flex min-w-0 flex-col py-0.5">
+                    <span className="font-medium">
+                      {t("chat.modelSelector.autoLabel")}
+                    </span>
+                    <span className="text-muted-foreground text-xs text-wrap">
+                      {t("chat.modelSelector.autoDescription")}
+                    </span>
+                  </span>
+                  {selectedValue === null && (
+                    <CheckIcon
+                      aria-hidden="true"
+                      className="text-info ms-auto size-4"
+                    />
+                  )}
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </div>
+          )}
+          {consultItem}
+          {consultItem !== undefined && <MenuSeparator />}
+        </>
       )}
-      {consultItem}
-      {(auto !== null || consultItem !== undefined) && <MenuSeparator />}
       {modelsView.type === "items" && <QueryViewFeedback view={modelsView} />}
       {optionRows}
       {gone !== null && (
@@ -667,9 +653,10 @@ const ModelOptionRow = ({
   const routedProviderDiffers = option.provider !== option.iconProvider;
 
   return (
-    <div className="hover:bg-accent has-[[data-checked]]:bg-accent has-[[data-highlighted]]:bg-accent has-[[data-highlighted]]:text-accent-foreground grid grid-cols-[minmax(0,1fr)_auto_auto] rounded-sm">
+    <div className="hover:bg-accent has-[[data-checked]]:bg-info/8 has-[[data-highlighted]]:bg-accent has-[[data-highlighted]]:text-accent-foreground grid grid-cols-[minmax(0,1fr)_auto_auto] rounded-sm">
       <MenuRadioItem
-        className="pe-2 data-highlighted:bg-transparent"
+        closeOnClick
+        className="min-w-0 sm:min-h-9"
         indicator="none"
         onClick={() => onSelect(displayedEffort)}
         value={option.value}
@@ -677,7 +664,7 @@ const ModelOptionRow = ({
         <span className="flex min-w-0 items-start gap-2 py-0.5">
           <AIProviderIcon
             aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0"
+            className="mt-0.5 size-4 shrink-0"
             provider={option.iconProvider}
           />
           <span className="flex min-w-0 flex-col">
@@ -686,7 +673,7 @@ const ModelOptionRow = ({
                 {option.displayName}
               </TruncatedText>
               {recommendation === "new" && (
-                <span className="bg-muted text-muted-foreground text-2xs shrink-0 rounded-sm px-1.5 py-px font-medium">
+                <span className="bg-info/10 text-info text-2xs shrink-0 rounded-sm px-1.5 py-px font-medium">
                   {t("chat.modelSelector.newModel")}
                 </span>
               )}
@@ -705,6 +692,9 @@ const ModelOptionRow = ({
             )}
           </span>
         </span>
+        {selected && (
+          <CheckIcon aria-hidden="true" className="text-info ms-auto size-4" />
+        )}
       </MenuRadioItem>
       {option.reasoningEfforts !== null &&
         option.reasoningEfforts.length > 0 && (
@@ -746,6 +736,7 @@ const EffortSubmenu = ({
   const selectedValue = value ?? providerDefaultEffort ?? "provider-default";
   const renderEffort = (effort: ReasoningEffort) => (
     <MenuRadioItem
+      closeOnClick
       key={effort}
       onClick={() => onSelect(effort === providerDefaultEffort ? null : effort)}
       value={effort}
@@ -775,18 +766,18 @@ const EffortSubmenu = ({
       <span className="sr-only" id={descriptionId}>
         {t("chat.modelSelector.effortLabel")}
       </span>
-      <MenuSubTrigger
-        aria-describedby={descriptionId}
-        className="text-muted-foreground min-w-28 px-2 data-highlighted:bg-transparent [&>svg:last-child]:!ms-auto"
-      >
-        {displayedEffort === null
-          ? t("chat.modelSelector.effortValues.providerDefault")
-          : t(EFFORT_LABEL_KEY[displayedEffort])}
+      <MenuSubTrigger aria-describedby={descriptionId} className="max-w-28">
+        <span className="text-muted-foreground text-xs text-wrap">
+          {displayedEffort === null
+            ? t("chat.modelSelector.effortValues.providerDefault")
+            : t(EFFORT_LABEL_KEY[displayedEffort])}
+        </span>
       </MenuSubTrigger>
       <MenuSubPopup className="w-64">
         <MenuRadioGroup value={selected ? selectedValue : ""}>
           {providerDefaultEffort === null && (
             <MenuRadioItem
+              closeOnClick
               onClick={() => onSelect(null)}
               value="provider-default"
             >
@@ -848,11 +839,7 @@ const RecommendedHelp = ({
       <PopoverTrigger
         aria-label={t("chat.modelSelector.recommendedHelpLabel")}
         render={
-          <Button
-            className="size-11 self-center sm:size-11"
-            size="icon"
-            variant="muted"
-          />
+          <Button className="self-center" size="icon-xs" variant="muted" />
         }
       >
         <InfoIcon className="size-3.5" />
@@ -892,23 +879,21 @@ const EffortHelp = () => {
       <PopoverTrigger
         aria-label={t("chat.modelSelector.effortHelpLabel")}
         render={
-          <Button
-            className="size-11 self-center sm:size-11"
-            size="icon"
-            variant="muted"
-          />
+          <Button className="self-center" size="icon-xs" variant="muted" />
         }
       >
         <InfoIcon className="size-3.5" />
       </PopoverTrigger>
       <PopoverPopup
         align="end"
-        className="w-72 text-xs text-pretty"
+        className="w-72"
         layer="popup"
         side="inline-start"
         sideOffset={6}
       >
-        {t("chat.modelSelector.effortHelpDescription")}
+        <div className="text-xs text-pretty">
+          {t("chat.modelSelector.effortHelpDescription")}
+        </div>
       </PopoverPopup>
     </Popover>
   );

@@ -8,6 +8,8 @@ export const BUDGET_NAMES = [
   "api.invoice_email.platform",
   "api.invoice_email.young_organization",
   "api.address",
+  "api.signed_in.address",
+  "api.user",
   "api.agent_auth.address",
   "api.agent_auth_confirm.address",
   "api.folio_collab.address",

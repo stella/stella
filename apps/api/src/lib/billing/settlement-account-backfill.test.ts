@@ -1,22 +1,12 @@
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, test } from "bun:test";
 
-import type { OnlineMigrationConnection } from "@/api/db/online-migration-connection";
+import { assertOnlineBackfillContract } from "@/api/tests/helpers/online-backfill-contract";
 
 import {
   ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL,
   SELLER_SETTLEMENT_ACCOUNTS_BACKFILL,
 } from "./settlement-account-backfill";
-
-const pgliteConnection = (database: PGlite) =>
-  ({
-    execute: async (query, params = []) => {
-      await database.query(query, [...params]);
-    },
-    query: async (query, params = []) =>
-      (await database.query(query, [...params])).rows,
-    release: () => {},
-  }) satisfies OnlineMigrationConnection;
 
 const seedTables = async (database: PGlite) => {
   await database.exec(`
@@ -66,58 +56,81 @@ describe("settlement account online backfills", () => {
     await using database = new PGlite();
     await seedTables(database);
     await database.exec(`
+      INSERT INTO public.seller_profiles (id, organization_id, default_currency, iban)
+      SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid,
+        'org-1', 'EUR', 'NOT-A-VALID-IBAN'
+      FROM generate_series(1, 500) n;
+
       INSERT INTO public.seller_profiles (id, organization_id, default_currency, iban, bic, account_number) VALUES
-        ('00000000-0000-0000-0000-000000000001', 'org-1', 'CZK', 'CZ65 0800 0000 1920 0014 5399', 'gibaczpx', '19-2000145399/0800'),
-        ('00000000-0000-0000-0000-000000000002', 'org-1', 'EUR', 'NOT-A-VALID-IBAN', NULL, NULL),
-        ('00000000-0000-0000-0000-000000000003', 'org-1', 'EUR', 'DE89 3704 0044 0532 0130 00', NULL, NULL);
+        ('00000000-0000-0000-0000-000000001001', 'org-1', 'CZK', 'CZ65 0800 0000 1920 0014 5399', 'gibaczpx', '19-2000145399/0800'),
+        ('00000000-0000-0000-0000-000000001002', 'org-1', 'EUR', 'DE89 3704 0044 0532 0130 00', NULL, NULL),
+        ('00000000-0000-0000-0000-000000001003', 'org-1', 'CZK', 'CZ6508000000192000145399', NULL, NULL);
+
+      INSERT INTO public.settlement_accounts (
+        id, organization_id, seller_profile_id, label, currency, scheme, iban, is_default
+      ) VALUES (
+        '00000000-0000-0000-0000-000000002001', 'org-1', '00000000-0000-0000-0000-000000001003',
+        'Operating reserve', 'EUR', 'iban', 'DE89370400440532013000', true
+      );
     `);
-    const connection = pgliteConnection(database);
-
-    expect(
-      (await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.readCompletion(connection))
-        .type,
-    ).toBe("incomplete");
-
-    const outcome =
-      await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.repair(connection);
-    expect(outcome).toEqual({ type: "complete" });
-    expect(
-      (await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.readCompletion(connection))
-        .type,
-    ).toBe("complete");
-
-    const accounts = (
-      await database.query<{
-        seller_profile_id: string;
-        currency: string;
-        iban: string;
-        bic: string | null;
-        is_default: boolean;
-      }>(
-        "SELECT seller_profile_id, currency, iban, bic, is_default FROM public.settlement_accounts ORDER BY seller_profile_id",
-      )
-    ).rows;
-    expect(accounts).toEqual([
-      {
-        seller_profile_id: "00000000-0000-0000-0000-000000000001",
-        currency: "CZK",
-        iban: "CZ6508000000192000145399",
-        bic: "GIBACZPX",
-        is_default: true,
+    const backfill = SELLER_SETTLEMENT_ACCOUNTS_BACKFILL;
+    await assertOnlineBackfillContract({
+      backfill,
+      repair: backfill.repair,
+      maxBatches: 2,
+      isBatchStatement: (statement) =>
+        statement.trimStart().startsWith("SELECT sp.id"),
+      runStatement: async (statement, params) =>
+        await database.query(statement, [...params]),
+      readStoredState: async () => ({
+        sellers: (
+          await database.query(
+            "SELECT * FROM public.seller_profiles ORDER BY id",
+          )
+        ).rows,
+        accounts: (
+          await database.query(
+            "SELECT * FROM public.settlement_accounts ORDER BY id",
+          )
+        ).rows,
+      }),
+      readPreservedState: async () =>
+        (
+          await database.query(`SELECT * FROM public.settlement_accounts
+          WHERE id = '00000000-0000-0000-0000-000000002001'`)
+        ).rows,
+      assertRepaired: async () => {
+        expect(
+          (
+            await database.query(
+              "SELECT seller_profile_id, currency, iban, bic, is_default FROM public.settlement_accounts ORDER BY seller_profile_id",
+            )
+          ).rows,
+        ).toEqual([
+          {
+            seller_profile_id: "00000000-0000-0000-0000-000000001001",
+            currency: "CZK",
+            iban: "CZ6508000000192000145399",
+            bic: "GIBACZPX",
+            is_default: true,
+          },
+          {
+            seller_profile_id: "00000000-0000-0000-0000-000000001002",
+            currency: "EUR",
+            iban: "DE89370400440532013000",
+            bic: null,
+            is_default: true,
+          },
+          {
+            seller_profile_id: "00000000-0000-0000-0000-000000001003",
+            currency: "EUR",
+            iban: "DE89370400440532013000",
+            bic: null,
+            is_default: true,
+          },
+        ]);
       },
-      {
-        seller_profile_id: "00000000-0000-0000-0000-000000000003",
-        currency: "EUR",
-        iban: "DE89370400440532013000",
-        bic: null,
-        is_default: true,
-      },
-    ]);
-
-    // Second run is a no-op and terminates immediately.
-    expect(
-      await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.repair(connection),
-    ).toEqual({ type: "complete" });
+    });
   });
 
   test("issued invoice backfill handles invalid/empty seller accounts and never overwrites post-cutover snapshots", async () => {
@@ -128,6 +141,11 @@ describe("settlement account online backfills", () => {
         ('00000000-0000-0000-0000-000000000001', 'org-1', 'CZK', 'CZ6508000000192000145399', 'GIBACZPX', '19-2000145399/0800'),
         ('00000000-0000-0000-0000-000000000002', 'org-1', 'EUR', 'INVALID-IBAN', NULL, NULL),
         ('00000000-0000-0000-0000-000000000003', 'org-1', 'CZK', NULL, NULL, NULL);
+
+      INSERT INTO public.invoices (id, organization_id, seller_profile_id, status, finalized_at, currency)
+      SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid,
+        'org-1', '00000000-0000-0000-0000-000000000002', 'sent', now(), 'EUR'
+      FROM generate_series(1, 500) n;
 
       INSERT INTO public.invoices (
         id, organization_id, seller_profile_id, status, finalized_at, currency,
@@ -144,75 +162,54 @@ describe("settlement account online backfills", () => {
         -- Unissued draft -> MUST NOT be touched
         ('00000000-0000-0000-0001-000000000005', 'org-1', '00000000-0000-0000-0000-000000000001', 'draft', NULL, 'CZK', NULL, NULL, NULL);
     `);
-    const connection = pgliteConnection(database);
-
-    expect(
-      (
-        await ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL.readCompletion(
-          connection,
-        )
-      ).type,
-    ).toBe("incomplete");
-
-    expect(
-      await ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL.repair(connection),
-    ).toEqual({ type: "complete" });
-    expect(
-      (
-        await ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL.readCompletion(
-          connection,
-        )
-      ).type,
-    ).toBe("complete");
-
-    const rows = (
-      await database.query<{
-        id: string;
-        settlement_scheme: string | null;
-        settlement_iban: string | null;
-        settlement_snapshotted_at: Date | null;
-      }>(
-        "SELECT id, settlement_scheme, settlement_iban, settlement_snapshotted_at FROM public.invoices ORDER BY id",
-      )
-    ).rows;
-
-    // 0001: backfilled from valid seller IBAN
-    expect(rows[0]).toMatchObject({
-      id: "00000000-0000-0000-0001-000000000001",
-      settlement_scheme: "iban",
-      settlement_iban: "CZ6508000000192000145399",
-    });
-    expect(rows[0]?.settlement_snapshotted_at).not.toBeNull();
-
-    // 0002: invalid seller IBAN -> skipped without stamping so refusal stays visible
-    expect(rows[1]).toEqual({
-      id: "00000000-0000-0000-0001-000000000002",
-      settlement_scheme: null,
-      settlement_iban: null,
-      settlement_snapshotted_at: null,
-    });
-    // 0003: empty seller bank details -> stamped with NULL coords so it terminates
-    expect(rows[2]).toMatchObject({
-      id: "00000000-0000-0000-0001-000000000003",
-      settlement_scheme: null,
-      settlement_iban: null,
-    });
-    expect(rows[2]?.settlement_snapshotted_at).not.toBeNull();
-
-    // 0004: post-cutover finalized with NULL coords -> preserved untouched
-    expect(rows[3]).toEqual({
-      id: "00000000-0000-0000-0001-000000000004",
-      settlement_scheme: null,
-      settlement_iban: null,
-      settlement_snapshotted_at: new Date("2026-12-31T00:00:00.000Z"),
-    });
-
-    // 0005: draft -> untouched
-    expect(rows[4]).toEqual({
-      id: "00000000-0000-0000-0001-000000000005",
-      settlement_scheme: null,
-      settlement_iban: null,
-      settlement_snapshotted_at: null,
+    const backfill = ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL;
+    await assertOnlineBackfillContract({
+      backfill,
+      repair: backfill.repair,
+      maxBatches: 2,
+      isBatchStatement: (statement) =>
+        statement.trimStart().startsWith("SELECT i.id"),
+      runStatement: async (statement, params) =>
+        await database.query(statement, [...params]),
+      readStoredState: async () =>
+        (await database.query("SELECT * FROM public.invoices ORDER BY id"))
+          .rows,
+      readPreservedState: async () =>
+        (
+          await database.query(`SELECT * FROM public.invoices
+          WHERE seller_profile_id = '00000000-0000-0000-0000-000000000002'
+          OR id IN ('00000000-0000-0000-0001-000000000004', '00000000-0000-0000-0001-000000000005')
+          ORDER BY id`)
+        ).rows,
+      assertRepaired: async () => {
+        const rows = (
+          await database.query<{
+            id: string;
+            settlement_scheme: string | null;
+            settlement_iban: string | null;
+            stamped: boolean;
+          }>(
+            `SELECT id, settlement_scheme, settlement_iban, settlement_snapshotted_at IS NOT NULL AS stamped
+              FROM public.invoices
+              WHERE id IN ('00000000-0000-0000-0001-000000000001', '00000000-0000-0000-0001-000000000003')
+              ORDER BY id`,
+          )
+        ).rows;
+        expect(rows).toEqual([
+          {
+            id: "00000000-0000-0000-0001-000000000001",
+            settlement_scheme: "iban",
+            settlement_iban: "CZ6508000000192000145399",
+            stamped: true,
+          },
+          {
+            id: "00000000-0000-0000-0001-000000000003",
+            settlement_scheme: null,
+            settlement_iban: null,
+            stamped: true,
+          },
+        ]);
+      },
     });
   });
 });

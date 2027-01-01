@@ -31,6 +31,7 @@ const { resourceMutation } = await import("@/lib/workspace-realtime");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { giveFocusToQuestions } = await import("@/hooks/chat-question-focus");
 const {
   RouterContextProvider,
   createMemoryHistory,
@@ -365,6 +366,33 @@ test.each([true, false])(
     expect(writes(calls)).toEqual([`POST ${path}`]);
   },
 );
+test("the search's card takes the focus, and the pressed answer keeps it while it is sent", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const { view, calls, answers } = show(
+    grant,
+    true,
+    async () => await pending.promise,
+  );
+  const closeChat = giveFocusToQuestions({
+    content: view.container,
+    showsQuestion: () => true,
+  });
+  await act(async () => {});
+  expect(document.activeElement).toBe(
+    view.getByRole("group", { name: `${words.search} court fees` }),
+  );
+
+  const button = view.getByRole("button", { name: labels.alwaysAllow });
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() => expect(writes(calls)).toEqual([`POST ${path}`]));
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.matches(":disabled")).toBe(false);
+  expect(document.activeElement).toBe(button);
+  pending.resolve(Response.json(stored));
+  await waitFor(() => expect(answers).toHaveLength(1));
+  closeChat();
+});
 test("a refusal saves nothing and leaves Allow once available", async () => {
   const { view, answers, calls, id } = show(grant, true, () =>
     Response.json({}, { status: 409 }),

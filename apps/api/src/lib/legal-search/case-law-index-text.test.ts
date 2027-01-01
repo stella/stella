@@ -103,7 +103,6 @@ test("passage paths only read stored text at declared boundaries", async () => {
     ],
     "../case-law/corpus-plain-text": [
       ["Note replacement", stored, stored, stored],
-      ["Read fallback", "plainText", stored, "cell.plainText", stored],
     ],
     "../corpus-index/chunking": [
       ["Merge tail", "text", "previous.text", "previous.text"],

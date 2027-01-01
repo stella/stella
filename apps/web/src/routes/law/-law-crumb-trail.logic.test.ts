@@ -37,6 +37,7 @@ describe("statute breadcrumb identity and destinations", () => {
   test("separates a Czech citation from its short title and retains the full title", () => {
     const statute = {
       status: "current",
+      statusDay: "2026-12-01",
       claimCutoff: null,
       windowDispositionBasis: null,
       versionValidTo: null,
@@ -58,6 +59,7 @@ describe("statute breadcrumb identity and destinations", () => {
         },
       },
       status: statute.status,
+      statusDay: "2026-12-01",
       validFrom: statute.versionValidFrom,
       end: { type: "open" },
       expression: {
@@ -82,6 +84,7 @@ describe("statute breadcrumb identity and destinations", () => {
   test("omits a short title when the title contains only the citation", () => {
     const statute = {
       status: "current",
+      statusDay: "2026-12-01",
       claimCutoff: null,
       windowDispositionBasis: null,
       versionValidTo: null,
@@ -108,6 +111,7 @@ describe("statute breadcrumb identity and destinations", () => {
     ({ year, number, gazette }) => {
       const statute = {
         status: "current",
+        statusDay: "2026-12-01",
         claimCutoff: null,
         windowDispositionBasis: null,
         versionValidTo: null,
@@ -129,6 +133,7 @@ describe("statute breadcrumb identity and destinations", () => {
           },
         },
         status: statute.status,
+        statusDay: "2026-12-01",
         validFrom: statute.versionValidFrom,
         end: { type: "open" },
         expression: {
@@ -154,6 +159,7 @@ describe("statute breadcrumb identity and destinations", () => {
   test("omits the year destination when the ELI carries no act year", () => {
     const statute = {
       status: "current",
+      statusDay: "2026-12-01",
       claimCutoff: null,
       windowDispositionBasis: null,
       versionValidTo: null,
@@ -175,6 +181,7 @@ describe("statute breadcrumb identity and destinations", () => {
         },
       },
       status: statute.status,
+      statusDay: "2026-12-01",
       validFrom: statute.versionValidFrom,
       end: { type: "open" },
       expression: {

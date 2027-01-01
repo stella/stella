@@ -230,6 +230,6 @@ export const docxSuggestions = p.pgTable(
       .uniqueIndex("docx_suggestions_origin_review_finding_uidx")
       .on(table.originReviewFindingId)
       .where(sql`${table.originReviewFindingId} IS NOT NULL`),
-    ...wsDataScopePolicies("source_data_workspace_ids"),
+    ...wsDataScopePolicies("docx_suggestions.source_data_workspace_ids"),
   ],
 );

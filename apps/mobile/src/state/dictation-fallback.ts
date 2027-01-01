@@ -21,6 +21,17 @@ export const modelClassSchema = v.object({
   retainsData: v.boolean(),
 });
 
+/** Whether audio goes to the same place with both; an unknown class is only like another unknown one. */
+export const isSameClass = (
+  one: ModelClass | null,
+  other: ModelClass | null,
+): boolean =>
+  one === null || other === null
+    ? one === other
+    : one.provider === other.provider &&
+      one.outsideRegion === other.outsideRegion &&
+      one.retainsData === other.retainsData;
+
 /** A listed model's class; null when the list names no provider for it. */
 export const classOf = (model: OfferedModel): ModelClass | null =>
   model.provider === undefined
@@ -53,16 +64,8 @@ export const sameClassFallback = (
   if (picked === null) {
     return undefined;
   }
-  const sameClass = (model: OfferedModel) => {
-    const other = classOf(model);
-    return (
-      model.id !== pickedId &&
-      other !== null &&
-      other.provider === picked.provider &&
-      other.outsideRegion === picked.outsideRegion &&
-      other.retainsData === picked.retainsData
-    );
-  };
+  const sameClass = (model: OfferedModel) =>
+    model.id !== pickedId && isSameClass(classOf(model), picked);
   const fallbackDefault = offered.models.find(
     (model) => model.id === offered.defaultModelId && sameClass(model),
   );

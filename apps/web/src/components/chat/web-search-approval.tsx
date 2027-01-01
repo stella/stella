@@ -69,6 +69,8 @@ export const WebSearchApproval = ({
   forRun,
   query,
   once,
+  askedId,
+  titleId,
 }: {
   children: ReactNode;
   reason: string | null;
@@ -80,6 +82,9 @@ export const WebSearchApproval = ({
   forRun: boolean;
   query: string;
   once: boolean;
+  /** The ids for the title and the query, which name the card. */
+  askedId: string;
+  titleId: string;
 }) => {
   const t = useTranslations();
   const { handleApprove, handleApproveForRun, handleDeny } = useChatApproval();
@@ -166,13 +171,13 @@ export const WebSearchApproval = ({
           aria-hidden="true"
           className="text-muted-foreground size-4"
         />
-        <span className="font-medium">
+        <span className="font-medium" id={titleId}>
           {t("settings.connections.permissions.search")}
         </span>
         <PermissionLink />
       </div>
       <div className="ms-6 flex flex-col gap-2">
-        <p dir="auto" className="wrap-anywhere">
+        <p dir="auto" className="wrap-anywhere" id={askedId}>
           {query}
         </p>
         {reason !== null && (

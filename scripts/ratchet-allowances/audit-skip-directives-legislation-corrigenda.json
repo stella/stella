@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 4,
+  "reason": "The corrigenda of an act and the places they concern are public publisher data, written only by the background import of the corpus. No person acts in these writes."
+}

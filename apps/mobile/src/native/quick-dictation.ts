@@ -15,6 +15,8 @@ type QuickDictationModule = {
   ) => EventSubscription;
   configure: (configuration: string) => boolean;
   clear: () => Promise<void>;
+  hold: () => Promise<string>;
+  release: () => Promise<void>;
   phase: () => Promise<string>;
   take: (reader: string) => Promise<string[] | null>;
   discard: (reader: string) => Promise<void>;
@@ -50,6 +52,22 @@ export const quickDictationPhase = async (): Promise<QuickDictationPhase> => {
     return "idle";
   }
   return v.parse(phaseSchema, await quickDictation.phase());
+};
+
+/**
+ * While the person signs out: a press starts no recording, and where one
+ * stands is said in the same step. Until `releaseQuickDictation`, or the app
+ * ends.
+ */
+export const holdQuickDictation = async (): Promise<QuickDictationPhase> => {
+  if (quickDictation === null) {
+    return "idle";
+  }
+  return v.parse(phaseSchema, await quickDictation.hold());
+};
+
+export const releaseQuickDictation = async (): Promise<void> => {
+  await quickDictation?.release();
 };
 
 /** Tells `onPhase` each time the dictation's phase changes. */

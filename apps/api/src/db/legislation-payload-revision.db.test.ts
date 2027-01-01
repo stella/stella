@@ -334,6 +334,7 @@ describe("trigger definitions", () => {
       ORDER BY tgname COLLATE "C"
     `);
     expect(triggers.rows.map(({ tgname }) => tgname)).toEqual([
+      "legislation_applicability_dates",
       // Derive and validate the source-owned mode before any other row guard
       // or payload trigger observes the proposed document identity.
       "legislation_documents_derive_identity_mode",
@@ -346,6 +347,7 @@ describe("trigger definitions", () => {
       "legislation_documents_projection_epoch_monotonic",
       // This fence must observe the identity mode derived above.
       "legislation_documents_publisher_writer_guard",
+      "legislation_inline_script_version",
     ]);
   });
 });

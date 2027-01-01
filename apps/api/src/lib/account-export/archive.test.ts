@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { stat } from "node:fs/promises";
-import path from "node:path";
+import { Buffer } from "node:buffer";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -17,6 +16,7 @@ import type { AccountExportDataDb } from "@/api/lib/account-export/pages";
 import { EXPORTED_ACCOUNT_TABLE_NAMES } from "@/api/lib/account-export/registry";
 import { toSafeId } from "@/api/lib/branded-types";
 import { putTemporaryS3Object } from "@/api/lib/s3";
+import type { SpooledBytes } from "@/api/lib/s3";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testFileKey } from "@/api/tests/helpers/file-key";
 import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
@@ -65,7 +65,7 @@ const fixture = () => {
     key: string;
     bytes: Uint8Array;
     mimeType: string;
-    path: string;
+    spool: SpooledBytes;
   }[] = [];
   const deps = {
     rows: emptyRows,
@@ -73,19 +73,13 @@ const fixture = () => {
     leftOut: async () => LEFT_OUT,
     openObject: async () => panic("Empty file source must not open objects"),
     publish: async ({ key, bytes, mimeType }) => {
-      if (!("name" in bytes) || typeof bytes.name !== "string") {
-        panic("Archive publication must receive the spooled file");
-      }
-      const posture = await stat(bytes.name);
-      const directoryPosture = await stat(path.dirname(bytes.name));
-      expect(posture.mode % 0o1000).toBe(0o600);
-      expect(directoryPosture.mode % 0o1000).toBe(0o700);
-      published.push({
-        key,
-        bytes: new Uint8Array(await bytes.arrayBuffer()),
-        mimeType,
-        path: bytes.name,
-      });
+      const read = Buffer.concat(await Array.fromAsync(bytes.chunks()));
+      expect(read.byteLength).toBe(bytes.sizeBytes);
+      // An upload that starts over reads the archive again from its start.
+      expect(Buffer.concat(await Array.fromAsync(bytes.chunks()))).toEqual(
+        read,
+      );
+      published.push({ key, bytes: read, mimeType, spool: bytes });
     },
   } satisfies AccountExportArchiveDeps;
   return { deps, published };
@@ -127,8 +121,8 @@ describe("account export archive", () => {
       leftOut: LEFT_OUT,
     });
     expect(
-      await rejectionOf(stat(path.dirname(publication.path))),
-    ).toMatchObject({ message: expect.stringContaining("ENOENT") });
+      await rejectionOf(Array.fromAsync(publication.spool.chunks())),
+    ).toMatchObject({ code: "EBADF" });
   });
 
   test("streams projected rows and file chunks without changing their contents", async () => {
@@ -250,8 +244,8 @@ describe("account export archive", () => {
       panic("Failed publication must reach the spool");
     }
     expect(
-      await rejectionOf(stat(path.dirname(publication.path))),
-    ).toMatchObject({ message: expect.stringContaining("ENOENT") });
+      await rejectionOf(Array.fromAsync(publication.spool.chunks())),
+    ).toMatchObject({ code: "EBADF" });
   });
 
   test("an aborted build never publishes an archive", async () => {

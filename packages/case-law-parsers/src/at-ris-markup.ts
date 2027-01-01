@@ -1,4 +1,6 @@
 // parser-output-unchanged: [at-findok] The fiscal reader uses only the layout and comparison functions, which stay as they are.
+// parser-output-unchanged: [at-findok] Margin numbers, list depth, tables, and em handling only affect readRisContent, not compareTextFidelity or normalizeInlineLayout.
+// parser-output-unchanged: [at-findok] Zero-height table rows only affect readRisContent, which the fiscal reader does not use.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
@@ -16,12 +18,21 @@
  */
 import { panic } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
+import { pushEach } from "@stll/collections";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
-import type { Inline } from "@stll/legal-ast/document-ast";
-import { hasInlineChildren } from "@stll/legal-ast/document-ast";
+import type {
+  Block,
+  Inline,
+  ParagraphListDepth,
+  TableCell,
+} from "@stll/legal-ast/document-ast";
+import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
 import { flattenInlineText, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import { rewriteInlineWhitespace } from "@stll/legal-ast/inline-line";
+import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 
 type RisElementSpec =
   /** Wraps block elements; read child by child. */
@@ -30,6 +41,7 @@ type RisElementSpec =
   | { type: "furniture" }
   | { type: "heading" }
   | { type: "paragraph" }
+  | { type: "table" }
   /** The publisher's own paragraph separator. */
   | { type: "break" }
   /** A list marker (`1.`, `-`): printed, then a space before the item. */
@@ -70,10 +82,19 @@ export const RIS_ELEMENTS = {
   symbol: { type: "label" },
   b: { type: "mark", mark: "bold" },
   i: { type: "mark", mark: "italic" },
+  em: { type: "mark", mark: "italic" },
   u: { type: "mark", mark: "underline" },
   super: { type: "mark", mark: "superscript" },
   sup: { type: "mark", mark: "superscript" },
   sub: { type: "mark", mark: "subscript" },
+  table: { type: "table" },
+  caption: { type: "paragraph" },
+  thead: { type: "container" },
+  tbody: { type: "container" },
+  tfoot: { type: "container" },
+  tr: { type: "container" },
+  td: { type: "container" },
+  th: { type: "container" },
   link: { type: "link" },
   span: { type: "transparent" },
   feld: { type: "transparent" },
@@ -112,7 +133,18 @@ export type RisItem =
       contentType: string | undefined;
       /** The publisher's layout class; `pre` keeps its lines. */
       layout: string | undefined;
+      /** Positive margin number when `<absatz>` opens with `N<tab/>`. */
+      marginNumber?: number | undefined;
+      /** Nesting depth for `<listelem>` items (1..4). */
+      listDepth?: ParagraphListDepth | undefined;
+      /** True when emitted from inside a layout table cell. */
+      fromTable?: true | undefined;
       inlines: Inline[];
+    }
+  | {
+      type: "table";
+      contentType: string | undefined;
+      rows: TableCell[][];
     }
   | { type: "break" };
 
@@ -125,14 +157,31 @@ export type RisReading = {
   embeddedFiles: RisEmbeddedFile[];
   /** Element names outside {@link RIS_ELEMENTS}, in first-seen order. */
   unknownElements: string[];
+  /** Borderless layout tables read as paragraphs instead of TableBlocks. */
+  layoutTables: number;
+  zeroHeightRows: ZeroHeightRows;
 };
+
+/**
+ * Rows the publisher prints with no height. A word processor ends a table with
+ * one to set the column widths: `blank` counts those, which are no row of the
+ * table. The others stay: `kept` counts the blank ones above the last row, so
+ * a cell that runs through one shifts no column, and `printed` the ones that
+ * carry text or a picture.
+ */
+export type ZeroHeightRows = { blank: number; kept: number; printed: number };
 
 const attr = (element: Element, name: string): string | undefined => {
   const value = element.attribs[name];
   return value === undefined || value === "" ? undefined : value;
 };
 
-type Reader = { unknown: Set<string>; embeddedFiles: RisEmbeddedFile[] };
+type Reader = {
+  unknown: Set<string>;
+  embeddedFiles: RisEmbeddedFile[];
+  layoutTables: number;
+  zeroHeightRows: ZeroHeightRows;
+};
 
 /**
  * An embedded file's address and its other children. The address is the first
@@ -225,7 +274,8 @@ const readInlineNodes = (nodes: readonly AnyNode[], reader: Reader): Inline[] =>
       }
       case "container":
       case "heading":
-      case "paragraph": {
+      case "paragraph":
+      case "table": {
         return [
           BLOCK_GAP,
           ...readInlineNodes(node.children, reader),
@@ -314,12 +364,115 @@ const trimEnd = (nodes: Inline[]): Inline[] => {
   return nodes;
 };
 
+const isWhitespaceText = (node: AnyNode | undefined): boolean =>
+  node !== undefined && isText(node) && node.data.trim() === "";
+
+const simpleInlineText = (node: AnyNode): string | undefined => {
+  if (isText(node)) {
+    return node.data;
+  }
+  if (!isTag(node)) {
+    return undefined;
+  }
+  const spec = specOf(node.name);
+  if (spec?.type !== "transparent" && spec?.type !== "mark") {
+    return undefined;
+  }
+  let text = "";
+  for (const child of node.children) {
+    const part = simpleInlineText(child);
+    if (part === undefined) {
+      return undefined;
+    }
+    text += part;
+  }
+  return text;
+};
+
+const hasVisibleContent = (node: AnyNode): boolean => {
+  if (isText(node)) {
+    return node.data.trim() !== "";
+  }
+  if (!isTag(node)) {
+    return false;
+  }
+  const spec = specOf(node.name);
+  if (
+    spec?.type === "furniture" ||
+    spec?.type === "empty" ||
+    spec?.type === "line-break" ||
+    spec?.type === "break"
+  ) {
+    return false;
+  }
+  if (spec?.type === "character") {
+    return spec.text.trim() !== "";
+  }
+  if (spec?.type === "embedded-file") {
+    return true;
+  }
+  return node.children.some((child) => hasVisibleContent(child));
+};
+
+/**
+ * Leading positive integer immediately followed by `<tab/>` and visible
+ * body content inside an `<absatz>` (e.g. VwGH/OLG `1<tab/>Mit dem...`).
+ */
+const extractTabMarginNumber = (
+  children: readonly AnyNode[],
+): number | undefined => {
+  let index = 0;
+  while (index < children.length && isWhitespaceText(children[index])) {
+    index += 1;
+  }
+  const first = children[index];
+  if (first === undefined) {
+    return undefined;
+  }
+  const raw = simpleInlineText(first)?.trim();
+  if (raw === undefined || !/^[1-9]\d{0,3}$/u.test(raw)) {
+    return undefined;
+  }
+  index += 1;
+  while (index < children.length && isWhitespaceText(children[index])) {
+    index += 1;
+  }
+  const sep = children[index];
+  if (sep === undefined || !isTag(sep) || sep.name !== "tab") {
+    return undefined;
+  }
+  const hasRest = children
+    .slice(index + 1)
+    .some((node) => hasVisibleContent(node));
+  return hasRest
+    ? parseIntegerToken(raw, { sign: "unsigned" }).unwrapOr(undefined)
+    : undefined;
+};
+
+/** A no-break space with no other white space beside it. */
+const LONE_NO_BREAK_SPACE = /(?<!\s)\u00a0(?!\s)/gu;
+
+/**
+ * The line with its spaced letters read as words. RIS prints a lone no-break
+ * space where others print a plain one, between the letters of a word as well
+ * as before a party's initials (`des\u00a0A S A A`), so it is no word gap;
+ * two or more are.
+ */
+const readSpacedLetters = (inlines: readonly Inline[]): Inline[] =>
+  readInlineLetterSpacing(
+    rewriteInlineWhitespace(inlines, (text) =>
+      text.replaceAll(LONE_NO_BREAK_SPACE, " "),
+    ),
+  );
+
 const pushBlock = (items: RisItem[], item: RisItem): void => {
-  if (item.type === "break") {
+  if (item.type === "break" || item.type === "table") {
     items.push(item);
     return;
   }
-  const inlines = normalizeInlineLayout(item.inlines);
+  // Spaced letters first: only the printed gaps tell a letter of a word from
+  // the next word (`z u   R e c h t`), and the layout pass evens them out.
+  const inlines = normalizeInlineLayout(readSpacedLetters(item.inlines));
   if (inlines.length > 0) {
     items.push({ ...item, inlines });
   }
@@ -334,8 +487,253 @@ const isBlockElement = (node: AnyNode): boolean => {
     type === "container" ||
     type === "heading" ||
     type === "paragraph" ||
+    type === "table" ||
     type === "break"
   );
+};
+
+const VISIBLE_BORDER_RE =
+  /border(?:-top|-bottom|-left|-right)?:\s*(?:solid|outset|inset|double|ridge|groove|dashed|dotted)/iu;
+
+const collectTableRows = (element: Element): Element[] => {
+  const rows: Element[] = [];
+  for (const child of element.children) {
+    if (!isTag(child)) {
+      continue;
+    }
+    if (child.name === "tr") {
+      rows.push(child);
+    } else if (
+      child.name === "thead" ||
+      child.name === "tbody" ||
+      child.name === "tfoot"
+    ) {
+      pushEach(rows, collectTableRows(child));
+    }
+  }
+  return rows;
+};
+
+const hasZeroHeight = (row: Element): boolean =>
+  attr(row, "height")?.trim() === "0";
+
+const printsNothing = (row: Element, reader: Reader): boolean =>
+  nonSpaceChars(
+    plainTextOf(
+      readInlineNodes(row.children, { ...reader, embeddedFiles: [] }),
+    ),
+  ) === "";
+
+/** The table's rows, without those that only set the column widths. */
+const collectPrintedRows = (table: Element, reader: Reader): Element[] =>
+  collectTableRows(table).filter((row, index, rows) => {
+    if (!hasZeroHeight(row)) {
+      return true;
+    }
+    if (!printsNothing(row, reader)) {
+      reader.zeroHeightRows.printed += 1;
+      return true;
+    }
+    if (index < rows.length - 1) {
+      reader.zeroHeightRows.kept += 1;
+      return true;
+    }
+    reader.zeroHeightRows.blank += 1;
+    return false;
+  });
+
+const parsePositiveSpan = (raw: string | undefined): number | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+  return parseIntegerToken(raw.trim(), { sign: "unsigned", min: 2 }).unwrapOr(
+    undefined,
+  );
+};
+
+const flattenTableIntoInlines = (
+  rows: readonly (readonly TableCell[])[],
+  target: Inline[],
+): void => {
+  for (const row of rows) {
+    let rowStarted = false;
+    for (const cell of row) {
+      if (cell.inlines.length === 0) {
+        continue;
+      }
+      if (target.length > 0) {
+        target.push(
+          rowStarted ? { type: "text", text: " " } : { type: "line-break" },
+        );
+      }
+      pushEach(target, cell.inlines);
+      rowStarted = true;
+    }
+  }
+};
+
+const readCellInlines = (cell: Element, reader: Reader): Inline[] => {
+  const cellItems: RisItem[] = [];
+  readRisBlocks(cell.children, reader, cellItems, {
+    listDepth: 0,
+    inTable: true,
+  });
+  const combined: Inline[] = [];
+  for (const item of cellItems) {
+    if (item.type === "break") {
+      continue;
+    }
+    if (item.type === "table") {
+      flattenTableIntoInlines(item.rows, combined);
+      continue;
+    }
+    if (combined.length > 0) {
+      combined.push({ type: "line-break" });
+    }
+    pushEach(combined, item.inlines);
+  }
+  return normalizeInlineLayout(combined);
+};
+
+const firstContentTypeIn = (element: Element): string | undefined => {
+  const direct = attr(element, "ct");
+  if (direct !== undefined) {
+    return direct;
+  }
+  for (const child of element.children) {
+    if (isTag(child)) {
+      const found = firstContentTypeIn(child);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+};
+
+const hasVisibleTableBorder = (
+  table: Element,
+  rows: readonly Element[],
+): boolean => {
+  if (VISIBLE_BORDER_RE.test(attr(table, "style") ?? "")) {
+    return true;
+  }
+  for (const row of rows) {
+    for (const child of row.children) {
+      if (!isTag(child)) {
+        continue;
+      }
+      if (child.name === "th") {
+        return true;
+      }
+      if (
+        child.name === "td" &&
+        VISIBLE_BORDER_RE.test(attr(child, "style") ?? "")
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+const isTableRowContainer = (name: string): boolean =>
+  name === "thead" || name === "tbody" || name === "tfoot";
+
+const collectLeadingCaptionsAndCheckTable = (
+  table: Element,
+): { captions: Element[]; hasLooseContent: boolean } => {
+  const captions: Element[] = [];
+  let sawRowOrSection = false;
+  for (const child of table.children) {
+    if (isWhitespaceText(child)) {
+      continue;
+    }
+    if (!isTag(child)) {
+      return { captions, hasLooseContent: true };
+    }
+    if (child.name === "colgroup" || child.name === "col") {
+      continue;
+    }
+    if (child.name === "caption" && !sawRowOrSection) {
+      captions.push(child);
+      continue;
+    }
+    if (child.name === "tr" || isTableRowContainer(child.name)) {
+      sawRowOrSection = true;
+      if (isTableRowContainer(child.name)) {
+        for (const grand of child.children) {
+          if (isWhitespaceText(grand)) {
+            continue;
+          }
+          if (!isTag(grand) || grand.name !== "tr") {
+            return { captions, hasLooseContent: true };
+          }
+        }
+      }
+      continue;
+    }
+    return { captions, hasLooseContent: true };
+  }
+  return { captions, hasLooseContent: false };
+};
+
+const readDataTable = (
+  table: Element,
+  rowEls: readonly Element[],
+  reader: Reader,
+):
+  | {
+      captions: Element[];
+      table: Extract<RisItem, { type: "table" }>;
+    }
+  | undefined => {
+  const { captions, hasLooseContent } =
+    collectLeadingCaptionsAndCheckTable(table);
+  if (hasLooseContent) {
+    return undefined;
+  }
+  if (!hasVisibleTableBorder(table, rowEls)) {
+    return undefined;
+  }
+  const rows: TableCell[][] = [];
+  let maxCols = 0;
+  for (const rowEl of rowEls) {
+    const cells: TableCell[] = [];
+    for (const child of rowEl.children) {
+      if (isWhitespaceText(child)) {
+        continue;
+      }
+      if (!isTag(child) || (child.name !== "td" && child.name !== "th")) {
+        return undefined;
+      }
+      const inlines = readCellInlines(child, reader);
+      const colSpan = parsePositiveSpan(attr(child, "colspan"));
+      const rowSpan = parsePositiveSpan(attr(child, "rowspan"));
+      cells.push({
+        inlines,
+        plainText: plainTextOf(inlines),
+        ...(colSpan === undefined ? {} : { colSpan }),
+        ...(rowSpan === undefined ? {} : { rowSpan }),
+        ...(child.name === "th" ? { header: true as const } : {}),
+      });
+    }
+    if (cells.length > 0) {
+      maxCols = Math.max(maxCols, cells.length);
+      rows.push(cells);
+    }
+  }
+  if (rows.length < 2 || maxCols < 2) {
+    return undefined;
+  }
+  return {
+    captions,
+    table: {
+      type: "table",
+      contentType: firstContentTypeIn(table),
+      rows,
+    },
+  };
 };
 
 /**
@@ -349,13 +747,64 @@ const holdsBlock = (node: Element): boolean =>
       (isTag(child) && specOf(child.name) === undefined && holdsBlock(child)),
   );
 
+const TYPED_LIST_CONTAINERS = new Set([
+  "ziffernliste",
+  "literaliste",
+  "aufzaehlung",
+  "strichliste",
+]);
+
+const MAX_LIST_DEPTH = 4 satisfies ParagraphListDepth;
+
+const clampListDepth = (depth: number): ParagraphListDepth => {
+  if (depth <= 1) {
+    return 1;
+  }
+  if (depth === 2) {
+    return 2;
+  }
+  if (depth === 3) {
+    return 3;
+  }
+  return MAX_LIST_DEPTH;
+};
+
+/** A printed list level; `0` and a leading zero state none. */
+const LIST_LEVEL_RE = /^[1-9]\d*$/u;
+
+const childListDepth = (node: Element, currentDepth: number): number => {
+  if (!TYPED_LIST_CONTAINERS.has(node.name)) {
+    return currentDepth;
+  }
+  const level = attr(node, "ebene");
+  if (level === undefined || !LIST_LEVEL_RE.test(level)) {
+    return currentDepth + 1;
+  }
+  // A level too large to count is as deep as a list goes.
+  return parseIntegerToken(level, { sign: "unsigned" }).unwrapOr(
+    MAX_LIST_DEPTH,
+  );
+};
+
+type ReadBlockContext = {
+  readonly listDepth: number;
+  readonly inTable: boolean;
+};
+
+const ROOT_BLOCK_CONTEXT: ReadBlockContext = {
+  listDepth: 0,
+  inTable: false,
+};
+
 // Inline content outside any paragraph element is one paragraph until a
 // block element or a break ends it, so `vor <b>mitten</b> nach` stays one run.
 const readRisBlocks = (
   nodes: readonly AnyNode[],
   reader: Reader,
   items: RisItem[],
+  context: ReadBlockContext = ROOT_BLOCK_CONTEXT,
 ): void => {
+  const { listDepth, inTable } = context;
   let run: AnyNode[] = [];
   const flushRun = (): void => {
     if (run.length === 0) {
@@ -366,6 +815,7 @@ const readRisBlocks = (
       element: "text",
       contentType: undefined,
       layout: undefined,
+      ...(inTable ? { fromTable: true as const } : {}),
       inlines: readInlineNodes(run, reader),
     });
     run = [];
@@ -382,7 +832,7 @@ const readRisBlocks = (
       reader.unknown.add(node.name);
       if (holdsBlock(node)) {
         flushRun();
-        readRisBlocks(node.children, reader, items);
+        readRisBlocks(node.children, reader, items, context);
         continue;
       }
     }
@@ -393,7 +843,38 @@ const readRisBlocks = (
       }
       case "container": {
         flushRun();
-        readRisBlocks(node.children, reader, items);
+        readRisBlocks(node.children, reader, items, {
+          listDepth: childListDepth(node, listDepth),
+          inTable,
+        });
+        break;
+      }
+      case "table": {
+        flushRun();
+        const savedEmbeddedCount = reader.embeddedFiles.length;
+        const rowEls = collectPrintedRows(node, reader);
+        const savedZeroHeightRows = { ...reader.zeroHeightRows };
+        const tableResult = readDataTable(node, rowEls, reader);
+        if (tableResult === undefined) {
+          reader.embeddedFiles.length = savedEmbeddedCount;
+          reader.zeroHeightRows = savedZeroHeightRows;
+          reader.layoutTables += 1;
+          readRisBlocks(node.children, reader, items, {
+            listDepth,
+            inTable: true,
+          });
+        } else {
+          for (const caption of tableResult.captions) {
+            pushBlock(items, {
+              type: "paragraph",
+              element: "absatz",
+              contentType: tableResult.table.contentType,
+              layout: undefined,
+              inlines: readInlineNodes(caption.children, reader),
+            });
+          }
+          pushBlock(items, tableResult.table);
+        }
         break;
       }
       case "break": {
@@ -412,6 +893,14 @@ const readRisBlocks = (
       case "paragraph": {
         flushRun();
         const element = node.name;
+        const marginNumber =
+          element === "absatz" && !inTable
+            ? extractTabMarginNumber(node.children)
+            : undefined;
+        const itemListDepth =
+          element === "listelem"
+            ? clampListDepth(Math.max(1, listDepth))
+            : undefined;
         pushBlock(items, {
           type: "paragraph",
           element:
@@ -420,6 +909,9 @@ const readRisBlocks = (
               : "absatz",
           contentType: attr(node, "ct"),
           layout: attr(node, "typ"),
+          ...(marginNumber === undefined ? {} : { marginNumber }),
+          ...(itemListDepth === undefined ? {} : { listDepth: itemListDepth }),
+          ...(inTable ? { fromTable: true as const } : {}),
           inlines: readInlineNodes(node.children, reader),
         });
         break;
@@ -446,13 +938,20 @@ const readRisBlocks = (
 
 /** Read the children of a `nutzdaten` element as printed units. */
 export const readRisContent = (content: Element): RisReading => {
-  const reader: Reader = { unknown: new Set(), embeddedFiles: [] };
+  const reader: Reader = {
+    unknown: new Set(),
+    embeddedFiles: [],
+    layoutTables: 0,
+    zeroHeightRows: { blank: 0, kept: 0, printed: 0 },
+  };
   const items: RisItem[] = [];
   readRisBlocks(content.children, reader, items);
   return {
     items,
     embeddedFiles: reader.embeddedFiles,
     unknownElements: [...reader.unknown],
+    layoutTables: reader.layoutTables,
+    zeroHeightRows: reader.zeroHeightRows,
   };
 };
 
@@ -510,9 +1009,9 @@ const surplusChars = (left: string, right: string): number => {
 
 /**
  * Compare the non-space characters the publisher printed (text, and what its
- * empty character elements print) with those `items` carry. A difference is
- * a typed marker for the caller to store beside the decision, never a
- * reason to withhold it.
+ * empty character elements print) with those `items` carry. A difference is a
+ * typed marker so the ingestion adapter refuses the decision rather than
+ * storing lost or duplicated text.
  */
 export const risTextFidelity = (
   content: Element,
@@ -524,8 +1023,47 @@ export const risTextFidelity = (
   }
   let read = "";
   for (const item of items) {
-    if (item.type !== "break") {
+    if (item.type === "table") {
+      for (const row of item.rows) {
+        for (const cell of row) {
+          read += inlineNonSpace(cell.inlines);
+        }
+      }
+    } else if (item.type !== "break") {
       read += inlineNonSpace(item.inlines);
+    }
+  }
+  return orderedFidelity(printed, read);
+};
+
+/**
+ * Compare the publisher's printed non-space characters against the final
+ * document blocks (restoring stripped margin-number prefixes), so any word
+ * loss or doubling after line-wrapping or margin-number extraction is caught.
+ */
+export const risBlocksTextFidelity = (
+  content: Element,
+  blocks: readonly Block[],
+  strippedPrefixes: ReadonlyMap<number, string>,
+): DecisionTextFidelity | undefined => {
+  let printed = "";
+  for (const child of content.children) {
+    printed += sourceNonSpace(child);
+  }
+  let read = "";
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "table") {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          read += inlineNonSpace(cell.inlines);
+        }
+      }
+    } else if (block.type === "paragraph") {
+      read +=
+        nonSpaceChars(strippedPrefixes.get(index) ?? "") +
+        inlineNonSpace(block.inlines);
+    } else if (block.type === "heading") {
+      read += inlineNonSpace(block.inlines);
     }
   }
   return orderedFidelity(printed, read);

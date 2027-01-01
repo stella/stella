@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import { LIMITS } from "@/api/lib/limits";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { answeredInCloud } from "@/api/tests/helpers/law-suggestions";
@@ -72,6 +73,7 @@ describe("proposals prompted by a change in the law", () => {
             previously: input.evidence.previously,
             now: input.evidence.now,
             inForce: input.evidence.inForce,
+            ...inlineScriptWarning({ powerOnLine: false }),
             lines: [citation, original],
           }),
         );
@@ -87,6 +89,251 @@ describe("proposals prompted by a change in the law", () => {
         .join("\r\n"),
       summary,
       execution: answeredInCloud(null).value.execution,
+    });
+  });
+
+  test.each([
+    {
+      at: "the new wording",
+      now: "Do 30 dnů, nejvýše 3 × 106 Bq.",
+      power: true,
+    },
+    {
+      at: "the earlier wording",
+      now: "Odvolání se podává do 30 dnů.",
+      previously: "1 bar = 105 Pa",
+      power: true,
+    },
+    { at: "neither wording", now: "Nejvýše 25 m2.", power: false },
+  ])(
+    "a power in $at: the prompt notes it",
+    async ({ now, power, previously }) => {
+      const prompts: string[] = [];
+      const result = await draftSkillLawProposal(
+        {
+          ...input,
+          evidence: {
+            ...input.evidence,
+            now,
+            previously: previously ?? input.evidence.previously,
+          },
+        },
+        async ({ prompt }) => {
+          prompts.push(prompt);
+          return await Promise.resolve(
+            answeredInCloud({ replacements: [revised], summary }),
+          );
+        },
+      );
+      expect(result.isOk()).toBe(true);
+      expect(prompts.map((prompt): unknown => JSON.parse(prompt))).toEqual([
+        expect.objectContaining(inlineScriptWarning({ powerOnLine: power })),
+      ]);
+    },
+  );
+
+  test.each([
+    "3 × 106 Bq",
+    "3 × 10⁶ Bq",
+    "3 x 10^6 Bq",
+    "106 Bq",
+    "3 000 000 Bq",
+    "3.000.000 Bq",
+    "3000000 Bq",
+    "3e6 Bq",
+    "3 mil. Bq",
+  ])(
+    "an answer that writes the power as %s keeps that line and says so",
+    async (written) => {
+      const result = await draftSkillLawProposal(
+        {
+          ...input,
+          body: `${original}\n${original}`,
+          passages: [1, 2].map(
+            (line) => `L${line}:${original.indexOf("§") + 1}`,
+          ),
+          evidence: { ...input.evidence, now: "Lhůta 30 dnů, do 3 × 106 Bq." },
+        },
+        answer({
+          replacements: [`Nejvýše ${written} podle ${citation}`, revised],
+          summary,
+        }),
+      );
+      const draft = result.unwrap("valid proposal");
+      expect(draft.body).toBe(`${original}\n${revised}`);
+      expect(draft.summary).toStartWith(`${summary} Řádek`);
+      expect(draft.summary).toContain("ověřte v úředním znění");
+    },
+  );
+
+  test("a number the new wording also states outside its power passes", async () => {
+    const next = `Lhůta činí 30 dnů od úhrady 250 Kč podle ${citation}`;
+    const told = "Od 1. 1. 2099 je lhůta podle § 204 místo 15 dnů 30 dnů.";
+    const result = await draftSkillLawProposal(
+      {
+        ...input,
+        evidence: {
+          ...input.evidence,
+          now: "Lhůta je 30 dnů od úhrady 250 Kč, do 3 × 106 Bq.",
+        },
+      },
+      answer({ replacements: [next], summary: told }),
+    );
+    expect(result.unwrap("valid proposal")).toMatchObject({
+      body: next,
+      summary: told,
+    });
+  });
+
+  test.each([
+    { now: "Nejvýše 5 × 105 až 106 KTJ/ml.", line: "Nejvýše 106 KTJ/ml" },
+    { now: "Od 3 × 105 do 107 buněk.", line: "Do 107 buněk" },
+  ])("a second power in $now is not taken for a number", async (given) => {
+    const result = await draftSkillLawProposal(
+      { ...input, evidence: { ...input.evidence, now: given.now } },
+      answer({ replacements: [`${given.line} podle ${citation}`], summary }),
+    );
+    expect(result).toMatchObject({ error: { reason: "figure_unclear" } });
+  });
+
+  test.each([
+    { stored: "summary", told: "Limit je nově 106 Bq.", transitional: null },
+    { stored: "summary", told: "Limit je 3 000 000 Bq.", transitional: null },
+    { stored: "transitional text", transitional: "Dosud 2 × 106 Bq." },
+  ])(
+    "a $stored with a figure to look at is not stored",
+    async ({ told = summary, transitional }) => {
+      const result = await draftSkillLawProposal(
+        {
+          ...input,
+          evidence: {
+            ...input.evidence,
+            now: "Lhůta 30 dnů, do 3 × 106 Bq.",
+            transitional,
+          },
+        },
+        answer({ replacements: [revised], summary: told }),
+      );
+      expect(result).toMatchObject({ error: { reason: "figure_unclear" } });
+    },
+  );
+
+  test.each([
+    { case: "kept by the check", line: `Do 3 000 000 Bq podle ${citation}` },
+    { case: "left by the model", line: original },
+  ])("a figure to look at is not an unchanged law: $case", async ({ line }) => {
+    const result = await draftSkillLawProposal(
+      { ...input, evidence: { ...input.evidence, now: "Do 3 × 106 Bq." } },
+      answer({ replacements: [line], summary }),
+    );
+    expect(result).toMatchObject({ error: { reason: "figure_unclear" } });
+  });
+
+  test("a power the line already held does not hold its change back", async () => {
+    const held = `Do 3 × 106 Bq činí lhůta 15 dnů podle ${citation}`;
+    const changed = held.replace("15", "30");
+    const result = await draftSkillLawProposal(
+      {
+        ...input,
+        body: held,
+        passages: [`L1:${held.indexOf("§") + 1}`],
+        evidence: { ...input.evidence, now: "Lhůta 30 dnů, do 3 × 106 Bq." },
+      },
+      answer({ replacements: [changed], summary }),
+    );
+    expect(result.unwrap("valid proposal")).toMatchObject({
+      body: changed,
+      summary,
+    });
+  });
+
+  test("a power in the wording that ended is not told as a number", async () => {
+    const evidence = {
+      ...input.evidence,
+      now: "Limit se zrušuje.",
+      previously: "Nejvýše 3 × 106 Bq.",
+    };
+    const told = await draftSkillLawProposal(
+      { ...input, evidence },
+      answer({
+        replacements: [`Dřívější limit 106 Bq podle ${citation} odpadl`],
+        summary: "Zrušen dřívější limit 106 Bq.",
+      }),
+    );
+    expect(told).toMatchObject({ error: { reason: "figure_unclear" } });
+
+    const next = `Limit podle ${citation} odpadl`;
+    const plain = await draftSkillLawProposal(
+      { ...input, evidence },
+      answer({ replacements: [next], summary }),
+    );
+    expect(plain.unwrap("valid proposal")).toMatchObject({
+      body: next,
+      summary,
+    });
+  });
+
+  test.each([
+    "3. 7. 2099",
+    "03.07.2099",
+    "3. července 2099",
+    "3. VII. 2099",
+    "3 July 2099",
+    "July 3, 2099",
+    "2099-07-03",
+  ])(
+    "the day a wording takes effect is no doubtful number: %s",
+    async (day) => {
+      const next = `Od ${day} činí lhůta 30 dnů podle ${citation}`;
+      const draft = async (line: string, told: string) =>
+        await draftSkillLawProposal(
+          {
+            ...input,
+            evidence: {
+              ...input.evidence,
+              inForce: "2099-07-03",
+              now: "Lhůta 30 dnů, do 3 × 106 Bq.",
+            },
+          },
+          answer({ replacements: [line], summary: told }),
+        );
+      const dated = `Platí od ${day}.`;
+      expect((await draft(next, dated)).unwrap("valid proposal")).toMatchObject(
+        {
+          body: next,
+          summary: dated,
+        },
+      );
+      // The day excuses itself, never a factor that equals one of its numbers.
+      const factor = await draft(
+        `Nejvýše 3 Bq od ${day} podle ${citation}`,
+        summary,
+      );
+      expect(factor).toMatchObject({ error: { reason: "figure_unclear" } });
+      const since = await draft(
+        `Nejvýše 3 from 2099 podle ${citation}`,
+        summary,
+      );
+      expect(since).toMatchObject({ error: { reason: "figure_unclear" } });
+    },
+  );
+
+  test("the two wordings are read apart", async () => {
+    const next = `Do 10 dnů podle ${citation}`;
+    const result = await draftSkillLawProposal(
+      {
+        ...input,
+        evidence: {
+          ...input.evidence,
+          now: "Nejvýše 3 × 105 Bq, lhůta 10",
+          previously: "(1) Staré znění.",
+        },
+      },
+      answer({ replacements: [next], summary }),
+    );
+    expect(result.unwrap("valid proposal")).toMatchObject({
+      body: next,
+      summary,
     });
   });
 

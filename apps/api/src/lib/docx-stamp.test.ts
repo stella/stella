@@ -4,13 +4,15 @@ import * as fc from "fast-check";
 import { SaxesParser } from "saxes";
 import * as slimdom from "slimdom";
 
-import { VERIFICATION_CODE_ALPHABET } from "@stll/api-contract";
+import {
+  DESKTOP_EDIT_FILE_TYPE_CONFIG,
+  VERIFICATION_CODE_ALPHABET,
+} from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@/api/lib/desktop-edit-file-types";
 import {
   extractStamp,
   injectStamp,

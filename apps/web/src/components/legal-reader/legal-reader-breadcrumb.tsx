@@ -10,6 +10,7 @@ import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 
 import { ReaderBreadcrumb } from "./reader-breadcrumb";
 import { readerBreadcrumbPaths } from "./reader-breadcrumb-paths";
+import type { ReaderDocumentKind } from "./reader-breadcrumb-paths";
 import { observeReaderBreadcrumb } from "./reader-breadcrumb-scroll";
 import { readerContents } from "./reader-contents.logic";
 import type {
@@ -19,6 +20,7 @@ import type {
 
 type LegalReaderBreadcrumbProps = {
   blocks: readonly Block[];
+  documentKind: ReaderDocumentKind;
   content: HTMLElement | null;
   analysis?: ReaderAnalysisOutline | undefined;
   viewport: HTMLElement | null;
@@ -32,11 +34,12 @@ const NO_TRAIL: ReaderTrail = { type: "document", segments: [] };
 
 export const LegalReaderBreadcrumb = ({
   blocks,
+  documentKind,
   content,
   analysis,
   viewport,
 }: LegalReaderBreadcrumbProps) => {
-  const headings = readerBreadcrumbPaths(blocks);
+  const headings = readerBreadcrumbPaths(blocks, documentKind);
   const contents = readerContents({
     anchorOrder: blocks.map(({ anchorId }) => anchorId),
     headings,

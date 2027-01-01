@@ -53,16 +53,12 @@ type HeadingLines = {
  */
 const headingTextLines = (
   block: HeadingBlock,
-  numbering: ProvisionNumbering,
+  numbering: ProvisionNumbering | undefined,
 ): string[] => {
   const text =
-    numbering === "raised"
-      ? // The search text keeps a raised index apart from the number before it.
-        provisionNumberText(
-          flattenInlineText(block.inlines, "search"),
-          numbering,
-        )
-      : inlinesToPlainText(block.inlines);
+    numbering === undefined
+      ? inlinesToPlainText(block.inlines)
+      : provisionNumberText(flattenInlineText(block.inlines, "law"), numbering);
   return textWithGapEllipsis(placeGaps(text, [block])).split("\n");
 };
 
@@ -98,7 +94,7 @@ export const headingCase = (text: string): string => {
 
 const headingLines = (
   block: HeadingBlock,
-  numbering: ProvisionNumbering,
+  numbering: ProvisionNumbering | undefined,
 ): HeadingLines | null => {
   const raw = headingTextLines(block, numbering);
   const designationIndex = provisionHeadingLine(block)?.index ?? -1;
@@ -126,7 +122,7 @@ const headingLines = (
 
 export const outlineFromHeadings = (
   blocks: readonly Block[],
-  numbering: ProvisionNumbering = "plain",
+  numbering?: ProvisionNumbering,
 ): OutlineItem[] => {
   const headings = blocks.filter((block) => block.type === "heading");
   const depthByLevel = new Map(
@@ -281,7 +277,7 @@ export type ProvisionDesignation = {
  */
 const designationPattern = (numbering: ProvisionNumbering): RegExp =>
   new RegExp(
-    String.raw`^(§|[cč]l|art|par)\.?\s*(${PROVISION_NUMBER_SOURCE[numbering]})`,
+    String.raw`^(§|[cč]l|art|par)\.?\s*(${PROVISION_NUMBER_SOURCE[numbering]}(?:\^[a-z]+)?)`,
     "iu",
   );
 

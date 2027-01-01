@@ -295,3 +295,59 @@ test("copy preview scrolls the whole citation and stays open while it scrolls", 
   ).not.toBeNull();
   expect(document.getSelection()?.toString()).toBe(SELECTED_TEXT);
 });
+
+test("a copied statute preserves each cell and the publisher's raised signs", () => {
+  const root = document.createElement("article");
+  root.innerHTML =
+    "<h4>§ 5a</h4><table><tr><td>10<sup>6</sup></td><td><sup>222</sup>Rn</td><td>10<sup><b>−6</b></sup></td></tr></table><p>CO<sub>2</sub> Art. 18<sup>3a</sup> note<sup data-script-role='note-mark'>1)</sup> 2026<sup data-script-role='note-mark'>3)</sup></p>";
+  const range = document.createRange();
+  range.selectNodeContents(root);
+  expect(cleanSelectionText(range, "statute")).toBe(
+    "§ 5a\n10^6\n222Rn\n10^-6\nCO2 Art. 18^3a note1) 2026 3)",
+  );
+  expect(cleanSelectionText(range, "decision")).toContain(
+    "10^-6\nCO2 Art. 183a",
+  );
+  expect(root.querySelector("td")?.textContent).toBe("106");
+});
+
+test("a copied statute keeps a linked note call apart from its number", () => {
+  const root = document.createElement("div");
+  root.innerHTML =
+    "<p>Nr. 1782/2003<a href='#note-E0002'><sup>(2)</sup></a> 10<a href='#art_6'><sup>6</sup></a></p>";
+  const range = document.createRange();
+  range.selectNodeContents(root);
+  expect(cleanSelectionText(range, "statute")).toBe("Nr. 1782/2003 (2) 10^6");
+});
+
+test.each(["copy", "dragstart"])(
+  "a native %s exports the selected power as text",
+  async (eventName) => {
+    const { view } = await openCopyMenu(100);
+    const passage = view.getByText(SELECTED_TEXT);
+    passage.innerHTML = "10<sup>−6</sup> Bq";
+    const range = document.createRange();
+    range.selectNodeContents(passage);
+    const selection = document.getSelection();
+    await act(async () => {
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    });
+    const transfer = new DataTransfer();
+    const event =
+      eventName === "copy"
+        ? new ClipboardEvent(eventName, {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: transfer,
+          })
+        : new Event(eventName, { bubbles: true });
+    if (eventName === "dragstart") {
+      Object.defineProperty(event, "dataTransfer", { value: transfer });
+    }
+    await act(async () => {
+      passage.dispatchEvent(event);
+    });
+    expect(transfer.getData("text/plain")).toBe("10^-6 Bq");
+  },
+);

@@ -773,7 +773,7 @@ const renderInline = ({
       });
     }
     return (
-      <sup key={key}>
+      <sup key={key} data-script-role={node.role}>
         {renderInlineChildren({ children: node.children, context, offset })}
       </sup>
     );

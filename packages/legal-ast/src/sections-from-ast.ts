@@ -1,3 +1,4 @@
+// parser-output-unchanged: only tables carrying role "holding" join the ruling section; existing parsers emit no such table.
 // parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: a section holding the opening formula is the header, as it was when the formula carried the intro role; no other section changes.
 // parser-output-unchanged: document-tail callers retain their section behavior; HU explicitly opts into anchored notes
@@ -87,8 +88,9 @@ export const sectionsFromAst = (
 type BlockKind = "body" | "ruling";
 
 const blockKind = (block: Block): BlockKind =>
-  block.type === "paragraph" &&
-  (block.role === "holding" || block.role === "signature")
+  (block.type === "paragraph" &&
+    (block.role === "holding" || block.role === "signature")) ||
+  (block.type === "table" && block.role === "holding")
     ? "ruling"
     : "body";
 
@@ -102,7 +104,11 @@ const sectionType = (
   previous: DecisionSectionType | undefined,
 ): DecisionSectionType => {
   const hasRole = (role: string): boolean =>
-    blocks.some((block) => block.type === "paragraph" && block.role === role);
+    blocks.some(
+      (block) =>
+        (block.type === "paragraph" || block.type === "table") &&
+        block.role === role,
+    );
 
   if (hasRole("holding")) {
     return "ruling";

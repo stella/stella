@@ -1,4 +1,4 @@
-import { Panic, panic, Result } from "better-result";
+import { Panic, Result } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -12,7 +12,6 @@ import {
   compareScannedDocx,
   resolveScannedTrackedChanges,
 } from "@/api/lib/file-scan/document-parsers";
-import { logger } from "@/api/lib/observability/logger";
 import * as observation from "@/api/lib/observability/observe-failure";
 import { withTimeout } from "@/api/lib/with-timeout";
 import {
@@ -22,7 +21,6 @@ import {
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
-const JOIN = "A facing insertion is a pending change with joins.";
 const source = async () =>
   testScannedFile({
     mimeType: DOCX_MIME_TYPE,
@@ -67,120 +65,42 @@ test.each([false, true])(
   },
 );
 
-test("a joined insertion is retried from the original input and verified after serialization", async () => {
+test("a failed decision returns the comparison guidance", async () => {
   const file = await source();
-  const single = spyOn(FolioDocxReviewer.prototype, "rejectChange");
-  const all = spyOn(
-    FolioDocxReviewer.prototype,
-    "rejectAll",
-  ).mockImplementationOnce(function (this: FolioDocxReviewer) {
-    this.acceptAll();
-    return panic(JOIN);
-  });
-  try {
-    const output = await resolveScannedTrackedChanges(file, "reject");
-    if (Result.isError(output)) {
-      throw output.error;
-    }
-    const saved = await FolioDocxReviewer.fromBuffer(output.value.file.bytes);
-    expect(saved.getChanges()).toHaveLength(0);
-    expect(
-      saved
-        .snapshot()
-        .blocks.filter(isFolioAIContentBlock)
-        .map((block) => block.text)
-        .join(""),
-    ).toBe("Kept");
-    expect(single).toHaveBeenCalledTimes(2);
-    expect(all).toHaveBeenCalledTimes(1);
-    expect(
-      (await FolioDocxReviewer.fromBuffer(file.bytes)).getChanges(),
-    ).toHaveLength(2);
-  } finally {
-    all.mockRestore();
-    single.mockRestore();
-  }
-});
-
-test.each([JOIN, "Other failure"])(
-  "a failed decision returns the existing comparison guidance for %s",
-  async (message) => {
-    const file = await source();
-    const original = new Panic({ message });
-    const log = spyOn(logger, "warn").mockImplementation(() => undefined);
-    const report = spyOn(observation, "observeFailure").mockImplementation(
-      () => undefined,
-    );
-    const all = spyOn(
-      FolioDocxReviewer.prototype,
-      "rejectAll",
-    ).mockImplementationOnce(() => {
-      throw original;
-    });
-    const single = spyOn(
-      FolioDocxReviewer.prototype,
-      "rejectChange",
-    ).mockReturnValue(false);
-    try {
-      const result = await compareDocxBuffers({
-        author: "Reviewer",
-        base: { file, trackedChanges: "reject" },
-        target: { file, trackedChanges: "keep" },
-        granularity: "word",
-        mode: "strict",
-        signal: new AbortController().signal,
-        timestamp: "2026-01-01T00:00:00Z",
-      });
-      expect(Result.isError(result) && result.error).toMatchObject({
-        code: "tracked_change_resolution_failed",
-        hint: expect.stringContaining("keep"),
-      });
-      expect(report.mock.calls[0]?.[0]).toBe(original);
-      expect(single).toHaveBeenCalledTimes(message === JOIN ? 2 : 0);
-      if (message === JOIN) {
-        expect(log).toHaveBeenCalledWith(
-          "document_comparison.individual_rejection",
-        );
-      } else {
-        expect(log).not.toHaveBeenCalledWith(
-          "document_comparison.individual_rejection",
-        );
-      }
-    } finally {
-      log.mockRestore();
-      report.mockRestore();
-      all.mockRestore();
-      single.mockRestore();
-    }
-  },
-);
-
-test("a second engine failure returns the original refusal to the caller", async () => {
-  const file = await source();
-  const original = new Panic({ message: JOIN });
+  const original = new Panic({ message: "Refused" });
+  const report = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
   const all = spyOn(
     FolioDocxReviewer.prototype,
     "rejectAll",
   ).mockImplementationOnce(() => {
     throw original;
   });
-  const single = spyOn(
-    FolioDocxReviewer.prototype,
-    "rejectChange",
-  ).mockImplementationOnce(() => panic("Individual rejection failed"));
   try {
-    const result = await resolveScannedTrackedChanges(file, "reject");
-    expect(Result.isError(result) && result.error).toBe(original);
-    expect(single).toHaveBeenCalledTimes(1);
+    const result = await compareDocxBuffers({
+      author: "Reviewer",
+      base: { file, trackedChanges: "reject" },
+      target: { file, trackedChanges: "keep" },
+      granularity: "word",
+      mode: "strict",
+      signal: new AbortController().signal,
+      timestamp: "2026-01-01T00:00:00Z",
+    });
+    expect(Result.isError(result) && result.error).toMatchObject({
+      code: "tracked_change_resolution_failed",
+      hint: expect.stringContaining("keep"),
+    });
+    expect(report.mock.calls[0]?.[0]).toBe(original);
   } finally {
-    single.mockRestore();
+    report.mockRestore();
     all.mockRestore();
   }
 });
 
 test("a refusal is reported before the other input finishes opening", async () => {
   const file = await source();
-  const original = new Panic({ message: JOIN });
+  const original = new Panic({ message: "Refused" });
   const report = spyOn(observation, "observeFailure").mockImplementation(
     () => undefined,
   );
@@ -256,7 +176,7 @@ test("a disposition that refuses after the comparison deadline is not reported",
           if (disposition === "reject") {
             expire();
           }
-          return Result.err(new Panic({ message: JOIN }));
+          return Result.err(new Panic({ message: "Refused" }));
         },
       },
     );

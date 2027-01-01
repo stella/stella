@@ -11,13 +11,17 @@ import {
 import { eq } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
+import { DAY_IN_MS } from "@stll/time";
 
 import { user } from "@/api/db/auth-schema";
 import { accountExports } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { AccountExportArchiveError } from "@/api/lib/account-export/archive";
 import type { AccountExportDataDb } from "@/api/lib/account-export/pages";
-import { processAccountExport } from "@/api/lib/account-export/queue";
+import {
+  processAccountExport,
+  recoverAccountExport,
+} from "@/api/lib/account-export/queue";
 import type { AccountExportProcessDeps } from "@/api/lib/account-export/queue";
 import {
   canReclaimAccountExportAttempt,
@@ -27,7 +31,7 @@ import {
   requestAccountExport,
 } from "@/api/lib/account-export/store";
 import type { AccountExportDb } from "@/api/lib/account-export/store";
-import { deleteS3Keys } from "@/api/lib/files/utils";
+import { deleteS3Keys, S3Error } from "@/api/lib/files/utils";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -125,6 +129,37 @@ const archives = () =>
     key.replace(`${envBase.S3_BUCKET}/`, ""),
   );
 
+/** One pass of the sweep over the export; what it failed with, if it did. */
+const sweep = async (id: string): Promise<unknown> => {
+  const [row] = await database
+    .select()
+    .from(accountExports)
+    .where(eq(accountExports.id, id));
+  return await recoverAccountExport({
+    row: row ?? panic("The export has no row"),
+    db: workerDb(),
+    signal: new AbortController().signal,
+  }).then(
+    () => null,
+    (error: unknown) => error,
+  );
+};
+
+const endAvailability = async (id: string) => {
+  await database
+    .update(accountExports)
+    .set({ expiresAt: dbClock.fromNow(-1000) })
+    .where(eq(accountExports.id, id));
+};
+
+/** Past the time in which an upload of any attempt can still arrive. */
+const endAttempts = async (id: string) => {
+  await database
+    .update(accountExports)
+    .set({ updatedAt: dbClock.fromNow(-DAY_IN_MS) })
+    .where(eq(accountExports.id, id));
+};
+
 describe("account export worker", () => {
   test("a finished export is ready with its archive, and running it again changes nothing", async () => {
     const id = await requestedExport();
@@ -201,6 +236,56 @@ describe("account export worker", () => {
     const ready = await stored(id);
     expect(ready.status).toBe("ready");
     expect(archives()).toEqual([ready.objectKey ?? ""]);
+  });
+
+  test("the sweep deletes an archive at its end and leaves the key of an earlier attempt for later", async () => {
+    const id = await requestedExport();
+    let earlierKey = "";
+    await work(id, {
+      build: async (options) => {
+        earlierKey = options.objectKey;
+        return await publishAndFail(options);
+      },
+    });
+    expect(await work(id, {})).toEqual({ failure: null, reported: [] });
+    const published = await stored(id);
+
+    expect(await sweep(id)).toBeNull();
+    expect(archives()).toEqual([published.objectKey ?? ""]);
+
+    await endAvailability(id);
+    // The upload of the failed attempt arrives only now.
+    store.put(envBase.S3_BUCKET, earlierKey, "late", "application/zip");
+    expect(await sweep(id)).toBeNull();
+
+    expect(await stored(id)).toMatchObject({
+      status: "expired",
+      objectKey: null,
+    });
+    expect(archives()).toEqual([earlierKey]);
+
+    await endAttempts(id);
+    expect(await sweep(id)).toBeNull();
+    expect(archives()).toEqual([]);
+  });
+
+  test("an archive storage did not delete at its end goes with a later sweep", async () => {
+    const id = await requestedExport();
+    await work(id, {});
+    const { objectKey } = await stored(id);
+    await endAvailability(id);
+    store.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
+
+    expect(await sweep(id)).toBeInstanceOf(S3Error);
+    expect(await stored(id)).toMatchObject({
+      status: "expired",
+      objectKey: null,
+    });
+    expect(archives()).toEqual([objectKey ?? ""]);
+
+    await endAttempts(id);
+    expect(await sweep(id)).toBeNull();
+    expect(archives()).toEqual([]);
   });
 
   test("an attempt whose time is already over does not begin to build", async () => {

@@ -61,8 +61,12 @@ import {
   isCalculableProperty,
   propertyAppliesToKinds,
 } from "@/lib/workspaces/calculations";
-// -- Auto-scrolling board container with forgiving column drop --
 import { COLUMN_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
+// -- Auto-scrolling board container with forgiving column drop --
+import {
+  usePendingEntityDeletes,
+  visibleEntityRows,
+} from "@/lib/workspaces/entity-deletion-store";
 import {
   updateKanbanPlacementRequest,
   upsertFieldRequest,
@@ -1265,9 +1269,10 @@ const KanbanGroupColumn = ({
     }),
   );
   const columnView = queryView(query);
+  const pendingDeletes = usePendingEntityDeletes(workspaceId);
   const queryData = columnView.type === "items" ? columnView.items : undefined;
   const entities = queryData
-    ? queryData.pages.flatMap((page) => page.entities)
+    ? visibleEntityRows(queryData.pages, pendingDeletes)
     : [];
 
   // A column whose page is on its way stands with its header and card

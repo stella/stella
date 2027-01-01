@@ -20,8 +20,7 @@ import {
 import { routes } from "@/api/http/route";
 import { resolveRateLimitClientAddress } from "@/api/lib/client-ip";
 import { defineEndpoint } from "@/api/lib/endpoints";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 const publicFeedback = defineEndpoint.public(
   {
@@ -48,6 +47,6 @@ export const feedbackRoute = routes(
   { "/": { POST: createFeedbackReport } },
   {
     prefix: "/v1/feedback",
-    middleware: [rateLimit(createStandardApiRateLimitOptions())],
+    middleware: [createStandardApiBudget()],
   },
 );

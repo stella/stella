@@ -16,6 +16,7 @@ import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { screenStyles } from "@/components/empty-state-screen";
+import { useKeptDictations } from "@/components/kept-dictations";
 import {
   linkedFormAction,
   useLinkedScreen,
@@ -53,7 +54,10 @@ const SaveScanForm = ({ source }: { source: AccessTokenSource }) => {
   const navigation = useNavigation();
   const { end } = useSession();
   const changed = useChanged();
+  const kept = useKeptDictations();
   const params = useLocalSearchParams<{
+    /** The kept dictation whose text this is, which the matter then has. */
+    keptId?: string;
     matterId?: string;
     /** The file's type; a scan is always a PDF. */
     mimeType?: string;
@@ -120,6 +124,9 @@ const SaveScanForm = ({ source }: { source: AccessTokenSource }) => {
       });
       if (Result.isOk(uploaded)) {
         changed("documents");
+        if (params.keptId !== undefined) {
+          kept?.discard(params.keptId);
+        }
         // This sheet, and for a scan or a dictation the screen under it,
         // which removes its files as it closes. A sheet closed meanwhile, as
         // Escape can, leaves that screen as it is.

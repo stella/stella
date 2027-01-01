@@ -30,6 +30,7 @@ import {
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { toSafeId } from "@/api/lib/branded-types";
+import { EARLIER_READING_NOTE } from "@/api/lib/chat/document-reading-projection";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   admitModelDispatch,
@@ -46,11 +47,13 @@ import {
 } from "@/api/tests/helpers/anonymize-pipeline-fakes";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { MARKED_DOCX_TEXT } from "@/api/tests/helpers/marked-docx-text";
 import {
   testModelAdmission,
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import { savedReading } from "@/api/tests/helpers/saved-document-reading";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -121,6 +124,7 @@ afterAll(async () => {
 type RunScriptedSubagentOverrides = Partial<
   Pick<
     RunSubagentOptions,
+    | "messages"
     | "modelId"
     | "nextStepAllowance"
     | "systemSafe"
@@ -161,7 +165,7 @@ const runScriptedSubagent = async (
       abortSignal: new AbortController().signal,
       delegationDepth: 1,
       maxSteps: 4,
-      messages: [
+      messages: overrides.messages ?? [
         {
           id: "subagent-task",
           parts: [{ content: "Find the termination clause", type: "text" }],
@@ -210,6 +214,48 @@ const lookupStep = {
   type: "tool-call",
   usage: LOOKUP_STEP_USAGE,
 } as const satisfies ScriptedTurn;
+
+describe("a continued subagent run with an earlier reading", () => {
+  test("sends the note, and its transcript keeps the answer", async () => {
+    const sent: unknown[] = [];
+
+    const { result } = await runScriptedSubagent(
+      [{ finishReason: "stop", text: "done", type: "text" }],
+      {
+        messages: [
+          {
+            id: "task",
+            parts: [{ content: "Read the contract", type: "text" }],
+            role: "user",
+          },
+          {
+            id: "answer",
+            parts: savedReading({ id: "read", text: MARKED_DOCX_TEXT.stored }),
+            role: "assistant",
+          },
+          {
+            id: "next",
+            parts: [{ content: "What is the fee?", type: "text" }],
+            role: "user",
+          },
+        ],
+        wrapAdapter: (adapter) => ({
+          ...adapter,
+          chatStream: (options) => {
+            sent.push(options.messages);
+            return adapter.chatStream(options);
+          },
+        }),
+      },
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent)).toContain(EARLIER_READING_NOTE.note);
+    expect(JSON.stringify(sent)).not.toContain("gross-up");
+    expect(result.outcome).toBe("completed");
+    expect(JSON.stringify(result)).toContain("gross-up");
+  });
+});
 
 describe("a subagent run under an anonymizing boundary", () => {
   // The safe half carries server constants such as the code-mode catalog's

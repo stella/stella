@@ -1020,9 +1020,15 @@ export const putS3ObjectWithSignal = async (
  */
 export type StoredObjectDigest = { sha256Base64: string };
 
+/** Bytes kept outside memory; every call of `chunks` gives all of them. */
+export type SpooledBytes = {
+  sizeBytes: number;
+  chunks: () => AsyncIterable<Uint8Array>;
+};
+
 type TemporaryObjectWrite = {
   key: string;
-  bytes: Uint8Array | Blob;
+  bytes: Uint8Array | SpooledBytes;
   mimeType: string;
   signal: AbortSignal;
   digest?: StoredObjectDigest | undefined;
@@ -1045,10 +1051,12 @@ export const putTemporaryS3Object = async ({
     async () =>
       await getAbortableS3().send(
         new PutObjectCommand({
-          // Reopen a spooled file on each credential attempt; buffering the
+          // Read a spooled file anew on each credential attempt; buffering the
           // archive here would defeat the publisher's bounded-memory contract.
-          Body: bytes instanceof Blob ? Readable.from(bytes.stream()) : bytes,
-          ContentLength: bytes instanceof Blob ? bytes.size : bytes.byteLength,
+          Body:
+            bytes instanceof Uint8Array ? bytes : Readable.from(bytes.chunks()),
+          ContentLength:
+            bytes instanceof Uint8Array ? bytes.byteLength : bytes.sizeBytes,
           Bucket: envBase.S3_BUCKET,
           ContentType: mimeType,
           Key: key,

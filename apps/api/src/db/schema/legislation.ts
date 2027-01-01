@@ -2,6 +2,12 @@ import type { SQLWrapper } from "drizzle-orm";
 import * as p from "drizzle-orm/pg-core";
 
 import {
+  CORRECTION_NUMBER_KINDS,
+  CORRIGENDUM_STATES,
+  READING_UNITS,
+} from "@stll/api-contract/legislation-corrections";
+import type { OtherLanguageReading } from "@stll/api-contract/legislation-corrections";
+import {
   LEGISLATION_BINDING_NOT_STATED,
   LEGISLATION_BINDING_STATUSES,
   LEGISLATION_EXPRESSION_KINDS,
@@ -13,6 +19,10 @@ import type {
   LegislationBindingStatus,
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationApplicabilityDateEntry,
+  LegislationValidityEndDateEntry,
+} from "@stll/api-contract/legislation-publisher-evidence";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { STATUTE_SLUG_PATTERN } from "@stll/api-contract/statute-route";
@@ -25,6 +35,7 @@ import {
   LEGISLATION_AMENDMENT_EFFECTIVE_TYPES,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type {
+  INLINE_SCRIPT_VERSION,
   LegislationAmendmentChannelObservation,
   LegislationAmendmentChannelSnapshot,
   LegislationAmendmentResolvedEffect,
@@ -124,6 +135,28 @@ const WORDING_PUBLICATION_SHAPE = sql.raw(`wording_publication IS NULL
     AND wording_publication - 'type' - 'on' - 'act' = '{}'::jsonb,
     false
   )`);
+
+/**
+ * Derived publisher applicability dates: bounded non-empty JSON array of
+ * `{ on, scope, part? }` entries derived by trigger from `metadata`.
+ */
+const APPLICABILITY_DATES_SHAPE = sql.raw(`applicability_dates IS NULL
+  OR CASE
+    WHEN pg_catalog.jsonb_typeof(applicability_dates) = 'array'
+    THEN pg_catalog.jsonb_array_length(applicability_dates) BETWEEN 1 AND 64
+    ELSE false
+  END`);
+
+/**
+ * Derived publisher end dates: bounded non-empty JSON array of `{ on, scope,
+ * part? }` entries derived by trigger from `metadata`.
+ */
+const VALIDITY_END_DATES_SHAPE = sql.raw(`validity_end_dates IS NULL
+  OR CASE
+    WHEN pg_catalog.jsonb_typeof(validity_end_dates) = 'array'
+    THEN pg_catalog.jsonb_array_length(validity_end_dates) BETWEEN 1 AND 128
+    ELSE false
+  END`);
 
 /**
  * The prefix a source's publisher expression ids carry. Lower-case and
@@ -314,6 +347,25 @@ export const legislationDocuments = p.pgTable(
       "wording_publication",
     ).$type<LegislationWordingPublication>(),
     /**
+     * Publisher-stated applicability dates derived by trigger from
+     * `metadata.publisherEvidence.dates` where `meaning.type = "applicability"`.
+     */
+    applicabilityDates: jsonb("applicability_dates").$type<
+      LegislationApplicabilityDateEntry[]
+    >(),
+    /**
+     * Publisher-stated ends of an EU act and of its parts, derived by the same
+     * trigger where `meaning.type = "end-of-validity"`. Null means not known,
+     * never that no end is stated.
+     */
+    validityEndDates:
+      jsonb("validity_end_dates").$type<LegislationValidityEndDateEntry[]>(),
+    /**
+     * The day a change of the publisher's own text was noticed. Empty on a
+     * withdrawn version, which the same trigger sees to.
+     */
+    textChangedOn: p.date("text_changed_on", { mode: "string" }),
+    /**
      * Whether this text is the legally binding one, as its source states;
      * `not-stated` where the source says nothing.
      */
@@ -328,6 +380,10 @@ export const legislationDocuments = p.pgTable(
     sourceUrl: p.varchar("source_url", { length: 2048 }),
     documentUrl: p.varchar("document_url", { length: 2048 }),
     metadata: jsonb().$type<Record<string, unknown>>().default({}),
+    /** Trigger-maintained numeric mark from metadata. NULL means unknown. */
+    inlineScriptVersion: p
+      .smallint("inline_script_version")
+      .$type<typeof INLINE_SCRIPT_VERSION>(),
     /** Last accepted observation, including unchanged observations. */
     sourceObservationOrder: p
       .bigint("source_observation_order", { mode: "bigint" })
@@ -406,6 +462,14 @@ export const legislationDocuments = p.pgTable(
     p.check(
       "legislation_documents_wording_publication_shape",
       WORDING_PUBLICATION_SHAPE,
+    ),
+    p.check(
+      "legislation_documents_applicability_dates_shape",
+      APPLICABILITY_DATES_SHAPE,
+    ),
+    p.check(
+      "legislation_documents_validity_end_dates_shape",
+      VALIDITY_END_DATES_SHAPE,
     ),
     p.check(
       "legislation_documents_binding_status_values",
@@ -1095,5 +1159,131 @@ export const legislationAmendments = p.pgTable(
     ),
     ...globalCaseLawPolicies(),
     ...publicLawReaderPolicies(),
+  ],
+);
+
+/**
+ * A publisher's corrections of one act in one language, each a document of its
+ * own. The stored text stays as first printed. Keyed by the work and not by a
+ * stored version, so they outlast a reload of the text.
+ */
+export const legislationCorrigenda = p.pgTable(
+  "legislation_corrigenda",
+  {
+    sourceId: safeUuid<"legislationSource">("source_id").notNull(),
+    eli: p.varchar({ length: 512 }).notNull(),
+    language: p.varchar({ length: 16 }).notNull(),
+    /** The publisher's own number of the corrigendum. */
+    corrigendum: p.varchar({ length: 128 }).notNull(),
+    /** The day it was published; null where the publisher states none. */
+    publishedOn: p.date("published_on"),
+    url: p.varchar({ length: 2048 }).notNull(),
+    /** Whether it has been read, and whether it changes an amount or a date. */
+    state: p.text({ enum: CORRIGENDUM_STATES }).notNull(),
+    /** When it was first recorded; a place still open is counted from here. */
+    recordedAt: timestamptz("recorded_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "legislation_corrigenda_pk",
+      columns: [t.sourceId, t.eli, t.language, t.corrigendum],
+    }),
+    p
+      .foreignKey({
+        name: "legislation_corrigenda_source_fk",
+        columns: [t.sourceId],
+        foreignColumns: [legislationSources.id],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "legislation_corrigenda_values",
+      sql`btrim(${t.eli}) <> '' AND btrim(${t.language}) <> '' AND btrim(${t.corrigendum}) <> '' AND ${t.url} ~ '^https://[^/[:space:]]+[^[:space:]]*$' AND ${t.state} IN (${sqlValues(CORRIGENDUM_STATES)})`,
+    ),
+    p.pgPolicy("legislation_corrigenda_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+/**
+ * Printed numbers of an act that a corrigendum changed, that its other
+ * language versions print differently, or that can be read in two ways.
+ * Addressed by the words around them, which are a piece of the act's text: a
+ * trigger erases them when no version of the act in that language is left that
+ * is not withdrawn.
+ */
+export const legislationCorrectionPlaces = p.pgTable(
+  "legislation_correction_places",
+  {
+    sourceId: safeUuid<"legislationSource">("source_id").notNull(),
+    eli: p.varchar({ length: 512 }).notNull(),
+    language: p.varchar({ length: 16 }).notNull(),
+    /** The place's position in the act's list; the list is written whole. */
+    ordinal: p.integer().notNull(),
+    numberKind: p
+      .text("number_kind", { enum: CORRECTION_NUMBER_KINDS })
+      .notNull(),
+    /** The number as the stored text prints it, with words that belong to it. */
+    printed: p.varchar({ length: 256 }).notNull(),
+    wordsBefore: p.text("words_before").notNull(),
+    wordsAfter: p.text("words_after").notNull(),
+    /** The nearest provision, to name the place by; never used to find it. */
+    anchor: p.varchar({ length: 256 }),
+    /** The corrigendum that changed the number; null where none is known. */
+    corrigendum: p.varchar({ length: 128 }),
+    /** The number as the corrigendum prints it. */
+    corrected: p.varchar({ length: 256 }),
+    /** The whole words the corrigendum puts there, where it was read. */
+    correctedPhrase: p.varchar("corrected_phrase", { length: 300 }),
+    /** What other language versions print, where no corrigendum is known. */
+    otherReadings: jsonb("other_readings").$type<OtherLanguageReading[]>(),
+    /** How to read digits that are two numbers in one row; not a correction. */
+    readUnit: p.text("read_unit", { enum: READING_UNITS }),
+    readNumber: p.varchar("read_number", { length: 32 }),
+    readValue: p.varchar("read_value", { length: 256 }),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "legislation_correction_places_pk",
+      columns: [t.sourceId, t.eli, t.language, t.ordinal],
+    }),
+    p
+      .foreignKey({
+        name: "legislation_correction_places_source_fk",
+        columns: [t.sourceId],
+        foreignColumns: [legislationSources.id],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "legislation_correction_places_corrigendum_fk",
+        columns: [t.sourceId, t.eli, t.language, t.corrigendum],
+        foreignColumns: [
+          legislationCorrigenda.sourceId,
+          legislationCorrigenda.eli,
+          legislationCorrigenda.language,
+          legislationCorrigenda.corrigendum,
+        ],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "legislation_correction_places_basis",
+      sql`CASE WHEN ${t.corrigendum} IS NOT NULL THEN ${t.corrected} IS NOT NULL AND ${t.otherReadings} IS NULL AND num_nonnulls(${t.readUnit}, ${t.readNumber}, ${t.readValue}) = 0 WHEN ${t.otherReadings} IS NOT NULL THEN CASE WHEN jsonb_typeof(${t.otherReadings}) = 'array' THEN jsonb_array_length(${t.otherReadings}) > 0 AND jsonb_array_length(${t.otherReadings}) = jsonb_array_length(jsonb_path_query_array(${t.otherReadings}, '$[*] ? (@.language like_regex "[^ ]" && @.reading like_regex "[^ ]")')) ELSE false END AND num_nonnulls(${t.corrected}, ${t.correctedPhrase}, ${t.readUnit}, ${t.readNumber}, ${t.readValue}) = 0 ELSE num_nonnulls(${t.readUnit}, ${t.readNumber}, ${t.readValue}) = 3 AND num_nonnulls(${t.corrected}, ${t.correctedPhrase}) = 0 END`,
+    ),
+    p.check(
+      "legislation_correction_places_values",
+      sql`${t.ordinal} >= 0 AND btrim(${t.anchor}) IS DISTINCT FROM '' AND btrim(${t.printed}) <> '' AND btrim(${t.corrected}) IS DISTINCT FROM '' AND btrim(${t.correctedPhrase}) IS DISTINCT FROM '' AND btrim(${t.readNumber}) IS DISTINCT FROM '' AND btrim(${t.readValue}) IS DISTINCT FROM '' AND ${t.readUnit} IN (${sqlValues(READING_UNITS)}) AND btrim(${t.wordsBefore} || ${t.wordsAfter}) <> '' AND length(${t.wordsBefore}) <= 400 AND length(${t.wordsAfter}) <= 400 AND ${t.numberKind} IN (${sqlValues(CORRECTION_NUMBER_KINDS)})`,
+    ),
+    p.pgPolicy("legislation_correction_places_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
+    ...caseLawIngestionOnlyPolicies(),
   ],
 );

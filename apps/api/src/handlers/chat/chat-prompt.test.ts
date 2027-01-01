@@ -31,6 +31,7 @@ import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-co
 import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-selection.logic";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import { chatScriptReadToolNames } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import { createFolioAgentDocTools } from "@/api/handlers/chat/tools/folio-agent-tools";
 import {
   READ_TOOL_REF_FIELD_MAP,
   WRITE_TOOL_REF_FIELD_MAP,
@@ -47,7 +48,10 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
+import {
+  DOCX_TEXT_INSTRUCTION,
+  DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
+} from "@/api/lib/docx/text-instruction";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   wholeChatPrompt,
@@ -80,6 +84,7 @@ import {
   formatAnnotationsForPrompt,
   NO_MATTER_SCOPE_SECTION,
   RUN_DOCUMENT_REVIEW_TOOL,
+  STATUTE_FIGURES_RULE,
 } from "./chat-prompt";
 import type {
   ChatPromptTarget,
@@ -381,6 +386,48 @@ describe("reader marks in the prompt", () => {
     expect(formatted).not.toContain("[stella: text missing here");
   });
 
+  test("a marked power is quoted as the act prints it, and as saved where its block is gone", () => {
+    const power = [
+      { type: "text" as const, text: "Under 10" },
+      {
+        type: "superscript" as const,
+        children: [{ type: "text" as const, text: "25" }],
+      },
+      { type: "text" as const, text: " Bq per s" },
+      {
+        type: "superscript" as const,
+        children: [{ type: "text" as const, text: "-1" }],
+      },
+    ];
+    const marks = {
+      rows: [
+        {
+          ...highlight,
+          blockAnchorId: "p-1",
+          endOffset: 21,
+          id: "annotation-power",
+          quote: "1025 Bq per s-1",
+          quotePrefix: "Under ",
+          quoteSuffix: "",
+          startOffset: 6,
+        },
+      ],
+      total: 1,
+    };
+    const block = { ...paragraph("p-1", ""), inlines: power };
+    expect(formatAnnotationsForPrompt(marks, [block], "act")).toContain(
+      "\n10^25 Bq per s^-1\n",
+    );
+    expect(formatAnnotationsForPrompt(marks, [block], "decision")).toContain(
+      "\n10^25 Bq per s-1\n",
+    );
+    for (const blocks of [null, [paragraph("p-1", "Repealed.")]]) {
+      expect(formatAnnotationsForPrompt(marks, blocks, "act")).toContain(
+        "\n1025 Bq per s-1\n",
+      );
+    }
+  });
+
   test("a separate summary outside the prompt does not compete with its body line", () => {
     const formatted = formatAnnotationsForPrompt(
       {
@@ -519,6 +566,8 @@ describe("active statute prompt", () => {
     documentType: "zákon",
     eli: "/eli/cz/sb/2012/89",
     language: "cs",
+    powerInMarks: null,
+    sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
     status: "consolidated",
     title: "89/2012 Sb., občanský zákoník",
     versionValidFrom: "2024-01-01",
@@ -567,6 +616,127 @@ describe("active statute prompt", () => {
         maxChars,
       }),
     });
+
+  test("every act shown warns about powers and indices, whatever its words", () => {
+    const input = {
+      ...ACT,
+      fulltext: "Activity in becquerels",
+      selection: selectStatuteProvisions({
+        annotatedAnchorIds: [],
+        blocks: [],
+        maxChars: 5000,
+      }),
+    };
+    const warning =
+      "powers and indices may be missing in this text; check the official text";
+    expect(buildActiveStatutePrompt(input)).toContain(warning);
+    for (const withoutText of [{ fulltext: "" }, { maxTextChars: 0 }]) {
+      expect(
+        buildActiveStatutePrompt({ ...input, ...withoutText }),
+      ).not.toContain(warning);
+    }
+  });
+
+  test.each([
+    { answer: "a plain duty", words: "Nájemce platí nájemné.", power: false },
+    { answer: "a limit value", words: "Nejvýše 3 × 106 Bq.", power: true },
+  ])(
+    "an act on $answer: one note, one link to check by",
+    ({ power, words }) => {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        country: "CZE",
+        fulltext: words,
+        selection: selectStatuteProvisions({
+          annotatedAnchorIds: [],
+          blocks: [],
+          maxChars: 5000,
+        }),
+      });
+      expect(prompt.split("Official text: ")).toHaveLength(2);
+      expect(prompt).toContain(`Official text: ${ACT.sourceUrl}\n`);
+      expect(prompt.includes("never state or calculate")).toBe(power);
+      expect(prompt.includes("powers and indices may be missing")).toBe(!power);
+      // The person is told by the rule below, not by the act's own section.
+      expect(prompt).not.toContain("STATUTE FIGURES");
+    },
+  );
+
+  test.each([
+    { shown: "the act whole", maxChars: 5000, power: true },
+    { shown: "its marked provision cut short", maxChars: 300, power: true },
+    { shown: "its start alone", maxChars: 300, marked: [], power: false },
+  ])("$shown: the note answers for each provision named", (given) => {
+    const { marked = ["par_2"], maxChars, power } = given;
+    const figure = {
+      anchorId: "par_2-odst_2",
+      id: "p-figure",
+      inlines: [{ text: "Nejvýše 3 × 106 Bq.", type: "text" as const }],
+      plainText: "Nejvýše 3 × 106 Bq.",
+      type: "paragraph" as const,
+    };
+    const prompt = buildActiveStatutePrompt({
+      ...ACT,
+      country: "CZE",
+      fulltext: "",
+      selection: selectStatuteProvisions({
+        annotatedAnchorIds: marked,
+        blocks: [...provision("par_1", 40), ...provision("par_2", 400), figure],
+        maxChars,
+      }),
+    });
+    expect(prompt.includes("3 × 106 Bq")).toBe(maxChars === 5000);
+    expect(prompt.includes("never state or calculate")).toBe(power);
+  });
+
+  test.each([
+    { act: "no wording", fulltext: "", powerInMarks: true },
+    { act: "no wording", fulltext: "", powerInMarks: false },
+    { act: "plain wording", fulltext: "Nájemce platí.", powerInMarks: true },
+  ])(
+    "an act with $act whose marks show a power ($powerInMarks): one note",
+    ({ fulltext, powerInMarks }) => {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        country: "CZE",
+        fulltext,
+        powerInMarks,
+        selection: selectStatuteProvisions({
+          annotatedAnchorIds: [],
+          blocks: [],
+          maxChars: 5000,
+        }),
+      });
+      expect(prompt.split("Official text: ")).toHaveLength(2);
+      expect(prompt.includes("never state or calculate")).toBe(powerInMarks);
+      expect(prompt.includes("powers and indices may be")).toBe(!powerInMarks);
+    },
+  );
+
+  test("the note is the model's: it is passed on for a figure, once, and for nothing else", () => {
+    const cloud = buildGlobalPromptParts({
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          docxEditMode: null,
+          templateAuthoring: false,
+          documentReview: false,
+          webResearch: "none",
+          folioAgentDocTools: false,
+          library: false,
+          subagents: false,
+        },
+      },
+      userContext: null,
+    }).fullPrompt;
+    expect(cloud.split(STATUTE_FIGURES_RULE)).toHaveLength(2);
+    expect(STATUTE_FIGURES_RULE).toContain("is for you");
+    expect(STATUTE_FIGURES_RULE).toContain(
+      "only when your answer rests on a number, unit, formula or exponent",
+    );
+    expect(STATUTE_FIGURES_RULE).toContain("once, linking the official text");
+    expect(STATUTE_FIGURES_RULE).toContain("Otherwise give no such warning");
+  });
 
   test("names the act, its identifier and which wording is open", () => {
     const prompt = promptFor({
@@ -1212,10 +1382,6 @@ describe("chat prompt builders", () => {
       expect(prompt).toContain("declare function external_list_matters");
       expect(prompt).toContain("external_search_across_matters");
       expect(prompt).not.toContain("declare function external_list_invoices");
-      // The tags read tools put into DOCX text, as those tools spell them.
-      for (const tag of Object.values(DOCX_REVIEW_MARKUP_EXAMPLES)) {
-        expect(prompt).toContain(tag);
-      }
     }
   });
 
@@ -1393,6 +1559,47 @@ describe("chat prompt builders", () => {
       "spawn_subagents",
     ]) {
       expect(local).not.toContain(cloudOnly);
+    }
+  });
+
+  test("every chat turn is told what DOCX text holds, and of the review tools only where it has them", () => {
+    const targets = [
+      {
+        target: { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
+        instruction: DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
+      },
+      {
+        target: {
+          type: "cloud",
+          tools: { ...FULL_TOOL_AVAILABILITY, folioAgentDocTools: false },
+        },
+        instruction: DOCX_TEXT_INSTRUCTION,
+      },
+      {
+        target: {
+          type: "local_run",
+          webSearch: "unasked",
+          stellaWrites: "asks",
+          skillTools: [],
+          stellaTools: new Set<string>(),
+        },
+        instruction: DOCX_TEXT_INSTRUCTION,
+      },
+      {
+        target: { type: "consult_answer", writtenOn: "stella" },
+        instruction: DOCX_TEXT_INSTRUCTION,
+      },
+    ] as const;
+    for (const { target, instruction } of targets) {
+      const prompt = buildGlobalPrompt({
+        promptTarget: target,
+        userContext: null,
+      });
+      expect(prompt).toContain(instruction);
+      expect(prompt).not.toContain("<review-");
+      expect(prompt.includes("`read_changes`")).toBe(
+        instruction === DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
+      );
     }
   });
 
@@ -2450,6 +2657,15 @@ describe("system prompt tool-reference guard", () => {
       library: false,
       subagents: false,
     },
+    {
+      docxEditMode: null,
+      templateAuthoring: false,
+      documentReview: false,
+      webResearch: "none",
+      folioAgentDocTools: false,
+      library: false,
+      subagents: false,
+    },
   ];
 
   test("every tool named in the prompt is registered for that config", () => {
@@ -2464,6 +2680,11 @@ describe("system prompt tool-reference guard", () => {
       }
       if (availability.templateAuthoring) {
         registered.add(TEMPLATE_AUTHORING_TOOL_NAME);
+      }
+      if (availability.folioAgentDocTools) {
+        for (const name of Object.keys(createFolioAgentDocTools())) {
+          registered.add(name);
+        }
       }
 
       for (const prompt of buildAssembledPrompts(availability)) {

@@ -19,7 +19,7 @@ type TailOutcome = { type: "success" } | { type: "failure"; error: unknown };
  * through its existing callable boundary. A fixture waits for it before it
  * deletes the rows that work still writes.
  */
-export const observeFinishTails = () => {
+export const observeFinishTails = (fileType: "docx" | "pdf" = "docx") => {
   const outcomes: TailOutcome[] = [];
   const waiting: { count: number; resolve: () => void }[] = [];
   const settle = (outcome: TailOutcome) => {
@@ -41,32 +41,33 @@ export const observeFinishTails = () => {
         throw error;
       }
     };
-  const spies = [
-    spyOn(
-      derivativeOwner,
-      "enqueuePdfDerivativeOrMarkFailed",
-    ).mockImplementation(
-      committedEnqueue(
-        "enqueuePdfDerivativeOrMarkFailed",
-        observed(derivative),
-      ),
-    ),
+  const derivativeSpy = spyOn(
+    derivativeOwner,
+    "enqueuePdfDerivativeOrMarkFailed",
+  ).mockImplementation(
+    committedEnqueue("enqueuePdfDerivativeOrMarkFailed", observed(derivative)),
+  );
+  const restoreSpies = [() => derivativeSpy.mockRestore()];
+  if (fileType === "docx") {
     // The attempt also ends when a matter closed since leaves nothing to
     // compare, so the wait follows the attempt rather than the comparison.
-    spyOn(versionDiffWork, "attempt").mockImplementation(async (...args) => {
-      const outcome = await attemptDiff(...args);
-      settle(
-        outcome.isErr()
-          ? { type: "failure", error: outcome.error }
-          : { type: "success" },
-      );
-      return outcome;
-    }),
-  ];
+    const diffSpy = spyOn(versionDiffWork, "attempt").mockImplementation(
+      async (...args) => {
+        const outcome = await attemptDiff(...args);
+        settle(
+          outcome.isErr()
+            ? { type: "failure", error: outcome.error }
+            : { type: "success" },
+        );
+        return outcome;
+      },
+    );
+    restoreSpies.push(() => diffSpy.mockRestore());
+  }
   return {
     /** Waits for every task of `finishes` published versions to succeed. */
     settled: async (finishes: number) => {
-      const count = finishes * spies.length;
+      const count = finishes * restoreSpies.length;
       if (outcomes.length < count) {
         const done = Promise.withResolvers<undefined>();
         waiting.push({ count, resolve: () => done.resolve(undefined) });
@@ -80,8 +81,8 @@ export const observeFinishTails = () => {
       );
     },
     restore: () => {
-      for (const spy of spies) {
-        spy.mockRestore();
+      for (const restore of restoreSpies) {
+        restore();
       }
     },
   };

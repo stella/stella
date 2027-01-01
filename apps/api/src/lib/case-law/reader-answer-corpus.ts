@@ -1,8 +1,13 @@
 import { panic, Result, TaggedError } from "better-result";
 
-import { visibleReaderAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
+import {
+  readerAnchorInlinesOf,
+  visibleDecisionBlocks,
+} from "@stll/legal-ast/case-law-reader";
 import { courtParagraphNumbersByAnchor } from "@stll/legal-ast/court-paragraph-number";
-import { allDocumentBlocks } from "@stll/legal-ast/document-ast";
+import { allDocumentBlocks, plainTextOf } from "@stll/legal-ast/document-ast";
+import { inlineReading } from "@stll/legal-ast/passage-reading";
+import type { PassageReading } from "@stll/legal-ast/passage-reading";
 
 import { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -38,8 +43,22 @@ type ReaderAnswerParagraph = {
    * and a reader cites it by; absent where the court printed none.
    */
   number?: number;
+  /** The rendered letters, which a selection's offsets index. */
   text: string;
+  /**
+   * The words the model gets, where they differ from the rendered letters: a
+   * raised 25 after 10 reads "10^25". Absent, `text` is what it gets.
+   */
+  reading?: PassageReading;
 };
+
+/** The paragraph as the model gets it. */
+export const paragraphAsRead = ({
+  reading,
+  ...paragraph
+}: ReaderAnswerParagraph): Omit<ReaderAnswerParagraph, "reading"> =>
+  reading === undefined ? paragraph : { ...paragraph, text: reading.text };
+
 export type ReaderAnswerDecision = {
   decisionId: SafeId<"caseLawDecision">;
   language: string;
@@ -52,7 +71,10 @@ type ReaderAnswerRelatedCandidate = {
   decisionId: SafeId<"caseLawDecision">;
   direction: Exclude<ReaderAnswerRelatedDirection, "both">;
 };
-export type ReaderAnswerRelatedExcerpt = ReaderAnswerParagraph &
+export type ReaderAnswerRelatedExcerpt = Omit<
+  ReaderAnswerParagraph,
+  "reading"
+> &
   ReaderAnswerRelatedCandidate &
   Pick<ReaderAnswerDecision, "court" | "decisionDate">;
 
@@ -189,16 +211,20 @@ export const readReaderAnswerDecision = async (
         // Exactly the pieces the reader shows, headings and table cells
         // included: an Explain over any of them resolves, and the model
         // never reads or cites text the reader hides.
-        paragraphs: visibleReaderAnchorPiecesOf(read.ast).map(
-          ({ anchorId, text }) => {
+        paragraphs: visibleDecisionBlocks(read.ast)
+          .flatMap(readerAnchorInlinesOf)
+          .map(({ anchorId, inlines }) => {
             // The anchor is the only name a paragraph had here, so answers
             // called it "odst. n10"; the court's number is what readers see.
             const number = courtNumbers.get(anchorId);
-            return number === undefined
-              ? { paragraphId: anchorId, text }
-              : { paragraphId: anchorId, number, text };
-          },
-        ),
+            const reading = inlineReading(inlines, "search");
+            return {
+              paragraphId: anchorId,
+              ...(number === undefined ? {} : { number }),
+              text: plainTextOf(inlines),
+              ...(reading === null ? {} : { reading }),
+            };
+          }),
       };
     },
     catch: (cause) =>
@@ -291,7 +317,7 @@ export const readReaderAnswerRelated = defineWindowedRead(
           if (read === null) {
             continue;
           }
-          for (const paragraph of read.paragraphs) {
+          for (const paragraph of read.paragraphs.map(paragraphAsRead)) {
             if (paragraph.text.trim().length === 0) {
               continue;
             }

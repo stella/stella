@@ -1,3 +1,6 @@
+// parser-output-unchanged: a helper that returns a block's stored text is renamed; no parser calls it.
+// parser-output-unchanged: law block projection is used only at delivery.
+// parser-output-unchanged: [case-law-citations] law reads do not participate in decision citation extraction.
 // parser-output-unchanged: reads the statute text gap, an inline no decision parser writes; a text without one is returned as it is.
 /**
  * Text that knows where words are missing.
@@ -13,7 +16,7 @@ import { panic } from "better-result";
 import { pushEach } from "@stll/collections";
 
 import type { Block, DocumentAst } from "./document-ast.js";
-import { allDocumentBlocks } from "./document-ast.js";
+import { allDocumentBlocks, projectBlockText } from "./document-ast.js";
 import { hasInlineChildren, OBJECT_SIGN } from "./inline.js";
 import type { Inline, InlineTextGap, TextGap, TextGapKind } from "./inline.js";
 
@@ -167,7 +170,16 @@ export const placeGaps = (
   };
 };
 
-export const blockText = (block: Block): TextWithGaps<PlacedGap> =>
+/** A law's block as a person or a model reads it: no two numbers run together. */
+export const lawBlockText = (block: Block): TextWithGaps<PlacedGap> =>
+  placeGaps(projectBlockText(block, "law"), [block]);
+
+/**
+ * A block's text exactly as stored, which a decision's quotes are placed in.
+ * A raised or lowered number may touch the one before it: a law's text is
+ * read with {@link lawBlockText}.
+ */
+export const storedBlockText = (block: Block): TextWithGaps<PlacedGap> =>
   placeGaps(block.plainText, [block]);
 
 /** `part` without the whitespace around it, its gaps moved along. */

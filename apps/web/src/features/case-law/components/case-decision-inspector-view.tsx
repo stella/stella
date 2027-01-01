@@ -366,6 +366,7 @@ export const CaseDecisionInspectorView = ({
         <LegalReaderControls
           textScale={textScale}
           blocks={primary}
+          documentKind="decision"
           content={contentElement}
           analysis={analysisContents}
           viewport={viewportElement}

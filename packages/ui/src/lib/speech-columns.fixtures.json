@@ -1,0 +1,396 @@
+[
+  {
+    "name": "no samples yet",
+    "samples": [],
+    "time": 0,
+    "columns": 4,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0.0, 0.0, 0.0, 0.0]
+  },
+  {
+    "name": "the first sample stands at the newest column",
+    "samples": [
+      {
+        "time": 40,
+        "level": 0.8
+      }
+    ],
+    "time": 40,
+    "columns": 4,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0.0, 0.0, 0.0, 0.8]
+  },
+  {
+    "name": "words with short pauses",
+    "samples": [
+      {
+        "time": 560,
+        "level": 0.5
+      },
+      {
+        "time": 600,
+        "level": 0.8
+      },
+      {
+        "time": 640,
+        "level": 0
+      },
+      {
+        "time": 680,
+        "level": 0
+      },
+      {
+        "time": 720,
+        "level": 0.9
+      },
+      {
+        "time": 760,
+        "level": 0.7
+      },
+      {
+        "time": 800,
+        "level": 0.5
+      },
+      {
+        "time": 840,
+        "level": 0.8
+      },
+      {
+        "time": 880,
+        "level": 0
+      },
+      {
+        "time": 920,
+        "level": 0
+      },
+      {
+        "time": 960,
+        "level": 0.9
+      },
+      {
+        "time": 1000,
+        "level": 0.7
+      }
+    ],
+    "time": 1000,
+    "columns": 4,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0.8, 0.433333333, 0.45, 0.7]
+  },
+  {
+    "name": "one frame later",
+    "samples": [
+      {
+        "time": 600,
+        "level": 0.8
+      },
+      {
+        "time": 640,
+        "level": 0
+      },
+      {
+        "time": 680,
+        "level": 0
+      },
+      {
+        "time": 720,
+        "level": 0.9
+      },
+      {
+        "time": 760,
+        "level": 0.7
+      },
+      {
+        "time": 800,
+        "level": 0.5
+      },
+      {
+        "time": 840,
+        "level": 0.8
+      },
+      {
+        "time": 880,
+        "level": 0
+      },
+      {
+        "time": 920,
+        "level": 0
+      },
+      {
+        "time": 960,
+        "level": 0.9
+      },
+      {
+        "time": 1000,
+        "level": 0.7
+      },
+      {
+        "time": 1040,
+        "level": 0.7
+      }
+    ],
+    "time": 1040,
+    "columns": 4,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0.8, 0.433333333, 0.45, 0.7]
+  },
+  {
+    "name": "columns narrower than a frame",
+    "samples": [
+      {
+        "time": 560,
+        "level": 0.5
+      },
+      {
+        "time": 600,
+        "level": 0.8
+      },
+      {
+        "time": 640,
+        "level": 0
+      },
+      {
+        "time": 680,
+        "level": 0
+      },
+      {
+        "time": 720,
+        "level": 0.9
+      },
+      {
+        "time": 760,
+        "level": 0.7
+      },
+      {
+        "time": 800,
+        "level": 0.5
+      },
+      {
+        "time": 840,
+        "level": 0.8
+      },
+      {
+        "time": 880,
+        "level": 0
+      },
+      {
+        "time": 920,
+        "level": 0
+      },
+      {
+        "time": 960,
+        "level": 0.9
+      },
+      {
+        "time": 1000,
+        "level": 0.7
+      }
+    ],
+    "time": 1000,
+    "columns": 16,
+    "shown": 400,
+    "frame": 40,
+    "bars": [
+      0.0, 0.0, 0.0, 0.9, 0.8125, 0.7, 0.5625, 0.5, 0.8, 0.35, 0.0, 0.0,
+      0.39375, 0.9, 0.7625, 0.7
+    ]
+  },
+  {
+    "name": "narrow columns need the sample from before the strip",
+    "samples": [
+      {
+        "time": 533,
+        "level": 0.7
+      },
+      {
+        "time": 574,
+        "level": 0.5
+      },
+      {
+        "time": 615,
+        "level": 0.8
+      },
+      {
+        "time": 656,
+        "level": 0
+      },
+      {
+        "time": 697,
+        "level": 0
+      },
+      {
+        "time": 738,
+        "level": 0.9
+      },
+      {
+        "time": 779,
+        "level": 0.7
+      },
+      {
+        "time": 820,
+        "level": 0.5
+      },
+      {
+        "time": 861,
+        "level": 0.8
+      },
+      {
+        "time": 902,
+        "level": 0
+      },
+      {
+        "time": 943,
+        "level": 0
+      },
+      {
+        "time": 984,
+        "level": 0.9
+      },
+      {
+        "time": 1025,
+        "level": 0.7
+      }
+    ],
+    "time": 1025,
+    "columns": 20,
+    "shown": 400,
+    "frame": 40,
+    "bars": [
+      0.0, 0.0, 0.0, 0.285365854, 0.9, 0.841463415, 0.7, 0.646341463,
+      0.548780488, 0.5, 0.719512195, 0.8, 0.234146341, 0.0, 0.0, 0.0,
+      0.592682927, 0.9, 0.773170732, 0.7
+    ]
+  },
+  {
+    "name": "a gap in capture stays empty",
+    "samples": [
+      {
+        "time": 600,
+        "level": 0.9
+      },
+      {
+        "time": 640,
+        "level": 0.8
+      },
+      {
+        "time": 900,
+        "level": 0.6
+      },
+      {
+        "time": 940,
+        "level": 0.7
+      }
+    ],
+    "time": 980,
+    "columns": 8,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0.85, 0.0, 0.0, 0.0, 0.0, 0.0, 0.65, 0.7]
+  },
+  {
+    "name": "silence",
+    "samples": [
+      {
+        "time": 600,
+        "level": 0
+      },
+      {
+        "time": 640,
+        "level": 0
+      },
+      {
+        "time": 680,
+        "level": 0
+      },
+      {
+        "time": 720,
+        "level": 0
+      },
+      {
+        "time": 760,
+        "level": 0
+      },
+      {
+        "time": 800,
+        "level": 0
+      },
+      {
+        "time": 840,
+        "level": 0
+      },
+      {
+        "time": 880,
+        "level": 0
+      },
+      {
+        "time": 920,
+        "level": 0
+      },
+      {
+        "time": 960,
+        "level": 0
+      },
+      {
+        "time": 1000,
+        "level": 0
+      }
+    ],
+    "time": 1000,
+    "columns": 5,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0.0, 0.0, 0.0, 0.0, 0.0]
+  },
+  {
+    "name": "two samples at one time share a column",
+    "samples": [
+      {
+        "time": 840,
+        "level": 0.2
+      },
+      {
+        "time": 880,
+        "level": 0.9
+      },
+      {
+        "time": 880,
+        "level": 0.5
+      },
+      {
+        "time": 920,
+        "level": 0.6
+      }
+    ],
+    "time": 920,
+    "columns": 4,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0, 0, 0.533333333, 0.6]
+  },
+  {
+    "name": "a sample newer than the strip is not drawn",
+    "samples": [
+      {
+        "time": 840,
+        "level": 0.2
+      },
+      {
+        "time": 880,
+        "level": 0.4
+      },
+      {
+        "time": 1000,
+        "level": 0.9
+      }
+    ],
+    "time": 880,
+    "columns": 4,
+    "shown": 400,
+    "frame": 40,
+    "bars": [0, 0, 0, 0.3]
+  }
+]

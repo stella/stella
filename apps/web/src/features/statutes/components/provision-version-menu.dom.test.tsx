@@ -56,6 +56,7 @@ const version = ({
   language: "cs",
   documentType: "act",
   status,
+  statusDay: "2026-12-01",
   claimCutoff: null,
   effectiveDate: "2019-01-01",
   versionValidFrom: validFrom,

@@ -1,10 +1,8 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import type { StoreApi } from "zustand";
-
-import { stellaToast } from "@stll/ui/toast";
 
 import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
 import {
@@ -22,18 +20,25 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { replaceCachedFileName } from "@/lib/files/queries";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { toSafeId } from "@/lib/safe-id";
-import type { EntityKind } from "@/lib/types";
+import type { EntityKind, WorkspaceEntity } from "@/lib/types";
 import {
   resourceMutation,
   useResourceMutation,
 } from "@/lib/workspace-realtime";
 import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
-import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.logic";
+import type {
+  DeleteEntitiesVars,
+  PendingDeletion,
+} from "@/lib/workspaces/mutations/entities.logic";
 import {
   captureDeleteAttempt,
   isUnsavedTextRefusal,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
+import {
+  entitiesKeys,
+  isEntityRowsKey,
+} from "@/lib/workspaces/queries/entities.logic";
 
 type CreateEntitiesVars = {
   type: "manual-input";
@@ -91,9 +96,9 @@ export const useDeleteEntities = () => {
     resource: { mutation: "deleteEntities" },
     retry: false,
     meta: { showsAhead: [] },
-    onMutate: (selection: DeleteEntitiesVars) =>
+    onMutate: (selection: PendingDeletion) =>
       captureDeleteAttempt(queryClient, selection),
-    mutationFn: async (selection: DeleteEntitiesVars) => {
+    mutationFn: async (selection: PendingDeletion) => {
       const { workspaceId, entityIds, confirmedUnsavedText } = selection;
       const attempt = captureDeleteAttempt(queryClient, selection);
       const response = await api
@@ -109,21 +114,39 @@ export const useDeleteEntities = () => {
       // Before the matter's reads refresh, so no open tab reads what is gone.
       if (attempt.isCurrent()) {
         closeInspectorTabsForEntities(entityIds);
+        // The resource refresh runs in the background. Remove confirmed rows
+        // before releasing the Undo filter, even if the next read fails.
+        const removed = new Set(entityIds);
+        queryClient.setQueriesData<
+          InfiniteData<{ entities: WorkspaceEntity[] }>
+        >(
+          {
+            queryKey: entitiesKeys.all(workspaceId),
+            predicate: ({ queryKey }) => isEntityRowsKey(queryKey),
+          },
+          (data) => {
+            if (
+              !data?.pages.some(({ entities }) =>
+                entities.some(({ entityId }) => removed.has(entityId)),
+              )
+            ) {
+              return undefined;
+            }
+            return {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                entities: page.entities.filter(
+                  ({ entityId }) => !removed.has(entityId),
+                ),
+              })),
+            };
+          },
+        );
       }
       return { changedEntities: { type: "named", entityIds } } as const;
     },
-    onSuccess: (_data, { entityIds, name }, attempt) => {
-      if (!attempt.isCurrent()) {
-        return;
-      }
-      stellaToast.add({
-        title:
-          name === null
-            ? t("common.deletedCount", { count: entityIds.length })
-            : t("workspaces.deletedItem", { name }),
-        type: "success",
-      });
-    },
+    onSettled: (_data, _error, { finish }) => finish(),
     onError: (error, { workspaceId, entityIds, name }, attempt): void => {
       // Text saved since the question: nothing was deleted, so ask again.
       if (isUnsavedTextRefusal(error)) {

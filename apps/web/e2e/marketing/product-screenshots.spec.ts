@@ -132,6 +132,8 @@ const capturesFor = (locale: MarketingLocale) => {
     {
       name: "templates",
       path: "/knowledge/templates",
+      // The sidebar names the page before its bar and its rows are there.
+      prepare: "await-templates",
       readyText: uiText(locale, "navigation.templates"),
     },
     {
@@ -601,6 +603,20 @@ const captureLocale = async ({
           })
           .click();
         await expect(page.getByRole("grid")).toBeVisible();
+      }
+      if ("prepare" in capture && capture.prepare === "await-templates") {
+        await expect(
+          page
+            .locator('[data-slot="breadcrumb-list"]')
+            .getByText(capture.readyText, { exact: true }),
+        ).toBeVisible({ timeout: COLD_COMPILE_TIMEOUT });
+        // Only a loaded row opens its template; a placeholder has no button.
+        await expect(
+          page.locator("li button[aria-labelledby]").first(),
+        ).toBeVisible({ timeout: COLD_COMPILE_TIMEOUT });
+        await expect(
+          page.locator('[data-slot="skeleton"]').filter({ visible: true }),
+        ).toHaveCount(0);
       }
       if ("prepare" in capture && capture.prepare === "await-time-entries") {
         await expect(

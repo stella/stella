@@ -374,6 +374,7 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
         resolveAnnotationTarget: async () =>
           await Promise.resolve({
             status: "available" as const,
+            statute: null,
             readBlocks: async () =>
               await Promise.resolve({
                 type: "blocks" as const,
@@ -383,6 +384,7 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
               await Promise.resolve({
                 type: "pieces" as const,
                 pieces: ANNOTATION_BLOCKS.flatMap(readerAnchorPiecesOf),
+                blocks: ANNOTATION_BLOCKS,
               }),
             resolveHeldAnchors: async () => await Promise.resolve(new Map()),
           }),

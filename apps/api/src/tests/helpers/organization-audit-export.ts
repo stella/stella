@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
+import { Buffer } from "node:buffer";
 
 import type { rlsDb, rootDb } from "@/api/db/root";
 import { accountExports, auditLogs } from "@/api/db/schema";
@@ -62,7 +63,7 @@ export const completeOrganizationAuditExport = async ({
       if (key !== claim.objectKey) {
         panic("Archive published under a key other than its claim");
       }
-      archive = new Uint8Array(await bytes.arrayBuffer());
+      archive = Buffer.concat(await Array.fromAsync(bytes.chunks()));
     },
   });
   const completed = await completeAccountExport({

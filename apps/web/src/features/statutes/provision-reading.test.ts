@@ -1,8 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 
 import type { Block, ProvisionWording } from "@stll/legal-ast/document-ast";
+import { anchorsRead } from "@stll/legal-ast/provision-wording";
 
-import { placeInText } from "@/features/statutes/provision-reading";
+import {
+  placeInText,
+  versionAnchors,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
 
 const CHANGE = "2027-04-01";
 
@@ -88,3 +93,25 @@ describe("where a link into the text opens the wording shown", () => {
     });
   });
 });
+
+test.each([
+  { statusDay: "2027-03-31", read: "par_66" },
+  { statusDay: CHANGE, read: "par_66~2" },
+])(
+  "the text is read for the day of its answer, $statusDay, on any clock",
+  ({ statusDay, read }) => {
+    try {
+      for (const clock of ["2027-03-31T12:00:00Z", "2027-04-01T12:00:00Z"]) {
+        setSystemTime(new Date(clock));
+        const applied = versionAnchors({
+          blocks,
+          version,
+          wording: wordingToday({ statusDay }),
+        });
+        expect(anchorsRead(applied("par_66")).map(String)).toEqual([read]);
+      }
+    } finally {
+      setSystemTime();
+    }
+  },
+);

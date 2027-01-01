@@ -2,13 +2,17 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as fc from "fast-check";
 
 import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   corpusAddressHolds,
+  corpusIndexGenerations,
+  corpusIndexProjectionStates,
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
@@ -23,9 +27,14 @@ import type {
 import { createSafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { holdCorpusAddressTx } from "@/api/lib/legal-search/corpus-address-holds";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { packJurisdictionPrefix } from "@/api/lib/legal-search/corpus-pack";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
+import { buildHtmlDocumentAst } from "@/api/lib/legal-search/document-builders/html-document-ast";
 import {
   EFFECTIVE_CONSOLIDATION,
   type LegislationExpressionClassification,
@@ -36,6 +45,7 @@ import type {
   LegislationSourceAdapter,
   LegislationSyncPage,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
 import * as failureObservation from "@/api/lib/observability/observe-failure";
@@ -66,6 +76,15 @@ beforeAll(
     client = await createTestPglite();
     db = drizzle({ client });
 
+    await db.insert(corpusIndexGenerations).values({
+      family: "legislation",
+      generation: "legislation_v2",
+      cluster: "q09",
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS.legislation_v2,
+      ),
+      status: "building",
+    });
     await db.insert(legislationSources).values([
       {
         id: sourceId,
@@ -1240,4 +1259,604 @@ test("each page takes one order before fetch and shares it across documents", as
       .from(legislationDocuments)
       .where(eq(legislationDocuments.sourceId, id)),
   ).toEqual(documents.map(() => ({ order: 2n })));
+});
+
+test.each(["direct", "runner", "adapter", "override"] as const)(
+  "%s keeps the same original and listing updates; the AI warning is right because a loader that drops scripts can miss powers",
+  async (path) => {
+    const raw = recordingRawWriter();
+    const writes: string[] = [];
+    const corpus = {
+      mode: "dual-write",
+      write: async (input) => {
+        writes.push("corpus");
+        const plan = planCorpusDocumentWrite(input);
+        return await Promise.resolve(
+          Result.ok(
+            plan.type === "put"
+              ? { type: "written" as const, written: plan.written }
+              : plan,
+          ),
+        );
+      },
+    } satisfies LegislationCorpusDependencies;
+    const sourceRaw = `<article><table><tr><td>10<sup>−2</sup></td><td>10<sup>6</sup></td></tr></table><p>2026<a href="#fn3">3</a></p><aside id="fn3" role="doc-footnote">Účinnosť.</aside></article>`;
+    const ast = buildHtmlDocumentAst({
+      scripts: { sup: "keep", sub: "keep" },
+      html: sourceRaw,
+      contentRoot: "article",
+      baseUrl: PUBLISHER_ORIGIN,
+      source: {
+        system: "zbierka",
+        documentId: "2020/40",
+        webUrl: PUBLISHER_ORIGIN,
+        printUrl: "",
+      },
+      metadata: {
+        caseNumber: null,
+        ecli: null,
+        court: null,
+        decisionDate: null,
+        decisionType: null,
+        keywords: [],
+        statutes: [],
+      },
+    }).unwrap();
+    const fulltext = ast.blocks.map((block) => block.plainText).join("\n");
+    expect(fulltext).toBe("10^-2\t10^6\n2026 3\nÚčinnosť.");
+    const base = {
+      ...docInput("10−2\t106\n20263\nÚčinnosť."),
+      eli: `SK/2020/reading-${path}`,
+      sourceRaw,
+      rawHash: hashSha256Hex(sourceRaw),
+    };
+    const options = { corpus, writeSourceRaw: raw.write };
+    const { id } = stored(
+      await processSingleLegislationDocument(base, scopedDb, options),
+    );
+    const read = async () =>
+      (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, id))
+      ).at(0) ?? panic("Missing law");
+    const before = await read();
+    const indexState = async () =>
+      await db
+        .select()
+        .from(corpusIndexProjectionStates)
+        .where(eq(corpusIndexProjectionStates.entityId, id));
+    const indexed = await indexState();
+    expect(indexed).toMatchObject([
+      { desiredEpoch: 1n, desiredAction: "upsert" },
+    ]);
+    const next = {
+      ...base,
+      sourceUrl: `${PUBLISHER_ORIGIN}/akt/40`,
+      fulltext,
+      ast,
+    };
+    const inlineScripts = {
+      version: 1,
+      publisherWording: (data: string) => data,
+    } as const;
+    if (path === "direct") {
+      expect(
+        (await processSingleLegislationDocument(next, scopedDb, options)).type,
+      ).toBe("text-held-for-reread");
+    } else {
+      const result = await runLegislationIngestion({
+        ...options,
+        ...(path === "override" ? { inlineScripts } : {}),
+        adapter: {
+          ...runnerAdapter({ documents: [next], nextCursor: null }),
+          ...(path === "adapter" ? { inlineScripts } : {}),
+        },
+        source: { id: sourceId, syncCursor: null },
+        scopedDb,
+        signal: new AbortController().signal,
+      });
+      expect(result).toMatchObject({ inserted: 0, textHeldForReread: 1 });
+    }
+    const after = await read();
+    expect(after).toMatchObject({
+      sourceUrl: next.sourceUrl,
+      projectionEpoch: before.projectionEpoch,
+      fulltext: before.fulltext,
+      documentAst: before.documentAst,
+      contentHash: before.contentHash,
+      textS3Key: before.textS3Key,
+      sourceRawS3Key: before.sourceRawS3Key,
+    });
+    expect(await indexState()).toEqual(indexed);
+    expect(after.metadata?.["inlineScriptVersion"]).toBeUndefined();
+    expect(inlineScriptWarning(after.metadata ?? {})).toHaveProperty(
+      "inlineScriptWarning",
+    );
+    expect(writes).toEqual(["corpus"]);
+    expect(raw.calls).toHaveLength(1);
+  },
+);
+
+test.each(["document", "bindings"] as const)(
+  "a new reading of the same publisher %s holds the text across visits until replay or changed wording",
+  async (kind) => {
+    const eli = `SK/2020/inline-${kind}`;
+    const original = "<p>10<sup>6</sup> Bq</p>";
+    const payload = (wording: string, visit: number) => {
+      if (kind === "document") {
+        return wording;
+      }
+      const bindings = ["1:§ 1", `2:${wording}`];
+      return JSON.stringify({
+        title: `Predpis ${visit}`,
+        bindings: visit % 2 ? bindings : bindings.toReversed(),
+      });
+    };
+    const raw = recordingRawWriter();
+    const writes: string[] = [];
+    const corpus = {
+      mode: "dual-write",
+      write: async (input) => {
+        writes.push("corpus");
+        const plan = planCorpusDocumentWrite(input);
+        return await Promise.resolve(
+          Result.ok(
+            plan.type === "put"
+              ? { type: "written" as const, written: plan.written }
+              : plan,
+          ),
+        );
+      },
+    } satisfies LegislationCorpusDependencies;
+    const base = {
+      ...docInput("106 Bq"),
+      eli,
+      version: {
+        type: "consolidation",
+        validFrom: "2020-01-01",
+        end: { type: "open" },
+      } as const,
+      sourceRaw: payload(original, 1),
+      ast: {
+        version: 1,
+        source: {
+          system: "test",
+          documentId: eli,
+          webUrl: "https://example.test/act",
+          printUrl: "https://example.test/print",
+        },
+        metadata: {
+          caseNumber: null,
+          ecli: null,
+          court: null,
+          decisionDate: null,
+          decisionType: null,
+          keywords: [],
+          statutes: [],
+        },
+        blocks: [
+          {
+            type: "paragraph",
+            id: "p1",
+            anchorId: "par_1",
+            plainText: "106 Bq",
+            inlines: [{ type: "text", text: "106 Bq" }],
+          },
+        ],
+      },
+    } satisfies LegislationDocumentInput;
+    const { id } = stored(
+      await processSingleLegislationDocument(base, scopedDb, {
+        corpus,
+        writeSourceRaw: raw.write,
+      }),
+    );
+    const read = async () =>
+      (
+        await db
+          .select()
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.id, id))
+      ).at(0) ?? panic("Missing act");
+    const before = await read();
+    const revised = (index: string) =>
+      ({
+        ...base,
+        fulltext: `10^${index} Bq`,
+        ast: {
+          ...base.ast,
+          blocks: [
+            {
+              type: "paragraph",
+              id: "p1",
+              anchorId: "par_1",
+              plainText: `10^${index} Bq`,
+              inlines: [
+                { type: "text", text: "10" },
+                {
+                  type: "superscript",
+                  children: [{ type: "text", text: index }],
+                },
+                { type: "text", text: " Bq" },
+              ],
+            },
+          ],
+        },
+        title: "Predpis o meraní",
+        status: "repealed",
+        sourceRaw: payload(`<p>10<sup>${index}</sup> Bq</p>`, 2),
+        rawHash: "observation-2",
+        version: {
+          ...base.version,
+          end: { type: "exclusive", on: "2022-01-01" },
+        },
+      }) satisfies LegislationDocumentInput;
+    const next = revised("6");
+    const reads: string[] = [];
+    const options = {
+      writeSourceRaw: raw.write,
+      corpus,
+      inlineScripts: {
+        version: 1,
+        publisherWording: (data: string) => {
+          if (kind === "document") {
+            return data;
+          }
+          const { bindings }: { bindings: string[] } = JSON.parse(data);
+          return JSON.stringify(bindings.toSorted());
+        },
+      },
+      readSourceRaw: async (key: string) => {
+        reads.push(key);
+        return await Promise.resolve(
+          Result.ok(new TextEncoder().encode(base.sourceRaw)),
+        );
+      },
+    } as const;
+    const readingOnly = { ...base, fulltext: next.fulltext, ast: next.ast };
+    expect(
+      (await processSingleLegislationDocument(readingOnly, scopedDb, options))
+        .type,
+    ).toBe("text-held-for-reread");
+    const { sourceObservationOrder: oldOrder, ...untouched } = before;
+    const { sourceObservationOrder: newOrder, ...revisited } = await read();
+    expect(newOrder).toBeGreaterThan(oldOrder);
+    expect(revisited).toEqual(untouched);
+    expect(
+      (await processSingleLegislationDocument(next, scopedDb, options)).type,
+    ).toBe("text-held-for-reread");
+    expect(
+      (await processSingleLegislationDocument(next, scopedDb, options)).type,
+    ).toBe("text-held-for-reread");
+    const rawKey = before.sourceRawS3Key ?? panic("No original");
+    expect(reads).toEqual(kind === "document" ? [] : [rawKey, rawKey]);
+    expect(raw.calls.length).toBe(1);
+    expect(writes).toEqual(["corpus"]);
+    const held = await read();
+    expect(held.title).toBe(next.title);
+    expect(held.status).toBe(next.status);
+    expect(held.versionValidTo).toBe("2022-01-01");
+    expect(held.metadata?.["inlineScriptVersion"]).toBeUndefined();
+    for (const field of [
+      "fulltext",
+      "documentAst",
+      "textS3Key",
+      "astS3Key",
+      "contentHash",
+      "sourceRawS3Key",
+    ] as const) {
+      expect(held[field]).toEqual(before[field]);
+    }
+    const refreshed =
+      kind === "document"
+        ? { ...next, origin: "stored-raw-replay" as const }
+        : revised("8");
+    expect(
+      stored(
+        await processSingleLegislationDocument(refreshed, scopedDb, options),
+      ).skipped,
+    ).toBe(false);
+    const after = await read();
+    expect(after.metadata?.["inlineScriptVersion"]).toBe(1);
+    expect(after.fulltext).toBe(refreshed.fulltext);
+    expect(after.contentHash).not.toBe(before.contentHash);
+    expect(
+      stored(
+        await processSingleLegislationDocument(
+          { ...refreshed, origin: "live" },
+          scopedDb,
+          options,
+        ),
+      ).skipped,
+    ).toBe(true);
+  },
+);
+
+test("the runner counts a held wording separately and closes it at the next consolidation", async () => {
+  const id = createSafeId<"legislationSource">();
+  await db.insert(legislationSources).values({
+    id,
+    adapterKey: "consolidation-powers",
+    name: "Zbierka zákonov",
+  });
+  const raw = recordingRawWriter();
+  const original = {
+    ...docInput("106 Bq"),
+    eli: "SK/2020/211",
+    sourceId: id,
+    sourceRaw: "<p>10<sup>6</sup> Bq</p>",
+    version: {
+      type: "consolidation",
+      validFrom: "2020-01-01",
+      end: { type: "open" },
+    } as const,
+  } satisfies LegislationDocumentInput;
+  const run = async (adapter: LegislationSourceAdapter) =>
+    await runLegislationIngestion({
+      adapter,
+      source: { id, syncCursor: null },
+      scopedDb,
+      signal: new AbortController().signal,
+      writeSourceRaw: raw.write,
+    });
+  const page = (documents: LegislationDocumentInput[]) =>
+    runnerAdapter({ documents, nextCursor: null });
+  expect((await run(page([original]))).inserted).toBe(1);
+  const revised = { ...original, fulltext: "10^6 Bq" };
+  const successor = {
+    ...original,
+    fulltext: "10^7 Bq",
+    sourceRaw: "<p>10<sup>7</sup> Bq</p>",
+    version: { ...original.version, validFrom: "2022-01-01" },
+  };
+  const inlineScripts = {
+    version: 1,
+    publisherWording: (data: string) => data,
+  } as const;
+  expect(
+    await run({ ...page([revised, successor]), inlineScripts }),
+  ).toMatchObject({
+    inserted: 1,
+    skipped: 0,
+    textHeldForReread: 1,
+  });
+  expect(await run({ ...page([revised]), inlineScripts })).toMatchObject({
+    inserted: 0,
+    skipped: 0,
+    textHeldForReread: 1,
+  });
+  const rows = await db
+    .select({
+      text: legislationDocuments.fulltext,
+      end: legislationDocuments.versionValidTo,
+      metadata: legislationDocuments.metadata,
+    })
+    .from(legislationDocuments)
+    .where(eq(legislationDocuments.sourceId, id))
+    .orderBy(legislationDocuments.versionValidFrom);
+  expect(rows).toMatchObject([
+    { text: "106 Bq", end: "2022-01-01" },
+    { text: "10^7 Bq", end: null, metadata: { inlineScriptVersion: 1 } },
+  ]);
+  expect(rows.at(0)?.metadata?.["inlineScriptVersion"]).toBeUndefined();
+  expect(raw.calls).toHaveLength(2);
+});
+
+test("an unproved publisher wording leaves the cursor, row and originals alone", async () => {
+  const id = createSafeId<"legislationSource">();
+  const source = { id, syncCursor: "first" };
+  await db.insert(legislationSources).values({
+    ...source,
+    adapterKey: "unproved-wording",
+    name: "Zbierka zákonov",
+  });
+  const raw = recordingRawWriter();
+  const original = {
+    ...docInput("106 Bq"),
+    sourceId: id,
+    eli: "SK/2020/311",
+    sourceRaw: "10<sup>6</sup> Bq",
+  };
+  const before = stored(
+    await processSingleLegislationDocument(original, scopedDb, {
+      writeSourceRaw: raw.write,
+    }),
+  );
+  const read = async () =>
+    await db
+      .select()
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, before.id));
+  const unchanged = await read();
+  const next = {
+    ...original,
+    fulltext: "10^6 Bq",
+    sourceRaw: "<p>10<sup>6</sup> Bq</p>",
+  };
+  const page = runnerAdapter({ documents: [next], nextCursor: "second" });
+  for (const bytes of [
+    null,
+    new TextEncoder().encode("unrelated"),
+    new TextEncoder().encode(original.sourceRaw),
+  ]) {
+    // db-await-in-loop: each refused delivery observes the prior cursor and row
+    const result = await runLegislationIngestion({
+      adapter: {
+        ...page,
+        inlineScripts: {
+          version: 1,
+          publisherWording: (data) =>
+            data === original.sourceRaw ? null : data,
+        },
+      },
+      source,
+      scopedDb,
+      signal: new AbortController().signal,
+      maxPages: 1,
+      writeSourceRaw: raw.write,
+      readSourceRaw: async () => await Promise.resolve(Result.ok(bytes)),
+    });
+    expect(result).toMatchObject({
+      nextCursor: "first",
+      inserted: 0,
+      skipped: 0,
+      textHeldForReread: 0,
+    });
+  }
+  expect(await read()).toEqual(unchanged);
+  expect(raw.calls).toHaveLength(1);
+});
+
+test(
+  "listing changes keep the ordinary revision for unchanged text and tree",
+  async () => {
+    const sourceRaw = "<article><p>10<sup>6</sup> Bq</p></article>";
+    const ast = buildHtmlDocumentAst({
+      scripts: { sup: "keep", sub: "keep" },
+      html: sourceRaw,
+      contentRoot: "article",
+      baseUrl: PUBLISHER_ORIGIN,
+      source: {
+        system: "zbierka",
+        documentId: "2020/41",
+        webUrl: PUBLISHER_ORIGIN,
+        printUrl: "",
+      },
+      metadata: {
+        caseNumber: null,
+        ecli: null,
+        court: null,
+        decisionDate: null,
+        decisionType: null,
+        keywords: [],
+        statutes: [],
+      },
+    }).unwrap();
+    const raw = recordingRawWriter();
+    const visit = async (document: LegislationDocumentInput) =>
+      await runLegislationIngestion({
+        adapter: runnerAdapter({ documents: [document], nextCursor: null }),
+        inlineScripts: { version: 1, publisherWording: (data) => data },
+        source: { id: sourceId, syncCursor: null },
+        scopedDb,
+        signal: new AbortController().signal,
+        writeSourceRaw: raw.write,
+      });
+    await assertProperty(
+      "listing changes keep the ordinary revision for unchanged text and tree",
+      fc.property(
+        fc.shuffledSubarray(
+          ["title", "status", "effectiveDate", "metadata"] as const,
+          { minLength: 4 },
+        ),
+        async (fields) => {
+          const base = {
+            ...docInput("10^6 Bq"),
+            eli: `SK/2020/${fields.join("-")}`,
+            sourceRaw,
+            ast,
+          };
+          const renamed = { ...base, title: "Predpis o meraní" };
+          const changes = {
+            title: { title: "Jednotky merania" },
+            status: { status: "repealed" },
+            effectiveDate: { effectiveDate: "2020-03-01" },
+            metadata: { metadata: { edition: 2 } },
+          } as const;
+          await visit(base);
+          const current: LegislationDocumentInput = renamed;
+          for (const field of [null, ...fields]) {
+            if (field !== null) {
+              Object.assign(current, changes[field]);
+            }
+            // db-await-in-loop: each visit revises the same stored listing
+            expect(await visit(current)).toMatchObject({
+              inserted: 1,
+              skipped: 0,
+              textHeldForReread: 0,
+            });
+            // db-await-in-loop: read the committed revision before the next change
+            const [row] = await db
+              .select()
+              .from(legislationDocuments)
+              .where(eq(legislationDocuments.eli, base.eli));
+            expect(row).toMatchObject({
+              title: current.title,
+              status: current.status,
+              effectiveDate: current.effectiveDate,
+              fulltext: base.fulltext,
+              documentAst: ast,
+              sourceHash: legislationSourceHash(
+                {
+                  ...current,
+                  metadata: { ...current.metadata, inlineScriptVersion: 1 },
+                },
+                { versionValidFrom: null, versionValidTo: null },
+                { ...EFFECTIVE_CONSOLIDATION, expressionKind: "unversioned" },
+              ),
+            });
+          }
+          expect(await visit(current)).toMatchObject({
+            inserted: 0,
+            skipped: 1,
+            textHeldForReread: 0,
+          });
+        },
+      ),
+      { numRuns: 12 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
+
+test("a replacement original between comparison and lock requires new wording evidence", async () => {
+  const raw = recordingRawWriter();
+  const original = {
+    ...docInput("106 Bq"),
+    eli: "SK/2020/321",
+    sourceRaw: "10<sup>6</sup> Bq",
+  };
+  const { id } = stored(
+    await processSingleLegislationDocument(original, scopedDb, {
+      writeSourceRaw: raw.write,
+    }),
+  );
+  const replacement = "10<sup>8</sup> Bq";
+  let reads = 0;
+  const result = await processSingleLegislationDocument(
+    { ...original, fulltext: "10^6 Bq", sourceRaw: `${original.sourceRaw} ` },
+    scopedDb,
+    {
+      writeSourceRaw: raw.write,
+      inlineScripts: { version: 1, publisherWording: (data) => data.trim() },
+      readSourceRaw: async () => {
+        reads += 1;
+        if (reads === 1) {
+          await db
+            .update(legislationDocuments)
+            .set({
+              sourceRawS3Key: `legislation/raw/${sourceId}/${hashSha256Hex(replacement)}`,
+              fulltext: "108 Bq",
+            })
+            .where(eq(legislationDocuments.id, id));
+        }
+        return Result.ok(
+          new TextEncoder().encode(
+            reads === 1 ? original.sourceRaw : replacement,
+          ),
+        );
+      },
+    },
+  );
+  expect(reads).toBe(2);
+  expect(stored(result).skipped).toBe(false);
+  const [row] = await db
+    .select()
+    .from(legislationDocuments)
+    .where(eq(legislationDocuments.id, id));
+  expect(row?.fulltext).toBe("10^6 Bq");
+  expect(row?.metadata?.["inlineScriptVersion"]).toBe(1);
+  expect(raw.calls).toHaveLength(2);
 });

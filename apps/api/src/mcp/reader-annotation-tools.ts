@@ -25,12 +25,16 @@ import {
   READER_DOCUMENT_TARGET_TYPES,
 } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
+import type { Block } from "@stll/legal-ast/document-ast";
+import { createPassageReader } from "@stll/legal-ast/passage-reading";
 import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 import { blockGaps, blocksHoldTextGap } from "@stll/legal-ast/text-gap";
 import { createSha256 } from "@stll/sha256/bun";
 
 import {
+  type AnnotatedStatute,
   type AnnotationTextRead,
+  READER_TARGET_PROJECTION,
   resolveAnnotationTarget,
 } from "@/api/handlers/legal-reader/annotations/document-blocks";
 import { locatePassages } from "@/api/handlers/legal-reader/annotations/locate.logic";
@@ -41,6 +45,7 @@ import {
   UPDATE_READER_ANNOTATION_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { structureMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import type { VersionStructure } from "@/api/lib/legal-search/legislation-version-blocks";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
 import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
@@ -54,6 +59,8 @@ import {
   PUBLIC_LAW_ANNOTATION_PLACEMENT,
 } from "@/api/lib/legal-search/reader-annotations/target";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
+import { powerInMarks } from "@/api/lib/legal-search/statute-figure-note";
+import type { MarkedPassage } from "@/api/lib/legal-search/statute-figure-note";
 import { storedExcerpt } from "@/api/lib/legal-search/statute-text-gaps";
 import { LIMITS } from "@/api/lib/limits";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
@@ -151,6 +158,7 @@ const unreadableTarget = (targetId: string): InternalToolErrorResult => {
 type TargetAccessResult =
   | {
       status: "available";
+      statute: AnnotatedStatute | null;
       loadBlocks: () => Promise<VersionStructure>;
       loadTextPieces: () => Promise<AnnotationTextRead>;
       resolveHeldAnchors: (
@@ -193,6 +201,7 @@ const resolveTargetForAgent = async ({
     case "available":
       return {
         status: "available",
+        statute: access.value.statute,
         loadBlocks: access.value.readBlocks,
         loadTextPieces: access.value.readTextPieces,
         resolveHeldAnchors: access.value.resolveHeldAnchors,
@@ -233,6 +242,21 @@ const resolveTargetForAgent = async ({
   }
 };
 
+type MarksFigureNoteOptions = {
+  blocks: readonly Block[];
+  marks: readonly MarkedPassage[];
+  statute: AnnotatedStatute | null;
+};
+
+/** The note on figures for an answer that quotes a statute in its marks. */
+const marksFigureNote = ({ blocks, marks, statute }: MarksFigureNoteOptions) =>
+  statute === null || marks.length === 0
+    ? {}
+    : inlineScriptWarning({
+        powerOnLine: powerInMarks({ blocks, country: statute.country, marks }),
+        sourceUrl: statute.sourceUrl,
+      });
+
 // --- list_reader_annotations --------------------------------------------------
 
 const listArgsSchema = nullAsAbsent(
@@ -261,7 +285,11 @@ type ListedMark = v.InferInput<
 
 type ListedPassage = ListedMark["passages"][number];
 
-const NO_PIECES: AnnotationTextRead = { type: "pieces", pieces: [] };
+const NO_PIECES: AnnotationTextRead = {
+  type: "pieces",
+  pieces: [],
+  blocks: [],
+};
 
 type ListedMarks = { annotations: readonly ListedMark[] };
 
@@ -365,6 +393,12 @@ const handleListTool: TypedMcpToolHandler<
     return unreadableTarget(target_id);
   }
   const locate = createReaderTextQuoteLocator(pieces.value.pieces);
+  // The stored quote is the mark's anchor on the rendered letters; the agent
+  // gets the words as the document text it reads spells them.
+  const readPassage = createPassageReader(
+    pieces.value.blocks,
+    READER_TARGET_PROJECTION[target_type],
+  );
   const passageOf = (
     row: (typeof listed.value.items)[number],
   ): ListedPassage => {
@@ -374,7 +408,7 @@ const handleListTool: TypedMcpToolHandler<
         return {
           placement: "placed",
           anchor: placement.blockAnchorId,
-          quote: row.quote,
+          quote: readPassage({ ...placement, quote: row.quote }),
         };
       case "orphaned":
         return {
@@ -417,6 +451,16 @@ const handleListTool: TypedMcpToolHandler<
 
   const payload = projectionPayload(LIST_READER_ANNOTATIONS_PROJECTION, {
     annotations: [...marks.values()],
+    ...marksFigureNote({
+      blocks: pieces.value.blocks,
+      marks: [...marks.values()].flatMap(({ passages }) =>
+        passages.map((passage) => ({
+          anchorId: passage.placement === "placed" ? passage.anchor : null,
+          quote: passage.quote,
+        })),
+      ),
+      statute: target.statute,
+    }),
     nextCursor: listed.value.nextCursor,
   });
   return structuredEgressPlan({
@@ -592,6 +636,7 @@ const handleCreateTool: TypedMcpToolHandler<
     blocks.map((block) => [block.anchorId, block]),
   );
   const documentHasGaps = blocksHoldTextGap(blocks);
+  const projection = READER_TARGET_PROJECTION[target_type];
   const located = locatePassages(
     blocks,
     passages.map((given) => {
@@ -607,6 +652,7 @@ const handleCreateTool: TypedMcpToolHandler<
       const quote = hasKnownGap ? storedExcerpt(given.quote) : given.quote;
       return anchor === undefined ? { quote } : { anchor, quote };
     }),
+    projection,
   );
   if (located.status === "rejected") {
     return structuredErrorResult({
@@ -675,12 +721,21 @@ const handleCreateTool: TypedMcpToolHandler<
     );
   }
 
+  const readPassage = createPassageReader(blocks, projection);
   return toolDataResult(
     projectionPayload(CREATE_READER_ANNOTATION_PROJECTION, {
       annotationId: created.value.id,
+      ...marksFigureNote({
+        blocks,
+        marks: located.spans.map(({ blockAnchorId, quote }) => ({
+          anchorId: blockAnchorId,
+          quote,
+        })),
+        statute: target.statute,
+      }),
       passages: located.spans.map((span) => ({
         anchor: span.blockAnchorId,
-        quote: span.quote,
+        quote: readPassage(span),
       })),
     }),
   );

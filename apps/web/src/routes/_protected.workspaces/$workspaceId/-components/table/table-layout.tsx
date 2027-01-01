@@ -30,6 +30,10 @@ import { getOrderedColumns } from "@/components/workspaces/table/workspace-grid-
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
 import { detached } from "@/lib/detached";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
+import {
+  usePendingEntityDeletes,
+  visibleEntityRows,
+} from "@/lib/workspaces/entity-deletion-store";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { usePageNumbersShown } from "@/lib/workspaces/page-numbers-store";
 import {
@@ -125,6 +129,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
     properties,
   });
 
+  const pendingDeletes = usePendingEntityDeletes(workspaceId);
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useSuspenseInfiniteQuery(
       workspaceTableAdapter.useListPage({
@@ -143,15 +148,13 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const treeData = useMemo(
     () =>
       toTableEntities(
-        data.pages.flatMap((window) =>
-          window.entities.filter(
-            (entity) =>
-              entity.kind !== "folder" &&
-              (showListItems || entity.kind !== "task"),
-          ),
+        visibleEntityRows(data.pages, pendingDeletes).filter(
+          (entity) =>
+            entity.kind !== "folder" &&
+            (showListItems || entity.kind !== "task"),
         ),
       ),
-    [data.pages, showListItems],
+    [data.pages, pendingDeletes, showListItems],
   );
   const justificationEntityIdChunks = data.pages.map((page) =>
     page.entities.map((entity) => entity.entityId),

@@ -7,10 +7,10 @@ import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  desktopEditFileTypeForMimeType,
   desktopEditMimeTypeForFileType,
+  sessionFileTypeForMimeType,
 } from "@/api/lib/desktop-edit-file-types";
-import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import type { EditSessionFileType } from "@/api/lib/desktop-edit-file-types";
 import { createFileKey } from "@/api/lib/files/utils";
 import { presignDownloadUrl } from "@/api/lib/s3-presign";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
@@ -27,7 +27,7 @@ type DocxFieldContent = FileFieldContent & {
 
 type DesktopEditableFileTarget = {
   fileContent: FileFieldContent;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
 };
 
 type FileFieldEntry = {
@@ -63,7 +63,7 @@ export const asDesktopEditableFileContent = (
     return null;
   }
 
-  const fileType = desktopEditFileTypeForMimeType(content.mimeType);
+  const fileType = sessionFileTypeForMimeType(content.mimeType);
   if (fileType === null) {
     return null;
   }
@@ -148,6 +148,7 @@ export const readCurrentDesktopEditTarget = async ({
       id: { eq: entityId },
       workspaceId: { eq: workspaceId },
       kind: { eq: "document" },
+      readOnly: { eq: false },
     },
     columns: {
       id: true,
@@ -313,7 +314,7 @@ export const readVersionDesktopEditTarget = async ({
   workspaceId,
 }: {
   entityVersionId: SafeId<"entityVersion">;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
   propertyId: SafeId<"property">;
   tx: DatabaseTransaction;
   workspaceId: SafeId<"workspace">;

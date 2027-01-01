@@ -52,12 +52,14 @@ const orphanedMark = (
 const renderNotice = (
   kind: "comment" | "highlight",
   run: (id: string) => Promise<unknown>,
+  quote = "within thirty days",
 ) => {
+  const mark = orphanedMark(kind);
   const view = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <ToastProvider closeLabel={messages.common.close}>
         <OrphanedAnnotationsNotice
-          orphaned={[orphanedMark(kind)]}
+          orphaned={[{ ...mark, annotation: { ...mark.annotation, quote } }]}
           removal={{ type: "permanent", run }}
         />
       </ToastProvider>
@@ -96,6 +98,12 @@ test("a comment that cannot come back is removed only after the question", async
     fireEvent.click(confirm);
   });
   expect(removed).toEqual(["mark-1", "mark-1"]);
+});
+
+test("a mark without its paragraph shows the words it was saved with", () => {
+  // A raised 25 after 10: the paragraph that says so is gone.
+  const view = renderNotice("highlight", async () => undefined, "1025 Bq");
+  expect(view.getByText("1025 Bq")).toBeTruthy();
 });
 
 test("a highlight that was not removed says so", async () => {

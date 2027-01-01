@@ -58,6 +58,31 @@ const fakeRelease =
     );
   };
 
+// Windows can hold the file of a program that has just ended for a few seconds.
+// A loop, because Bun's rm ignores maxRetries and retryDelay.
+const removeOnceReleased = async (dir: string) => {
+  // real-time: Windows gives no signal when it releases the file; 40 waits of 250 ms.
+  for (let waits = 0; ; waits += 1) {
+    try {
+      await rm(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const held =
+        error instanceof Error &&
+        "code" in error &&
+        (error.code === "EBUSY" ||
+          error.code === "EPERM" ||
+          error.code === "ENOTEMPTY");
+      if (!held || waits === 40) {
+        throw error;
+      }
+      // real-time: see above.
+      // oxlint-disable-next-line no-real-timers-in-tests/no-real-timers-in-tests -- nothing signals that Windows has released the file
+      await Bun.sleep(250);
+    }
+  }
+};
+
 describe("native self update", () => {
   test("a missing channel marker defaults to npm", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "stella-channel-"));
@@ -227,7 +252,7 @@ describe("native self update", () => {
     } finally {
       child.kill();
       await child.exited;
-      await rm(dir, { recursive: true, force: true, maxRetries: 10 });
+      await removeOnceReleased(dir);
     }
   }, 30_000);
 

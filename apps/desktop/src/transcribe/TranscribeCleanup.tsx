@@ -19,7 +19,8 @@ import {
   parseCleanedMarkdown,
 } from "@stll/transcript/cleanup";
 import type { CleanedBlock, CleanedRun } from "@stll/transcript/cleanup";
-import { editsOf } from "@stll/transcript/corrections";
+import { correctionsBetween } from "@stll/transcript/corrections";
+import type { Correction } from "@stll/transcript/corrections";
 import { Button } from "@stll/ui/button";
 import { CopyButton } from "@stll/ui/copy-button";
 import { DocumentMark } from "@stll/ui/document-mark";
@@ -552,7 +553,10 @@ const CleanedBlocks = ({ blocks }: { blocks: readonly CleanedBlock[] }) =>
       }
       case "paragraph":
         return (
-          <p className="text-sm leading-relaxed text-pretty" key={key}>
+          <p
+            className="text-sm leading-relaxed text-pretty whitespace-pre-line"
+            key={key}
+          >
             <InlineRuns inline={block.inline} />
           </p>
         );
@@ -643,8 +647,6 @@ const FailedPart = ({
   );
 };
 
-type FixCandidate = { from: string; to: string };
-
 type FixSaveState =
   | { status: "idle" }
   | { status: "saving"; key: string }
@@ -653,61 +655,12 @@ type FixSaveState =
 type ComputedCandidates = {
   base: string;
   edited: string;
-  items: readonly FixCandidate[];
+  items: readonly Correction[];
 };
 
 const FIX_SUGGESTION_DEBOUNCE_MS = 500;
-const LINE_BREAK = /\r?\n/u;
 
-const fixKey = ({ from, to }: FixCandidate) => `${from}\u0000${to}`;
-
-const nonEmptyLines = (text: string) =>
-  text.split(LINE_BREAK).filter((line) => line.trim().length > 0);
-
-const detectCorrections = (
-  base: string,
-  edited: string,
-): readonly FixCandidate[] => {
-  if (base === edited || base.length === 0 || edited.length === 0) {
-    return [];
-  }
-  const baseBlocks = nonEmptyLines(base);
-  const editedBlocks = nonEmptyLines(edited);
-  if (baseBlocks.length > 1 && baseBlocks.length === editedBlocks.length) {
-    const unmatchedBase = new Set<string>();
-    const unmatchedEdited = new Set<string>();
-    const diffs: (readonly [string, string])[] = [];
-    for (const [index, before] of baseBlocks.entries()) {
-      const after = editedBlocks.at(index);
-      if (after === undefined || before === after) {
-        continue;
-      }
-      unmatchedBase.add(before);
-      unmatchedEdited.add(after);
-      diffs.push([before, after]);
-    }
-    const seen = new Set<string>();
-    const results: FixCandidate[] = [];
-    for (const [before, after] of diffs) {
-      if (unmatchedEdited.has(before) || unmatchedBase.has(after)) {
-        continue;
-      }
-      for (const candidate of editsOf(
-        { text: before, start: 0, end: before.length },
-        after,
-      ).corrections) {
-        const key = fixKey(candidate);
-        if (!seen.has(key)) {
-          seen.add(key);
-          results.push(candidate);
-        }
-      }
-    }
-    return results;
-  }
-  return editsOf({ text: base, start: 0, end: base.length }, edited)
-    .corrections;
-};
+const fixKey = ({ from, to }: Correction) => `${from}\u0000${to}`;
 
 const FixSuggestionBar = ({
   base,
@@ -732,7 +685,7 @@ const FixSuggestionBar = ({
       setComputed({
         base,
         edited,
-        items: detectCorrections(base, edited),
+        items: correctionsBetween(base, edited),
       });
     }, FIX_SUGGESTION_DEBOUNCE_MS);
     return () => {
@@ -754,7 +707,7 @@ const FixSuggestionBar = ({
   const hasFailed =
     saveState.status === "failed" && saveState.key === currentKey;
 
-  const markHandled = (candidate: FixCandidate) => {
+  const markHandled = (candidate: Correction) => {
     setHandled((previous) => {
       const next = new Set(previous);
       next.add(fixKey(candidate));
@@ -762,7 +715,7 @@ const FixSuggestionBar = ({
     });
   };
 
-  const saveFix = async (candidate: FixCandidate) => {
+  const saveFix = async (candidate: Correction) => {
     const key = fixKey(candidate);
     setSaveState({ status: "saving", key });
     const result = await Result.tryPromise(async () =>

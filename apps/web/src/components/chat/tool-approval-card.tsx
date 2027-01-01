@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,7 +66,6 @@ import {
 } from "@stll/ui/collapsible";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { focusUnlessWriting } from "@stll/ui/editable-target";
 import { useMountEffect } from "@stll/ui/effects";
 import {
   BrainIcon,
@@ -161,7 +160,7 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
-import { awaitsReader, isInFollowedView } from "@/hooks/use-stick-to-bottom";
+import { awaitsReader } from "@/hooks/chat-question-focus";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -786,24 +785,48 @@ const AlwaysAllowSiteButton = ({
   );
 };
 
+type CardLabelOptions = {
+  askedId: string;
+  part: ApprovalToolPart;
+  scope: ChatLocalRunApprovalScope | null;
+  titleId: string;
+};
+
+/** What names the card: its title and what it asks. A coding agent's step
+ *  without a line of its own is named by its title alone. */
+const useCardLabel = ({ askedId, part, scope, titleId }: CardLabelOptions) => {
+  const localRunSubtitleText = useLocalRunSubtitleText();
+  const name = getApprovalToolName(part);
+  const input = getApprovalPartInput(part);
+  const isTitleOnly =
+    isChatLocalRunToolName(name) &&
+    localRunProposedPlan({ name, input }) === null &&
+    !localRunSubtitleText(localRunApprovalSubtitle({ name, input, scope }));
+  return isTitleOnly ? titleId : `${titleId} ${askedId}`;
+};
+
 /** The card's box. While it waits on the member (`awaits`, the approval's
  * id), the chat keeps its answers in view for a reader who follows. */
 const ApprovalCardFrame = ({
   asksForDecision,
   awaits,
   children,
+  labelledBy,
 }: {
   asksForDecision: boolean;
   awaits: string | null;
   children: ReactNode;
+  labelledBy: string;
 }) => (
   <div
-    {...awaitsReader(awaits)}
-    className={cn(
-      "my-1 rounded-lg border text-sm",
-      asksForDecision
-        ? "border-border bg-muted-subtle"
-        : "bg-muted-subtle border-transparent",
+    {...awaitsReader(
+      awaits === null ? null : { id: awaits, labelledBy },
+      cn(
+        "my-1 rounded-lg border text-sm",
+        asksForDecision
+          ? "border-border bg-muted-subtle"
+          : "bg-muted-subtle border-transparent",
+      ),
     )}
   >
     {children}
@@ -932,6 +955,9 @@ export const ToolApprovalCard = ({
     questionAnswers,
   } = useChatApproval();
   const t = useTranslations();
+  const titleId = useId();
+  const askedId = useId();
+  const labelledBy = useCardLabel({ askedId, part, scope, titleId });
   const name = getApprovalToolName(part);
   const approvalId =
     part.state === "approval-requested" ? getApprovalId(part) : null;
@@ -1096,6 +1122,8 @@ export const ToolApprovalCard = ({
     approvalId,
     waiting: isAwaitingDecision && !isBlocked,
     asked,
+    askedId,
+    titleId,
     name,
     unconfirmedSearch,
     onUnconfirmed: setUnconfirmedSearch,
@@ -1113,6 +1141,7 @@ export const ToolApprovalCard = ({
           ? approvalId
           : null
       }
+      labelledBy={labelledBy}
     >
       {automaticResponse?.shouldRespond && (
         <AutomaticApprovalResponse
@@ -1123,7 +1152,9 @@ export const ToolApprovalCard = ({
       {/* Header: icon + label + status */}
       <div className="flex items-center gap-2 px-3 py-2">
         <ToolApprovalLeadingIcon iconHref={mcpIconHref} toolName={name} />
-        <span className="font-medium">{label}</span>
+        <span className="font-medium" id={titleId}>
+          {label}
+        </span>
         <ToolApprovalStatus
           failureLabelKey={failureLabelKey}
           isApproved={isApproved}
@@ -1146,6 +1177,7 @@ export const ToolApprovalCard = ({
 
       <ToolApprovalSummary
         activeFileName={activeFileName}
+        askedId={askedId}
         browserSite={browserApproval.site}
         externalInput={showsExternalInput ? externalInput : undefined}
         waitingInput={waitingInput}
@@ -1226,14 +1258,6 @@ const ToolApprovalStatus = ({
   );
 };
 
-/** The chat brings its card into view; the focus moves nothing, and it never
- * goes to an answer the reader does not see. */
-const focusWhereFollowed = (control: HTMLElement | null) => {
-  if (control !== null && isInFollowedView(control)) {
-    focusUnlessWriting(control, { preventScroll: true });
-  }
-};
-
 /** The buttons of a card that asks: what it offers, and a denial. */
 const ApprovalAnswers = ({
   allowSite,
@@ -1302,7 +1326,6 @@ const ApprovalAnswers = ({
             <Button
               disabled={blockReason !== null}
               disabledReason={blockReason}
-              ref={focusWhereFollowed}
               onClick={containedEventHandler(() => {
                 handleApprove(approvalId, name);
               })}
@@ -1378,6 +1401,7 @@ const ValidatedInputSummary = ({
 
 const ToolApprovalSummary = ({
   activeFileName,
+  askedId,
   browserSite,
   externalInput,
   isAwaitingDecision,
@@ -1387,6 +1411,8 @@ const ToolApprovalSummary = ({
   waitingInput,
 }: {
   activeFileName: string | undefined;
+  /** The id for what the card asks, which names it. */
+  askedId: string;
   browserSite: string | null;
   externalInput: unknown;
   waitingInput: WaitingInputView;
@@ -1404,7 +1430,11 @@ const ToolApprovalSummary = ({
   const memory =
     name === "remember" ? v.safeParse(rememberInputSchema, input) : null;
   if (memory?.success) {
-    return <RememberSummary memory={memory.output} />;
+    return (
+      <div id={askedId}>
+        <RememberSummary memory={memory.output} />
+      </div>
+    );
   }
   const proposedPlan = localRunProposedPlan({ name, input });
   // A run's approval of a tool that is not its agent's own: every argument
@@ -1417,8 +1447,10 @@ const ToolApprovalSummary = ({
   // so its summary shows also where the conversation holds no arguments.
   const waitsForService =
     isAwaitingDecision && !isRunToolCall && isExternalMcpToolName(name);
+  const showsSentInput = externalInput !== undefined || waitsForService;
   return (
-    <>
+    // Beside what a call sends, its question alone says what the card asks.
+    <div id={showsSentInput ? undefined : askedId}>
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
       {!isRunToolCall && (
         <ValidatedInputSummary activeFileName={activeFileName} part={part} />
@@ -1436,8 +1468,9 @@ const ToolApprovalSummary = ({
           site={browserSite}
         />
       )}
-      {(externalInput !== undefined || waitsForService) && (
+      {showsSentInput && (
         <SentInputSummary
+          askedId={askedId}
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
           isRunToolCall={isRunToolCall}
@@ -1456,7 +1489,7 @@ const ToolApprovalSummary = ({
         <LocalRunInputSummary input={input} />
       )}
       <LocalRunToolSummary input={input} name={name} scope={scope} />
-    </>
+    </div>
   );
 };
 
@@ -2304,18 +2337,20 @@ const KeptInputShown = ({ toolCallId }: { toolCallId: string }) => {
 };
 
 const WaitingInputNotice = ({
+  askedId,
   view,
 }: {
+  askedId: string;
   view: Exclude<WaitingInputView, { type: "shown" }>;
 }) => {
   const t = useTranslations();
   return (
     <div className="border-border-subtle flex items-center gap-2 border-t px-3 py-2 text-xs">
       {view.type === "loading" ? (
-        <Loader label={t("common.loading")} size="sm" />
+        <Loader id={askedId} label={t("common.loading")} size="sm" />
       ) : (
         <>
-          <span className="text-destructive" role="alert">
+          <span className="text-destructive" id={askedId} role="alert">
             {t("common.somethingWentWrong")}
           </span>
           <Button
@@ -2341,6 +2376,7 @@ const SentInputSummary = ({
   waitingInput,
   ...call
 }: {
+  askedId: string;
   input: unknown;
   isAwaitingDecision: boolean;
   isRunToolCall: boolean;
@@ -2350,7 +2386,7 @@ const SentInputSummary = ({
   waitingInput: WaitingInputView;
 }) => {
   if (waitingInput.type !== "shown") {
-    return <WaitingInputNotice view={waitingInput} />;
+    return <WaitingInputNotice askedId={call.askedId} view={waitingInput} />;
   }
   const { kept } = waitingInput;
   if (kept === null) {
@@ -2369,6 +2405,7 @@ const SentInputSummary = ({
 };
 
 const ExternalMcpInputSummary = ({
+  askedId,
   input,
   isAwaitingDecision,
   isRunToolCall,
@@ -2376,6 +2413,7 @@ const ExternalMcpInputSummary = ({
   placeholders = "none",
   providerName,
 }: {
+  askedId: string;
   input: unknown;
   isAwaitingDecision: boolean;
   /** A run sends every argument to the tool as given, whatever its name. */
@@ -2400,7 +2438,7 @@ const ExternalMcpInputSummary = ({
   return (
     <div className="border-border-subtle space-y-2 border-t px-3 py-2">
       {isAwaitingDecision && (
-        <div>
+        <div id={askedId}>
           <p className="text-sm font-medium">
             {toolName === null
               ? t("chat.approval.externalMcpQuestion", {
@@ -2626,6 +2664,8 @@ const webSearchCard = ({
   approvalId,
   waiting,
   asked,
+  askedId,
+  titleId,
   name,
   unconfirmedSearch,
   onUnconfirmed,
@@ -2634,6 +2674,8 @@ const webSearchCard = ({
   approvalId: string | null;
   waiting: boolean;
   asked: ToolApprovalCardProps["asked"];
+  askedId: string;
+  titleId: string;
   name: ApprovalToolName;
   unconfirmedSearch: string | null;
   onUnconfirmed: (id: string) => void;
@@ -2656,10 +2698,16 @@ const webSearchCard = ({
       const scope =
         permission === null ? asked.scope : searchScopeForCard(asked);
       return (
-        <ApprovalCardFrame asksForDecision awaits={approvalId}>
+        <ApprovalCardFrame
+          asksForDecision
+          awaits={approvalId}
+          labelledBy={`${titleId} ${askedId}`}
+        >
           <WebSearchApproval
             key={`web-search:${approvalId}`}
             id={approvalId}
+            askedId={askedId}
+            titleId={titleId}
             name={name}
             query={call.input.query}
             permission={permission}

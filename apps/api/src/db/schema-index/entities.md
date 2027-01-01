@@ -297,89 +297,89 @@ folio_collab_publications.snapshot_sha256_hex              varchar          null
 folio_collab_publications.created_at                       timestamptz      default,not null  entities.ts:1233
 ```
 
-## pending_uploads · `pendingUploads` · entities.ts:1406
+## pending_uploads · `pendingUploads` · entities.ts:1408
 
 ```text
-pending_uploads.id                     pUuid               pk,not null       entities.ts:1409
-pending_uploads.organization_id        safeOrganizationId  fk,not null       entities.ts:1410
-pending_uploads.workspace_id           safeWorkspaceId     fk,not null       entities.ts:1411
-pending_uploads.user_id                text                fk,not null       entities.ts:1414
-pending_uploads.purpose                text                not null          entities.ts:1418
-pending_uploads.purpose_data           jsonb               not null          entities.ts:1419
-pending_uploads.declared_name          varchar             not null          entities.ts:1422
-pending_uploads.declared_mime          varchar             not null          entities.ts:1423
-pending_uploads.declared_size          bigint              not null          entities.ts:1424
-pending_uploads.declared_sha256        varchar             not null          entities.ts:1426  hex; matches `fields.content.sha256Hex` storage shape
-pending_uploads.status                 text                default,not null  entities.ts:1427
-pending_uploads.finalized_result       jsonb               null              entities.ts:1432  Populated on success so retries return the same response shape.
-pending_uploads.reject_reason          text                null              entities.ts:1435
-pending_uploads.rejection_details      jsonb               null              entities.ts:1436
-pending_uploads.claimed_at             timestamptz         null              entities.ts:1440  Set inside the claim transaction.
-pending_uploads.claimed_by_request_id  varchar             null              entities.ts:1441
-pending_uploads.expires_at             timestamptz         not null          entities.ts:1443  Finalize deadline (`uploadTimeline`); later requests only replay terminal results.
-pending_uploads.created_at             timestamptz         default,not null  entities.ts:1444
-pending_uploads.finalized_at           timestamptz         null              entities.ts:1445
+pending_uploads.id                     pUuid               pk,not null       entities.ts:1411
+pending_uploads.organization_id        safeOrganizationId  fk,not null       entities.ts:1412
+pending_uploads.workspace_id           safeWorkspaceId     fk,not null       entities.ts:1413
+pending_uploads.user_id                text                fk,not null       entities.ts:1416
+pending_uploads.purpose                text                not null          entities.ts:1420
+pending_uploads.purpose_data           jsonb               not null          entities.ts:1421
+pending_uploads.declared_name          varchar             not null          entities.ts:1424
+pending_uploads.declared_mime          varchar             not null          entities.ts:1425
+pending_uploads.declared_size          bigint              not null          entities.ts:1426
+pending_uploads.declared_sha256        varchar             not null          entities.ts:1428  hex; matches `fields.content.sha256Hex` storage shape
+pending_uploads.status                 text                default,not null  entities.ts:1429
+pending_uploads.finalized_result       jsonb               null              entities.ts:1434  Populated on success so retries return the same response shape.
+pending_uploads.reject_reason          text                null              entities.ts:1437
+pending_uploads.rejection_details      jsonb               null              entities.ts:1438
+pending_uploads.claimed_at             timestamptz         null              entities.ts:1442  Set inside the claim transaction.
+pending_uploads.claimed_by_request_id  varchar             null              entities.ts:1443
+pending_uploads.expires_at             timestamptz         not null          entities.ts:1445  Finalize deadline (`uploadTimeline`); later requests only replay terminal results.
+pending_uploads.created_at             timestamptz         default,not null  entities.ts:1446
+pending_uploads.finalized_at           timestamptz         null              entities.ts:1447
 ```
 
-## buffer_object_cleanup_intents · `bufferObjectCleanupIntents` · entities.ts:1511 · rls
+## buffer_object_cleanup_intents · `bufferObjectCleanupIntents` · entities.ts:1513 · rls
 
 Durable tombstones for server-generated object writes interrupted by a workspace, organization, or account deletion.
 
 ```text
-buffer_object_cleanup_intents.id               pUuid               pk,not null       entities.ts:1514
-buffer_object_cleanup_intents.organization_id  safeOrganizationId  not null          entities.ts:1515
-buffer_object_cleanup_intents.workspace_id     safeWorkspaceId     null              entities.ts:1516
-buffer_object_cleanup_intents.chat_thread_id   safeUuid            null              entities.ts:1518  Deliberately not a foreign key: the cleanup proof must outlive its chat.
-buffer_object_cleanup_intents.writer_user_id   text                default,null      entities.ts:1521  No FK: a writer must retain settlement authority after its owning workspace, thread, or organization has been removed.
-buffer_object_cleanup_intents.object_key       text                not null          entities.ts:1528
-buffer_object_cleanup_intents.status           text                default,not null  entities.ts:1529
-buffer_object_cleanup_intents.attempt_count    integer             default,not null  entities.ts:1540
-buffer_object_cleanup_intents.next_attempt_at  timestamptz         default,not null  entities.ts:1541
-buffer_object_cleanup_intents.created_at       timestamptz         default,not null  entities.ts:1542
+buffer_object_cleanup_intents.id               pUuid               pk,not null       entities.ts:1516
+buffer_object_cleanup_intents.organization_id  safeOrganizationId  not null          entities.ts:1517
+buffer_object_cleanup_intents.workspace_id     safeWorkspaceId     null              entities.ts:1518
+buffer_object_cleanup_intents.chat_thread_id   safeUuid            null              entities.ts:1520  Deliberately not a foreign key: the cleanup proof must outlive its chat.
+buffer_object_cleanup_intents.writer_user_id   text                default,null      entities.ts:1523  No FK: a writer must retain settlement authority after its owning workspace, thread, or organization has been removed.
+buffer_object_cleanup_intents.object_key       text                not null          entities.ts:1530
+buffer_object_cleanup_intents.status           text                default,not null  entities.ts:1531
+buffer_object_cleanup_intents.attempt_count    integer             default,not null  entities.ts:1542
+buffer_object_cleanup_intents.next_attempt_at  timestamptz         default,not null  entities.ts:1543
+buffer_object_cleanup_intents.created_at       timestamptz         default,not null  entities.ts:1544
 ```
 
-## fields · `fields` · entities.ts:1690
+## fields · `fields` · entities.ts:1692
 
 ```text
-fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1693
-fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1694
-fields.id                                        pUuid            pk,not null  entities.ts:1695
-fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1696
-fields.property_id                               safeUuid         fk,not null  entities.ts:1697
-fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1698
-fields.file_id                                   safeUuid         null         entities.ts:1701
-fields.content                                   jsonb            not null     entities.ts:1702
-fields.ai_settlement                             jsonb            null         entities.ts:1704  Durable terminal outcome of the latest AI run for this cell.
-fields.owner_run_id                              text             null         entities.ts:1706  Workflow run that currently owns this non-terminal cell.
-fields.owner_batch_id                            text             null         entities.ts:1708  Batch within the workflow run that currently owns this cell.
-fields.deadline_at                               timestamptz      null         entities.ts:1710  Time after which the cell owner may be reconciled.
-fields.attempt                                   smallint         null         entities.ts:1712  Bounded automatic-retry attempt for an owned cell.
+fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1695
+fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1696
+fields.id                                        pUuid            pk,not null  entities.ts:1697
+fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1698
+fields.property_id                               safeUuid         fk,not null  entities.ts:1699
+fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1700
+fields.file_id                                   safeUuid         null         entities.ts:1703
+fields.content                                   jsonb            not null     entities.ts:1704
+fields.ai_settlement                             jsonb            null         entities.ts:1706  Durable terminal outcome of the latest AI run for this cell.
+fields.owner_run_id                              text             null         entities.ts:1708  Workflow run that currently owns this non-terminal cell.
+fields.owner_batch_id                            text             null         entities.ts:1710  Batch within the workflow run that currently owns this cell.
+fields.deadline_at                               timestamptz      null         entities.ts:1712  Time after which the cell owner may be reconciled.
+fields.attempt                                   smallint         null         entities.ts:1714  Bounded automatic-retry attempt for an owned cell.
 ```
 
-## cell_metadata · `cellMetadata` · entities.ts:1816
+## cell_metadata · `cellMetadata` · entities.ts:1818
 
 ```text
-cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1819
-cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1820
-cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1821
-cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1822
-cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1825
-cell_metadata.metadata                                  jsonb            not null          entities.ts:1826
-cell_metadata.created_by                                text             fk,null           entities.ts:1827
-cell_metadata.updated_by                                text             fk,null           entities.ts:1830
-cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1833
-cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1834
+cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1821
+cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1822
+cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1823
+cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1824
+cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1827
+cell_metadata.metadata                                  jsonb            not null          entities.ts:1828
+cell_metadata.created_by                                text             fk,null           entities.ts:1829
+cell_metadata.updated_by                                text             fk,null           entities.ts:1832
+cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1835
+cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1836
 ```
 
-## justifications · `justifications` · entities.ts:1863
+## justifications · `justifications` · entities.ts:1865
 
 ```text
-justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1866
-justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1867
-justifications.id                                        pUuid            pk,not null             entities.ts:1868
-justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1869
-justifications.field_id                                  safeUuid         fk,not null             entities.ts:1870
-justifications.content                                   jsonb            not null                entities.ts:1871
-justifications.bounding_boxes                            jsonb            null                    entities.ts:1872
-justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1873
+justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1868
+justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1869
+justifications.id                                        pUuid            pk,not null             entities.ts:1870
+justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1871
+justifications.field_id                                  safeUuid         fk,not null             entities.ts:1872
+justifications.content                                   jsonb            not null                entities.ts:1873
+justifications.bounding_boxes                            jsonb            null                    entities.ts:1874
+justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1875
 ```

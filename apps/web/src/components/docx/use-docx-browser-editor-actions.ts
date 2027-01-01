@@ -97,7 +97,7 @@ export const useDocxBrowserEditorActions = ({
       case "finalize":
         return await handleFinalize();
       case "retryFinalize":
-        return await finalizeActiveSession();
+        return (await finalizeActiveSession()) === true;
       default:
         return panic("Unsupported DOCX exit action");
     }

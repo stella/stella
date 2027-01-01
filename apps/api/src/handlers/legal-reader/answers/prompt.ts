@@ -6,7 +6,9 @@ import type {
 } from "@stll/api-contract/reader-answers";
 import { maxOf, minOf } from "@stll/collections";
 import { readerAnswerParagraphNaming } from "@stll/decision-reader/reader-answer-paragraph-names";
+import { readingSpanOf } from "@stll/legal-ast/passage-reading";
 
+import { paragraphAsRead } from "@/api/lib/case-law/reader-answer-corpus";
 import type { ReaderAnswerDecision } from "@/api/lib/case-law/reader-answer-corpus";
 import { documentJson, documentPrompt } from "@/api/lib/prompt-safety";
 
@@ -28,14 +30,49 @@ type ReaderAnswerPromptOptions = {
 };
 
 /**
+ * The decision and the selection as the model gets them: every paragraph as
+ * it reads, and each span on that text. The stored selection stays on the
+ * rendered letters, which both sides check it against.
+ */
+const asRead = (
+  { paragraphs, ...decision }: ReaderAnswerDecision,
+  selection: ReaderAnswerSpans,
+) => {
+  const readings = new Map(
+    paragraphs.flatMap(({ paragraphId, reading }) =>
+      reading === undefined ? [] : [[paragraphId, reading] as const],
+    ),
+  );
+  return {
+    anchor: selection.map((span) => {
+      const reading = readings.get(span.paragraphId);
+      if (reading === undefined) {
+        return span;
+      }
+      const placed = readingSpanOf(reading, span);
+      return {
+        ...span,
+        ...placed,
+        quote: reading.text.slice(placed.startOffset, placed.endOffset),
+      };
+    }),
+    decision: {
+      ...decision,
+      paragraphs: paragraphs.map(paragraphAsRead),
+    },
+  };
+};
+
+/**
  * The selection always reaches the model in full through its spans' quotes;
  * the surrounding paragraphs fill a bounded context, nearest first.
  */
 export const buildReaderAnswerPrompt = ({
-  decision,
-  anchor,
+  decision: rendered,
+  anchor: selection,
   locale,
 }: ReaderAnswerPromptOptions) => {
+  const { anchor, decision } = asRead(rendered, selection);
   const indexById = new Map(
     decision.paragraphs.map(
       ({ paragraphId }, index) => [paragraphId, index] as const,

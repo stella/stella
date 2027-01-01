@@ -61,6 +61,7 @@ const { createShownQuestionAnswers } =
   await import("@/components/chat/chat-question-answers.test-fixtures");
 const { LocalRunQuestionCard } =
   await import("@/components/chat/local-run-question-card");
+const { giveFocusToQuestions } = await import("@/hooks/chat-question-focus");
 const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
 const { __resetChatRequestStateForTests } =
@@ -217,6 +218,35 @@ const mountCard = (
 
 const button = (name: string) => screen.getByRole("button", { name });
 const submitButton = () => button(messages.chat.askUser.submit);
+
+test("the card waits on the reader, by its questions, until it is answered", async () => {
+  const { view } = mountCard();
+  const card = screen.getByRole("group", {
+    name: [
+      messages.chat.tool["ask-user"],
+      ...pause.questions.map(({ prompt }) => prompt),
+    ].join(" "),
+  });
+  expect(card.dataset["awaitsReader"]).toBe(INTERRUPT_ID);
+  expect(card.tabIndex).toBe(-1);
+
+  const closeChat = giveFocusToQuestions({
+    content: view.container,
+    showsQuestion: () => true,
+  });
+  await act(async () => {});
+  expect(document.activeElement).toBe(card);
+  closeChat();
+
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.chat.localRunQuestion.dismiss,
+      }),
+    );
+  });
+  expect(card.dataset["awaitsReader"]).toBeUndefined();
+});
 
 describe("local run question card", () => {
   test("shows each question with its options, its own-words field and a masked secret field", () => {

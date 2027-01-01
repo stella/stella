@@ -47,6 +47,8 @@ export type StatuteProvisionSelection = {
   omittedProvisionCount: number;
   /** Places where the source's words are missing: in `text`, or outside it. */
   textGaps: { here: number; elsewhere: number };
+  /** Each provision named here, whole: one cut short is judged by all of it. */
+  shownBlocks: readonly (readonly Block[])[];
 };
 
 type StatuteProvisionSelectionOptions = {
@@ -70,6 +72,7 @@ type StatuteProvisionGroup = {
   blockAnchorIds: readonly string[];
   /** One rendered block each: the unit a clip is allowed to cut at. */
   passages: readonly RenderedPassage[];
+  blocks: readonly Block[];
 };
 
 const joinPassages = (passages: readonly RenderedPassage[]): string =>
@@ -109,6 +112,7 @@ const groupByHeading = (
     anchorId: string;
     blockAnchorIds: string[];
     passages: RenderedPassage[];
+    blocks: Block[];
   }[] = [];
   for (const block of blocks) {
     const open = groups.at(-1);
@@ -117,10 +121,12 @@ const groupByHeading = (
         anchorId: block.anchorId,
         blockAnchorIds: [],
         passages: [],
+        blocks: [],
       });
     }
     const group = groups.at(-1);
     group?.blockAnchorIds.push(block.anchorId);
+    group?.blocks.push(block);
     const passage = formatDecisionForPrompt([
       { ...block, plainText: servedBlockText(block) },
     ]);
@@ -313,6 +319,9 @@ export const selectStatuteProvisions = ({
       here: gapsHere,
       elsewhere: blocks.flatMap(blockGaps).length - gapsHere,
     },
+    shownBlocks: groups.flatMap(({ blocks: whole }, index) =>
+      selected.has(index) ? [whole] : [],
+    ),
     partial:
       omittedProvisionCount > 0 ||
       provisions.some((provision) => provision.clipped),

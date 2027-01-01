@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_UMSE",
   "key": "at-umse",
-  "parserVersion": 17,
+  "parserVersion": 19,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."
+    "reason": "Build the full text and the sections from the stored block text."
   }
 }

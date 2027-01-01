@@ -2102,11 +2102,14 @@ impl ReconnectTarget {
       && self.current.organization_id == identity.organization_id
   }
 
-  fn prepare(self) -> Result<PreparedBrowserConnection, String> {
+  fn prepare(
+    self,
+    algorithm: crate::device_proof::KeyAlgorithm,
+  ) -> Result<PreparedBrowserConnection, String> {
     let api = self.current.api_base_url.clone();
     let web = self.web_origin.clone();
     let key = ChallengeKey::Reconnect(
-      crate::device_proof::FreshDeviceKey::generate()?,
+      crate::device_proof::FreshDeviceKey::generate(algorithm)?,
       Box::new(self),
     );
     let (connection, url) =
@@ -2116,15 +2119,31 @@ impl ReconnectTarget {
 }
 
 pub(crate) async fn open_reconnect(app: &tauri::AppHandle) -> Result<(), String> {
-  let prepared = {
-    let _lease = lock_requests().await;
+  // Each caller holds the account request lease.
+  let stored = || async {
     let target = ReconnectTarget::stored()
       .await?
       .ok_or("Desktop connection is unavailable")?;
     if !reconnect_needed() {
+      return Err("Desktop connection changed".to_string());
+    }
+    Ok(target)
+  };
+  let asked = {
+    let _lease = lock_requests().await;
+    stored().await?
+  };
+  let algorithm = link_key_algorithm(&asked.current.api_base_url)
+    .await
+    .map_err(|error| prepare_failure(app, error))?;
+  // The server was asked without the lease, so the link may have changed.
+  let prepared = {
+    let _lease = lock_requests().await;
+    let target = stored().await?;
+    if target != asked {
       return Err("Desktop connection changed".into());
     }
-    target.prepare()?
+    target.prepare(algorithm)?
   };
   open_prepared(app, prepared)
 }
@@ -2133,20 +2152,36 @@ pub(crate) async fn prepare_browser_connection(
   api_base_url: &str,
   web_origin: &str,
   intent: LinkIntent,
-) -> Result<PreparedBrowserConnection, String> {
+) -> Result<PreparedBrowserConnection, PrepareError> {
   let api_base_url = crate::config::normalize_self_host_api_base_url(api_base_url)?;
   let web_origin = crate::config::normalize_self_host_web_origin(web_origin)?;
+  let algorithm = link_key_algorithm(&api_base_url).await?;
   let _lease = lock_requests().await;
   let has_link = crate::keychain::get_account_connection().await?.is_some();
   // With nothing linked there is nothing to switch from, so a switch is an
   // ordinary connection.
+  let held = BrowserConnection::held_key(
+    shared_browser_connection()
+      .lock()
+      .map_err(with_cause_logged("Desktop connection is unavailable"))?
+      .as_ref(),
+    monotonic_now(),
+  )
+  // A linked key is never replaced, so it needs no such protection.
+  .filter(|_| !has_link);
   let key = match intent {
     LinkIntent::Switch if has_link => {
-      ChallengeKey::Switch(crate::device_proof::FreshDeviceKey::generate()?)
+      ChallengeKey::Switch(crate::device_proof::FreshDeviceKey::generate(algorithm)?)
     }
-    LinkIntent::Switch | LinkIntent::Connect => {
-      ChallengeKey::Stored(crate::device_proof::prepare(has_link).await?)
-    }
+    LinkIntent::Switch | LinkIntent::Connect => ChallengeKey::Stored(match held {
+      // The key belongs to that request, so a server that wants another kind
+      // has to wait for it.
+      Some(key) if key.algorithm() != Some(algorithm) => {
+        return Err(LINK_ALREADY_PENDING.into());
+      }
+      Some(key) => key,
+      None => crate::device_proof::prepare(has_link, algorithm).await?,
+    }),
   };
   let (connection, url) =
     new_browser_connection_with_key(&api_base_url, &web_origin, key, monotonic_now())?;
@@ -2159,11 +2194,7 @@ fn reserve_browser_connection(
   now: std::time::Duration,
 ) -> ConnectionStart {
   if let Some(current) = pending.as_ref()
-    && now < current.expires_at
-    && matches!(
-      current.redemption,
-      LinkRedemption::Waiting { .. } | LinkRedemption::Redeeming
-    )
+    && current.is_open(now)
   {
     if current.api_base_url != connection.api_base_url {
       return ConnectionStart::DifferentOriginPending;
@@ -2226,7 +2257,9 @@ pub async fn open_browser_connection(
   web_origin: &str,
   intent: LinkIntent,
 ) -> Result<(), String> {
-  let prepared = prepare_browser_connection(api_base_url, web_origin, intent).await?;
+  let prepared = prepare_browser_connection(api_base_url, web_origin, intent)
+    .await
+    .map_err(|error| prepare_failure(app, error))?;
   open_prepared(app, prepared)
 }
 
@@ -2298,6 +2331,112 @@ pub(crate) fn authorize_bridge_request_in(
       uri,
       chrono::Utc::now().timestamp(),
     )
+}
+
+/// Why a link could not be prepared.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PrepareError {
+  /// The server is too old to name the key a new link takes.
+  ServerOutdated,
+  Other(String),
+}
+
+impl std::fmt::Display for PrepareError {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    formatter.write_str(match self {
+      Self::ServerOutdated => crate::i18n::t("dialog.linkServerOutdated"),
+      Self::Other(message) => message,
+    })
+  }
+}
+
+impl From<String> for PrepareError {
+  fn from(message: String) -> Self {
+    Self::Other(message)
+  }
+}
+
+impl From<&str> for PrepareError {
+  fn from(message: &str) -> Self {
+    Self::Other(message.into())
+  }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LinkOptions {
+  key_algorithm: String,
+}
+
+/// Asks the server which key a new link takes, before that key is made.
+pub(crate) async fn link_key_algorithm(
+  api_base_url: &str,
+) -> Result<crate::device_proof::KeyAlgorithm, PrepareError> {
+  let response =
+    crate::http_client::DesktopHttpClient::new(crate::http_client::HttpClientOptions {
+      redirect: reqwest::redirect::Policy::none(),
+      timeout: Some(std::time::Duration::from_secs(20)),
+    })
+    .map_err(with_cause_logged("Desktop connection is unavailable"))?
+    .get(format!("{api_base_url}/v1/desktop-registry/link-options"))
+    .send()
+    .await
+    .map_err(with_cause_logged("Desktop connection is unavailable"))?;
+  if response.status() == reqwest::StatusCode::NOT_FOUND {
+    return Err(PrepareError::ServerOutdated);
+  }
+  if !response.status().is_success() {
+    return Err("Desktop connection is unavailable".into());
+  }
+  let body = response
+    .bytes()
+    .await
+    .map_err(with_cause_logged("Desktop connection is unavailable"))?;
+  let Ok(options) = serde_json::from_slice::<LinkOptions>(&body) else {
+    return Err(PrepareError::ServerOutdated);
+  };
+  serde_json::from_value(options.key_algorithm.into())
+    .map_err(crate::logging::json_cause_logged("Update stella desktop"))
+    .map_err(PrepareError::Other)
+}
+
+/// Whether a proxy refused the request before the server read it, which a
+/// header over the proxy's limit causes. The server itself answers in JSON.
+fn refused_by_proxy(response: &reqwest::Response) -> bool {
+  matches!(
+    response.status(),
+    reqwest::StatusCode::BAD_REQUEST
+      | reqwest::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE
+  ) && !response
+    .headers()
+    .get(reqwest::header::CONTENT_TYPE)
+    .and_then(|value| value.to_str().ok())
+    .is_some_and(|value| value.starts_with("application/json"))
+}
+
+/// Names the cause and the next step in the app's own window; the page that
+/// started the link only learns that it failed.
+fn show_link_failure(app: &tauri::AppHandle, message: String) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    if let Err(error) = crate::deep_link::show_connection_confirmation(
+      &app,
+      crate::deep_link::ConnectionConfirmation::LinkFailed(&message),
+    )
+    .await
+    {
+      tracing::warn!(error = %error, "desktop connection notice was not shown");
+    }
+  });
+}
+
+/// Shows the refusals that only the server's operator can resolve.
+fn prepare_failure(app: &tauri::AppHandle, error: PrepareError) -> String {
+  let message = error.to_string();
+  if error == PrepareError::ServerOutdated {
+    show_link_failure(app, message.clone());
+  }
+  message
 }
 
 #[derive(Serialize)]
@@ -2516,6 +2655,33 @@ struct PendingRedemption {
 }
 
 impl BrowserConnection {
+  /// Whether this request still waits for approval or redeems; a later one
+  /// cannot replace it until then.
+  fn is_open(&self, now: std::time::Duration) -> bool {
+    now < self.expires_at
+      && matches!(
+        self.redemption,
+        LinkRedemption::Waiting { .. } | LinkRedemption::Redeeming
+      )
+  }
+
+  /// The stored device key an open request will link with. Until it ends, no
+  /// other request may replace that key. A redemption can outlast the approval
+  /// deadline: it waits for the server and for the member's answer.
+  fn held_key(
+    pending: Option<&Self>,
+    now: std::time::Duration,
+  ) -> Option<crate::device_proof::DeviceKey> {
+    let holds = |connection: &&Self| {
+      connection.is_open(now)
+        || matches!(connection.redemption, LinkRedemption::Redeeming)
+    };
+    match pending.filter(holds)?.key {
+      ChallengeKey::Stored(ref key) => Some(key.clone()),
+      ChallengeKey::Switch(_) | ChallengeKey::Reconnect(..) => None,
+    }
+  }
+
   fn claim(
     &mut self,
     correlation_id: &str,
@@ -2708,6 +2874,10 @@ async fn redeem_browser_connection(
       DesktopLinkFailure::UpdateRequired,
       "Update stella desktop",
     ));
+  }
+  if refused_by_proxy(&response) {
+    show_link_failure(app, crate::i18n::t("dialog.linkProxyRefused").into());
+    return Err("A proxy refused the desktop connection".into());
   }
   if !response.status().is_success() {
     return Err("Desktop connection was not accepted".into());
@@ -3476,7 +3646,10 @@ mod tests {
     let record = serde_json::to_string(&linked).unwrap();
     let target = ReconnectTarget::read(&record, 7).unwrap();
     assert!(target.same_owner(&linked.api_base_url, &linked.identity));
-    let prepared = target.clone().prepare().unwrap();
+    let prepared = target
+      .clone()
+      .prepare(crate::device_proof::KeyAlgorithm::MlDsa65)
+      .unwrap();
     let key = &prepared.connection.key;
     // A reconnect cannot take the ordinary switch's AlreadyLinked shortcut.
     assert!(matches!(
@@ -3512,8 +3685,12 @@ mod tests {
   #[test]
   fn only_a_switch_offers_to_replace_the_linked_account() {
     let linked = fixture("stella_dr_existing", 60);
-    let switch =
-      ChallengeKey::Switch(crate::device_proof::FreshDeviceKey::generate().unwrap());
+    let switch = ChallengeKey::Switch(
+      crate::device_proof::FreshDeviceKey::generate(
+        crate::device_proof::KeyAlgorithm::MlDsa65,
+      )
+      .unwrap(),
+    );
     let other = DesktopAccountIdentity {
       user_id: "user_other".into(),
       organization_id: "org_other".into(),
@@ -4912,6 +5089,117 @@ mod tests {
       assert!(restarted.pending().await.unwrap().is_none());
     }
   }
+  async fn serve(router: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    base
+  }
+
+  #[tokio::test]
+  async fn the_server_names_the_key_of_a_new_link_or_is_named_outdated() {
+    use crate::device_proof::KeyAlgorithm;
+    use axum::{Router, http::StatusCode, routing::get};
+    let asked = |status: StatusCode, body: &'static str| async move {
+      let router = Router::new().route(
+        "/v1/desktop-registry/link-options",
+        get(move || async move { (status, body) }),
+      );
+      link_key_algorithm(&serve(router).await).await
+    };
+    let ok = StatusCode::OK;
+    assert_eq!(
+      asked(ok, r#"{"keyAlgorithm":"ML-DSA-65"}"#).await,
+      Ok(KeyAlgorithm::MlDsa65)
+    );
+    assert_eq!(
+      asked(ok, r#"{"keyAlgorithm":"ES256"}"#).await,
+      Ok(KeyAlgorithm::Es256)
+    );
+    // An older server has no such route, or answers without the algorithm.
+    assert_eq!(
+      link_key_algorithm(&serve(Router::new()).await).await,
+      Err(PrepareError::ServerOutdated)
+    );
+    for body in ["{}", "<html></html>"] {
+      assert_eq!(asked(ok, body).await, Err(PrepareError::ServerOutdated));
+    }
+    // A server that is down or newer is never called outdated.
+    assert_eq!(
+      asked(StatusCode::BAD_GATEWAY, "").await,
+      Err("Desktop connection is unavailable".into())
+    );
+    assert_eq!(
+      asked(ok, r#"{"keyAlgorithm":"later"}"#).await,
+      Err("Update stella desktop".into())
+    );
+  }
+
+  #[tokio::test]
+  async fn only_an_answer_the_server_did_not_write_is_a_proxy_refusal() {
+    use axum::{Router, http::StatusCode, routing::get};
+    for (status, content_type, expected) in [
+      (StatusCode::BAD_REQUEST, "text/html", true),
+      (
+        StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+        "text/html",
+        true,
+      ),
+      (
+        StatusCode::BAD_REQUEST,
+        "application/json; charset=utf-8",
+        false,
+      ),
+      (StatusCode::UNAUTHORIZED, "text/html", false),
+      (StatusCode::OK, "text/html", false),
+    ] {
+      let base = serve(Router::new().route(
+        "/",
+        get(move || async move { (status, [("content-type", content_type)], "") }),
+      ))
+      .await;
+      let response = crate::http_client::DesktopHttpClient::new(
+        crate::http_client::HttpClientOptions::default(),
+      )
+      .unwrap()
+      .get(base)
+      .send()
+      .await
+      .unwrap();
+      assert_eq!(
+        refused_by_proxy(&response),
+        expected,
+        "{status} {content_type}"
+      );
+    }
+  }
+
+  #[test]
+  fn an_open_link_request_keeps_its_stored_key() {
+    let key = crate::device_proof::DeviceKey::fixture();
+    let now = monotonic_now();
+    let (mut connection, _) = new_browser_connection_with_key(
+      "https://api.stll.app",
+      "https://my.stll.app",
+      ChallengeKey::Stored(key.clone()),
+      now,
+    )
+    .unwrap();
+    let held = |connection: &BrowserConnection, now| {
+      BrowserConnection::held_key(Some(connection), now)
+        .map(|key| key.thumbprint().unwrap())
+    };
+    let jkt = Some(key.thumbprint().unwrap());
+    assert_eq!(held(&connection, now), jkt);
+    assert_eq!(held(&connection, connection.expires_at), None);
+    connection.redemption = LinkRedemption::Redeeming;
+    assert_eq!(held(&connection, now), jkt);
+    assert_eq!(held(&connection, connection.expires_at), jkt);
+    connection.redemption = LinkRedemption::Failed(DesktopLinkFailure::Declined);
+    assert_eq!(held(&connection, now), None);
+    assert!(BrowserConnection::held_key(None, now).is_none());
+  }
+
   #[test]
   fn account_link_protocol_matches_the_api_policy_and_advertised_capability() {
     assert!(
@@ -4921,5 +5209,10 @@ mod tests {
     let source =
       include_str!("../../../../packages/api-contract/src/desktop-registry.ts");
     assert!(source.contains(&format!("\"{ACCOUNT_PROTOCOL_HEADER}\"")));
+    let keys =
+      include_str!("../../../../packages/api-contract/src/desktop-link-key.ts");
+    assert!(
+      keys.contains(r#"DESKTOP_LINK_KEY_ALGORITHMS = ["ML-DSA-65", "ES256"] as const"#)
+    );
   }
 }

@@ -68,6 +68,7 @@ import {
 } from "@/api/lib/legal-search/merged-search-part";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
+import { powerSpans } from "@/api/lib/legal-search/statute-figure-note";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -936,6 +937,7 @@ export const readCompatStatute = async ({
     return unavailable;
   }
   const storedText = toPlainCorpusText({
+    projection: "law",
     blocks: hasReadableAst(document.documentAst)
       ? document.documentAst.blocks
       : null,
@@ -972,9 +974,17 @@ export const readCompatStatute = async ({
     type: "read",
     subject: {
       kind: "statute",
+      inlineScriptVersion: document.inlineScriptVersion,
       documentStatus: document.status,
       wordingCheck: document.wordingCheck,
       gaps: whole.gaps,
+      powerSpans: powerSpans({
+        country: document.country,
+        text: whole.text,
+        blocks: hasReadableAst(document.documentAst)
+          ? document.documentAst.blocks
+          : null,
+      }),
     },
     text: whole.text,
     title: document.title,

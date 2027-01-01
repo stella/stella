@@ -14,7 +14,7 @@ import type {
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
 import { paragraphFromPreview } from "@stll/legal-ast/statute-list";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
-import { blocksHoldTextGap, blockText } from "@stll/legal-ast/text-gap";
+import { blocksHoldTextGap, lawBlockText } from "@stll/legal-ast/text-gap";
 
 import { STATUTE_COMPARE_SHOW } from "@/features/statutes/statute-compare-search";
 import type { StatuteCompareShow } from "@/features/statutes/statute-compare-search";
@@ -207,12 +207,12 @@ export const provisionCompareSide = ({
       anchorId: heading.anchorId,
       id: heading.id,
       level: heading.level,
-      ...blockText(heading),
+      ...lawBlockText(heading),
     },
     blocks: owned.map((block) => ({
       anchorId: block.anchorId,
       id: block.id,
-      ...blockText(block),
+      ...lawBlockText(block),
     })),
   });
 };

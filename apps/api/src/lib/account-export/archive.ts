@@ -1,10 +1,6 @@
 import { panic, TaggedError } from "better-result";
 import { Buffer } from "node:buffer";
-import { createWriteStream } from "node:fs";
-import { chmod, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { Readable, Transform } from "node:stream";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { zipStream } from "@stll/docx-core/zip/stream";
@@ -23,9 +19,11 @@ import type {
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
 import { EXPORTED_ACCOUNT_TABLE_NAMES } from "@/api/lib/account-export/registry";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withUnnamedFile } from "@/api/lib/files/unnamed-file";
 import {
   openS3ObjectStreamIfPresent,
   putTemporaryS3Object,
+  type SpooledBytes,
   type StoredObjectDigest,
 } from "@/api/lib/s3";
 
@@ -54,7 +52,7 @@ type BuildAccountExportArchiveOptions = {
 /** Publishes a spooled archive with the digest it was hashed to. */
 export type ArchivePublisher = (archive: {
   key: string;
-  bytes: Blob;
+  bytes: SpooledBytes;
   mimeType: string;
   signal: AbortSignal;
   digest: StoredObjectDigest;
@@ -265,52 +263,39 @@ export const spoolAndPublishZip = async ({
   signal,
   publish,
 }: SpoolAndPublishZipOptions): Promise<void> => {
-  const directory = await mkdtemp(
-    path.join(tmpdir(), "stella-account-export-"),
-  );
-  try {
-    await chmod(directory, 0o700);
-    const archivePath = path.join(directory, "archive.zip");
-    let archiveBytes = 0;
+  await withUnnamedFile(async (spool) => {
     const hasher = createSha256();
-    const ceiling = new Transform({
-      transform: (chunk: unknown, _encoding, callback) => {
-        if (!(chunk instanceof Uint8Array)) {
-          callback(
-            new AccountExportArchiveError({
-              message: "Account export stream produced a non-byte chunk",
-            }),
-          );
-          return;
-        }
-        archiveBytes += chunk.byteLength;
-        if (archiveBytes > ACCOUNT_EXPORT_ARCHIVE_LIMITS.archiveBytes) {
-          callback(
-            new AccountExportArchiveError({
-              message: "Account export archive exceeds its size limit",
-            }),
-          );
-          return;
-        }
-        hasher.update(chunk);
-        callback(null, chunk);
-      },
-    });
     await pipeline(
       Readable.from(zipStream(entries)),
-      ceiling,
-      createWriteStream(archivePath, { flags: "wx", mode: 0o600 }),
+      async (chunks: AsyncIterable<unknown>) => {
+        for await (const chunk of chunks) {
+          if (!(chunk instanceof Uint8Array)) {
+            throw new AccountExportArchiveError({
+              message: "Account export stream produced a non-byte chunk",
+            });
+          }
+          if (
+            spool.sizeBytes() + chunk.byteLength >
+            ACCOUNT_EXPORT_ARCHIVE_LIMITS.archiveBytes
+          ) {
+            throw new AccountExportArchiveError({
+              message: "Account export archive exceeds its size limit",
+            });
+          }
+          hasher.update(chunk);
+          await spool.append(chunk);
+        }
+      },
       { signal },
     );
     signal.throwIfAborted();
+    const sizeBytes = spool.sizeBytes();
     await publish({
       key: objectKey,
-      bytes: Bun.file(archivePath),
+      bytes: { sizeBytes, chunks: () => spool.read(0, sizeBytes) },
       mimeType: "application/zip",
       signal,
       digest: { sha256Base64: hasher.digest("base64") },
     });
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  });
 };

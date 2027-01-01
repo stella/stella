@@ -582,6 +582,47 @@ describe.skipIf(!enabled)("documents that may only be read", () => {
     }
   });
 
+  test("a Word draft stays private through expiry while the document is read-only and can be resumed once editable", async () => {
+    const fixture = await prepareEditSession({
+      base: await docx("Thirty days"),
+    });
+    try {
+      const { document, f } = fixture;
+      const browser = { as: f.userId, onExpiry: "finalize" } as const;
+      const opened = await fixture.open(browser);
+      const edit = await docx("Forty days");
+      await fixture.save(opened, edit);
+
+      const target = eq(entities.id, document.entityId);
+      await rootDb.update(entities).set({ readOnly: true }).where(target);
+      expect(await fixture.requestOpen(browser)).toMatchObject({ code: 403 });
+      await lapse(fixture);
+      const lapsed = await fixture.read();
+      await sweep();
+      const retained = await fixture.read();
+      expect(retained.session).toEqual(lapsed.session);
+      expect(retained.storedDraft).toEqual(edit);
+      expect(await stored(fixture)).toMatchObject({
+        currentVersionId: document.entityVersionId,
+        versions: 1,
+      });
+
+      await rootDb.update(entities).set({ readOnly: false }).where(target);
+      const recovered = await fixture.open(browser);
+      expect(recovered).toMatchObject({
+        sessionId: opened.sessionId,
+        resumedFromCheckpoint: true,
+      });
+      expect((await fixture.read()).storedDraft).toEqual(edit);
+      expect(await stored(fixture)).toMatchObject({
+        currentVersionId: document.entityVersionId,
+        versions: 1,
+      });
+    } finally {
+      await fixture.dispose();
+    }
+  });
+
   test.each([
     ["an old text box", OLD_BOX],
     ["a new text box", NEW_BOX],

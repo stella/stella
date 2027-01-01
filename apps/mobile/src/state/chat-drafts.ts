@@ -32,6 +32,8 @@ export const ownerOf = ({ serverUrl, userId, signInId }: Owner) =>
 export type DraftSnapshot = {
   drafts: ComposerDrafts;
   accepted: () => void;
+  /** Whether the draft as it stands is on the phone, once its write is through. */
+  written: () => Promise<boolean>;
   storage: "available" | "failed" | "unreadable";
 };
 type Slot = {
@@ -64,6 +66,8 @@ export const createChatDrafts = (storage: DraftStorage) => {
   // text the scratch has, by the order of the loads. A conversation loaded
   // earlier has not seen that text, so it neither replaces nor clears it.
   const scratchHolders = new Map<string, number>();
+  // Which load wrote the scratch last, even to clear it.
+  const scratchWriters = new Map<string, number>();
   // The conversations started here whose first message the server took since.
   // The screen that opened one still calls it new, however often it mounts.
   const taken = new Map<string, Set<string>>();
@@ -71,6 +75,14 @@ export const createChatDrafts = (storage: DraftStorage) => {
   let tail = Promise.resolve();
   const schedule = (operation: () => Promise<void>) => {
     tail = tail.then(operation);
+  };
+
+  const settled = async () => {
+    let pending;
+    do {
+      pending = tail;
+      await pending;
+    } while (pending !== tail);
   };
 
   const forget: BeforeSessionEnd = async (_reason, session) => {
@@ -140,6 +152,7 @@ export const createChatDrafts = (storage: DraftStorage) => {
           publish(created, {
             drafts,
             accepted,
+            written,
             storage: saved ? "available" : "unreadable",
           });
         });
@@ -177,6 +190,16 @@ export const createChatDrafts = (storage: DraftStorage) => {
     };
 
     let newest = 0;
+    let lastWritten = 0;
+    const written = async () => {
+      await settled();
+      // Before its first message a new conversation is found again only by
+      // the scratch, so a text another load replaced there counts as lost.
+      const isFound =
+        destination === savedThread ||
+        scratchWriters.get(scratchKey) === loadedAs;
+      return newest > 0 && lastWritten === newest && isFound;
+    };
     const save = (entry: Slot, event: "edit" | "accepted") => {
       if (event === "accepted") {
         if (destination === savedThread) {
@@ -207,6 +230,9 @@ export const createChatDrafts = (storage: DraftStorage) => {
       } else if (writeTo === scratch) {
         scratchHolders.set(scratchKey, loadedAs);
       }
+      if (clearScratch || writeTo === scratch) {
+        scratchWriters.set(scratchKey, loadedAs);
+      }
       schedule(async () => {
         if (ended.has(owner) || (version !== newest && !clearScratch)) {
           return;
@@ -217,6 +243,9 @@ export const createChatDrafts = (storage: DraftStorage) => {
             await storage.write(scratch, "");
           }
         });
+        if (saved.isOk()) {
+          lastWritten = version;
+        }
         if (current() !== entry || version !== newest) {
           return;
         }
@@ -246,12 +275,5 @@ export const createChatDrafts = (storage: DraftStorage) => {
     threadId,
   }: Pick<OpenDraft, "fresh" | "session"> & { threadId: string }): boolean =>
     fresh === true && taken.get(ownerOf(session))?.has(threadId) !== true;
-  const settled = async () => {
-    let pending;
-    do {
-      pending = tail;
-      await pending;
-    } while (pending !== tail);
-  };
   return { open, forget, isStartedHere, settled };
 };

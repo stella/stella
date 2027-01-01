@@ -2320,7 +2320,15 @@ const SEEDS = {
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_expression_kind_values",
     ),
-  legislation_documents_window_disposition_basis_pairing:
+  legislation_documents_applicability_dates_shape:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_applicability_dates_shape",
+    ),
+  legislation_documents_validity_end_dates_shape:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_validity_end_dates_shape",
+    ),
+  legislation_documents_window_disposition_basis_pairing_taken_down:
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_window_disposition_basis_pairing",
     ),
@@ -2414,6 +2422,14 @@ const SEEDS = {
     "desktop_edit_sessions",
     "desktop_edit_sessions_document_check",
     KEPT_DRAFT_INSERT,
+  ),
+  desktop_edit_sessions_file_type_check: noRowSeed(
+    "desktop_edit_sessions",
+    "desktop_edit_sessions_file_type_check",
+    KEPT_DRAFT_INSERT.replace(
+      "'docx', 'Agreement.docx'",
+      "'pdf', 'Agreement.pdf'",
+    ),
   ),
   buffer_object_cleanup_status_check: noRowSeed(
     "buffer_object_cleanup_intents",
@@ -3340,7 +3356,10 @@ const runTimedRepair = async ({
     async () =>
       await withTimeout(
         async () => await runUntilSettled({ connection, repair, onLostWait }),
-        { timeoutMs: DEADLINE_MS, label: "Online repair beside a writer" },
+        {
+          timeoutMs: DEADLINE_MS,
+          label: "Online repair beside a writer",
+        },
       ),
   );
   if (result.isOk()) {
@@ -3888,7 +3907,9 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
 
         expect(
           await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
-        ).toEqual({ type: "complete" });
+        ).toEqual({
+          type: "complete",
+        });
         expect(await build()).toEqual({ type: "complete" });
         expect(await readIndex()).toEqual({ ready: true, valid: true });
         expect(await readInvoices()).toEqual(invoicesBefore);
@@ -3966,7 +3987,9 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
         const connection = adapter(builder);
         expect(
           await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
-        ).toEqual({ type: "complete" });
+        ).toEqual({
+          type: "complete",
+        });
         expect(
           await ensureOnlineIndexValid({
             connection,

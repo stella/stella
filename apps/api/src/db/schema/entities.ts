@@ -11,7 +11,7 @@ import { DOCUMENT_REFERENCE_MAX_LENGTH } from "@stll/api-contract/document-refer
 import type { DocumentTranslationSourceLanguageCode } from "@stll/api-contract/document-translation";
 
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
-import { DESKTOP_EDIT_FILE_TYPES } from "@/api/lib/desktop-edit-file-types";
+import { EDIT_SESSION_FILE_TYPES } from "@/api/lib/desktop-edit-file-types";
 import {
   FOLIO_COLLAB_CHECKPOINT_MAX_BYTES,
   FOLIO_COLLAB_CONTRIBUTOR_MAX_COUNT,
@@ -579,7 +579,7 @@ const DESKTOP_EDIT_CLOSE_REASON_SQL_VALUES = sql.raw(
 );
 
 const DESKTOP_EDIT_FILE_TYPE_SQL_VALUES = sql.raw(
-  DESKTOP_EDIT_FILE_TYPES.map((fileType) => `'${fileType}'`).join(", "),
+  EDIT_SESSION_FILE_TYPES.map((fileType) => `'${fileType}'`).join(", "),
 );
 
 /** A person a comment names, before any stored version holds the comment. */
@@ -635,7 +635,7 @@ export const desktopEditSessions = p.pgTable(
       .notNull()
       .default("open"),
     closeReason: p.text("close_reason", { enum: DESKTOP_EDIT_CLOSE_REASONS }),
-    fileType: p.text("file_type", { enum: DESKTOP_EDIT_FILE_TYPES }).notNull(),
+    fileType: p.text("file_type", { enum: EDIT_SESSION_FILE_TYPES }).notNull(),
     fileName: p.varchar("file_name", { length: 256 }).notNull(),
     checkpointFileId: safeUuid<"userFile">("checkpoint_file_id").notNull(),
     checkpointSha256Hex: p.varchar("checkpoint_sha256_hex", { length: 64 }),
@@ -1363,6 +1363,8 @@ export type PendingUploadPurposeData =
       /** Captured at presign. A reservation from before version pinning must be restarted. */
       expectedCurrentVersionId?: SafeId<"entityVersion">;
       entityId: SafeId<"entity">;
+      /** Set when the upload imports a version from another system. */
+      importSource?: ImportDocumentSource;
       /**
        * Final object id reserved by trusted server-side writers. Persisting it
        * before S3 publication lets the bounded reconciler derive and remove a

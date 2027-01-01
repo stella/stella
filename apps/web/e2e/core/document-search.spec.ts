@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiPost, apiUploadDocx } from "../helpers/api";
+import { itemDeleted } from "../helpers/deleted-item";
 import { readEntity } from "../helpers/docx";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import {
@@ -166,13 +167,15 @@ test(
     await page
       .getByRole("menuitem", { exact: true, name: "Delete" })
       .click(ready);
-    await page
-      .getByRole("alertdialog", { name: "Delete item" })
-      .getByRole("button", { exact: true, name: "Delete" })
-      .click(ready);
-    await expect(
-      page.getByText(`Deleted: ${NEW_NAME}.docx`, { exact: true }),
-    ).toBeVisible(ready);
+    await itemDeleted(
+      page,
+      { ...ready, matterId: matter.id, name: `${NEW_NAME}.docx` },
+      async () =>
+        await page
+          .getByRole("alertdialog", { name: "Delete item" })
+          .getByRole("button", { exact: true, name: "Delete" })
+          .click(ready),
+    );
     await expect
       .poll(async () => await findWord(request), {
         ...ready,

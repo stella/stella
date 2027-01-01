@@ -6,6 +6,8 @@ import { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anony
 import { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { hasVisibleMoney } from "@/api/lib/billing/money-response";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
+import { powerInWindow } from "@/api/lib/legal-search/statute-figure-note";
 import {
   servedWindowSize,
   statuteTextGapFields,
@@ -721,6 +723,14 @@ const finalizeCompatFetch = async ({
       metadata: {
         ...compatFetchSubjectMetadata(plan.subject),
         ...statuteTextGapFields(served),
+        ...(plan.subject.kind === "statute"
+          ? inlineScriptWarning({
+              inlineScriptVersion: plan.subject.inlineScriptVersion,
+              powerOnLine: powerInWindow(plan.subject.powerSpans, textWindow),
+              // An answer without `source_url` links the publisher as `url`.
+              sourceUrl: plan.source_url ?? plan.url,
+            })
+          : {}),
         charCount: textWindow.charCount,
         source: "stella",
         truncated: textWindow.truncated,

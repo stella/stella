@@ -10,7 +10,10 @@ import {
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { PREVIEW_UNAVAILABLE_ERROR_CODE } from "@stll/api-contract";
+import {
+  DESKTOP_EDIT_FILE_TYPE_CONFIG,
+  PREVIEW_UNAVAILABLE_ERROR_CODE,
+} from "@stll/api-contract";
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 import {
   FILE_PART_TEXT_PREVIEW_MAX_BYTES,
@@ -95,7 +98,6 @@ import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
-import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@/api/lib/desktop-edit-file-types";
 import { dataBoxPayloadIdentity } from "@/api/lib/email/correspondence/data-box/payload-hash";
 import { parseDataBoxMessage } from "@/api/lib/email/correspondence/data-box/zfo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";

@@ -5,10 +5,9 @@ defaults:
     shell: bash
 
 # Deploys the Outlook add-in task pane after every main merge that changes
-# what the add-in build reads: staging first, then production once staging
-# has deployed. The public repo cannot call private reusable workflows
-# directly, so each deploy job dispatches the private deploy and follows it to
-# its result, because production must wait for staging.
+# what the add-in build reads. The public repo cannot call private reusable
+# workflows directly, so the deploy job dispatches the private deploy and
+# follows it to its result.
 
 on:
   push:
@@ -98,9 +97,9 @@ jobs:
           fi
           echo "affected=${affected}" >> "$GITHUB_OUTPUT"
 
-  # Both environments are built here, from the pushed commit, with no secrets
-  # in reach. Each private deploy downloads its environment's artifact and
-  # checks where it came from before publishing it.
+  # The add-in is built here, from the pushed commit, with no secrets in
+  # reach. The private deploy downloads the artifact and checks where it came
+  # from before publishing it.
   build:
     needs: scope
     if: needs.scope.outputs.affected == 'true'
@@ -110,8 +109,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      staging-artifact-name: ${{ steps.names.outputs.staging }}
-      staging-artifact-digest: ${{ steps.upload-staging.outputs.artifact-digest }}
       production-artifact-name: ${{ steps.names.outputs.production }}
       production-artifact-digest: ${{ steps.upload-production.outputs.artifact-digest }}
     steps:
@@ -135,9 +132,8 @@ jobs:
       # Every published manifest needs a higher version, and Office reads
       # each of its four parts as a 16-bit number. The run number grows with
       # every run of this workflow and the attempt with every re-run, so
-      # 1.0.<run>.<attempt> increases in deploy order; both environments of
-      # one run share it. The private deploy refuses a version that is not
-      # above the live one.
+      # 1.0.<run>.<attempt> increases in deploy order. The private deploy
+      # refuses a version that is not above the live one.
       - name: Choose the release version
         id: version
         env:
@@ -150,17 +146,7 @@ jobs:
           fi
           echo "version=1.0.${RUN_NUMBER}.${RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
-      # Only the prod build mode emits deployment-headers.json, so both
-      # environments build with it and differ only in their origins.
-      - name: Build for staging
-        env:
-          STELLA_OUTLOOK_VERSION: ${{ steps.version.outputs.version }}
-          STELLA_TASKPANE_ORIGIN: https://outlook-staging.stll.app
-          STELLA_API_ORIGIN: https://api-staging.stll.app
-          STELLA_WEB_ORIGIN: https://staging.stll.app
-          STELLA_UPLOAD_ORIGIN: https://stella-staging-documents.s3.eu-central-1.amazonaws.com
-        run: bun --filter @stll/outlook build -- --env=prod --out-dir=dist-staging
-
+      # Only the prod build mode emits deployment-headers.json.
       - name: Build for production
         env:
           STELLA_OUTLOOK_VERSION: ${{ steps.version.outputs.version }}
@@ -170,24 +156,10 @@ jobs:
           STELLA_UPLOAD_ORIGIN: https://stella-prod-documents.s3.eu-central-1.amazonaws.com
         run: bun --filter @stll/outlook build -- --env=prod --out-dir=dist-production
 
-      - name: Name the artifacts
+      - name: Name the artifact
         id: names
         run: |
-          {
-            echo "staging=outlook-addin-staging-${GITHUB_SHA}"
-            echo "production=outlook-addin-production-${GITHUB_SHA}"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Upload the staging build
-        id: upload-staging
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.names.outputs.staging }}
-          path: apps/outlook/dist-staging/
-          if-no-files-found: error
-          # A re-run replaces the artifact instead of failing on the name.
-          overwrite: true
-          retention-days: 1
+          echo "production=outlook-addin-production-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the production build
         id: upload-production
@@ -196,19 +168,11 @@ jobs:
           name: ${{ steps.names.outputs.production }}
           path: apps/outlook/dist-production/
           if-no-files-found: error
+          # A re-run replaces the artifact instead of failing on the name.
           overwrite: true
           retention-days: 1
 
-      # The rendered manifests, kept for sideloading and store submission.
-      - name: Upload the staging manifest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: outlook-addin-manifest-staging-${{ steps.version.outputs.version }}
-          path: apps/outlook/dist-staging/manifest.xml
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 90
-
+      # The rendered manifest, kept for sideloading and store submission.
       - name: Upload the production manifest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -218,24 +182,21 @@ jobs:
           overwrite: true
           retention-days: 90
 
-  deploy-staging:
+  deploy-production:
     needs: build
-    name: Deploy staging
+    name: Deploy production
     runs-on: ubuntu-24.04
     timeout-minutes: 62
     permissions:
       contents: read
     # Release App key lives in this environment (main and v* tags only).
     environment: release-app
-    # Production deploys a build only after staging deployed that same build.
-    outputs:
-      covered: ${{ steps.covered.outputs.covered }}
     env:
-      DEPLOY_ENVIRONMENT: staging
-      TASKPANE_ORIGIN: https://outlook-staging.stll.app
-      ARTIFACT_NAME: ${{ needs.build.outputs.staging-artifact-name }}
-      ARTIFACT_DIGEST: ${{ needs.build.outputs.staging-artifact-digest }}
-    steps: &deploy-steps
+      DEPLOY_ENVIRONMENT: production
+      TASKPANE_ORIGIN: https://outlook.stll.app
+      ARTIFACT_NAME: ${{ needs.build.outputs.production-artifact-name }}
+      ARTIFACT_DIGEST: ${{ needs.build.outputs.production-artifact-digest }}
+    steps:
       - name: Checkout
         uses: stella/.github/actions/partial-clone-checkout@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
@@ -305,7 +266,7 @@ jobs:
         timeout-minutes: 40
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
-          AWS_ROLE_ARN_DEPLOY: ${{ env.DEPLOY_ENVIRONMENT == 'production' && secrets.AWS_ROLE_ARN_DEPLOY_OUTLOOK_ADDIN_PRODUCTION || secrets.AWS_ROLE_ARN_DEPLOY_OUTLOOK_ADDIN_STAGING }}
+          AWS_ROLE_ARN_DEPLOY: ${{ secrets.AWS_ROLE_ARN_DEPLOY_OUTLOOK_ADDIN_PRODUCTION }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           # One failed status read must not end the follow.
@@ -382,12 +343,8 @@ jobs:
               await sleep(POLL_MS);
             }
 
-      - name: Note the unprobed staging deploy
-        if: steps.covered.outputs.covered != 'true' && env.DEPLOY_ENVIRONMENT == 'staging'
-        run: echo "::notice::probe:deployment sends no staging edge header, so the staging deploy is not probed."
-
       - name: Install dependencies
-        if: steps.covered.outputs.covered != 'true' && env.DEPLOY_ENVIRONMENT == 'production'
+        if: steps.covered.outputs.covered != 'true'
         timeout-minutes: 5
         run: bash scripts/retry.sh bun ci --ignore-scripts
         env:
@@ -397,25 +354,6 @@ jobs:
       # come from the one release this run built. A retry covers an edge
       # error right after the invalidation.
       - name: Probe the deployment
-        if: steps.covered.outputs.covered != 'true' && env.DEPLOY_ENVIRONMENT == 'production'
+        if: steps.covered.outputs.covered != 'true'
         timeout-minutes: 5
         run: bash scripts/retry.sh bun --filter @stll/outlook probe:deployment -- --origin="$TASKPANE_ORIGIN"
-
-  deploy-production:
-    needs: [build, deploy-staging]
-    # A staging run that a newer deploy covered published nothing, so this
-    # build never reached staging; the newer run deploys both environments.
-    if: needs.deploy-staging.outputs.covered == 'false'
-    name: Deploy production
-    runs-on: ubuntu-24.04
-    timeout-minutes: 62
-    permissions:
-      contents: read
-    # Release App key lives in this environment (main and v* tags only).
-    environment: release-app
-    env:
-      DEPLOY_ENVIRONMENT: production
-      TASKPANE_ORIGIN: https://outlook.stll.app
-      ARTIFACT_NAME: ${{ needs.build.outputs.production-artifact-name }}
-      ARTIFACT_DIGEST: ${{ needs.build.outputs.production-artifact-digest }}
-    steps: *deploy-steps

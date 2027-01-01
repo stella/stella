@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_ASYLGH",
   "key": "at-asylgh",
-  "parserVersion": 17,
+  "parserVersion": 19,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Report detail identity differences without refusing."
+    "reason": "Build the full text and the sections from the stored block text."
   }
 }

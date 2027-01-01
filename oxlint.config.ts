@@ -933,6 +933,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-direct-pdf-save.fixture.ts", [
     "no-direct-pdf-save/no-direct-pdf-save",
   ]),
+  fixtureRuleOverride("no-raw-matter-visibility.fixture.ts", [
+    "no-raw-matter-visibility/no-raw-matter-visibility",
+  ]),
   fixtureRuleOverride("no-direct-entity-insert.fixture.ts", [
     "no-direct-entity-insert/no-direct-entity-insert",
   ]),
@@ -2624,6 +2627,7 @@ const config = {
     "./.oxlint-plugins/case-law-graph-write-owner.ts",
     "./.oxlint-plugins/no-unvalidated-clause-write.ts",
     "./.oxlint-plugins/no-direct-template-version-write.ts",
+    "./.oxlint-plugins/no-raw-matter-visibility.ts",
     "./.oxlint-plugins/no-direct-entity-insert.ts",
     "./.oxlint-plugins/no-direct-pdf-save.ts",
     "./.oxlint-plugins/no-condition-combinator-outside-conditions.ts",
@@ -3009,6 +3013,7 @@ const config = {
     {
       files: ["apps/api/src/**/*.ts"],
       rules: {
+        "no-raw-matter-visibility/no-raw-matter-visibility": "error",
         "gdp-ts/no-define-proof": "error",
         "gdp-ts/no-proof-assertion": [
           "error",
@@ -6387,11 +6392,6 @@ const config = {
             // kept only when the mutable ref is not an effect-callback shim.
             allowedFiles: [
               {
-                path: "apps/web/src/components/chat-editor-provider.tsx",
-                reason:
-                  "Tiptap extension callbacks and ordinary editor event handlers read latest placeholder, attachments, and slash items; useEffectEvent is not for third-party plugin/event callbacks.",
-              },
-              {
                 path: "apps/web/src/components/inspector/versions-facet.tsx",
                 reason:
                   "Older-version paging updates the seeded query identity during render so in-flight page responses can be discarded before the passive-effect window; useEffectEvent would not protect this async race.",
@@ -8782,6 +8782,21 @@ const config = {
       excludeFiles: ["apps/api/src/**/*.test.ts"],
       rules: {
         "no-parser-inline-flatten/no-parser-inline-flatten": "error",
+      },
+    },
+    {
+      files: [
+        "apps/api/src/mcp/{statute-*,legislation-*,decision-*,case-law-*}.ts",
+        "apps/api/src/lib/legal-search/{statute-*,legislation-provision-preview}.ts",
+        "apps/api/src/handlers/legislation/provision-text.ts",
+        "apps/api/src/handlers/chat/active-statute-selection.logic.ts",
+      ],
+      excludeFiles: ["apps/api/src/**/*.test.ts"],
+      rules: {
+        "no-parser-inline-flatten/no-parser-inline-flatten": [
+          "error",
+          { delivery: true },
+        ],
       },
     },
     {

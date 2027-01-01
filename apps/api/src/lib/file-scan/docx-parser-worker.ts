@@ -226,7 +226,9 @@ export const serializeRefusal = (error: unknown): SerializedDocxRefusal => {
   return { kind: "unknown" };
 };
 
-const writeFrame = async (response: WorkerResponse): Promise<void> => {
+const writeFrame = async (
+  response: WorkerResponse | { readonly ready: true },
+): Promise<void> => {
   const payload = serialize(response);
   const frame = new Uint8Array(4 + payload.byteLength);
   new DataView(frame.buffer).setUint32(0, payload.byteLength, false);
@@ -309,6 +311,7 @@ const isWorkerRequest = (value: unknown): value is WorkerRequest => {
 const MAX_INCOMING_FRAME_BYTES = 256 * 1024 * 1024;
 
 const main = async (): Promise<void> => {
+  await writeFrame({ ready: true });
   const pendingFrames: Uint8Array[] = [];
   const reader = createBinaryFrameReader({
     maxFrameBytes: MAX_INCOMING_FRAME_BYTES,

@@ -18,6 +18,7 @@ type UseDocxSessionEndingOptions = Omit<
   | "finishAfterCheckpoints"
   | "onClose"
   | "surface"
+  | "workspaceId"
 > & {
   autosave: Pick<LeaveOptions, "finishAfterCheckpoints"> &
     Pick<ActionsOptions, "flushPendingChanges">;
@@ -26,7 +27,10 @@ type UseDocxSessionEndingOptions = Omit<
     Parameters<typeof useDocxSessionEvents>[0];
   editorRef: RefObject<DocxEditorRef | null>;
   /** The editor's own props: which document it shows and who may act on it. */
-  host: Pick<LeaveOptions, "entityId" | "fieldId" | "onClose" | "surface"> &
+  host: Pick<
+    LeaveOptions,
+    "entityId" | "fieldId" | "onClose" | "surface" | "workspaceId"
+  > &
     Partial<
       Pick<ActionsOptions, "actionsKey" | "actionsMapRef" | "actionsRef">
     > &
@@ -49,6 +53,7 @@ export const useDocxSessionEnding = ({
     finishAfterCheckpoints: autosave.finishAfterCheckpoints,
     onClose: host.onClose,
     surface: host.surface,
+    workspaceId: host.workspaceId,
   });
 
   useDocxSessionEvents(editSession, handleFinalize);

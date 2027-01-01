@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import type { Block } from "@stll/legal-ast/document-ast";
+import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
@@ -46,7 +46,7 @@ const undated = appliedAnchorsOn(
   "2026-01-01",
 );
 
-const heading = (value: string): Block => ({
+const heading = (value: string): HeadingBlock => ({
   type: "heading",
   id: `h:${value}`,
   anchorId: `h:${value}`,
@@ -289,6 +289,26 @@ describe("moved paragraphs", () => {
     expect(textOf(target?.after ?? null)).toBe(reworded);
     expect(segmentTypes(source?.before)).toContain("del");
     expect(segmentTypes(target?.after)).toContain("ins");
+  });
+
+  test("names a comparison location with the same raised letter as its body", () => {
+    const blocks: Block[] = [
+      {
+        ...heading("§ 5a"),
+        inlines: [
+          { type: "text", text: "§ 5" },
+          { type: "superscript", children: [{ type: "text", text: "a" }] },
+        ],
+      },
+      text("(1) The seller delivers."),
+    ];
+    const locations = locateCompareRows(
+      groupCompareRows(rowsOf(blocks, blocks)),
+    );
+    expect([...locations.values()].map((at) => at.provision)).toEqual([
+      "§ 5^a",
+      "§ 5^a",
+    ]);
   });
 
   test("names the provision at each end", () => {
@@ -1148,4 +1168,32 @@ describe("aligning a renumbered or extended subdivision", () => {
       wordsOf(appended),
     );
   });
+});
+
+test("an on-screen act and its plain provision preview compare on the same axis", () => {
+  const side = provisionCompareSide({
+    blocks: [
+      {
+        type: "heading",
+        id: "h",
+        anchorId: "par_5a",
+        level: 4,
+        inlines: [{ type: "text", text: "§ 5a" }],
+        plainText: "§ 5a",
+      },
+      {
+        type: "paragraph",
+        id: "p",
+        anchorId: "par_5a-odst_1",
+        inlines: [
+          { type: "text", text: "10" },
+          { type: "superscript", children: [{ type: "text", text: "−6" }] },
+        ],
+        plainText: "10−6",
+      },
+    ],
+    provision: undated("par_5a"),
+    scheme: E_SBIRKA_ANCHORS,
+  });
+  expect(side.type === "ready" && side.blocks.at(-1)?.plainText).toBe("10^-6");
 });

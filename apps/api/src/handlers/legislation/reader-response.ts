@@ -52,6 +52,7 @@ import type {
   LegislationAmendmentPositiveEvidence,
   LegislationAmendmentStoredCoverage,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import type { InlineScriptReading } from "@/api/lib/legal-search/legislation-inline-script";
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import {
   otherGapsResponse,
@@ -520,6 +521,8 @@ const versionFields = {
   language: boundedString(readerTextBytes.language),
   documentType: nullableBoundedString(readerTextBytes.documentType),
   status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
+  /** The day `status` answers for, in the law's own country. */
+  statusDay: boundedString(10),
   effectiveDate: nullableBoundedString(readerTextBytes.effectiveDate),
   ...windowFields,
   sourceUrl: nullableBoundedString(readerTextBytes.sourceUrl),
@@ -618,6 +621,8 @@ const foundProvisionHistoryItemSchema = v.object({
   gaps: placedGapsResponse(readerTextBytes.provisionText),
   /** Words missing from the rest of the provision, or from the whole act. */
   otherGaps: otherGapsResponse(LIMITS.legislationOtherTextGapsMax),
+  /** The whole provision holds a power printed on the line. */
+  powerOnLine: v.optional(v.literal(true)),
   /**
    * Wording outside the read subdivision that governs it; see
    * `governingWording` in `@stll/legal-ast/provision-preview`.
@@ -719,6 +724,7 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
   language: truncateTextBytes(row.language, readerTextBytes.language),
   documentType: nullableText(row.documentType, readerTextBytes.documentType),
   status: row.status,
+  statusDay: row.statusDay,
   ...claimFields(row),
   effectiveDate: nullableText(row.effectiveDate, readerTextBytes.effectiveDate),
   versionValidFrom: nullableText(
@@ -733,7 +739,8 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
   documentUrl: nullableText(row.documentUrl, readerTextBytes.documentUrl),
 });
 
-type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema>;
+type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema> &
+  InlineScriptReading;
 type ReaderRow = Omit<
   Reader,
   "wordingCheck" | "createdAt" | "updatedAt" | "claimCutoff"
@@ -777,7 +784,8 @@ export const projectStatuteReader = (
   };
 };
 
-type HistoryItem = v.InferOutput<typeof provisionHistoryItemSchema>;
+type HistoryItem = v.InferOutput<typeof provisionHistoryItemSchema> &
+  InlineScriptReading;
 type FoundHistoryItem = v.InferOutput<typeof foundProvisionHistoryItemSchema>;
 type HistoryRow = (
   | Omit<FoundHistoryItem, "claimCutoff">
@@ -785,7 +793,7 @@ type HistoryRow = (
       v.InferOutput<typeof unavailableProvisionHistoryItemSchema>,
       "claimCutoff"
     >
-) & { claimCutoff: string | null };
+) & { claimCutoff: string | null } & InlineScriptReading;
 export const projectProvisionHistoryItem = (row: HistoryRow): HistoryItem =>
   row.status === "found"
     ? projectFoundProvisionHistoryItem(row)
@@ -830,6 +838,7 @@ const projectFoundProvisionHistoryItem = (
   wordingChange: row.wordingChange,
   ...servedWording(row),
   ...projectOtherGaps(row.otherGaps, LIMITS.legislationOtherTextGapsMax),
+  ...(row.powerOnLine === true ? { powerOnLine: row.powerOnLine } : {}),
   ...(row.governingTextTruncated === true ||
   row.governingText.length > LIMITS.legislationGoverningTextMax
     ? { governingTextTruncated: true as const }

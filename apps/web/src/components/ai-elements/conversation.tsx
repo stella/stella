@@ -13,6 +13,7 @@ import {
   CONVERSATION_CLASS,
   CONVERSATION_CONTENT_CLASS,
 } from "@/components/ai-elements/conversation.pending";
+import { chatEnd } from "@/hooks/chat-question-focus";
 import {
   StickToBottomContext,
   useMaybeStickToBottomContext,
@@ -89,6 +90,7 @@ export const ConversationContent = ({
         >
           {children}
         </div>
+        <div {...chatEnd} className="outline-none" />
       </div>
     </ScrollArea>
   );
@@ -128,7 +130,10 @@ export const ConversationScrollButton = ({
       aria-label={t("common.scrollToBottom")}
       className={cn("rounded-full before:rounded-full", className)}
       {...props}
-      onClick={() => chat.scrollToBottom()}
+      // A press of a key has no click count.
+      onClick={({ detail }) => {
+        chat.scrollToBottom(detail === 0 ? "keyboard" : "pointer");
+      }}
       size="xs"
       type="button"
       variant="outline"

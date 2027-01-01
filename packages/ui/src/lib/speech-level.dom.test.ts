@@ -86,8 +86,7 @@ const expectedUnscaledRects = (
     Math.min(4, Math.floor((height - 3.8) / (2 * pitch))),
   );
   const rects: number[][] = [];
-  for (let x = 0; x < cols; x++) {
-    const level = reading.at(x / (cols - 1), still);
+  for (const [x, level] of reading.bars(cols, still).entries()) {
     const cx = ((x + 0.5) * width) / cols;
     for (let y = -radius; y <= radius; y++) {
       if (reading.quiet && y !== 0) {
@@ -188,3 +187,53 @@ test("paintSpeech scales columns, rows, pitch, and dot sizes by one factor", () 
     expect(invalid.fills).toHaveLength(0);
   }
 });
+
+/** Speech at 40 ms a frame: syllables with short dips between them. */
+const syllables = (frame: number): number =>
+  frame % 9 < 6 ? -18 - (frame % 4) * 3 : SILENT_DBFS;
+
+test("a short pause between words leaves the brightness of the dots alone", () => {
+  const sample = recentSpeech();
+  const { canvas, fills } = createMockCanvas(44, 24);
+  const brightest: number[] = [];
+  for (let frame = 1; frame <= 400; frame += 1) {
+    paintSpeech(canvas, sample(frame * 40, syllables(frame)), false, {
+      theme: "dark",
+      scale: 0.6,
+    });
+    brightest.push(Math.max(...fills.map((fill) => fill.alpha)));
+  }
+  expect(Math.min(...brightest.slice(20))).toBeGreaterThan(0.9);
+});
+
+test.each([
+  ["steady frames", [40]],
+  ["slow frames", [41]],
+  ["uneven frames", [33, 50, 37, 46]],
+] as const)(
+  "a finished bar keeps its shape while it moves along: %s",
+  (_, steps) => {
+    for (const columns of [2, 8, 14, 34, 70, 120, 160]) {
+      const sample = recentSpeech();
+      const stretch = 2400 / columns;
+      // All but the newest column are finished.
+      const finished = columns - 1;
+      let time = 0;
+      let before: { place: number; bars: number[] } | undefined;
+      for (let frame = 1; frame <= 400; frame += 1) {
+        time += steps[frame % steps.length] ?? 40;
+        const now = {
+          place: Math.floor(time / stretch),
+          bars: sample(time, syllables(frame)).bars(columns, false),
+        };
+        if (before) {
+          const moved = now.place - before.place;
+          expect(now.bars.slice(0, Math.max(0, finished - moved))).toEqual(
+            before.bars.slice(moved, Math.max(moved, finished)),
+          );
+        }
+        before = now;
+      }
+    }
+  },
+);

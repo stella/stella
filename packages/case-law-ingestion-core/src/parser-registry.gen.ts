@@ -86,29 +86,29 @@ export const IMPORT_SOURCE_KEYS = {
   COURTLISTENER: "us-courtlistener",
 } as const;
 export const PARSER_VERSIONS = {
-  [ADAPTER_KEYS.AT_ASYLGH]: 17,
+  [ADAPTER_KEYS.AT_ASYLGH]: 19,
 
-  [ADAPTER_KEYS.AT_BKS]: 17,
+  [ADAPTER_KEYS.AT_BKS]: 19,
 
-  [ADAPTER_KEYS.AT_BVWG]: 17,
+  [ADAPTER_KEYS.AT_BVWG]: 19,
 
-  [ADAPTER_KEYS.AT_COURTS]: 17,
+  [ADAPTER_KEYS.AT_COURTS]: 19,
 
   [ADAPTER_KEYS.AT_FINDOK]: 20,
 
-  [ADAPTER_KEYS.AT_LVWG]: 17,
+  [ADAPTER_KEYS.AT_LVWG]: 19,
 
-  [ADAPTER_KEYS.AT_UBAS]: 17,
+  [ADAPTER_KEYS.AT_UBAS]: 19,
 
-  [ADAPTER_KEYS.AT_UMSE]: 17,
+  [ADAPTER_KEYS.AT_UMSE]: 19,
 
-  [ADAPTER_KEYS.AT_UVS]: 17,
+  [ADAPTER_KEYS.AT_UVS]: 19,
 
-  [ADAPTER_KEYS.AT_VERG]: 17,
+  [ADAPTER_KEYS.AT_VERG]: 19,
 
-  [ADAPTER_KEYS.AT_VFGH]: 17,
+  [ADAPTER_KEYS.AT_VFGH]: 19,
 
-  [ADAPTER_KEYS.AT_VWGH]: 17,
+  [ADAPTER_KEYS.AT_VWGH]: 19,
 
   [ADAPTER_KEYS.BR_TJDFT]: 5,
 
@@ -246,29 +246,29 @@ export const SOURCE_FINGERPRINT_VERSIONS = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: 0,
 } as const satisfies Record<AdapterKey | ImportSourceKey, number>;
 export const PARSER_VERSION_SCOPES = {
-  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
+  [ADAPTER_KEYS.AT_ASYLGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_ASYLGH], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
+  [ADAPTER_KEYS.AT_BKS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BKS], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
+  [ADAPTER_KEYS.AT_BVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_BVWG], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
+  [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
   [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Verify every Grundk group and ECLI within each Findok segment against the manifest before attaching text or fiscal metadata."} },
 
-  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
+  [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_UBAS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UBAS], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
+  [ADAPTER_KEYS.AT_UBAS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UBAS], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_UMSE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UMSE], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
+  [ADAPTER_KEYS.AT_UMSE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UMSE], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
+  [ADAPTER_KEYS.AT_UVS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_UVS], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Report detail identity differences without refusing."} },
+  [ADAPTER_KEYS.AT_VERG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VERG], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_VFGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VFGH], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
+  [ADAPTER_KEYS.AT_VFGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VFGH], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_VWGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VWGH], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
+  [ADAPTER_KEYS.AT_VWGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VWGH], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
   [ADAPTER_KEYS.BR_TJDFT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TJDFT], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."} },
 

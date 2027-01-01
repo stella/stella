@@ -148,7 +148,7 @@ const RIS_CASES: readonly RisCase[] = [
     expected: [
       ["Der Verwaltungsgerichtshof hat über den Antrag", "intro"],
       ["Gemäß § 30 Abs. 2 VwGG", "holding"],
-      ["7 Dem Antrag war daher", "argumentation"],
+      ["Dem Antrag war daher", "argumentation"],
       ["Wien, am 2. Jänner 2026", "closing"],
     ],
   },
@@ -215,6 +215,119 @@ it("types the reasons after an Austrian ruling as reasons, not as the tail", asy
   expect(types).toContain("ruling");
   expect(types.slice(types.indexOf("ruling") + 1)).not.toContain("footer");
   expect(types.slice(types.indexOf("ruling") + 1)).toContain("argumentation");
+});
+
+it("keeps a table inside the ruling inside the ruling section", () => {
+  const xml =
+    '<?xml version="1.0" encoding="utf-8"?><risdok><nutzdaten><abschnitt>' +
+    '<ueberschrift typ="titel">Spruch</ueberschrift>' +
+    '<absatz ct="spruch">I. Der Beschwerde wird stattgegeben:</absatz>' +
+    '<table style="border: solid 1px black">' +
+    '<tr><td><absatz ct="spruch">Posten</absatz></td><td><absatz ct="spruch">Betrag</absatz></td></tr>' +
+    '<tr><td><absatz ct="spruch">Strafe</absatz></td><td><absatz ct="spruch">EUR 100</absatz></td></tr>' +
+    "</table>" +
+    '<absatz ct="spruch">II. Die Kosten trägt die Behörde.</absatz>' +
+    '<ueberschrift typ="titel">Begründung</ueberschrift>' +
+    '<absatz ct="text">Die Behörde verkannte die Rechtslage.</absatz>' +
+    "</abschnitt></nutzdaten></risdok>";
+  const parsed = parseRisDecisionXml({
+    sourceDocumentId: "test-ruling-table",
+    caseNumber: "W100 123456-1/2E",
+    ecli: undefined,
+    court: "BVwG",
+    decisionDate: "2024-01-01",
+    decisionType: "Erkenntnis",
+    sourceUrl: undefined,
+    xml,
+  }).unwrap();
+  const sections = sectionsFromAst(parsed.documentAst.blocks);
+  expect(sections.map((s) => s.type)).not.toContain("footer");
+  const rulings = sections.filter((s) => s.type === "ruling");
+  expect(rulings).toHaveLength(1);
+  expect(rulings[0]?.text).toContain("EUR 100");
+  expect(rulings[0]?.text).toContain("II. Die Kosten trägt die Behörde.");
+});
+
+it("does not let a bordered letterhead table before the head break LVwG regions", () => {
+  const xml =
+    '<?xml version="1.0" encoding="utf-8"?><risdok><nutzdaten><abschnitt>' +
+    '<table style="border: solid 1px black">' +
+    '<tr><td><absatz ct="text">Zahl: LVwG-1/2024</absatz></td><td><absatz ct="text">Bregenz, am 01.02.2024</absatz></td></tr>' +
+    '<tr><td><absatz ct="text">Landesverwaltungsgericht</absatz></td><td><absatz ct="text">Vorarlberg</absatz></td></tr>' +
+    "</table>" +
+    '<absatz ct="text">IM NAMEN DER REPUBLIK</absatz>' +
+    '<absatz ct="text">Das Landesverwaltungsgericht Vorarlberg erkennt durch Dr. X über die Beschwerde zu Recht:</absatz>' +
+    '<absatz ct="text">1. Der Beschwerde wird Folge gegeben.</absatz>' +
+    '<absatz ct="text">Entscheidungsgründe</absatz>' +
+    '<absatz ct="text">Der Sachverhalt steht fest.</absatz>' +
+    "</abschnitt></nutzdaten></risdok>";
+  const parsed = parseRisDecisionXml({
+    sourceDocumentId: "test-letterhead-table",
+    caseNumber: "LVwG-1/2024",
+    ecli: undefined,
+    court: "LVwG Vorarlberg",
+    decisionDate: "2024-02-01",
+    decisionType: "Erkenntnis",
+    sourceUrl: undefined,
+    xml,
+  }).unwrap();
+  const sections = sectionsFromAst(parsed.documentAst.blocks);
+  expect(sections.map((s) => s.type)).toContain("ruling");
+  expect(sections.find((s) => s.type === "ruling")?.text).toContain(
+    "1. Der Beschwerde wird Folge gegeben.",
+  );
+});
+
+it("classifies a table-only ruling and untyped cells between ruling paragraphs as ruling", () => {
+  const tableOnlyXml =
+    '<?xml version="1.0" encoding="utf-8"?><risdok><nutzdaten><abschnitt>' +
+    '<ueberschrift typ="titel">Spruch</ueberschrift>' +
+    '<table style="border: solid 1px black">' +
+    '<tr><td><absatz ct="spruch">Posten</absatz></td><td><absatz ct="spruch">Betrag</absatz></td></tr>' +
+    '<tr><td><absatz ct="spruch">Kosten</absatz></td><td><absatz ct="spruch">EUR 50</absatz></td></tr>' +
+    "</table>" +
+    '<ueberschrift typ="titel">Begründung</ueberschrift>' +
+    '<absatz ct="text">Die Kostenentscheidung beruht auf dem Gesetz.</absatz>' +
+    "</abschnitt></nutzdaten></risdok>";
+  const tableOnly = parseRisDecisionXml({
+    sourceDocumentId: "test-table-only-ruling",
+    caseNumber: "W100 1/2E",
+    ecli: undefined,
+    court: "BVwG",
+    decisionDate: "2024-01-01",
+    decisionType: "Erkenntnis",
+    sourceUrl: undefined,
+    xml: tableOnlyXml,
+  }).unwrap();
+  const tableOnlySections = sectionsFromAst(tableOnly.documentAst.blocks);
+  expect(tableOnlySections.filter((s) => s.type === "ruling")).toHaveLength(1);
+  expect(tableOnlySections.find((s) => s.type === "ruling")?.text).toContain(
+    "EUR 50",
+  );
+
+  const untypedCellsXml =
+    '<?xml version="1.0" encoding="utf-8"?><risdok><nutzdaten><abschnitt>' +
+    '<ueberschrift typ="titel">Spruch</ueberschrift>' +
+    '<absatz ct="spruch">I. Festgesetzt wird:</absatz>' +
+    '<table style="border: solid 1px black">' +
+    "<tr><td><absatz>Posten</absatz></td><td><absatz>Betrag</absatz></td></tr>" +
+    "<tr><td><absatz>Gebühr</absatz></td><td><absatz>EUR 20</absatz></td></tr>" +
+    "</table>" +
+    '<absatz ct="spruch">II. Revision unzulässig.</absatz>' +
+    "</abschnitt></nutzdaten></risdok>";
+  const untyped = parseRisDecisionXml({
+    sourceDocumentId: "test-untyped-ruling-table",
+    caseNumber: "W100 2/2E",
+    ecli: undefined,
+    court: "BVwG",
+    decisionDate: "2024-01-01",
+    decisionType: "Erkenntnis",
+    sourceUrl: undefined,
+    xml: untypedCellsXml,
+  }).unwrap();
+  const untypedSections = sectionsFromAst(untyped.documentAst.blocks);
+  expect(untypedSections.map((s) => s.type)).not.toContain("footer");
+  expect(untypedSections.filter((s) => s.type === "ruling")).toHaveLength(1);
 });
 
 type Line = readonly [string, AtCourtTextSection | "heading"];

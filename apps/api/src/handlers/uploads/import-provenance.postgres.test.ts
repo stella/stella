@@ -239,6 +239,103 @@ if (!databaseUrl || !runPostgresTests) {
           kind: "import",
           contentHash: sha256Hex(bytes),
         });
+
+        const { entityId } = finalized.finalizedResult;
+        const addVersion = async (
+          content: string,
+          origin?: typeof importOrigin,
+        ) => {
+          const versionBytes = new TextEncoder().encode(content);
+          const grant = await presignUpload.handler(
+            createTestHandlerContext<
+              Parameters<typeof presignUpload.handler>[0]
+            >({
+              ...context,
+              request: new Request(
+                `https://example.test/v1/uploads/${workspaceId}/presign`,
+                { method: "POST" },
+              ),
+              route: "/v1/uploads/:workspaceId/presign",
+              body: {
+                purpose: "entity_version",
+                entityId,
+                name: "imported.txt",
+                mimeType: "text/plain",
+                size: versionBytes.byteLength,
+                sha256Hex: sha256Hex(versionBytes),
+                ...(origin && { importOrigin: origin }),
+              },
+            }),
+          );
+          if (!("uploadId" in grant)) {
+            panic("Expected a presigned version upload grant");
+          }
+          const put = await fetch(grant.url, {
+            method: "PUT",
+            body: versionBytes,
+            headers: grant.headers,
+          });
+          expect(put.status).toBe(200);
+          const added = await finalizeUpload.handler(
+            createTestHandlerContext<
+              Parameters<typeof finalizeUpload.handler>[0]
+            >({
+              ...context,
+              request: new Request(
+                `https://example.test/v1/uploads/${workspaceId}/${grant.uploadId}/finalize`,
+                { method: "POST" },
+              ),
+              route: "/v1/uploads/:workspaceId/:uploadId/finalize",
+              params: { workspaceId, uploadId: grant.uploadId },
+            }),
+          );
+          if (!("finalizedResult" in added)) {
+            panic("Expected version finalization to succeed");
+          }
+          expect(added.finalizedResult.type).toBe("entity_version");
+        };
+        await addVersion("Imported second version", {
+          source: "archive",
+          id: "document-42-v2",
+          createdAt: "2003-04-05T06:07:08+02:00",
+          modifiedAt: "2004-05-06T07:08:09-03:00",
+          authorName: "Second Author",
+        });
+        await addVersion("Directly uploaded third version");
+
+        const history = await readVersions.handler(
+          createTestHandlerContext<Parameters<typeof readVersions.handler>[0]>({
+            ...context,
+            request: new Request(
+              `https://example.test/v1/entities/${workspaceId}/entity/${entityId}/versions`,
+            ),
+            route: "/v1/entities/:workspaceId/entity/:entityId/versions",
+            params: { workspaceId, entityId },
+            query: {},
+          }),
+        );
+        if (!("versions" in history)) {
+          panic("Expected document version history");
+        }
+        expect(
+          history.versions.map(({ sourceKind, importOrigin: origin }) => ({
+            sourceKind,
+            origin,
+          })),
+        ).toEqual([
+          { sourceKind: UPLOAD_DOCUMENT_SOURCE.kind, origin: null },
+          {
+            sourceKind: "import",
+            origin: {
+              source: "archive",
+              id: "document-42-v2",
+              createdAt: "2003-04-05T04:07:08Z",
+              modifiedAt: "2004-05-06T10:08:09Z",
+              authorName: "Second Author",
+            },
+          },
+          { sourceKind: "import", origin: normalizedOrigin },
+        ]);
       } finally {
         try {
           await db

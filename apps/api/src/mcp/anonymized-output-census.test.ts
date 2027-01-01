@@ -115,7 +115,13 @@ const HARMLESS: Readonly<
   fetch: {
     [OPAQUE]: ["id", "metadata.workspaceId", "nextCursor"],
     [PAGES]: ["metadata.missingText"],
-    [PUBLIC_LAW]: ["url", "source_url", "reference.caseNumber"],
+    [PUBLIC_LAW]: [
+      "url",
+      "source_url",
+      "reference.caseNumber",
+      // stella's own sentence, with a statute's public link at its end.
+      "metadata.inlineScriptWarning",
+    ],
   },
   search_across_matters: {
     [OPAQUE]: ["nextCursor"],
@@ -314,6 +320,7 @@ const HARMLESS: Readonly<
   list_reader_annotations: {
     [MOMENT]: ["annotations[].createdAt", "annotations[].updatedAt"],
     [OPAQUE]: ["annotations[].passages[].anchor", "nextCursor"],
+    [PUBLIC_LAW]: ["inlineScriptWarning"],
   },
   read_site_notes: {
     "the origin of the address the caller sent": ["origin"],

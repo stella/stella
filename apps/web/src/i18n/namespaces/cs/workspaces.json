@@ -1480,7 +1480,10 @@
         "ink": "Kreslit volnou rukou",
         "line": "Nakreslit čáru",
         "rectangle": "Nakreslit obdélník",
-        "text": "Přidat text"
+        "text": "Přidat text",
+        "unsignedAction": "Upravit nepodepsanou kopii",
+        "unsignedDescription": "Úpravy se uloží jako nová verze bez digitálních podpisů. Původní podepsaný dokument zůstane v historii verzí.",
+        "unsignedTitle": "Upravit tento podepsaný soubor PDF?"
       },
       "evidence": "Zdůvodnění",
       "hiddenText": {

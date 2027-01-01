@@ -61,7 +61,10 @@ export type PdfSignFlow = {
    * places the stamp on the file it resolves (a version it just saved, say).
    * `null` stops without signing; `prepare` reports its own failures.
    */
-  startWith: (prepare: () => Promise<PdfSignTarget | null>) => void;
+  startWith: (
+    prepare: () => Promise<PdfSignTarget | null>,
+    owner?: PdfSignPlacementSession["owner"],
+  ) => void;
   transferToSigning: (
     request: OrganizerOperationRequest,
     target: PdfSignTarget,
@@ -171,7 +174,8 @@ export const usePdfSignFlow = (
         reveal?.();
       });
     },
-    startWith: (prepare) => {
+    startWith: (prepare, owner = "viewer") => {
+      const opening = activeIdentityRef.current;
       run(() => {
         detachedUserAction(
           (async () => {
@@ -179,7 +183,22 @@ export const usePdfSignFlow = (
             if (target === null) {
               return;
             }
-            place(target);
+            if (owner === "viewer") {
+              place(target);
+              return;
+            }
+            if (
+              !opening ||
+              target.workspaceId !== opening.workspaceId ||
+              target.entityId !== opening.entityId
+            ) {
+              return;
+            }
+            const authority = createAuthority(opening);
+            authority.allowedNextFieldId = target.fieldId;
+            if (acceptsIdentity(authority, activeIdentityRef.current)) {
+              place(target, authority, owner);
+            }
           })(),
           {
             context: "pdf-sign-action.prepare",
@@ -292,6 +311,7 @@ export const PdfSignRequiredDialog = ({ flow }: { flow: PdfSignFlow }) => (
 );
 
 type PdfSignButtonProps = {
+  prepareField?: (() => Promise<string | null>) | undefined;
   isSelected: IsPdfSelected;
   target: PdfSignTarget;
 };
@@ -300,34 +320,64 @@ type PdfSignButtonProps = {
  * The viewer's sign action: it switches the viewer of `target` into stamp
  * placement and, pressed again while placing, back out of it.
  */
-export const PdfSignButton = ({ isSelected, target }: PdfSignButtonProps) => {
+export const PdfSignButton = ({
+  isSelected,
+  target,
+  prepareField,
+}: PdfSignButtonProps) => {
   const flow = usePdfSignFlow(target, isSelected);
+  return (
+    <>
+      <PdfSignControl
+        flow={flow}
+        target={target}
+        prepareField={prepareField}
+        owner="viewer"
+      />
+      <PdfSignRequiredDialog flow={flow} />
+    </>
+  );
+};
+
+export const PdfSignControl = ({
+  flow,
+  target,
+  prepareField,
+  owner,
+}: Omit<PdfSignButtonProps, "isSelected"> & {
+  flow: PdfSignFlow;
+  owner: PdfSignPlacementSession["owner"];
+}) => {
   const isPlacing = usePdfSignPlacementStore(
     (state) => state.session?.fieldId === target.fieldId,
   );
   return (
-    <>
-      <CapabilityAction action={{ capability: "desktop" }} surface="control">
-        {(capabilityProps) => (
-          <ToolbarIconAction
-            aria-pressed={isPlacing}
-            data-pressed={isPlacing ? "" : undefined}
-            density="toolbar"
-            disabled={flow.isConnecting}
-            icon={<SignatureIcon className="size-3.5" />}
-            label={flow.label}
-            onClick={() => {
-              if (isPlacing) {
-                endPdfSignPlacement();
-                return;
-              }
+    <CapabilityAction action={{ capability: "desktop" }} surface="control">
+      {(capabilityProps) => (
+        <ToolbarIconAction
+          aria-pressed={isPlacing}
+          data-pressed={isPlacing ? "" : undefined}
+          density="toolbar"
+          disabled={flow.isConnecting}
+          icon={<SignatureIcon className="size-3.5" />}
+          label={flow.label}
+          onClick={() => {
+            if (isPlacing) {
+              endPdfSignPlacement();
+              return;
+            }
+            if (prepareField) {
+              flow.startWith(async () => {
+                const fieldId = await prepareField();
+                return fieldId === null ? null : { ...target, fieldId };
+              }, owner);
+            } else {
               flow.start(target);
-            }}
-            {...capabilityProps}
-          />
-        )}
-      </CapabilityAction>
-      <PdfSignRequiredDialog flow={flow} />
-    </>
+            }
+          }}
+          {...capabilityProps}
+        />
+      )}
+    </CapabilityAction>
   );
 };

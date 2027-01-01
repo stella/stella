@@ -331,7 +331,7 @@ export const withLegislationCitations = (
       case "superscript":
       case "subscript": {
         out.push({
-          type: inline.type,
+          ...inline,
           children: withLegislationCitations(inline.children),
         });
         break;

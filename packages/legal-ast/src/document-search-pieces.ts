@@ -4,6 +4,7 @@ import {
   tableCellPieceId,
 } from "./document-ast";
 import type { Block } from "./document-ast";
+import { flattenInlineText } from "./inline";
 
 /**
  * A stretch of a block's text the reader renders as one piece: the unit a
@@ -14,12 +15,8 @@ export type DocumentTextPiece = {
   text: string;
   /** The reading its block was stored with, which a find has to share. */
   spacing: ReturnType<typeof blockSpacingReading>["reading"];
+  renderedOffsets?: readonly number[];
 };
-
-const pieceText = (block: Parameters<typeof blockSpacingReading>[0]) => ({
-  text: plainTextOf(block.inlines),
-  spacing: blockSpacingReading(block).reading,
-});
 
 /** The piece a paragraph's hanging number is rendered as. */
 export const getParagraphNumberPieceId = (blockId: string): string =>
@@ -33,8 +30,20 @@ export const getParagraphNumberPieceId = (blockId: string): string =>
  */
 export const buildDocumentAstSearchPieces = (
   blocks: readonly Block[],
+  projection: "rendered" | "law" = "rendered",
 ): DocumentTextPiece[] => {
   const pieces: DocumentTextPiece[] = [];
+  const pieceText = (block: Parameters<typeof blockSpacingReading>[0]) => {
+    const { reading: spacing } = blockSpacingReading(block);
+    if (projection === "rendered") {
+      return { text: plainTextOf(block.inlines), spacing };
+    }
+    const renderedOffsets: number[] = [];
+    const text = flattenInlineText(block.inlines, "law", renderedOffsets);
+    return renderedOffsets.length === 0
+      ? { text, spacing }
+      : { text, spacing, renderedOffsets };
+  };
 
   for (const block of blocks) {
     // A figure's only text is its alt, which is chrome for a screen

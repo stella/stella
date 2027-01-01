@@ -40,6 +40,7 @@ export const ProvisionVersionContext = ({
   const displayStatus = resolveStatuteDisplayStatus({
     end,
     status: validity.status,
+    statusDay: validity.statusDay,
     validFrom: validity.validFrom,
   });
   const statusKey = ineligibleExpressionLabelKey(validity.expression);
@@ -62,6 +63,7 @@ export const ProvisionVersionContext = ({
           end={end}
           expression={validity.expression}
           status={validity.status}
+          statusDay={validity.statusDay}
           validFrom={validity.validFrom}
         />
       </span>

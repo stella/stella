@@ -1,8 +1,8 @@
 import { panic } from "better-result";
 
-import { headingPathsByAnchor } from "@stll/legal-ast";
+import { lawHeadingPathsByAnchor } from "@stll/legal-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { blockText, trimTextWithGaps } from "@stll/legal-ast/text-gap";
+import { lawBlockText, trimTextWithGaps } from "@stll/legal-ast/text-gap";
 import type { GapInText } from "@stll/legal-ast/text-gap";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import {
@@ -445,11 +445,11 @@ type BuildContext = {
   functionWords: ReadonlySet<string>;
   headingOf: readonly number[];
   headingIndexByAnchor: ReadonlyMap<string, number>;
-  paths: ReturnType<typeof headingPathsByAnchor>;
+  paths: ReturnType<typeof lawHeadingPathsByAnchor>;
 };
 
 const headingPathOf = (
-  paths: ReturnType<typeof headingPathsByAnchor>,
+  paths: ReturnType<typeof lawHeadingPathsByAnchor>,
   anchor: string,
 ) => paths.get(anchor) ?? panic("Every AST anchor has a heading path");
 
@@ -491,7 +491,7 @@ const definitionsOf = (context: BuildContext): DefinitionCandidate[] => {
       leadIn = null;
       continue;
     }
-    const { gaps, text } = trimTextWithGaps(blockText(block));
+    const { gaps, text } = trimTextWithGaps(lawBlockText(block));
     const candidates = [
       ...hereinafterTerms(text, gaps, grammar),
       ...meansTerms(text, grammar, functionWords),
@@ -554,7 +554,7 @@ const buildIndex = (
   const functionWords =
     functionWordsFor(language) ??
     panic("Every definition language has function words");
-  const paths = headingPathsByAnchor(blocks);
+  const paths = lawHeadingPathsByAnchor(blocks);
   const headingIndexByAnchor = new Map<string, number>();
   const headingOf: number[] = [];
   const units: Unit[] = [];
@@ -594,12 +594,12 @@ const buildIndex = (
       const index = headingOf.length;
       closeUnit();
       heading = index;
-      pending = { blockIndex: index, texts: [block.plainText] };
+      pending = { blockIndex: index, texts: [lawBlockText(block).text] };
       if (!headingIndexByAnchor.has(block.anchorId)) {
         headingIndexByAnchor.set(block.anchorId, index);
       }
     } else {
-      pending?.texts.push(block.plainText);
+      pending?.texts.push(lawBlockText(block).text);
     }
     headingOf.push(heading);
   }
@@ -827,9 +827,9 @@ export const statuteTermFields = ({
       definition.blockIndex >= end ||
       ownKeys.has(definition.key) ||
       !text.includes(
-        (
-          blocks[definition.blockIndex] ?? panic("A definition left the act")
-        ).plainText.trim(),
+        lawBlockText(
+          blocks[definition.blockIndex] ?? panic("A definition left the act"),
+        ).text.trim(),
       )
     ) {
       continue;

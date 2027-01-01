@@ -27,6 +27,7 @@ import {
   type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
+import { withoutTaggedReadings } from "@/api/lib/chat/document-reading-projection";
 import {
   guardModelMessages,
   guardModelToolSchemas,
@@ -481,8 +482,10 @@ export const runSubagent = async (
     system,
     workspaceIds: options.tenantWorkspaceIds,
   });
+  // A continued run replays its stored transcript. Only the provider's copy
+  // changes: the run stores its messages as they are.
   const guardedMessages = guardModelMessages({
-    messages: preparedMessages.value,
+    messages: [...withoutTaggedReadings(preparedMessages.value)],
     workspaceIds: options.tenantWorkspaceIds,
   });
 

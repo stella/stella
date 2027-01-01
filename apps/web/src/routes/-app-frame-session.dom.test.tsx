@@ -36,6 +36,8 @@ const sessionIn = (activeOrganizationId: string | null) => ({
 
 /** What the server holds; the member's reads need an active organization. */
 let stored: ReturnType<typeof sessionIn> | null = sessionIn("org_1");
+/** The server cannot say who is signed in. */
+let isSessionDown = false;
 let requests: string[] = [];
 /** The documents the page asked for. */
 let opened: string[] = [];
@@ -58,7 +60,9 @@ globalThis.fetch = Object.assign(
         stored = null;
         return Response.json({ success: true });
       case "/api/auth/get-session":
-        return Response.json(stored);
+        return isSessionDown
+          ? Response.json({}, { status: 503 })
+          : Response.json(stored);
       case MEMBER_READ:
       case ARCHIVE_READ:
         return typeof stored?.session.activeOrganizationId === "string"
@@ -106,6 +110,9 @@ const { Dialog } = await import("@stll/ui/dialog");
 const { Form } = await import("@stll/ui/form");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { sendPageMove } = await import("@/lib/account/page-document");
+const { holdStepUntilAnswered } = await import("@/lib/account/held-step");
+const { offerNoticePlace, pageNotices } =
+  await import("@/lib/account/page-notices");
 const { installSessionChangeListener } =
   await import("@/lib/account/session-change-listener");
 const { SESSION_CHANGE } = await import("@/lib/account/session-signal");
@@ -129,6 +136,7 @@ const { OrganizationDangerZone } =
 
 beforeEach(() => {
   stored = sessionIn("org_1");
+  isSessionDown = false;
   requests = [];
   opened = [];
 
@@ -263,13 +271,16 @@ const mount = async (extra?: ReactElement) => {
     ),
   );
   const rootRoute = router.createRootRoute({
-    beforeLoad: async ({ location }) => {
+    beforeLoad: async ({ abortController, location }) => {
       await requireFreshDocument({
         queryClient,
         location,
       });
       if (!isAuthFlowPathname(location.pathname)) {
-        await queryClient.query(sessionOptions);
+        await holdStepUntilAnswered(
+          async () => await queryClient.query(sessionOptions),
+          abortController.signal,
+        );
         claimPageForSession(queryClient);
       }
     },
@@ -439,6 +450,21 @@ test("a session found without an organization leads to naming one", async () => 
   expect(requests).toEqual(["/api/auth/get-session"]);
 });
 
+const hearSignOutElsewhere = (queryClient: Mounted["queryClient"]) =>
+  installSessionChangeListener(queryClient, {
+    listen: (signal) => {
+      signal(SESSION_CHANGE.signedOut);
+      return () => undefined;
+    },
+    onRestore: () => () => undefined,
+    isHidden: () => true,
+    onVisible: () => () => undefined,
+    endPage: endSessionPage,
+    reloadDocument: () => {
+      opened.push(PAGE);
+    },
+  });
+
 const fillPassword = () => {
   expect(isTypedTextHeld()).toBe(false);
   fireEvent.change(screen.getByLabelText("Password"), {
@@ -480,21 +506,7 @@ test.each([
     await act(async () => {
       if (change === "sign-out elsewhere") {
         stored = null;
-        installed.push(
-          installSessionChangeListener(queryClient, {
-            listen: (signal) => {
-              signal(SESSION_CHANGE.signedOut);
-              return () => undefined;
-            },
-            onRestore: () => () => undefined,
-            isHidden: () => true,
-            onVisible: () => () => undefined,
-            endPage: endSessionPage,
-            reloadDocument: () => {
-              opened.push(PAGE);
-            },
-          }),
-        );
+        installed.push(hearSignOutElsewhere(queryClient));
       } else {
         if (change === "another person") {
           stored = memberSessionFor({
@@ -608,4 +620,42 @@ test("a save that ran is shown as done on the page that sent it", async () => {
   answer.resolve(undefined);
   await screen.findByText("Note saved");
   expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
+});
+
+test("a sign-out in another tab covers the page of a step that waits, and a late answer opens nothing", async () => {
+  const { appRouter, queryClient } = await mount();
+  installed.push(offerNoticePlace());
+  typeNote();
+  isSessionDown = true;
+  await queryClient.invalidateQueries({
+    queryKey: sessionOptions.queryKey,
+    refetchType: "none",
+  });
+  const step = appRouter.navigate({ href: OTHER_PAGE });
+  await waitFor(() =>
+    expect(pageNotices.getState().step?.action !== undefined).toBe(true),
+  );
+  const tryAgain = pageNotices.getState().step?.action?.onClick;
+  expect(screen.getByDisplayValue("Call the registry")).toBeDefined();
+
+  stored = null;
+  await act(async () => {
+    installed.push(hearSignOutElsewhere(queryClient));
+    await Promise.resolve();
+  });
+  expect(document.documentElement.hidden).toBe(true);
+  await waitFor(() =>
+    expect(screen.queryByDisplayValue("Call the registry") === null).toBe(true),
+  );
+  expect(pageNotices.getState().step).toBeNull();
+
+  isSessionDown = false;
+  stored = sessionIn("org_1");
+  await act(async () => {
+    tryAgain?.();
+    await step;
+  });
+  expect(
+    screen.queryByRole("heading", { name: messages.common.members }),
+  ).toBeNull();
 });

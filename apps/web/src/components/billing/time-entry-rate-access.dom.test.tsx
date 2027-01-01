@@ -11,6 +11,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { createFormatter } from "use-intl";
 
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -63,6 +64,25 @@ afterAll(unregisterDomEnvironment);
 /** The forms' own time zone, which decides what day "today" is. */
 const TIMEZONE_ID = "UTC";
 const HOURLY_RATE = 10_000;
+const TODAY = Temporal.Now.plainDateISO(TIMEZONE_ID);
+/** When the matter's next rates start: one for an activity, then a general one. */
+const LATER_ACTIVITY_RATE_FROM = TODAY.add({ days: 2 }).toString();
+const LATER_GENERAL_RATE = TODAY.add({ days: 31 });
+const LATER_GENERAL_RATE_FROM = LATER_GENERAL_RATE.toString();
+/** A rate written today ends the day before the next general one. */
+const LAST_DAY = LATER_GENERAL_RATE.subtract({ days: 1 });
+// As the forms' test frame formats dates.
+const format = createFormatter({ locale: "en-GB", timeZone: TIMEZONE_ID });
+const LAST_DAY_AT = new Date(`${LAST_DAY.toString()}T00:00:00Z`);
+const LAST_DAY_AND_MONTH = format.dateTime(LAST_DAY_AT, {
+  day: "numeric",
+  month: "long",
+});
+const LAST_DAY_SHOWN = format.dateTime(LAST_DAY_AT, {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 const TIMER = {
   id: toSafeId<"timeTimer">("paused-1"),
   matterId: TIME_ENTRY_MATTER.id,
@@ -169,7 +189,9 @@ const serve = ({
               {
                 userId: "user-1",
                 activityCodeId: match ? null : "call",
-                effectiveFrom: match ? "2027-02-01" : "2027-01-03",
+                effectiveFrom: match
+                  ? LATER_GENERAL_RATE_FROM
+                  : LATER_ACTIVITY_RATE_FROM,
               },
             ],
             nextCursor: String(pages.length),
@@ -181,12 +203,12 @@ const serve = ({
                 {
                   userId: "user-1",
                   activityCodeId: "call",
-                  effectiveFrom: "2027-01-03",
+                  effectiveFrom: LATER_ACTIVITY_RATE_FROM,
                 },
                 {
                   userId: "user-1",
                   activityCodeId: null,
-                  effectiveFrom: "2027-02-01",
+                  effectiveFrom: LATER_GENERAL_RATE_FROM,
                 },
               ]
             : [],
@@ -977,10 +999,10 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     mount("owner").show();
     fireEvent.change(await openRate(), { target: { value: "100" } });
     expect(pages).toEqual(["", "1"]);
-    expect(screen.getByText(/31 January 2027/u)).toBeTruthy();
+    expect(screen.getByText(new RegExp(LAST_DAY_SHOWN, "u"))).toBeTruthy();
     await press(messages.billing.rates.saveRateAndLogTime);
     await waitFor(() =>
-      expect(rateWrites[0]).toMatchObject({ effectiveTo: "2027-01-31" }),
+      expect(rateWrites[0]).toMatchObject({ effectiveTo: LAST_DAY.toString() }),
     );
   });
   for (const { laterPage, count } of [
@@ -997,7 +1019,9 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
       mount("owner").show();
       fireEvent.change(await openRate(), { target: { value: "100" } });
       expect(pages).toHaveLength(count);
-      expect(screen.queryByText(/ to 31 January/u)).toBeNull();
+      expect(
+        screen.queryByText(new RegExp(` to ${LAST_DAY_AND_MONTH}`, "u")),
+      ).toBeNull();
       await press(messages.billing.rates.saveRateAndLogTime);
       await waitFor(() =>
         expect(rateWrites[0]).toMatchObject({ effectiveTo: null }),
@@ -1012,10 +1036,10 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     });
     mount("owner").show();
     fireEvent.change(await openRate(), { target: { value: "100" } });
-    expect(screen.getByText(/31 January 2027/u)).toBeTruthy();
+    expect(screen.getByText(new RegExp(LAST_DAY_SHOWN, "u"))).toBeTruthy();
     await press(messages.billing.rates.saveRateAndLogTime);
     await waitFor(() => expect(saves).toHaveLength(1));
-    expect(rateWrites[0]).toMatchObject({ effectiveTo: "2027-01-31" });
+    expect(rateWrites[0]).toMatchObject({ effectiveTo: LAST_DAY.toString() });
     expect(rateWrites[0]).not.toHaveProperty("activityCodeId");
   });
   test("a failed rate read leaves the time draft in place", async () => {

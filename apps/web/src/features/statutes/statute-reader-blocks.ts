@@ -1,5 +1,6 @@
 import {
   parseProvisionDesignation,
+  provisionHeadingLine,
   statuteOutlineFromHeadings,
 } from "@stll/decision-reader/reader-outline";
 import { withInferredCzechSignatureRoles } from "@stll/legal-ast/czech-document-roles";
@@ -19,7 +20,11 @@ import { anchorsRead } from "@stll/legal-ast/provision-wording";
 import type { AnchorReader } from "@stll/legal-ast/provision-wording";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
-import { blockGaps, inlinesOfTextWithGaps } from "@stll/legal-ast/text-gap";
+import {
+  blockGaps,
+  inlinesOfTextWithGaps,
+  lawBlockText,
+} from "@stll/legal-ast/text-gap";
 
 export type StatuteMasthead = {
   anchorId: string;
@@ -122,7 +127,9 @@ export const provisionByBlockAnchor = (
   let current: string | null = null;
   for (const block of blocks) {
     if (block.type === "heading") {
-      const designation = parseProvisionDesignation(block.plainText, numbering);
+      const line = provisionHeadingLine(block);
+      const designation =
+        line === null ? null : parseProvisionDesignation(line.text, numbering);
       if (designation !== null) {
         current = `${designation.marker} ${designation.number}`.trim();
       }
@@ -197,14 +204,14 @@ const extractStatuteMasthead = (
   }
 
   const titleText = titleEntries
-    .map(({ block }) => block.plainText.trim())
+    .map(({ block }) => lawBlockText(block).text.trim())
     .join(" ");
   const dateMatch = CZECH_DATE_LINE_RE.exec(titleText);
   if (dateMatch === null) {
     return { masthead: null, sourceBlockIds: [] };
   }
-  const firstTitleWithoutNumber = firstTitle.block.plainText
-    .replace(SOURCE_NUMBER_RE, "")
+  const firstTitleWithoutNumber = lawBlockText(firstTitle.block)
+    .text.replace(SOURCE_NUMBER_RE, "")
     .trim();
   const dateStart = firstTitleWithoutNumber.search(CZECH_DATE_LINE_RE);
   const instrument = firstTitleWithoutNumber
@@ -237,7 +244,7 @@ const extractStatuteMasthead = (
     return { masthead: null, sourceBlockIds: [] };
   }
   const issuer = issuerEntries
-    .map((block) => block.plainText.trim())
+    .map((block) => lawBlockText(block).text.trim())
     .filter((text) => text !== "")
     .join(" ");
 
@@ -310,6 +317,7 @@ const noteLabelsFrom = (blocks: readonly Block[]): Set<string> => {
     const label = FOOTNOTE_ANCHOR_RE.exec(block.anchorId)?.at(1);
     if (
       label !== undefined &&
+      // Matched, never shown: the note opens with its own printed label.
       block.plainText.trimStart().startsWith(`${label})`)
     ) {
       labels.add(label);

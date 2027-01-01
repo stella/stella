@@ -1,3 +1,4 @@
+import { projectBlockText } from "./document-ast.js";
 import type { Block as DocumentBlock, HeadingBlock } from "./document-ast.js";
 
 export type HeadingPathEntry = {
@@ -44,3 +45,9 @@ export const headingPathsByAnchor = (
   }
   return paths;
 };
+
+/** The enclosing headings of a law, whose numbers never run together. */
+export const lawHeadingPathsByAnchor = (
+  blocks: readonly DocumentBlock[],
+): ReadonlyMap<string, readonly HeadingPathEntry[]> =>
+  headingPathsByAnchor(blocks, (heading) => projectBlockText(heading, "law"));

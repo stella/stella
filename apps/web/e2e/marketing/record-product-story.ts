@@ -50,7 +50,7 @@ import {
 import { marketingSeedIds } from "./seed-ids";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
-const MEDIA_DIR = path.join(REPO_ROOT, "apps/landing/public/media/products");
+const MEDIA_DIR = path.join(REPO_ROOT, "apps/landing/src/media/products");
 const RAW_VIDEO_DIR = path.join(REPO_ROOT, ".playwright/marketing-video");
 const WEB_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
 const API_URL = process.env["E2E_API_URL"] ?? "http://localhost:3001";

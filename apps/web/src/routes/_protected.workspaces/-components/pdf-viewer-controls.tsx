@@ -19,9 +19,11 @@ import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 import { DownloadSplitButton } from "@/components/inspector/download-rendition-menu";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import type { DownloadRendition } from "@/components/inspector/file-download-service.logic";
-import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
-import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
-import { useIsPdfAddressed } from "@/components/inspector/pdf-sign-selection";
+import { PdfSignControl } from "@/components/inspector/pdf-sign-action";
+import type {
+  PdfSignFlow,
+  PdfSignTarget,
+} from "@/components/inspector/pdf-sign-action";
 import { PdfPageField } from "@/components/pdf/pdf-viewer.pending";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -51,9 +53,11 @@ type PdfViewerControlsProps = {
   file: PdfViewerControlsFile | null;
   currentPage: number;
   downloadRenditions: readonly DownloadRendition[];
+  pdfDownloadField?: (() => Promise<string | null>) | undefined;
   onEditContent?: (() => void) | undefined;
   onEditPages?: (() => void) | undefined;
   /** The current PDF the viewer may sign; `null` offers no signing. */
+  pdfSignFlow: PdfSignFlow;
   pdfSignTarget?: PdfSignTarget | null | undefined;
   extraControls?: ReactNode | undefined;
 };
@@ -64,8 +68,10 @@ export const PdfViewerControls = ({
   file,
   currentPage,
   downloadRenditions,
+  pdfDownloadField,
   onEditContent,
   onEditPages,
+  pdfSignFlow,
   pdfSignTarget,
   extraControls,
 }: PdfViewerControlsProps) => {
@@ -73,7 +79,11 @@ export const PdfViewerControls = ({
   const format = useFormatter();
   const totalPages = useWorkspaceStore((s) => s.pdfPageCount);
   const [editingPage, setEditingPage] = useState<number | null>(null);
-  const { isPrinting, print } = usePrintFile({ fieldId, workspaceId });
+  const { isPrinting, print } = usePrintFile({
+    fieldId,
+    workspaceId,
+    pdfDownloadField,
+  });
   const pageInputValue = editingPage ?? currentPage;
   const pdfColorMode = routeApi.useSearch({
     select: (search) => search.pdfColorMode ?? "system",
@@ -81,7 +91,7 @@ export const PdfViewerControls = ({
   const navigate = useNavigate({
     from: "/workspaces/$workspaceId/$viewId/document",
   });
-  const isPdfAddressed = useIsPdfAddressed();
+
   const canAdjustPDFColor = file !== null && hasPDFColorControl(file.mimeType);
 
   const navigateToPage = (pageNumber: number) => {
@@ -206,7 +216,12 @@ export const PdfViewerControls = ({
         />
       )}
       {pdfSignTarget !== null && pdfSignTarget !== undefined && (
-        <PdfSignButton isSelected={isPdfAddressed} target={pdfSignTarget} />
+        <PdfSignControl
+          prepareField={pdfDownloadField}
+          flow={pdfSignFlow}
+          owner="document-route"
+          target={pdfSignTarget}
+        />
       )}
       {file !== null && fieldId.length > 0 && (
         <DownloadSplitButton
@@ -214,6 +229,7 @@ export const PdfViewerControls = ({
             detached(
               downloadTabFile({
                 fieldId,
+                pdfDownloadField,
                 fileName: file.fileName,
                 variant: downloadVariant,
                 workspaceId,

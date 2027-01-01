@@ -9,6 +9,8 @@ import {
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { Temporal } from "@stll/time";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import { templates } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -162,11 +164,13 @@ describe("templates list cursor ordering", () => {
   });
 
   test("deleting the page boundary preserves older rows and microsecond ordering", async () => {
+    // Newer than every other template, so these four fill the first pages.
+    const day = Temporal.Now.plainDateISO("UTC").add({ days: 2 }).toString();
     const timestamps = [
-      "2027-07-10T08:15:30.123459Z",
-      "2027-07-10T08:15:30.123458Z",
-      "2027-07-10T08:15:30.123457Z",
-      "2027-07-10T08:15:30.123456Z",
+      `${day}T08:15:30.123459Z`,
+      `${day}T08:15:30.123458Z`,
+      `${day}T08:15:30.123457Z`,
+      `${day}T08:15:30.123456Z`,
     ];
     const rows = [];
     for (const createdAt of timestamps) {

@@ -15,6 +15,10 @@ import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import { ExternalReferencePanel } from "@/components/inspector/external-reference-panel";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { FileTabPanel } from "@/components/inspector/file-tab-panel";
+import {
+  releaseInlinePdfTab,
+  useInlinePdfTabs,
+} from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorGroups } from "@/components/inspector/inspector-group-controls";
 import { fileFieldSyncKey } from "@/components/inspector/inspector-panel.logic";
 import { InspectorRail } from "@/components/inspector/inspector-rail";
@@ -45,6 +49,7 @@ import { RenderStormRegion } from "@/components/render-storm-canary";
 import { MatterMetadataPanel } from "@/components/workspaces/matter-metadata-sheet";
 import { TaskDetailPanel } from "@/components/workspaces/tasks/task-detail-panel";
 import { useAgendaPaneFocus } from "@/features/inbox/use-agenda-pane-focus";
+import { SharepointSaveDialogHost } from "@/features/sharepoint/sync/sharepoint-save-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -113,6 +118,7 @@ export const InspectorPanel = ({
     })),
   );
   // Unsaved Markdown text stays on the version it was typed into.
+  const inlinePdfTabs = useInlinePdfTabs();
   const markdownDraftTabIds = useMarkdownDraftTabIds();
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
   const closeAll = useInspectorTabsStore((s) => s.closeAll);
@@ -298,6 +304,17 @@ export const InspectorPanel = ({
     if (!openingTab || openingTab.type !== "pdf") {
       return;
     }
+    const pdfSession = useInlinePdfTabs.getState()[openingTab.id];
+    if (pdfSession && !(await pdfSession.editorRef.current?.flush())) {
+      return;
+    }
+    if (useInspectorTabsStore.getState().activeId !== openingTab.id) {
+      return;
+    }
+    const savedPdf = useInlinePdfTabs.getState()[openingTab.id]?.receipt;
+    const fullViewTab = savedPdf
+      ? { ...openingTab, id: savedPdf.fieldId }
+      : openingTab;
     const previousPdfViewer = {
       ...useWorkspaceStore.getState().pdfViewer,
     };
@@ -331,7 +348,7 @@ export const InspectorPanel = ({
         sidebar: openAnonymizeSidebar ? "anonymize" : "entity",
       });
       documentOpenTiming.requested(openingTab.id, "full-view");
-      await openFullView(openingTab, { carryEditing });
+      await openFullView(fullViewTab, { carryEditing });
       if (carryEditing) {
         // The edit session lives in the document route now. Drop the
         // sidepeek-local "this tab is being edited" flag so when the
@@ -342,12 +359,18 @@ export const InspectorPanel = ({
           current === openingTab.id ? null : current,
         );
       }
+      if (savedPdf) {
+        releaseInlinePdfTab(openingTab.id);
+        useInspectorTabsStore
+          .getState()
+          .replaceFileFieldId(openingTab.id, savedPdf.fieldId);
+      }
       // Switch the surviving tab into "metadata-only" persona only
       // after full-view navigation succeeds; otherwise side peek stays
       // visually intact on rejected or aborted transitions.
       useInspectorTabsStore
         .getState()
-        .setFileMetadataLane(openingTab.id, "expanded");
+        .setFileMetadataLane(fullViewTab.id, "expanded");
     } catch (error) {
       setPdfViewerState(previousPdfViewer);
       useInspectorTabsStore
@@ -363,7 +386,10 @@ export const InspectorPanel = ({
   const pdfTabs = tabs.filter((tab): tab is FileTab => tab.type === "pdf");
 
   const pdfRecency = usePdfRecencyStore((state) => state.ids);
-  const mountedPdfIds = new Set(pdfRecency);
+  const mountedPdfIds = new Set([
+    ...pdfRecency,
+    ...Object.keys(inlinePdfTabs).filter((id) => inlinePdfTabs[id]?.dirty),
+  ]);
 
   // One context menu shared by every ribbon label. Only the active
   // tab's ribbon is mounted at a time so a single instance suffices,
@@ -505,6 +531,7 @@ export const InspectorPanel = ({
         {pdfTabs.map((tab, index) => (
           <CurrentFileFieldSync
             isFieldIdPinned={
+              inlinePdfTabs[tab.id] !== undefined ||
               editingDocxTabId === tab.id ||
               routeOwnedEditingFieldId === tab.id ||
               markdownDraftTabIds.includes(tab.id)
@@ -514,45 +541,47 @@ export const InspectorPanel = ({
             tab={tab}
           />
         ))}
-        {/* Document content — render all open document tabs, show only the active one. */}
-        {pdfTabs.map((tab) => (
-          <FileTabPanel
-            activeId={activeId}
-            canUpdateEntity={canUpdateEntity}
-            closeAll={closeAll}
-            commitRename={commitRename}
-            docxActionsRef={docxActionsRef}
-            docxPositionByTab={docxPositionByTab}
-            editingDocxTabId={editingDocxTabId}
-            editingTabId={editingTabId}
-            editValue={editValue}
-            handleCloseTab={handleCloseTab}
-            handleMinimizeFromFullView={leaveFullView}
-            handleOpenFullView={handleOpenFullView}
-            handleResetZoom={handleResetZoom}
-            handleWheelZoom={handleWheelZoom}
-            handleZoom={handleZoom}
-            key={tab.renderId ?? tab.id}
-            matterOrigin={foreignMatterOrigin}
-            minimized={minimized}
-            mountedPdfIds={mountedPdfIds}
-            documentReviewPaneFieldId={documentReviewPaneFieldId}
-            pdfRouteJustification={pdfRouteJustification}
-            peekPdfViewId={
-              resolveWorkspaceViewParams(tab.workspaceId, currentView).viewId
-            }
-            ribbonLabelContextMenuOpenAt={ribbonContextMenu.openFromSurface}
-            scaleOffsets={scaleOffsets}
-            setDocxCompatibilityByTab={setDocxCompatibilityByTab}
-            setDocxPositionByTab={setDocxPositionByTab}
-            setEditingDocxTabId={setEditingDocxTabId}
-            setEditingTabId={setEditingTabId}
-            setEditValue={setEditValue}
-            setScaleOffsets={setScaleOffsets}
-            startRename={startRename}
-            tab={tab}
-          />
-        ))}
+        <SharepointSaveDialogHost key={activeOrganizationId}>
+          {/* Document content — render all open document tabs, show only the active one. */}
+          {pdfTabs.map((tab) => (
+            <FileTabPanel
+              activeId={activeId}
+              canUpdateEntity={canUpdateEntity}
+              closeAll={closeAll}
+              commitRename={commitRename}
+              docxActionsRef={docxActionsRef}
+              docxPositionByTab={docxPositionByTab}
+              editingDocxTabId={editingDocxTabId}
+              editingTabId={editingTabId}
+              editValue={editValue}
+              handleCloseTab={handleCloseTab}
+              handleMinimizeFromFullView={leaveFullView}
+              handleOpenFullView={handleOpenFullView}
+              handleResetZoom={handleResetZoom}
+              handleWheelZoom={handleWheelZoom}
+              handleZoom={handleZoom}
+              key={tab.renderId ?? tab.id}
+              matterOrigin={foreignMatterOrigin}
+              minimized={minimized}
+              mountedPdfIds={mountedPdfIds}
+              documentReviewPaneFieldId={documentReviewPaneFieldId}
+              pdfRouteJustification={pdfRouteJustification}
+              peekPdfViewId={
+                resolveWorkspaceViewParams(tab.workspaceId, currentView).viewId
+              }
+              ribbonLabelContextMenuOpenAt={ribbonContextMenu.openFromSurface}
+              scaleOffsets={scaleOffsets}
+              setDocxCompatibilityByTab={setDocxCompatibilityByTab}
+              setDocxPositionByTab={setDocxPositionByTab}
+              setEditingDocxTabId={setEditingDocxTabId}
+              setEditingTabId={setEditingTabId}
+              setEditValue={setEditValue}
+              setScaleOffsets={setScaleOffsets}
+              startRename={startRename}
+              tab={tab}
+            />
+          ))}
+        </SharepointSaveDialogHost>
         {ribbonContextMenu.element}
         <InspectorTabSwitcherMenu groups={inspectorGroups} />
       </div>

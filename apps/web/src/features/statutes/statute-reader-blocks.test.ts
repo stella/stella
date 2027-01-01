@@ -14,6 +14,7 @@ import { blockGaps, textGapInline } from "@stll/legal-ast/text-gap";
 import {
   headingFromPreview,
   prepareStatuteReader,
+  provisionByBlockAnchor,
   provisionCitationCountByBlockAnchor,
   statuteLandingAnchorIds,
 } from "@/features/statutes/statute-reader-blocks";
@@ -52,6 +53,22 @@ const paragraph = (id: string, plainText: string): ParagraphBlock => ({
 });
 
 describe("statute reader blocks", () => {
+  test("quotation locators retain raised letters below the caption", () => {
+    const blocks: Block[] = [
+      {
+        ...heading("par5a", 2, "Delivery\n§ 5a"),
+        inlines: [
+          ...inlineText("Delivery"),
+          { type: "line-break" },
+          ...inlineText("§ 5"),
+          { type: "superscript", children: inlineText("a") },
+        ],
+      },
+      paragraph("p1", "The seller delivers."),
+    ];
+    expect(provisionByBlockAnchor(blocks, "plain").get("p1")).toBe("§ 5^a");
+  });
+
   test("preamble prose cannot become a wall of display headings", () => {
     const blocks = [
       heading("masthead", 1, "LISTINA ZÁKLADNÍCH PRÁV A SVOBOD"),

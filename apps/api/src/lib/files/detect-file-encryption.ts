@@ -54,10 +54,10 @@
  * either.
  */
 import { ENCRYPTED_CONTENT_ERROR_CODE } from "@stll/api-contract";
+import type { DesktopEditMimeType } from "@stll/api-contract";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { captureError } from "@/api/lib/analytics/capture";
-import type { DesktopEditMimeType } from "@/api/lib/desktop-edit-file-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import { scanMediaType } from "@/api/lib/file-scan/media-type";
@@ -93,6 +93,7 @@ type FileEncryptionBasis =
   | "unsure"
   | "unreadable"
   | "office-editor"
+  | "pdf-checkpoint"
   | "server-built"
   | "stored";
 
@@ -251,6 +252,9 @@ export const retainedFileEncryption = (
 export const officeFileEncryption = (
   _mimeType: DesktopEditMimeType,
 ): FileEncryption => mint(false, "office-editor");
+
+/** PDF checkpoints are accepted only after inspection, and bound to their stored hash. */
+export const pdfCheckpointEncryption = () => mint(false, "pdf-checkpoint");
 
 /** Bytes this server built; it never writes an encrypted file. */
 export const serverBuiltFileEncryption = (): FileEncryption =>

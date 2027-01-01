@@ -1,30 +1,55 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
+import * as v from "valibot";
 
-import { user as authUser } from "@/api/db/auth-schema";
+import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
+import { INVOICE_REPORT_SCHEMA } from "@stll/api-contract/invoice-report";
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import { member, user as authUser } from "@/api/db/auth-schema";
 import {
   featureEnrolments,
   INVOICE_STATUS,
+  invoiceLines,
   invoices,
+  invoiceSends,
   sellerProfiles,
 } from "@/api/db/schema";
-import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import {
+  createSafeDb,
+  createScopedDb,
+  createTenantlessDb,
+} from "@/api/db/scoped";
+import { buildLinkedEInvoice } from "@/api/handlers/invoice-links/e-invoice";
+import { prepareLinkedInvoiceFile } from "@/api/handlers/invoice-links/file-preparation";
+import exportMonthly from "@/api/handlers/invoice-reports/monthly/export";
+import previewMonthly from "@/api/handlers/invoice-reports/monthly/get";
 import archiveSettlementAccount from "@/api/handlers/seller-profiles/accounts/archive";
 import createSettlementAccount from "@/api/handlers/seller-profiles/accounts/create";
 import setDefaultSettlementAccount from "@/api/handlers/seller-profiles/accounts/default/update";
 import updateSettlementAccount from "@/api/handlers/seller-profiles/accounts/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { AuditEvent } from "@/api/lib/audit-log";
+import {
+  createInvoiceLinkToken,
+  hashInvoiceLinkToken,
+  resolveInvoiceLink,
+} from "@/api/lib/billing/invoice-links";
+import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
 import { brandPersistedSettlementAccountId } from "@/api/lib/safe-id-boundaries";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   ISSUABLE_BUYER_PARTICULARS,
   ISSUABLE_SELLER_PARTICULARS,
 } from "@/api/tests/helpers/issuing-seller";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -32,6 +57,8 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import exportInvoices from "./export";
+import exportInvoicePdf from "./pdf/export";
 import transitionInvoice from "./transition";
 import updateInvoice from "./update";
 
@@ -64,6 +91,10 @@ beforeAll(async () => {
   ids = fixture.ids;
 
   await testDb
+    .update(member)
+    .set({ billingAccess: true })
+    .where(eq(member.id, ids.memberA1org));
+  await testDb
     .update(authUser)
     .set({ emailVerified: true })
     .where(inArray(authUser.id, [ids.userA1, ids.userAdmin]));
@@ -86,6 +117,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
+    await testDb
+      .update(member)
+      .set({ billingAccess: false })
+      .where(eq(member.id, ids.memberA1org));
     if (seededInvoiceIds.length > 0) {
       await testDb
         .delete(invoices)
@@ -200,16 +235,172 @@ const seedDraftInvoice = async ({
     settlementAccountId,
     invoiceNumber: `SNAP-${invoiceId.slice(-6)}`,
     invoiceDate: "2026-06-22",
+    dueDate: "2026-07-06",
+    language: "en",
     currency,
     status: INVOICE_STATUS.DRAFT,
+    netAmount: cents(10_000),
     totalAmount: cents(10_000),
     ...ISSUABLE_BUYER_PARTICULARS,
   });
   return invoiceId;
 };
 
+const ISSUED_COORDINATES = {
+  iban: "DE89370400440532013000",
+  bic: "COBADEFFXXX",
+  bankName: "Rosenwerder Bank",
+};
+const EDITED_COORDINATES = {
+  iban: "FR1420041010050500013M02606",
+  bic: "BNPAFRPPXXX",
+  bankName: "Vallombre Banque",
+};
+const REPLACEMENT_IBAN = "NL91ABNA0417164300";
+
+const expectExportCoordinates = async (
+  invoiceId: SafeId<"invoice">,
+  token: string,
+) => {
+  const { base: invoiceContext } = createInvoiceContext(invoiceId);
+  const base = {
+    ...invoiceContext,
+    memberRole: sessionMemberRole("member", true),
+  };
+  const store = startFakeS3();
+  const addedObject = async (run: () => Promise<unknown>) => {
+    const before = new Set(store.objects.keys());
+    expect(await run()).toMatchObject({ downloadUrl: expect.any(String) });
+    const objects = [...store.objects].filter(([key]) => !before.has(key));
+    expect(objects).toHaveLength(1);
+    const object = objects.at(0)?.[1];
+    if (!object) {
+      throw new TypeError("Expected one stored export");
+    }
+    return object.bytes;
+  };
+  try {
+    const normalPdf = await addedObject(
+      async () =>
+        await exportInvoicePdf.handler(
+          asTestRaw<Parameters<typeof exportInvoicePdf.handler>[0]>({
+            ...base,
+            query: {},
+            body: {},
+            route: "/v1/invoices/:workspaceId/:invoiceId/pdf",
+          }),
+        ),
+    );
+    const query = { month: "2026-06", basis: "issue" } as const;
+    const preview = v.parse(
+      INVOICE_REPORT_SCHEMA,
+      await previewMonthly.handler(
+        asTestRaw<Parameters<typeof previewMonthly.handler>[0]>({
+          ...base,
+          query,
+          route: "/v1/invoice-reports/monthly",
+        }),
+      ),
+    );
+    const archive = await ZipArchive.read(
+      await addedObject(
+        async () =>
+          await exportMonthly.handler(
+            asTestRaw<Parameters<typeof exportMonthly.handler>[0]>({
+              ...base,
+              body: { ...query, revision: preview.revision, format: "none" },
+              route: "/v1/invoice-reports/monthly/export",
+            }),
+          ),
+      ),
+    );
+    const pdfEntries = archive
+      .entries()
+      .filter(({ path }) => path.endsWith(".pdf"));
+    expect(pdfEntries).toHaveLength(1);
+    const monthlyPdf = await pdfEntries.at(0)?.bytes();
+    if (!monthlyPdf) {
+      throw new TypeError("Expected the monthly invoice PDF");
+    }
+    const ubl = new TextDecoder().decode(
+      await addedObject(
+        async () =>
+          await exportInvoices.handler(
+            asTestRaw<Parameters<typeof exportInvoices.handler>[0]>({
+              ...base,
+              body: { format: "ubl", invoiceIds: [invoiceId] },
+              route: "/v1/invoices/:workspaceId/export",
+            }),
+          ),
+      ),
+    );
+    const paymentMeans = /<cac:PaymentMeans>[\s\S]*?<\/cac:PaymentMeans>/u
+      .exec(ubl)
+      ?.at(0);
+    expect(paymentMeans).toContain(
+      `<cbc:ID>${ISSUED_COORDINATES.iban}</cbc:ID>`,
+    );
+    expect(paymentMeans).toContain(
+      `<cbc:ID>${ISSUED_COORDINATES.bic}</cbc:ID>`,
+    );
+
+    expect(paymentMeans).toContain(
+      `<cbc:Name>${ISSUED_COORDINATES.bankName}</cbc:Name>`,
+    );
+
+    const database = {
+      scoped: ({
+        organizationId,
+        userId,
+        workspaceIds,
+      }: Parameters<TokenScopedDatabase["scoped"]>[0]) =>
+        driverScopedDb(
+          createScopedDb(testDb, workspaceIds, organizationId, userId),
+        ),
+      tenantless: driverScopedDb(createTenantlessDb(testDb)),
+    };
+    const scope = await resolveInvoiceLink(database, token);
+    if (!scope) {
+      throw new TypeError("Expected the invoice link to resolve");
+    }
+    const publicFile = await prepareLinkedInvoiceFile({
+      caller: {
+        ...scope,
+        scopedDb: database.scoped({
+          organizationId: scope.organizationId,
+          userId: null,
+          workspaceIds: [],
+        }),
+      },
+      file: "pdf",
+      buildEInvoice: buildLinkedEInvoice,
+      renderInvoice: renderInvoiceWithTypst,
+    });
+    if (publicFile === null || publicFile.isErr()) {
+      throw new TypeError("Expected the linked invoice PDF");
+    }
+    for (const [surface, pdf] of [
+      ["invoice PDF", normalPdf],
+      ["monthly PDF", monthlyPdf],
+      ["linked PDF", publicFile.value.body],
+    ] as const) {
+      const printed = (await inspectPdfPages(pdf))
+        .map(({ text }) => text)
+        .join("\n");
+      const compact = printed.replace(/\s/gu, "");
+      expect(compact, surface).toContain(ISSUED_COORDINATES.iban);
+      expect(printed, surface).toContain(ISSUED_COORDINATES.bic);
+      expect(printed, surface).toContain(ISSUED_COORDINATES.bankName);
+      expect(compact, surface).not.toContain(EDITED_COORDINATES.iban);
+      expect(compact, surface).not.toContain(REPLACEMENT_IBAN);
+    }
+  } finally {
+    store.stop();
+  }
+};
+
 describe("invoice settlement account snapshotting workflow", () => {
-  test("preserves snapshotted coordinates across account edit, default change, revert, and re-finalize", async () => {
+  test("preserves issued settlement coordinates across export surfaces, account changes, and re-finalize", async () => {
     const sellerProfileId = await seedSeller("EUR");
 
     // 1. Create initial default EUR settlement account
@@ -224,9 +415,7 @@ describe("invoice settlement account snapshotting workflow", () => {
           scheme: "iban",
           label: "Primary EUR",
           currency: "EUR",
-          iban: "DE89 3704 0044 0532 0130 00",
-          bic: "COBADEFFXXX",
-          bankName: "Commerzbank",
+          ...ISSUED_COORDINATES,
         },
       }),
     );
@@ -237,6 +426,21 @@ describe("invoice settlement account snapshotting workflow", () => {
     const invoiceId = await seedDraftInvoice({
       sellerProfileId,
       currency: "EUR",
+    });
+    await testDb.insert(invoiceLines).values({
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      invoiceId,
+      position: 0,
+      source: INVOICE_LINE_SOURCE.MANUAL,
+      description: "Contract review",
+      quantity: "1",
+      unitPrice: cents(10_000),
+      netAmount: cents(10_000),
+      vatAmount: cents(0),
+      grossAmount: cents(10_000),
+      vatTreatment: "not_vat_payer",
+      vatRateBps: 0,
     });
     const ctx = createInvoiceContext(invoiceId);
     expect(
@@ -257,11 +461,30 @@ describe("invoice settlement account snapshotting workflow", () => {
       settlementScheme: "iban",
       settlementIban: "DE89370400440532013000",
       settlementBic: "COBADEFFXXX",
-      settlementBankName: "Commerzbank",
+      settlementBankName: ISSUED_COORDINATES.bankName,
     });
     expect(afterFirstFinalize?.settlementSnapshottedAt).not.toBeNull();
 
-    // 3. Edit Primary EUR coordinates AND create a new default EUR account
+    const token = createInvoiceLinkToken();
+    const sendId = createSafeId<"invoiceSend">();
+    await testDb.insert(invoiceSends).values({
+      id: sendId,
+      organizationId: ids.orgA,
+      invoiceId,
+      sentByUserId: ids.userA1,
+      recipients: ["billing@recipient.example"],
+      language: "en",
+      replyTo: "billing@issuer.example",
+      tokenHash: hashInvoiceLinkToken(token),
+      deliveryStatus: "pending",
+    });
+    await testDb
+      .update(invoiceSends)
+      .set({ deliveryStatus: "delivered" })
+      .where(eq(invoiceSends.id, sendId));
+    await expectExportCoordinates(invoiceId, token);
+
+    // 3. Edit Primary EUR coordinates and replace the default EUR account.
     const rootUpdate = createRootContext(
       "/v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId",
     );
@@ -271,9 +494,7 @@ describe("invoice settlement account snapshotting workflow", () => {
           ...rootUpdate.base,
           params: { sellerProfileId, settlementAccountId: accountAId },
           body: {
-            iban: "FR14 2004 1010 0505 0001 3M02 606",
-            bic: "BNPAFRPPXXX",
-            bankName: "BNP Paribas",
+            ...EDITED_COORDINATES,
           },
         }),
       ),
@@ -287,9 +508,9 @@ describe("invoice settlement account snapshotting workflow", () => {
           scheme: "iban",
           label: "New Default EUR",
           currency: "EUR",
-          iban: "NL91 ABNA 0417 1643 00",
+          iban: REPLACEMENT_IBAN,
           bic: "ABNANL2A",
-          bankName: "ABN AMRO",
+          bankName: "Rietdam Bank",
         },
       }),
     );
@@ -306,6 +527,19 @@ describe("invoice settlement account snapshotting workflow", () => {
         }),
       ),
     ).toEqual({ id: accountBId, isDefault: true });
+
+    const rootArchive = createRootContext(
+      "/v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/archive",
+    );
+    expect(
+      await archiveSettlementAccount.handler(
+        asTestRaw<Parameters<typeof archiveSettlementAccount.handler>[0]>({
+          ...rootArchive.base,
+          params: { sellerProfileId, settlementAccountId: accountAId },
+        }),
+      ),
+    ).toEqual({ id: accountAId, archived: true });
+    await expectExportCoordinates(invoiceId, token);
 
     // 4. Revert to draft and re-finalize -> original snapshot MUST be preserved
     expect(
@@ -336,7 +570,7 @@ describe("invoice settlement account snapshotting workflow", () => {
       settlementScheme: "iban",
       settlementIban: "DE89370400440532013000",
       settlementBic: "COBADEFFXXX",
-      settlementBankName: "Commerzbank",
+      settlementBankName: ISSUED_COORDINATES.bankName,
     });
     expect(afterRefinalize?.settlementSnapshottedAt).toEqual(
       afterFirstFinalize?.settlementSnapshottedAt,

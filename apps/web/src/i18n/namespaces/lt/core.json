@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Reikalingas prisijungimas per SSO",
       "throughAnother": "Norėdami atverti kitą organizaciją, prisijunkite per ją."
     },
+    "stepReady": "Puslapis, kurį norite atidaryti, paruoštas.",
     "twoFactor": {
       "pageNotice": "Jūsų kontora prašo antro prisijungimo žingsnio.",
       "setUp": "Nustatyti dviejų veiksnių autentifikavimą",

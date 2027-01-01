@@ -36,6 +36,7 @@ describe("statute validity indicator", () => {
           windowDispositionBasis: "reversed",
         }}
         status="current"
+        statusDay="2026-12-01"
         validFrom="2022-01-01"
         validTo="2021-12-31"
       />,
@@ -83,6 +84,7 @@ describe("statute validity indicator", () => {
           <StatuteValidityIndicator
             expression={expression}
             status="historical"
+            statusDay="2026-12-01"
             validFrom={versionValidFrom}
             validTo={versionValidTo}
           />,
@@ -106,6 +108,7 @@ describe("statute validity indicator", () => {
           <StatuteValidityIndicator
             expression={EFFECTIVE}
             status="historical"
+            statusDay="2026-12-01"
             validFrom={validFrom}
             validTo={validTo}
           />,
@@ -121,6 +124,7 @@ describe("statute validity indicator", () => {
         <StatuteValidityIndicator
           expression={EFFECTIVE}
           status="historical"
+          statusDay="2026-12-01"
           validFrom={versionValidFrom}
           validTo={versionValidTo}
         />,
@@ -150,6 +154,7 @@ describe("statute validity indicator", () => {
             windowDispositionBasis: "missing-end",
           }}
           status="current"
+          statusDay="2026-12-01"
           validFrom={validFrom}
           validTo={null}
         />,
@@ -168,6 +173,7 @@ describe("statute validity indicator", () => {
       <StatuteValidityIndicator
         expression={EFFECTIVE}
         status="current"
+        statusDay="2026-12-01"
         validFrom="2021-10-01"
         validTo={null}
       />,
@@ -183,6 +189,7 @@ describe("statute validity indicator", () => {
       <StatuteValidityIndicator
         expression={EFFECTIVE}
         status="historical"
+        statusDay="2026-12-01"
         validFrom="1999-01-01"
         validTo="2021-10-01"
       />,
@@ -198,6 +205,7 @@ describe("statute validity indicator", () => {
       <StatuteValidityIndicator
         expression={EFFECTIVE}
         status="historical"
+        statusDay="2026-12-01"
         validFrom="2999-01-01"
         validTo={null}
       />,

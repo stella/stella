@@ -6,6 +6,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import type {
   ChatRunOn,
+  ComposerModelsMenuProps,
   StoredChoiceState,
 } from "@/components/chat/chat-model-options-menu";
 import messages from "@/i18n/langs/en.json";
@@ -192,6 +193,12 @@ const renderChips = (
   /** The composer's owner, reduced to holding the newest pick. */
   const Composer = () => {
     const [target, setTarget] = useState(initial);
+    const [selection, selectModel] = useState<
+      Parameters<ComposerModelsMenuProps["selectModel"]>[0]
+    >({
+      model: null,
+      reasoningEffort: null,
+    });
     const select = (next: ChatRunTarget) => {
       chosen.push(next);
       setTarget(next);
@@ -206,9 +213,9 @@ const renderChips = (
             threadId: toChatThreadId("thread-local-run"),
           },
           state,
-          selectedModel: null,
-          selectedReasoningEffort: null,
-          selectModel: () => undefined,
+          selectedModel: selection.model,
+          selectedReasoningEffort: selection.reasoningEffort,
+          selectModel,
           runTarget: runOnOf({ offers, select, target }),
         }}
       />
@@ -685,6 +692,41 @@ test("a permission pick keeps the where menu open for another choice", async () 
   await choose(places, "Auto");
   expect(chosen).toEqual([{ ...claude, approvals: "auto" }]);
   expect(screen.queryByRole("menu") === null).toBe(false);
+});
+
+test("Auto and named models are exclusive choices and search only offers matching models", async () => {
+  renderChips({ kind: "cloud", approvals: "ask" });
+  const menu = await openMenu(AUTO_LABEL);
+  const automatic = within(menu).getByRole("menuitemradio", { checked: true });
+  expect(automatic.textContent).toContain(AUTO_LABEL);
+  await act(async () => {
+    fireEvent.click(automatic);
+  });
+  await waitForMenuClosed();
+
+  const picker = await openMenu(AUTO_LABEL);
+  await act(async () => {
+    fireEvent.change(within(picker).getByPlaceholderText(SEARCH), {
+      target: { value: CLOUD_MODEL.displayName },
+    });
+  });
+  const match = within(picker).getByRole("menuitemradio");
+  expect(match.textContent).toContain(CLOUD_MODEL.displayName);
+  expect(
+    within(picker).queryByText(messages.chat.consult.combineModels),
+  ).toBeNull();
+  await act(async () => {
+    fireEvent.click(match);
+  });
+  await waitForMenuClosed();
+
+  const manual = await openMenu("GPT-5 | Default");
+  expect(
+    within(manual).getByRole("menuitemradio", { checked: true }).textContent,
+  ).toContain(CLOUD_MODEL.displayName);
+  await choose(manual, AUTO_LABEL);
+  await waitForMenuClosed();
+  expect(await screen.findByRole("button", { name: AUTO_LABEL })).toBeTruthy();
 });
 
 test("an Azure deployment is offered in the cloud picker under its deployment name", async () => {

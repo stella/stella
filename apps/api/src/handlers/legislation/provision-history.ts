@@ -17,6 +17,7 @@ import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import {
   everyPrintedReading,
   readProvision,
+  readProvisionBlocks,
 } from "@/api/handlers/legislation/provision-text";
 import {
   provisionWordingChange,
@@ -46,6 +47,7 @@ import {
   readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { powerOnLine } from "@/api/lib/legal-search/statute-figure-note";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -146,6 +148,13 @@ const versionColumns = () => ({
   allowsDerivedAi: derivedAiLegislationSource,
 });
 
+/** A version's reading, and whether its whole provision holds a power. */
+type HistoryReading =
+  | (Extract<VersionProvisionReading, { type: "found" }> & {
+      powerOnLine: boolean;
+    })
+  | Exclude<VersionProvisionReading, { type: "found" }>;
+
 /**
  * One provision's text across the consolidations of its Work, newest window
  * first, so a reader can diff a section without downloading whole statutes.
@@ -227,7 +236,7 @@ export const readProvisionHistoryHandler = async ({
   const readings = await mapWithConcurrency({
     items: versions,
     limit: LIMITS.legislationProvisionReadConcurrency,
-    operation: async (version): Promise<VersionProvisionReading> => {
+    operation: async (version): Promise<HistoryReading> => {
       const structure = await readVersionBlocks({
         surface,
         row: version,
@@ -239,20 +248,24 @@ export const readProvisionHistoryHandler = async ({
       if (structure.type !== "blocks") {
         return { type: "unavailable" };
       }
-      const reading = everyPrintedReading(
-        readProvision(
-          {
-            blocks: structure.blocks,
-            scheme: statuteAnchorSchemeFor(version.country),
-          },
-          {
-            anchorId: anchor,
-            day: wordingDayOf(version, today(version.country)),
-          },
-        ),
-      );
+      const statute = {
+        blocks: structure.blocks,
+        scheme: statuteAnchorSchemeFor(version.country),
+      };
+      const read = readProvision(statute, {
+        anchorId: anchor,
+        day: wordingDayOf(version, today(version.country)),
+      });
+      const reading = everyPrintedReading(read);
       if (reading !== null) {
-        return { type: "found", reading };
+        return {
+          type: "found",
+          reading,
+          powerOnLine: powerOnLine({
+            country: version.country,
+            provisions: [readProvisionBlocks(statute, read)],
+          }),
+        };
       }
       // An act whose text as a whole is missing does not lack the provision.
       return structure.blocks.some((block) =>
@@ -307,6 +320,7 @@ export const readProvisionHistoryHandler = async ({
             status: "found",
             wordingChange: provisionWordingChange(reading.reading, older),
             text: reading.reading.body.text,
+            ...(reading.powerOnLine ? { powerOnLine: true as const } : {}),
             gaps: [...reading.reading.body.gaps],
             otherGaps: reading.reading.otherGaps,
             governingText: reading.reading.governing.map(

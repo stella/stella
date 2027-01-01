@@ -47,6 +47,11 @@ export const ChoiceIcon = (props: DirectionIconProps) => (
   <ChevronsUpDownIcon {...props} />
 );
 
+/** The mark of a folded row that opens in place, among others of its list. */
+export const UnfoldIcon = (props: DirectionIconProps) => (
+  <ChevronDownIcon {...props} />
+);
+
 /** Whether what a heading folds is open: down when it is, onward when not. */
 export const DisclosureIcon = ({
   open,

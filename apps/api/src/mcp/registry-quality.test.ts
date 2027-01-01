@@ -506,8 +506,10 @@ test("every surface's read declarations are covered by the census", () => {
 // published `inForce`: a released output field cannot be removed. Raised again
 // for `provisionCandidates`, which lists the provisions one statute citation
 // may mean (4778 before, 5069 after). Raised again for the words beside each
-// exclusive end of a statute version (5069 before, 5174 after).
-const OUTPUT_SCHEMA_CHAR_CEILING = 5175;
+// exclusive end of a statute version (5069 before, 5174 after). Raised again for
+// `inlineScriptWarning`, which says that a provision read before raised and
+// lowered signs were kept may lack them (5174 before, 5214 after).
+const OUTPUT_SCHEMA_CHAR_CEILING = 5215;
 
 // An editorial limit on one description; the largest measured one is in the
 // surface baseline.

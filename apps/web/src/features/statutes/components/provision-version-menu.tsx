@@ -455,6 +455,7 @@ const VersionRow = ({
               end={legislationWindowEnd(target)}
               expression={target}
               status={target.status}
+              statusDay={target.statusDay}
               validFrom={target.versionValidFrom}
             />
           </span>
@@ -560,6 +561,7 @@ const VersionRow = ({
                       end={legislationWindowEnd(member)}
                       expression={member}
                       status={member.status}
+                      statusDay={member.statusDay}
                       validFrom={member.versionValidFrom}
                     />
                     <TruncatedText>{versionLabel(member)}</TruncatedText>

@@ -3,7 +3,14 @@ import { describe, expect, it } from "bun:test";
 
 import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
-import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
+import {
+  headMatterPrecedesBody,
+  withProjectedPlainText,
+} from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
+import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
+import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
@@ -235,4 +242,2132 @@ it("a numbered point and a capitalised closing text still open their own paragra
       '<liste><strichliste ebene="1"><listelem ct="text"><symbol stellen="1">-</symbol>Aufgrund eines aktuellen Auszugs des KSV wird die Zahlweise</listelem></strichliste><schluss typ="Abs" ct="text">Die Zahlungen erfolgen fristgerecht.</schluss></liste>',
     ),
   ).toHaveLength(2);
+});
+
+describe("Austrian RIS margin numbers (D1)", () => {
+  const parseBody = (body: string) =>
+    parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "VwGH",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml: `<risdok><nutzdaten><abschnitt>${body}</abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+
+  it("extracts XML N<tab/> margin numbers on real at-ris-vwgh-randnummern.xml and anchors them as n1..n10", async () => {
+    const xml = await Bun.file(
+      new URL("at-ris-vwgh-randnummern.xml", PARSER_FIXTURES_DIR),
+    ).text();
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "JWT_2023070182_20240201L00",
+      caseNumber: "Ra 2023/07/0182",
+      ecli: "ECLI:AT:VWGH:2024:RA2023070182.L00",
+      court: "VwGH",
+      decisionDate: "2024-02-01",
+      decisionType: "beschluss",
+      sourceUrl: undefined,
+      xml,
+    }).unwrap();
+
+    expect(parsed.textFidelity).toBeUndefined();
+    const numbered = parsed.documentAst.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(
+      numbered.map((b) => (b.type === "paragraph" ? b.number : undefined)),
+    ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(numbered[0]?.plainText).toStartWith(
+      "Mit dem nunmehr angefochtenen Erkenntnis",
+    );
+
+    const stable = withStableBlockAnchors(parsed.documentAst);
+    const stableNumbered = stable.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(stableNumbered.map((b) => b.anchorId)).toEqual([
+      "n1",
+      "n2",
+      "n3",
+      "n4",
+      "n5",
+      "n6",
+      "n7",
+      "n8",
+      "n9",
+      "n10",
+    ]);
+  });
+
+  it("extracts OGH [N] bracketed margin numbers only (ignoring dot-numbered lists)", () => {
+    const ogh = parseBody(
+      '<ueberschrift>Spruch</ueberschrift><absatz ct="spruch">Die Revision wird zurückgewiesen.</absatz>' +
+        "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung"> [1] <tab/><b>Zu den Freisprüchen</b></absatz>' +
+        '<absatz ct="rechtlichebeurteilung"><gs sperrweite="18"> [2] </gs><tab/>Zweiter Absatz der Beurteilung.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung"> [3] <tab/>Dritter Absatz der Beurteilung.</absatz>',
+    );
+    expect(ogh.textFidelity).toBeUndefined();
+    const stable = withStableBlockAnchors(ogh.documentAst);
+    const numbered = stable.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(
+      numbered.map((b) => [
+        b.type === "paragraph" ? b.number : undefined,
+        b.anchorId,
+        b.plainText,
+      ]),
+    ).toEqual([
+      [1, "n1", "Zu den Freisprüchen"],
+      [2, "n2", "Zweiter Absatz der Beurteilung."],
+      [3, "n3", "Dritter Absatz der Beurteilung."],
+    ]);
+
+    const dotted = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">1.<tab/>Erster Punkt.</absatz>' +
+        '<absatz ct="begruendung">2.<tab/>Zweiter Punkt.</absatz>',
+    );
+    expect(
+      dotted.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses margin numbers on gaps or sequences not starting at 1", () => {
+    const gapped = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>Erster Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zweiter Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">4<tab/>Vierter Absatz nach Lücke.</absatz>',
+    );
+    expect(
+      gapped.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+
+    const lateStart = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz style="text-indent:-47px;" ct="begruendung">7<tab/>Siebenter Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">8<tab/>Achter Absatz.</absatz>',
+    );
+    expect(
+      lateStart.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps names before a multi-paragraph quotation and gives none from the open mark on", () => {
+    const unnumberedWithQuote = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Das Vorerkenntnis lautet wie folgt:</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>„Erster zitierter Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zweiter zitierter Absatz.“</absatz>',
+    );
+    expect(
+      unnumberedWithQuote.documentAst.blocks.some(
+        (b) => b.type === "paragraph" && b.number !== undefined,
+      ),
+    ).toBe(false);
+
+    const numberedWithQuote = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>Erster eigener Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Im Vorerkenntnis heißt es:</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>„Zitierter erster Absatz.</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zitierter zweiter Absatz.“</absatz>' +
+        '<absatz style="text-indent:-47px;" ct="begruendung">3<tab/>Dritter eigener Absatz.</absatz>',
+    );
+    const numbered = numberedWithQuote.documentAst.blocks.filter(
+      (b) => b.type === "paragraph" && b.number !== undefined,
+    );
+    expect(
+      numbered.map((b) => [
+        b.type === "paragraph" ? b.number : undefined,
+        b.plainText,
+      ]),
+    ).toEqual([
+      [1, "Erster eigener Absatz."],
+      [2, "Im Vorerkenntnis heißt es:"],
+    ]);
+  });
+});
+
+describe("Austrian RIS marked lists (D2)", () => {
+  it("preserves listDepth on real at-ris-verg-liste.xml while keeping printed symbols in text", async () => {
+    const xml = await Bun.file(
+      new URL("at-ris-verg-liste.xml", PARSER_FIXTURES_DIR),
+    ).text();
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "VKS_2164_10",
+      caseNumber: "VKS-2164/10",
+      ecli: undefined,
+      court: "VKS Wien",
+      decisionDate: "2010-02-18",
+      decisionType: "bescheid",
+      sourceUrl: undefined,
+      xml,
+    }).unwrap();
+
+    expect(parsed.textFidelity).toBeUndefined();
+    const listBlocks = parsed.documentAst.blocks.filter(
+      (b) => b.type === "paragraph" && b.listDepth !== undefined,
+    );
+    expect(
+      listBlocks.map((b) => [
+        b.type === "paragraph" ? b.listDepth : undefined,
+        b.plainText.slice(0, 20),
+      ]),
+    ).toEqual([
+      [1, "1. Zur Prüfung der v"],
+      [1, "2. Folgende einstwei"],
+    ]);
+  });
+
+  it("tracks nested ebene=1..2 lists and keeps listDepth when a listelem absorbs a lowercase schluss", () => {
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "LVwG",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml:
+        `<risdok><nutzdaten><abschnitt>` +
+        `<liste><ziffernliste ebene="1">` +
+        `<listelem ct="text"><symbol stellen="2">1.</symbol>von einem Gericht verurteilt worden sind</listelem>` +
+        `<literaliste ebene="2">` +
+        `<listelem ct="text"><symbol stellen="2">a)</symbol>wegen einer Finanzstraftat</listelem>` +
+        `<listelem ct="text"><symbol stellen="2">b)</symbol>wegen einer sonstigen Handlung</listelem>` +
+        `</literaliste>` +
+        `<listelem ct="text"><symbol stellen="2">2.</symbol>die Verurteilung nicht getilgt</listelem>` +
+        `</ziffernliste><schluss typ="Ziff" ct="text">ist.</schluss></liste>` +
+        `</abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(
+      parsed.documentAst.blocks.map((b) => [
+        b.type === "paragraph" ? b.listDepth : undefined,
+        b.plainText,
+      ]),
+    ).toEqual([
+      [1, "1. von einem Gericht verurteilt worden sind"],
+      [2, "a) wegen einer Finanzstraftat"],
+      [2, "b) wegen einer sonstigen Handlung"],
+      [1, "2. die Verurteilung nicht getilgt ist."],
+    ]);
+  });
+
+  const depthOfLevel = (
+    level: string,
+    nested: boolean,
+  ): (number | undefined)[] => {
+    const list =
+      `<literaliste ebene="${level}">` +
+      '<listelem ct="text"><symbol stellen="1">a)</symbol>Punkt</listelem>' +
+      "</literaliste>";
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "LVwG",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml: `<risdok><nutzdaten><abschnitt><liste>${
+        nested ? `<ziffernliste ebene="1">${list}</ziffernliste>` : list
+      }</liste></abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+    return parsed.documentAst.blocks.map((b) =>
+      b.type === "paragraph" ? b.listDepth : undefined,
+    );
+  };
+
+  it.each([
+    ["1", 1, 1],
+    ["2", 2, 2],
+    ["5", 4, 4],
+    // No level: one deeper than the list around it.
+    ["0", 1, 2],
+    ["02", 1, 2],
+    ["001", 1, 2],
+    ["-1", 1, 2],
+    [" 2", 1, 2],
+    // Too large for a safe integer: as deep as a list goes.
+    ["9007199254740993", 4, 4],
+    ["9".repeat(360), 4, 4],
+  ])("reads the printed list level %j", (level, atRoot, inList) => {
+    expect(depthOfLevel(level, false)).toEqual([atRoot]);
+    expect(depthOfLevel(level, true)).toEqual([inList]);
+  });
+});
+
+describe("Austrian RIS tables and emphasis (D3)", () => {
+  /** One row is layout; a second one makes it a table of its own. */
+  const dataTable = (text: string): string =>
+    '<table style="border: solid 1px black">' +
+    '<tr><td><absatz ct="text">Kopf</absatz></td><td><absatz ct="text">Kopf</absatz></td></tr>' +
+    `<tr><td><absatz ct="text">${text}</absatz></td><td><absatz ct="text">Wert</absatz></td></tr>` +
+    "</table>";
+
+  const parseBody = (body: string) =>
+    parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "BVwG",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml: `<risdok><nutzdaten><abschnitt>${body}</abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+
+  it("emits a TableBlock for bordered data tables, maps <em> to italic, and reports no unknown elements", () => {
+    const parsed = parseBody(
+      '<absatz ct="text">Vor der <em>Tabelle</em>.</absatz>' +
+        '<table id="Tabelle1" style="border-collapse:collapse;">' +
+        '<tr><td style="border:solid windowtext 0.5pt;"><absatz typ="tabtext" ct="text">Distanz</absatz></td>' +
+        '<td style="border:solid windowtext 0.5pt;"><absatz typ="tabtext" ct="text">Preis</absatz></td></tr>' +
+        '<tr><td colspan="2" style="border:solid windowtext 0.5pt;"><absatz typ="tabtext" ct="text">10 km – <em>20 EUR</em></absatz></td></tr>' +
+        "</table>",
+    );
+
+    expect(parsed.unknownElements).toEqual([]);
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.layoutTables).toBe(0);
+    const first = parsed.documentAst.blocks[0];
+    expect(first?.type).toBe("paragraph");
+    if (first?.type === "paragraph") {
+      expect(first.inlines).toContainEqual({
+        type: "italic",
+        children: [{ type: "text", text: "Tabelle" }],
+      });
+    }
+    const table = parsed.documentAst.blocks.find((b) => b.type === "table");
+    expect(table).toBeDefined();
+    if (table?.type === "table") {
+      expect(table.rows).toHaveLength(2);
+      expect(table.rows[0]?.map((c) => c.plainText)).toEqual([
+        "Distanz",
+        "Preis",
+      ]);
+      expect(table.rows[1]?.[0]).toMatchObject({
+        colSpan: 2,
+        plainText: "10 km – 20 EUR",
+      });
+    }
+  });
+
+  it("keeps borderless layout tables as paragraphs and counts them in layoutTables", () => {
+    const parsed = parseBody(
+      '<table id="Tabelle1" style="border-collapse:collapse;">' +
+        '<tr><td style="padding:0pt;"><absatz typ="tabtext" ct="text">Zahl: LVwG-1/2020</absatz></td>' +
+        '<td style="padding:0pt;"><absatz typ="tabtext" ct="text">Bregenz, am 19.02.2020</absatz></td></tr>' +
+        "</table>",
+    );
+
+    expect(parsed.unknownElements).toEqual([]);
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.layoutTables).toBe(1);
+    expect(parsed.documentAst.blocks.some((b) => b.type === "table")).toBe(
+      false,
+    );
+    expect(parsed.documentAst.blocks.map((b) => b.plainText)).toEqual([
+      "Zahl: LVwG-1/2020",
+      "Bregenz, am 19.02.2020",
+    ]);
+  });
+
+  it("gives no names when an unclosed or mixed-mark quote precedes XML margin numbers", () => {
+    const unclosed = parseBody(
+      '<absatz ct="text">1<tab/>Der Kläger sagt „unbeendet</absatz>' +
+        '<absatz ct="text">2<tab/>Zweiter Absatz.</absatz>' +
+        '<absatz ct="text">3<tab/>Dritter Absatz.</absatz>',
+    );
+    expect(
+      unclosed.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const mixedMark = parseBody(
+      '<absatz ct="text">1<tab/>Zitat „eröffnet" geschlossen.</absatz>' +
+        '<absatz ct="text">2<tab/>Weiter im Text.</absatz>' +
+        '<absatz ct="text">3<tab/>„Wörtliches Zitat“ am Beginn.</absatz>',
+    );
+    expect(
+      mixedMark.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("gives no names when a non-sequential XML tab number follows an unclosed quote", () => {
+    const parsed = parseBody(
+      '<absatz ct="text">1<tab/>Erster Absatz.</absatz>' +
+        '<absatz ct="text">2<tab/>Zweiter mit „offenem Zitat</absatz>' +
+        '<absatz ct="text">7<tab/>Sprung im offenen Zitat.</absatz>',
+    );
+    expect(
+      parsed.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("never synthesizes a missing [N] number, ignores trailing [1]/[2] notes, and gives no names on jumps or restarts", () => {
+    const missingFirst = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">Einleitender Absatz ohne Nummer.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zweiter Absatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[3] Dritter Absatz.</absatz>',
+    );
+    expect(
+      missingFirst.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const mixedDot = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Erster Absatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zweiter Absatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">3. Kein Klammerabsatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[4] Vierter Absatz.</absatz>',
+    );
+    expect(
+      mixedDot.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const trailingNotes = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Erster unnummerierter Absatz der Begründung.</absatz>' +
+        '<absatz ct="begruendung">Zweiter unnummerierter Absatz der Begründung.</absatz>' +
+        '<absatz ct="begruendung">Dritter unnummerierter Absatz der Begründung.</absatz>' +
+        '<absatz ct="begruendung">[1] Erste Endnote zur Literatur.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweite Endnote zur Literatur.</absatz>',
+    );
+    expect(
+      trailingNotes.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const jumped = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Eins.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zwei.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[3] Drei.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[9] Neun.</absatz>',
+    );
+    expect(
+      jumped.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const restarted = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Eins.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zwei.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[1] Neustart eins.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Neustart zwei.</absatz>',
+    );
+    expect(
+      restarted.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("never joins a wrapped line into a [N] paragraph or an XML tab-numbered paragraph", () => {
+    const bracketWrap = parseBody(
+      '<absatz ct="rechtlichebeurteilung">[1] Kurzer Satz ohne Punkt</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] nächster Absatz klein</absatz>',
+    );
+    expect(bracketWrap.documentAst.blocks).toHaveLength(2);
+    expect(
+      bracketWrap.documentAst.blocks.map((b) =>
+        b.type === "paragraph" ? b.number : undefined,
+      ),
+    ).toEqual([1, 2]);
+
+    const xmlWrap = parseBody(
+      '<absatz ct="begruendung">1<tab/>Kurzer Satz ohne Punkt</absatz>' +
+        '<absatz ct="begruendung">2<tab/>nächster Absatz klein</absatz>',
+    );
+    expect(xmlWrap.documentAst.blocks).toHaveLength(2);
+    expect(
+      xmlWrap.documentAst.blocks.map((b) =>
+        b.type === "paragraph" ? b.number : undefined,
+      ),
+    ).toEqual([1, 2]);
+  });
+
+  it("reads XML tab margin numbers in body sections only and requires words after the tab", () => {
+    const headMatter = parseBody(
+      '<absatz ct="organ">1<tab/>Oberster Gerichtshof</absatz>' +
+        '<absatz ct="organ">2<tab/>Senat</absatz>' +
+        '<absatz ct="text">Begründung ohne Nummern.</absatz>',
+    );
+    expect(
+      headMatter.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const emptyAfterTab = parseBody(
+      '<absatz ct="begruendung">1<tab/></absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zweiter Absatz.</absatz>',
+    );
+    expect(
+      emptyAfterTab.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not fall back to [N] bracket numbering after refused XML margin numbers", () => {
+    const parsed = parseBody(
+      '<absatz ct="begruendung">2<tab/>[1] Erster Absatz.</absatz>' +
+        '<absatz ct="begruendung">3<tab/>[2] Zweiter Absatz.</absatz>',
+    );
+    expect(
+      parsed.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("enforces table border, th, 2x2 minimum, thead/tbody, rowspan, header, cell line-break, letter-spacing, and section text", () => {
+    const borderless2x2 = parseBody(
+      '<table style="border-collapse:collapse;">' +
+        '<tr><td><absatz ct="text">A1</absatz></td><td><absatz ct="text">B1</absatz></td></tr>' +
+        '<tr><td><absatz ct="text">A2</absatz></td><td><absatz ct="text">B2</absatz></td></tr>' +
+        "</table>",
+    );
+    expect(
+      borderless2x2.documentAst.blocks.some((b) => b.type === "table"),
+    ).toBe(false);
+    expect(borderless2x2.layoutTables).toBe(1);
+
+    const oneRow = parseBody(
+      '<table style="border: solid 1px black">' +
+        '<tr><td><absatz ct="text">A1</absatz></td><td><absatz ct="text">B1</absatz></td></tr>' +
+        "</table>",
+    );
+    expect(oneRow.documentAst.blocks.some((b) => b.type === "table")).toBe(
+      false,
+    );
+
+    const oneCol = parseBody(
+      '<table style="border: solid 1px black">' +
+        '<tr><td><absatz ct="text">A1</absatz></td></tr>' +
+        '<tr><td><absatz ct="text">A2</absatz></td></tr>' +
+        "</table>",
+    );
+    expect(oneCol.documentAst.blocks.some((b) => b.type === "table")).toBe(
+      false,
+    );
+
+    const richTable = parseBody(
+      "<table>" +
+        '<thead><tr><th><absatz ct="text"><gs sperrweite="18">S p a l t e</gs></absatz></th><th><absatz ct="text">Wert</absatz></th></tr></thead>' +
+        '<tbody><tr><td rowspan="2"><absatz ct="text">Zeile 1</absatz><absatz ct="text">Zeile 2</absatz></td><td><absatz ct="text">10</absatz></td></tr>' +
+        '<tr><td><absatz ct="text">20</absatz></td></tr></tbody>' +
+        "</table>",
+    );
+    const table = richTable.documentAst.blocks.find((b) => b.type === "table");
+    expect(table?.type).toBe("table");
+    if (table?.type === "table") {
+      expect(table.rows).toHaveLength(3);
+      expect(table.rows[0]?.[0]?.header).toBe(true);
+      expect(table.rows[0]?.[0]?.plainText).toBe("Spalte");
+      expect(table.rows[1]?.[0]?.rowSpan).toBe(2);
+      expect(
+        table.rows[1]?.[0]?.inlines.some((i) => i.type === "line-break"),
+      ).toBe(true);
+      expect(richTable.sections["text"]).toContain("Spalte");
+    }
+  });
+
+  it("derives listDepth from explicit ebene and from nesting without ebene", () => {
+    const withEbene = parseBody(
+      '<ziffernliste ebene="2"><listelem ct="text">Eintrag mit Ebene</listelem></ziffernliste>',
+    );
+    const withoutEbene = parseBody(
+      '<aufzaehlung><aufzaehlung><listelem ct="text">Verschachtelt</listelem></aufzaehlung></aufzaehlung>',
+    );
+    const deepNested = parseBody(
+      "<aufzaehlung><aufzaehlung><aufzaehlung><aufzaehlung><aufzaehlung>" +
+        '<listelem ct="text">Tiefe 5 gekappt auf 4</listelem>' +
+        "</aufzaehlung></aufzaehlung></aufzaehlung></aufzaehlung></aufzaehlung>",
+    );
+    const first = withEbene.documentAst.blocks[0];
+    const second = withoutEbene.documentAst.blocks[0];
+    const fifth = deepNested.documentAst.blocks[0];
+    expect(first?.type === "paragraph" ? first.listDepth : undefined).toBe(2);
+    expect(second?.type === "paragraph" ? second.listDepth : undefined).toBe(2);
+    expect(fifth?.type === "paragraph" ? fifth.listDepth : undefined).toBe(4);
+  });
+
+  it("keeps names before an open cross-block quotation and gives none to later XML numbers", () => {
+    const quotedContinuation = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eigener erster Absatz.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Eigener zweiter Absatz:</absatz>' +
+        '<absatz ct="begruendung">„1<tab/>Zitiert eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zitiert zwei.</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Zitiert drei.</absatz>' +
+        '<absatz ct="begruendung">4<tab/>Zitiert vier.“</absatz>' +
+        '<absatz ct="begruendung">Unnummerierter Schluss.</absatz>',
+    );
+    expect(
+      quotedContinuation.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    const quotedThenHost = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eigener erster Absatz.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Eigener zweiter Absatz:</absatz>' +
+        '<absatz ct="begruendung">„1<tab/>Zitiert eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zitiert zwei.</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Zitiert drei.“</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
+    );
+    expect(
+      quotedThenHost.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    const closedByTypographic = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
+        '<absatz ct="begruendung">„3<tab/>Zitiert drei.</absatz>' +
+        '<absatz ct="begruendung">4<tab/>Zitiert vier.”</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
+    );
+    expect(
+      closedByTypographic.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    const closedByStraight = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
+        '<absatz ct="begruendung">„3<tab/>Zitiert drei.</absatz>' +
+        '<absatz ct="begruendung">4<tab/>Zitiert vier."</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
+    );
+    expect(
+      closedByStraight.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+  });
+
+  it("ignores quoted [N] runs, refuses endnotes after 1+ unnumbered paragraphs, and enforces [N] role/empty/wrap/fallback guards", () => {
+    const quotedBrackets = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Das Gericht führte aus: „Zitat:</absatz>' +
+        '<absatz ct="begruendung">[1] Erster zitierter Absatz.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweiter zitierter Absatz.“</absatz>',
+    );
+    expect(
+      quotedBrackets.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const endnotesAfterOne = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Ein einzelner unnummerierter Begründungsabsatz.</absatz>' +
+        '<absatz ct="begruendung">[1] Erste Fußnote.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweite Fußnote.</absatz>',
+    );
+    expect(
+      endnotesAfterOne.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const inClosing = parseBody(
+      '<absatz ct="text">Rechtsmittelbelehrung:</absatz>' +
+        '<absatz ct="text">[1] Gegen dieses Erkenntnis steht Beschwerde offen.</absatz>' +
+        '<absatz ct="text">[2] Die Frist beträgt sechs Wochen.</absatz>',
+    );
+    expect(
+      inClosing.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const emptyBracket = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">[1] </absatz>' +
+        '<absatz ct="begruendung">[2] Text nach leerer Klammer.</absatz>',
+    );
+    expect(
+      emptyBracket.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    // Realistic long line (> 50 chars) before [2] lowercase must NOT merge
+    const longWrapBracket = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Der Oberste Gerichtshof hat in ständiger Rechtsprechung festgehalten dass</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] dieser Grundsatz auch hier gilt.</absatz>',
+    );
+    expect(
+      longWrapBracket.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    // Refused XML numbers prevent fallback to separate [1]/[2] paragraphs
+    const refusedXmlBlocksBracket = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">2<tab/>XML ohne Eins.</absatz>' +
+        '<absatz ct="begruendung">[1] Erster Klammerabsatz.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweiter Klammerabsatz.</absatz>',
+    );
+    expect(
+      refusedXmlBlocksBracket.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("ignores layout-table tab numbers, requires visible body words after tab, reads 10-19 spans, tfoot, and falls back on loose tr/tbody/late caption", () => {
+    const layoutTab = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zwei.</absatz>' +
+        '<table><tr><td><absatz ct="begruendung">3<tab/>EUR 100</absatz></td></tr></table>',
+    );
+    expect(
+      layoutTab.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2]);
+
+    const emptyAfterTab = parseBody(
+      '<absatz ct="begruendung">1<tab/><b></b><br/></absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zweiter Absatz.</absatz>',
+    );
+    expect(emptyAfterTab.textFidelity).toBeUndefined();
+    expect(
+      emptyAfterTab.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const span12AndTfoot = parseBody(
+      "<table>" +
+        '<tbody><tr><th colspan="12"><absatz ct="text">Breite Zelle</absatz></th><th><absatz ct="text">B</absatz></th></tr></tbody>' +
+        '<tfoot><tr><td><absatz ct="text">Fuß 1</absatz></td><td><absatz ct="text">Fuß 2</absatz></td></tr></tfoot>' +
+        "</table>",
+    );
+    const tbl = span12AndTfoot.documentAst.blocks.find(
+      (b) => b.type === "table",
+    );
+    expect(tbl?.type).toBe("table");
+    if (tbl?.type === "table") {
+      expect(tbl.rows).toHaveLength(2);
+      expect(tbl.rows[0]?.[0]?.colSpan).toBe(12);
+    }
+
+    for (const looseXml of [
+      '<table style="border: solid 1px black"><tbody><tr><td>A</td><td>B</td></tr>Loser Text<tr><td>C</td><td>D</td></tr></tbody></table>',
+      '<table style="border: solid 1px black"><tr><td>A</td>Loser Text<td>B</td></tr><tr><td>C</td><td>D</td></tr></table>',
+      '<table style="border: solid 1px black"><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr><caption>Späte Überschrift</caption></table>',
+      '<table style="border: solid 1px black"><tr></tr><tr><td>A</td><td>B</td></tr></table>',
+    ]) {
+      const parsed = parseBody(looseXml);
+      expect(parsed.textFidelity).toBeUndefined();
+      expect(parsed.documentAst.blocks.some((b) => b.type === "table")).toBe(
+        false,
+      );
+    }
+  });
+
+  describe("quotation, label, layout-table, and ruling-table margin shapes", () => {
+    const numbersOf = (body: string) => {
+      const parsed = parseBody(body);
+      expect(parsed.textFidelity).toBeUndefined();
+      return parsed.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      );
+    };
+
+    const p = (text: string, ct = "begruendung") =>
+      `<absatz ct="${ct}">${text}</absatz>`;
+
+    const borderedTable = (cellA: string, cellB = "Wert") =>
+      '<table style="border: solid 1px black">' +
+      `<tr><td><absatz ct="text">${cellA}</absatz></td><td><absatz ct="text">${cellB}</absatz></td></tr>` +
+      '<tr><td><absatz ct="text">Zelle C</absatz></td><td><absatz ct="text">Zelle D</absatz></td></tr>' +
+      "</table>";
+
+    it.each([
+      [
+        "tab: odd straight-sign quotation keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('"Zitat:') +
+          p("3<tab/>Fremd eins.") +
+          p('4<tab/>Fremd zwei."') +
+          p("Schluss ohne Nummer."),
+        [1, 2],
+      ],
+      [
+        "tab: straight-sign unclosed quotation keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('"Zitat:') +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei."),
+        [1, 2],
+      ],
+      [
+        "tab: open „ in block 2 drops from 2 on (single prefix stays unnumbered)",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Offenes „Wort.") +
+          p('"Aus einem Urteil:') +
+          p("3<tab/>Fremd.") +
+          p('4<tab/>Ende."'),
+        [],
+      ],
+      [
+        "tab: open straight quote in block 2 drops from 2 on",
+        p("1<tab/>Eins.") +
+          p('2<tab/>Offenes "Wort.') +
+          p('"Aus einem Urteil:') +
+          p("3<tab/>Fremd.") +
+          p('4<tab/>Ende."'),
+        [],
+      ],
+      [
+        "tab: unclosed straight outer quote with nested „ opener keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('"Aus einem Urteil:') +
+          p("„Begründung:") +
+          p("3<tab/>Fremd.") +
+          p("4<tab/>Ende."),
+        [1, 2],
+      ],
+      [
+        "tab: French guillemets «...» across blocks keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("«Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.»"),
+        [1, 2],
+      ],
+      [
+        "tab: German guillemets »...« across blocks keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("»Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.«"),
+        [1, 2],
+      ],
+      [
+        "tab: German single quotes ‚...‘ across blocks keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("‚Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.‘"),
+        [1, 2],
+      ],
+      [
+        "tab: broken „ in own 1 then inner „3 ... 4“ gives no names",
+        p("1<tab/>Offenes „Zitat ohne Schluss.") +
+          p("2<tab/>Zweiter eigener Absatz.") +
+          p("„Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.“"),
+        [],
+      ],
+      [
+        "tab: host 3 opening a cross-block quote at text start keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("3<tab/>„Die Partei.") +
+          p("Sie hat Recht.“"),
+        [1, 2],
+      ],
+      [
+        "tab: host 3 opening a cross-block quote in its middle keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("3<tab/>Es heißt: „Satz A.") +
+          p("Satz B.“"),
+        [1, 2],
+      ],
+      [
+        "tab: host 3 opening a cross-block quote before host 4 keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("3<tab/>Es heißt: „Satz A.") +
+          p("Satz B.“") +
+          p("4<tab/>Vierter eigener Absatz."),
+        [1, 2],
+      ],
+      [
+        "tab: own paragraph that is one whole same-block quotation keeps 1..3",
+        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p("3<tab/>„Satz.“"),
+        [1, 2, 3],
+      ],
+      [
+        'tab: balanced straight "word" inside own paragraph keeps 1..3',
+        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Mit "Wort" im Satz.'),
+        [1, 2, 3],
+      ],
+      [
+        "tab: a straight mark behind a letter that stands alone keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('3<tab/>Mit "Winkel α" gleich 5.'),
+        [1, 2],
+      ],
+      [
+        "tab: a quoted wording inside a sentence keeps every name",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('3<tab/>Die Folge "höchstens bis zu 10 Tage" in § 2 bleibt.') +
+          p("4<tab/>Vier."),
+        [1, 2, 3, 4],
+      ],
+      [
+        "bracket: a quoted wording inside a sentence keeps every name",
+        p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p('[3] Die Folge "höchstens bis zu 10 Tage" in § 2 bleibt.') +
+          p("[4] Vier."),
+        [1, 2, 3, 4],
+      ],
+      [
+        "bracket: odd straight-sign quotation keeps prior names",
+        p("Begründung:") +
+          p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p('"Zitat:') +
+          p("[3] Fremd eins.") +
+          p('[4] Fremd zwei."'),
+        [1, 2],
+      ],
+      [
+        "bracket: straight-sign unclosed quotation keeps prior names",
+        p("Begründung:") +
+          p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p('"Zitat:') +
+          p("[3] Fremd eins.") +
+          p("[4] Fremd zwei."),
+        [1, 2],
+      ],
+      [
+        "bracket: host [3] opening a cross-block quote keeps prior names",
+        p("Begründung:") +
+          p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p("[3] Es heißt: „Satz A.") +
+          p("Satz B.“"),
+        [1, 2],
+      ],
+      [
+        "bracket: closed reasons heading list allows Gründe:, Begründung:, Entscheidungsgründe:",
+        p("Gründe:") + p("[1] Eins.") + p("[2] Zwei."),
+        [1, 2],
+      ],
+      [
+        "bracket: Zitat: before [1], [2] is refused",
+        p("Zitat:") + p("[1] Fremd A.") + p("[2] Fremd B."),
+        [],
+      ],
+      [
+        "bracket: Anmerkungen: before [1], [2] is refused",
+        p("Anmerkungen:") + p("[1] Fußnote A.") + p("[2] Fußnote B."),
+        [],
+      ],
+      [
+        "bracket: borderless layout table with [1] EUR, [2] CHF stays text",
+        `<table><tr><td>${p("[1] EUR")}</td></tr><tr><td>${p("[2] CHF")}</td></tr></table>`,
+        [],
+      ],
+      [
+        "bracket: empty [1] body with whitespace only is not numbered",
+        p("Begründung:") + p("[1]    ") + p("[2] Zweiter Absatz."),
+        [],
+      ],
+      [
+        "tab: heading opening a quotation keeps prior names",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          "<ueberschrift>„Auszug:</ueberschrift>",
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: heading opening a quotation keeps prior names",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          "<ueberschrift>„Auszug:</ueberschrift>",
+          p("[3] Fremd."),
+          p("[4] Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: nested guillemets «...» with inner »...« keeps prior names",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("«Das Urteil lautet:"),
+          p("»Begründung:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: nested guillemets «...» with inner »...« keeps prior names",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("«Das Urteil lautet:"),
+          p("»Begründung:"),
+          p("[3] Fremd."),
+          p("[4] Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: reversed nested guillemets »...« with inner «...» keeps prior names",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("»Das Urteil lautet:"),
+          p("«Begründung:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.»"),
+          p("Schluss.«"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: reversed nested guillemets »...« with inner «...» keeps prior names",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("»Das Urteil lautet:"),
+          p("«Begründung:"),
+          p("[3] Fremd."),
+          p("[4] Ende.»"),
+          p("Schluss.«"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: host 3 opening an excerpt before quoted 1, 2 keeps prior names",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("3<tab/>„Auszug:"),
+          p("1<tab/>Fremd."),
+          p("2<tab/>Ende.“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: host [3] opening an excerpt before quoted [1], [2] keeps prior names",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("[3] „Auszug:"),
+          p("[1] Fremd."),
+          p("[2] Ende.“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: mid-line opener that never closes at EOF keeps prior names",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("3<tab/>Die Partei sagt „Hallo."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: mid-line opener that never closes at EOF keeps prior names",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("[3] Die Partei sagt „Hallo."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: nested guillemets with section sign after inner opener",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("«Das Urteil lautet:"),
+          p("»§ 5 lautet:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: nested guillemets with section sign after inner opener",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("«Das Urteil lautet:"),
+          p("»§ 5 lautet:"),
+          p("[3] Fremd."),
+          p("[4] Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: reversed nested guillemets with heading inner opener »§ 5.",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("«Das Urteil lautet:"),
+          "<ueberschrift>»§ 5.</ueberschrift>",
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: reversed nested guillemets with heading inner opener »§ 5.",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("«Das Urteil lautet:"),
+          "<ueberschrift>»§ 5.</ueberschrift>",
+          p("[3] Fremd."),
+          p("[4] Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: nested guillemets with digit, bracket, ellipsis, quote, or space after inner opener",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("»Urteil: («§ 5) «12 «... «„A“ « 5"),
+          p("3<tab/>Fremd."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: nested guillemets with digit, bracket, ellipsis, quote, or space after inner opener",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("»Urteil: («§ 5) «12 «... «„A“ « 5"),
+          p("[3] Fremd."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: apostrophe in later paragraph does not close open ‚",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.’"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: apostrophe in later paragraph does not close open ‚",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("[3] Fremd."),
+          p("[4] Ende.’"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: apostrophe in later paragraph with trailing single closer paragraph",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+          p("‘"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: apostrophe in later paragraph with trailing single closer paragraph",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("[3] Fremd."),
+          p("[4] Ende."),
+          p("‘"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: valid apostrophes between letters and after s/x/z keep all names",
+        [
+          p("1<tab/>Eins mit geht’s und it's."),
+          p(
+            "2<tab/>Hans’ Auto, Max' Haus, Fritz’ Hund, ‚Werk‘ und „Hans’ Werk“.",
+          ),
+          p("3<tab/>Drei mit „wie geht’s“."),
+        ].join(""),
+        [1, 2, 3],
+      ],
+      [
+        "bracket: valid apostrophes between letters and after s/x/z keep all names",
+        [
+          p("Begründung:"),
+          p("[1] Eins mit geht’s und it's."),
+          p("[2] Hans’ Auto, Max' Haus, Fritz’ Hund, ‚Werk‘ und „Hans’ Werk“."),
+          p("[3] Drei mit „wie geht’s“."),
+        ].join(""),
+        [1, 2, 3],
+      ],
+      [
+        "tab: bordered table cell opening „ quotation stops later numbering",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable("„Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: bordered table cell opening „ quotation stops later numbering",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          borderedTable("„Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: bordered table cell with unclosed straight quote stops later numbering",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable('"Auszug:'),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: bordered table cell with unclosed straight quote stops later numbering",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          borderedTable('"Auszug:'),
+          p("[3] Fremd."),
+          p("[4] Ende."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: quotation split across two cells of one bordered table counts as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable("„Auszug:", "Ende.“"),
+          p("3<tab/>Drei."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: quotation split across two cells of one bordered table counts as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          borderedTable("„Auszug:", "Ende.“"),
+          p("[3] Drei."),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: two straight openers in one paragraph count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p('"Aus dem Urteil "X:'),
+          p("3<tab/>Fremd."),
+          p('4<tab/>Ende.""'),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: two straight openers in one paragraph count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p('"Aus dem Urteil "X:'),
+          p("[3] Fremd."),
+          p('[4] Ende.""'),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: single straight quotes across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("'Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.'"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: single straight quotes across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("'Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.'"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: single guillemets ‹...› across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("‹Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.›"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: single guillemets ‹...› across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("‹Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.›"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: reversed single guillemets ›...‹ across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("›Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.‹"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: reversed single guillemets ›...‹ across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("›Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.‹"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: right single quotes ’...’ across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("’Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.’"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: right single quotes ’...’ across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("’Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.’"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: typed double quotes ,,...'' across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p(",,Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.''"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: typed double quotes ,,...'' across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p(",,Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.''"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: host 3 opening „Auszug: before continuing 4, 5 keeps 1..2",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("3<tab/>„Auszug:"),
+          p("4<tab/>Fremd."),
+          p("5<tab/>Ende.“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "bracket: host [3] opening „Auszug: before continuing [4], [5] keeps 1..2",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("[3] „Auszug:"),
+          p("[4] Fremd."),
+          p("[5] Ende.“"),
+        ].join(""),
+        [1, 2],
+      ],
+      [
+        "tab: closed same-block pairs of every listed style keep all names",
+        [
+          p('1<tab/>„A“ „Bb” “Cc” "Dd" ("Ee") «F» »G« ‹H› ›I‹.'),
+          p("2<tab/>‚J‘ ,,Nn'' und „O ‚P‘ Q“ – \"Rr\"."),
+          borderedTable("„Zelle“", "«Zelle»"),
+          p("3<tab/>Drei."),
+        ].join(""),
+        [1, 2, 3],
+      ],
+      [
+        "bracket: closed same-block pairs of every listed style keep all names",
+        [
+          p("Begründung:"),
+          p('[1] „A“ „Bb” “Cc” "Dd" ("Ee") «F» »G« ‹H› ›I‹.'),
+          p("[2] ‚J‘ ,,Nn'' und „O ‚P‘ Q“ – \"Rr\"."),
+          borderedTable("„Zelle“", "«Zelle»"),
+          p("[3] Drei."),
+        ].join(""),
+        [1, 2, 3],
+      ],
+    ])("%s", (_name, body, expectedNumbers) => {
+      expect(numbersOf(body)).toEqual(expectedNumbers);
+    });
+
+    it.each([
+      ["paragraphs", '„Erster</absatz><absatz ct="text">Zweiter.“'],
+      ["lines", "„Erster<br/>Zweiter.“"],
+    ])("pairs no marks across two %s of a table cell", (_name, cell) => {
+      const numbers = numbersOf(
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable(cell),
+          p("3<tab/>Fremd."),
+        ].join(""),
+      );
+      expect(numbers).toEqual([1, 2]);
+    });
+
+    it.each([
+      ["tab", (n: number) => `${String(n)}<tab/>`],
+      ["bracket", (n: number) => `[${String(n)}] `],
+    ])(
+      "resolves a citation of paragraph 30 after an open quotation to no paragraph (%s)",
+      (_name, number) => {
+        const paragraphs = Array.from({ length: 40 }, (_, index) =>
+          p(`${number(index + 1)}Absatz ${String(index + 1)}.`),
+        );
+        const ast = withStableBlockAnchors(
+          parseBody(
+            [
+              "<ueberschrift>Begründung</ueberschrift>",
+              ...paragraphs.slice(0, 24),
+              p("„Begriffsbestimmungen"),
+              ...paragraphs.slice(24),
+              p("Schluss.“"),
+            ].join(""),
+          ).documentAst,
+        );
+        expect(
+          resolveDecisionParagraphRange(ast, { from: 30, to: 30 }),
+        ).toEqual({ type: "not-found", missing: [30] });
+        expect(
+          resolveDecisionParagraphRange(ast, { from: 24, to: 24 }),
+        ).toEqual({ type: "found", anchorIds: ["n24"], firstAnchorId: "n24" });
+      },
+    );
+
+    it.each([
+      ["1", undefined],
+      ["2", 2],
+      ["02", 2],
+      ["0", undefined],
+      ["9007199254740993", undefined],
+      ["9".repeat(360), undefined],
+    ])("reads the printed cell span %j", (span, expected) => {
+      const parsed = parseBody(
+        '<table style="border: solid 1px black">' +
+          `<tr><td colspan="${span}" rowspan="${span}"><absatz ct="text">A</absatz></td><td><absatz ct="text">B</absatz></td></tr>` +
+          '<tr><td><absatz ct="text">C</absatz></td><td><absatz ct="text">D</absatz></td></tr>' +
+          "</table>",
+      );
+      const table = parsed.documentAst.blocks.find((b) => b.type === "table");
+      const cell = table?.type === "table" ? table.rows[0]?.[0] : undefined;
+      expect(cell?.plainText).toBe("A");
+      expect(cell?.colSpan).toBe(expected);
+      expect(cell?.rowSpan).toBe(expected);
+    });
+
+    it("reads a printed number of at most four digits as a margin number", () => {
+      expect(parseBody(p("9999<tab/>Satz.")).unnamedMarginNumbers).toEqual({
+        reason: "sequence",
+        paragraphs: 1,
+      });
+      expect(
+        parseBody(p("10000<tab/>Satz.")).unnamedMarginNumbers,
+      ).toBeUndefined();
+    });
+
+    it("keeps picture count at 1 on layout-table fallback after reading cell", () => {
+      const parsed = parseBody(
+        '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="text">Bild: <binary><src>a.png</src></binary></absatz></td></tr>' +
+          '<tr><td><absatz ct="text">Nur eine Spalte.</absatz></td></tr>' +
+          "</table>",
+      );
+      expect(parsed.layoutTables).toBe(1);
+      expect(parsed.embeddedFiles).toEqual([{ src: "a.png" }]);
+    });
+
+    it("handles standalone ct=spruch grid, letterhead under Spruch, bodyStarted on holding table, and LVwG table-only ruling", () => {
+      // Standalone 2x2 bordered grid with ct="spruch" and no heading -> ruling
+      const standaloneSpruch = parseBody(
+        '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="spruch">Spalte 1</absatz></td><td><absatz ct="spruch">Spalte 2</absatz></td></tr>' +
+          '<tr><td><absatz ct="spruch">Wert 1</absatz></td><td><absatz ct="spruch">Wert 2</absatz></td></tr>' +
+          "</table>" +
+          '<absatz ct="norm">§ 1 AVG</absatz>',
+      );
+      const spruchTable = standaloneSpruch.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(spruchTable?.type === "table" ? spruchTable.role : undefined).toBe(
+        "holding",
+      );
+      // Holding table sets bodyStarted, so subsequent apparatus becomes publisher-note
+      const afterSpruch = standaloneSpruch.documentAst.blocks.find(
+        (b) => b.type === "paragraph" && b.plainText.includes("§ 1 AVG"),
+      );
+      expect(
+        afterSpruch?.type === "paragraph" ? afterSpruch.role : undefined,
+      ).toBe("publisher-note");
+
+      // Letterhead table (ct="kopf") directly under Spruch heading never gets role="holding"
+      const kopfUnderSpruch = parseBody(
+        "<ueberschrift>Spruch</ueberschrift>" +
+          '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="kopf">Gericht</absatz></td><td><absatz ct="kopf">Datum</absatz></td></tr>' +
+          '<tr><td><absatz ct="kopf">LVwG</absatz></td><td><absatz ct="kopf">01.01.2025</absatz></td></tr>' +
+          "</table>",
+      );
+      const kopfTable = kopfUnderSpruch.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(
+        kopfTable?.type === "table" ? kopfTable.role : undefined,
+      ).toBeUndefined();
+
+      // Letterhead table before head does NOT set bodyStarted (apparatus stays apparatus)
+      const kopfBeforeApparatus = parseBody(
+        '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="kopf">Gericht</absatz></td><td><absatz ct="kopf">Datum</absatz></td></tr>' +
+          '<tr><td><absatz ct="kopf">LVwG</absatz></td><td><absatz ct="kopf">01.01.2025</absatz></td></tr>' +
+          "</table>" +
+          '<absatz ct="norm">§ 1 AVG</absatz>',
+      );
+      const appBeforeBody = kopfBeforeApparatus.documentAst.blocks.find(
+        (b) => b.type === "paragraph" && b.plainText.includes("§ 1 AVG"),
+      );
+      expect(
+        appBeforeBody?.type === "paragraph" ? appBeforeBody.role : undefined,
+      ).toBe("apparatus");
+
+      // Table-only ruling after an LVwG bench recital followed by Begründung
+      const lvwgTableRuling = parseBody(
+        '<absatz ct="text">Das Landesverwaltungsgericht Oberösterreich hat durch seinen Richter Dr. Muster zu Recht erkannt:</absatz>' +
+          '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="text">Punkt</absatz></td><td><absatz ct="text">Betrag</absatz></td></tr>' +
+          '<tr><td><absatz ct="text">I.</absatz></td><td><absatz ct="text">EUR 100</absatz></td></tr>' +
+          "</table>" +
+          "<ueberschrift>Begründung</ueberschrift>" +
+          '<absatz ct="text">Die Beschwerde ist begründet.</absatz>',
+      );
+      const lvwgTable = lvwgTableRuling.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(lvwgTable?.type === "table" ? lvwgTable.role : undefined).toBe(
+        "holding",
+      );
+
+      // Spruch heading directly above a ct="text" bordered table with no following paragraph
+      const spruchHeadingTextTable = parseBody(
+        "<ueberschrift>Spruch</ueberschrift>" +
+          '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="text">Spalte 1</absatz></td><td><absatz ct="text">Spalte 2</absatz></td></tr>' +
+          '<tr><td><absatz ct="text">Wert 1</absatz></td><td><absatz ct="text">Wert 2</absatz></td></tr>' +
+          "</table>",
+      );
+      const spruchHeadingTable = spruchHeadingTextTable.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(
+        spruchHeadingTable?.type === "table"
+          ? spruchHeadingTable.role
+          : undefined,
+      ).toBe("holding");
+    });
+
+    const NUMBER_FORMS = {
+      tab: (n: number) => `${String(n)}<tab/>`,
+      bracket: (n: number) => `[${String(n)}] `,
+    } as const;
+
+    const BLOCKS = {
+      paragraph: (text: string) => p(text),
+      heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
+      "bordered table": (text: string) => borderedTable("Wert", text),
+      "second paragraph of a cell": (text: string) =>
+        borderedTable(`Wert</absatz><absatz ct="text">${text}`),
+      "layout table": (text: string) =>
+        `<table><tr><td><absatz ct="text">${text}</absatz></td></tr></table>`,
+      "list item": (text: string) =>
+        `<liste><strichliste ebene="1"><listelem ct="begruendung"><symbol stellen="1">-</symbol>${text}</listelem></strichliste></liste>`,
+      note: (text: string) => p(text, "norm"),
+    } as const;
+
+    const SHAPES = Object.entries(BLOCKS).flatMap(([block, render]) =>
+      Object.entries(NUMBER_FORMS).map(
+        ([form, number]) => [block, form, render, number] as const,
+      ),
+    );
+
+    it.each(SHAPES)(
+      "names no number from the block the quotation scope reports on: %s, %s",
+      (_block, _form, render, number) => {
+        const parse = (text: string, third: number) => {
+          const parsed = parseBody(
+            [
+              "<ueberschrift>Begründung</ueberschrift>",
+              p(`${number(1)}Eins.`),
+              p(`${number(2)}Zwei.`),
+              render(text),
+              p(`${number(third)}Drei.`),
+              p(`${number(third + 1)}Vier.`),
+            ].join(""),
+          );
+          expect(parsed.textFidelity).toBeUndefined();
+          const { blocks } = parsed.documentAst;
+          return {
+            numbers: blocks.flatMap((b) =>
+              b.type === "paragraph" && b.number !== undefined
+                ? [b.number]
+                : [],
+            ),
+            open: firstOpenQuotationBlock(blocks),
+            auszug: blocks.findIndex((b) => b.plainText.includes("Auszug")),
+            unnamed: parsed.unnamedMarginNumbers,
+          };
+        };
+
+        const open = parse("„Auszug:", 3);
+        expect(open.open).toBe(open.auszug);
+        expect(open.numbers).toEqual([1, 2]);
+        expect(open.unnamed).toEqual({
+          reason: "open-quotation",
+          paragraphs: 2,
+        });
+
+        const closed = parse("„Auszug.“", 3);
+        expect(closed.open).toBeUndefined();
+        expect(closed.numbers).toEqual([1, 2, 3, 4]);
+        expect(closed.unnamed).toBeUndefined();
+
+        const gap = parse("„Auszug.“", 4);
+        expect(gap.numbers).toEqual([]);
+        expect(gap.unnamed).toEqual({ reason: "sequence", paragraphs: 4 });
+      },
+    );
+
+    it.each(
+      Object.entries(NUMBER_FORMS).flatMap(([form, number]) =>
+        [
+          'Mit "Der Winkel -α" gleich 5:',
+          "Mit „Der Winkel –α” gleich 5:",
+          "Nach des'... Auszug:",
+          "Nach Gesetz'… Auszug:",
+        ].map((text) => [form, text, number] as const),
+      ),
+    )(
+      "names no number behind an unclear mark: %s, %s",
+      (_form, text, number) => {
+        expect(
+          numbersOf(
+            [
+              p(`${number(1)}Eins.`),
+              p(`${number(2)}Zwei.`),
+              p(`${number(3)}${text}`),
+              p(`${number(4)}Fremd.`),
+            ].join(""),
+          ),
+        ).toEqual([1, 2]);
+      },
+    );
+
+    const CLOSING_PAIRS = [
+      ["„", "“"],
+      ["„", "”"],
+      ["“", "”"],
+      ['"', '"'],
+      [",,", "''"],
+      ["‚", "‘"],
+      ["«", "»"],
+      ["»", "«"],
+      ["‹", "›"],
+      ["›", "‹"],
+    ] as const;
+
+    it.each(
+      CLOSING_PAIRS.flatMap(([open, close]) =>
+        Object.entries(NUMBER_FORMS).map(
+          ([form, number]) => [open, close, form, number] as const,
+        ),
+      ),
+    )(
+      "names the numbers behind a quotation only after a clear closing mark: %s %s, %s",
+      (open, close, _form, number) => {
+        const named = (before: string, behind: string) =>
+          numbersOf(
+            [
+              p(`${number(1)}Eins.`),
+              p(`${number(2)}Zwei.`),
+              p(`${number(3)}${open}${before}${close}${behind}`),
+              p(`${number(4)}Fremd.`),
+              p(`${number(5)}Ende.${close}${open}`),
+            ].join(""),
+          );
+        const places = [
+          "Er las",
+          "Er las.",
+          "Er las:",
+          "Er las (",
+          "Er las –",
+          "Er las =",
+        ].flatMap((before) =>
+          ["", ".", " Abschnitt eins:", "[…] Es gilt:", "Begriff", "(1)"].map(
+            (behind) => ({ before, behind }),
+          ),
+        );
+        const clear = places.filter(
+          ({ before, behind }) => named(before, behind).length === 4,
+        );
+        expect(clear).toEqual(
+          ["Er las", "Er las."].flatMap((before) =>
+            ["", ".", " Abschnitt eins:"].map((behind) => ({ before, behind })),
+          ),
+        );
+        for (const { before, behind } of places) {
+          if (!clear.some((c) => c.before === before && c.behind === behind)) {
+            expect(named(before, behind)).toEqual([1, 2]);
+          }
+        }
+      },
+    );
+  });
+
+  // The court sets words apart by a wider gap than the letters of one word.
+  describe("words printed in spaced letters", () => {
+    const SPACED = [
+      ["z u   R e c h t   e r k a n n t :", "zu Recht erkannt:"],
+      [
+        "wird gemäß §85 Abs2 VerfGG  k e i n e  F o l g e  gegeben.",
+        "wird gemäß §85 Abs2 VerfGG keine Folge gegeben.",
+      ],
+      [
+        "über Beschwerden   i n   A s y l s a c h e n   und",
+        "über Beschwerden in Asylsachen und",
+      ],
+    ] as const;
+    const PLACES = {
+      paragraph: (text: string) => `<absatz ct="text">${text}</absatz>`,
+      "bold paragraph": (text: string) =>
+        `<absatz ct="text"><b>${text}</b></absatz>`,
+      heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
+      "layout table": (text: string) =>
+        '<table style="border: solid 1px black"><tr>' +
+        `<td><absatz ct="text">${text}</absatz></td><td><absatz ct="text">Wert</absatz></td>` +
+        "</tr></table>",
+      "table cell": dataTable,
+    } as const;
+
+    it.each(
+      Object.entries(PLACES).flatMap(([place, render]) =>
+        SPACED.map(
+          ([printed, read]) => [place, read, printed, render] as const,
+        ),
+      ),
+    )(
+      "keeps the gap between two words: %s, %s",
+      (_place, read, printed, render) => {
+        const parsed = parseBody(
+          `<absatz ct="text">Vortext.</absatz>${render(printed)}<absatz ct="text">Schluss.</absatz>`,
+        );
+        expect(parsed.textFidelity).toBeUndefined();
+        expect(
+          parsed.documentAst.blocks.flatMap((block) =>
+            block.type === "table"
+              ? block.rows.flat().map((cell) => cell.plainText)
+              : [block.plainText],
+          ),
+        ).toContain(read);
+      },
+    );
+
+    // `~` stands for a no-break space in the printed line.
+    const PROTECTED = [
+      [
+        "nicht",
+        "Der Beschwerde wird~~n~i~c~h~t~~Folge gegeben.",
+        "Der Beschwerde wird nicht Folge gegeben.",
+      ],
+      [
+        "teilweise",
+        "Der Berufung wird  t~e~i~l~w~e~i~s~e  Folge gegeben",
+        "Der Berufung wird teilweise Folge gegeben",
+      ],
+      [
+        "erkannt, every gap protected",
+        "zu Recht e~r~k~a~n~n~t :",
+        "zu Recht erkannt:",
+      ],
+      [
+        "erkannt, one gap protected",
+        "zu Recht  e~r k a n n t :",
+        "zu Recht erkannt:",
+      ],
+      [
+        "Im Namen der Republik",
+        "I~M~~~N~A~M~E~N~~~D~E~R~~~R~E~P~U~B~L~I~K",
+        "IM NAMEN DER REPUBLIK",
+      ],
+      [
+        "initials ASAA",
+        "über die Revision des~A S A A, in~W, vertreten durch",
+        "über die Revision des A S A A, in W, vertreten durch",
+      ],
+      [
+        "initials RSKI",
+        "über die Revisionen 1.~des~D~B J J, 2.~der~R S K I, 3.~des~F~D B B",
+        "über die Revisionen 1. des D B J J, 2. der R S K I, 3. des F D B B",
+      ],
+      [
+        "initials SMAB",
+        "über die Revision 1.~des~A~S M A B, 2.~der~N Q N A O, 3.~der M M A B, 4.~des M~M~A~B, 5.~des T~M~A B, alle vertreten durch",
+        "über die Revision 1. des A S M A B, 2. der N Q N A O, 3. der M M A B, 4. des M M A B, 5. des T M A B, alle vertreten durch",
+      ],
+    ] as const;
+    const SPELLINGS = {
+      "the character": "\u00a0",
+      "an entity": "&#160;",
+    } as const;
+
+    it.each(
+      Object.entries(SPELLINGS).flatMap(([spelling, space]) =>
+        PROTECTED.map(
+          ([name, printed, read]) =>
+            [
+              name,
+              spelling,
+              printed.replaceAll("~", () => space),
+              read,
+            ] as const,
+        ),
+      ),
+    )(
+      "reads a lone no-break space as a plain one: %s, %s",
+      (_name, _spelling, printed, read) => {
+        const parsed = parseBody(`<absatz ct="text">${printed}</absatz>`);
+        expect(parsed.textFidelity).toBeUndefined();
+        expect(
+          parsed.documentAst.blocks.map(({ plainText }) => plainText),
+        ).toEqual([read]);
+      },
+    );
+
+    it("reads a lone no-break space at the edge of an element", () => {
+      const parsed = parseBody(
+        '<absatz ct="text">wird  <b>n\u00a0</b>i<b>\u00a0c</b> h t  Folge gegeben, des\u00a0<b>A S A A</b>, in W</absatz>',
+      );
+      expect(
+        parsed.documentAst.blocks.map(({ plainText }) => plainText),
+      ).toEqual(["wird nicht Folge gegeben, des A S A A, in W"]);
+    });
+  });
+
+  describe("raised and lowered signs in the document's text", () => {
+    const SIGNS = {
+      "a power": "Fläche 10<super>2</super> m",
+      "a negative power": "Wert 10<super>-3</super> m",
+      "a lowered index": "Ausstoß von CO<sub>2</sub> im Jahr",
+      "a note mark behind a word": "laut Gutachten<super>1)</super> und",
+      // No saved page marks a note call, so nothing tells an edition, a note
+      // and a power apart here: the number stays raised, as printed.
+      "an unexplained raised number behind a number":
+        "Meldegesetz 1991<super>5</super> und",
+    } as const;
+    const PLACES = {
+      paragraph: (text: string) => `<absatz ct="text">${text}</absatz>`,
+      "table cell": dataTable,
+    } as const;
+
+    it.each(
+      Object.entries(PLACES).flatMap(([place, render]) =>
+        Object.entries(SIGNS).map(
+          ([sign, text]) => [sign, place, render(text)] as const,
+        ),
+      ),
+    )("reads as the stored blocks do: %s in a %s", (_sign, _place, printed) => {
+      const parsed = parseBody(
+        `<absatz ct="text">Vortext.</absatz>${printed}<absatz ct="text">Schluss.</absatz>`,
+      );
+      const { blocks } = parsed.documentAst;
+      const stored = blocks.map(({ plainText }) => plainText).join("\n\n");
+      expect(blocks).toEqual(withProjectedPlainText(parsed.documentAst).blocks);
+      expect(parsed.textFidelity).toBeUndefined();
+      expect(parsed.fulltext).toBe(stored);
+      expect(parsed.sections["text"]).toBe(stored);
+    });
+
+    it.each(Object.entries(PLACES))(
+      "keeps a power apart from its base in a %s",
+      (_place, render) => {
+        const parsed = parseBody(render(SIGNS["a power"]));
+        for (const text of [parsed.fulltext, parsed.sections["text"]]) {
+          expect(text).toContain("Fläche 10^2 m");
+        }
+      },
+    );
+
+    it.each([
+      ["tab", (n: number, text: string) => `${n}<tab/>${text}`],
+      ["bracket", (n: number, text: string) => `[${n}] ${text}`],
+    ] as const)(
+      "the sections leave out a %s margin number the blocks store apart",
+      (_kind, line) => {
+        const printed = ["Die Fläche misst 10<super>2</super> m.", "Zwei."];
+        const parsed = parseBody(
+          `<ueberschrift>Entscheidungsgründe</ueberschrift>${printed
+            .map(
+              (text, index) =>
+                `<absatz ct="text">${line(index + 1, text)}</absatz>`,
+            )
+            .join("")}`,
+        );
+        const numbered = parsed.documentAst.blocks.filter(
+          (block) => block.type === "paragraph",
+        );
+        expect(numbered.map(({ number }) => number)).toEqual([1, 2]);
+        const text = "Die Fläche misst 10^2 m.\n\nZwei.";
+        expect(parsed.sections["text"]).toBe(text);
+        expect(parsed.fulltext).toBe(`Entscheidungsgründe\n\n${text}`);
+      },
+    );
+  });
+
+  describe("rows that only set the column widths", () => {
+    const border = 'style="border:solid windowtext 0.5pt"';
+    const row = (...cells: string[]) =>
+      `<tr>${cells
+        .map(
+          (cell) =>
+            `<td ${border}><absatz typ="tabtext" ct="text">${cell}</absatz></td>`,
+        )
+        .join("")}</tr>`;
+    const widths = (first = "", height = "0") =>
+      `<tr height="${height}"><td width="98" style="border:none;">${first}</td><td width="257" style="border:none;" /></tr>`;
+    const table = (...rows: string[]) => `<table>${rows.join("")}</table>`;
+    const tableRows = (body: string) => {
+      const parsed = parseBody(body);
+      return {
+        parsed,
+        rows: parsed.documentAst.blocks.flatMap((block) =>
+          block.type === "table"
+            ? block.rows.map((cells) => cells.map(({ plainText }) => plainText))
+            : [],
+        ),
+      };
+    };
+    const DATA = [row("Land", "Zahl"), row("Kroatien", "460")];
+    const READ = [
+      ["Land", "Zahl"],
+      ["Kroatien", "460"],
+    ];
+
+    it("is no row of the table", () => {
+      const { parsed, rows } = tableRows(table(...DATA, widths()));
+      expect(rows).toEqual(READ);
+      expect(parsed.fulltext).toBe("Land\tZahl\nKroatien\t460");
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
+    });
+
+    it.each([
+      ["a word", "Summe", "Summe"],
+      ["a number", '<absatz ct="text">7</absatz>', "7"],
+      ["a character element", "<gdash/>", "-"],
+      [
+        "a picture",
+        "<binary><src>/a.png</src></binary>",
+        IMAGE_PLACEHOLDER.text,
+      ],
+    ])("stays and is counted when it carries %s", (_what, first, text) => {
+      const { parsed, rows } = tableRows(table(...DATA, widths(first)));
+      expect(rows).toEqual([...READ, [text, ""]]);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, kept: 0, printed: 1 });
+      expect(parsed.textFidelity).toBeUndefined();
+    });
+
+    it("goes by its height, never by its empty cells", () => {
+      const blank = row("<nbsp/>", "<nbsp/>");
+      const { parsed, rows } = tableRows(
+        table(blank, ...DATA, widths("", "20")),
+      );
+      expect(rows).toEqual([["", ""], ...READ, ["", ""]]);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, kept: 0, printed: 0 });
+    });
+
+    it("stays in the middle, so a cell that runs through it shifts no column", () => {
+      const through = `<tr><td rowspan="3" ${border}><absatz typ="tabtext" ct="text">Land</absatz></td><td ${border}><absatz typ="tabtext" ct="text">Zahl</absatz></td></tr>`;
+      const middle = `<tr height="0"><td width="257" style="border:none;" /></tr>`;
+      const { parsed, rows } = tableRows(
+        table(through, middle, row("460"), row("Italien", "84"), widths()),
+      );
+      expect(rows).toEqual([
+        ["Land", "Zahl"],
+        [""],
+        ["460"],
+        ["Italien", "84"],
+      ]);
+      const block = parsed.documentAst.blocks.find(
+        ({ type }) => type === "table",
+      );
+      expect(block).toMatchObject({
+        rows: [[{ rowSpan: 3 }, {}], [{}], [{}], [{}, {}]],
+      });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 1, printed: 0 });
+      expect(parsed.textFidelity).toBeUndefined();
+    });
+
+    it("does not make a table of one printed row", () => {
+      const { parsed, rows } = tableRows(table(row("A", "B"), widths()));
+      expect(rows).toEqual([]);
+      expect(parsed.fulltext).toBe("A\n\nB");
+      expect(parsed.layoutTables).toBe(1);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
+    });
+
+    it("is counted once in a table inside a layout table", () => {
+      const inner = table(...DATA, widths());
+      const { parsed } = tableRows(
+        `<table><tr><td>${inner}</td><td ${border}><absatz ct="text">X</absatz></td></tr></table>`,
+      );
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
+    });
+  });
 });

@@ -23,6 +23,17 @@ import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 
 import type { LegislationAmendmentEffect } from "./legislation-amendment-effect";
 
+export const INLINE_SCRIPT_VERSION = 1;
+
+/** A loader can switch only with a comparison over the publisher's originals.
+ * Canonicalise unordered fragments, preserving their IDs, order fields and
+ * markup. Return null if either envelope cannot establish the wording.
+ */
+export type LegislationInlineScripts = {
+  version: typeof INLINE_SCRIPT_VERSION;
+  publisherWording: (sourceRaw: string) => string | null;
+};
+
 /**
  * The legislation half of the ingestion contract, mirroring `SourceAdapter`
  * in `ingestion-types.ts`.
@@ -314,6 +325,7 @@ export type LegislationDocumentInput = {
   identifiers?: readonly string[] | undefined;
   metadata?: Record<string, unknown> & {
     publisherEvidence?: LegislationPublisherEvidence;
+    inlineScriptVersion?: typeof INLINE_SCRIPT_VERSION;
   };
   /**
    * The publisher's response as received (HTML, a JSON string, a structured
@@ -424,6 +436,7 @@ export type LegislationAdapterKey = (typeof LEGISLATION_ADAPTER_KEYS)[number];
  * language, so the document states both and the adapter states neither.
  */
 export type LegislationSourceAdapter = {
+  inlineScripts?: LegislationInlineScripts;
   /**
    * The `legislation_sources.adapter_key` this adapter serves.
    *

@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "SSO sign-in required",
       "throughAnother": "To open another organization, sign in through that organization."
     },
+    "stepReady": "The page you wanted to open is ready.",
     "twoFactor": {
       "pageNotice": "Your firm asks for a second step when you sign in.",
       "setUp": "Set up two-factor authentication",

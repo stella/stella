@@ -69,9 +69,9 @@ const EDITING = {
 const renderDesktopSession = (
   session: Omit<
     UseDocxSessionFinishOptions["editSession"],
-    "state" | "explainBlockedSave"
+    "state" | "explainBlockedSave" | "finalizeStored" | "holdsStoredEdit"
   > &
-    Partial<Pick<EditSession, "state">> &
+    Partial<Pick<EditSession, "finalizeStored" | "holdsStoredEdit" | "state">> &
     Pick<EditSession, "saveCheckpoint">,
   editorRef: UseDocxSessionFinishOptions["editorRef"],
   keepUnwritten: () => Promise<UnwrittenText> = neverUnwritten,
@@ -79,6 +79,8 @@ const renderDesktopSession = (
   const editSession = {
     state: EDITING,
     explainBlockedSave: () => false,
+    finalizeStored: () => panic("Closing finishes with a save"),
+    holdsStoredEdit: () => false,
     ...session,
   };
   const onClose = mock(() => {});
@@ -299,6 +301,8 @@ test.each([
             finalize,
             isDirty: changed,
             explainBlockedSave: () => false,
+            finalizeStored: () => panic("A room has no stored edit"),
+            holdsStoredEdit: () => false,
             state: { status: "idle" },
           },
           editorRef: { current: null },
@@ -474,6 +478,36 @@ test.each([
     expect(finalizedBufferRef.current).toBe(finishes ? latest : null);
   },
 );
+
+test("going on after a refused finish hands the new version no earlier text", async () => {
+  const earlier = new ArrayBuffer(1);
+  const handedOver: (ArrayBuffer | null)[] = [];
+  const edit = { isStored: false };
+  const { result, finalizedBufferRef } = renderDesktopSession(
+    {
+      isDirty: true,
+      finalize: async () => false,
+      finalizeStored: async () => {
+        handedOver.push(finalizedBufferRef.current);
+        return "finished";
+      },
+      holdsStoredEdit: () => edit.isStored,
+      saveCheckpoint: async () => ({ type: "saved" }),
+    },
+    { current: changedEditor(async () => earlier) },
+  );
+  await act(async () => {
+    expect(await result.current.handleFinalize()).toBe(false);
+  });
+  expect(finalizedBufferRef.current).toBe(earlier);
+
+  // A later save stored other text, and the person goes on.
+  edit.isStored = true;
+  await act(async () => {
+    expect(await result.current.handleFinalize("go on")).toBe(true);
+  });
+  expect(handedOver).toEqual([null]);
+});
 
 test("an unchanged session waits for the trailing checkpoint before releasing the lock", async () => {
   const serializing = Promise.withResolvers<ArrayBuffer>();

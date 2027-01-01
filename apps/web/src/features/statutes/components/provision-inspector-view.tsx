@@ -9,7 +9,6 @@ import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { pickVersionAt } from "@stll/api-contract/statute-version";
 import type { AISuggestionPreset } from "@stll/folio-react";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
-import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Maximize2Icon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -119,19 +118,23 @@ export const ProvisionInspectorView = ({
   // reason to read the work's versions carries one.
   const versionCount =
     versions === undefined ? payload.versionCount : availableVersions.length;
-  const today = Temporal.Now.plainDateISO(Temporal.Now.timeZoneId()).toString();
-  const currentVersion = pickVersionAt(
-    availableVersions.filter((version) => {
-      const displayStatus = resolveStatuteTemporalStatus({
-        status: version.status,
-        validFrom: version.versionValidFrom,
-        today,
-      });
-      // The newest wording stays reachable where its status is not proved.
-      return displayStatus === "current" || displayStatus === "unknown";
-    }),
-    today,
-  );
+  // Every row of one answer was read on the same day.
+  const statusDay = availableVersions.at(0)?.statusDay;
+  const currentVersion =
+    statusDay === undefined
+      ? null
+      : pickVersionAt(
+          availableVersions.filter((version) => {
+            const displayStatus = resolveStatuteTemporalStatus({
+              status: version.status,
+              statusDay,
+              validFrom: version.versionValidFrom,
+            });
+            // The newest wording stays reachable where its status is not proved.
+            return displayStatus === "current" || displayStatus === "unknown";
+          }),
+          statusDay,
+        );
   const selectedVersion = availableVersions.find(
     (version) => version.id === payload.documentId,
   );
@@ -150,7 +153,7 @@ export const ProvisionInspectorView = ({
       // Another consolidation does not print the wording picked in this one.
       wording:
         payload.wording.type === "printed"
-          ? wordingToday(next.country)
+          ? wordingToday(next)
           : payload.wording,
     };
     updateView({ id: tab.id, label: tab.label, payload: nextPayload });
@@ -308,6 +311,7 @@ export const ProvisionInspectorView = ({
                   expression={selectedVersion}
                   onVersionChange={switchVersion}
                   status={selectedVersion.status}
+                  statusDay={selectedVersion.statusDay}
                   validFrom={selectedVersion.versionValidFrom}
                   validTo={selectedVersion.versionValidTo}
                 />
@@ -474,6 +478,7 @@ const ProvisionVersionBar = ({
   const displayStatus = resolveStatuteDisplayStatus({
     end,
     status: selectedVersion.status,
+    statusDay: selectedVersion.statusDay,
     validFrom: selectedVersion.versionValidFrom,
   });
   let statusLabel: string = selectedVersion.status;
@@ -503,6 +508,7 @@ const ProvisionVersionBar = ({
           end={end}
           expression={selectedVersion}
           status={selectedVersion.status}
+          statusDay={selectedVersion.statusDay}
           validFrom={selectedVersion.versionValidFrom}
         />
       </Tooltip>

@@ -49,6 +49,7 @@
     "@stll/folio-react": "catalog:",
     "@stll/legal-ast": "workspace:*",
     "@stll/locales": "workspace:*",
+    "@stll/markdown-editor": "workspace:*",
     "@stll/pdf-engine": "workspace:*",
     "@stll/permissions": "workspace:*",
     "@stll/text-normalize": "workspace:*",

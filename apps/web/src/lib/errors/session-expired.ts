@@ -14,6 +14,11 @@ export const closeSessionExpiredNotice = (): void => {
   pageNotices.setState({ expired: null });
 };
 
+/** Whether the page tells that the server takes nothing from it until somebody
+ *  signs in. The notice goes with the next read that finds a member. */
+export const isSessionExpiredShown = (): boolean =>
+  pageNotices.getState().expired !== null;
+
 // Whether this page has read a member's session. A read that finds nobody
 // later leaves it: the page may still hold what that member typed. A visitor
 // who never signed in has no session to lose.
