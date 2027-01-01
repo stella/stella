@@ -993,6 +993,14 @@ const ReviewNotices = ({
   const { review } = session;
   return (
     <>
+      {snapshot.newerFormatDay ? (
+        <p
+          className="text-muted-foreground text-sm"
+          data-activity-newer-format-day=""
+        >
+          {t("newerFormatDay")}
+        </p>
+      ) : null}
       {snapshot.stoppedReason === null ? null : (
         <ReviewNotice
           action={{ label: t("settings"), onPress: onOpenSettings }}

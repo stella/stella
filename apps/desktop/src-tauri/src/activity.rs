@@ -505,6 +505,16 @@ pub struct ActivityPendingBatch {
   pub ranges: Vec<Vec<ActivityRange>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActivityDeletionOutcome {
+  /// Everything requested was deleted.
+  Deleted,
+  /// Everything readable by this release was deleted; one or more days
+  /// written by a newer release stayed untouched.
+  NewerDaysKept,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", content = "message", rename_all = "camelCase")]
 pub enum ActivityDeletionError {
@@ -700,6 +710,9 @@ pub struct ActivityDaySnapshot {
   source_app_visuals: Vec<crate::foreground_app_visual::ClipboardSourceAppVisual>,
   /// A day whose file exists but cannot be read.
   unreadable: bool,
+  /// A day whose primary file was written by a newer release; recording
+  /// continues in a sidecar file while the primary file stays untouched.
+  newer_format_day: bool,
   drafted_entries: Vec<ActivityDraftedEntry>,
   manual_assignments: Vec<ActivityManualAssignment>,
   /// The review rows the member skipped.
@@ -1407,8 +1420,12 @@ impl ActivityManager {
       .unwrap_or(local_date(now));
     let (persistence, settings, wall_floor) = match persistence {
       ActivityPersistence::Encrypted(store) => {
-        match ActivityStore::check_root_envelope_compatibility(store.root())
+        match ActivityStore::check_store_envelope_compatibility(store.root())
           .and_then(|()| {
+            // Merge before retention so an expired sidecar whose primary is
+            // kept for an open batch is merged first; failures are logged and
+            // deferred without stopping recording.
+            store.merge_readable_compat_days();
             store
               .delete_days_before(earliest)
               .map_err(crate::local_store::EncryptedReadError::Unavailable)
@@ -1978,12 +1995,12 @@ impl ActivityManager {
     identifier: &str,
     name: &str,
     history: ActivityHistoryDisposition,
-  ) -> Result<(), String> {
+  ) -> Result<ActivityDeletionOutcome, String> {
     let exclusion = AppExclusion::new(identifier, name)
       .ok_or_else(|| "activity application is invalid".to_string())?;
     if self.is_excluded(&exclusion.identifier) {
       return match history {
-        ActivityHistoryDisposition::Keep => Ok(()),
+        ActivityHistoryDisposition::Keep => Ok(ActivityDeletionOutcome::Deleted),
         ActivityHistoryDisposition::Delete => self.delete_app_history(&exclusion),
       };
     }
@@ -2002,12 +2019,15 @@ impl ActivityManager {
       foreground_app::normalize_exclusions(&mut settings.excluded_apps, MAX_EXCLUSIONS);
     })?;
     match history {
-      ActivityHistoryDisposition::Keep => Ok(()),
+      ActivityHistoryDisposition::Keep => Ok(ActivityDeletionOutcome::Deleted),
       ActivityHistoryDisposition::Delete => self.delete_app_history(&exclusion),
     }
   }
 
-  fn delete_app_history(&mut self, exclusion: &AppExclusion) -> Result<(), String> {
+  fn delete_app_history(
+    &mut self,
+    exclusion: &AppExclusion,
+  ) -> Result<ActivityDeletionOutcome, String> {
     if let ActivityPersistence::Encrypted(store) = &self.persistence {
       for date in store.day_dates()? {
         if let Entry::Vacant(entry) = self.days.entry(date) {
@@ -2036,6 +2056,9 @@ impl ActivityManager {
       .as_ref()
       .map(|open| (open.partition.date, open.segment.clone()));
     for date in dates {
+      if self.is_newer_format_day(date) {
+        continue;
+      }
       let ids = self.skipped_for_day(date)?;
       let mut segments = self.days.get(&date).cloned().unwrap_or_default();
       // The stretch being recorded is not in its day yet.
@@ -2059,7 +2082,17 @@ impl ActivityManager {
         self.skipped.insert(date, kept);
       }
     }
-    Ok(())
+    let kept_newer = match &self.persistence {
+      ActivityPersistence::Encrypted(store) => store
+        .has_newer_format_day()
+        .map_err(|error| error.to_string())?,
+      _ => false,
+    };
+    Ok(if kept_newer {
+      ActivityDeletionOutcome::NewerDaysKept
+    } else {
+      ActivityDeletionOutcome::Deleted
+    })
   }
 
   pub fn remove_exclusion(&mut self, identifier: &str) -> Result<(), String> {
@@ -2775,18 +2808,24 @@ impl ActivityManager {
     Ok(deleted > 0 || self.days.len() != before)
   }
 
-  pub fn delete_day(&mut self, date: NaiveDate) -> Result<(), ActivityDeletionError> {
+  pub fn delete_day(
+    &mut self,
+    date: NaiveDate,
+  ) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
     if matches!(self.persistence, ActivityPersistence::Incompatible(_)) {
       return Err(ActivityDeletionError::Incompatible);
     }
     self
       .require_writable()
       .map_err(ActivityDeletionError::Unavailable)?;
-    let pending = match &self.persistence {
-      ActivityPersistence::Encrypted(store) => store
-        .load_pending_checked(date)
-        .map_err(ActivityDeletionError::from)?,
-      ActivityPersistence::MemoryOnly => self.pending_batches.get(&date).cloned(),
+    let outcome = match &self.persistence {
+      ActivityPersistence::Encrypted(store) => store.delete_day(date)?,
+      ActivityPersistence::MemoryOnly => {
+        if self.pending_batches.contains_key(&date) {
+          return Err(ActivityDeletionError::PendingBatch);
+        }
+        ActivityDeletionOutcome::Deleted
+      }
       ActivityPersistence::Initializing
       | ActivityPersistence::KeychainNotAnswering
       | ActivityPersistence::DeletionOnly(_)
@@ -2801,12 +2840,6 @@ impl ActivityManager {
         return Err(ActivityDeletionError::Incompatible);
       }
     };
-    if pending.is_some() {
-      return Err(ActivityDeletionError::PendingBatch);
-    }
-    if let ActivityPersistence::Encrypted(store) = &self.persistence {
-      store.delete_day(date)?;
-    }
     self.observation_generation = self.observation_generation.wrapping_add(1);
     if self
       .open
@@ -2834,7 +2867,7 @@ impl ActivityManager {
     self.skipped.remove(&date);
     self.closed_batches.remove(&date);
     self.dirty.remove(&date);
-    Ok(())
+    Ok(outcome)
   }
 
   fn repair_unreadable(
@@ -2966,7 +2999,7 @@ impl ActivityManager {
   pub fn delete_all(
     &mut self,
     recovery: ActivityDeletionRecovery,
-  ) -> Result<(), ActivityDeletionError> {
+  ) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
     if matches!(self.persistence, ActivityPersistence::Incompatible(_)) {
       return Err(ActivityDeletionError::Incompatible);
     }
@@ -2977,13 +3010,14 @@ impl ActivityManager {
       let namespace = self.namespace.clone().ok_or_else(|| {
         ActivityDeletionError::Unavailable("activity account is unavailable".into())
       })?;
-      return self.repair_unreadable(
+      self.repair_unreadable(
         UnreadableRecoveryOptions {
           recovery,
           now: Utc::now(),
         },
         || keychain::get_local_data_key(LocalDataKey::ActivityTimeline(&namespace)),
-      );
+      )?;
+      return Ok(ActivityDeletionOutcome::Deleted);
     }
     if let ActivityPersistence::KeyMissing(root) = &self.persistence {
       let namespace = self.namespace.as_deref().ok_or_else(|| {
@@ -2992,7 +3026,7 @@ impl ActivityManager {
       ActivityStore::remove_missing_key(root, namespace, recovery)?;
       let (persistence, settings) = open_persistence(namespace);
       self.install(persistence, settings, Utc::now());
-      return Ok(());
+      return Ok(ActivityDeletionOutcome::Deleted);
     }
     if recovery == ActivityDeletionRecovery::DiscardUnreadable {
       return Err(ActivityDeletionError::Unavailable(
@@ -3009,9 +3043,10 @@ impl ActivityManager {
     {
       return Err(ActivityDeletionError::PendingBatch);
     }
-    if let ActivityPersistence::Encrypted(store) = &self.persistence {
-      store.delete_all_days()?;
-    }
+    let outcome = match &self.persistence {
+      ActivityPersistence::Encrypted(store) => store.delete_all_days()?,
+      _ => ActivityDeletionOutcome::Deleted,
+    };
     self.observation_generation = self.observation_generation.wrapping_add(1);
     self.open = None;
     self.open_gap = None;
@@ -3023,7 +3058,7 @@ impl ActivityManager {
     self.skipped.clear();
     self.closed_batches.clear();
     self.dirty.clear();
-    Ok(())
+    Ok(outcome)
   }
 
   fn drafted_for_day(
@@ -3131,6 +3166,15 @@ impl ActivityManager {
     self.reserve_batch_in(&Local, date, pending)
   }
 
+  fn is_newer_format_day(&self, date: NaiveDate) -> bool {
+    match &self.persistence {
+      ActivityPersistence::Encrypted(store) => {
+        store.is_newer_format_day(date).unwrap_or(false)
+      }
+      _ => false,
+    }
+  }
+
   fn reserve_batch_in<T: TimeZone>(
     &mut self,
     zone: &T,
@@ -3140,6 +3184,11 @@ impl ActivityManager {
     self
       .require_writable()
       .map_err(BatchReservationError::NotWritable)?;
+    if self.is_newer_format_day(date) {
+      return Err(BatchReservationError::NotWritable(
+        "activity day was edited in a newer version".into(),
+      ));
+    }
     if let Some(saved) = self
       .pending_for_day(date)
       .map_err(BatchReservationError::PendingStateUnavailable)?
@@ -3307,6 +3356,9 @@ impl ActivityManager {
     ranges: Vec<ActivityManualAssignment>,
   ) -> Result<(), String> {
     self.require_writable()?;
+    if self.is_newer_format_day(date) {
+      return Err("activity day was edited in a newer version".into());
+    }
     if self.pending_for_day(date)?.is_some() {
       return Err("activity batch is pending".to_string());
     }
@@ -3368,6 +3420,9 @@ impl ActivityManager {
     skipped: bool,
   ) -> Result<(), String> {
     self.require_writable()?;
+    if self.is_newer_format_day(date) {
+      return Err("activity day was edited in a newer version".into());
+    }
     if id.is_empty()
       || id.len() > MAX_SKIPPED_ID_BYTES
       || id.chars().any(char::is_control)
@@ -3543,7 +3598,7 @@ impl ActivityManager {
   pub fn delete_other_account_history(
     &self,
     recovery: ActivityOtherHistoryRecovery,
-  ) -> Result<(), ActivityDeletionError> {
+  ) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
     let namespace = self.namespace.as_deref().ok_or_else(|| {
       ActivityDeletionError::Unavailable("activity account is unavailable".into())
     })?;
@@ -3722,8 +3777,13 @@ impl ActivityManager {
     &self,
     date: NaiveDate,
   ) -> Result<crate::activity_matter_rules::MatterRulePreviewDay, String> {
+    let newer_format_day = self.is_newer_format_day(date);
     let (segments, unreadable) = self.day_segments_with_allowed_details(date);
-    let (pending, pending_unreadable, _) = self.day_pending(date);
+    let (pending, pending_unreadable, _) = if newer_format_day {
+      (None, false, None)
+    } else {
+      self.day_pending(date)
+    };
     if unreadable || pending_unreadable {
       return Err("activity preview day could not be read".into());
     }
@@ -3757,6 +3817,7 @@ impl ActivityManager {
     details_access: ActivityDetailsAccess,
   ) -> ActivityDaySnapshot {
     let today = local_date(now);
+    let newer_format_day = self.is_newer_format_day(date);
     let (mut segments, unreadable) = self.day_segments_with_allowed_details(date);
     let browser_apps = self.browser_apps(&segments);
     for segment in segments.iter_mut().filter(|segment| segment.call) {
@@ -3776,8 +3837,11 @@ impl ActivityManager {
       Ok(batches) => (batches, false),
       Err(_) => (vec![], true),
     };
-    let (pending_batch, pending_unreadable, current_day_failure) =
-      self.day_pending(date);
+    let (pending_batch, pending_unreadable, current_day_failure) = if newer_format_day {
+      (None, false, None)
+    } else {
+      self.day_pending(date)
+    };
     let (manual_assignments, assignments_unreadable) =
       match self.assignments_for_day(date) {
         Ok(entries) => (entries, false),
@@ -3823,6 +3887,7 @@ impl ActivityManager {
         || pending_unreadable
         || closed_unreadable
         || gaps_unreadable,
+      newer_format_day,
       gaps,
       manual_assignments,
       skipped,
@@ -3876,9 +3941,13 @@ impl ActivityManager {
     details_access: ActivityDetailsAccess,
   ) -> ActivitySettingsSnapshot {
     let today = local_date(now);
+    let newer_format_day = self.is_newer_format_day(date);
     let (segments, _unreadable) = self.day_segments(date);
-    let (_pending_batch, _pending_unreadable, current_day_failure) =
-      self.day_pending(date);
+    let (_pending_batch, _pending_unreadable, current_day_failure) = if newer_format_day {
+      (None, false, None)
+    } else {
+      self.day_pending(date)
+    };
     let bounds = self.history_bounds(date, today);
     ActivitySettingsSnapshot {
       date: format_date(date),
@@ -4138,7 +4207,7 @@ fn open_persistence(namespace: &str) -> (ActivityPersistence, ActivitySettings) 
     }
   };
   let store = ActivityStore::new(key, root.clone());
-  if let Err(error) = ActivityStore::check_root_envelope_compatibility(&root) {
+  if let Err(error) = ActivityStore::check_store_envelope_compatibility(&root) {
     let persistence = match error {
       crate::local_store::EncryptedReadError::Incompatible(_) => {
         ActivityPersistence::Incompatible(root)
@@ -8292,26 +8361,75 @@ mod tests {
     ActivityStore::remove(&root).unwrap();
   }
 
-  #[test]
-  fn a_newer_day_requires_an_updated_app_and_refuses_every_erasure_mode() {
+  struct NewerDayFixture {
+    root: PathBuf,
+    store: ActivityStore,
+    primary_path: PathBuf,
+    compat_path: PathBuf,
+    primary_bytes: Vec<u8>,
+  }
+
+  fn newer_day_fixture(
+    label: &str,
+    date: NaiveDate,
+    v1_payload: bool,
+  ) -> NewerDayFixture {
     let root = std::env::temp_dir()
-      .join(format!("stella-newer-activity-{}", uuid::Uuid::new_v4()));
+      .join(format!("stella-newer-{label}-{}", uuid::Uuid::new_v4()));
     let store = ActivityStore::new([9; 32], root.clone());
-    let date = local_date(at(0));
-    store.save_pending(date, &review_batch()).unwrap();
-    let path = root
+    let primary_path = root
       .join("days")
       .join(format!("{}.json.enc", format_date(date)));
-    let mut envelope: serde_json::Value =
-      serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    envelope["version"] = serde_json::json!(999);
-    let original = serde_json::to_vec(&envelope).unwrap();
-    std::fs::write(&path, &original).unwrap();
+    let compat_path = root
+      .join("days")
+      .join(format!("{}.compat.json.enc", format_date(date)));
+    if v1_payload {
+      crate::local_store::EncryptedJsonFile::new(
+        [9; 32],
+        primary_path.clone(),
+        "activity",
+      )
+      .with_associated_data(format!("activity:day:{}", format_date(date)))
+      .persist(&serde_json::json!({
+        "segments": "future-shape",
+        "pendingBatch": { "version": 2, "open": review_batch() },
+      }))
+      .unwrap();
+    } else {
+      std::fs::create_dir_all(primary_path.parent().unwrap()).unwrap();
+      std::fs::write(&primary_path, br#"{"version":999,"future":"edits"}"#).unwrap();
+    }
+    let primary_bytes = std::fs::read(&primary_path).unwrap();
+    NewerDayFixture {
+      root,
+      store,
+      primary_path,
+      compat_path,
+      primary_bytes,
+    }
+  }
+
+  fn recording_settings() -> ActivitySettings {
+    ActivitySettings {
+      recording_status: ActivityRecordingStatus::Recording,
+      retention: ActivityRetention::Week,
+      ..ActivitySettings::default()
+    }
+  }
+
+  #[test]
+  fn a_newer_day_keeps_recording_in_sidecar_and_preserves_newer_file_on_erasure() {
+    let date = local_date(at(0));
+    let f = newer_day_fixture("erasure", date, false);
     let mut manager = ActivityManager::new();
     manager.install(
-      ActivityPersistence::Encrypted(store),
-      ActivitySettings::default(),
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
       at(0),
+    );
+    assert_eq!(
+      manager.persistence_status(),
+      ActivityPersistenceStatus::Encrypted
     );
     let snapshot = manager.day_snapshot(
       date,
@@ -8320,22 +8438,635 @@ mod tests {
       0,
       ActivityDetailsAccess::Ready,
     );
-    assert_eq!(
-      snapshot.deletion_status,
-      ActivityDeletionStatus::Incompatible
+    assert!(snapshot.newer_format_day);
+    assert!(!snapshot.unreadable);
+    assert_eq!(snapshot.deletion_status, ActivityDeletionStatus::Available);
+    let settings_snapshot = manager.settings_snapshot(
+      date,
+      at(0),
+      &ActivitySettingsCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
     );
-    for recovery in [
-      ActivityDeletionRecovery::Preserve,
-      ActivityDeletionRecovery::DiscardMissingKey,
+    assert_eq!(
+      settings_snapshot.deletion_status,
+      ActivityDeletionStatus::Available
+    );
+    assert_eq!(
+      manager.delete_day(date),
+      Ok(ActivityDeletionOutcome::NewerDaysKept)
+    );
+    assert_eq!(
+      manager.delete_all(ActivityDeletionRecovery::Preserve),
+      Ok(ActivityDeletionOutcome::NewerDaysKept)
+    );
+    ActivityStore::remove_unreadable_with_lookup(
+      &f.root,
       ActivityDeletionRecovery::DiscardUnreadable,
-    ] {
-      assert!(matches!(
-        manager.delete_all(recovery),
-        Err(ActivityDeletionError::Incompatible)
-      ));
+      || Ok(LocalDataKeyLookup::Found([9; 32])),
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn newer_format_today_records_through_pause_and_merges_on_upgrade() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let start = local_day_span(today).0 + chrono::Duration::hours(14);
+    let f = newer_day_fixture("pause-upgrade", today, false);
+
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start,
+    );
+    assert!(matches!(
+      manager.reserve_batch(today, review_batch()),
+      Err(BatchReservationError::NotWritable(_))
+    ));
+
+    let at_sec = |secs: i64| start + chrono::Duration::seconds(secs);
+    manager.observe(at_sec(0), active("word"));
+    manager.observe(at_sec(10), active("word"));
+    manager.flush(at_sec(10)).unwrap();
+    manager
+      .set_recording_status(ActivityRecordingStatus::Paused, at_sec(10))
+      .unwrap();
+    assert!(!manager.is_recording());
+    manager
+      .set_recording_status(ActivityRecordingStatus::Recording, at_sec(20))
+      .unwrap();
+    assert!(manager.is_recording());
+    assert!(f.compat_path.exists());
+    assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+
+    // Primary becomes readable again with an earlier morning segment; next
+    // start merges once and removes the sidecar.
+    let morning = ActivitySegment {
+      app_identifier: "editor".into(),
+      app_name: "Editor".into(),
+      window_title: None,
+      document: None,
+      browser_host: None,
+      matter_id: None,
+      call: false,
+      start: local_day_span(today).0 + chrono::Duration::hours(9),
+      end: local_day_span(today).0 + chrono::Duration::hours(10),
+    };
+    crate::local_store::EncryptedJsonFile::new(
+      [9; 32],
+      f.primary_path.clone(),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day:{}", format_date(today)))
+    .persist(&serde_json::json!({ "segments": [morning] }))
+    .unwrap();
+    let mut upgraded = ActivityManager::new();
+    upgraded.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      at_sec(30),
+    );
+    assert!(!f.compat_path.exists());
+    let merged = upgraded.day_snapshot(
+      today,
+      at_sec(30),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert!(!merged.newer_format_day);
+    assert_eq!(merged.segments.len(), 2);
+    assert_eq!(merged.segments[0].app_identifier, "editor");
+    assert_eq!(merged.segments[1].app_identifier, "word");
+
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn newer_format_today_file_keeps_recording_active() {
+    for v1_payload in [false, true] {
+      let start = Utc.with_ymd_and_hms(2026, 3, 10, 9, 0, 0).unwrap();
+      let today = local_date(start);
+      let f = newer_day_fixture("today", today, v1_payload);
+
+      let mut manager = ActivityManager::new();
+      manager.install(
+        ActivityPersistence::Encrypted(f.store.clone()),
+        recording_settings(),
+        start,
+      );
+      assert_eq!(
+        manager.persistence_status(),
+        ActivityPersistenceStatus::Encrypted
+      );
+      assert!(manager.is_recording());
+
+      manager.observe(start, active("word"));
+      manager.observe(start + chrono::Duration::seconds(10), active("word"));
+      manager.stop(start + chrono::Duration::seconds(10)).unwrap();
+
+      assert!(f.compat_path.exists());
+      assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+      let snapshot = manager.day_snapshot(
+        today,
+        start + chrono::Duration::seconds(10),
+        &ActivityCaller::for_account_test(1, "fixture"),
+        0,
+        ActivityDetailsAccess::Ready,
+      );
+      assert!(snapshot.newer_format_day);
+      assert!(!snapshot.unreadable);
+      assert_eq!(snapshot.segments.len(), 1);
+      assert_eq!(snapshot.segments[0].app_identifier, "word");
+
+      ActivityStore::remove(&f.root).unwrap();
     }
-    assert_eq!(std::fs::read(&path).unwrap(), original);
-    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn newer_format_today_restarted_twice_uses_one_side_file_without_duplicates() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let base = local_day_span(today).0 + chrono::Duration::hours(9);
+    let f = newer_day_fixture("restarts", today, false);
+
+    // Three sessions on the same day (initial open + closed and opened twice).
+    for (app, start_sec, end_sec) in [
+      ("word", 0_i64, 15_i64),
+      ("mail", 30, 45),
+      ("notes", 60, 75),
+    ] {
+      let mut manager = ActivityManager::new();
+      let session_start = base + chrono::Duration::seconds(start_sec);
+      let session_end = base + chrono::Duration::seconds(end_sec);
+      manager.install(
+        ActivityPersistence::Encrypted(f.store.clone()),
+        recording_settings(),
+        session_start,
+      );
+      manager.observe(session_start, active(app));
+      manager.observe(session_end, active(app));
+      manager.stop(session_end).unwrap();
+    }
+
+    let mut day_files: Vec<String> = std::fs::read_dir(f.root.join("days"))
+      .unwrap()
+      .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+      .collect();
+    day_files.sort();
+    assert_eq!(
+      day_files,
+      vec![
+        format!("{}.compat.json.enc", format_date(today)),
+        format!("{}.json.enc", format_date(today)),
+      ]
+    );
+    assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+
+    let segments = f.store.load_day(today).unwrap();
+    assert_eq!(
+      segments
+        .iter()
+        .map(|s| (s.app_identifier.as_str(), s.start, s.end))
+        .collect::<Vec<_>>(),
+      vec![
+        ("word", base, base + chrono::Duration::seconds(15)),
+        (
+          "mail",
+          base + chrono::Duration::seconds(30),
+          base + chrono::Duration::seconds(45)
+        ),
+        (
+          "notes",
+          base + chrono::Duration::seconds(60),
+          base + chrono::Duration::seconds(75)
+        ),
+      ]
+    );
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn newer_format_today_crossing_midnight_while_recording_splits_side_and_normal_day() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let tomorrow = today.succ_opt().unwrap();
+    let midnight = local_day_span(tomorrow).0;
+    let before_midnight = midnight - chrono::Duration::seconds(10);
+    let after_midnight = midnight + chrono::Duration::seconds(10);
+    let f = newer_day_fixture("midnight", today, false);
+    let tomorrow_primary = f
+      .root
+      .join("days")
+      .join(format!("{}.json.enc", format_date(tomorrow)));
+    let tomorrow_compat = f
+      .root
+      .join("days")
+      .join(format!("{}.compat.json.enc", format_date(tomorrow)));
+
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      before_midnight,
+    );
+    manager.observe(before_midnight, active("word"));
+    manager.observe(midnight - chrono::Duration::seconds(2), active("word"));
+    manager.observe(midnight + chrono::Duration::seconds(2), active("word"));
+    manager.observe(after_midnight, active("word"));
+    manager.stop(after_midnight).unwrap();
+
+    assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+    assert!(f.compat_path.exists());
+    assert!(tomorrow_primary.exists());
+    assert!(!tomorrow_compat.exists());
+
+    let today_segments = f.store.load_day(today).unwrap();
+    assert_eq!(today_segments.len(), 1);
+    assert_eq!(today_segments[0].start, before_midnight);
+    assert_eq!(today_segments[0].end, midnight);
+
+    let tomorrow_segments = f.store.load_day(tomorrow).unwrap();
+    assert_eq!(tomorrow_segments.len(), 1);
+    assert_eq!(tomorrow_segments[0].start, midnight);
+    assert_eq!(tomorrow_segments[0].end, after_midnight);
+
+    let tomorrow_snap = manager.day_snapshot(
+      tomorrow,
+      after_midnight,
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert!(!tomorrow_snap.newer_format_day);
+    assert!(!tomorrow_snap.unreadable);
+    assert_eq!(tomorrow_snap.segments, tomorrow_segments);
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn primary_becoming_readable_in_live_manager_never_erases_primary_on_snapshot_flush_or_gap()
+  {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let afternoon = local_day_span(today).0 + chrono::Duration::hours(14);
+    let f = newer_day_fixture("live-repair", today, false);
+
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      afternoon,
+    );
+    manager.observe(afternoon, active("word"));
+    manager.observe(afternoon + chrono::Duration::seconds(10), active("word"));
+    manager.flush(afternoon + chrono::Duration::seconds(10)).unwrap();
+    assert!(f.compat_path.exists());
+
+    // Primary becomes readable while the manager is running.
+    let morning = ActivitySegment {
+      app_identifier: "editor".into(),
+      app_name: "Editor".into(),
+      window_title: None,
+      document: None,
+      browser_host: None,
+      matter_id: None,
+      call: false,
+      start: local_day_span(today).0 + chrono::Duration::hours(9),
+      end: local_day_span(today).0 + chrono::Duration::hours(10),
+    };
+    let morning_gap = ActivityGap {
+      start: morning.end,
+      end: morning.end + chrono::Duration::minutes(10),
+      ended_by: GapEnd::Input,
+      display: GapDisplay::Locked,
+    };
+    let primary_file = crate::local_store::EncryptedJsonFile::new(
+      [9; 32],
+      f.primary_path.clone(),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day:{}", format_date(today)));
+    primary_file
+      .persist(&serde_json::json!({
+        "segments": [morning],
+        "gaps": [morning_gap],
+      }))
+      .unwrap();
+
+    // Snapshot, flush, and gap write while live must NOT merge or overwrite primary.
+    let live_snap = manager.day_snapshot(
+      today,
+      afternoon + chrono::Duration::seconds(15),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert!(live_snap.newer_format_day);
+    manager.observe(afternoon + chrono::Duration::seconds(20), active("word"));
+    manager.flush(afternoon + chrono::Duration::seconds(20)).unwrap();
+    let afternoon_gap = ActivityGap {
+      start: afternoon + chrono::Duration::minutes(1),
+      end: afternoon + chrono::Duration::minutes(10),
+      ended_by: GapEnd::Input,
+      display: GapDisplay::StayedOn,
+    };
+    f.store.save_gaps(today, &[afternoon_gap]).unwrap();
+    assert!(f.compat_path.exists());
+
+    // Next start merges both without losing morning segments or morning gap.
+    let mut restarted = ActivityManager::new();
+    restarted.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      afternoon + chrono::Duration::minutes(15),
+    );
+    assert!(!f.compat_path.exists());
+    let segments = f.store.load_day(today).unwrap();
+    assert_eq!(segments.len(), 2);
+    assert_eq!(segments[0].app_identifier, "editor");
+    assert_eq!(segments[1].app_identifier, "word");
+    assert_eq!(f.store.load_gaps(today).unwrap(), vec![morning_gap, afternoon_gap]);
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn app_deletion_reports_newer_days_kept_and_newer_app_returns_after_update() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let afternoon = local_day_span(today).0 + chrono::Duration::hours(14);
+    let f = newer_day_fixture("app-delete", today, true);
+
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      afternoon,
+    );
+    manager.observe(afternoon, active("word"));
+    manager.observe(afternoon + chrono::Duration::seconds(10), active("word"));
+    manager.observe(afternoon + chrono::Duration::seconds(10), active("mail"));
+    manager.observe(afternoon + chrono::Duration::seconds(20), active("mail"));
+    manager.stop(afternoon + chrono::Duration::seconds(20)).unwrap();
+
+    assert_eq!(
+      manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+      Ok(ActivityDeletionOutcome::NewerDaysKept)
+    );
+    assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+    let remaining = f.store.load_day(today).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].app_identifier, "word");
+
+    // After updating (primary becomes readable with earlier mail stretch),
+    // the newer file's mail stretch is intact alongside the sidecar's word.
+    let morning_mail = ActivitySegment {
+      app_identifier: "mail".into(),
+      app_name: "Mail".into(),
+      window_title: None,
+      document: None,
+      browser_host: None,
+      matter_id: None,
+      call: false,
+      start: local_day_span(today).0 + chrono::Duration::hours(9),
+      end: local_day_span(today).0 + chrono::Duration::hours(9)
+        + chrono::Duration::minutes(15),
+    };
+    crate::local_store::EncryptedJsonFile::new(
+      [9; 32],
+      f.primary_path.clone(),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day:{}", format_date(today)))
+    .persist(&serde_json::json!({ "segments": [morning_mail] }))
+    .unwrap();
+    let mut upgraded = ActivityManager::new();
+    upgraded.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      afternoon + chrono::Duration::minutes(1),
+    );
+    let merged = f.store.load_day(today).unwrap();
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged[0].app_identifier, "mail");
+    assert_eq!(merged[1].app_identifier, "word");
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn delete_day_and_keep_history_exclusion_work_on_newer_format_today() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let start = local_day_span(today).0 + chrono::Duration::hours(10);
+    let f = newer_day_fixture("delete-day", today, false);
+
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start,
+    );
+    manager.observe(start, active("word"));
+    manager.observe(start + chrono::Duration::seconds(10), active("word"));
+    manager.stop(start + chrono::Duration::seconds(10)).unwrap();
+    assert!(f.compat_path.exists());
+
+    assert_eq!(
+      manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Keep),
+      Ok(ActivityDeletionOutcome::Deleted)
+    );
+    assert!(manager.is_excluded("mail"));
+
+    assert_eq!(
+      manager.delete_day(today),
+      Ok(ActivityDeletionOutcome::NewerDaysKept)
+    );
+    assert!(!f.compat_path.exists());
+    assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn newer_format_today_restart_without_stop_continues_same_app_in_one_sidecar() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let start = local_day_span(today).0 + chrono::Duration::hours(10);
+    let f = newer_day_fixture("no-stop", today, false);
+
+    let mut first = ActivityManager::new();
+    first.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start,
+    );
+    first.observe(start, active("word"));
+    first.observe(start + chrono::Duration::seconds(10), active("word"));
+    // Flush without calling stop() (simulating an abrupt exit).
+    first.flush(start + chrono::Duration::seconds(10)).unwrap();
+    drop(first);
+
+    let mut second = ActivityManager::new();
+    second.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start + chrono::Duration::seconds(10),
+    );
+    second.observe(start + chrono::Duration::seconds(10), active("word"));
+    second.observe(start + chrono::Duration::seconds(20), active("word"));
+    second.stop(start + chrono::Duration::seconds(20)).unwrap();
+
+    let segments = f.store.load_day(today).unwrap();
+    assert_eq!(segments.len(), 1);
+    assert_eq!(segments[0].start, start);
+    assert_eq!(segments[0].end, start + chrono::Duration::seconds(20));
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn damaged_primary_beside_sidecar_is_reported_unreadable_and_delete_day_removes_both() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let start = local_day_span(today).0 + chrono::Duration::hours(10);
+    let f = newer_day_fixture("damaged-primary", today, false);
+
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start,
+    );
+    manager.observe(start, active("word"));
+    manager.observe(start + chrono::Duration::seconds(10), active("word"));
+    manager.stop(start + chrono::Duration::seconds(10)).unwrap();
+    assert!(f.compat_path.exists());
+
+    // Primary becomes damaged while sidecar exists.
+    std::fs::write(&f.primary_path, b"damaged primary").unwrap();
+
+    let day_snap = manager.day_snapshot(
+      today,
+      start + chrono::Duration::seconds(20),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert!(!day_snap.newer_format_day);
+    assert!(day_snap.unreadable);
+    assert_eq!(day_snap.deletion_status, ActivityDeletionStatus::Unreadable);
+
+    let settings_snap = manager.settings_snapshot(
+      today,
+      start + chrono::Duration::seconds(20),
+      &ActivitySettingsCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert_eq!(
+      settings_snap.deletion_status,
+      ActivityDeletionStatus::Unreadable
+    );
+
+    assert_eq!(
+      manager.delete_day(today),
+      Ok(ActivityDeletionOutcome::Deleted)
+    );
+    assert!(!f.compat_path.exists());
+    assert!(!f.primary_path.exists());
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn assign_and_skip_after_failed_merge_leave_primary_unchanged() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let start = local_day_span(today).0 + chrono::Duration::hours(10);
+    let f = newer_day_fixture("m3-guards", today, false);
+
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start,
+    );
+    manager.observe(start, active("word"));
+    manager.observe(start + chrono::Duration::seconds(10), active("word"));
+    manager.stop(start + chrono::Duration::seconds(10)).unwrap();
+    assert!(f.compat_path.exists());
+
+    // Primary is readable and holds existing assignments and skipped rows while
+    // the sidecar is still present (as after a failed startup merge).
+    let saved_assignment = ActivityManualAssignment {
+      start: start.to_rfc3339(),
+      end: (start + chrono::Duration::seconds(10)).to_rfc3339(),
+      matter_id: "matter-1".into(),
+      matter: None,
+    };
+    crate::local_store::EncryptedJsonFile::new(
+      [9; 32],
+      f.primary_path.clone(),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day:{}", format_date(today)))
+    .persist(&serde_json::json!({
+      "segments": [],
+      "manualAssignments": [saved_assignment],
+      "skipped": ["kept-row"],
+    }))
+    .unwrap();
+    let primary_before = std::fs::read(&f.primary_path).unwrap();
+
+    assert!(
+      manager
+        .assign_ranges(
+          today,
+          vec![ActivityManualAssignment {
+            start: (start + chrono::Duration::seconds(20)).to_rfc3339(),
+            end: (start + chrono::Duration::seconds(30)).to_rfc3339(),
+            matter_id: "matter-2".into(),
+            matter: None,
+          }]
+        )
+        .is_err()
+    );
+    assert!(manager.set_skipped(today, "new-row".into(), true).is_err());
+    assert_eq!(std::fs::read(&f.primary_path).unwrap(), primary_before);
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
+  fn failed_merge_at_start_keeps_sidecar_and_continues_recording() {
+    let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let start = local_day_span(today).0 + chrono::Duration::hours(10);
+    let f = newer_day_fixture("failed-merge", today, false);
+
+    // Record into sidecar first.
+    let mut first = ActivityManager::new();
+    first.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start,
+    );
+    first.observe(start, active("word"));
+    first.observe(start + chrono::Duration::seconds(10), active("word"));
+    first.stop(start + chrono::Duration::seconds(10)).unwrap();
+    assert!(f.compat_path.exists());
+
+    // Simulate a merge failure where primary is still incompatible: startup
+    // defers the merge, keeps the sidecar, and continues recording.
+    let mut restarted = ActivityManager::new();
+    restarted.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      start + chrono::Duration::seconds(20),
+    );
+    assert_eq!(
+      restarted.persistence_status(),
+      ActivityPersistenceStatus::Encrypted
+    );
+    assert!(restarted.is_recording());
+    assert!(f.compat_path.exists());
+
+    restarted.observe(start + chrono::Duration::seconds(20), active("mail"));
+    restarted.observe(start + chrono::Duration::seconds(30), active("mail"));
+    restarted.stop(start + chrono::Duration::seconds(30)).unwrap();
+    assert_eq!(f.store.load_day(today).unwrap().len(), 2);
+
+    ActivityStore::remove(&f.root).unwrap();
   }
 
   #[test]
@@ -8695,9 +9426,11 @@ mod tests {
         let mut manager = manager.lock().unwrap();
         match transition {
           "disable" => enabled.store(false, Ordering::SeqCst),
-          "exclude" => manager
-            .exclude_app("word", "Word", ActivityHistoryDisposition::Keep)
-            .unwrap(),
+          "exclude" => {
+            manager
+              .exclude_app("word", "Word", ActivityHistoryDisposition::Keep)
+              .unwrap();
+          }
           "pause-resume" => {
             manager
               .set_recording_status(ActivityRecordingStatus::Paused, at(0))
@@ -8706,9 +9439,11 @@ mod tests {
               .set_recording_status(ActivityRecordingStatus::Recording, at(0))
               .unwrap();
           }
-          "delete" => manager
-            .delete_all(ActivityDeletionRecovery::Preserve)
-            .unwrap(),
+          "delete" => {
+            manager
+              .delete_all(ActivityDeletionRecovery::Preserve)
+              .unwrap();
+          }
           "unlink" => manager.unload_account(at(0)).unwrap(),
           "details-off" => {
             manager.set_capture_details(false, at(0)).unwrap();
@@ -9607,6 +10342,34 @@ mod tests {
     assert_eq!(
       contract["deletionStatuses"],
       serde_json::Value::Object(deletion_statuses)
+    );
+    let deletion_outcomes = [
+      ActivityDeletionOutcome::Deleted,
+      ActivityDeletionOutcome::NewerDaysKept,
+    ]
+    .iter()
+    .map(|outcome| {
+      let serde_json::Value::String(name) = serde_json::to_value(outcome).unwrap()
+      else {
+        panic!("activity deletion outcome must serialize as a string");
+      };
+      (name, serde_json::Value::Bool(true))
+    })
+    .collect::<serde_json::Map<_, _>>();
+    assert_eq!(
+      contract["deletionOutcomes"],
+      serde_json::Value::Object(deletion_outcomes)
+    );
+    let snapshot = ActivityManager::new().day_snapshot(
+      local_date(at(0)),
+      at(0),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Disabled,
+    );
+    assert_eq!(
+      serde_json::to_value(&snapshot).unwrap()["newerFormatDay"],
+      serde_json::Value::Bool(false)
     );
     let details_access = ActivityDetailsAccess::ALL
       .iter()

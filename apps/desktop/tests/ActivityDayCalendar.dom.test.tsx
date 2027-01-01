@@ -18,6 +18,7 @@ const testing = await import("@testing-library/react");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 const { ActivityDayCalendar, useActivityDaySession } =
   await import("../src/activity/ActivityDayCalendar");
+const { ActivityReview } = await import("../src/activity/ActivityReviewList");
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
 
 /** One macrotask, for React's scheduler and the mocked IPC answers. */
@@ -88,6 +89,7 @@ const SNAPSHOT = {
   ],
   today: "2026-10-07",
   unreadable: false,
+  newerFormatDay: false,
   gaps: [],
   outages: { status: "read", outages: [] },
   stoppedReason: null,
@@ -950,3 +952,79 @@ test.each([
     expect(result.current.submission.type).toBe("editing");
   },
 );
+
+test("a newer-format day shows sidecar segments with one plain notice and disables entering", async () => {
+  const snapshot: ActivityDaySnapshot = {
+    ...SNAPSHOT,
+    newerFormatDay: true,
+    segments: [
+      {
+        appIdentifier: "com.example.editor",
+        appName: "Example Editor",
+        matterId: MATTER.id,
+        start: "2026-10-07T09:00:00Z",
+        end: "2026-10-07T09:30:00Z",
+      },
+    ],
+  };
+  const rendered = await renderDay(snapshot);
+  const notice = rendered.container.querySelector(
+    "[data-activity-newer-format-day]",
+  );
+  expect(notice?.textContent).toBe(defaultMessages.activity.newerFormatDay);
+  expect(notice?.getAttribute("role")).toBeNull();
+  expect(notice?.className).not.toContain("text-destructive");
+
+  const { result } = testing.renderHook(
+    () =>
+      useActivityDaySession({
+        onOpenDayTime: noop,
+        onReviewStatusChange: noop,
+        snapshot,
+      }),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <DesktopIntlProvider language="en" messages={defaultMessages}>
+          {children}
+        </DesktopIntlProvider>
+      ),
+    },
+  );
+  await testing.waitFor(() => {
+    expect(result.current.matching).toBe(false);
+  });
+  expect(result.current.editingDisabledReason).toBe(
+    defaultMessages.activity.newerFormatDayEntryDisabled,
+  );
+
+  // Review list view also shows the one plain notice line and disables entering.
+  const ReviewWrapper = () => {
+    const session = useActivityDaySession({
+      onOpenDayTime: noop,
+      onReviewStatusChange: noop,
+      snapshot,
+    });
+    return (
+      <ActivityReview
+        captureNotice={null}
+        onOpenSettings={noop}
+        onOpenTimesheet={noop}
+        session={session}
+        snapshot={snapshot}
+      />
+    );
+  };
+  const reviewView = testing.render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <ReviewWrapper />
+    </DesktopIntlProvider>,
+  );
+  await testing.act(nextMacrotask);
+  const reviewNotice = reviewView.container.querySelector(
+    "[data-activity-newer-format-day]",
+  );
+  expect(reviewNotice?.textContent).toBe(
+    defaultMessages.activity.newerFormatDay,
+  );
+  expect(reviewNotice?.getAttribute("role")).toBeNull();
+});

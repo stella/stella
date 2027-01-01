@@ -11,8 +11,9 @@ use tauri::{AppHandle, State};
 use crate::{
   activity::{
     self, ActivityAppDetailCapture, ActivityAppState, ActivityCalendarSource,
-    ActivityDeletionError, ActivityDeletionRecovery, ActivityHistoryDisposition,
-    ActivityOtherHistoryRecovery, ActivityRetention, ActivitySettingsSnapshot,
+    ActivityDeletionError, ActivityDeletionOutcome, ActivityDeletionRecovery,
+    ActivityHistoryDisposition, ActivityOtherHistoryRecovery, ActivityRetention,
+    ActivitySettingsSnapshot,
   },
   activity_commands::{lock_error, update},
   activity_details,
@@ -90,7 +91,7 @@ pub fn activity_exclude_app(
   identifier: String,
   name: String,
   history: ActivityHistoryDisposition,
-) -> Result<(), String> {
+) -> Result<ActivityDeletionOutcome, String> {
   update(&app, &state, &caller, |manager| {
     manager.exclude_app(&identifier, &name, history)
   })
@@ -114,7 +115,7 @@ pub fn activity_delete_day(
   app: AppHandle,
   state: State<'_, ActivityAppState>,
   date: String,
-) -> Result<(), ActivityDeletionError> {
+) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
   let date = activity::parse_date(&date)?;
   update(&app, &state, &caller, |manager| manager.delete_day(date))
 }
@@ -125,7 +126,7 @@ pub async fn activity_delete_all(
   app: AppHandle,
   state: State<'_, ActivityAppState>,
   recovery: ActivityDeletionRecovery,
-) -> Result<(), ActivityDeletionError> {
+) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
   let _confirmation = crate::time_entry_commands::BATCH_CONFIRMATION.lock().await;
   update(&app, &state, &caller, |manager| {
     manager.delete_all(recovery)
@@ -138,7 +139,7 @@ pub fn activity_delete_other_account_history(
   app: AppHandle,
   state: State<'_, ActivityAppState>,
   recovery: ActivityOtherHistoryRecovery,
-) -> Result<(), ActivityDeletionError> {
+) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
   update(&app, &state, &caller, |manager| {
     manager.delete_other_account_history(recovery)
   })

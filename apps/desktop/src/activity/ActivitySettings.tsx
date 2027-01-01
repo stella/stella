@@ -59,6 +59,7 @@ import { STOP_REASON_KEYS } from "./activity-outages";
 import {
   ACTIVITY_CHANGED_EVENT,
   ACTIVITY_RETENTIONS,
+  isActivityDeletionOutcome,
   isActivitySettingsSnapshot,
 } from "./activity-types";
 import type {
@@ -479,7 +480,6 @@ const RecordingStatusRow = ({ onCommand, settings }: SettingsSectionProps) => {
 };
 
 type CaptureModeListProps = SettingsSectionProps & {
-  deletionDisabled: boolean;
   onDateChange: (date: string) => void;
   onExclude: (app: ActivityAppExclusion) => void;
 };
@@ -491,7 +491,6 @@ type CaptureModeListProps = SettingsSectionProps & {
  * twice. The day's deletion sits with the other deletions under History.
  */
 const CaptureModeList = ({
-  deletionDisabled,
   onCommand,
   onDateChange,
   onExclude,
@@ -626,7 +625,6 @@ const CaptureModeList = ({
         {apps.map((app) => (
           <CaptureModeRow
             app={app}
-            deletionDisabled={deletionDisabled}
             key={app.identifier}
             mode={
               modes.get(app.identifier) ??
@@ -713,7 +711,6 @@ const CaptureModeNotes = ({
 
 type CaptureModeRowProps = {
   app: ActivityAppExclusion;
-  deletionDisabled: boolean;
   /** The mode shown: the one read, or one just chosen. */
   mode: CaptureMode;
   onChoose: (target: CaptureMode) => void;
@@ -722,7 +719,6 @@ type CaptureModeRowProps = {
 
 const CaptureModeRow = ({
   app,
-  deletionDisabled,
   mode,
   onChoose,
   settings,
@@ -773,9 +769,8 @@ const CaptureModeRow = ({
           {CAPTURE_MODES.map((option) => (
             <ToggleGroupItem<CaptureMode>
               disabled={
-                (option === "titles" &&
-                  !titlesAvailable(settings, app.identifier)) ||
-                (option === "nothing" && deletionDisabled)
+                option === "titles" &&
+                !titlesAvailable(settings, app.identifier)
               }
               key={option}
               value={option}
@@ -1143,6 +1138,7 @@ export const ActivitySettingsPane = () => {
   const tClipboard = useTranslations("clipboardSettings");
   const [date, setDate] = useState<string | null>(null);
   const [errorMessage, setError] = useState<string | null>(null);
+  const [noticeMessage, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<ActivityDialog>({ type: "closed" });
   const view = useActivitySettings(date, setError);
 
@@ -1179,8 +1175,12 @@ export const ActivitySettingsPane = () => {
       return;
     }
     setError(null);
-    invoke(command, commandArgs)
-      .then(() => {
+    setNotice(null);
+    invoke<unknown>(command, commandArgs)
+      .then((outcome) => {
+        if (isActivityDeletionOutcome(outcome) && outcome === "newerDaysKept") {
+          setNotice(t("newerPartKept"));
+        }
         onSuccess?.();
         return undefined;
       })
@@ -1277,6 +1277,14 @@ export const ActivitySettingsPane = () => {
       onCommand={runCommand}
     />
   );
+  const notice = noticeMessage ? (
+    <p
+      className="text-muted-foreground text-sm"
+      data-activity-newer-part-kept=""
+    >
+      {noticeMessage}
+    </p>
+  ) : null;
   if (settings.persistence === "deletionOnly") {
     return (
       <div className="flex flex-col gap-6">
@@ -1291,9 +1299,10 @@ export const ActivitySettingsPane = () => {
             })
           }
         />
-        {settings.otherAccountHistoryDays > 0 ? (
+        {settings.otherAccountHistoryDays > 0 || notice ? (
           <SettingsSection title={tClipboard("history")}>
             {otherAccountHistory}
+            {notice}
           </SettingsSection>
         ) : null}
         {errorMessage ? <ErrorLine message={errorMessage} /> : null}
@@ -1310,7 +1319,6 @@ export const ActivitySettingsPane = () => {
       ) : null}
       <RecordingSettings onCommand={runCommand} settings={settings} />
       <CaptureModeList
-        deletionDisabled={deletionDisabled}
         onCommand={runCommand}
         onDateChange={(next) => setDate(next === settings.today ? null : next)}
         onExclude={(app) => setDialog({ app, type: "excludeApp" })}
@@ -1334,6 +1342,7 @@ export const ActivitySettingsPane = () => {
         otherAccountHistory={otherAccountHistory}
         settings={settings}
       />
+      {notice}
       {dialogView}
     </div>
   );

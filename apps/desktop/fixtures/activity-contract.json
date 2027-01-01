@@ -16,6 +16,10 @@
     "unreadable": true,
     "incompatible": true
   },
+  "deletionOutcomes": {
+    "deleted": true,
+    "newerDaysKept": true
+  },
   "recordingStatuses": [
     "off",
     "recording",

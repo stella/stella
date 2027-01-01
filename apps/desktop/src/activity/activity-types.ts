@@ -84,6 +84,15 @@ export type ActivityManualAssignment = {
 export type ActivityDeletionStatus =
   keyof typeof activityContract.deletionStatuses;
 
+export type ActivityDeletionOutcome =
+  keyof typeof activityContract.deletionOutcomes;
+
+export const isActivityDeletionOutcome = (
+  value: unknown,
+): value is ActivityDeletionOutcome =>
+  typeof value === "string" &&
+  Object.hasOwn(activityContract.deletionOutcomes, value);
+
 /** Why Activity cannot record. */
 export type ActivityStopReason = keyof typeof activityContract.stopReasons;
 
@@ -197,6 +206,8 @@ export type ActivityDaySnapshot = ActivityRecordingState & {
   sourceAppVisuals: ClipboardSourceAppVisual[];
   today: string;
   unreadable: boolean;
+  /** Primary day file was written by a newer release; recording continues in a sidecar. */
+  newerFormatDay: boolean;
   gaps: ActivityGap[];
   outages: ActivityDayOutages;
 };
@@ -478,10 +489,11 @@ export const isActivityDaySnapshot = (
   if (!isRecord(value)) {
     return false;
   }
-  const { unreadable, segments, gaps, outages } = value;
+  const { unreadable, newerFormatDay, segments, gaps, outages } = value;
   return (
     isSettingsState(value) &&
     typeof unreadable === "boolean" &&
+    typeof newerFormatDay === "boolean" &&
     isReviewState(value) &&
     isRecordingState(value) &&
     Array.isArray(segments) &&

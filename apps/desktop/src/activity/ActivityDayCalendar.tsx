@@ -203,10 +203,14 @@ type DraftedEntries = DraftedRange[];
 const getEditingDisabledReason = (
   submission: Submission,
   stoppedReason: ActivityDaySnapshot["stoppedReason"],
+  newerFormatDay: boolean,
   t: ReturnType<typeof useTranslations<"activity">>,
 ): string | undefined => {
   if (stoppedReason !== null) {
     return t("stoppedNotice", { reason: t(STOP_REASON_KEYS[stoppedReason]) });
+  }
+  if (newerFormatDay) {
+    return t("newerFormatDayEntryDisabled");
   }
   switch (submission.type) {
     case "submitting":
@@ -726,6 +730,7 @@ export function useActivityDaySession({
   const editingDisabledReason = getEditingDisabledReason(
     submission,
     snapshot.stoppedReason,
+    snapshot.newerFormatDay,
     t,
   );
   const editable = editingDisabledReason === undefined;
@@ -1335,7 +1340,15 @@ const DayStatus = ({ empty, outages, snapshot }: DayStatusProps) => {
   const longest = outages.at(0);
   return (
     <>
-      {empty ? (
+      {snapshot.newerFormatDay ? (
+        <p
+          className="text-muted-foreground text-sm"
+          data-activity-newer-format-day=""
+        >
+          {t("newerFormatDay")}
+        </p>
+      ) : null}
+      {empty && !snapshot.newerFormatDay ? (
         <p className="text-muted-foreground text-sm">
           {longest === undefined
             ? t(emptyDayMessage(snapshot))

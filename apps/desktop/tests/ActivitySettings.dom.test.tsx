@@ -23,6 +23,9 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
   await GlobalRegistrator.unregister();
 });
 
@@ -76,6 +79,9 @@ const renderPane = async (native: {
   apps?: { identifier: string; name: string }[];
   /** The commands the native side refuses. */
   refused?: readonly string[];
+  deleteDayOutcome?: string;
+  deleteOtherOutcome?: string;
+  excludedApps?: unknown[];
   scoped?: {
     rule: ActivityScopedExclusion;
     rules: ActivityScopedExclusion[];
@@ -135,6 +141,19 @@ const renderPane = async (native: {
             ],
           };
         }
+      }
+      if (command === "activity_delete_day" && native.deleteDayOutcome) {
+        return native.deleteDayOutcome;
+      }
+      if (
+        command === "activity_delete_other_account_history" &&
+        native.deleteOtherOutcome
+      ) {
+        return native.deleteOtherOutcome;
+      }
+      if (command === "activity_exclude_app") {
+        native.excludedApps?.push(args);
+        return "deleted";
       }
       if (command === "activity_get_settings") {
         if (!native.readable) {
@@ -695,4 +714,74 @@ test("a deletion that failed is said in its question and nowhere else", async ()
   );
   await waitFor(() => expect(queryByRole("alertdialog") === null).toBe(true));
   expect(queryByText(alert.textContent) === null).toBe(true);
+});
+
+test("delete day on a newer-format day shows one plain line and keep-history exclusion stays enabled", async () => {
+  const excludedApps: unknown[] = [];
+  const { container, findByRole, queryByRole, queryByText } = await renderPane({
+    readable: true,
+    deleteDayOutcome: "newerDaysKept",
+    excludedApps,
+    apps: [CHROME],
+  });
+  expect(queryByText(messages.incompatibleActivity)).toBeNull();
+
+  // Delete day succeeds with newerDaysKept and shows the plain muted line.
+  fireEvent.click(await findByRole("button", { name: messages.deleteDay }));
+  const question = await findByRole("alertdialog");
+  fireEvent.click(
+    within(question).getByRole("button", { name: messages.deleteDay }),
+  );
+  await waitFor(() => {
+    const notice = container.querySelector("[data-activity-newer-part-kept]");
+    expect(notice?.textContent).toBe(messages.newerPartKept);
+    expect(notice?.className).not.toContain("text-destructive");
+    expect(queryByRole("alertdialog")).toBeNull();
+  });
+
+  // Stop recording an app with "keep history" works from the same day.
+  const group = await findByRole("group", {
+    name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+  });
+  const nothing = [...group.querySelectorAll("button")].find(
+    (button) => button.textContent === messages.captureModeNothing,
+  );
+  expect(nothing?.disabled).toBe(false);
+  if (nothing) {
+    fireEvent.click(nothing);
+  }
+  const excludeDialog = await findByRole("alertdialog");
+  fireEvent.click(
+    within(excludeDialog).getByRole("button", { name: messages.keepHistory }),
+  );
+  await waitFor(() => {
+    expect(excludedApps).toContainEqual({ ...CHROME, history: "keep" });
+    expect(queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+test("deletion-only settings view shows the partial deletion line for other accounts", async () => {
+  const { container, findByRole, queryByRole } = await renderPane({
+    readable: true,
+    deleteOtherOutcome: "newerDaysKept",
+    snapshot: {
+      persistence: "deletionOnly",
+      deletionStatus: "keyMissing",
+      otherAccountHistoryDays: 2,
+    },
+  });
+  fireEvent.click(
+    await findByRole("button", { name: messages.deleteOtherAccountHistory }),
+  );
+  const question = await findByRole("alertdialog");
+  fireEvent.click(
+    within(question).getByRole("button", {
+      name: messages.deleteOtherAccountHistory,
+    }),
+  );
+  await waitFor(() => {
+    const notice = container.querySelector("[data-activity-newer-part-kept]");
+    expect(notice?.textContent).toBe(messages.newerPartKept);
+    expect(queryByRole("alertdialog")).toBeNull();
+  });
 });
