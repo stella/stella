@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/legal-search/legislation-corrections.ts",
+  "delta": 1,
+  "reason": "One act's list of places is inserted in statements of a bounded number of rows, one after the other in one transaction; never one statement per row."
+}
