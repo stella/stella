@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import {
   ADAPTER_MANIFESTS,
   ADAPTER_SCHEDULE,
+  adapterHasStoredRawReader,
   readAdapterActivation,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -10,6 +12,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import {
   runCaseLawIngest,
   selectCaseLawRunnerSources,
+  storedRawReaderRefusal,
 } from "./case-law-runner-sources";
 
 const adapters = Object.values(ADAPTER_MANIFESTS);
@@ -36,14 +39,18 @@ test("activation permits explicit cycles and disablement always wins", () => {
         ...readAdapterActivation(env),
         filterKey: adapter.key,
       });
+    const expectedActive = adapterHasStoredRawReader(adapter.key)
+      ? "manual"
+      : "no-stored-raw-reader";
     expect(select({}).type).toBe(
-      "runnerActivation" in adapter ? "unknown" : "manual",
+      "runnerActivation" in adapter ? "unknown" : expectedActive,
     );
     const enabled = { OPT_IN_ADAPTERS: adapter.key };
-    expect(select(enabled)).toMatchObject({
-      type: "manual",
-      source: { key: adapter.key },
-    });
+    expect(select(enabled)).toMatchObject(
+      adapterHasStoredRawReader(adapter.key)
+        ? { type: "manual", source: { key: adapter.key } }
+        : { type: "no-stored-raw-reader", key: adapter.key },
+    );
     expect(select({ ...enabled, DISABLED_ADAPTERS: adapter.key }).type).toBe(
       "unknown",
     );
@@ -100,16 +107,18 @@ test("adding the archive preserves every other active adapter's daemon operation
     }),
     filterKey: undefined,
   });
-  const maintenance = adapters
+  const runnable = adapters.filter(({ key }) => adapterHasStoredRawReader(key));
+  const maintenance = runnable
     .filter(({ key }) => key !== italian)
     .map(({ key: adapterKey, name }) => ({ adapterKey, name }));
   expect(selection).toEqual({
     type: "daemon",
-    cycles: adapters
+    cycles: runnable
       .filter(({ schedule }) => schedule === ADAPTER_SCHEDULE.STANDING)
       .map(({ key: adapterKey, name }) => ({ adapterKey, name })),
     reconciliation: maintenance,
     publisherTotals: maintenance,
+    refusedWithoutStoredRawReader: [ADAPTER_KEYS.AT_FINDOK],
   });
 });
 
@@ -176,4 +185,63 @@ test("a standing cycle starts the daemon with Czech maintenance and no Italian p
   expect(streams.errors).toEqual([]);
   expect(streams.output).toHaveLength(1);
   expect(code).toBe(0);
+});
+
+test("the load command refuses a source without a stored-raw reader by name", async () => {
+  let starts = 0;
+  const streams = captureOutput();
+  const code = await runCaseLawIngest([ADAPTER_KEYS.AT_FINDOK], {
+    ...streams,
+    activation: readAdapterActivation({}),
+    start: async () => {
+      starts++;
+      return await Promise.resolve(0);
+    },
+  });
+  expect(code).toBe(1);
+  expect(starts).toBe(0);
+  expect(streams.errors).toEqual([
+    storedRawReaderRefusal(ADAPTER_KEYS.AT_FINDOK),
+  ]);
+
+  // Daemon mode also refuses to start when the only active source lacks a reader.
+  const daemonStreams = captureOutput();
+  const onlyFindok = readAdapterActivation({
+    DISABLED_ADAPTERS: adapters
+      .filter(({ key }) => key !== ADAPTER_KEYS.AT_FINDOK)
+      .map(({ key }) => key)
+      .join(","),
+  });
+  const daemonCode = await runCaseLawIngest([], {
+    ...daemonStreams,
+    activation: onlyFindok,
+    start: async () => {
+      starts++;
+      return await Promise.resolve(0);
+    },
+  });
+  expect(daemonCode).toBe(1);
+  expect(starts).toBe(0);
+  expect(daemonStreams.errors.at(0)).toBe(
+    storedRawReaderRefusal(ADAPTER_KEYS.AT_FINDOK),
+  );
+
+  // Real CLI invocation stops before loading database or storage configuration.
+  const cli = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--no-env-file",
+      fileURLToPath(new URL("../index.ts", import.meta.url)),
+      "run",
+      "case-law-ingest",
+      ADAPTER_KEYS.AT_FINDOK,
+    ],
+    env: { PATH: process.env["PATH"] ?? "" },
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  expect(cli.exitCode).toBe(1);
+  expect(cli.stderr.toString().trim()).toBe(
+    storedRawReaderRefusal(ADAPTER_KEYS.AT_FINDOK),
+  );
 });

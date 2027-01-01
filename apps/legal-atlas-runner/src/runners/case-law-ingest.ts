@@ -117,7 +117,10 @@ import {
   reconciliationTurnResult,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
-import type { RunnableSelection } from "./case-law-runner-sources";
+import {
+  type RunnableSelection,
+  storedRawReaderRefusal,
+} from "./case-law-runner-sources";
 import {
   CITATION_RESOLUTION_DRAIN_TIMING,
   CITATION_RESOLUTION_STEP,
@@ -970,10 +973,33 @@ const runAdapterLoop = async (
     }
   });
 
+const hasStoredRawReader = (key: string): boolean =>
+  getAdapter(key)?.reparseStoredRaw !== undefined;
+
 export const runSelectedCaseLawSources = async (
   selection: RunnableSelection,
   { maxPages, maxDecisions }: CycleBounds,
 ): Promise<number> => {
+  if (selection.type === "manual") {
+    if (!hasStoredRawReader(selection.source.key)) {
+      logError(storedRawReaderRefusal(selection.source.key));
+      return 1;
+    }
+  } else {
+    const missing = [
+      ...new Set(
+        [...selection.cycles, ...selection.reconciliation]
+          .map(({ adapterKey }) => adapterKey)
+          .filter((key) => !hasStoredRawReader(key)),
+      ),
+    ];
+    if (missing.length > 0) {
+      for (const key of missing) {
+        logError(storedRawReaderRefusal(key));
+      }
+      return 1;
+    }
+  }
   const publisherGate = registerSharedPublisherGate();
   drainOnSigterm();
   switch (selection.type) {

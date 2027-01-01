@@ -8,6 +8,11 @@ import { describe, expect, test } from "bun:test";
 
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import {
+  adapterHasStoredRawReader,
+  ADAPTERS_WITHOUT_STORED_RAW_READER,
+  type AdapterWithoutStoredRawReader,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
   ADAPTER_KEYS,
   type AdapterKey,
   PARSER_VERSIONS,
@@ -228,12 +233,31 @@ type NullIdConformanceClass =
   | { readonly kind: "no-stored-raw-reader"; readonly reason: string }
   | { readonly kind: "id-not-derivable"; readonly reason: string };
 
+type ConformanceClassFor<TKey extends AdapterKey> =
+  TKey extends AdapterWithoutStoredRawReader
+    ? NullIdConformanceClass
+    : Exclude<
+        NullIdConformanceClass,
+        { readonly kind: "no-stored-raw-reader" }
+      >;
+
+/**
+ * Closed shrinking set of adapters still allowed to omit `reparseStoredRaw`.
+ * A new source classified as `no-stored-raw-reader` fails both typecheck and
+ * the test below; entries are only deleted once their reader lands.
+ */
+const ALLOWED_NO_STORED_RAW_READER = new Set<AdapterKey>([
+  ADAPTER_KEYS.AT_FINDOK,
+]);
+
 /**
  * Total classification over every registered crawling adapter for null-id
  * stored-raw replay. Adding a new adapter to `ADAPTER_KEYS` fails to compile
  * until it is classified here; no adapter is silently skipped.
  */
-const NULL_ID_CONFORMANCE_CLASS: Record<AdapterKey, NullIdConformanceClass> = {
+const NULL_ID_CONFORMANCE_CLASS: {
+  readonly [TKey in AdapterKey]: ConformanceClassFor<TKey>;
+} = {
   [ADAPTER_KEYS.CZ_NS]: { kind: "declares-adoption" },
   [ADAPTER_KEYS.CZ_US]: {
     kind: "exception",
@@ -430,52 +454,96 @@ const NULL_ID_CONFORMANCE_CLASS: Record<AdapterKey, NullIdConformanceClass> = {
     reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_ASYLGH]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_BKS]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_BVWG]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_COURTS]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_FINDOK]: {
     kind: "no-stored-raw-reader",
     reason: "FINDOK adapter has no reparseStoredRaw reader yet",
   },
   [ADAPTER_KEYS.AT_LVWG]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_UBAS]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_UMSE]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_UVS]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_VERG]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_VFGH]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
   [ADAPTER_KEYS.AT_VWGH]: {
-    kind: "no-stored-raw-reader",
-    reason: "RIS adapter has no reparseStoredRaw reader yet",
+    kind: "exception",
+    behavior: {
+      kind: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+    },
+    reason: "envelope-strict adapter rejects a missing sourceDocumentId column",
   },
 };
 
@@ -518,6 +586,31 @@ const alternateIdOfSameShape = (id: string): string => {
 };
 
 describe("every registered adapter is explicitly classified for null sourceDocumentId replay", () => {
+  test("no-stored-raw-reader exceptions may only shrink and match the manifest", () => {
+    const declaredWithoutReader = listAdapters()
+      .filter(
+        ({ key }) =>
+          NULL_ID_CONFORMANCE_CLASS[key].kind === "no-stored-raw-reader",
+      )
+      .map(({ key }) => key);
+    for (const key of declaredWithoutReader) {
+      expect(
+        ALLOWED_NO_STORED_RAW_READER.has(key),
+        `${key} may not be added without a stored-raw reader`,
+      ).toBe(true);
+    }
+    const expectedWithoutReader: readonly string[] = [
+      ...ADAPTERS_WITHOUT_STORED_RAW_READER,
+    ].toSorted();
+    expect(expectedWithoutReader).toEqual(declaredWithoutReader.toSorted());
+    for (const adapter of listAdapters()) {
+      expect(
+        adapterHasStoredRawReader(adapter.key),
+        `${adapter.key}: manifest storedRawReader disagrees with adapter.reparseStoredRaw`,
+      ).toBe(adapter.reparseStoredRaw !== undefined);
+    }
+  });
+
   for (const adapter of listAdapters()) {
     test(`${adapter.key}: null sourceDocumentId conformance`, async () => {
       const classification: NullIdConformanceClass =

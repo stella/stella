@@ -10,20 +10,12 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import {
-  assembleAtRisDecision,
-  atCourtsAdapter,
-} from "@stll/case-law-adapters/at-courts";
-import { AT_RIS_PART } from "@stll/case-law-adapters/at-ris-fields";
+import { atCourtsAdapter } from "@stll/case-law-adapters/at-courts";
 import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
-import type {
-  IngestionResult,
-  SourceAdapter,
-} from "@stll/case-law-ingestion-core/ingestion-types";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -44,11 +36,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { isRecord } from "@/api/lib/type-guards";
-import {
-  AT_RIS_SOURCES,
-  atRisFixture,
-} from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import { atRisFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
@@ -198,29 +186,6 @@ test("a refusal through the normal write moves only the watermark of the stored 
   expect(heldObjects()).toEqual(objects);
 });
 
-/**
- * No RIS adapter replays stored payloads, so the walk gets the one a RIS
- * replay would use: the stored envelope through the adapter's own assembly.
- */
-const replayingAdapter: SourceAdapter = {
-  ...atCourtsAdapter,
-  reparseStoredRaw: ({ raw }) => {
-    const parts = decodeSourceRawEnvelope(new TextDecoder().decode(raw));
-    const listing: unknown = JSON.parse(parts?.[AT_RIS_PART.LISTING] ?? "null");
-    const documentXml = parts?.[AT_RIS_PART.DOCUMENT_XML];
-    if (!isRecord(listing) || documentXml === undefined) {
-      return panic("Expected the stored envelope to hold both RIS parts");
-    }
-    return {
-      type: "parsed",
-      result: assembleAtRisDecision(AT_RIS_SOURCES[ADAPTER], listing, {
-        documentXml,
-        headnoteListing: parts?.[AT_RIS_PART.HEADNOTE_LISTING],
-      }),
-    };
-  },
-};
-
 test("a refusal through the replay moves only the watermark of the stored decision", async () => {
   const refused = await readRefused();
   const { sourceId, before } = await storeByVersionBefore(refused);
@@ -230,7 +195,7 @@ test("a refusal through the replay moves only the watermark of the stored decisi
     panic("Expected a free source lease");
 
   const replay = await replayCaseLawSource({
-    adapter: replayingAdapter,
+    adapter: atCourtsAdapter,
     scopedDb,
     sourceId,
     sourceLease,

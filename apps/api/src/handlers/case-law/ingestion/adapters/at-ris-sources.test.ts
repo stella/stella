@@ -13,9 +13,15 @@ import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
 import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
+import {
+  encodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  STORED_RAW_REPARSE_REJECTION,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const SOURCES = [
   {
@@ -588,4 +594,111 @@ describe("Austrian official RIS court sources", () => {
     expect(reconciliation.sliceOf(new Date())).toBe("2013-12");
     expect(reconciliation.nextSlice("2013-12")).toBeNull();
   });
+
+  it.each(SOURCES)(
+    "replays $source.application stored envelopes through the shared RIS reader without fetching",
+    async ({ source, id, caseNumber, court, courtField, decisionDate }) => {
+      const xml = await xmlFixture({
+        caseNumber,
+        court,
+        courtField,
+        decisionDate,
+      });
+      const responses = [
+        listingResponse({
+          application: source.application,
+          caseNumber,
+          court,
+          courtField,
+          decisionDate,
+          embedded: [
+            `https://ogd.ris.bka.gv.at/Dokumente/${source.application}/${id}/fig.png`,
+          ],
+          id,
+        }),
+        new Response(xml),
+      ];
+      const adapter = createAtRisSourceAdapter(source, {
+        now: () => new Date("2026-02-01T00:00:00Z"),
+        readText: async (url, init) =>
+          await readGatedResponseText({
+            request: async () => {
+              if (
+                new URL(url).searchParams.get(
+                  "Dokumenttyp.SucheInRechtssaetzen",
+                ) === "true"
+              ) {
+                return emptyHeadnoteListing(source.application);
+              }
+              return responses.shift() ?? panic(`Unexpected request: ${url}`);
+            },
+            signal: init.signal ?? undefined,
+            refusalScope: init.refusalScope ?? "document",
+          }),
+        sleep: async () => {},
+      });
+      const reparse =
+        adapter.reparseStoredRaw ??
+        panic(`Expected reparseStoredRaw on ${source.key}`);
+      const fetched =
+        (await adapter.fetchPage(null, {})).unwrap().decisions.at(0) ??
+        panic(`Expected decision for ${source.key}`);
+
+      let fetchCalls = 0;
+      const blockedFetch: typeof fetch = Object.assign(
+        async (): Promise<Response> => {
+          fetchCalls += 1;
+          return await Promise.reject(new Error("Replay must not call fetch"));
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+      await withTestFetch(blockedFetch, async () => {
+        const replayed = await reparse({
+          raw: new TextEncoder().encode(fetched.sourceRaw ?? ""),
+          contentType: fetched.sourceRawContentType ?? null,
+          caseNumber: fetched.caseNumber,
+          sourceDocumentId: fetched.sourceDocumentId ?? null,
+          language: fetched.language,
+          court: fetched.court,
+          ecli: fetched.ecli ?? null,
+          decisionDate: fetched.decisionDate ?? null,
+          decisionType: fetched.decisionType ?? null,
+          sourceUrl: fetched.sourceUrl ?? null,
+          documentUrl: fetched.documentUrl ?? null,
+          metadata: fetched.metadata,
+        });
+        expect(replayed).toEqual({ type: "parsed", result: fetched });
+
+        const foreign = await reparse({
+          raw: new TextEncoder().encode(
+            encodeSourceRawEnvelope({
+              listing: JSON.stringify({
+                Data: {
+                  Metadaten: {
+                    Technisch: { ID: id, Applikation: "Justiz" },
+                  },
+                },
+              }),
+            }),
+          ),
+          contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+          caseNumber: fetched.caseNumber,
+          sourceDocumentId: id,
+          language: fetched.language,
+          court: fetched.court,
+          ecli: null,
+          decisionDate: null,
+          decisionType: null,
+          sourceUrl: null,
+          documentUrl: null,
+          metadata: {},
+        });
+        expect(foreign).toMatchObject({
+          type: "rejected",
+          rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+        });
+      });
+      expect(fetchCalls).toBe(0);
+    },
+  );
 });
