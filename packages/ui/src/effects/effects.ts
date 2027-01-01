@@ -125,6 +125,22 @@ export const useLatestCallback = <A extends unknown[], R>(
 };
 
 /**
+ * Finish the commit that changes `key`, passive effects included, before the
+ * browser handles another event. For a component that stays mounted while what
+ * it edits changes, a transition included.
+ *
+ * React runs a commit's remaining effects at once when a layout effect updates
+ * state (https://react.dev/reference/react/useLayoutEffect#caveats), which costs
+ * one more render per change. A mount needs none: its callbacks are its first.
+ */
+export const useWholeCommitOnChange = (key: string): void => {
+  const [, setCommittedKey] = useState(key);
+  useLayoutEffect(() => {
+    setCommittedKey(key);
+  }, [key]);
+};
+
+/**
  * Whether the component is mounted, for async continuations that must not
  * act after it unmounts. Read it from callbacks, never during render.
  */

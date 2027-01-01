@@ -35,8 +35,10 @@ import { pushEach } from "@stll/collections";
 import {
   useDebouncedCallback,
   useExternalSyncEffect,
+  useLatest,
   useLatestCallback,
   useLayoutSyncEffect,
+  useWholeCommitOnChange,
 } from "@stll/ui/effects";
 import { openFilePicker as openBrowserFilePicker } from "@stll/ui/file-picker";
 
@@ -939,7 +941,8 @@ export const useChatComposerWiring = ({
     [onQueue, onSubmit, onSubmitError, onSubmitGuard, submit, submitDisabled],
   );
 
-  useExternalSyncEffect(() => {
+  // In the same step as the content of the composer.
+  useLayoutSyncEffect(() => {
     setSubmitHandler(submitDraft);
     return () => {
       setSubmitHandler(null);
@@ -954,6 +957,17 @@ export const useChatComposerWiring = ({
   }, [blur, inputDisabled, setEditable]);
 
   return { submitDraft };
+};
+
+/** What the composer's handlers read of the chat its content belongs to. */
+type BoundChat = {
+  attachments: ChatDraftAttachment[];
+  /** How far back the arrow keys went through `sentMessageHistory`. */
+  historyIndex: number | null;
+  onDraftStart: (() => void) | undefined;
+  sentMessageHistory: readonly string[];
+  threadKey: string;
+  threadRef: ChatThreadRef;
 };
 
 export const useChatEditor = ({
@@ -980,8 +994,10 @@ export const useChatEditor = ({
   // oxlint-disable-next-line react/refs -- latest-ref mirror: the imperative editor's Placeholder plugin reads placeholderRef.current out-of-render, so it must hold this render's value
   placeholderRef.current = { label, text: resolvedPlaceholder };
   const submitHandlerRef = useRef<ChatComposerSubmitHandler | null>(null);
-  // The message "Send anyway" was pressed for: that text in that thread.
+  // The message "Send anyway" was pressed for: that text with those files in
+  // that thread.
   const confirmedCredentialSendRef = useRef<{
+    files: readonly ChatDraftAttachment[];
     html: string;
     threadKey: string;
   } | null>(null);
@@ -1014,12 +1030,6 @@ export const useChatEditor = ({
   const draftTakenAtBindingRef = useRef<JSONContent | null>(null);
   const isNavigatingHistoryRef = useRef(false);
   const draftStartedThreadKeyRef = useRef<string | null>(null);
-  const sentMessageHistoryHtmlRef = useRef<readonly string[]>([]);
-  const messageHistoryIndexRef = useRef<number | null>(null);
-  const markDraftStartedRef = useRef<(() => void) | null>(null);
-  // oxlint-disable-next-line react/refs -- latest-ref mirror: the message-history key handler reads this out-of-render, must reflect this render's prop
-  sentMessageHistoryHtmlRef.current =
-    sentMessageHistory ?? EMPTY_SENT_MESSAGE_HISTORY;
   const threadKey = getChatThreadKey(threadRef);
   const {
     getPluginRegistrations,
@@ -1051,32 +1061,50 @@ export const useChatEditor = ({
   const warnCredentialSend = useCredentialSendNotice();
   const warnRefusedFiles = useChatFileRefusalNotice();
   const pastedTextAttachmentsRef = useRef<unknown>(null);
-  const attachmentsRef = useRef(attachments);
-  // oxlint-disable-next-line react/refs -- latest-ref mirror: read at submit time out-of-render, must hold this render's attachments
-  attachmentsRef.current = attachments;
+  // The chat the editor's content belongs to, with everything of that chat a
+  // key, paste, drop or send reads. The layout effect that changes the content
+  // replaces it (below), never a render: a page being prepared renders the next
+  // chat while this one is still open. Handlers read the chat from here, not
+  // from the render that made them.
+  const renderedChat = {
+    onDraftStart,
+    sentMessageHistory: sentMessageHistory ?? EMPTY_SENT_MESSAGE_HISTORY,
+    threadKey,
+    threadRef,
+  };
+  const committedChatRef = useLatest(renderedChat);
+  const boundChatRef = useRef<BoundChat>({
+    ...renderedChat,
+    attachments,
+    historyIndex: null,
+  });
+  // A change within the same chat; the binding effect handles a change of chat.
+  useLayoutSyncEffect(() => {
+    const bound = boundChatRef.current;
+    if (bound.threadKey === threadKey) {
+      bound.attachments = attachments;
+      bound.onDraftStart = onDraftStart;
+    }
+  }, [attachments, onDraftStart, threadKey]);
+  useLayoutSyncEffect(() => {
+    const bound = boundChatRef.current;
+    if (bound.threadKey === threadKey) {
+      bound.historyIndex = null;
+      bound.sentMessageHistory =
+        sentMessageHistory ?? EMPTY_SENT_MESSAGE_HISTORY;
+    }
+  }, [sentMessageHistory, threadKey]);
+  useWholeCommitOnChange(threadKey);
 
   const markDraftStarted = useCallback(() => {
-    if (draftStartedThreadKeyRef.current === threadKey) {
+    const bound = boundChatRef.current;
+    if (draftStartedThreadKeyRef.current === bound.threadKey) {
       return;
     }
 
-    draftStartedThreadKeyRef.current = threadKey;
-    onDraftStart?.();
-  }, [onDraftStart, threadKey]);
-  // oxlint-disable-next-line react/refs -- latest-ref mirror: editor plugins invoke markDraftStartedRef.current out-of-render, must point at this render's callback
-  markDraftStartedRef.current = markDraftStarted;
-
-  const committedThreadKeyRef = useRef(threadKey);
-  useLayoutSyncEffect(() => {
-    messageHistoryIndexRef.current = null;
-    if (committedThreadKeyRef.current !== threadKey) {
-      // Authored marks are per-thread. Do not clear them when only sent history
-      // changes after a send: that could let draft synchronization revert an
-      // in-flight keystroke.
-      editorAuthoredDocsRef.current = new WeakSet();
-      committedThreadKeyRef.current = threadKey;
-    }
-  }, [sentMessageHistory, threadKey]);
+    draftStartedThreadKeyRef.current = bound.threadKey;
+    bound.onDraftStart?.();
+  }, []);
 
   // Flush-time persist of the editor's live doc into the draft store. The
   // debounce is load-bearing, not cosmetic: the draft store is a mirror of
@@ -1094,24 +1122,21 @@ export const useChatEditor = ({
     targetEditor: Editor,
     targetThreadKey: string,
   ) => {
-    if (targetEditor.isDestroyed) {
+    // Every change of thread flushes first, so a write for another thread than
+    // the content's has nothing of its own left to keep.
+    if (
+      targetEditor.isDestroyed ||
+      boundChatRef.current.threadKey !== targetThreadKey
+    ) {
       return;
     }
     const storedDraft =
       useChatDraftStore.getState().draftsByThreadKey[targetThreadKey] ?? null;
-    // `attachmentsRef` mirrors the thread this render binds. A thread-switch
-    // flush persists the PREVIOUS thread's doc after the ref has already
-    // moved on, so it must keep that thread's stored attachments instead of
-    // borrowing the incoming thread's. The debounced call always runs the
-    // latest render's closure, so `threadKey` is the incoming thread here.
-    const isCurrentThread = targetThreadKey === threadKey;
     // Returns null for no-op updates whose document already matches the
     // stored draft, so an update burst that ends where it started writes
     // nothing.
     const nextDraft = nextDraftForEditorUpdate({
-      attachments: isCurrentThread
-        ? attachmentsRef.current
-        : (storedDraft?.attachments ?? EMPTY_ATTACHMENTS),
+      attachments: boundChatRef.current.attachments,
       nextDoc: targetEditor.getJSON(),
       storedDoc: storedDraft?.doc ?? EMPTY_CHAT_DRAFT_DOC,
     });
@@ -1121,13 +1146,10 @@ export const useChatEditor = ({
     // Mark this doc as editor-authored so the (lagging) draft-apply effect
     // never reverts the editor to it. `nextDraft.doc` is the exact object
     // the store will hand back as `draftDoc`, so identity membership is
-    // reliable. Skip the mark when this is a thread-switch flush persisting
-    // the PREVIOUS thread's doc: the authored set is reset for the incoming
-    // thread, and the outgoing draft must count as external so it restores
-    // into the editor when the user switches back.
-    if (isCurrentThread) {
-      getOrCreateWeakSet(editorAuthoredDocsRef).add(nextDraft.doc);
-    }
+    // reliable. A change of thread starts a new set after its flush, so the
+    // outgoing draft counts as external and restores into the editor when
+    // the user switches back.
+    getOrCreateWeakSet(editorAuthoredDocsRef).add(nextDraft.doc);
     setDraft(targetThreadKey, nextDraft);
   };
   const debouncedPersistEditorDraft = useDebouncedCallback(
@@ -1180,29 +1202,29 @@ export const useChatEditor = ({
       if (pastedTextAttachmentsRef.current !== pastedAttachments) {
         pastedTextAttachmentsRef.current = pastedAttachments;
         const nextAttachments = [
-          ...attachmentsRef.current.filter(
+          ...boundChatRef.current.attachments.filter(
             (attachment) => attachment.type !== "pasted_text",
           ),
           ...readPastedTextAttachments(pastedAttachments),
         ];
-        attachmentsRef.current = nextAttachments;
+        boundChatRef.current.attachments = nextAttachments;
         const doc = nextEditor.getJSON();
         getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);
         setDraft(
-          threadKey,
+          boundChatRef.current.threadKey,
           createChatDraftState({ attachments: nextAttachments, doc }),
         );
       }
 
       if (!isNavigatingHistoryRef.current) {
-        messageHistoryIndexRef.current = null;
+        boundChatRef.current.historyIndex = null;
       }
 
       if (!nextEditor.isEmpty) {
         markDraftStarted();
       }
 
-      debouncedPersistEditorDraft(nextEditor, threadKey);
+      debouncedPersistEditorDraft(nextEditor, boundChatRef.current.threadKey);
     },
   );
 
@@ -1219,7 +1241,7 @@ export const useChatEditor = ({
         return false;
       }
 
-      if (attachmentsRef.current.length > 0) {
+      if (boundChatRef.current.attachments.length > 0) {
         return false;
       }
 
@@ -1228,8 +1250,8 @@ export const useChatEditor = ({
         return false;
       }
 
-      const history = sentMessageHistoryHtmlRef.current;
-      const currentIndex = messageHistoryIndexRef.current;
+      const { historyIndex: currentIndex, sentMessageHistory: history } =
+        boundChatRef.current;
       if (history.length === 0) {
         return false;
       }
@@ -1274,13 +1296,13 @@ export const useChatEditor = ({
       } finally {
         isNavigatingHistoryRef.current = false;
       }
-      messageHistoryIndexRef.current = nextIndex;
+      boundChatRef.current.historyIndex = nextIndex;
       if (nextMessage !== "") {
-        markDraftStartedRef.current?.();
+        markDraftStarted();
       }
       return true;
     },
-    [],
+    [markDraftStarted],
   );
 
   const addPastedTextAttachment = useLatestCallback((text: string) => {
@@ -1333,13 +1355,13 @@ export const useChatEditor = ({
       }
       // Flush even a text-only handoff before the queue removes its copy.
       debouncedPersistEditorDraft.cancel();
-      const acceptedFiles = [...attachmentsRef.current, ...files];
-      attachmentsRef.current = acceptedFiles;
+      const acceptedFiles = [...boundChatRef.current.attachments, ...files];
+      boundChatRef.current.attachments = acceptedFiles;
       endSendWarning();
       const doc = targetEditor.getJSON();
       getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);
       setDraft(
-        threadKey,
+        boundChatRef.current.threadKey,
         createChatDraftState({ attachments: acceptedFiles, doc }),
       );
       markDraftStarted();
@@ -1575,7 +1597,7 @@ export const useChatEditor = ({
       ...draftDoc,
       attrs: {
         ...draftDoc.attrs,
-        [PASTED_TEXT_ATTACHMENTS_ATTR]: attachmentsRef.current.filter(
+        [PASTED_TEXT_ATTACHMENTS_ATTR]: boundChatRef.current.attachments.filter(
           (attachment) => attachment.type === "pasted_text",
         ),
       },
@@ -1599,6 +1621,17 @@ export const useChatEditor = ({
       useChatDraftStore.getState().draftsByThreadKey[threadKey] ?? null;
     const storedDoc = stored?.doc ?? EMPTY_CHAT_DRAFT_DOC;
     const storedAttachments = stored?.attachments ?? EMPTY_ATTACHMENTS;
+    if (boundChatRef.current.threadKey !== threadKey) {
+      // Keys typed after the cleanup above, behind a placeholder that stood in
+      // for this composer.
+      debouncedPersistEditorDraft.flush();
+      editorAuthoredDocsRef.current = new WeakSet();
+    }
+    boundChatRef.current = {
+      ...committedChatRef.current,
+      attachments: storedAttachments,
+      historyIndex: null,
+    };
     draftTakenAtBindingRef.current = storedDoc;
     // No stored draft stays external beyond that: a draft cleared elsewhere
     // later still clears this composer.
@@ -1610,7 +1643,6 @@ export const useChatEditor = ({
       return;
     }
     const hadFocus = editor.view.hasFocus();
-    attachmentsRef.current = storedAttachments;
     applyDraftDocToEditor(editor, {
       ...storedDoc,
       attrs: {
@@ -1626,7 +1658,7 @@ export const useChatEditor = ({
     if (hadFocus) {
       focusEditorAtEnd(editor);
     }
-  }, [editor, threadKey]);
+  }, [committedChatRef, debouncedPersistEditorDraft, editor, threadKey]);
 
   const focus = useCallback(() => {
     if (!isUsableEditor(editor)) {
@@ -1727,13 +1759,17 @@ export const useChatEditor = ({
       case "question": {
         const untouched = untouchedQuestionRef.current;
         const question = composerStoredMarkdown(prompt.body);
+        const boundKey = boundChatRef.current.threadKey;
         if (
           editor.isEmpty ||
-          (untouched?.threadKey === threadKey &&
+          (untouched?.threadKey === boundKey &&
             areDraftDocsEqual(editor.getJSON(), untouched.doc))
         ) {
           asOwnUndoStep(editor, () => setContent(question));
-          untouchedQuestionRef.current = { doc: editor.getJSON(), threadKey };
+          untouchedQuestionRef.current = {
+            doc: editor.getJSON(),
+            threadKey: boundKey,
+          };
         } else {
           addContent(question);
           untouchedQuestionRef.current = null;
@@ -1780,16 +1816,20 @@ export const useChatEditor = ({
     debouncedPersistEditorDraft.cancel();
     const recovered = recoverUnsentDraft({
       submitted,
-      current: { attachments: attachmentsRef.current, doc: editor.getJSON() },
+      current: {
+        attachments: boundChatRef.current.attachments,
+        doc: editor.getJSON(),
+      },
     });
-    attachmentsRef.current = recovered.attachments;
+    boundChatRef.current.attachments = recovered.attachments;
     endSendWarning();
     applyDraftDocToEditor(editor, recovered.doc);
     pastedTextAttachmentsRef.current =
       editor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
-    draftStartedThreadKeyRef.current = threadKey;
+    const boundKey = boundChatRef.current.threadKey;
+    draftStartedThreadKeyRef.current = boundKey;
     getOrCreateWeakSet(editorAuthoredDocsRef).add(recovered.doc);
-    setDraft(threadKey, recovered);
+    setDraft(boundKey, recovered);
     return true;
   });
 
@@ -1831,12 +1871,12 @@ export const useChatEditor = ({
   const clearComposer = useCallback(() => {
     // A pending mirror write must not resurrect the cleared draft.
     debouncedPersistEditorDraft.cancel();
-    clearDraft(threadKey);
+    clearDraft(boundChatRef.current.threadKey);
     draftStartedThreadKeyRef.current = null;
     if (!isUsableEditor(editor)) {
       return;
     }
-    attachmentsRef.current = [];
+    boundChatRef.current.attachments = [];
     editor
       .chain()
       .setMeta(CHAT_DRAFT_ECHO_META, true)
@@ -1846,7 +1886,7 @@ export const useChatEditor = ({
       })
       .clearContent()
       .run();
-  }, [clearDraft, debouncedPersistEditorDraft, editor, threadKey]);
+  }, [clearDraft, debouncedPersistEditorDraft, editor]);
 
   // Leaving the thread, for another one or with the page, ends the warning:
   // its prompt belongs to the thread it was pressed in. Runs after the cleanups
@@ -1876,15 +1916,16 @@ export const useChatEditor = ({
         return;
       }
 
-      useChatDraftStore.getState().noticesByThreadKey[threadKey]?.dismiss();
+      const boundKey = boundChatRef.current.threadKey;
+      useChatDraftStore.getState().noticesByThreadKey[boundKey]?.dismiss();
       endSendWarning();
-      const previousPastedAttachments = attachmentsRef.current.filter(
+      const previousPastedAttachments = boundChatRef.current.attachments.filter(
         (attachment) => attachment.type === "pasted_text",
       );
       const nextPastedAttachments = nextAttachments.filter(
         (attachment) => attachment.type === "pasted_text",
       );
-      attachmentsRef.current = nextAttachments;
+      boundChatRef.current.attachments = nextAttachments;
       if (
         previousPastedAttachments.length !== nextPastedAttachments.length ||
         nextPastedAttachments.some(
@@ -1904,7 +1945,7 @@ export const useChatEditor = ({
       getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);
 
       setDraft(
-        threadKey,
+        boundKey,
         createChatDraftState({
           attachments: nextAttachments,
           doc,
@@ -1915,18 +1956,21 @@ export const useChatEditor = ({
         markDraftStarted();
       }
     },
-    [editor, endSendWarning, markDraftStarted, setDraft, threadKey],
+    [editor, endSendWarning, markDraftStarted, setDraft],
   );
 
   const addFiles = useCallback(
     (files: FileList | File[]) => {
       const taken = takeChatFiles({
-        current: attachmentsRef.current,
+        current: boundChatRef.current.attachments,
         files: Array.from(files),
       });
       warnRefusedFiles(taken.refusals);
       if (taken.attachments.length > 0) {
-        updateAttachments([...attachmentsRef.current, ...taken.attachments]);
+        updateAttachments([
+          ...boundChatRef.current.attachments,
+          ...taken.attachments,
+        ]);
       }
     },
     [updateAttachments, warnRefusedFiles],
@@ -1935,7 +1979,9 @@ export const useChatEditor = ({
   const removeFile = useCallback(
     (id: string) => {
       updateAttachments(
-        attachmentsRef.current.filter((attachment) => attachment.id !== id),
+        boundChatRef.current.attachments.filter(
+          (attachment) => attachment.id !== id,
+        ),
       );
       focus();
     },
@@ -1947,7 +1993,9 @@ export const useChatEditor = ({
       if (!isUsableEditor(editor)) {
         return;
       }
-      const attachment = attachmentsRef.current.find((item) => item.id === id);
+      const attachment = boundChatRef.current.attachments.find(
+        (item) => item.id === id,
+      );
       if (attachment?.type !== "pasted_text") {
         return;
       }
@@ -2043,57 +2091,66 @@ export const useChatEditor = ({
   /** Sends `submitted`; what was not sent goes back into the composer. */
   const deliver = useCallback(
     async (submitted: UnsentDraft, html: string, send: ChatSend) => {
+      // Read before the wait: by its end the composer may hold another chat.
+      const sentFrom = boundChatRef.current.threadKey;
       let outcome: ChatSendOutcome;
       try {
         outcome = await send({ files: submitted.attachments, html });
       } catch (error) {
-        restoreUnsentDraftIntoThread(threadKey, submitted);
+        restoreUnsentDraftIntoThread(sentFrom, submitted);
         throw error;
       }
       if (outcome.kind !== "kept") {
         return;
       }
-      const by = outcome.restoreThreadKey ?? threadKey;
-      if (by === threadKey) {
-        restoreUnsentDraftIntoThread(threadKey, submitted);
+      const by = outcome.restoreThreadKey ?? sentFrom;
+      if (by === sentFrom) {
+        restoreUnsentDraftIntoThread(sentFrom, submitted);
         return;
       }
       // No surface opens this thread again: what its box holds by now goes
       // along, behind what was not sent.
-      supersededRef.current = { by, threadKey };
-      const held = readWholeChatDraft(threadKey);
-      if (committedThreadKeyRef.current === threadKey) {
+      supersededRef.current = { by, threadKey: sentFrom };
+      const held = readWholeChatDraft(sentFrom);
+      if (boundChatRef.current.threadKey === sentFrom) {
         clearComposer();
       } else {
-        clearDraft(threadKey);
+        clearDraft(sentFrom);
       }
       restoreUnsentDraftIntoThread(
         by,
         recoverUnsentDraft({ submitted, current: held }),
       );
     },
-    [clearComposer, clearDraft, restoreUnsentDraftIntoThread, threadKey],
+    [clearComposer, clearDraft, restoreUnsentDraftIntoThread],
   );
 
   const submit = useCallback(
     async (send: ChatSend, action?: ChatMemberSendAction) => {
-      if (!isUsableEditor(editor)) {
+      const bound = boundChatRef.current;
+      // `send` and this callback come from one render: kept past a change of
+      // chat, they must not take the words of the chat now in the composer.
+      if (!isUsableEditor(editor) || bound.threadKey !== threadKey) {
         return;
       }
       const html = chatComposerHtml(editor);
       const doc = editor.getJSON();
-      const files = attachmentsRef.current;
+      const files = bound.attachments;
 
       const confirmed = confirmedCredentialSendRef.current;
       confirmedCredentialSendRef.current = null;
-      if (
-        (confirmed?.threadKey !== threadKey || confirmed.html !== html) &&
-        containsCredentialCandidate(editor.getText())
-      ) {
+      const isConfirmed =
+        confirmed !== null &&
+        confirmed.threadKey === threadKey &&
+        confirmed.html === html &&
+        // Another composer of this chat can change its files.
+        confirmed.files.length === files.length &&
+        confirmed.files.every(({ id }, index) => id === files[index]?.id);
+      if (!isConfirmed && containsCredentialCandidate(editor.getText())) {
         endSendWarningRef.current?.();
         endSendWarningRef.current = warnCredentialSend({
           sendAnyway: () => {
-            confirmedCredentialSendRef.current = { html, threadKey };
+            confirmedCredentialSendRef.current = { files, html, threadKey };
             detached(
               submitHandlerRef.current?.(
                 action ?? CHAT_MEMBER_SEND_ACTION.send,
@@ -2130,7 +2187,11 @@ export const useChatEditor = ({
 
   const sendPrompt = useCallback(
     async (prompt: ComposerSource, send: ChatSend) => {
-      if (!isUsableEditor(editor)) {
+      // As in `submit`: the prompt goes to the chat it was pressed in.
+      if (
+        !isUsableEditor(editor) ||
+        boundChatRef.current.threadKey !== threadKey
+      ) {
         return;
       }
       const doc = createChatComposerDocument(prompt);

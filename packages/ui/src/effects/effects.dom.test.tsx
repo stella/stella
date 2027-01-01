@@ -11,8 +11,15 @@ const previousActEnvironment: unknown = Reflect.get(
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const { act, cleanup, render, renderHook } =
   await import("@testing-library/react");
-const { useHasMounted, useIsMounted, useKeyedState, useLatestCallback } =
-  await import("./effects");
+const {
+  useHasMounted,
+  useIsMounted,
+  useKeyedState,
+  useLatestCallback,
+  useLayoutSyncEffect,
+  useWholeCommitOnChange,
+} = await import("./effects");
+const { startTransition, useState } = await import("react");
 
 afterEach(() => {
   cleanup();
@@ -131,6 +138,39 @@ describe("useLatestCallback", () => {
     expect(callbacks.size).toBe(1);
     const [latest] = callbacks;
     expect(latest?.()).toBe("second");
+  });
+});
+
+describe("useWholeCommitOnChange", () => {
+  test("a callback acts for the new key as soon as a transition has shown it", async () => {
+    const acted = Promise.withResolvers<string>();
+    let open: (key: string) => void = () => {};
+    const Probe = () => {
+      const [key, setKey] = useState("first");
+      open = setKey;
+      const openKey = useLatestCallback(() => key);
+      useWholeCommitOnChange(key);
+      useLayoutSyncEffect(() => {
+        if (key === "second") {
+          // After the commit, before the browser's next task.
+          queueMicrotask(() => {
+            acted.resolve(openKey());
+          });
+        }
+      }, [key, openKey]);
+      return <output>{key}</output>;
+    };
+    render(<Probe />);
+    // `act` would run the passive effects itself.
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+    try {
+      startTransition(() => {
+        open("second");
+      });
+      expect(await acted.promise).toBe("second");
+    } finally {
+      Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+    }
   });
 });
 

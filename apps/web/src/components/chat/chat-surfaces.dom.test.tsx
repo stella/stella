@@ -1,4 +1,4 @@
-import { Suspense, useRef, useState } from "react";
+import { startTransition, Suspense, useRef, useState } from "react";
 import type { ComponentType, ReactNode, RefObject } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -42,7 +42,7 @@ import {
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
 import type { WebApiRoutes } from "@/lib/api-contract";
-import { getChatThreadKey } from "@/lib/chat-thread-ref";
+import { type ChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
 
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
 
@@ -113,7 +113,10 @@ const { DockedChatStackProvider } =
   await import("@/components/chat/docked-chat-stack");
 const { FileChatOverlay } =
   await import("@/components/ai-suggestions/file-chat-overlay");
-const { useLatestCallback, useMountEffect } = await import("@stll/ui/effects");
+const { useReviewStore } =
+  await import("@/components/ai-suggestions/review-store");
+const { useLatestCallback, useLayoutSyncEffect, useMountEffect } =
+  await import("@stll/ui/effects");
 const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { ChatTabPanel } = await import("@/components/inspector/chat-tab-panel");
 const { INSPECTOR_FOCUS_INTENT } =
@@ -428,6 +431,7 @@ afterEach(() => {
   settleQueuedChatSend(threadRef, "sent");
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   useInspectorCommandStore.setState({ pendingFileChatDraft: null });
+  useReviewStore.setState({ sessions: {} });
   globalThis.fetch = previousFetch;
 });
 afterAll(async () => {
@@ -633,22 +637,25 @@ const COMPOSER_SURFACES: readonly Surface[] = [
   { surface: "the new-chat page", element: () => <ChatIndexPage /> },
 ];
 
-/** Type into the surface's composer; a document beside it is a textbox too. */
-const write = async (words: string) => {
-  const composers = await testing.waitFor(() => {
-    const mounted = testing.screen
-      .queryAllByRole("textbox")
-      .flatMap((textbox) =>
-        "editor" in textbox && textbox.editor instanceof Editor
-          ? [textbox.editor]
-          : [],
-      );
-    expect(mounted.length).toBe(1);
-    return mounted;
-  });
-  for (const composer of composers) {
+/** The surface's composer; a document beside it is a textbox too. */
+const mountedComposers = () =>
+  testing.screen
+    .queryAllByRole("textbox")
+    .flatMap((textbox) =>
+      "editor" in textbox && textbox.editor instanceof Editor
+        ? [textbox.editor]
+        : [],
+    );
+
+const insertInBox = (words: string) => {
+  for (const composer of mountedComposers()) {
     composer.commands.insertContent(words);
   }
+};
+
+const write = async (words: string) => {
+  await testing.waitFor(() => expect(mountedComposers().length).toBe(1));
+  insertInBox(words);
 };
 
 const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
@@ -808,6 +815,150 @@ test("moving a file chat to main restores Preview with the conversation tucked a
   testing.fireEvent.keyDown(window, { key: "Escape" });
   expect(reopenButton()).not.toBeNull();
 });
+
+test("a letter typed as a document's new chat opens is kept with the new chat", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  const opened = Promise.withResolvers<ChatThreadId>();
+  const Opened = ({ threadId }: { threadId: ChatThreadId }) => {
+    useLayoutSyncEffect(() => {
+      if (threadId !== THREAD_ID) {
+        // After the commit, before the browser's next task.
+        queueMicrotask(() => {
+          insertInBox("x");
+          opened.resolve(threadId);
+        });
+      }
+    }, [threadId]);
+    return null;
+  };
+  const DocumentChat = () => {
+    const [threadId, setThreadId] = useState(THREAD_ID);
+    return (
+      <>
+        <FileChatOverlay
+          chatThreadId={threadId}
+          draftPersistence={{ status: "idle" }}
+          onNewThread={(next) => {
+            startTransition(() => {
+              setThreadId(next);
+            });
+          }}
+        />
+        <Opened threadId={threadId} />
+      </>
+    );
+  };
+  await openSurface(() => (
+    <DockedChatStackProvider>
+      <DocumentChat />
+    </DockedChatStackProvider>
+  ));
+  await write("Words");
+  const stored = (threadId: ChatThreadId) =>
+    JSON.stringify(
+      useChatDraftStore
+        .getState()
+        .getDraft(getChatThreadKey({ scope: "global", threadId }))?.doc ?? null,
+    );
+  await testing.waitFor(() => expect(stored(THREAD_ID)).toContain("Words"));
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", { name: messages.chat.newChat }),
+  );
+  const next = await opened.promise;
+  await testing.waitFor(() => expect(stored(next)).toContain('"x"'));
+  expect(stored(THREAD_ID)).toContain('"Words"');
+  expect(boxText()).toBe("x");
+});
+
+test.each([
+  { choice: "kept", name: messages.docxReview.keepInReview },
+  { choice: "dismissed", name: messages.common.dismiss },
+])(
+  "/new with a message sends it with its file to the new chat once suggestions are $choice",
+  async ({ name }) => {
+    serve({
+      thread: { type: "new" },
+      answerTurn: async () => await Promise.resolve(answered()),
+    });
+    markChatStartedHere(THREAD_ID);
+    const workspaceId = "00000000-0000-7000-8000-0000000000a2";
+    useReviewStore.getState().appendSuggestions("lease", [
+      {
+        applyMode: null,
+        area: "Spelling",
+        blockId: "b-001",
+        id: "suggestion",
+        origin: "chat",
+        pendingOperation: null,
+        preview: {
+          type: "replaceInBlock",
+          contextBefore: "",
+          before: "x",
+          after: "y",
+          contextAfter: "",
+        },
+        proposalBatchId: "proposal",
+        revisionIds: null,
+        severity: "low",
+        snapshot: null,
+        status: "pending",
+        summary: "Spelling",
+        type: "replaceInBlock",
+        undoHandle: null,
+      },
+    ]);
+    const opened: ChatThreadId[] = [];
+    const FileChat = () => {
+      const [threadId, setThreadId] = useState(THREAD_ID);
+      return (
+        <FileChatOverlay
+          workspaceId={workspaceId}
+          activeFile={{
+            entityId: "lease",
+            fileFieldId: "lease-field",
+            fileName: "Lease.pdf",
+          }}
+          chatThreadId={threadId}
+          draftPersistence={{ status: "idle" }}
+          onNewThread={(next) => {
+            opened.push(next);
+            startTransition(() => {
+              setThreadId(next);
+            });
+          }}
+        />
+      );
+    };
+    await openSurface(
+      () => (
+        <DockedChatStackProvider>
+          <FileChat />
+        </DockedChatStackProvider>
+      ),
+      workspaceId,
+    );
+    await write(`/new ${QUESTION}`);
+    await attachLease();
+    await pressWhenEnabled(() =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    const choose = await testing.screen.findByRole("button", { name });
+    expect(turns).toEqual([]);
+    expect(boxText()).toContain(QUESTION);
+
+    testing.fireEvent.click(choose);
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    await testing.waitFor(() => expect(opened).toHaveLength(1));
+    expect(opened).not.toContain(THREAD_ID);
+    expect(turns.at(0)).toMatchObject({
+      forwardedProps: { threadId: opened.at(0) },
+    });
+    expect(JSON.stringify(turns.at(0))).toContain(QUESTION);
+    expect(JSON.stringify(turns.at(0))).toContain("lease.txt");
+    await testing.waitFor(() => expect(boxText()).toBe(""));
+    expect(useChatDraftStore.getState().draftsByThreadKey).toEqual({});
+  },
+);
 
 const openCard = async () => {
   const chip = await testing.waitFor(() => {
@@ -1235,6 +1386,53 @@ const openTabs = async (panel: (typeof PANELS)[number]["panel"]) => {
     await isShown(id);
   };
 };
+
+test.each(
+  PANELS.flatMap(({ panel }) => [
+    { answer: "read" as const, panel, sent: 1 },
+    { answer: "failed" as const, panel, sent: 0 },
+  ]),
+)(
+  "a message stays with its tab when another one opens before the AI check is $answer ($panel panel)",
+  async ({ answer, panel, sent }) => {
+    const check = Promise.withResolvers<"read" | "failed">();
+    let reads = 0;
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      availability: async () => {
+        reads += 1;
+        return reads === 1 ? "read" : await check.promise;
+      },
+      answerTurn: async () => await Promise.resolve(answered()),
+    });
+    const show = await openTabs(panel);
+    await write(QUESTION);
+    const send = () =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt });
+    await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
+    // The send asks again, and that answer is open while the tab changes.
+    await clients.at(-1)?.invalidateQueries({ refetchType: "none" });
+    testing.fireEvent.click(send());
+    await testing.waitFor(() => expect(reads).toBe(2));
+    await show(NEXT_THREAD_ID);
+    await write(NEXT_QUESTION);
+
+    check.resolve(answer);
+    await testing.waitFor(() => expect(turns).toHaveLength(sent));
+    const kept = () =>
+      JSON.stringify(
+        useChatDraftStore.getState().getDraft(getChatThreadKey(threadRef))
+          ?.doc ?? null,
+      ).includes(QUESTION);
+    await testing.waitFor(() => expect(kept()).toBe(sent === 0));
+    for (const turn of turns) {
+      expect(turn).toMatchObject({ forwardedProps: { threadId: THREAD_ID } });
+      expect(JSON.stringify(turn)).toContain(QUESTION);
+      expect(JSON.stringify(turn)).not.toContain(NEXT_QUESTION);
+    }
+    expect(boxText()).toBe(NEXT_QUESTION);
+  },
+);
 
 test("an uncertain Ask in chat leaves the composer's own draft alone", async () => {
   serve({
