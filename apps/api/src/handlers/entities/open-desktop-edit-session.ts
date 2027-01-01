@@ -34,7 +34,7 @@ import {
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import {
-  type DesktopEditFileType,
+  type EditSessionFileType,
   supportsBrowserEdit,
 } from "@/api/lib/desktop-edit-file-types";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
@@ -99,7 +99,7 @@ type OpenDesktopEditSessionResponse = {
   newerVersionNumber: number | null;
   downloadUrl: string;
   fileName: string;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
   lastCheckpointAt: string | null;
   resumedFromCheckpoint: boolean;
   /** AI suggestions whose text the resumed draft already holds. */
@@ -311,6 +311,7 @@ const readSessionVersions = async (
   const rows = await tx
     .select({
       currentVersionId: entityVersions.id,
+      readOnly: entities.readOnly,
       baseVersionNumber: base.versionNumber,
       newerVersionNumber: sql<
         number | null
@@ -885,6 +886,17 @@ export const openDesktopEditSessionHandler = async function* ({
       const shown = await readShownVersion({ ...shownFile, tx, workspaceId });
       if (own.type === "open") {
         const { session: existingSession, versions } = own;
+        if (versions?.readOnly) {
+          return {
+            value: {
+              error: {
+                code: "forbidden" as const,
+                message: "Desktop edit permission was revoked.",
+                statusCode: 403 as const,
+              },
+            },
+          };
+        }
         // PDF editing begins on the displayed bytes. Never rotate another
         // tab's token or overwrite a checkpoint with that older view.
         if (
@@ -893,7 +905,8 @@ export const openDesktopEditSessionHandler = async function* ({
           existingSession.checkpointUpdatedAt !== null &&
           (shown.type !== "version" ||
             shown.versionId !== versions?.currentVersionId ||
-            shown.versionId === existingSession.baseVersionId)
+            (shown.versionId === existingSession.baseVersionId &&
+              existingSession.tokenExpiresAt > now))
         ) {
           return { value: { error: OLDER_VERSION_ERROR } };
         }

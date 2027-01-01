@@ -12,6 +12,7 @@ import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   desktopEditSessions,
+  entities,
   entityVersions,
   fields,
   workspaces,
@@ -19,7 +20,7 @@ import {
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  type DesktopEditFileType,
+  type EditSessionFileType,
   supportsBrowserEdit,
 } from "@/api/lib/desktop-edit-file-types";
 import {
@@ -46,7 +47,7 @@ type AuthorizedDesktopEditSession = {
   onExpiry: typeof desktopEditSessions.$inferSelect.onExpiry;
   entityId: SafeId<"entity">;
   fileName: string;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
   organizationId: SafeId<"organization">;
   /**
    * Request scope for the session's creator, pinned to the session's
@@ -642,7 +643,11 @@ export const canSessionCreatorStillEdit = async (
   sessionId: SafeId<"desktopEditSession">,
 ) => {
   const session = await readSessionWithCreatorAccess(tx, sessionId);
-  return session?.status === "open" && canWriteWorkspaceEntities(session);
+  return (
+    session?.status === "open" &&
+    session.readOnly === false &&
+    canWriteWorkspaceEntities(session)
+  );
 };
 
 const readSessionWithCreatorAccess = async (
@@ -652,6 +657,7 @@ const readSessionWithCreatorAccess = async (
   const sessions = await tx
     .select({
       entityId: desktopEditSessions.entityId,
+      readOnly: entities.readOnly,
       status: desktopEditSessions.status,
       organizationRole: member.role,
       reachesMatter: memberReachesMatterSql(
@@ -663,6 +669,7 @@ const readSessionWithCreatorAccess = async (
       ),
     })
     .from(desktopEditSessions)
+    .leftJoin(entities, eq(entities.id, desktopEditSessions.entityId))
     .innerJoin(workspaces, eq(desktopEditSessions.workspaceId, workspaces.id))
     .leftJoin(
       member,

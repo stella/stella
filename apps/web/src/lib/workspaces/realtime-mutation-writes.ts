@@ -545,6 +545,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/workspaces/:workspaceId/infosoud/import-agenda",
     },
   ],
+  openBrowserEdit: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/entities/:workspaceId/desktop-edit-sessions/open",
+    },
+  ],
+  finishBrowserEdit: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/desktop-edit-sessions/:sessionId/finalize",
+    },
+  ],
   renameEntity: [
     {
       type: "handler-route",

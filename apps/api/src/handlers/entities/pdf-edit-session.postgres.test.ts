@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,6 +9,7 @@ import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
 
 import { rootDb } from "@/api/db/root";
+import { entities } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import restoreVersion from "@/api/handlers/entities/versions/restore";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -92,7 +94,11 @@ describe.skipIf(!enabled)("browser PDF edit sessions", () => {
           });
           expect(await fixture.read()).toEqual(checkpointed);
 
+          setSystemTime(
+            new Date(checkpointed.session.tokenExpiresAt.getTime() + 1),
+          );
           const resumed = await fixture.open({
+            shownFieldId: document.fieldId,
             as: f.userId,
             onExpiry: "finalize",
           });
@@ -205,6 +211,37 @@ describe.skipIf(!enabled)("browser PDF edit sessions", () => {
       }
     },
   );
+
+  test("a document made read-only keeps its checkpoint private", async () => {
+    const fixture = await prepareEditSession({
+      base: agreement("Rent 100"),
+      mimeType: PDF_MIME_TYPE,
+    });
+    try {
+      const { document, f } = fixture;
+      const request = {
+        as: f.userId,
+        onExpiry: "finalize",
+        shownFieldId: document.fieldId,
+      } as const;
+      const opened = await fixture.open(request);
+      const edit = agreement("Rent 200");
+      const saved = await fixture.save(opened, edit);
+      await rootDb
+        .update(entities)
+        .set({ readOnly: true })
+        .where(eq(entities.id, document.entityId));
+      expect(await fixture.requestOpen(request)).toMatchObject({ code: 403 });
+      expect(
+        await fixture.finish(opened, saved.rotatedSessionToken),
+      ).toMatchObject({ code: 403 });
+      const retained = await fixture.read();
+      expect(retained.storedDraft).toEqual(edit);
+      expect(retained.versions).toEqual([{ id: document.entityVersionId }]);
+    } finally {
+      await fixture.dispose();
+    }
+  });
 
   test("keeps the PDF draft when another version becomes current", async () => {
     const clock = createTestClock();

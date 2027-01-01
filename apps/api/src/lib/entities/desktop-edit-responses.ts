@@ -1,5 +1,5 @@
 import type { SafeId } from "@/api/lib/branded-types";
-import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import type { EditSessionFileType } from "@/api/lib/desktop-edit-file-types";
 import type { DraftSuggestionsResult } from "@/api/lib/docx/suggestion-draft";
 
 /** Every successful checkpoint, including a replay, supplies the next token. */
@@ -24,7 +24,7 @@ export const finalizedReply = ({
 }: {
   entityId: SafeId<"entity">;
   fieldId: SafeId<"field">;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
   versionId: SafeId<"entityVersion">;
   versionNumber: number;
 }) => ({

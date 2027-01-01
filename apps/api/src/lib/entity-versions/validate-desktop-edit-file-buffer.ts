@@ -4,8 +4,8 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
-  DESKTOP_EDIT_FILE_TYPE_CONFIG,
-  type DesktopEditFileType,
+  EDIT_SESSION_FILE_TYPE_CONFIG,
+  type EditSessionFileType,
 } from "@/api/lib/desktop-edit-file-types";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
@@ -23,7 +23,7 @@ export const validateDesktopEditFileBuffer = async ({
 }: {
   buffer: ArrayBuffer;
   checkpointHash?: string | null;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
 }): Promise<ValidateDesktopEditFileBufferResult> => {
   if (fileType === "pdf") {
     if (
@@ -36,7 +36,7 @@ export const validateDesktopEditFileBuffer = async ({
       ? { valid: true }
       : { valid: false, error: "Expected a PDF file" };
   }
-  const config = DESKTOP_EDIT_FILE_TYPE_CONFIG[fileType];
+  const config = EDIT_SESSION_FILE_TYPE_CONFIG[fileType];
 
   try {
     const archive = await loadDocxArchive(buffer);

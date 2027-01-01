@@ -29,7 +29,7 @@ import {
   lockWorkspaceLifecycle,
 } from "@/api/lib/db/aggregate-lock";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
-import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import type { EditSessionFileType } from "@/api/lib/desktop-edit-file-types";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   authorizeDesktopEditCheckpointReplay,
@@ -120,7 +120,7 @@ type CheckpointDesktopEditSessionHandlerProps = {
 type InspectCheckpointOptions = {
   buffer: ArrayBuffer;
   fileName: string;
-  fileType: DesktopEditFileType;
+  fileType: EditSessionFileType;
 };
 
 const inspectCheckpoint = async ({

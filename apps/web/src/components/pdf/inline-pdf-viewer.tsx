@@ -48,6 +48,7 @@ import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { useBrowserEditEvents } from "@/lib/files/use-browser-edit-events";
 import type { Bounds } from "@/lib/pdf/page-editor/content-edit";
 import {
   InlinePageContext,
@@ -194,6 +195,7 @@ const useInlineEditor = ({
     }
     return await save.flush();
   };
+  useBrowserEditEvents(save.live, flush);
   const toggleTools = () => {
     if (locked) {
       return;
@@ -399,7 +401,8 @@ export const InlinePdfViewer = ({
         <PdfDraftConflict
           file={save.recovery.file}
           cancel={save.cancelRecovery}
-          discard={save.discardRecovery}
+          kind={save.recovery.kind}
+          resolve={save.resolveRecovery}
         />
       )}
       <AlertDialog
@@ -644,11 +647,13 @@ export const InlinePdfViewer = ({
 const PdfDraftConflict = ({
   file,
   cancel,
-  discard,
+  kind,
+  resolve,
 }: {
+  kind: "diverged" | "interrupted";
   file: File;
   cancel: () => void;
-  discard: () => Promise<void>;
+  resolve: () => Promise<void>;
 }) => {
   const t = useTranslations();
   return (
@@ -662,9 +667,14 @@ const PdfDraftConflict = ({
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("folio.versionConflictTitle")}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {kind === "diverged"
+              ? t("folio.versionConflictTitle")
+              : t("folio.unsavedCopyKeptTitle")}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            {t("folio.unsentNewerVersion")} {t("folio.unsavedCopyPrivate")}
+            {kind === "diverged" && t("folio.unsentNewerVersion")}{" "}
+            {t("folio.unsavedCopyPrivate")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -688,10 +698,12 @@ const PdfDraftConflict = ({
             ]}
             main={
               <Button
-                variant="destructive"
-                onClick={() => detached(discard(), "pdf.discard-recovery")}
+                variant={kind === "diverged" ? "destructive" : "default"}
+                onClick={() => detached(resolve(), "pdf.resolve-recovery")}
               >
-                {t("folio.discardChanges")}
+                {kind === "diverged"
+                  ? t("folio.discardChanges")
+                  : t("workspaces.pdf.pageEditor.saveVersion")}
               </Button>
             }
           />

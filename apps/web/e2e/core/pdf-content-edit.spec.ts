@@ -22,8 +22,8 @@ const EDITED = "Rent 210";
 const REVISED = "Rent 300";
 
 const checkpointRoute = /\/desktop-edit-sessions\/[^/]+\/checkpoint$/u;
-const awaitCheckpoint = (page: Page) =>
-  page.waitForResponse(
+const awaitCheckpoint = async (page: Page) =>
+  await page.waitForResponse(
     (response) =>
       response.ok() &&
       response.request().method() === "POST" &&
@@ -189,7 +189,7 @@ test(
     await draft.press("Enter");
     await opened;
     const firstCheckpoint = new URL((await first).url()).pathname;
-    const history = () => readDocumentHistory(request, historyPath);
+    const history = async () => await readDocumentHistory(request, historyPath);
     expect((await history()).versions).toHaveLength(1);
 
     const editedLine = inspector

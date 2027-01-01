@@ -37,6 +37,7 @@ const source = {
 test("autosaves the latest edit, retries a receipt without writing twice and pins subsequent undo to its saved version", async () => {
   const bases: unknown[] = [];
   const uploaded: number[][] = [];
+  let expire = false;
   let readbackAvailable = false;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -64,6 +65,16 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
         return new Response(null, { status: 204 });
       }
       if (path.endsWith("/checkpoint")) {
+        if (expire) {
+          expire = false;
+          return Response.json(
+            {
+              code: "desktop_edit_session_token_expired",
+              message: "Session expired",
+            },
+            { status: 401 },
+          );
+        }
         const form = init?.body;
         if (!(form instanceof FormData)) {
           return panic("Missing checkpoint");
@@ -153,5 +164,14 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
     fieldId: id(32),
     versionId: id(12),
   });
+  expect(hook.result.current.dirty).toBe(false);
+  expire = true;
+  hook.rerender({ ...props, currentVersionId: id(12) });
+  act(() => hook.result.current.commit(Uint8Array.of(3)));
+  await act(async () => expect(await hook.result.current.flush()).toBe(false));
+  expect(hook.result.current.dirty).toBe(true);
+  await act(async () => expect(await hook.result.current.flush()).toBe(true));
+  expect(bases).toEqual([source.fieldId, id(31), id(32), id(32)]);
+  expect(uploaded).toEqual([[2], [1], [3]]);
   expect(hook.result.current.dirty).toBe(false);
 });
