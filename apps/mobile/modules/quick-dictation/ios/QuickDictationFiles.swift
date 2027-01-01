@@ -12,13 +12,13 @@ enum QuickDictationFiles {
 
   private static let settings: [String: Any] = [
     AVFormatIDKey: kAudioFormatMPEG4AAC,
-    AVSampleRateKey: 16_000,
+    AVSampleRateKey: 16000,
     AVNumberOfChannelsKey: 1,
-    AVEncoderBitRateKey: 32_000,
+    AVEncoderBitRateKey: 32000,
     AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
   ]
 
-  static var folder: URL {
+  private static var folder: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("QuickDictation", isDirectory: true)
   }
@@ -28,7 +28,10 @@ enum QuickDictationFiles {
   }
 
   static func recordPiece(_ id: UUID, index: Int) throws -> AVAudioRecorder {
-    let url = folder.appendingPathComponent(String(format: "piece-\(id.uuidString)-%03d.m4a", index))
+    let url = folder.appendingPathComponent(String(
+      format: "piece-\(id.uuidString)-%03d.m4a",
+      index
+    ))
     let recorder = try AVAudioRecorder(url: url, settings: settings)
     recorder.isMeteringEnabled = true
     guard recorder.record() else {
@@ -49,8 +52,9 @@ enum QuickDictationFiles {
   static let pendingRemoval = "app.stll.quick-dictation.pendingRemoval"
 
   static func finishedMarker() -> FinishedMarker? {
-    guard !UserDefaults.standard.bool(forKey: pendingRemoval) else { return nil }
-    guard let data = try? Data(contentsOf: marker) else {
+    guard !UserDefaults.standard.bool(forKey: pendingRemoval),
+          let data = try? Data(contentsOf: marker)
+    else {
       return nil
     }
     return try? JSONDecoder().decode(FinishedMarker.self, from: data)
@@ -60,6 +64,10 @@ enum QuickDictationFiles {
     if let data = try? JSONEncoder().encode(value) {
       try? data.write(to: marker, options: .atomic)
     }
+  }
+
+  static func createFolder() throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   }
 
   static func removeFolder() throws {
@@ -84,11 +92,11 @@ enum QuickDictationMicrophone {
   static func access() -> Access {
     switch AVAudioApplication.shared.recordPermission {
     case .granted:
-      return .granted
+      .granted
     case .undetermined:
-      return .undecided
+      .undecided
     default:
-      return .denied
+      .denied
     }
   }
 

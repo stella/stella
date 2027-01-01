@@ -167,7 +167,10 @@ public final class QuickDictationSession {
         try? QuickDictationFiles.removeFolder()
       }
     } else if let pieces = try? QuickDictationFiles.pieces(), !pieces.isEmpty {
-      QuickDictationFiles.writeMarker(QuickDictationFiles.FinishedMarker(startedAt: now, finishedAt: now))
+      QuickDictationFiles.writeMarker(QuickDictationFiles.FinishedMarker(
+        startedAt: now,
+        finishedAt: now
+      ))
     }
   }
 
@@ -196,7 +199,7 @@ public final class QuickDictationSession {
       let audio = AVAudioSession.sharedInstance()
       try audio.setCategory(.record, mode: .default)
       try audio.setActive(true)
-      try FileManager.default.createDirectory(at: QuickDictationFiles.folder, withIntermediateDirectories: true)
+      try QuickDictationFiles.createFolder()
       let recorder = try QuickDictationFiles.recordPiece(expected, index: 0)
       recording = Recording(
         configuration: configuration,
@@ -250,7 +253,7 @@ public final class QuickDictationSession {
     }
     let quietSinceMs = current.quietSinceMs ?? pieceMs
     current.quietSinceMs = quietSinceMs
-    if pieceMs - quietSinceMs >= rules.pauseMs && pieceMs >= rules.minimumMs {
+    if pieceMs - quietSinceMs >= rules.pauseMs, pieceMs >= rules.minimumMs {
       cut(current, pieceMs: pieceMs)
     }
   }
