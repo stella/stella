@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { containedEventHandler } from "../../hooks/use-contained-handler";
 import { focusUnlessWriting, SPEECH_TO_FIELD } from "../../lib/editable-target";
 import { Button } from "../button";
+import { DestructiveConfirm } from "../destructive-confirm-dialog";
 import { Input } from "../input";
 import { Textarea } from "../textarea";
 
@@ -38,6 +39,17 @@ const PLACES: Record<string, ReactNode> = {
     </div>
   ),
   button: <Button>Send</Button>,
+  dialog: (
+    <DestructiveConfirm
+      cancelLabel="Cancel"
+      confirmLabel="Delete rate table"
+      describeFailure={() => "Not deleted"}
+      onConfirm={() => "done"}
+      onOpenChange={() => undefined}
+      open
+      title="Delete the rate table?"
+    />
+  ),
 };
 
 const place = new URLSearchParams(location.search).get("place") ?? "input";

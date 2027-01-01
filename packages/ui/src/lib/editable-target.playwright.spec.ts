@@ -51,6 +51,18 @@ test("a running dictation keeps the focus on its own controls @webkit", async ({
   await expect(page.getByRole("button", { name: "Stop" })).toBeFocused();
 });
 
+test("a question behind an open dialog leaves the focus in it @webkit", async ({
+  page,
+}) => {
+  await open(page, "dialog");
+  const cancel = page.getByRole("button", { name: "Cancel" });
+  await cancel.focus();
+  await ask(page);
+  // The dialog hides the page behind it from assistive technology.
+  await expect(page.getByText("Allow 1")).toBeVisible();
+  await expect(cancel).toBeFocused();
+});
+
 test("otherwise the question takes the focus, once @webkit", async ({
   page,
 }) => {

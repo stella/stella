@@ -19,6 +19,12 @@ const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { Input } = await import("@stll/ui/input");
 const { Textarea } = await import("@stll/ui/textarea");
+const { DestructiveConfirm } =
+  await import("@stll/ui/destructive-confirm-dialog");
+const { Menu, MenuItem, MenuPopup, MenuTrigger } =
+  await import("@stll/ui/menu");
+const { Collapsible, CollapsiblePanel } = await import("@stll/ui/collapsible");
+const { Dialog, DialogPopup, DialogTitle } = await import("@stll/ui/dialog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 const { ConversationContent, ConversationScrollProvider } =
@@ -670,6 +676,131 @@ test("a chat closed before it gave the focus gives none", async () => {
   const close = open();
   await settled();
   expect(document.activeElement).toBe(card);
+  close();
+});
+
+const askingBox = (question: string | null) => (
+  <div data-testid="chat">
+    <span aria-live="polite" />
+    {question !== null && (
+      <div {...awaitsReader({ id: question, label: question }, "")} />
+    )}
+  </div>
+);
+
+const CONFIRM = (isOpen: boolean) => (
+  <DestructiveConfirm
+    cancelLabel="Cancel"
+    confirmLabel="Delete rate table"
+    describeFailure={() => "Not deleted"}
+    onConfirm={() => "done"}
+    onOpenChange={() => undefined}
+    open={isOpen}
+    title="Delete the rate table?"
+  />
+);
+const MENU = (isOpen: boolean) => (
+  <Menu open={isOpen}>
+    <MenuTrigger>{messages.common.more}</MenuTrigger>
+    <MenuPopup>
+      <MenuItem>{messages.common.add}</MenuItem>
+    </MenuPopup>
+  </Menu>
+);
+
+for (const { layer, name, item, role } of [
+  { layer: CONFIRM, name: "confirm dialog", item: "Cancel", role: "button" },
+  {
+    layer: MENU,
+    name: "menu",
+    item: messages.common.add,
+    role: "menuitem",
+  },
+] as const) {
+  for (const isHeld of [true, false]) {
+    test(`a question behind an open ${name} leaves the focus alone, held in it: ${isHeld}`, async () => {
+      const page = (isOpen: boolean, question: string | null) => (
+        <>
+          {askingBox(question)}
+          {layer(isOpen)}
+        </>
+      );
+      const view = render(page(true, null));
+      const close = giveFocusToQuestions({
+        content: view.getByTestId("chat"),
+        showsQuestion: () => true,
+      });
+      const inside = await screen.findByRole(role, { name: item });
+      act(() => inside.focus());
+      if (!isHeld) {
+        act(() => inside.blur());
+      }
+      await settled();
+      const before = document.activeElement;
+
+      view.rerender(page(true, "First"));
+      await settled();
+      expect(document.activeElement).toBe(before);
+
+      // It closes in the commit that shows the next question, and still fades.
+      view.rerender(page(false, "Second"));
+      await settled();
+      expect(document.activeElement).toBe(
+        view.getByRole("group", { name: "Second" }),
+      );
+      close();
+    });
+  }
+}
+
+test("a list in an open section of the page covers no question", async () => {
+  const page = (question: string | null) => (
+    <>
+      {askingBox(question)}
+      <Collapsible open>
+        <CollapsiblePanel>
+          <div role="listbox" tabIndex={0} />
+        </CollapsiblePanel>
+      </Collapsible>
+    </>
+  );
+  const view = render(page(null));
+  const close = giveFocusToQuestions({
+    content: view.getByTestId("chat"),
+    showsQuestion: () => true,
+  });
+  act(() => screen.getByRole("listbox").focus());
+  await settled();
+  view.rerender(page("First"));
+  await settled();
+  expect(document.activeElement).toBe(
+    view.getByRole("group", { name: "First" }),
+  );
+  close();
+});
+
+test("a question of a chat inside the open dialog takes the focus", async () => {
+  const page = (question: string | null) => (
+    <Dialog open>
+      <DialogPopup>
+        <DialogTitle>{messages.common.name}</DialogTitle>
+        <button type="button">{messages.common.add}</button>
+        {askingBox(question)}
+      </DialogPopup>
+    </Dialog>
+  );
+  const view = render(page(null));
+  const close = giveFocusToQuestions({
+    content: await screen.findByTestId("chat"),
+    showsQuestion: () => true,
+  });
+  act(() => screen.getByRole("button", { name: messages.common.add }).focus());
+  await settled();
+  view.rerender(page("First"));
+  await settled();
+  expect(document.activeElement).toBe(
+    screen.getByRole("group", { name: "First" }),
+  );
   close();
 });
 
