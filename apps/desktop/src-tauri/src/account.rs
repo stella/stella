@@ -2150,13 +2150,21 @@ pub(crate) async fn prepare_browser_connection(
   let has_link = crate::keychain::get_account_connection().await?.is_some();
   // With nothing linked there is nothing to switch from, so a switch is an
   // ordinary connection.
+  let held = BrowserConnection::held_key(
+    shared_browser_connection()
+      .lock()
+      .map_err(with_cause_logged("Desktop connection is unavailable"))?
+      .as_ref(),
+    monotonic_now(),
+  );
   let key = match intent {
     LinkIntent::Switch if has_link => {
       ChallengeKey::Switch(crate::device_proof::FreshDeviceKey::generate(algorithm)?)
     }
-    LinkIntent::Switch | LinkIntent::Connect => {
-      ChallengeKey::Stored(crate::device_proof::prepare(has_link, algorithm).await?)
-    }
+    LinkIntent::Switch | LinkIntent::Connect => ChallengeKey::Stored(match held {
+      Some(key) => key,
+      None => crate::device_proof::prepare(has_link, algorithm).await?,
+    }),
   };
   let (connection, url) =
     new_browser_connection_with_key(&api_base_url, &web_origin, key, monotonic_now())?;
@@ -2169,11 +2177,7 @@ fn reserve_browser_connection(
   now: std::time::Duration,
 ) -> ConnectionStart {
   if let Some(current) = pending.as_ref()
-    && now < current.expires_at
-    && matches!(
-      current.redemption,
-      LinkRedemption::Waiting { .. } | LinkRedemption::Redeeming
-    )
+    && current.is_open(now)
   {
     if current.api_base_url != connection.api_base_url {
       return ConnectionStart::DifferentOriginPending;
@@ -2634,6 +2638,28 @@ struct PendingRedemption {
 }
 
 impl BrowserConnection {
+  /// Whether this request still waits for approval or redeems; a later one
+  /// cannot replace it until then.
+  fn is_open(&self, now: std::time::Duration) -> bool {
+    now < self.expires_at
+      && matches!(
+        self.redemption,
+        LinkRedemption::Waiting { .. } | LinkRedemption::Redeeming
+      )
+  }
+
+  /// The stored device key an open request will link with. Until it ends, no
+  /// other request may replace that key.
+  fn held_key(
+    pending: Option<&Self>,
+    now: std::time::Duration,
+  ) -> Option<crate::device_proof::DeviceKey> {
+    match pending.filter(|connection| connection.is_open(now))?.key {
+      ChallengeKey::Stored(ref key) => Some(key.clone()),
+      ChallengeKey::Switch(_) | ChallengeKey::Reconnect(..) => None,
+    }
+  }
+
   fn claim(
     &mut self,
     correlation_id: &str,
@@ -5121,6 +5147,31 @@ mod tests {
         "{status} {content_type}"
       );
     }
+  }
+
+  #[test]
+  fn an_open_link_request_keeps_its_stored_key() {
+    let key = crate::device_proof::DeviceKey::fixture();
+    let now = monotonic_now();
+    let (mut connection, _) = new_browser_connection_with_key(
+      "https://api.stll.app",
+      "https://my.stll.app",
+      ChallengeKey::Stored(key.clone()),
+      now,
+    )
+    .unwrap();
+    let held = |connection: &BrowserConnection, now| {
+      BrowserConnection::held_key(Some(connection), now)
+        .map(|key| key.thumbprint().unwrap())
+    };
+    let jkt = Some(key.thumbprint().unwrap());
+    assert_eq!(held(&connection, now), jkt);
+    assert_eq!(held(&connection, connection.expires_at), None);
+    connection.redemption = LinkRedemption::Redeeming;
+    assert_eq!(held(&connection, now), jkt);
+    connection.redemption = LinkRedemption::Failed(DesktopLinkFailure::Declined);
+    assert_eq!(held(&connection, now), None);
+    assert!(BrowserConnection::held_key(None, now).is_none());
   }
 
   #[test]
