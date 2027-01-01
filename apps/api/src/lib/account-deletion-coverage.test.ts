@@ -72,6 +72,9 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     onDelete: "set null",
     note: "The firm retains its key and attribution to the anonymized account. Deleting the user row clears the actor.",
   },
+  // `user_files.author_user_id` is the same case. It has no entry because a
+  // deletion step covers that table: the step deletes files by uploader and by
+  // thread, so a file in somebody else's copy stays too.
   {
     table: "chat_messages",
     column: "author_user_id",

@@ -8,9 +8,11 @@ import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
+import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
+import { user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -44,7 +46,12 @@ import {
 import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
 import { decideChatTurnPlace } from "@/api/handlers/chat/turn-place";
 import type { PersistedChatMessageContent } from "@/api/handlers/chat/types";
+import readUserFileContent from "@/api/handlers/user-files/read-content";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import {
+  deleteChatThreadsAndFileLinks,
+  deleteUserFiles,
+} from "@/api/lib/account-deletion-steps";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
@@ -65,6 +72,7 @@ import {
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileThumbnailKey } from "@/api/lib/file-key";
+import { runWithContentDeliveryScope } from "@/api/lib/files/content-delivery";
 import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
 import {
   type copyOrganizationFile,
@@ -74,16 +82,25 @@ import {
 import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   COMMIT_FAULTS,
   withCommitFault,
 } from "@/api/tests/helpers/commit-faults";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  createTestOrgAISettingsGetter,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -155,6 +172,7 @@ let ids: TestIds;
 let safeDb: SafeDb;
 let fakeS3: FakeS3;
 const seededThreadIds: SafeId<"chatThread">[] = [];
+const seededUserIds: SafeId<"user">[] = [];
 
 const scopedFor = ({
   organizationId,
@@ -211,6 +229,9 @@ afterAll(async () => {
     await testDb
       .delete(chatThreads)
       .where(inArray(chatThreads.id, seededThreadIds));
+  }
+  if (seededUserIds.length > 0) {
+    await testDb.delete(user).where(inArray(user.id, seededUserIds));
   }
   await releaseRlsFixture();
 });
@@ -789,6 +810,116 @@ test("copies an attachment another member uploaded to the thread", async () => {
   expect(fakeS3.objects.has(`${BUCKET}/${file.s3Key}`)).toBe(true);
   const [ask] = await readMessages(newThreadId);
   expect(JSON.stringify(ask?.content)).toContain(toUserFileUrl(file.id));
+});
+
+test("a co-worker's copy keeps its words and its file once their author's account is deleted", async () => {
+  const authorId = mintAuthProviderId<"user">();
+  const authorName = "Author of the copied words";
+  seededUserIds.push(authorId);
+  await testDb.insert(user).values({
+    id: authorId,
+    name: authorName,
+    email: `${authorId}@example.test`,
+  });
+  const source = await seedThread({
+    texts: ["See the exhibit", "Reviewed"],
+    userId: authorId,
+    withAttachment: true,
+  });
+  await testDb.insert(chatThreadShares).values({
+    threadId: source.threadId,
+    organizationId: ids.orgA,
+    targetKind: "member",
+    userId: ids.userA1,
+    role: "cowork",
+    invitedByUserId: authorId,
+  });
+  const newThreadId = createSafeId<"chatThread">();
+  seededThreadIds.push(newThreadId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    ),
+  );
+  const attribution = { origin: "copied", authorUserId: authorId } as const;
+  await testDb
+    .update(chatMessages)
+    .set(attribution)
+    .where(eq(chatMessages.threadId, newThreadId));
+  const copiedFiles = await testDb
+    .update(userFiles)
+    .set(attribution)
+    .where(eq(userFiles.threadId, newThreadId))
+    .returning({ id: userFiles.id });
+  const copiedFile = copiedFiles.at(0) ?? panic("The copy must hold the file");
+
+  const readCopy = async () => {
+    const response = await getMessages.handler(messagesContext(newThreadId));
+    if ("code" in response) {
+      throw new TypeError(`get-messages failed: ${JSON.stringify(response)}`);
+    }
+    return { messages: response.messages, answer: JSON.stringify(response) };
+  };
+  const openFile = async (fileId: SafeId<"userFile">) =>
+    await runWithContentDeliveryScope(
+      { type: "audited" },
+      async () =>
+        await readUserFileContent.handler(
+          createTestHandlerContext<
+            Parameters<typeof readUserFileContent.handler>[0]
+          >({
+            params: { fileId },
+            query: { delivery: LINK_DELIVERY.redirect },
+            audit: async () => {},
+            safeDb,
+            scopedDb: NO_DB,
+            session: { activeOrganizationId: ids.orgA },
+            user: { id: ids.userA1 },
+          }),
+        ),
+    );
+  const before = await readCopy();
+
+  const s3KeysToDelete: string[] = [];
+  await testDb.transaction(async (driverTx) => {
+    const erased = {
+      tx: testTransaction(driverTx),
+      currentUserId: authorId,
+    };
+    await openAccountDeletion({
+      tx: erased.tx,
+      organizationIds: [ids.orgA],
+      userId: authorId,
+    });
+    await deleteUserFiles({ ...erased, s3KeysToDelete });
+    await deleteChatThreadsAndFileLinks(erased);
+  });
+  for (const key of s3KeysToDelete) {
+    fakeS3.objects.delete(`${BUCKET}/${key}`);
+  }
+
+  // The author's own thread and file are gone, in the database and in storage.
+  const attachment = source.attachment ?? panic("The source must hold a file");
+  expect(await readFork(source.threadId)).toBeUndefined();
+  expect(fakeS3.objects.has(`${BUCKET}/${attachment.s3Key}`)).toBe(false);
+  expect(await openFile(attachment.fileId)).toMatchObject({ code: 404 });
+
+  const after = await readCopy();
+  expect(after.messages).toEqual(before.messages);
+  expect(after.answer).not.toContain(authorId);
+  expect(after.answer).not.toContain(authorName);
+  const opened = await openFile(copiedFile.id);
+  const location =
+    opened instanceof Response ? opened.headers.get("Location") : null;
+  const stored = await fetch(
+    location ?? panic("The copied file must answer a storage link"),
+    { signal: AbortSignal.timeout(5000) },
+  );
+  expect(await stored.text()).toBe("source-bytes");
 });
 
 test("a retried fork returns the existing copy instead of duplicating it", async () => {
