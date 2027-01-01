@@ -4,7 +4,12 @@ import { Result } from "better-result";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
 import { getCoreTranslator } from "@/i18n/translator";
-import { type PageNotice, pageNotices } from "@/lib/account/page-notices";
+import {
+  hasNoticePlace,
+  type PageNotice,
+  pageNotices,
+} from "@/lib/account/page-notices";
+import { installStepWait } from "@/lib/account/step-wait";
 import { APIError } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import {
@@ -58,17 +63,6 @@ const unansweredBy = (error: unknown): "connection" | "server" | null => {
   return error.status >= SERVER_ERROR ? "server" : null;
 };
 
-let noticePlaces = 0;
-
-/** A page is on screen and has room for the notice. A step only waits where
- *  the person sees that it does. */
-export const offerNoticePlace = () => {
-  noticePlaces += 1;
-  return () => {
-    noticePlaces -= 1;
-  };
-};
-
 /** What the open page holds, and the question it asks before it goes. */
 type OpenPage = {
   /** Whether the step that waits goes to another page at all. */
@@ -79,10 +73,9 @@ type OpenPage = {
 };
 let openPage: OpenPage | undefined;
 
-/** Told by the router once it runs in the browser. */
-export const connectOpenPage = (page: OpenPage): void => {
-  openPage = page;
-};
+/** Steps whose page the person has agreed to leave. Both guards of a step
+ *  share its signal, so the second does not ask again. */
+const leftPages = new WeakSet<AbortSignal>();
 
 const showStep = (notice: PageNotice) => pageNotices.setState({ step: notice });
 
@@ -134,7 +127,7 @@ const askUntilAnswered = async <T>(
     });
     signal.throwIfAborted();
     const reason = answer.isErr() ? unansweredBy(answer.error) : null;
-    if (reason === null || noticePlaces === 0) {
+    if (reason === null || !hasNoticePlace()) {
       // The guard gets the check's own failure, a redirect included.
       return await asked;
     }
@@ -191,12 +184,11 @@ export const holdStepUntilAnswered = async <T>(
 ): Promise<T> => {
   // Replaced before it began: nothing would take its notice away again.
   signal.throwIfAborted();
-  if (noticePlaces === 0) {
+  if (!hasNoticePlace()) {
     return await check();
   }
   const t = getCoreTranslator();
   const step = { hasWaited: false, hasTyped: false };
-  let mayLeave = false;
   const ended = new AbortController();
   onTyping(() => {
     step.hasTyped = true;
@@ -217,7 +209,8 @@ export const holdStepUntilAnswered = async <T>(
   };
   const worksOnPage = () =>
     openPage?.isLeft() !== false &&
-    (step.hasTyped || (!mayLeave && openPage?.holdsWork() === true));
+    (step.hasTyped ||
+      (!leftPages.has(signal) && openPage?.holdsWork() === true));
   try {
     for (;;) {
       const answer = await askUntilAnswered(check, signal, onUnanswered);
@@ -227,10 +220,14 @@ export const holdStepUntilAnswered = async <T>(
       }
       await openedByPerson(signal);
       step.hasTyped = false;
-      mayLeave = (await openPage?.askToLeave()) ?? true;
+      const mayLeave = (await openPage?.askToLeave()) ?? true;
       signal.throwIfAborted();
-      // Kept: the page stays, and the offer with it.
-      step.hasTyped ||= !mayLeave;
+      if (mayLeave) {
+        leftPages.add(signal);
+      } else {
+        // Kept: the page stays, and the offer with it.
+        step.hasTyped = true;
+      }
     }
   } finally {
     signal.removeEventListener("abort", stop);
@@ -239,4 +236,10 @@ export const holdStepUntilAnswered = async <T>(
       stop();
     }
   }
+};
+
+/** Lets steps wait from now on, told of the open page by the router. */
+export const connectOpenPage = (page: OpenPage): void => {
+  openPage = page;
+  installStepWait(holdStepUntilAnswered);
 };

@@ -1,7 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { memberSessionFor } from "@/lib/account/auth-session.test-fixtures";
 import { sessionOptions } from "@/lib/auth-query-options";
@@ -41,6 +42,7 @@ const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
 const { askAgainAfterWait } = await import("@/lib/account/page-leave-check");
 const { createAppQueryClient } = await import("@/lib/react-query");
+const { getRouter } = await import("@/router");
 const { Route: rootRoute } = await import("@/routes/__root");
 
 initializeBrowserPresentationPrefs(
@@ -94,6 +96,14 @@ const pages = ["first", "next"].map((name) =>
 
 type SessionRead = () => Promise<Response>;
 
+const { defaultPendingComponent, defaultPendingMinMs, defaultPendingMs } =
+  getRouter().options;
+const appPending = {
+  defaultPendingComponent,
+  defaultPendingMinMs,
+  defaultPendingMs,
+};
+
 const openApp = async () => {
   const member = memberSessionFor({ userId: "user-1", locale: "en" });
   const signedIn: SessionRead = async () =>
@@ -127,6 +137,8 @@ const openApp = async () => {
       queryClient,
       routeErrorLifecycle: createRouteErrorLifecycleController(noopAnalytics),
     },
+    // As the app has them: its placeholder takes a page's place after a while.
+    ...appPending,
     history: createMemoryHistory({ initialEntries: ["/first"] }),
     isServer: false,
     routeTree: rootRoute.addChildren([frame.addChildren(pages)]),
@@ -320,5 +332,27 @@ test("what is typed while a step waits is asked about before the next page opens
     expect(asked).toBe(2);
   } finally {
     unblock();
+  }
+});
+
+test("the placeholder never takes the open page's place while the check hangs", async () => {
+  const { expectTypedText, openNextPage, server } = await openWithTypedText();
+  expect(appPending.defaultPendingMs).toBeGreaterThan(0);
+  expect(appPending.defaultPendingComponent).toBeDefined();
+  server.session = async () => await Promise.withResolvers<Response>().promise;
+  jest.useFakeTimers();
+  try {
+    await openNextPage();
+    for (const seconds of [5, 7]) {
+      await act(async () => {
+        jest.advanceTimersByTime(seconds * 1000);
+        await Promise.resolve();
+      });
+      expectTypedText();
+      expect(isShown("The first page")).toBe(true);
+      expect(isShown("The next page")).toBe(false);
+    }
+  } finally {
+    restoreRealTimers();
   }
 });

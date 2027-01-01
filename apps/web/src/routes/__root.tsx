@@ -60,7 +60,6 @@ import {
   pageDocumentLanguage,
   resolveDocumentLanguage,
 } from "@/i18n/page-language";
-import { holdStepUntilAnswered } from "@/lib/account/held-step";
 import { loadMcpHandoff, pendingHandoffPath } from "@/lib/account/mcp-handoff";
 import { sweepStaleRedirectRequests } from "@/lib/account/mcp-oauth-redirect-storage";
 import { claimPageForSession } from "@/lib/account/page-document-install";
@@ -69,6 +68,7 @@ import {
   getBrowserPresentationPrefs,
   PresentationPrefsProvider,
 } from "@/lib/account/presentation-prefs/provider";
+import { waitForAnswer } from "@/lib/account/step-wait";
 import type { AnalyticsValue } from "@/lib/analytics/provider";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 import { RouteErrorLifecycleProvider } from "@/lib/analytics/route-error-lifecycle-context";
@@ -169,7 +169,7 @@ export const Route = createRootRouteWithContext<{
       });
     await (preload
       ? checkVisitor()
-      : holdStepUntilAnswered(checkVisitor, abortController.signal));
+      : waitForAnswer(checkVisitor, abortController.signal));
     return {
       presentationPrefs: await loadDocumentPresentation(context.queryClient),
     };

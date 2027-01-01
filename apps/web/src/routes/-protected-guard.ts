@@ -12,7 +12,7 @@ import {
   markAuthBootstrapQueryOwner,
 } from "@/lib/account/auth-query-owner";
 import { stashDesktopAccountLink } from "@/lib/account/desktop-account-link-stash";
-import { holdStepUntilAnswered } from "@/lib/account/held-step";
+import { waitForAnswer } from "@/lib/account/step-wait";
 import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
@@ -59,7 +59,7 @@ export const guardProtectedStep = async ({
   const check = async () => await loadProtectedContext(args);
   return preload || cause !== "stay"
     ? await check()
-    : await holdStepUntilAnswered(check, abortController.signal);
+    : await waitForAnswer(check, abortController.signal);
 };
 
 /**

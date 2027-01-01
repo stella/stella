@@ -110,9 +110,9 @@ const { Dialog } = await import("@stll/ui/dialog");
 const { Form } = await import("@stll/ui/form");
 const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { sendPageMove } = await import("@/lib/account/page-document");
-const { holdStepUntilAnswered, offerNoticePlace } =
-  await import("@/lib/account/held-step");
-const { pageNotices } = await import("@/lib/account/page-notices");
+const { holdStepUntilAnswered } = await import("@/lib/account/held-step");
+const { offerNoticePlace, pageNotices } =
+  await import("@/lib/account/page-notices");
 const { installSessionChangeListener } =
   await import("@/lib/account/session-change-listener");
 const { SESSION_CHANGE } = await import("@/lib/account/session-signal");

@@ -33,3 +33,16 @@ export const pageNotices = createStore<Notices>(() => ({
   twoFactor: null,
   step: null,
 }));
+
+let noticePlaces = 0;
+
+/** A page is on screen and has room for the notice. A step only waits where
+ *  the person sees that it does. */
+export const offerNoticePlace = () => {
+  noticePlaces += 1;
+  return () => {
+    noticePlaces -= 1;
+  };
+};
+
+export const hasNoticePlace = (): boolean => noticePlaces > 0;

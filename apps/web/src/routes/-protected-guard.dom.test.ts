@@ -14,8 +14,9 @@ const { hasCurrentAuthQueryOwner } =
   await import("@/lib/account/auth-query-owner");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
-const { offerNoticePlace } = await import("@/lib/account/held-step");
-const { pageNotices } = await import("@/lib/account/page-notices");
+const { connectOpenPage } = await import("@/lib/account/held-step");
+const { offerNoticePlace, pageNotices } =
+  await import("@/lib/account/page-notices");
 const { guardProtectedStep, loadProtectedContext } =
   await import("@/routes/-protected-guard");
 const { requireProfessionalUseForSignedInRoute } =
@@ -498,6 +499,11 @@ describe("signed-in route guard", () => {
         defaultOptions: { queries: { retry: false } },
       });
       queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+      connectOpenPage({
+        isLeft: () => true,
+        holdsWork: () => false,
+        askToLeave: async () => await Promise.resolve(true),
+      });
       const leave = offerNoticePlace();
       const fetch = spyOn(globalThis, "fetch").mockImplementation(
         Object.assign(

@@ -14,9 +14,10 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/first" });
 
-const { holdStepUntilAnswered, offerNoticePlace } =
+const { connectOpenPage, holdStepUntilAnswered } =
   await import("@/lib/account/held-step");
-const { pageNotices } = await import("@/lib/account/page-notices");
+const { offerNoticePlace, pageNotices } =
+  await import("@/lib/account/page-notices");
 const { APIError } = await import("@/lib/errors/api");
 
 afterAll(async () => {
@@ -135,6 +136,46 @@ test("somebody who typed meanwhile opens the page themselves, after a new check"
   expect(asked).toBe(2);
   pageNotices.getState().step?.action?.onClick();
   expect(await outcome).toEqual({ status: "fulfilled", value: "answer 3" });
+});
+
+test("who agreed to leave for the first of two checks is not asked for the second", async () => {
+  let questions = 0;
+  connectOpenPage({
+    isLeft: () => true,
+    holdsWork: () => true,
+    askToLeave: async () => {
+      questions += 1;
+      return await Promise.resolve(true);
+    },
+  });
+  const { signal } = new AbortController();
+  const waitOnce = () => {
+    let asked = 0;
+    return holdStepUntilAnswered(async () => {
+      asked += 1;
+      return await (asked === 1 ? refuse(503)() : Promise.resolve("in"));
+    }, signal);
+  };
+  try {
+    const first = waitOnce();
+    await settle();
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    pageNotices.getState().step?.action?.onClick();
+    expect(await first).toBe("in");
+
+    const second = waitOnce();
+    await settle();
+    jest.advanceTimersByTime(60_000);
+    expect(await second).toBe("in");
+    expect(questions).toBe(1);
+  } finally {
+    connectOpenPage({
+      isLeft: () => true,
+      holdsWork: () => false,
+      askToLeave: async () => await Promise.resolve(true),
+    });
+  }
 });
 
 test("five attempts run by themselves, then only the person's own", async () => {
