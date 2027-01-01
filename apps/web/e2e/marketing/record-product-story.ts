@@ -613,7 +613,11 @@ const scenes = [
     path: ({ agent }) => agent,
     durationSeconds: 5.5,
     prepare: async (page) => {
-      await page.getByText(MARKETING_AGENT_FIRST_QUESTION).first().waitFor();
+      await page
+        .getByText(MARKETING_AGENT_FIRST_QUESTION)
+        .filter({ visible: true })
+        .first()
+        .waitFor();
       // Every answer, citation, the generated view and the recap have
       // painted, and the final turn (question, cited lead-in, view) is
       // framed at the top of the transcript.
