@@ -102,7 +102,7 @@ const LongConfirmations = () => {
   );
 };
 
-/** A list far down the page that drops an item well after its dialog closed. */
+/** A list far down the page that drops an item only on `drop-item`. */
 const DeletableItems = () => {
   const [items, setItems] = useState(["First", "Second", "Third"]);
   const [asked, setAsked] = useState<string | null>(null);
@@ -134,9 +134,10 @@ const DeletableItems = () => {
         confirmLabel="Delete item"
         describeFailure={() => "Could not delete"}
         onConfirm={async () => {
-          setTimeout(
+          window.addEventListener(
+            "drop-item",
             () => setItems((current) => current.filter((i) => i !== asked)),
-            1000,
+            { once: true },
           );
           return await Promise.resolve("done" as const);
         }}

@@ -511,6 +511,9 @@ for (const width of [390, 1280]) {
 }
 
 test.describe("the focus after an item is deleted", () => {
+  /** The list drops the item now, such as on the answer of a refetch. */
+  const dropItem = async (page: Page) =>
+    await page.evaluate(() => window.dispatchEvent(new Event("drop-item")));
   const scrolled = async (page: Page) =>
     await page.evaluate(() => Math.round(window.scrollY));
 
@@ -531,6 +534,7 @@ test.describe("the focus after an item is deleted", () => {
         await opener.click();
         await page.getByRole("button", { name: "Delete item" }).click();
         await expect(opener).toBeFocused();
+        await dropItem(page);
         await expect(opener).toBeHidden();
         await expect(
           page.getByRole("button", { name: "More Second" }),
@@ -559,6 +563,7 @@ test.describe("the focus after an item is deleted", () => {
     await page.mouse.up();
     await page.getByRole("button", { name: "Delete item" }).click();
     await expect(opener).toBeFocused();
+    await dropItem(page);
     await expect(opener).toBeHidden();
     await expect(
       page.getByRole("button", { name: "More Second" }),
@@ -583,6 +588,7 @@ test.describe("the focus after an item is deleted", () => {
       const confirm = page.getByRole("button", { name: "Delete item" });
       await confirm.press("Enter");
       await expect(more).toBeFocused();
+      await dropItem(page);
       await expect(more).toBeHidden();
       await expect(
         page
@@ -602,6 +608,7 @@ test.describe("the focus after an item is deleted", () => {
     await expect(opener).toBeFocused();
     const field = page.getByRole("textbox", { name: "Note Third" });
     await field.click();
+    await dropItem(page);
     await expect(opener).toBeHidden();
     await expect(field).toBeFocused();
   });
