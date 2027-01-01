@@ -22,7 +22,8 @@ export const ChatHistoryGroup = ({ children }: { children: ReactNode }) => (
 );
 
 /** The matter filter's share of the toolbar row. */
-export const CHAT_HISTORY_MATTER_FIELD_CLASS = "w-36 min-w-0 sm:w-56";
+export const CHAT_HISTORY_MATTER_FIELD_CLASS =
+  "w-36 min-w-0 @xl/collection-toolbar:w-56";
 
 /** Placeholder rows while the chats load, about a screen of them. */
 const CHAT_HISTORY_ROWS_PENDING = [
@@ -94,7 +95,7 @@ const ChatHistoryPendingView = () => (
         create={
           <ButtonFace size="sm" variant="default">
             <NewChatIcon />
-            <span className="hidden sm:inline">
+            <span className="hidden @md/collection-toolbar:inline">
               <PendingText barClassName="w-16" id="chat.newChat" />
             </span>
           </ButtonFace>

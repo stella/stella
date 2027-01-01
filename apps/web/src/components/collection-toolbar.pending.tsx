@@ -29,9 +29,10 @@ import { cssPixels as px } from "@/components/collection-toolbar.logic";
  *  the row's free space: a measure of the row leaves that margin out. */
 const END_SELECTOR = "[data-collection-toolbar-end]";
 
-/** The search field's share of the toolbar row. */
+/** The search field's share of the toolbar row: a fixed width where the row
+ *  has room for everything, otherwise what the other controls leave. */
 export const COLLECTION_SEARCH_FIELD_CLASS =
-  "min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none";
+  "min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none";
 
 type CollectionToolbarShellProps = {
   /** Names the row for the page (`data-slot`). */
@@ -75,7 +76,7 @@ export const CollectionToolbarShell = ({
 }: CollectionToolbarShellProps) => (
   <div
     className={cn(
-      "flex items-center gap-1 px-2",
+      "@container/collection-toolbar flex items-center gap-1 px-2",
       TOOLBAR_ROW_HEIGHT,
       edge === "rule" && "border-b",
     )}
@@ -91,7 +92,7 @@ export const CollectionToolbarShell = ({
       </>
     )}
     <div
-      className="ms-auto flex items-center gap-1"
+      className="ms-auto flex shrink-0 items-center gap-1"
       data-collection-toolbar-end=""
     >
       {actions}
@@ -101,7 +102,7 @@ export const CollectionToolbarShell = ({
 );
 
 /**
- * The sort chip's content: the glyph, the sort's name (from `sm`) and its
+ * The sort chip's content: the glyph, the sort's name (in a wide row) and its
  * direction. `label` and `direction` are a bar until the sort is read.
  */
 export const CollectionSortChipContent = ({
@@ -113,7 +114,7 @@ export const CollectionSortChipContent = ({
 }) => (
   <>
     <SlidersHorizontalIcon />
-    <span className="text-muted-foreground hidden text-xs sm:inline">
+    <span className="text-muted-foreground hidden text-xs @xl/collection-toolbar:inline">
       {label}
     </span>
     {direction}
@@ -143,11 +144,11 @@ export const CollectionMenuTriggerContent = ({
   </>
 );
 
-/** The create button's content: the glyph, and its name from `sm`. */
+/** The create button's content: the glyph, and its name where the row has room. */
 export const CollectionCreateContent = ({ label }: { label: ReactNode }) => (
   <>
     <PlusIcon />
-    <span className="hidden sm:inline">{label}</span>
+    <span className="hidden @md/collection-toolbar:inline">{label}</span>
   </>
 );
 
@@ -187,6 +188,10 @@ const measureViewSwitch = (row: HTMLElement): ViewSwitchForm => {
       style.position === "absolute"
     ) {
       continue;
+    }
+    // A search that fills the row leaves no room for the tabs.
+    if (style.flexGrow !== "0") {
+      return "menu";
     }
     slots += 1;
     used += child.getBoundingClientRect().width;

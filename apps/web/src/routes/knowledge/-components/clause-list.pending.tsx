@@ -10,14 +10,15 @@ import {
   ChevronRightIcon,
   EllipsisIcon,
   ListFilterIcon,
-  PlusIcon,
 } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
-import { CollectionToolbarShell } from "@/components/collection-toolbar.pending";
+import {
+  CollectionCreateContent,
+  CollectionToolbarShell,
+} from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
 import {
-  ActionFace,
   KnowledgeRowsPending,
   RowTitlePending,
 } from "@/features/knowledge/views/knowledge-list.pending";
@@ -88,19 +89,19 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => (
     }
     create={
       canCreate && (
-        <ActionFace
-          size="xs"
-          icon={<PlusIcon />}
-          label="clauses.createClause"
-          variant="default"
-          width="w-20"
-        />
+        <ButtonFace size="xs" variant="default">
+          <CollectionCreateContent
+            label={
+              <PendingText barClassName="w-20" id="clauses.createClause" />
+            }
+          />
+        </ButtonFace>
       )
     }
     filters={
       <ButtonFace size="xs" variant="ghost">
         <ListFilterIcon />
-        <span className="hidden sm:inline">
+        <span className="hidden @xl/collection-toolbar:inline">
           <PendingText barClassName="w-16" id="clauses.allCategories" />
         </span>
         <ChevronDownIcon />
@@ -109,7 +110,7 @@ export const ClauseListPending = ({ canCreate }: { canCreate: boolean }) => (
     search={
       <SearchFieldFace
         // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-        className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
+        className="min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none"
         size="sm"
       >
         <span className="sm:hidden">

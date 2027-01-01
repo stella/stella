@@ -46,11 +46,11 @@ export const TemplateListHeading = () => (
   </h1>
 );
 
-/** The import button's content: the glyph, and its name from `sm`. */
+/** The import button's content: the glyph, and its name in a wide row. */
 export const TemplateImportContent = ({ label }: { label: ReactNode }) => (
   <>
     <UploadIcon />
-    <span className="hidden sm:inline">{label}</span>
+    <span className="hidden @xl/collection-toolbar:inline">{label}</span>
   </>
 );
 
@@ -178,7 +178,7 @@ export const TemplateListPending = ({
           search={
             <SearchFieldFace
               // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-              className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
+              className="min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none"
               size="sm"
             >
               <PendingText barClassName="w-24" id="templates.searchTemplates" />

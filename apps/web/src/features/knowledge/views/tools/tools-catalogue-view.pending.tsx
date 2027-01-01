@@ -130,7 +130,7 @@ export const ToolsCataloguePending = ({
         search={
           <SearchFieldFace
             // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-            className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
+            className="min-w-0 flex-1 @2xl/collection-toolbar:w-64 @2xl/collection-toolbar:flex-none"
             size="sm"
           >
             <span className="md:hidden">

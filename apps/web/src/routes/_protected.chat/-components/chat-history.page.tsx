@@ -321,7 +321,9 @@ export const ChatHistoryPage = ({
                 to="/chat/new"
               >
                 <NewChatIcon />
-                <span className="hidden sm:inline">{t("chat.newChat")}</span>
+                <span className="hidden @md/collection-toolbar:inline">
+                  {t("chat.newChat")}
+                </span>
               </Link>
             }
             search={

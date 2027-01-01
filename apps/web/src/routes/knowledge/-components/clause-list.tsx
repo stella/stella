@@ -26,7 +26,10 @@ import { useIsMobile } from "@stll/ui/use-mobile";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { collectionEmptyReason } from "@/components/collection-empty.logic";
 import type { SearchQuery } from "@/components/collection-empty.logic";
-import { COLLECTION_SEARCH_FIELD_CLASS } from "@/components/collection-toolbar.pending";
+import {
+  COLLECTION_SEARCH_FIELD_CLASS,
+  CollectionCreateContent,
+} from "@/components/collection-toolbar.pending";
 import { EmptyScreen } from "@/components/empty-screen";
 import { ClausesPreview } from "@/components/empty-screen-scenes";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -208,8 +211,7 @@ export const ClauseList = ({
             size="xs"
             title={t("clauses.createClause")}
           >
-            <PlusIcon />
-            {t("clauses.createClause")}
+            <CollectionCreateContent label={t("clauses.createClause")} />
           </Button>
         )
       }
@@ -224,7 +226,7 @@ export const ClauseList = ({
                 aria-label={filterLabel}
               >
                 <ListFilterIcon />
-                <TruncatedText className="hidden max-w-36 sm:inline-block">
+                <TruncatedText className="hidden max-w-36 @xl/collection-toolbar:inline-block">
                   {filterLabel}
                 </TruncatedText>
                 <ChevronDownIcon />
