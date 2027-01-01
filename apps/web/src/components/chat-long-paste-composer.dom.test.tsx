@@ -111,27 +111,99 @@ const mount = async (prompts: readonly PromptSuggestion[] = []) => {
   return { ui, controller, client };
 };
 
-test("a suggested command skill joins the written draft and submits its reference after remount", async () => {
-  const commandSkill = {
-    id: "lease-review",
-    slug: "check-lease",
-    command: "review",
-    scope: "team",
-    enabled: true,
-    name: "Review lease",
-    description: "Check rent revisions.",
-    body: "Read the attached guidance before beginning.",
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    updatedBy: null,
-    origin: "authored",
-    usage: {
-      uses: 0,
-      people: 0,
-      weekly: Array.from({ length: 13 }, () => 0),
-      allTime: { uses: 0, lastUsedAt: null },
+const commandSkill = {
+  id: "lease-review",
+  slug: "check-lease",
+  command: "review",
+  scope: "team",
+  enabled: true,
+  name: "Review lease",
+  description: "Check rent revisions.",
+  body: "Read the attached guidance before beginning.",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  updatedBy: null,
+  origin: "authored",
+  usage: {
+    uses: 0,
+    people: 0,
+    weekly: Array.from({ length: 13 }, () => 0),
+    allTime: { uses: 0, lastUsedAt: null },
+  },
+} as const;
+
+test("skill clicks stack at the caret and leave it ready for typing", async () => {
+  const skills = [
+    commandSkill,
+    {
+      ...commandSkill,
+      id: "rent",
+      slug: "check-rent",
+      command: "rent",
+      name: "Check rent",
+      description: "Compare rent amounts.",
     },
-  } as const;
+    {
+      ...commandSkill,
+      id: "reply",
+      slug: "draft-reply",
+      command: "reply",
+      name: "Draft reply",
+      description: "Prepare a reply.",
+    },
+  ];
+  const { ui, controller, client } = await mount(
+    offeredSuggestedSkills({
+      type: "loaded",
+      feedback: { type: "empty" },
+      skills: suggestedSkillsFromPages([{ installed: skills }], new Set()),
+    }),
+  );
+  const editor = controller().editor;
+  const references = skills.map(
+    ({ name, slug }) => `[${name}](#stella-skill-ref=${slug}) `,
+  );
+  for (const [index, skill] of skills.entries()) {
+    fireEvent.click(ui.getByText(skill.description));
+    expect(editor?.getText()).toBe(references.slice(0, index + 1).join(""));
+  }
+  act(() => expect(editor?.commands.undo()).toBe(true));
+  const firstTwo = references.slice(0, 2).join("");
+  expect(editor?.getText()).toBe(firstTwo);
+  act(() => {
+    editor?.commands.insertContent("using the lease");
+    editor?.commands.setTextSelection(
+      editor.state.selection.to - "the lease".length,
+    );
+  });
+  fireEvent.click(ui.getByText("Prepare a reply."));
+  act(() => {
+    editor?.commands.insertContent("on ");
+  });
+  const expected = `${firstTwo}using [Draft reply](#stella-skill-ref=draft-reply) on the lease`;
+  expect(editor?.getText()).toBe(expected);
+  ui.unmount();
+  client.clear();
+  const restored = await mount();
+  expect(restored.controller().editor?.getText()).toBe(expected);
+  const sent: string[] = [];
+  await act(async () =>
+    restored.controller().submit(({ html }) => {
+      sent.push(html);
+      return CHAT_SEND_SENT;
+    }),
+  );
+  expect(sent).toHaveLength(1);
+  const message = new DOMParser().parseFromString(sent.join(""), "text/html");
+  expect(
+    Array.from(message.querySelectorAll("a"), (link) =>
+      link.getAttribute("href"),
+    ),
+  ).toEqual(skills.map(({ slug }) => `#stella-skill-ref=${slug}`));
+  restored.client.clear();
+});
+
+test("a suggested command skill joins the written draft and submits its reference after remount", async () => {
   const prompts = offeredSuggestedSkills({
     type: "loaded",
     feedback: { type: "empty" },
@@ -148,15 +220,15 @@ test("a suggested command skill joins the written draft and submits its referenc
       name: "Holding",
       body: "What did the court decide?",
     },
+    { type: "question", id: "facts", name: "Facts", body: "What happened?" },
     ...prompts,
   ]);
   const editor = first.controller().editor;
   const skillReference = "[Review lease](#stella-skill-ref=check-lease) ";
   const written = "What did the court decide? Explain.";
   setSystemTime(new Date("2026-01-01T10:00:00Z"));
-  // Picking among suggestions: the next one takes an untouched one's place.
-  fireEvent.click(first.ui.getByText(commandSkill.description));
-  expect(editor?.getText()).toBe(skillReference);
+  fireEvent.click(first.ui.getByText("Facts"));
+  expect(editor?.getText()).toBe("What happened?");
   fireEvent.click(first.ui.getByText("Holding"));
   expect(first.controller().editor?.getText()).toBe(
     "What did the court decide?",
