@@ -1,4 +1,4 @@
-import type * as React from "react";
+import * as React from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
@@ -12,6 +12,7 @@ GlobalRegistrator.register({
 const testing = await import("@testing-library/react");
 const query = await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { DialogProvider } = await import("@stll/ui/dialog-context");
 const { stellaToast } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -19,8 +20,14 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { rootKeys } = await import("@/lib/auth-query-options");
 const { useDeleteExpense } =
   await import("@/lib/workspaces/mutations/expenses");
+const { EntryDay } = await import("@/components/billing/entry-row");
 const { ExpenseRow } = await import("./expense-row");
 
+const dialogLabels = {
+  close: messages.common.close,
+  unsavedChanges: messages.common.unsavedChanges,
+  unsavedChangesClose: messages.common.unsavedChanges,
+};
 const VIEWER = "viewer-1";
 const WORKSPACE = "00000000-0000-7000-8000-00000000f002";
 const SEEN_AT = "2026-10-08T10:00:00.000Z";
@@ -59,7 +66,26 @@ const Row = ({ expense }: Pick<RowProps, "expense">) => {
   );
 };
 
-const mountRow = async ({ role, recordedBy, status }: RowState) => {
+const expenseOf = ({
+  recordedBy,
+  status,
+}: Omit<RowState, "role">): RowProps["expense"] => ({
+  id: "expense-1",
+  amount: 4500,
+  currency: "CZK",
+  category: "filing_fee",
+  description: "Court fee",
+  billable: true,
+  status,
+  userId: recordedBy,
+  userName: null,
+  updatedAt: SEEN_AT,
+});
+
+const mountPage = async (
+  role: RowState["role"],
+  component: () => React.ReactNode,
+) => {
   const client = new query.QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -73,22 +99,7 @@ const mountRow = async ({ role, recordedBy, status }: RowState) => {
   const expensesRoute = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/",
-    component: () => (
-      <Row
-        expense={{
-          id: "expense-1",
-          amount: 4500,
-          currency: "CZK",
-          category: "filing_fee",
-          description: "Court fee",
-          billable: true,
-          status,
-          userId: recordedBy,
-          userName: null,
-          updatedAt: SEEN_AT,
-        }}
-      />
-    ),
+    component,
   });
   const appRouter = router.createRouter({
     routeTree: root.addChildren([protectedRoute.addChildren([expensesRoute])]),
@@ -100,13 +111,18 @@ const mountRow = async ({ role, recordedBy, status }: RowState) => {
     <query.QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <router.RouterProvider router={appRouter} />
+          <DialogProvider labels={dialogLabels}>
+            <router.RouterProvider router={appRouter} />
+          </DialogProvider>
         </FormattingProvider>
       </IntlProvider>
     </query.QueryClientProvider>,
   );
   await testing.screen.findByText("Court fee");
 };
+
+const mountRow = async ({ role, ...state }: RowState) =>
+  await mountPage(role, () => <Row expense={expenseOf(state)} />);
 
 const openMenu = async () => {
   await testing.act(async () => {
@@ -278,6 +294,66 @@ test("a draft that changed since is not deleted, and the question about it close
   } finally {
     toasts.mockRestore();
   }
+});
+
+test("the focus moves to the next expense, then to the day, as the list loses them", async () => {
+  const draft = expenseOf({ recordedBy: VIEWER, status: "draft" });
+  let readAgain: () => void = () => undefined;
+  const Expenses = () => {
+    const [stored, setStored] = React.useState([
+      draft,
+      { ...draft, id: "expense-2", description: "Train" },
+    ]);
+    return (
+      <main>
+        <EntryDay add={null} date="2026-10-08" total={null}>
+          {stored.map((expense) => (
+            <ExpenseRow
+              expense={expense}
+              key={expense.id}
+              // The list is read again only after the answer.
+              onDelete={async ({ id }) => {
+                readAgain = () =>
+                  setStored((rows) => rows.filter((row) => row.id !== id));
+                await Promise.resolve();
+              }}
+              onEdit={() => undefined}
+              workItem={null}
+            />
+          ))}
+        </EntryDay>
+      </main>
+    );
+  };
+  await mountPage("member", Expenses);
+
+  const deleteRow = async (name: string) => {
+    const opener = screen.getByRole("button", { name: `Actions: ${name}` });
+    await act(async () => {
+      opener.focus();
+      fireEvent.click(opener);
+    });
+    const item = await screen.findByRole("menuitem", { name: remove });
+    await act(async () => {
+      item.focus();
+      fireEvent.click(item);
+    });
+    const dialog = await screen.findByRole("alertdialog");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: remove }));
+    });
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+    expect(document.activeElement === opener).toBe(true);
+    await act(async () => readAgain());
+    expect(opener.isConnected).toBe(false);
+  };
+
+  await deleteRow("Court fee");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe(
+    "Actions: Train",
+  );
+  await deleteRow("Train");
+  expect(document.activeElement?.textContent).toContain("October");
 });
 
 test("a row names its work item, and its state only once it is no draft", async () => {
