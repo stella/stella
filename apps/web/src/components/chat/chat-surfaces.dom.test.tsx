@@ -997,10 +997,13 @@ test.each(
         testing.screen.queryByText(messages.chat.sendDraftRefused),
       ).toBeNull();
     } else {
-      const expected =
-        refusal === "offline" || refusal === "server"
-          ? messages.chat.sendDraftUnknown
-          : messages.chat.sendDraftLimit;
+      const expected = {
+        offline: messages.chat.sendDraftUnknown,
+        server: messages.chat.sendDraftUnknown,
+        "changed chat": messages.chat.sendDraftRefused,
+        "plan limit": messages.chat.sendDraftLimit,
+        "usage limit": messages.chat.sendDraftLimit,
+      }[refusal];
       const notice = await testing.screen.findByText(expected);
       expect(notice.getAttribute("role")).toBe("status");
       expect(

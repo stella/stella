@@ -1,10 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  CHAT_ANSWER_AGAIN_ERROR_CODE,
+  CHAT_MESSAGE_EDIT_ERROR_CODE,
+} from "@stll/api-contract";
+import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_SEND_REFUSAL,
+  CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_HISTORY_CHANGED_ERROR_CODE,
+  CHAT_TURN_NOT_OWNED_ERROR_CODE,
+} from "@stll/api-contract/error";
 
 import { queueDispositionOfRefusal } from "@/api/handlers/chat/queue/chat-queue-drain";
 import { status } from "@/api/http/status";
@@ -15,6 +24,22 @@ describe("a refused queued send", () => {
       expect(
         queueDispositionOfRefusal(status(code, { message: "busy" })),
       ).toEqual({ type: "retry-later" });
+    }
+  });
+
+  test("is tried again when its chat changed, and held on any other conflict", () => {
+    const dispositionOf = (code: string) =>
+      queueDispositionOfRefusal(status(409, { code, message: "conflict" }));
+    expect(dispositionOf(CHAT_HISTORY_CHANGED_ERROR_CODE)).toEqual({
+      type: "retry-later",
+    });
+    for (const code of [
+      CHAT_TURN_NOT_OWNED_ERROR_CODE,
+      ...Object.values(CHAT_MESSAGE_EDIT_ERROR_CODE),
+      ...Object.values(CHAT_ANSWER_AGAIN_ERROR_CODE),
+      ...Object.values(CHAT_SEND_QUEUES_INSTEAD_CODE),
+    ]) {
+      expect(dispositionOf(code)).toEqual({ type: "hold-refused", code });
     }
   });
 

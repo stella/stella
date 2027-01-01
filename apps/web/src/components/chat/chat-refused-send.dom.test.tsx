@@ -983,6 +983,9 @@ test.each(sendFailures(en))(
     if (kind === "usage limit" || kind === "plan limit") {
       expect(live.session().draftNotice?.key).toBe("sendDraftLimit");
     }
+    if (kind === "changed chat") {
+      expect(live.session().draftNotice?.key).toBe("sendDraftRefused");
+    }
     expect(server.stored).toEqual(earlier);
     const attempts = server.posted.length;
     const uncertain = kind === "offline" || kind === "server";

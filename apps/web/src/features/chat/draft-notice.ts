@@ -7,6 +7,7 @@ import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
 import { updateCarriesDraftEcho } from "@/components/chat-editor-echo";
+import { isChatChangedRefusal } from "@/features/chat/chat-request-error";
 import { chatRefusal } from "@/lib/errors/api";
 
 export const draftNoticeKey = (error: Error, delivery: ChatUndelivered) => {
@@ -23,6 +24,9 @@ export const draftNoticeKey = (error: Error, delivery: ChatUndelivered) => {
     )
   ) {
     return "sendDraftUnknown";
+  }
+  if (isChatChangedRefusal(error)) {
+    return delivery === "unknown" ? "sendDraftUnknown" : "sendDraftRefused";
   }
   // Even an uncertain retry can have an actionable refusal.
   if (

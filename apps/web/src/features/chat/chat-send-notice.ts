@@ -1,6 +1,9 @@
 import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 
-import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
+import {
+  chatErrorTranslationKey,
+  isChatChangedRefusal,
+} from "@/features/chat/chat-request-error";
 import { getTranslator } from "@/i18n/translator";
 import { chatRefusal } from "@/lib/errors/api";
 import type { APIError } from "@/lib/errors/api";
@@ -46,9 +49,13 @@ export const notifyChatNotSent = ({
   const refusal = chatRefusal(error);
   if (refusal !== null) {
     const action = refusalAction?.(refusal);
+    const changed =
+      undelivered === "unknown"
+        ? "chat.sendDraftUnknown"
+        : "chat.sendDraftRefused";
     notifyUserError(
       refusal,
-      refusal.message,
+      isChatChangedRefusal(refusal) ? t(changed) : refusal.message,
       action === undefined
         ? notice
         : {
