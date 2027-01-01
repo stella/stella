@@ -230,6 +230,17 @@ describe("corrections in a text edited as a whole", () => {
     ).toEqual([{ from: "Novak", to: "Novák" }]);
   });
 
+  test("a text of one line offers it once as well", () => {
+    for (const line of [
+      "Novak has the lease. I call Mr Novak back.",
+      "I call Mr Novak back. Novak has the lease.",
+    ]) {
+      expect(
+        correctionsBetween(line, line.replaceAll("Novak", "Novák")),
+      ).toEqual([{ from: "Novak", to: "Novák" }]);
+    }
+  });
+
   test("an untouched text, and a line only moved, hold no correction", () => {
     expect(correctionsBetween(BASE, BASE)).toEqual([]);
     expect(
