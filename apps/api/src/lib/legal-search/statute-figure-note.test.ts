@@ -208,6 +208,9 @@ describe("a number a wording with a power does not clearly state", () => {
     { now: "Do 2 x 106, resp. 108 CFU/g.", next: "Do 108 CFU/g." },
     { now: "Od 3 × 105 do 3.107 buněk.", next: "Do 3.107 buněk." },
     { now: "Od 5 × 10-13 do 10-12 m.", next: "Do 10-12 m." },
+    { now: "Nejvýše 3 × 10-6 Bq.", next: "Nejvýše 3e-6 Bq." },
+    { now: "Nejvýše 3 × 10-6 Bq.", next: "Nejvýše 3e−6 Bq." },
+    { now: "Nejvýše 3 × 10-6 Bq.", next: "Nejvýše 3 E –6 Bq." },
   ])("$now does not state what $next says", ({ next, now }) => {
     expect(bringsDoubtfulNumber(now, { next, previous })).toBe(true);
     // What the line already said may stay in it.

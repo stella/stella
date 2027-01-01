@@ -123,7 +123,10 @@ const numbersIn = (text: string): Set<string> => {
         (_hit, between: string, digits: string) =>
           `10${/[\p{Pd}−]/u.test(between) ? "-" : ""}${digits}`,
       )
-      .replaceAll(/(?<=\d) ?e ?(?=[+-]?\d)/giu, "e")
+      .replaceAll(
+        /(?<=\d) ?e ?([+\p{Pd}−]?)(?=\d)/giu,
+        (_hit, sign: string) => `e${/[\p{Pd}−]/u.test(sign) ? "-" : sign}`,
+      )
       .match(/10-\d+|\d+(?:[.,]\d+)?(?:e[+-]?\d+)?/gu),
   );
 };

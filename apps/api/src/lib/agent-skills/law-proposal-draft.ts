@@ -481,15 +481,30 @@ const LINE_KEPT = {
   SVK: "Riadok s číselným údajom zostal bez zmeny, údaj overte v úradnom znení.",
 } as const satisfies Record<AdmittedProvisionJurisdiction, string>;
 
+/** The numbers of an ISO day, each as a sentence writes it. */
+const dayNumbers = (day: string | null): string =>
+  day?.split("-").map(Number).join("/") ?? "";
+
 /** A line with a number the new wording does not clearly state stays as it was. */
 const keepDoubtfulLines = (
   answer: v.InferOutput<typeof lawRevisionSchema>,
   sent: readonly string[],
-  { country, now }: { country: keyof typeof LINE_KEPT; now: string },
+  {
+    country,
+    evidence: { inForce, now, previously },
+  }: { country: keyof typeof LINE_KEPT; evidence: Evidence },
 ) => {
+  // A power may stand in the wording that ended alone, and a line may tell
+  // what it said.
+  const wordings = [now, `${now}\n${previously}`];
   const replacements = answer.replacements.map((next, position) => {
-    const previous = sent.at(position) ?? next;
-    return bringsDoubtfulNumber(now, { next, previous }) ? previous : next;
+    const line = sent.at(position) ?? next;
+    const previous = `${line}\n${dayNumbers(inForce)}`;
+    return wordings.some((wording) =>
+      bringsDoubtfulNumber(wording, { next, previous }),
+    )
+      ? line
+      : next;
   });
   return Bun.deepEquals(replacements, answer.replacements)
     ? answer
@@ -499,10 +514,6 @@ const keepDoubtfulLines = (
 const fitsSummary = (summary: string): boolean =>
   !summary.includes("\0") &&
   summary.length <= LIMITS.agentSkillProposalSummaryMaxChars;
-
-/** The numbers of an ISO day, each as a sentence writes it. */
-const dayNumbers = (day: string | null): string =>
-  day?.split("-").map(Number).join("/") ?? "";
 
 /**
  * Whether what is stored beside the lines, the summary and the transitional
@@ -579,7 +590,7 @@ export const draftSkillLawProposal = async (
   }
   const { replacements, summary } = keepDoubtfulLines(parsed.output, sent, {
     country,
-    now,
+    evidence,
   });
   if (!parsed.output.summary.trim() || !fitsSummary(summary)) {
     return refused("invalid_output");

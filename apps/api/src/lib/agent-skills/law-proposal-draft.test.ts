@@ -98,7 +98,12 @@ describe("proposals prompted by a change in the law", () => {
       now: "Do 30 dnů, nejvýše 3 × 106 Bq.",
       power: true,
     },
-    { at: "the earlier wording", previously: "1 bar = 105 Pa", power: true },
+    {
+      at: "the earlier wording",
+      now: "Odvolání se podává do 30 dnů.",
+      previously: "1 bar = 105 Pa",
+      power: true,
+    },
     { at: "neither wording", now: "Nejvýše 25 m2.", power: false },
   ])(
     "a power in $at: the prompt notes it",
@@ -109,7 +114,7 @@ describe("proposals prompted by a change in the law", () => {
           ...input,
           evidence: {
             ...input.evidence,
-            now: now ?? input.evidence.now,
+            now,
             previously: previously ?? input.evidence.previously,
           },
         },
@@ -238,6 +243,51 @@ describe("proposals prompted by a change in the law", () => {
     );
     expect(result.unwrap("valid proposal")).toMatchObject({
       body: changed,
+      summary,
+    });
+  });
+
+  test("a power in the wording that ended is not told as a number", async () => {
+    const evidence = {
+      ...input.evidence,
+      now: "Limit se zrušuje.",
+      previously: "Nejvýše 3 × 106 Bq.",
+    };
+    const told = await draftSkillLawProposal(
+      { ...input, evidence },
+      answer({
+        replacements: [`Dřívější limit 106 Bq podle ${citation} odpadl`],
+        summary: "Zrušen dřívější limit 106 Bq.",
+      }),
+    );
+    expect(told).toMatchObject({ error: { reason: "figure_unclear" } });
+
+    const next = `Limit podle ${citation} odpadl`;
+    const plain = await draftSkillLawProposal(
+      { ...input, evidence },
+      answer({ replacements: [next], summary }),
+    );
+    expect(plain.unwrap("valid proposal")).toMatchObject({
+      body: next,
+      summary,
+    });
+  });
+
+  test("the day a wording takes effect is no doubtful number in a line", async () => {
+    const next = `Od 1. 7. 2099 činí lhůta 30 dnů podle ${citation}`;
+    const result = await draftSkillLawProposal(
+      {
+        ...input,
+        evidence: {
+          ...input.evidence,
+          inForce: "2099-07-01",
+          now: "Lhůta 30 dnů, do 3 × 106 Bq.",
+        },
+      },
+      answer({ replacements: [next], summary }),
+    );
+    expect(result.unwrap("valid proposal")).toMatchObject({
+      body: next,
       summary,
     });
   });
