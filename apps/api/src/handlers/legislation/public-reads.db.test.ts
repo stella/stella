@@ -1,5 +1,13 @@
-import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as fc from "fast-check";
@@ -40,6 +48,7 @@ import {
   LEGISLATION_LIST_CURSOR_KIND,
   listStatutesHandler,
 } from "@/api/handlers/legislation/list";
+import * as sourcePolicy from "@/api/handlers/legislation/non-redistributable-sources";
 import { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
 import { createResolveStatutes } from "@/api/handlers/legislation/public-resolve";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
@@ -749,17 +758,30 @@ describe("legislation shelf", () => {
   });
 
   test("a shelf that could not be read says so beside its empty lists", async () => {
-    const unread = await readLegislationShelfHandler(
-      { country: "CZE" },
-      async () => await Promise.reject(new TypeError("shelf store is down")),
-    );
-    // The route answers through this schema, which drops a field it lacks.
-    expect(v.parse(legislationShelfSuccessResponseSchema, unread)).toEqual({
-      country: "CZE",
-      recentlyInForce: [],
-      enteringIntoForce: [],
-      unavailableReason: "read_failed",
-    });
+    // The source policy answers, so the read that fails is the shelf's own.
+    const policy = spyOn(
+      sourcePolicy,
+      "readNonRedistributableLegislationSourceIds",
+    ).mockResolvedValue(Result.ok([closedSourceId]));
+    try {
+      const readShelf = mock(
+        async () => await Promise.reject(new TypeError("shelf store is down")),
+      );
+      const unread = await readLegislationShelfHandler(
+        { country: "CZE" },
+        readShelf,
+      );
+      expect(readShelf).toHaveBeenCalledTimes(1);
+      // The route answers through this schema, which drops a field it lacks.
+      expect(v.parse(legislationShelfSuccessResponseSchema, unread)).toEqual({
+        country: "CZE",
+        recentlyInForce: [],
+        enteringIntoForce: [],
+        unavailableReason: "read_failed",
+      });
+    } finally {
+      policy.mockRestore();
+    }
   });
 
   test("the shelf reads the jurisdiction in its corpus form", async () => {
