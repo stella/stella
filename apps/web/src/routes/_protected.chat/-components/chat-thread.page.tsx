@@ -79,7 +79,10 @@ import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
-import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
+import {
+  settleInlinePdf,
+  useFileFullViewNavigation,
+} from "@/components/inspector/use-file-full-view-navigation";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
@@ -594,15 +597,20 @@ const OpenChatThreadPage = ({
 
   const moveToSide = async () => {
     if (preview) {
-      // A refused navigation must leave the preview in front.
-      await openFullView(preview, { carryEditing: false });
+      // A refused save or navigation must leave the preview in front.
+      const settledPdf = await settleInlinePdf(preview);
+      if (settledPdf === null) {
+        return;
+      }
+      await openFullView(settledPdf.tab, { carryEditing: false });
       const opened = getCurrentWorkspaceDocument(router.state.matches);
       if (
-        opened?.fieldId !== preview.id ||
+        opened?.fieldId !== settledPdf.tab.id ||
         opened.workspaceId !== preview.workspaceId
       ) {
         return;
       }
+      settledPdf.adopt();
     }
     detached(
       invalidateChatThreadAcrossScopes({

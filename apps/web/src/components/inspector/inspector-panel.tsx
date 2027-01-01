@@ -15,10 +15,7 @@ import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import { ExternalReferencePanel } from "@/components/inspector/external-reference-panel";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { FileTabPanel } from "@/components/inspector/file-tab-panel";
-import {
-  releaseInlinePdfTab,
-  useInlinePdfTabs,
-} from "@/components/inspector/inline-pdf-tabs";
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorGroups } from "@/components/inspector/inspector-group-controls";
 import { fileFieldSyncKey } from "@/components/inspector/inspector-panel.logic";
 import { InspectorRail } from "@/components/inspector/inspector-rail";
@@ -40,7 +37,10 @@ import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
 import { RegisteredInspectorView } from "@/components/inspector/registered-inspector-view";
 import { SkillResourcePanel } from "@/components/inspector/skill-resource-panel";
 import { useDocxTabEditSession } from "@/components/inspector/use-docx-tab-edit-session";
-import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
+import {
+  settleInlinePdf,
+  useFileFullViewNavigation,
+} from "@/components/inspector/use-file-full-view-navigation";
 import { useFileTabRename } from "@/components/inspector/use-file-tab-rename";
 import { usePdfTabZoom } from "@/components/inspector/use-pdf-tab-zoom";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
@@ -304,17 +304,11 @@ export const InspectorPanel = ({
     if (!openingTab || openingTab.type !== "pdf") {
       return;
     }
-    const pdfSession = useInlinePdfTabs.getState()[openingTab.id];
-    if (pdfSession && !(await pdfSession.editorRef.current?.flush())) {
+    const settledPdf = await settleInlinePdf(openingTab);
+    if (settledPdf === null) {
       return;
     }
-    if (useInspectorTabsStore.getState().activeId !== openingTab.id) {
-      return;
-    }
-    const savedPdf = useInlinePdfTabs.getState()[openingTab.id]?.receipt;
-    const fullViewTab = savedPdf
-      ? { ...openingTab, id: savedPdf.fieldId }
-      : openingTab;
+    const fullViewTab = settledPdf.tab;
     const previousPdfViewer = {
       ...useWorkspaceStore.getState().pdfViewer,
     };
@@ -359,12 +353,7 @@ export const InspectorPanel = ({
           current === openingTab.id ? null : current,
         );
       }
-      if (savedPdf) {
-        releaseInlinePdfTab(openingTab.id);
-        useInspectorTabsStore
-          .getState()
-          .replaceFileFieldId(openingTab.id, savedPdf.fieldId);
-      }
+      settledPdf.adopt();
       // Switch the surviving tab into "metadata-only" persona only
       // after full-view navigation succeeds; otherwise side peek stays
       // visually intact on rejected or aborted transitions.

@@ -121,6 +121,8 @@ const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { ChatTabPanel } = await import("@/components/inspector/chat-tab-panel");
 const { INSPECTOR_FOCUS_INTENT } =
   await import("@/components/inspector/inspector-store-types");
+const { releaseInlinePdfTab, useInlinePdfTabs } =
+  await import("@/components/inspector/inline-pdf-tabs");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { useInspectorCommandStore } =
@@ -430,7 +432,10 @@ afterEach(() => {
   claimQueuedChatSend(threadRef);
   settleQueuedChatSend(threadRef, "sent");
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
-  useInspectorCommandStore.setState({ pendingFileChatDraft: null });
+  useInspectorCommandStore.setState({
+    pdfPassage: null,
+    pendingFileChatDraft: null,
+  });
   useReviewStore.setState({ sessions: {} });
   globalThis.fetch = previousFetch;
 });
@@ -814,6 +819,70 @@ test("swapping the main chat and a PDF keeps both visible in either direction", 
     expect(tabs).toHaveLength(1);
     expect(tabs.at(0)).toMatchObject({ id: leaseFile.id, facet: "preview" });
   });
+});
+
+test("swapping a PDF with unsaved edits opens the version they were saved as", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  const savedFieldId = "lease-field-edited";
+  useInspectorTabsStore.getState().openFile({ ...leaseFile, facet: "preview" });
+  let saves = false;
+  const flush = mock(async () => {
+    const session = useInlinePdfTabs.getState()[leaseFile.id];
+    if (saves && session) {
+      useInlinePdfTabs.setState({
+        [leaseFile.id]: {
+          ...session,
+          dirty: false,
+          receipt: { fieldId: savedFieldId, versionId: "second" },
+        },
+      });
+    }
+    return saves;
+  });
+  useInlinePdfTabs.setState({
+    [leaseFile.id]: {
+      dirty: true,
+      source: {
+        workspaceId: leaseFile.workspaceId,
+        entityId: leaseFile.entityId,
+        fieldId: leaseFile.id,
+        fileName: leaseFile.fileName,
+        propertyId: "file",
+        versionId: "first",
+      },
+      editorRef: {
+        current: { dirty: true, flush, downloadField: async () => null },
+      },
+      receipt: null,
+    },
+  });
+  try {
+    const appRouter = await openSurface(() => (
+      <ChatThreadPage threadRef={threadRef} />
+    ));
+    const before = appRouter.state.location.href;
+    const swap = { name: messages.inspector.swapViews };
+    testing.fireEvent.click(await testing.screen.findByRole("button", swap));
+    await testing.waitFor(() => expect(flush).toHaveBeenCalledTimes(1));
+    await testing.act(async () => await Promise.resolve());
+    expect(appRouter.state.location.href).toBe(before);
+    expect(useInspectorTabsStore.getState().activeId).toBe(leaseFile.id);
+
+    saves = true;
+    testing.fireEvent.click(testing.screen.getByRole("button", swap));
+    await testing.waitFor(() => {
+      expect(appRouter.state.location.search).toMatchObject({
+        field: savedFieldId,
+      });
+      const { activeId, tabs } = useInspectorTabsStore.getState();
+      expect(activeId).toBe(THREAD_ID);
+      expect(tabs.filter(({ type }) => type === "pdf")).toMatchObject([
+        { id: savedFieldId },
+      ]);
+    });
+  } finally {
+    releaseInlinePdfTab(leaseFile.id);
+  }
 });
 
 test("moving a file chat to main restores Preview with the conversation tucked away", async () => {
