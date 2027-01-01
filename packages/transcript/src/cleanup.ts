@@ -17,7 +17,7 @@ export type CleanedBlock =
   | { kind: "list"; ordered: boolean; start: number; items: CleanedRun[][] };
 
 const isSpace = (character: string | undefined): boolean =>
-  character === " " || character === "\t";
+  character === " " || character === "\t" || character === "\n";
 
 const isDigit = (character: string | undefined): boolean =>
   character !== undefined && character >= "0" && character <= "9";
@@ -121,8 +121,32 @@ const italicEnd = (
   return firstAtOrAfter(closers, start + 2);
 };
 
-/** Bold (`**`) and italic (`*` or `_`) runs; unmatched marks stay text. */
-export const parseCleanedInline = (source: string): CleanedRun[] => {
+const ESCAPED = /\\([!-/:-@[-`{-~])/gu;
+const MARKS = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+/** The first of 32 code points no text may contain, one for each mark. */
+const FIRST_STAND_IN = 0xfd_d0;
+const STAND_IN = /[\u{fdd0}-\u{fdef}]/gu;
+
+/** An escaped mark (`\*`) as a stand-in, so that it marks nothing. */
+const hideEscaped = (source: string): string =>
+  source.replaceAll(ESCAPED, (_, mark: string) =>
+    String.fromCodePoint(FIRST_STAND_IN + MARKS.indexOf(mark)),
+  );
+
+const showEscaped = (text: string): string =>
+  text.replaceAll(
+    STAND_IN,
+    (standIn) => MARKS[(standIn.codePointAt(0) ?? 0) - FIRST_STAND_IN] ?? "",
+  );
+
+/** Bold (`**`) and italic (`*` or `_`) runs; unmatched and escaped marks stay text. */
+export const parseCleanedInline = (source: string): CleanedRun[] =>
+  runsOf(hideEscaped(source)).map((run) => ({
+    ...run,
+    text: showEscaped(run.text),
+  }));
+
+const runsOf = (source: string): CleanedRun[] => {
   const runs: CleanedRun[] = [];
   const push = (text: string, bold: boolean, italic: boolean) => {
     if (text === "") {
@@ -144,7 +168,7 @@ export const parseCleanedInline = (source: string): CleanedRun[] => {
       if (close > at + 2) {
         push(plain, false, false);
         plain = "";
-        for (const inner of parseCleanedInline(source.slice(at + 2, close))) {
+        for (const inner of runsOf(source.slice(at + 2, close))) {
           push(inner.text, true, inner.italic);
         }
         at = close + 2;
@@ -169,6 +193,29 @@ export const parseCleanedInline = (source: string): CleanedRun[] => {
   return runs;
 };
 
+/** Whether a line ends in a backslash that is not itself escaped. */
+const endsInBackslash = (line: string): boolean => {
+  let count = 0;
+  while (line.at(-1 - count) === "\\") {
+    count += 1;
+  }
+  return count % 2 === 1;
+};
+
+/** A paragraph's lines as one text: only a hard line break breaks it. */
+const joinLines = (lines: readonly string[]): string =>
+  lines
+    .map((line, index) => {
+      if (index === lines.length - 1) {
+        return line.trim();
+      }
+      if (endsInBackslash(line)) {
+        return `${line.slice(0, -1).trim()}\n`;
+      }
+      return `${line.trim()}${line.endsWith("  ") ? "\n" : " "}`;
+    })
+    .join("");
+
 export const parseCleanedMarkdown = (markdown: string): CleanedBlock[] => {
   const blocks: CleanedBlock[] = [];
   let paragraph: string[] = [];
@@ -176,7 +223,7 @@ export const parseCleanedMarkdown = (markdown: string): CleanedBlock[] => {
     if (paragraph.length > 0) {
       blocks.push({
         kind: "paragraph",
-        inline: parseCleanedInline(paragraph.join(" ")),
+        inline: parseCleanedInline(joinLines(paragraph)),
       });
       paragraph = [];
     }
@@ -218,7 +265,7 @@ export const parseCleanedMarkdown = (markdown: string): CleanedBlock[] => {
       }
       continue;
     }
-    paragraph.push(line.trim());
+    paragraph.push(raw.replace(/\r$/u, ""));
   }
   flush();
   return blocks;
@@ -237,7 +284,7 @@ export const escapeHtmlText = (text: string): string =>
 const inlineHtml = (inline: readonly CleanedRun[]): string =>
   inline
     .map(({ text, bold, italic }) => {
-      let html = escapeHtmlText(text);
+      let html = escapeHtmlText(text).replaceAll("\n", "<br>");
       if (italic) {
         html = `<em>${html}</em>`;
       }

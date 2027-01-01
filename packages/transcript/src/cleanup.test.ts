@@ -78,6 +78,40 @@ describe("parseCleanedMarkdown", () => {
   });
 });
 
+describe("a text corrected in the editor", () => {
+  const copied = (markdown: string) =>
+    blocksToText(parseCleanedMarkdown(markdown));
+
+  test("an escaped mark is the mark itself", () => {
+    expect(copied(String.raw`\*important\* and snake\_case`)).toBe(
+      "*important* and snake_case",
+    );
+    expect(copied(String.raw`**5 \* 3** is 15`)).toBe("5 * 3 is 15");
+    expect(copied(String.raw`1\. May we meet`)).toBe("1. May we meet");
+    expect(copied(String.raw`\# 12`)).toBe("# 12");
+    expect(copied(String.raw`a \\ b`)).toBe(String.raw`a \ b`);
+  });
+
+  test("a backslash before anything else stays", () => {
+    expect(copied(String.raw`C:\Files\new`)).toBe(String.raw`C:\Files\new`);
+  });
+
+  test("a hard line break stays a line break, a soft one a space", () => {
+    for (const markdown of [
+      "Dear Ms Novak,  \nthank",
+      "Dear Ms Novak,\\\nthank",
+    ]) {
+      expect(copied(`${markdown}\nyou.`)).toBe("Dear Ms Novak,\nthank you.");
+      expect(blocksToHtml(parseCleanedMarkdown(markdown))).toBe(
+        "<p>Dear Ms Novak,<br>thank</p>",
+      );
+    }
+    expect(copied("*First*  \n*second*")).toBe("First\nsecond");
+    expect(copied("The end.  \n\nNext")).toBe("The end.\n\nNext");
+    expect(copied("The end\\")).toBe("The end\\");
+  });
+});
+
 describe("copying", () => {
   test("HTML escapes text and keeps structure", () => {
     const html = blocksToHtml(

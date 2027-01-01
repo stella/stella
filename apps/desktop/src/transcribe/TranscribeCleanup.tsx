@@ -553,7 +553,10 @@ const CleanedBlocks = ({ blocks }: { blocks: readonly CleanedBlock[] }) =>
       }
       case "paragraph":
         return (
-          <p className="text-sm leading-relaxed text-pretty" key={key}>
+          <p
+            className="text-sm leading-relaxed text-pretty whitespace-pre-line"
+            key={key}
+          >
             <InlineRuns inline={block.inline} />
           </p>
         );
