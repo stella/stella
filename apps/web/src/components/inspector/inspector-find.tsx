@@ -748,21 +748,49 @@ const revealRange = (range: Range): void => {
   }
 };
 
+const SCROLL_VIEWPORT_SELECTOR = '[data-slot="scroll-area-viewport"]';
+
+/** Centres `rect` between the sides of a table's own box. */
+const scrollTableSideways = (table: Element, rect: DOMRect): void => {
+  const box = table.querySelector(SCROLL_VIEWPORT_SELECTOR);
+  if (!box) {
+    return;
+  }
+  const boxRect = box.getBoundingClientRect();
+  // Counted from where the box stands, so it holds in a right-to-left table
+  // too, whose positions are negative.
+  box.scrollTo({
+    behavior: "smooth",
+    left:
+      box.scrollLeft +
+      (rect.left + rect.width / 2) -
+      (boxRect.left + boxRect.width / 2),
+  });
+};
+
 const scrollRangeIntoView = (range: Range): void => {
   revealRange(range);
   const rect = firstVisibleRangeRect(range);
-  const root =
-    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-      ? range.commonAncestorContainer
-      : range.commonAncestorContainer.parentElement;
-  // A wide table scrolls in a box of its own: a match in it has to move both
-  // that box and the reader around it, which `scrollIntoView` does.
+  const container = range.commonAncestorContainer;
+  const element =
+    container instanceof HTMLElement ? container : container.parentElement;
+  if (!element) {
+    return;
+  }
+
+  // A wide table scrolls in a box of its own, so both that box and the reader
+  // around it move, and nothing beyond the reader: `scrollIntoView` would also
+  // move the page an inspector pane stands in.
+  const table = element.closest("[data-reader-table]");
+  const around = table ? table.parentElement : element;
   const scrollContainer =
-    root instanceof HTMLElement && !root.closest("[data-reader-table]")
-      ? root.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
-      : null;
+    around?.closest(SCROLL_VIEWPORT_SELECTOR) ??
+    (table && around ? scrollRootOf(around) : null);
 
   if (rect && scrollContainer) {
+    if (table) {
+      scrollTableSideways(table, rect);
+    }
     const containerRect = scrollContainer.getBoundingClientRect();
     const targetTop =
       rect.top -
@@ -778,14 +806,7 @@ const scrollRangeIntoView = (range: Range): void => {
     return;
   }
 
-  const container = range.commonAncestorContainer;
-  const element =
-    container.nodeType === Node.ELEMENT_NODE
-      ? container
-      : container.parentElement;
-  if (element instanceof HTMLElement) {
-    element.scrollIntoView({ block: "center", behavior: "smooth" });
-  }
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
 };
 
 const firstVisibleRangeRect = (range: Range): DOMRect | undefined => {
