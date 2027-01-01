@@ -610,6 +610,7 @@ function RouteComponentInner({
     surface: "pdf-content-editor",
     guard: "decide-navigation",
     isDirty: pdfDirty,
+    isDirtyNow: () => pdfEditor.current?.dirty === true,
     leavesWork: ({ current, next }) =>
       current.pathname !== next.pathname ||
       !("field" in next.search) ||

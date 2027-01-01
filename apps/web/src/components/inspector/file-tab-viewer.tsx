@@ -562,6 +562,7 @@ const InspectorPdfViewer = ({
     surface: "pdf-content-editor",
     guard: "confirm-navigation",
     isDirty: pdfDirty,
+    isDirtyNow: () => editorRef.current?.dirty === true,
     shouldBlockNavigation: () => editorRef.current?.dirty === true,
   });
   const currentEntity = entity.query.data;
