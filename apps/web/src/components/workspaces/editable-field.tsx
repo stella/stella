@@ -162,7 +162,7 @@ export const EditableField = ({
 
   return (
     <InlineEditor
-      key={`${workspaceId}:${entityId}:${propertyId}`}
+      key={`${workspaceId}:${entityId}:${propertyId}:${type}`}
       fieldId={fieldId}
       content={content}
       displayVariant={resolvedDisplayVariant}
