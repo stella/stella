@@ -69,8 +69,8 @@ const OUTSIDE = path.join(ROOT, "outside");
 const WORKSPACE = path.join(ROOT, "given");
 mkdirSync(path.join(FOLDER, "child", "deep"), { recursive: true });
 mkdirSync(OUTSIDE);
-symlinkSync(FOLDER, WORKSPACE);
-symlinkSync(OUTSIDE, path.join(FOLDER, "link"));
+symlinkSync(FOLDER, WORKSPACE, "junction");
+symlinkSync(OUTSIDE, path.join(FOLDER, "link"), "junction");
 afterAll(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
@@ -578,41 +578,60 @@ const spellings = (files: readonly GeneratedFile[], cwd: "run" | "child") =>
 
 const COUNT = CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.count;
 
+/**
+ * How many files an approval is asked about, and in how many cases. Every
+ * folder on the way to each file is looked up, so the long lists are split:
+ * each test then ends in time where a lookup is slow.
+ */
+const LISTS = [
+  { files: "1 to 4", minLength: 1, maxLength: 4, numRuns: 30 },
+  { files: "51 to 57", minLength: 51, maxLength: 57, numRuns: 10 },
+  { files: "58 to 64", minLength: 58, maxLength: 64, numRuns: 10 },
+  { files: "65 to 70", minLength: 65, maxLength: 70, numRuns: 10 },
+] as const;
+const LISTS_BY_FOLDER = (["run", "child"] as const).flatMap((folder) =>
+  LISTS.map((list) => ({ ...list, folder })),
+);
+
 describe.each(ADAPTERS)("an approval of $name", ({ name, drive, worksIn }) => {
-  test("names every file it lets the call touch, and no other", async () => {
-    await assertProperty(
-      "names every file it lets the call touch, and no other",
-      fc.property(
-        fc.array(file, { minLength: 1, maxLength: 3 }),
-        fc.oneof(
-          fc.array(file, { minLength: 1, maxLength: 4 }),
-          fc.array(file, { minLength: 51, maxLength: 70 }),
-        ),
-        fc.constantFrom("run", "child"),
-        async (opened, asked, folder) => {
-          const cwd = worksIn === "run" ? "run" : folder;
-          const { turn, stop } = drive({
-            opened: spellings(opened, cwd),
-            asked: spellings(asked, cwd),
-            cwd: GIVEN[cwd],
-          });
-          const sent = await sentPaths(await untilAsked(turn));
-          stop();
-          const decided = new Set(places(asked));
-          // A command that works in another folder names that folder too.
-          if (name === "Codex, a command" && cwd === "child") {
-            decided.add(PLACES.child);
-          }
-          const first = localRunApprovalPathsView(sent, "first");
-          expect(first.shown.length + first.more).toBe(sent.length);
-          const { shown, more } = localRunApprovalPathsView(sent, "all");
-          expect(more).toBe(0);
-          expect(new Set(shown).size).toBe(shown.length);
-          expect(shown.map(meant).toSorted()).toEqual([...decided].toSorted());
-        },
-      ),
-    );
-  });
+  describe.each(LISTS_BY_FOLDER)(
+    "$files files from the $folder folder, $numRuns cases",
+    ({ folder, minLength, maxLength, numRuns }) => {
+      test("names every file it lets the call touch, and no other", async () => {
+        await assertProperty(
+          "names every file it lets the call touch, and no other",
+          fc.property(
+            fc.array(file, { minLength: 1, maxLength: 3 }),
+            fc.array(file, { minLength, maxLength }),
+            async (opened, asked) => {
+              const cwd = worksIn === "run" ? "run" : folder;
+              const { turn, stop } = drive({
+                opened: spellings(opened, cwd),
+                asked: spellings(asked, cwd),
+                cwd: GIVEN[cwd],
+              });
+              const sent = await sentPaths(await untilAsked(turn));
+              stop();
+              const decided = new Set(places(asked));
+              // A command that works in another folder names that folder too.
+              if (name === "Codex, a command" && cwd === "child") {
+                decided.add(PLACES.child);
+              }
+              const first = localRunApprovalPathsView(sent, "first");
+              expect(first.shown.length + first.more).toBe(sent.length);
+              const { shown, more } = localRunApprovalPathsView(sent, "all");
+              expect(more).toBe(0);
+              expect(new Set(shown).size).toBe(shown.length);
+              expect(shown.map(meant).toSorted()).toEqual(
+                [...decided].toSorted(),
+              );
+            },
+          ),
+          { numRuns },
+        );
+      });
+    },
+  );
 
   test("is not asked when it could not name every file", async () => {
     const tooMany = Array.from(
@@ -882,13 +901,13 @@ describe.each(ADAPTERS)("an answer to an approval of $name", ({ drive }) => {
 
   test("is not given to a call whose path leads elsewhere by then", async () => {
     const link = path.join(FOLDER, "moving");
-    symlinkSync(path.join(FOLDER, "child"), link);
+    symlinkSync(path.join(FOLDER, "child"), link, "junction");
     try {
       await refused(
         drive({ opened: ["a.md"], asked: ["moving/b.md"], cwd: WORKSPACE }),
         () => {
           rmSync(link);
-          symlinkSync(OUTSIDE, link);
+          symlinkSync(OUTSIDE, link, "junction");
         },
       );
     } finally {
