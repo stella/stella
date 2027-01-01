@@ -460,6 +460,8 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
+    // Only a rename needs this: a create beside a removal can at most refuse a
+    // name once too often or pick another key, and nothing is lost.
     test("a rename waits for the type being removed and then says it is not there", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const db = openClient().db;
