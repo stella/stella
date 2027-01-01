@@ -66,6 +66,8 @@ export const createChatDrafts = (storage: DraftStorage) => {
   // text the scratch has, by the order of the loads. A conversation loaded
   // earlier has not seen that text, so it neither replaces nor clears it.
   const scratchHolders = new Map<string, number>();
+  // Which load wrote the scratch last, even to clear it.
+  const scratchWriters = new Map<string, number>();
   // The conversations started here whose first message the server took since.
   // The screen that opened one still calls it new, however often it mounts.
   const taken = new Map<string, Set<string>>();
@@ -191,7 +193,12 @@ export const createChatDrafts = (storage: DraftStorage) => {
     let lastWritten = 0;
     const written = async () => {
       await settled();
-      return newest > 0 && lastWritten === newest;
+      // Before its first message a new conversation is found again only by
+      // the scratch, so a text another load replaced there counts as lost.
+      const isFound =
+        destination === savedThread ||
+        scratchWriters.get(scratchKey) === loadedAs;
+      return newest > 0 && lastWritten === newest && isFound;
     };
     const save = (entry: Slot, event: "edit" | "accepted") => {
       if (event === "accepted") {
@@ -222,6 +229,9 @@ export const createChatDrafts = (storage: DraftStorage) => {
         scratchHolders.delete(scratchKey);
       } else if (writeTo === scratch) {
         scratchHolders.set(scratchKey, loadedAs);
+      }
+      if (clearScratch || writeTo === scratch) {
+        scratchWriters.set(scratchKey, loadedAs);
       }
       schedule(async () => {
         if (ended.has(owner) || (version !== newest && !clearScratch)) {
