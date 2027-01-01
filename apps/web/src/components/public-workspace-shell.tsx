@@ -33,6 +33,7 @@ import {
 } from "@/components/frame-dialog";
 import { framePart } from "@/components/frame-part";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
+import { FrameHasMainContext } from "@/components/page-main";
 import { pendingDeletion, pendingMatter } from "@/components/pending-dialogs";
 import {
   PUBLIC_RAIL_STATUS,
@@ -196,7 +197,9 @@ export const PublicWorkspaceShell = ({
                     </>
                   )}
                 >
-                  {content ?? <Outlet />}
+                  <FrameHasMainContext value>
+                    {content ?? <Outlet />}
+                  </FrameHasMainContext>
                 </WorkspaceShell>
                 {authRedirectTo !== null && (
                   <SignInDialog

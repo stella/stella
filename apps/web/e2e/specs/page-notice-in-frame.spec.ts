@@ -22,17 +22,18 @@ const PAGES = [
   },
 ] as const;
 
-/** Whether the first letter and the middle of `element` are on top. */
+/** Whether both ends and the middle of every line of `element` are on top. */
 const isOnTop = async (element: Locator) =>
   await element.evaluate((node) => {
-    const { bottom, left, top, width } = node.getBoundingClientRect();
-    const letters = document.createRange();
-    letters.selectNodeContents(node);
-    const start = letters.getBoundingClientRect();
-    return [
-      { x: left + width / 2, y: (top + bottom) / 2 },
-      { x: start.left + 2, y: start.top + 8 },
-    ].every(({ x, y }) => node.contains(document.elementFromPoint(x, y)));
+    const lines = [...node.getClientRects()];
+    return (
+      lines.length > 0 &&
+      lines.every(({ bottom, left, right, top }) =>
+        [left + 3, (left + right) / 2, right - 3].every((x) =>
+          node.contains(document.elementFromPoint(x, (top + bottom) / 2)),
+        ),
+      )
+    );
   });
 
 /** From the bottom of the header that stands before `notice` to its top. */
