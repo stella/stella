@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 import { WORKFLOW_REASON_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
   HistoryIcon,
@@ -355,30 +355,24 @@ const TaskDetailPanelContent = ({
     captureReasonDraft(update, reasonDraft);
 
   /**
-   * Taken when the person edits, not when the save is sent: by then the task
-   * may be read back with a change they have not seen.
+   * Taken from the task on screen when the person edits. What was read since,
+   * even if it is not drawn yet, may hold a change they have not seen.
    */
   const withSeenVersion = (update: TaskUpdate): SeenTaskUpdate => {
     if (update.expectedUpdatedAt !== undefined) {
       return { ...update, seenVersion: update.expectedUpdatedAt };
     }
-    const { queryKey } = taskDetailOptions({
-      workspaceId,
-      taskId,
-      organizationId: activeOrganizationId,
-    });
-    const seen = queryClient.getQueryData(queryKey) ?? task;
     if (update.taskId === taskId) {
       return {
         ...update,
         seenVersion:
-          seen?.updatedAt ??
-          seen?.createdAt ??
+          task?.updatedAt ??
+          task?.createdAt ??
           panic("Task must be open before editing"),
       };
     }
     const child =
-      seen?.children.find((item) => item.id === update.taskId) ??
+      task?.children.find((item) => item.id === update.taskId) ??
       panic("Subtask must belong to this task");
     return { ...update, seenVersion: child.updatedAt ?? null };
   };
@@ -423,21 +417,20 @@ const TaskDetailPanelContent = ({
       return unwrapApiResponse(response);
     },
   });
+  const savesOfTasks = () =>
+    taskSaves(queryClient, [activeOrganizationId, userId, workspaceId]);
+  // Saves are sent in the order they were made, each on the version the one
+  // before it was answered with.
+  const updateScope = { id: `task-update:${workspaceId}:${taskId}` };
   const updateMutation = useMutation({
-    // Saves are sent in the order they were made, each on the version the one
-    // before it was answered with.
-    scope: { id: `task-update:${workspaceId}:${taskId}` },
+    scope: updateScope,
     mutationFn: async (update: SeenTaskUpdate): Promise<TaskSave | null> => {
       const version =
         update.seenVersion ?? (await readChildVersion(update.taskId));
       if (version === null) {
         return null;
       }
-      const saves = taskSaves(queryClient, [
-        activeOrganizationId,
-        userId,
-        workspaceId,
-      ]);
+      const saves = savesOfTasks();
       const from = versionAfterSaves(saves, {
         taskId: update.taskId,
         version,
@@ -702,12 +695,37 @@ const TaskDetailPanelContent = ({
       : null;
   };
 
+  /** Whether the task on screen holds every save made here, also by a panel
+   *  closed since. */
+  const showsEverySave = () => {
+    const isSaving = queryClient
+      .getMutationCache()
+      .getAll()
+      .some(
+        ({ options, state }) =>
+          options.scope?.id === updateScope.id && state.status === "pending",
+      );
+    const version = task?.updatedAt ?? task?.createdAt;
+    return (
+      !isSaving &&
+      version !== undefined &&
+      versionAfterSaves(savesOfTasks(), { taskId, version }) === version
+    );
+  };
+
+  // The toast outlives the edit: Undo starts from the task then on screen.
+  const restoreStatus = useLatestCallback((status: TaskStatus) =>
+    updateMutation.mutate(
+      withSeenVersion(getTaskStatusUpdate(taskId, status, "")),
+    ),
+  );
+
   const handleStatusChange = (value: TaskStatus | null) => {
     if (!value) {
       return;
     }
     const previous = isTaskStatus(task?.status) ? task.status : "open";
-    const previousKnown = !updateMutation.isPending;
+    const previousKnown = showsEverySave();
     const { queryKey } = taskDetailOptions({
       workspaceId,
       taskId,
@@ -728,10 +746,7 @@ const TaskDetailPanelContent = ({
           currentStatus: () => queryClient.getQueryData(queryKey)?.status,
           next: value,
           previous: previousKnown ? previous : null,
-          restore: (status) =>
-            updateMutation.mutate(
-              withSeenVersion(getTaskStatusUpdate(taskId, status, "")),
-            ),
+          restore: restoreStatus,
         });
       }
     };

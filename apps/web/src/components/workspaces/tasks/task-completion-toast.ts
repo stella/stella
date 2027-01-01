@@ -8,7 +8,7 @@ type TaskStatusChange = {
   /** The status as last read; `undefined` when the task is not loaded here. */
   currentStatus: () => unknown;
   next: TaskStatus;
-  /** `null` when another save was still pending, so it cannot be known. */
+  /** `null` when the task on screen was behind another save. */
   previous: TaskStatus | null;
   restore: (status: TaskStatus) => void;
 };

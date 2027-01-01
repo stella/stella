@@ -894,6 +894,123 @@ test.each(
   },
 );
 
+const versionAt = (second: number) => `2026-01-04T10:00:0${second}.000Z`;
+
+/** Answers each status save in turn; the task is read back only `reads` times. */
+const serveStatusSaves = ({
+  reads,
+  hold,
+}: {
+  reads: number;
+  hold: Promise<null>;
+}) => {
+  const sent: { status: string; expectedUpdatedAt: string }[] = [];
+  let readCount = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname === `/v1/tasks/${WORKSPACE}` && request.method === "PATCH") {
+        sent.push(
+          v.parse(
+            v.object({ status: v.string(), expectedUpdatedAt: v.string() }),
+            await request.json(),
+          ),
+        );
+        const updatedAt = versionAt(sent.length);
+        await hold;
+        return Response.json({ success: true, updatedAt });
+      }
+      if (pathname === `/v1/tasks/${WORKSPACE}/${TASK}` && readCount < reads) {
+        readCount += 1;
+        return Response.json({
+          ...taskIn(TASK, "open"),
+          updatedAt: versionAt(0),
+        });
+      }
+      return Response.json({ message: "Unavailable" }, { status: 400 });
+    },
+    { preconnect: () => undefined },
+  );
+  return sent;
+};
+
+test("a status chosen before a change made elsewhere is drawn is sent on the version on screen", async () => {
+  const sent = serveStatusSaves({ reads: 1, hold: Promise.resolve(null) });
+  const client = signedInClient();
+  renderPanel(client);
+  const control = await screen.findByRole("combobox", {
+    name: messages.tasks.status,
+  });
+  await act(async () => {
+    fireEvent.mouseDown(control, { button: 0 });
+  });
+  const choice = await screen.findByRole("option", {
+    name: messages.tasks.statusValues.done,
+  });
+  const { queryKey } = taskDetailOptions({
+    workspaceId: WORKSPACE,
+    taskId: TASK,
+    organizationId: ORGANIZATION,
+  });
+  await act(async () => {
+    fireEvent.pointerDown(choice, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(choice, { button: 0, pointerType: "mouse" });
+    client.setQueryData(
+      queryKey,
+      (read) =>
+        read && { ...read, status: "cancelled", updatedAt: versionAt(9) },
+    );
+    fireEvent.click(choice, { button: 0, detail: 1 });
+  });
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent).toEqual([{ status: "done", expectedUpdatedAt: versionAt(0) }]);
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+});
+
+test.each([
+  { earlier: "none", offersUndo: true },
+  { earlier: "under way", offersUndo: false },
+  { earlier: "saved but not read back", offersUndo: false },
+] as const)(
+  "completing a task in a panel opened again offers Undo only from a status it knows (earlier save $earlier)",
+  async ({ earlier, offersUndo }) => {
+    const held = Promise.withResolvers<null>();
+    const sent = serveStatusSaves({ reads: 1, hold: held.promise });
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      const client = signedInClient();
+      const panel = renderPanel(client);
+      await screen.findByRole("combobox", { name: messages.tasks.status });
+      if (earlier !== "none") {
+        await chooseStatus("cancelled");
+        await waitFor(() => expect(sent).toHaveLength(1));
+      }
+      if (earlier === "saved but not read back") {
+        held.resolve(null);
+        await waitFor(() => expect(client.isMutating()).toBe(0));
+      }
+      panel.unmount();
+      renderPanel(client);
+      await screen.findByRole("combobox", { name: messages.tasks.status });
+      await chooseStatus("done");
+      held.resolve(null);
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      const completed = toasts.mock.calls
+        .map(([toast]) => toast)
+        .filter(({ title }) => title === messages.tasks.taskCompleted);
+      expect(completed).toHaveLength(1);
+      expect(completed[0]?.action !== undefined).toBe(offersUndo);
+      expect(sent.at(-1)).toEqual({
+        status: "done",
+        expectedUpdatedAt: versionAt(sent.length - 1),
+      });
+    } finally {
+      toasts.mockRestore();
+    }
+  },
+);
+
 test("returning to the parent waits for its pending subtask creation", async () => {
   const client = signedInClient();
   const reply = Promise.withResolvers<Response>();
