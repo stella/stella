@@ -1,3 +1,6 @@
+// parser-output-unchanged: Exporting the existing whitespace edit map leaves recorded inline rewrites unchanged.
+// parser-output-unchanged: [case-law-citations] Recorded citation rows and evidence offsets are identical.
+// parser-output-unchanged: [case-law-reviews] Recorded review rows are identical.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: only the sk-us parser calls rewriteInlineWhitespace, and its version is bumped; every other parser reaches only the unchanged helpers in this file.
 // parser-output-unchanged: moved unchanged from the ingestion parsers' shared-inlines so every parser layer can import it.
@@ -247,7 +250,7 @@ const whitespaceRunLengths = (text: string): number[] => {
  * whitespace, or nothing. `undefined` when `after` is not `before` with only
  * whitespace removed or replaced.
  */
-const whitespaceEdits = (
+export const whitespaceEdits = (
   before: string,
   after: string,
 ): string[] | undefined => {

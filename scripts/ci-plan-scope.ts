@@ -930,6 +930,7 @@ const DESKTOP_RUST_INPUTS = [
   "packages/text-normalize/src/arabic.ts",
   "packages/text-normalize/src/ascii-fold-table.ts",
   "packages/text-normalize/src/ascii-fold.ts",
+  "packages/text-normalize/src/court-words.ts",
   "packages/text-normalize/src/diacritics.ts",
   "packages/text-normalize/src/escape-regexp.ts",
   "packages/text-normalize/src/index.ts",

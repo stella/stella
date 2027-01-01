@@ -1,4 +1,5 @@
 // parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
+// parser-output-unchanged: Reading inline spacing before layout retains all recorded tribunal outputs.
 import { panic } from "better-result";
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: a run's cloned nodes are appended one at a time instead of spread into append; same nodes, same order.
@@ -51,7 +52,6 @@ import type {
   ParagraphBlock,
   ParagraphRole,
 } from "@stll/legal-ast/document-ast";
-import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 
 export const PL_TK_ORIGIN = "https://ipo.trybunal.gov.pl";
 
@@ -1084,9 +1084,7 @@ const walkBlockInlines = (
   while (end > start && isBlankEdge(inlines[end - 1])) {
     end -= 1;
   }
-  return readInlineLetterSpacing(
-    collapseHtmlWhitespace(inlines.slice(start, end)),
-  );
+  return collapseHtmlWhitespace(inlines.slice(start, end));
 };
 
 const FOOTNOTE_ANCHOR = /^tresc-przypisu-(?<id>.+)$/u;

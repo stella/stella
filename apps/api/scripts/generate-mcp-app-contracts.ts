@@ -54,7 +54,8 @@ const built = await Bun.build({
   target: "browser",
   // Dependency source comments include host-specific cache paths.
   minify: true,
-  external: ["valibot"],
+  // The apps bundle these themselves; a copy in here would ship twice.
+  external: ["valibot", "better-result", "@stll/text-normalize"],
   metafile: true,
 });
 reportGenerationReads(process.cwd(), Object.keys(built.metafile?.inputs ?? {}));

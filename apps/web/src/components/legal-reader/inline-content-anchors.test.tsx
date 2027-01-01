@@ -43,6 +43,7 @@ const render = ({
   renderToStaticMarkup(
     <InlineContent
       activeMatchIndex={activeMatchIndex}
+      storedBlock={undefined}
       anchors={anchors}
       inlines={inlines}
       pieceId="p"
@@ -105,6 +106,7 @@ describe("InlineContent anchors", () => {
         ["https://example.test/source"],
         <InlineContent
           activeMatchIndex={-1}
+          storedBlock={undefined}
           anchors={[
             {
               end: start + "I. ÚS 2447/13".length,
@@ -154,6 +156,7 @@ const renderInlines = (
       publisherUrls,
       <InlineContent
         activeMatchIndex={-1}
+        storedBlock={undefined}
         inlines={nodes}
         pieceId="p"
         ranges={[]}

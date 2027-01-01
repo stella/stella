@@ -1,3 +1,4 @@
+// parser-output-unchanged: Recorded PDF readers retain the same text and ranges after distinguishing positioned word gaps.
 import { panic, Result, TaggedError } from "better-result";
 // parser-output-unchanged: a failed engine load states a typed error; every file that is read gives the same text.
 // parser-output-unchanged: span bounds read in a loop (from Infinity and -Infinity) instead of spread Math.min/max arguments; same values.
@@ -12,6 +13,7 @@ import { initSync, PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 import { LETTER_ON_PAGE, lettersOnPage } from "@stll/pdf-engine/letters-shown";
 import { sha256Hex } from "@stll/sha256/bun";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 type Box = { x: number; y: number; width: number; height: number };
 type PdfTextChar = {
@@ -210,15 +212,27 @@ const printedLine = (row: PdfTextChar[]): PdfTextLine => {
       const gap = gapBetween(previous, glyph);
       if (gap > 0.3 * previous.fontSize) {
         const { x, width } = previous.bbox;
-        span.chars.push({
-          char: " ",
-          fontName: previous.fontName,
-          fontSize: previous.fontSize,
-          baseline: previous.baseline,
-          bbox: { ...previous.bbox, x: x + width, width: gap },
-        });
-        span.text += " ";
-        line.text += " ";
+        const count =
+          gap > previous.fontSize &&
+          LETTER.test(previous.char) &&
+          LETTER.test(glyph.char)
+            ? 2
+            : 1;
+        for (let i = 0; i < count; i++) {
+          span.chars.push({
+            char: " ",
+            fontName: previous.fontName,
+            fontSize: previous.fontSize,
+            baseline: previous.baseline,
+            bbox: {
+              ...previous.bbox,
+              x: x + width + (i * gap) / count,
+              width: gap / count,
+            },
+          });
+          span.text += " ";
+          line.text += " ";
+        }
       }
     }
     if (!span || span.fontName !== fontName || span.fontSize !== fontSize) {
@@ -548,22 +562,16 @@ const PUA_BULLET_MAP: Record<string, string> = {
 };
 const PUA_BULLET_RE = /[\uF02D\uF076\uF0A7\uF0A8\uF0B7\uF0FC]/gu;
 
-/**
- * Normalize text from PDF spans.
- *
- * - Replace \u00A0 (non-breaking space) with regular space.
- *   Some PDFs use &nbsp; within lines, which prevents the
- *   browser from wrapping at natural word boundaries.
- * - Map Symbol/Wingdings Private-Use Area bullet codepoints to standard Unicode.
- * - Collapse multiple spaces to single.
- * - Trim whitespace.
- */
-export const normalizeSpanText = (text: string): string =>
+/** A no-break space occupies one position, like a tracking space. Keep
+ * the offsets used to match font spans until we have read the whole line. */
+export const printedSpanText = (text: string): string =>
   text
-    .replace(/\u00A0/gu, " ")
+    .replaceAll("\u00a0", " ")
     .replace(PUA_BULLET_RE, (ch) => PUA_BULLET_MAP[ch] ?? ch)
-    .replace(/ {2,}/gu, " ")
     .trim();
+
+export const normalizeSpanText = (text: string): string =>
+  collapsePrintedSpacing(printedSpanText(text));
 
 // ── Bold detection ───────────────────────────────────────
 

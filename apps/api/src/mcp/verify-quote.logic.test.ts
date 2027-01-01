@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 import { LIMITS } from "@/api/lib/limits";
 
 import { locateDecisionBlocks } from "./case-law-decision-outline";
@@ -304,7 +305,8 @@ describe("quotation verification", () => {
         fc.nat(),
         fc.nat(),
         (chars, first, second) => {
-          const body = chars.join("");
+          const source = paragraph(chars.join(""), 2);
+          const body = corpusBlockTextProjection([source])(source);
           const prefix = "Záhlaví\n\n";
           const text = `${prefix}${body}\n\nKonec`;
           let start = Math.min(first % body.length, second % body.length);
@@ -330,11 +332,7 @@ describe("quotation verification", () => {
             text,
             quote,
             located: locateDecisionBlocks(
-              [
-                paragraph("Záhlaví", 1),
-                paragraph(body, 2),
-                paragraph("Konec", 3),
-              ],
+              [paragraph("Záhlaví", 1), source, paragraph("Konec", 3)],
               text,
             ),
             url: null,
@@ -380,4 +378,113 @@ describe("quotation verification", () => {
       ),
     );
   });
+});
+
+test.each([
+  ["Súd vydal rozsudok.", "v y d a l"],
+  ["bod abcd", "a b c d"],
+  ["A B C D", "ABCD"],
+  ["Body  A B C D  platia.", "Body ABCD platia."],
+  ["Osoby A B C D oraz   p r á v a   stron", "Osoby A B C D oraz práva stron"],
+])("changing gaps in %s to quote %s stays fuzzy", (text, quote) => {
+  expect(run(text, quote)).toMatchObject({
+    status: "fuzzy",
+    verified: false,
+    onlyGapsDiffer: true,
+  });
+});
+
+test("exact quotations preserve every gap between served letters", async () => {
+  const spacing = fc.constantFrom(
+    "",
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\u00a0",
+    "\u2009",
+    "\u202f",
+  );
+  await assertProperty(
+    "exact quotations preserve every gap between served letters",
+    fc.property(
+      fc.array(fc.constantFrom("A", "B", "s", "v", "á", "í", "š"), {
+        minLength: 4,
+        maxLength: 16,
+      }),
+      spacing,
+      spacing,
+      spacing,
+      (letters, left, right, edge) => {
+        const served = letters.join(left);
+        const quote = letters.join(right);
+        const text = edge ? `Súd${edge}${served}${edge}dnes` : served;
+        const sameGaps = Boolean(left) === Boolean(right);
+        const result = run(text, quote);
+        expect(result.status).toBe(sameGaps ? "exact" : "fuzzy");
+        expect(result.verified).toBe(sameGaps);
+        if (!sameGaps) {
+          expect(result).toHaveProperty("onlyGapsDiffer", true);
+        }
+      },
+    ),
+  );
+});
+
+test("quote positions follow the served reading of each stored block", () => {
+  const printed = "Strany A a B s právom konať.";
+  const joined = "Strany AaBs právom konať.";
+  for (const plainText of [joined, printed]) {
+    const block = { ...paragraph(printed, 1), plainText };
+    const text = corpusBlockTextProjection([block])(block);
+    expect(text).toBe(plainText);
+    expect(run(text, plainText).verified).toBe(true);
+    expect(run(text, plainText === joined ? printed : joined).verified).toBe(
+      false,
+    );
+    expect(run(text, "právom konať.")).toMatchObject({
+      status: "exact",
+      segments: [
+        { occurrences: [{ start: text.indexOf("právom"), end: text.length }] },
+      ],
+    });
+  }
+});
+
+test.each([
+  ["Soud z r u š i l rozsudek.", "z  r  u  š  i  l"],
+  ["N á v r h   s e   –   z a m í t á .", "s e -"],
+  ["Soud\nv   m e n e   r e p u b l i k y", "Soud v m e n e"],
+  ["Text x y z q text", "x y z q"],
+])("checks the served spacing of %s against %s", (text, quote) => {
+  expect(run(text, quote).status).toBe("exact");
+  expect(run(text, `${quote}X`).verified).toBe(false);
+});
+
+test("word boundary excerpts survive arbitrary blanks", async () => {
+  const blank = fc.constantFrom(
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\u00a0",
+    "\u2009",
+    "\u202f",
+  );
+  await assertProperty(
+    "word boundary excerpts survive arbitrary blanks",
+    fc.property(
+      fc.array(fc.constantFrom("a", "b", "s", "e", "x", "text"), {
+        minLength: 1,
+        maxLength: 15,
+      }),
+      blank,
+      blank,
+      (words, left, right) => {
+        expect(
+          run(`Before ${words.join(left)} after`, words.join(right)).status,
+        ).toBe("exact");
+      },
+    ),
+  );
 });

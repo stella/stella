@@ -8,10 +8,9 @@
 import { normalizeNumericIndices } from "@stll/text-normalize";
 
 import { courtParagraphNumber } from "./court-paragraph-number";
-import { hasBlockInlines, projectPlainText } from "./document-ast";
-import type { Block } from "./document-ast";
+import { blockSpacingReading, hasBlockInlines } from "./document-ast";
+import type { Block, InlineBlock } from "./document-ast";
 import { flattenInlineText } from "./inline";
-import type { Inline } from "./inline";
 import { foldQuoteText } from "./quote-fold";
 import { foldQuotedText, locateQuote } from "./quote-locate";
 import type { FoldedQuotedText } from "./quote-locate";
@@ -91,8 +90,8 @@ const RAISED_INSIDE_NUMBER = /[⁰¹²³⁴⁵⁶⁷⁸⁹]\p{Nd}/u;
  * model, whose spaced words are joined.
  */
 const QUOTED_TEXTS = [
-  (inlines: readonly Inline[]) => flattenInlineText(inlines),
-  projectPlainText,
+  ({ inlines }: InlineBlock) => flattenInlineText(inlines),
+  (block: InlineBlock) => blockSpacingReading(block).plainText,
 ] as const;
 
 type OpenTextRun = {
@@ -111,7 +110,7 @@ type TextRun = {
  */
 const textRunsOf = (
   blocks: readonly Block[],
-  textOf: (inlines: readonly Inline[]) => string,
+  textOf: (block: InlineBlock) => string,
 ): TextRun[] => {
   const runs: OpenTextRun[] = [];
   let run: OpenTextRun | undefined;
@@ -127,7 +126,7 @@ const textRunsOf = (
       run.text += "\n";
     }
     run.segments.push({ block, start: run.text.length });
-    run.text += textOf(block.inlines);
+    run.text += textOf(block);
   }
   return runs.map(({ segments, text }) => ({
     segments,
@@ -141,7 +140,7 @@ const runsByBlocks = new WeakMap<readonly Block[], Map<number, TextRun[]>>();
 const runsOf = (
   blocks: readonly Block[],
   index: number,
-  textOf: (inlines: readonly Inline[]) => string,
+  textOf: (block: InlineBlock) => string,
 ): readonly TextRun[] => {
   const built = runsByBlocks.get(blocks) ?? new Map<number, TextRun[]>();
   runsByBlocks.set(blocks, built);

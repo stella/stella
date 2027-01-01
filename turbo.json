@@ -2505,6 +2505,8 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/src/handlers/legislation/fixtures/statute-recall/documents.json",
+        "$TURBO_ROOT$/apps/api/src/handlers/soft-law/adapters/__fixtures__/uoou-sk-annual-report-2025.pdf.gz",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/AGENTS.md",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/__fixtures__/**",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",

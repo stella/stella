@@ -431,6 +431,7 @@ const EditorialSupplementBody = ({
       const content = (
         <InlineContent
           activeMatchIndex={activeMatchIndex}
+          storedBlock={undefined}
           anchors={anchors}
           initialOffset={block.start}
           inlines={[{ text: block.text, type: "text" }]}
@@ -451,6 +452,7 @@ const EditorialSupplementBody = ({
               <span className="block" key={item.start}>
                 <InlineContent
                   activeMatchIndex={activeMatchIndex}
+                  storedBlock={undefined}
                   anchors={anchors}
                   initialOffset={block.start + item.start}
                   inlines={[

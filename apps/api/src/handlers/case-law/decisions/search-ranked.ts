@@ -19,10 +19,13 @@ import type {
 } from "@/api/lib/legal-search/corpus-index-revision-clause";
 import {
   type CorpusQueryToken,
+  type CorpusQueryWord,
   type CorpusTermExpander,
+  distinctCorpusQueryWords,
+  partitionCorpusFunctionWords,
   partitionCorpusQueryTokens,
   quoteCorpusValue,
-  tokenizeCorpusFreeText,
+  readCorpusQueryWords,
 } from "@/api/lib/legal-search/corpus-query";
 import type { CorpusIndexQueryVariant } from "@/api/lib/legal-search/corpus-query-variant-policy";
 import {
@@ -40,7 +43,6 @@ import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 
 import {
-  distinctRequiredTerms,
   type HitTerms,
   NO_HIT_TERMS,
   readTermDecisionCounts,
@@ -132,12 +134,35 @@ type RankedSearchShapeOptions = {
   unstrictArm?: DecisionRankingArm | undefined;
 };
 
+/** A required word, with the letters to ask for where it was typed in them. */
+type RankedQueryWord = CorpusQueryWord & {
+  letters: readonly CorpusQueryToken[];
+};
+
+/**
+ * The letters a word was typed in, each once and without the function words
+ * among them, which a query of those letters would not require either.
+ */
+const lettersOf = (
+  { printed }: CorpusQueryWord,
+  functionWords: ReadonlySet<string> | null,
+): readonly CorpusQueryToken[] =>
+  printed === undefined
+    ? []
+    : partitionCorpusFunctionWords(
+        [...new Set(corpusTokens(printed))].map((value): CorpusQueryToken => ({
+          type: "term",
+          value,
+        })),
+        functionWords,
+      ).required;
+
 /** A request the decision-level ranking answers, before its leaves are built. */
 export type RankedSearchShape = {
   type: "ranked";
   arm: DecisionRankingArm;
   decisionTerms: CorpusIndexDecisionTerms;
-  tokens: readonly CorpusQueryToken[];
+  tokens: readonly RankedQueryWord[];
 };
 
 /**
@@ -163,7 +188,7 @@ export const rankedSearchShape = ({
     return { type: "passages", reason: "date_order" };
   }
   const { baseline, mentions } = partitionCorpusQueryTokens({
-    tokens: tokenizeCorpusFreeText(text),
+    tokens: readCorpusQueryWords(text),
     functionWords,
     queryVariant,
     jurisdiction,
@@ -171,14 +196,23 @@ export const rankedSearchShape = ({
   if (mentions.length > 0) {
     return { type: "passages", reason: "provision_mention" };
   }
-  const tokens = distinctRequiredTerms(baseline.required);
+  const tokens = distinctCorpusQueryWords(baseline.required).map((word) => ({
+    ...word,
+    letters: lettersOf(word, functionWords),
+  }));
   if (tokens.some((token) => token.type === "phrase")) {
     return { type: "passages", reason: "phrase" };
   }
   if (tokens.length === 0) {
     return { type: "passages", reason: "no_words" };
   }
-  if (tokens.length > LIMITS.caseLawSearchTermCountsMax) {
+  // Letters are asked for one by one, so each counts as a word asked for.
+  const asked = new Set(
+    tokens.flatMap(({ letters, value }) =>
+      letters.length === 0 ? [value] : letters.map((letter) => letter.value),
+    ),
+  );
+  if (asked.size > LIMITS.caseLawSearchTermCountsMax) {
     return { type: "passages", reason: "too_many_words" };
   }
   return {
@@ -329,20 +363,47 @@ const passageWordLeaves = (
 const orLeaves = ({ decisionLeaves, boostedLeaves }: RankedDecisionWord) =>
   `(${[...decisionLeaves, ...boostedLeaves].join(" OR ")})`;
 
+/** A leaf every one of whose clauses has to match. */
+const allOf = (clauses: readonly string[]) => `(${clauses.join(" AND ")})`;
+
 /** The requests a ranked search sends, built from its shape. */
 export const planRankedSearch = (
   { arm, decisionTerms, tokens }: RankedSearchShape,
   { fields, legalAlternatives, filterClauses }: PlanRankedSearchOptions,
 ): RankedSearchPlan => {
-  const words = tokens.map((token) => ({
-    term: spelledTerm(token),
-    leaves: wordLeaves(token, {
-      decisionField: decisionTerms.field,
-      fields,
-      legalAlternatives,
-    }),
-    passageLeaves: passageWordLeaves(token, { fields, legalAlternatives }),
-  }));
+  const leafOptions = {
+    decisionField: decisionTerms.field,
+    fields,
+    legalAlternatives,
+  };
+  const words = tokens.map((token) => {
+    const leaves = wordLeaves(token, leafOptions);
+    const passageLeaves = passageWordLeaves(token, leafOptions);
+    const { letters } = token;
+    if (letters.length === 0) {
+      return { term: spelledTerm(token), leaves, passageLeaves };
+    }
+    // A decision that prints the word in the letters typed holds each of
+    // them and not the word: one more leaf, which all of them match.
+    return {
+      term: spelledTerm(token),
+      leaves: {
+        ...leaves,
+        decisionLeaves: [
+          ...leaves.decisionLeaves,
+          allOf(letters.map((each) => orLeaves(wordLeaves(each, leafOptions)))),
+        ],
+      },
+      passageLeaves: [
+        ...passageLeaves,
+        allOf(
+          letters.map(
+            (each) => `(${passageWordLeaves(each, leafOptions).join(" OR ")})`,
+          ),
+        ),
+      ],
+    };
+  });
   const scope = filterClauses.join(" AND ");
   // Every decision's terms sit on its opening passage, and only there.
   const opening = fields.openingPassageQuery;

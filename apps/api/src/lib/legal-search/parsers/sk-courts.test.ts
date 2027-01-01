@@ -122,6 +122,11 @@ describe("PDF source line retention", () => {
       metadata: { court: "Court", caseNumber: "1/2026", ecli: undefined },
     });
 
+  test("reads the wide word gap before squeezing paragraph spaces", () => {
+    const blocks = blocksFrom(["č í m   s p á c h a l"]);
+    expect(blocks.map((block) => block.plainText)).toEqual(["čím spáchal"]);
+  });
+
   test("strips only a matching standalone header before merging body lines", () => {
     const blocks = blocksFrom(["Súd: Court", "The body survives."]);
     expect(blocks.map((block) => block.plainText).join(" ")).toBe(
@@ -407,6 +412,32 @@ describe("PDF byte fixture text retention", () => {
       decisionType: undefined,
     });
   };
+
+  test("retains a wide word gap through PDF extraction", async () => {
+    const { fulltext } = await parseLines(["s a   z a s t a v u j e"]);
+    expect(fulltext).toBe("sa zastavuje");
+  });
+
+  test("retains a wide word gap across a change of weight", async () => {
+    const pdf = new PdfFixture();
+    const page = pdf.addPage({ size: "letter" });
+    page.drawText("s a   ", { x: 70, y: 700, size: 10 });
+    page.drawText("z a s t a v u j e", {
+      x: 92,
+      y: 700,
+      size: 10,
+      font: "Helvetica-Bold",
+    });
+    const { fulltext } = await parseSkDecisionPdf({
+      pdfBytes: pdf.bytes(),
+      caseNumber: "1/2026",
+      ecli: undefined,
+      court: "Court",
+      decisionDate: undefined,
+      decisionType: undefined,
+    });
+    expect(fulltext).toBe("sa zastavuje");
+  });
 
   test("does not discard body text merged after a metadata header", async () => {
     const { fulltext } = await parseLines([

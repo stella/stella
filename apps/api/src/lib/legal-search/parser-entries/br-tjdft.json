@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "BR_TJDFT",
   "key": "br-tjdft",
-  "parserVersion": 3,
+  "parserVersion": 4,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. The court's plain full text and record fields, HTML-encoded once without markup, are decoded once, so the text reads as printed; the AST has no separate feature storage."
+    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."
   }
 }

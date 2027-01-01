@@ -32,6 +32,7 @@ const fixture = (inlines: Inline[]) => {
       </span>
       <InlineContent
         activeMatchIndex={-1}
+        storedBlock={undefined}
         inlines={inlines}
         pieceId="internal-block-id"
         ranges={[]}

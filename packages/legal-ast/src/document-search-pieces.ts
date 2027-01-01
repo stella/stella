@@ -1,4 +1,8 @@
-import { plainTextOf, tableCellPieceId } from "./document-ast";
+import {
+  blockSpacingReading,
+  plainTextOf,
+  tableCellPieceId,
+} from "./document-ast";
 import type { Block } from "./document-ast";
 
 /**
@@ -8,7 +12,14 @@ import type { Block } from "./document-ast";
 export type DocumentTextPiece = {
   id: string;
   text: string;
+  /** The reading its block was stored with, which a find has to share. */
+  spacing: ReturnType<typeof blockSpacingReading>["reading"];
 };
+
+const pieceText = (block: Parameters<typeof blockSpacingReading>[0]) => ({
+  text: plainTextOf(block.inlines),
+  spacing: blockSpacingReading(block).reading,
+});
 
 /** The piece a paragraph's hanging number is rendered as. */
 export const getParagraphNumberPieceId = (blockId: string): string =>
@@ -42,19 +53,20 @@ export const buildDocumentAstSearchPieces = (
               rowIndex,
               columnIndex,
             }),
-            text: plainTextOf(cell.inlines),
+            ...pieceText(cell),
           });
         }
       }
       continue;
     }
 
-    pieces.push({ id: block.id, text: plainTextOf(block.inlines) });
+    pieces.push({ id: block.id, ...pieceText(block) });
 
     if (block.type === "paragraph" && block.number !== undefined) {
       pieces.push({
         id: getParagraphNumberPieceId(block.id),
         text: String(block.number),
+        spacing: "published",
       });
     }
   }

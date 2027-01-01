@@ -1407,3 +1407,12 @@ describe("an authority's numbered title and its ruling", () => {
     ).toStartWith("I. Na podstawie art. 27");
   });
 });
+
+test("a whole word on another line confirms emphasis without joining party initials", () => {
+  const { fulltext } = parsePlDecisionContent(
+    baseInput(
+      "Plan budowy oraz ABCD.\n\nKoszt b u d o w y ponoszą osoby A B C D razem.",
+    ),
+  );
+  expect(fulltext).toContain("Koszt budowy ponoszą osoby A B C D razem.");
+});

@@ -332,6 +332,19 @@ describe("parseUsDecisionHtml", () => {
       expect(takto).toMatchObject({ type: "paragraph", role: "intro" });
     });
 
+    test("reads unevenly spaced lines as its stored decisions do", () => {
+      const lines = usDocumentLinesOf(
+        readRtfString(
+          "{\\rtf1\\ansi \\pard N á v r h  s e  o d mít á .\\par Od ů v o d n ě n í :}",
+        ),
+      );
+      const texts = lines.flatMap((line) =>
+        line.kind === "body" ? [line.value.plainText] : [],
+      );
+      expect(texts).toContain("Návrh se od mít á .");
+      expect(texts).toContain("Od ůvodnění:");
+    });
+
     test("detects Odůvodnění separator (spaced variant)", () => {
       const input = baseInput(rtfDecisionHtml);
       const { documentAst } = parseUsDecisionHtml(input);
@@ -1601,4 +1614,24 @@ describe("CZ printed lines read as paragraphs", () => {
         .map((block) => block.plainText),
     ).toEqual(sentences);
   });
+});
+
+test.each([
+  '<div class="DocContent">1. Toto je a&nbsp;b&nbsp;c&nbsp;d text.<br>2. Druhy.</div>',
+  '<input id="docContentHidden" value="{\\rtf1\\ansi\\ansicpg1250 1. Toto je a\\~b\\~c\\~d text.\\par 2. Druhy.\\par}"><div class="DocContent">Fallback.</div>',
+])(
+  "cz-us keeps unproven letters separate through numbering and projection for %s",
+  (html) => {
+    const { documentAst } = parseUsDecisionHtml({ ...baseInput(""), html });
+    expect(documentAst.blocks.map((b) => b.plainText)).toContain(
+      "Toto je a b c d text.",
+    );
+  },
+);
+
+test("cz-us joins an uncased fragment its text prints intact", () => {
+  const { documentAst } = parseUsDecisionHtml(
+    baseInput('<div class="DocContent">中abc. 中 abc.</div>'),
+  );
+  expect(documentAst.blocks.map((b) => b.plainText)).toContain("中abc. 中abc.");
 });

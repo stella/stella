@@ -9,7 +9,11 @@ import type {
 } from "@stll/legal-ast/decision-caption";
 import { displayElisions } from "@stll/legal-ast/display-elision";
 import type { DisplayElision } from "@stll/legal-ast/display-elision";
-import { plainTextOf, tableCellPieceId } from "@stll/legal-ast/document-ast";
+import {
+  blockSpacingReading,
+  plainTextOf,
+  tableCellPieceId,
+} from "@stll/legal-ast/document-ast";
 import type {
   Block,
   HeadingLevel,
@@ -1229,7 +1233,7 @@ const bareUrlAnchors = (
 
 /** The text's display elisions, stated on its piece's offset axis. */
 const shiftedElisions = (text: string, pieceOffset: number): DisplayElision[] =>
-  displayElisions(text).map((elision) => ({
+  displayElisions(text, "published").map((elision) => ({
     kind: elision.kind,
     start: elision.start + pieceOffset,
     end: elision.end + pieceOffset,
@@ -1241,6 +1245,7 @@ export const InlineContent = ({
   anchors = NO_ANCHORS,
   initialOffset = 0,
   blockAnchorId,
+  storedBlock,
   inlines,
   pieceId,
   ranges,
@@ -1252,6 +1257,12 @@ export const InlineContent = ({
   initialOffset?: number | undefined;
   /** The block these inlines are part of. */
   blockAnchorId?: string | undefined;
+  /**
+   * The saved block or cell these inlines belong to, which decides how its
+   * spaced letters read. Stated also where none is saved, so that no caller
+   * leaves it out by mistake.
+   */
+  storedBlock: Parameters<typeof blockSpacingReading>[0] | undefined;
   inlines: Inline[];
   pieceId: string;
   ranges: ReaderMarkRange[];
@@ -1266,6 +1277,16 @@ export const InlineContent = ({
     initialOffset,
     sourceLinks,
   );
+  let elisions: DisplayElision[] = [];
+  if (elisionPolicy !== "literal") {
+    elisions =
+      storedBlock === undefined
+        ? shiftedElisions(text, initialOffset)
+        : displayElisions(
+            plainTextOf(storedBlock.inlines),
+            blockSpacingReading(storedBlock).reading,
+          );
+  }
   const context: HighlightContext = {
     documentTargets: useContext(ReaderDocumentTargets),
     blockAnchorId,
@@ -1274,8 +1295,7 @@ export const InlineContent = ({
     anchors: [...anchors, ...automaticLinks].toSorted(
       (left, right) => left.start - right.start,
     ),
-    elisions:
-      elisionPolicy === "literal" ? [] : shiftedElisions(text, initialOffset),
+    elisions,
     insideLink: false,
     pieceId,
     kept: useKeptText(text, initialOffset),
@@ -1709,6 +1729,7 @@ export const BlockRenderer = ({
           }
         : null;
     const sharedInlineProps = {
+      storedBlock: block,
       activeMatchIndex,
       anchorPresentation,
       anchors: anchorsForPiece(anchorsByPieceId, block.id),
@@ -2104,6 +2125,7 @@ const renderParagraphBlock = ({
         anchors={anchors}
         initialOffset={listMarker?.end ?? 0}
         blockAnchorId={block.anchorId}
+        storedBlock={block}
         inlines={listMarker?.rest ?? block.inlines}
         pieceId={block.id}
         ranges={ranges}
@@ -2157,6 +2179,7 @@ export const WrappedParagraphRun = ({
               activeMatchIndex={activeMatchIndex}
               anchors={anchorsForPiece(anchorsByPieceId, block.id)}
               blockAnchorId={block.anchorId}
+              storedBlock={block}
               inlines={block.inlines}
               pieceId={block.id}
               ranges={rangesForPiece(rangesByPieceId, block.id)}
@@ -2218,6 +2241,7 @@ export const DecisionCaptionHeader = ({
             <InlineContent
               activeMatchIndex={activeMatchIndex}
               anchors={anchorsForPiece(anchorsByPieceId, block.id)}
+              storedBlock={block}
               initialOffset={line.start}
               inlines={[
                 { text: text.slice(line.start, line.end), type: "text" },
@@ -2348,6 +2372,7 @@ const renderTableBlock = ({
                       anchorPresentation={anchorPresentation}
                       anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
                       blockAnchorId={block.anchorId}
+                      storedBlock={cell}
                       inlines={cell.inlines}
                       pieceId={pieceId}
                       ranges={rangesForPiece(rangesByPieceId, pieceId)}
@@ -2398,6 +2423,7 @@ export const FulltextFallback = ({
             <InlineContent
               activeMatchIndex={activeMatchIndex}
               anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
+              storedBlock={paragraph}
               inlines={paragraph.inlines}
               pieceId={pieceId}
               ranges={rangesForPiece(rangesByPieceId, pieceId)}
