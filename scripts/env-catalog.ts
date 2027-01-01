@@ -1526,7 +1526,7 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   // sidecar build replaces it with "0", so release builds have none.
   "STELLA_BROWSER_TEST_HOOKS",
   // Opt-out for Linux desktop debugging: `1` skips disabling core dumps
-  // (`RLIMIT_CORE = 0`) at startup
+  // (`RLIMIT_CORE = 1`) at startup
   // (apps/desktop/src-tauri/src/process_hardening.rs).
   "STELLA_ALLOW_CORE_DUMPS",
   "STELLA_API_KEY",
