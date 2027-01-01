@@ -77,7 +77,7 @@ const expectApart = (
   { attached, base }: NumberPair,
 ) => {
   expect(served).toMatch(
-    new RegExp(`${MARKER} ${base}[^\\d]{1,2}${attached}(?!\\d)`, "u"),
+    new RegExp(`${MARKER} ${base}[^\\d.,]{1,2}${attached}(?!\\d)`, "u"),
   );
 };
 

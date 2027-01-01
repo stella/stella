@@ -114,7 +114,7 @@ const expectApart = (
   { label, marker, pair: { attached, base } }: PlacedPair,
 ) => {
   expect(served, label).toMatch(
-    new RegExp(`${marker} ${base}[^\\d]{1,2}${attached}(?!\\d)`, "u"),
+    new RegExp(`${marker} ${base}[^\\d.,]{1,2}${attached}(?!\\d)`, "u"),
   );
 };
 
@@ -209,7 +209,10 @@ afterAll(async () => {
   await client?.close();
 });
 
-/** Every road that hands over the whole provision, its heading included. */
+/**
+ * Every road that hands over the whole provision, its heading included. A
+ * search hit is an excerpt of the stored words and is not one of them.
+ */
 const ROADS: Readonly<Record<string, () => Promise<unknown>>> = {
   "provision card": async () =>
     await readProvisionPreviewHandler({
