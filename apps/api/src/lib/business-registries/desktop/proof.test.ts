@@ -136,9 +136,10 @@ describe("desktop account request proofs", () => {
 
   test.each(DEVICE_ALGORITHMS)("a changed %s proof is refused", async (alg) => {
     const { sign, verify } = await fixture(alg);
-    const [header, , signature] = (await sign(claims())).split(".");
-    const [, otherPayload] = (await sign(claims())).split(".");
-    expectRefusal(await verify(`${header}.${otherPayload}.${signature}`));
+    const segments = (await sign(claims())).split(".");
+    const otherPayload =
+      (await sign(claims())).split(".").at(1) ?? panic("Empty payload");
+    expectRefusal(await verify(segments.with(1, otherPayload).join(".")));
   });
 
   test("a header whose algorithm, key and key size disagree is refused", async () => {

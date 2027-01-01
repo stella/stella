@@ -416,22 +416,30 @@ pub(crate) mod tests {
     let linked = required_from(&storage).await.unwrap();
     let jkt = linked.thumbprint().unwrap();
     let client = DesktopHttpClient::new(HttpClientOptions::default()).unwrap();
-    let request = device_proof_request(
-      client.post("https://example.test/v1/desktop"),
-      &linked,
-      Some("account"),
-      None,
-    )
-    .unwrap()
-    .build();
-    verify_request(&request, &jkt, Some("account"), None);
+    let proof_algorithm = |key: &DeviceKey| {
+      let request = device_proof_request(
+        client.post("https://example.test/v1/desktop"),
+        key,
+        Some("account"),
+        None,
+      )
+      .unwrap()
+      .build();
+      verify_request(&request, &key.thumbprint().unwrap(), Some("account"), None);
+      let proof = request.headers()["dpop"].to_str().unwrap();
+      let header = URL_SAFE_NO_PAD
+        .decode(proof.split('.').next().unwrap())
+        .unwrap();
+      serde_json::from_slice::<serde_json::Value>(&header).unwrap()["alg"].clone()
+    };
+    assert_eq!(proof_algorithm(&linked), "ES256");
 
     let kept = prepare_with(&mut storage, true).await.unwrap();
     assert_eq!(kept.thumbprint().unwrap(), jkt);
     assert_eq!(storage.writes, 0);
 
     let first = prepare_with(&mut storage, false).await.unwrap();
-    assert!(first.starts_links());
+    assert_eq!(proof_algorithm(&first), "ML-DSA-65");
     assert_ne!(first.thumbprint().unwrap(), jkt);
     assert_eq!(storage.writes, 1);
   }

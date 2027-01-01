@@ -197,6 +197,10 @@ const REFUSED_PROTOCOLS = [
 ];
 
 describe("desktop link redemption over HTTP", () => {
+  test("installed desktops and this build speak an accepted protocol", () => {
+    expect(ACCEPTED_PROTOCOLS).toEqual(["6", "7", "8"]);
+  });
+
   for (const scenario of ["credential", "connected"] as const) {
     for (const protocol of [...ACCEPTED_PROTOCOLS, ...REFUSED_PROTOCOLS]) {
       test(`${scenario} redemption requires supported protocol ${String(protocol)}`, async () => {
