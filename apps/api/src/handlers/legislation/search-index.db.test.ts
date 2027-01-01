@@ -433,7 +433,12 @@ test("the stale scan breaks equal update timestamps by document id", async () =>
   await indexLegislationDocument(firstStaleCorpusId, scopedDb, dependencies);
   readKeys.length = 0;
 
-  const staleAt = new Date("2027-01-01T00:00:00.000Z");
+  // One instant for both rows, after the time their projections were stored.
+  const staleAt = sql`(
+    SELECT max(${legislationSearchDocuments.updatedAt}) + interval '1 day'
+    FROM ${legislationSearchDocuments}
+    WHERE ${legislationSearchDocuments.documentId} IN (${firstStaleCorpusId}, ${laterStaleCorpusId})
+  )`;
   await db
     .update(legislationDocuments)
     .set({ updatedAt: staleAt })
