@@ -16,6 +16,7 @@ import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
 import type {
+  ChatDraftAttachment,
   ChatEditorController,
   ChatInputDraft,
   ChatSendOutcome,
@@ -45,7 +46,8 @@ const { PromptEditorContent } = await import("./prompt-editor");
 const { getLiveEditor } = await import("./live-editor");
 const { ChatDraftAttachmentChips } =
   await import("./chat/chat-draft-attachment-chips");
-const { useChatDraftStore } = await import("@/lib/chat-draft-store");
+const { createChatDraftState, useChatDraftStore } =
+  await import("@/lib/chat-draft-store");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 
@@ -1276,6 +1278,23 @@ test("a confirmed send that was held back goes out once, and the same words late
 type Confirmable = Awaited<ReturnType<typeof mountConfirmable>>;
 const noteFile = () => new File(["one"], "one.txt", { type: "text/plain" });
 
+/** The same chat open in another place changes its files there. */
+const changeFilesElsewhere = (
+  { controller }: Confirmable,
+  next: (files: readonly ChatDraftAttachment[]) => ChatDraftAttachment[],
+) => {
+  const { attachments, editor } = controller();
+  act(() =>
+    useChatDraftStore.getState().setDraft(
+      firstKey,
+      createChatDraftState({
+        attachments: next(attachments),
+        doc: (editor ?? panic("Expected an editor")).getJSON(),
+      }),
+    ),
+  );
+};
+
 test.each<{
   before?: (mounted: Confirmable) => void;
   change: (mounted: Confirmable) => void;
@@ -1303,6 +1322,29 @@ test.each<{
       act(() => controller().removeFile((file ?? panic("Expected a file")).id));
     },
     name: "a file is removed",
+  },
+  {
+    change: (mounted) =>
+      changeFilesElsewhere(mounted, (files) => [
+        ...files,
+        {
+          file: noteFile(),
+          filename: "one.txt",
+          id: "added-elsewhere",
+          mimeType: "text/plain",
+          type: "file",
+        },
+      ]),
+    name: "a file is added where the chat is open too",
+  },
+  {
+    before: ({ ui }) => {
+      dropFile(ui.getByRole("textbox"), noteFile());
+      dropFile(ui.getByRole("textbox"), noteFile());
+    },
+    change: (mounted) =>
+      changeFilesElsewhere(mounted, (files) => files.toReversed()),
+    name: "its files change places where the chat is open too",
   },
   {
     change: ({ switchTo }) => {

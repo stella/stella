@@ -1276,7 +1276,8 @@
       "useLayoutSyncEffect",
       "useMountEffect",
       "useMountLayoutEffect",
-      "useNow"
+      "useNow",
+      "useWholeCommitOnChange"
     ],
     "./effects-dom": [
       "createObservedSystem",

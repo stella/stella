@@ -6392,11 +6392,6 @@ const config = {
             // kept only when the mutable ref is not an effect-callback shim.
             allowedFiles: [
               {
-                path: "apps/web/src/components/chat-editor-provider.tsx",
-                reason:
-                  "Tiptap extension callbacks and ordinary editor event handlers read latest placeholder, attachments, and slash items; useEffectEvent is not for third-party plugin/event callbacks.",
-              },
-              {
                 path: "apps/web/src/components/inspector/versions-facet.tsx",
                 reason:
                   "Older-version paging updates the seeded query identity during render so in-flight page responses can be discarded before the passive-effect window; useEffectEvent would not protect this async race.",
