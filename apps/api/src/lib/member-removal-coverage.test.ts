@@ -244,6 +244,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "document_translation_runs.warnings",
   "document_translation_units.application",
   "document_translation_units.warnings",
+  // The names the organization gave the type before; who renamed it is not here.
+  "document_types.former_names",
   "docx_suggestions.op_payload",
   "entities.organizer",
   "entities.attendees",
