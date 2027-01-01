@@ -1362,6 +1362,7 @@
     "none": "Nenhum ditado aguardando. Comece um com o botão de Ação, a Siri ou a Central de Controle.",
     "noneTitle": "Nada para revisar",
     "openFailed": "Não foi possível abrir a gravação. Tente de novo.",
+    "otherVersionLost": "Somente a versão que você vê será usada. Suas correções na outra serão perdidas.",
     "pause": "Pausar reprodução",
     "play": "Reproduzir gravação",
     "record": "Gravar",

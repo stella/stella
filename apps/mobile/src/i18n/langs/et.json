@@ -1362,6 +1362,7 @@
     "none": "Ükski dikteering ei oota. Alusta toimingunupu, Siri või juhtimiskeskusega.",
     "noneTitle": "Pole midagi üle vaadata",
     "openFailed": "Salvestist ei saanud avada. Proovi uuesti.",
+    "otherVersionLost": "Kasutatakse ainult nähtavat versiooni. Teie parandused teises versioonis lähevad kaotsi.",
     "pause": "Peata esitus",
     "play": "Esita salvestis",
     "record": "Salvesta",

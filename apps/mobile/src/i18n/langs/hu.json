@@ -1362,6 +1362,7 @@
     "none": "Nincs váró diktálás. Indíts egyet a Művelet gombbal, a Sirivel vagy a Vezérlőközpontból.",
     "noneTitle": "Nincs mit átnézni",
     "openFailed": "Nem sikerült megnyitni a felvételt. Próbáld újra.",
+    "otherVersionLost": "Csak a most látható változat kerül felhasználásra. A másikban végzett javításai elvesznek.",
     "pause": "Lejátszás szüneteltetése",
     "play": "Felvétel lejátszása",
     "record": "Felvétel",

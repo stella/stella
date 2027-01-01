@@ -209,6 +209,9 @@ afterEach(() => {
   copied.length = 0;
   device.os = "ios";
   device.share = "shared";
+  device.agrees = false;
+  device.asked.length = 0;
+  device.replaced.length = 0;
 });
 afterAll(async () => {
   globalThis.fetch = previousFetch;
@@ -301,6 +304,52 @@ test.each([
     expect(device.leaves === null).toBe(left === "0");
   },
 );
+
+const typeTranscript = async (text: string) => {
+  await act(async () => {
+    device.types?.(text);
+  });
+};
+const toChat = async () => {
+  await press(messages.tabs.more);
+  await press(t.sendToChat);
+};
+
+test.each([true, false])(
+  "a chat takes one version: corrections to the other are asked about, yes is %p",
+  async (agrees) => {
+    device.agrees = agrees;
+    await open();
+    await press(t.transcript);
+    await typeTranscript("it is clean, and more");
+    await press(t.cleaned);
+    await toChat();
+    expect(device.asked).toEqual([t.otherVersionLost]);
+    expect(device.replaced).toHaveLength(agrees ? 1 : 0);
+    // Not sent: the screen still holds both.
+    expect(device.leaves).not.toBeNull();
+  },
+);
+
+test("a matter takes one version just as well", async () => {
+  await open();
+  await press("type");
+  await press(t.transcript);
+  await press(messages.scan.saveTitle);
+  expect(device.asked).toEqual([t.otherVersionLost]);
+});
+
+test("nothing is asked when the other version has no corrections, or was copied", async () => {
+  await open();
+  await toChat();
+  expect(device.replaced).toHaveLength(1);
+  await press("type");
+  await press(t.copy);
+  await press(t.transcript);
+  await toChat();
+  expect(device.replaced).toHaveLength(2);
+  expect(device.asked).toEqual([]);
+});
 
 const leave = async () => {
   await act(async () => {

@@ -22,6 +22,10 @@ const unused = async (): Promise<never> =>
 export const device: {
   /** What the screen reader was asked to say, in order. */
   readonly announced: string[];
+  /** Sets how the phone plays and records; at once by default. */
+  audioMode: () => Promise<void>;
+  /** What the app asked the person in a dialog, in order. */
+  readonly asked: (string | undefined)[];
   /** Hears the app go to the background and come back. */
   readonly appStateListeners: Set<(state: string) => void>;
   /** Writes the clipboard; null in a build that cannot, decided at import. */
@@ -36,28 +40,51 @@ export const device: {
   openEventStream: () => Promise<Response>;
   /** The platform the app runs on. */
   os: "ios" | "android";
+  /** What the player was told, in order: "pause", or the file it plays. */
+  readonly played: string[];
+  /** Hears the player finish a file. */
+  readonly playerListeners: Set<(status: { didJustFinish: boolean }) => void>;
+  /** The screens that took the place of the one before, in order. */
+  readonly replaced: unknown[];
   /** How the person leaves the share sheet; only iOS tells the app. */
   share: "shared" | "dismissed";
   /** The sign-in the device kept, if any. */
   session: StoredSession | null;
+  /** Types into the text field on the screen, whose whole text it becomes. */
+  types: ((text: string) => void) | null;
   /** How tall any view says it is; the screen is 800 points tall. */
   viewHeight: number;
 } = {
   agrees: false,
   announced: [],
+  asked: [],
+  audioMode: async () => await Promise.resolve(),
   appStateListeners: new Set(),
   copy: null,
   leaves: null,
   openAuthSession: async () => await Promise.resolve({ type: "cancel" }),
   openEventStream: async () => await unused(),
   os: "ios",
+  played: [],
+  playerListeners: new Set(),
+  replaced: [],
   share: "shared",
   session: null,
+  types: null,
   viewHeight: 400,
 };
 
 const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
 const Nothing = () => null;
+const Typed = ({ onChangeText }: { onChangeText?: (text: string) => void }) => {
+  useExternalSyncEffect(() => {
+    device.types = onChangeText ?? null;
+    return () => {
+      device.types = null;
+    };
+  }, [onChangeText]);
+  return null;
+};
 type PressedProps = {
   accessibilityLabel?: string;
   accessibilityState?: { expanded?: boolean };
@@ -168,9 +195,10 @@ void mock.module("react-native", () => ({
   Alert: {
     alert: (
       _title: string,
-      _message: string | undefined,
+      message: string | undefined,
       buttons: readonly { style?: string; onPress?: () => void }[] = [],
     ) => {
+      device.asked.push(message);
       const yes = device.agrees
         ? buttons.find(({ style }) => style !== "cancel")
         : undefined;
@@ -220,7 +248,7 @@ void mock.module("react-native", () => ({
   },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Text: Worded,
-  TextInput: Nothing,
+  TextInput: Typed,
   View: Measured,
   useColorScheme: () => "light",
   useWindowDimensions: () => ({ fontScale: 1, height: 800, width: 400 }),
@@ -260,19 +288,37 @@ void mock.module("expo", () => ({
       : null,
 }));
 void mock.module("expo-asset", () => ({ Asset: {} }));
+let loaded = "nothing";
+const audioPlayer = {
+  addListener: (
+    _event: string,
+    listener: (status: { didJustFinish: boolean }) => void,
+  ) => {
+    device.playerListeners.add(listener);
+    return { remove: () => device.playerListeners.delete(listener) };
+  },
+  pause: () => {
+    device.played.push("pause");
+  },
+  play: () => {
+    device.played.push(loaded);
+  },
+  replace: (uri: string) => {
+    loaded = uri;
+  },
+};
 void mock.module("expo-audio", () => ({
   AudioQuality: {},
   IOSOutputFormat: {},
   requestRecordingPermissionsAsync: unused,
-  setAudioModeAsync: unused,
+  setAudioModeAsync: async () => {
+    await device.audioMode();
+  },
   createAudioPlayer: () => ({
     addListener: () => ({ remove: () => undefined }),
     remove: () => undefined,
   }),
-  useAudioPlayer: () => ({
-    addListener: () => ({ remove: () => undefined }),
-    pause: () => undefined,
-  }),
+  useAudioPlayer: () => audioPlayer,
   useAudioPlayerStatus: () => ({ playing: false }),
   useAudioRecorder: () => ({}),
   useAudioRecorderState: () => ({ isRecording: false }),
@@ -356,7 +402,11 @@ void mock.module("expo-router", () => ({
       device.leaves = prevented ? asks : null;
     }, [prevented, asks]);
   },
-  useRouter: () => ({ replace: () => undefined }),
+  useRouter: () => ({
+    replace: (to: unknown) => {
+      device.replaced.push(to);
+    },
+  }),
   useSegments: () => [],
 }));
 void mock.module("expo-secure-store", () => ({

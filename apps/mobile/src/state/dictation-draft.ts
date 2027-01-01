@@ -26,6 +26,13 @@ export const shownText = ({ cleaned, raw, version }: DictationDraft): string =>
   cleaned !== null && version === "polished" ? cleaned.text : raw;
 
 /**
+ * Whether the text shown, going somewhere that closes the screen, leaves
+ * corrections to the other version behind.
+ */
+export const leavesEditsBehind = (draft: DictationDraft): boolean =>
+  losesText({ ...draft, taken: [...draft.taken, shownText(draft)] });
+
+/**
  * Whether leaving the screen would lose something: the text shown, or the
  * person's corrections to the version beside it, with no copy elsewhere. A
  * transcript lives on in the clean text written from it.

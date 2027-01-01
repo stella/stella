@@ -1362,6 +1362,7 @@
     "none": "Žádný diktát nečeká. Začněte tlačítkem Akce, Siri nebo v Ovládacím centru.",
     "noneTitle": "Není co zkontrolovat",
     "openFailed": "Nahrávku se nepodařilo otevřít. Zkuste to znovu.",
+    "otherVersionLost": "Použije se jen verze, kterou vidíte. Vaše opravy v té druhé se ztratí.",
     "pause": "Pozastavit přehrávání",
     "play": "Přehrát nahrávku",
     "record": "Nahrát",
