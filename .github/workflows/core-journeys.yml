@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 defaults:
   run:
@@ -67,9 +68,36 @@ jobs:
           STELLA_VERIFY: prepare
         run: bun scripts/ci-generated-sources.ts prepare
 
-      - name: Start the test database
+      - name: Log in to the test service registry
         if: matrix.kind == 'postgres'
-        run: bash scripts/shared-test-postgres.sh
+        continue-on-error: true
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Name the test service images
+        id: images
+        if: matrix.kind == 'postgres'
+        run: bun scripts/ci-service-images.ts --resolve >> "$GITHUB_OUTPUT"
+
+      - name: Start pinned test services
+        id: test-services
+        if: matrix.kind == 'postgres'
+        env:
+          POSTGRES_IMAGE: ${{ steps.images.outputs.postgres }}
+          VALKEY_IMAGE: ${{ steps.images.outputs.valkey }}
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Prepare the test database
+        if: matrix.kind == 'postgres'
+        env:
+          CONTAINER: ${{ steps.test-services.outputs.postgres }}
+          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
+        run: |
+          bash scripts/configure-test-postgres.sh "$CONTAINER" stella_owner
+          cd apps/api && bun run src/db/migrate.ts
 
       - name: Move the clock
         run: bash scripts/ci/move-clock.sh forward
@@ -79,6 +107,8 @@ jobs:
           KIND: ${{ matrix.kind }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ matrix.shards }}
+          SERVICE_DATABASE_URL: ${{ matrix.kind == 'postgres' && 'postgres://stella_owner:stella@127.0.0.1:5432/stella' || '' }}
+          STELLA_ISOLATED_POSTGRES_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
         run: python3 scripts/ci/moved-clock-tests.py "$KIND" "$SHARD" "$SHARDS"
 
       - name: Put the clock back

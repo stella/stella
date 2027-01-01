@@ -14,6 +14,8 @@ import time
 ROOT = os.getcwd()
 kind, shard, shards = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 postgres = kind == "postgres"
+if postgres:
+    os.environ.update(DATABASE_URL=os.environ["SERVICE_DATABASE_URL"], REDIS_URL="redis://127.0.0.1:6379")
 SIZE = 10 if postgres else 20
 files = [l.strip() for l in open("scripts/ci/moved-clock-files.txt") if l.strip()]
 files = [f for f in files if (".postgres." in f) == postgres]
