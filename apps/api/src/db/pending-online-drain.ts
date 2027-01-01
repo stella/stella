@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
 import { minOf } from "@stll/collections";
+import { longestBusyWindowMs } from "@stll/db-load-gate/health";
+import type { HealthConfig } from "@stll/db-load-gate/health";
+import { isStoppedByBusyWindow } from "@stll/db-load-gate/indicators";
 
 import type { PendingOnlineUnitOwnerStopped } from "./admission-signal-owners";
 import { ONLINE_DEFERRED_ATTEMPT } from "./online-migration-connection";
@@ -46,11 +49,13 @@ export const PENDING_ONLINE_STOPPED_RETRY_MS: readonly number[] = [
 ];
 
 /**
- * How long a run that will fail anyway, because it set a unit aside, still
- * waits for units that do not start, counted from the last unit that
- * completed, stopped or was set aside.
+ * How long a run that will fail anyway, because a unit spent its starts, still
+ * waits for units that do not start: an hour more than the longest window in
+ * which the gate starts nothing.
  */
-export const PENDING_ONLINE_WAIT_LIMIT_MS = 60 * 60_000;
+export const pendingOnlineWaitLimitMs = (
+  busyWindows: HealthConfig["busyWindows"],
+): number => longestBusyWindowMs(busyWindows) + 60 * 60_000;
 
 /** A unit whose every allowed start was stopped. */
 type PendingOnlineUnitStartsSpent = {
@@ -98,7 +103,12 @@ type UnitWithHeldBack = {
 };
 
 /** A unit to try again in this run, and why it did not run to its end. */
-type WaitingUnit = { step: PendingOnlineUnit; reason: string };
+type WaitingUnit = {
+  step: PendingOnlineUnit;
+  reason: string;
+  /** Whether it waits out a configured busy window. */
+  inBusyWindow: boolean;
+};
 
 type PausedUnit = WaitingUnit & {
   until: number;
@@ -112,6 +122,8 @@ type PendingOnlineDrainOptions = {
   sleep: (milliseconds: number) => Promise<void>;
   /** Milliseconds on a clock that `sleep` advances. */
   now: () => number;
+  /** The gate's configured windows, in which it starts nothing. */
+  busyWindows: HealthConfig["busyWindows"];
   /**
    * When the run has to end, on that clock. A run with nothing to start
    * before then ends at once, naming what is left, rather than being killed
@@ -144,24 +156,64 @@ const waitsForUnit = (needs: PendingOnlineUnit) => {
 /** The unit and the index that waits for it, each with its reason. */
 const waitingUnitsOf = (
   { step, heldBack }: UnitWithHeldBack,
-  reason: string,
+  { reason, inBusyWindow }: Omit<WaitingUnit, "step">,
 ): WaitingUnit[] => [
-  { step, reason },
+  { step, reason, inBusyWindow },
   ...(heldBack === undefined
     ? []
-    : [{ step: heldBack, reason: `it needs ${pendingOnlineUnitKey(step)}` }]),
+    : [
+        {
+          step: heldBack,
+          reason: `it needs ${pendingOnlineUnitKey(step)}`,
+          inBusyWindow,
+        },
+      ]),
 ];
+
+/**
+ * The time since the last progress of a run. It stands still while a unit
+ * waits out a busy window: until the window ends, nothing can start.
+ */
+const createIdleTime = (now: () => number) => {
+  let idleMs = 0;
+  let since = now();
+  let inBusyWindow = false;
+  const settle = () => {
+    const at = now();
+    if (!inBusyWindow) {
+      idleMs += at - since;
+    }
+    since = at;
+  };
+  return {
+    restart: () => {
+      settle();
+      idleMs = 0;
+    },
+    setInBusyWindow: (next: boolean) => {
+      settle();
+      inBusyWindow = next;
+    },
+    /** How long it takes, at least, until this much idle time has passed. */
+    msUntil: (limitMs: number) => {
+      settle();
+      return inBusyWindow ? Number.POSITIVE_INFINITY : limitMs - idleMs;
+    },
+  };
+};
 
 /** The units of one run that are passed over, and when each is tried again. */
 const createPassedUnits = async ({
   sleep,
   now,
+  busyWindows,
   endBy = Number.POSITIVE_INFINITY,
   stops,
   onSetAside,
 }: Omit<PendingOnlineDrainOptions, "runUnit" | "emit" | "ownerStopped">) => {
   const counted = new Set(await stops.counted());
-  let lastProgress = now();
+  const waitLimitMs = pendingOnlineWaitLimitMs(busyWindows);
+  const idle = createIdleTime(now);
   const held = new Map<string, WaitingUnit>();
   /** When the held units are tried again, set once nothing else can build. */
   let heldUntil: number | undefined;
@@ -169,8 +221,15 @@ const createPassedUnits = async ({
   const blocked = new Map<string, PendingOnlineBlockedUnit>();
   // A repair read complete stays passed over, so its rows are read once.
   const proven = new Set<string>();
+  const readBusyWindow = () => {
+    idle.setInBusyWindow(
+      [...held.values(), ...paused.values()].some(
+        ({ inBusyWindow }) => inBusyWindow,
+      ),
+    );
+  };
   const setAside = (unit: PendingOnlineBlockedUnit) => {
-    lastProgress = now();
+    idle.restart();
     blocked.set(pendingOnlineUnitKey(unit.step), unit);
     onSetAside(unit);
   };
@@ -183,28 +242,30 @@ const createPassedUnits = async ({
       setAside({ step: heldBack, outcome: waitsForUnit(step) });
     }
   };
-  const hold = (unit: UnitWithHeldBack, reason: string) => {
-    for (const waiting of waitingUnitsOf(unit, reason)) {
+  const hold = (unit: UnitWithHeldBack, why: Omit<WaitingUnit, "step">) => {
+    for (const waiting of waitingUnitsOf(unit, why)) {
       held.set(pendingOnlineUnitKey(waiting.step), waiting);
     }
+    readBusyWindow();
   };
   const pause = (
     unit: UnitWithHeldBack,
-    { reason, until, isRestart }: Omit<PausedUnit, "step">,
+    { until, isRestart, ...why }: Omit<PausedUnit, "step">,
   ) => {
-    for (const waiting of waitingUnitsOf(unit, reason)) {
+    for (const waiting of waitingUnitsOf(unit, why)) {
       paused.set(pendingOnlineUnitKey(waiting.step), {
         ...waiting,
         until,
         isRestart,
       });
     }
+    readBusyWindow();
   };
   /** Counts one stopped start of `unit`, which then pauses or is spent. */
   const countStop = async (unit: UnitWithHeldBack, stoppedAt: string) => {
     const starts = await stops.record(unit.step);
     counted.add(pendingOnlineUnitKey(unit.step));
-    lastProgress = now();
+    idle.restart();
     const reason = `started and stopped ${starts} times, last at ${stoppedAt}`;
     const pauseMs = PENDING_ONLINE_STOPPED_RETRY_MS.at(starts - 1);
     if (pauseMs === undefined) {
@@ -216,7 +277,12 @@ const createPassedUnits = async ({
       });
       return;
     }
-    pause(unit, { reason, until: now() + pauseMs, isRestart: true });
+    pause(unit, {
+      reason,
+      until: now() + pauseMs,
+      isRestart: true,
+      inBusyWindow: false,
+    });
   };
   const defer = async (
     unit: UnitWithHeldBack,
@@ -228,6 +294,7 @@ const createPassedUnits = async ({
           reason: deferral.reason ?? `${deferral.step} may not start yet`,
           until: now() + deferral.retryAfterMs,
           isRestart: false,
+          inBusyWindow: deferral.inBusyWindow === true,
         });
         return;
       case ONLINE_DEFERRED_ATTEMPT.stopped:
@@ -248,29 +315,33 @@ const createPassedUnits = async ({
   /** Gives a unit the fate of the passed-over one it needs. */
   const waitFor = (unit: UnitWithHeldBack, needs: PendingOnlineUnit) => {
     const needsKey = pendingOnlineUnitKey(needs);
+    const needsHeld = held.get(needsKey);
     const needsPaused = paused.get(needsKey);
     const reason = `it needs ${needsKey}`;
     if (blocked.has(needsKey)) {
       block(unit, waitsForUnit(needs));
-    } else if (held.has(needsKey)) {
-      hold(unit, reason);
+    } else if (needsHeld !== undefined) {
+      hold(unit, { ...needsHeld, reason });
     } else if (needsPaused === undefined) {
       // Read complete before; the next call reads it again for this unit.
       proven.delete(needsKey);
     } else {
-      pause(unit, {
-        reason,
-        until: needsPaused.until,
-        isRestart: needsPaused.isRestart,
-      });
+      pause(unit, { ...needsPaused, reason });
     }
   };
-  /** When the run stops waiting for units that do not start. */
+  /**
+   * When the run stops waiting for units that do not start. Only a unit that
+   * spent its starts sets a limit: a run without one waits as long as they
+   * take, and stopped units still to be started again are few by count.
+   */
   const waitsUntil = () => {
+    const isSpent = blocked
+      .values()
+      .some(({ outcome }) => outcome.type === "starts_spent");
     const isRestarting = paused.values().some(({ isRestart }) => isRestart);
-    return blocked.size === 0 || isRestarting
-      ? endBy
-      : Math.min(endBy, lastProgress + PENDING_ONLINE_WAIT_LIMIT_MS);
+    return isSpent && !isRestarting
+      ? Math.min(endBy, now() + idle.msUntil(waitLimitMs))
+      : endBy;
   };
   /**
    * Waits for the first unit that may be tried again and releases every one
@@ -315,6 +386,7 @@ const createPassedUnits = async ({
       held.clear();
       heldUntil = undefined;
     }
+    readBusyWindow();
     return true;
   };
   return {
@@ -323,6 +395,8 @@ const createPassedUnits = async ({
     hold,
     waitFor,
     waitForNextTry,
+    /** An unfinished walk got further than the one before it. */
+    advance: idle.restart,
     keys: () =>
       new Set([...held.keys(), ...paused.keys(), ...blocked.keys(), ...proven]),
     prove: (keys: readonly string[]) => {
@@ -332,7 +406,7 @@ const createPassedUnits = async ({
     },
     complete: async (step: PendingOnlineUnit) => {
       const key = pendingOnlineUnitKey(step);
-      lastProgress = now();
+      idle.restart();
       if (counted.delete(key)) {
         await stops.clear(key);
       }
@@ -378,9 +452,12 @@ const createPassedUnits = async ({
  * without a name: `onSetAside` hears of each unit when it is set aside, and a
  * caller fails the run when any was.
  *
- * A run that set a unit aside fails whatever the rest does, so it waits for
- * units that never start for at most `WAIT_LIMIT` after its last progress,
- * then names them and ends.
+ * A run in which a unit spent its starts fails whatever the rest does, so it
+ * waits for units that never start for at most the wait limit, then names them
+ * and ends. The limit is checked between walks, never in one, and counts from
+ * the last progress: a unit completed, stopped or set aside, or a walk that
+ * moved its durable checkpoint. Waiting out a busy window does not count. A
+ * unit set aside for its rows or its signals sets no limit.
  *
  * A repair a call read complete is passed over for the rest of the run, so a
  * slow completion read is not repeated per unit.
@@ -415,7 +492,7 @@ export const drainPendingOnlineUnits = async ({
       // Nothing was walked, so no unit is counted; the repair waits with the
       // held ones while the units after it build.
       case "unread":
-        passed.hold(outcome, outcome.reason);
+        passed.hold(outcome, { reason: outcome.reason, inBusyWindow: false });
         await sleep(PENDING_ONLINE_YIELD_MS);
         break;
       case "waiting":
@@ -425,6 +502,9 @@ export const drainPendingOnlineUnits = async ({
       case "ran": {
         units += 1;
         const ran = outcome.outcome;
+        if (outcome.checkpointMoved === true) {
+          passed.advance();
+        }
         switch (ran.type) {
           case "complete":
             await passed.complete(outcome.step);
@@ -435,7 +515,11 @@ export const drainPendingOnlineUnits = async ({
           case "held": {
             const stopped = await ownerStopped(ran);
             if (stopped === undefined) {
-              passed.hold(outcome, ran.reason);
+              passed.hold(outcome, {
+                reason: ran.reason,
+                inBusyWindow:
+                  ran.heldBy !== undefined && isStoppedByBusyWindow(ran.heldBy),
+              });
             } else {
               passed.block(outcome, stopped);
             }

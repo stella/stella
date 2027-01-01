@@ -217,7 +217,7 @@ const DEFERRING_GATE: OnlineTableGate = {
   run: async ({ target }) => ({
     type: "deferred",
     step: target.name,
-    attempt: "stopped",
+    attempt: "not_started",
     retryAfterMs: 2,
   }),
 };

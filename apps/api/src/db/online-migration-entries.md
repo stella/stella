@@ -134,7 +134,10 @@ other. A count that cannot be read or written ends the run.
 
 A stop in the ANALYZE of a table counts for that table
 (`pending-online-unit:statistics:<table>`), not for the unit it ran in: a built
-index is built, and a repair after it starts without that ANALYZE.
+index is built, and a repair or an index build after it on that table starts
+without that ANALYZE. A policy, row-security or `NOT VALID` statement that only
+spent its lock budget, with no statement run before it, has not started. A
+validation or a declared function may lose a lock after it began, so it counts.
 
 Every repair states the indexes it reads or installs on in `needsIndexes`, an
 empty list for none. The corpus-wide pending-row backfills and the organization
@@ -144,7 +147,11 @@ index all wait for what they need through one check: while that is set aside,
 the unit is not started and is named with type `waits_for_unit` and the unit it
 needs. One that is already complete waits for nothing.
 
-With something set aside, the drain waits for the units that never started, or
-are held, for 60 minutes after its last progress, then names each with type
-`still_waiting` and ends. `--within-seconds=<seconds>` ends any drain that way
-as soon as nothing can start before then.
+Once a unit spent its starts, the drain waits for the units that never started,
+or are held, for the longest configured busy window plus 60 minutes, then names
+each with type `still_waiting` and ends. The time counts from the last
+progress: a unit completed, stopped or set aside, or a held repair whose
+checkpoint moved. Waiting out a busy window does not count; waiting for load
+does. A unit set aside for its rows, or for a signal without an owner, sets no
+limit. `--within-seconds=<seconds>` ends any drain that way as soon as nothing
+can start before then.

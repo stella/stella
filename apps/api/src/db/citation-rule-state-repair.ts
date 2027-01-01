@@ -62,6 +62,7 @@ import {
 } from "./online-ddl";
 import type { OnlineCheckConstraint, OnlineTableGate } from "./online-ddl";
 import {
+  attemptHeldBy,
   ONLINE_DEFERRED_ATTEMPT,
   onlineMigrationParams,
 } from "./online-migration-connection";
@@ -259,7 +260,7 @@ const walk = async (
       return {
         type: "deferred",
         step: REPAIR_NAME,
-        attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
+        ...attemptHeldBy(error.heldBy),
         retryAfterMs: Math.max(
           RETRY_FLOOR_MS,
           (error.holdUntil ?? 0) - (options.clock ?? nowMs)(),

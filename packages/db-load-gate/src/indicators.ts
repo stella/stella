@@ -222,3 +222,9 @@ export const busyWindow = ({ now, config }: BusyWindowOptions): Signal => {
     reason: "Configured local busy window",
   };
 };
+
+/** Whether a configured window is among the signals that stop the work. */
+export const isStoppedByBusyWindow = (signals: readonly Signal[]): boolean =>
+  signals.some(
+    ({ indicator, kind }) => indicator === "busy_window" && kind === "stop",
+  );

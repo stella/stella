@@ -70,6 +70,7 @@ import {
   onlineStepLifecycle,
 } from "./online-step-lifecycle";
 import type { OnlineScope, OnlineStepKind } from "./online-step-lifecycle";
+import { watchWalkedCheckpoints } from "./walked-checkpoints";
 
 // Catalog work keeps a short lock budget; every statement that locks a table
 // runs through the gate in `online-ddl.ts`, which lifts it and watches the
@@ -717,6 +718,8 @@ export type PendingOnlineUnitOutcome =
         | PendingOnlineUnitHeld
         | PendingOnlineUnitBlocked
         | PendingOnlineUnitUnread;
+      /** An unfinished walk left a durable cursor elsewhere than it found it. */
+      checkpointMoved?: true;
       proven: readonly string[];
     };
 
@@ -1091,10 +1094,11 @@ export const runNextPendingOnlineUnit = async (
       }
       const { step, probe, repairs, heldBack, proven } = chosen;
       let held: PendingOnlineUnitHeld | undefined;
+      const checkpoints = await watchWalkedCheckpoints(connection);
       const walked = await Result.tryPromise({
         try: async () =>
           await walkOnlineMigrations({
-            connection,
+            connection: checkpoints.connection,
             mode: {
               operation: "repair",
               inScope: (kind, name) => kind === step.kind && name === step.name,
@@ -1144,13 +1148,18 @@ export const runNextPendingOnlineUnit = async (
         }
         return { type: "ran", step, ...heldBack, outcome: blocked, proven };
       }
-      const outcome = walked.value;
+      const outcome =
+        held !== undefined && walked.value.type === "complete"
+          ? held
+          : walked.value;
       return {
         type: "ran",
         step,
         ...(step.kind === "repair" ? heldBack : {}),
-        outcome:
-          held === undefined || outcome.type !== "complete" ? outcome : held,
+        outcome,
+        ...(outcome.type !== "complete" && (await checkpoints.haveMoved())
+          ? ({ checkpointMoved: true } as const)
+          : {}),
         proven,
       };
     } finally {
@@ -1718,6 +1727,7 @@ const processOnlineIndexAt = async ({
           index,
           gate: mode.indexGate,
           reserveObserver: mode.reserveObserver,
+          analyzes: mode.analyzes,
         }),
       describe: ({ type }) => ({ ...step, outcome: type }),
       failure: { ...step, outcome: "failed" },
@@ -1772,6 +1782,7 @@ const processOnlineIndexCutoverAt = async ({
           cutover,
           gate: mode.indexGate,
           reserveObserver: mode.reserveObserver,
+          analyzes: mode.analyzes,
         }),
       describe: ({ type }) => ({ ...step, outcome: type }),
       failure: { ...step, outcome: "failed" },
@@ -2664,6 +2675,7 @@ type EnsureOnlineIndexOptions = {
   index: OnlineIndexDeclaration;
   gate: OnlineIndexGateOptions;
   reserveObserver: () => Promise<OnlineMigrationConnection>;
+  analyzes?: OnlineRepairMode["analyzes"];
 };
 
 const READ_INDEX_HAS_EXPRESSIONS_SQL = `
@@ -2841,6 +2853,7 @@ export const ensureOnlineIndexValid = async ({
   index,
   gate,
   reserveObserver,
+  analyzes = () => true,
 }: EnsureOnlineIndexOptions): Promise<OnlineMigrationOutcome> => {
   const initialState = await readIndexState(connection, index);
   if (initialState.type === "present") {
@@ -2856,6 +2869,14 @@ export const ensureOnlineIndexValid = async ({
     panic(`Required migration index ${index.name} is missing`);
   }
   const build = { isDone: false };
+  // An ANALYZE the caller set aside is not started again here; the index is
+  // built without it, and whoever set it aside runs or names it.
+  const finishBuild = async (session: GatedTableSession) => {
+    build.isDone = true;
+    if (analyzes(index.tableName)) {
+      await analyzeExpressionIndexTable(session, index);
+    }
+  };
   const outcome = await runGatedTableWork({
     connection,
     gate,
@@ -2876,16 +2897,14 @@ export const ensureOnlineIndexValid = async ({
         // only once the copy is valid, so enforcement never lapses; a
         // DROP before CREATE would let a duplicate commit in between.
         await session.run(reindexIndexConcurrently(index));
-        build.isDone = true;
-        await analyzeExpressionIndexTable(session, index);
+        await finishBuild(session);
         return;
       }
       if (!declaresOnlineBuild(index)) {
         panic(`Required migration index ${index.name} is missing`);
       }
       await session.run(createIndexConcurrently(index));
-      build.isDone = true;
-      await analyzeExpressionIndexTable(session, index);
+      await finishBuild(session);
     },
   });
   if (outcome.type === "complete") {
@@ -2903,6 +2922,7 @@ type CompleteIndexCutoverOptions = {
   cutover: OnlineIndexCutover;
   gate: OnlineIndexGateOptions;
   reserveObserver: () => Promise<OnlineMigrationConnection>;
+  analyzes?: OnlineRepairMode["analyzes"];
 };
 
 export const completeIndexCutover = async ({
@@ -2910,6 +2930,7 @@ export const completeIndexCutover = async ({
   cutover: { final, staged },
   gate: indexGate,
   reserveObserver,
+  analyzes,
 }: CompleteIndexCutoverOptions): Promise<OnlineMigrationOutcome> => {
   const finalState = await readIndexState(connection, final);
 
@@ -2955,6 +2976,7 @@ export const completeIndexCutover = async ({
     index: staged,
     gate: indexGate,
     reserveObserver,
+    analyzes,
   });
   if (stagedOutcome.type === "deferred") {
     return stagedOutcome;

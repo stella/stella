@@ -397,7 +397,7 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       expect(result.value).toEqual({
         type: "deferred",
         step: "enable_rls",
-        attempt: "stopped",
+        attempt: "not_started",
         retryAfterMs: fixture.gate.config.retryMs,
       });
       expect(samples).toBeGreaterThan(0);
@@ -739,6 +739,7 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
           try: async () =>
             await drainPendingOnlineUnits({
               now: () => clock,
+              busyWindows: [],
               sleep: async (milliseconds) => {
                 clock += milliseconds;
                 await Promise.resolve();

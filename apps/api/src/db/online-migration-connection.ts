@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { Signal } from "@stll/db-load-gate/health";
+import { isStoppedByBusyWindow } from "@stll/db-load-gate/indicators";
 
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
@@ -100,7 +101,8 @@ export type OnlineMigrationOutcome =
  * What became of the work a deferral names. `stopped` work began and was
  * cancelled, so a retry repeats it from the start; the drain bounds those
  * retries. `not_started` work was held before it began, or at a durable
- * checkpoint it resumes from, so waiting costs nothing and is never counted.
+ * checkpoint it resumes from, so waiting costs nothing and is never counted;
+ * a statement certain to have lost only its lock wait is such work.
  * `statistics_stopped` names the ANALYZE of a table whose expression indexes
  * are built: no work of the step itself was lost, so only the ANALYZE is
  * counted, under its table.
@@ -112,14 +114,25 @@ export const ONLINE_DEFERRED_ATTEMPT = {
 } as const;
 type OnlineDeferredAttempt =
   | {
-      attempt:
-        | typeof ONLINE_DEFERRED_ATTEMPT.stopped
-        | typeof ONLINE_DEFERRED_ATTEMPT.notStarted;
+      attempt: typeof ONLINE_DEFERRED_ATTEMPT.stopped;
+    }
+  | {
+      attempt: typeof ONLINE_DEFERRED_ATTEMPT.notStarted;
+      /** A configured busy window held the work back, whatever else did. */
+      inBusyWindow?: true;
     }
   | {
       attempt: typeof ONLINE_DEFERRED_ATTEMPT.statisticsStopped;
       tableName: string;
     };
+
+/** The attempt of work these admission signals held at its checkpoint. */
+export const attemptHeldBy = (
+  heldBy: readonly Signal[] = [],
+): Extract<OnlineDeferredAttempt, { attempt: "not_started" }> =>
+  isStoppedByBusyWindow(heldBy)
+    ? { attempt: ONLINE_DEFERRED_ATTEMPT.notStarted, inBusyWindow: true }
+    : { attempt: ONLINE_DEFERRED_ATTEMPT.notStarted };
 
 /** A code-owned step follows its source's live postcondition on every boot. */
 export type CodeOwnedOnlineStep = {

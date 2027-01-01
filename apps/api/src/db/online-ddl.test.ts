@@ -490,6 +490,117 @@ test("exhausted statement retries report the same deferred outcome as the gate",
   });
 });
 
+test("only work that had not begun is not started when its lock budget runs out", async () => {
+  const observedAt = "2026-10-02T12:00:00.000Z";
+  const config = readOnlineIndexConfig({ DB_LOAD_GATE_BUSY_WINDOWS: "[]" });
+  let lockWaits = 0;
+  const session = (pid: number): OnlineMigrationConnection => ({
+    execute: async (text) => {
+      if (text.startsWith("DO ")) {
+        lockWaits += 1;
+        await Promise.reject(
+          Object.assign(new Error("lock unavailable"), { code: "55P03" }),
+        );
+      }
+    },
+    query: async (text) => {
+      if (text === LONG_TRANSACTION_SQL) {
+        return await Promise.resolve([{ ageMs: 0, observedAt }]);
+      }
+      if (text.includes("advisory")) {
+        return await Promise.resolve([{ acquired: true }]);
+      }
+      if (text.startsWith("SELECT pg_backend_pid()")) {
+        return await Promise.resolve([{ pid, database: "test" }]);
+      }
+      if (text === AUTOVACUUM_SQL) {
+        return await Promise.resolve([{ active: false, observedAt }]);
+      }
+      if (text.includes('"forcedTables"')) {
+        return await Promise.resolve([
+          { forcedTables: POLICY.tableName, public: true },
+        ]);
+      }
+      return await Promise.resolve([]);
+    },
+    terminate: async () => {
+      await Promise.resolve();
+    },
+    release: () => undefined,
+  });
+  const connection = session(11);
+  const validation = await validateConstraint(connection, {
+    tableName: POLICY.tableName,
+    constraintName: "probe_client_fk",
+  });
+  const attemptOf = async (statements: readonly LockTakingStatement[]) => {
+    const outcome = await runGatedTableWork({
+      connection,
+      reserveObserver: async () => await Promise.resolve(session(12)),
+      target: { tableName: POLICY.tableName, name: "probe" },
+      kind: "index_repair",
+      lockRetry: {
+        config: {
+          lockTimeoutsMs: [100, 250],
+          pauseBaseMs: 10,
+          pauseCapMs: 20,
+          budgetMs: 2000,
+        },
+        runtime: {
+          now: () => 0,
+          sleep: async () => {
+            await Promise.resolve();
+          },
+          random: () => 0,
+        },
+      },
+      gate: {
+        config,
+        clock: () => Date.parse(observedAt),
+        log: () => undefined,
+        ebs: {
+          type: "reader",
+          read: async () =>
+            await Promise.resolve({
+              indicator: "ebs_balance",
+              kind: "normal",
+              value: 100,
+              threshold: 70,
+              observedAt,
+              reason: "Injected reading",
+            }),
+        },
+        wait: async (_milliseconds, signal) => {
+          const { promise, resolve } = Promise.withResolvers<undefined>();
+          if (signal.aborted) {
+            return;
+          }
+          signal.addEventListener("abort", () => resolve(undefined), {
+            once: true,
+          });
+          await promise;
+        },
+      },
+      work: async (gated) => {
+        for (const statement of statements) {
+          await gated.run(statement);
+        }
+      },
+    });
+    return outcome.type === "deferred" ? outcome.attempt : outcome.type;
+  };
+  // A policy changes the catalog alone, under locks it takes first.
+  expect(await attemptOf([createPolicy(POLICY)])).toBe("not_started");
+  // The gate let it start: every lock wait of the ladder was spent.
+  expect(lockWaits).toBe(2);
+  // The table was read before the policy's lock was lost.
+  expect(
+    await attemptOf([analyzeTable(POLICY.tableName), createPolicy(POLICY)]),
+  ).toBe("stopped");
+  // A validation may lose a lock wait in the middle of its scan.
+  expect(await attemptOf([validation])).toBe("stopped");
+});
+
 test("writer-blocking work cancelled at its hold budget defers without a retry", async () => {
   const observedAt = "2026-10-02T12:00:00.000Z";
   const holdBudgetMs = 50;

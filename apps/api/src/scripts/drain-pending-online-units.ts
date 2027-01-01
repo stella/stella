@@ -26,6 +26,7 @@ import type {
 } from "../db/online-migrations";
 import { drainPendingOnlineUnits } from "../db/pending-online-drain";
 import { createPendingOnlineStops } from "../db/pending-online-stops";
+import { readOnlineIndexConfig } from "../env-online-index";
 import { createRdsFreeStorageReader } from "../lib/db/ebs-balance-reader";
 import {
   requireEbsConfiguration,
@@ -85,7 +86,11 @@ const readConfiguration = async () => {
   }
   return {
     ...databaseAccess(url),
-    indexGate: { ebs: ebs.value, hold: createOnlineIndexHold() },
+    indexGate: {
+      ebs: ebs.value,
+      hold: createOnlineIndexHold(),
+      config: readOnlineIndexConfig(),
+    },
   };
 };
 
@@ -247,6 +252,7 @@ await runScriptWithErrorOutput(async () => {
     runUnit,
     sleep: Bun.sleep,
     now: () => performance.now(),
+    busyWindows: options.indexGate.config.health.busyWindows,
     endBy,
     stops: createPendingOnlineStops({ pool }),
     emit,

@@ -848,7 +848,7 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
         expect(await run(healthyGate(scratch))).toEqual({
           type: "deferred",
           step: cutover,
-          attempt: "stopped",
+          attempt: "not_started",
           retryAfterMs: RETRY_MS,
         });
       } finally {
@@ -911,7 +911,7 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
         expect(await run(healthyGate(scratch))).toEqual({
           type: "deferred",
           step: constraint.constraintName,
-          attempt: "stopped",
+          attempt: "not_started",
           retryAfterMs: RETRY_MS,
         });
       } finally {

@@ -15,8 +15,8 @@ import {
   PENDING_ONLINE_HELD_RETRY_MS,
   PENDING_ONLINE_RETRY_MS,
   PENDING_ONLINE_STOPPED_RETRY_MS,
-  PENDING_ONLINE_WAIT_LIMIT_MS,
   PENDING_ONLINE_YIELD_MS,
+  pendingOnlineWaitLimitMs,
 } from "./pending-online-drain";
 import type { PendingOnlineBlockedUnit } from "./pending-online-drain";
 import { createPendingOnlineStops } from "./pending-online-stops";
@@ -49,6 +49,15 @@ const step = (name: string) =>
     introducedBy: "20261115000000_fixture",
   }) as const;
 
+const MINUTE_MS = 60_000;
+
+/** The gate's windows in every drain here: the longest is 90 minutes. */
+const BUSY_WINDOWS = [
+  { start: "06:30", end: "08:00", timeZone: "Europe/Prague" },
+  { start: "23:30", end: "00:15", timeZone: "UTC" },
+] as const;
+const WAIT_LIMIT_MS = 150 * MINUTE_MS;
+
 const COMPLETE = { type: "complete" } as const;
 const IDLE = { type: "idle", proven: [] } as const;
 
@@ -79,6 +88,7 @@ const drain = async (
   let clock = 0;
   const { units, blocked } = await drainPendingOnlineUnits({
     now: () => clock,
+    busyWindows: BUSY_WINDOWS,
     stops,
     onSetAside: (unit) => {
       named.push(unit);
@@ -140,14 +150,52 @@ const ANALYZE_STOPPED = {
 
 const HELD = { type: "held", reason: "under pressure", heldBy: [] } as const;
 
-type Attempt = typeof WAITED | typeof STOPPED | typeof HELD;
+/** The gate let nothing start because of a configured busy window. */
+const IN_WINDOW = { ...WAITED, inBusyWindow: true } as const;
+
+/** A held walk of a repair, with the busy window among its signals. */
+const HELD_IN_WINDOW = {
+  ...HELD,
+  heldBy: [
+    {
+      indicator: "busy_window",
+      kind: "stop",
+      value: 1,
+      threshold: 0,
+      observedAt: "2026-12-10T06:00:00.000Z",
+      reason: "Configured local busy window",
+    },
+  ],
+} as const;
+
+/** Rows only an operator corrects. */
+const BROKEN_ROWS = {
+  type: "blocked",
+  reason: "existing rows break the constraint",
+  tableName: "probe",
+  constraintName: "probe_check",
+  blockingKey: null,
+} as const;
+
+type Walk = {
+  outcome: RanOutcome["outcome"];
+  /** How long the walk runs before it answers. */
+  takesMs?: number;
+  /** Whether the walk left its durable checkpoint further on. */
+  isCheckpointMoved?: boolean;
+};
 type Script = {
-  attempts: readonly Attempt[];
+  attempts: readonly (RanOutcome["outcome"] | Walk)[];
   /** What every start after the scripted ones does. */
-  last: typeof COMPLETE | typeof STOPPED | typeof WAITED_BRIEFLY;
+  last: RanOutcome["outcome"] | Walk;
   /** The units that have to be built before this one starts. */
   needs?: readonly string[];
+  /** Until then every start is refused, for the busy window. */
+  windowEndsAt?: number;
 };
+
+const walkOf = (attempt: RanOutcome["outcome"] | Walk): Walk =>
+  "outcome" in attempt ? attempt : { outcome: attempt };
 
 const MAX_CALLS = 20_000;
 
@@ -172,6 +220,9 @@ const database = (scripts: Readonly<Record<string, Script>>) => {
     endBy,
   }: { dieAtCall?: number; endBy?: number } = {}) => {
     const starts: { name: string; at: number; outcome: string }[] = [];
+    /** When each walk ended, and whether that moved the run on. */
+    const walks: { endedAt: number; isProgress: boolean; inWindow: boolean }[] =
+      [];
     /** Each start and each unit set aside, in the order they happened. */
     const events: string[] = [];
     const named: PendingOnlineBlockedUnit[] = [];
@@ -203,20 +254,37 @@ const database = (scripts: Readonly<Record<string, Script>>) => {
       if (first !== undefined) {
         return walk(first, skip, name);
       }
-      const outcome = attempts.get(name)?.shift() ?? script.last;
+      const {
+        outcome,
+        takesMs = 0,
+        isCheckpointMoved = false,
+      } = clock < (script.windowEndsAt ?? 0)
+        ? { outcome: IN_WINDOW }
+        : walkOf(attempts.get(name)?.shift() ?? script.last);
       if (outcome.type === "complete") {
         built.add(name);
       }
-      starts.push({
-        name,
-        at: clock,
-        outcome: outcome.type === "deferred" ? outcome.attempt : outcome.type,
-      });
+      const attempt =
+        outcome.type === "deferred" ? outcome.attempt : outcome.type;
+      starts.push({ name, at: clock, outcome: attempt });
       events.push(`start ${name}`);
-      return { ...ran(name, outcome), ...back };
+      clock += takesMs;
+      walks.push({
+        endedAt: clock,
+        isProgress:
+          isCheckpointMoved ||
+          !(attempt === "not_started" || attempt === "held"),
+        inWindow: outcome === IN_WINDOW || outcome === HELD_IN_WINDOW,
+      });
+      return {
+        ...ran(name, outcome),
+        ...back,
+        ...(isCheckpointMoved ? { checkpointMoved: true } : {}),
+      };
     };
     const result = await drainPendingOnlineUnits({
       now: () => clock,
+      busyWindows: BUSY_WINDOWS,
       endBy,
       stops,
       onSetAside: (unit) => {
@@ -254,7 +322,7 @@ const database = (scripts: Readonly<Record<string, Script>>) => {
       // Whatever a run reports at its end it said when it happened, once.
       expect(named).toEqual([...result.blocked]);
     }
-    return { starts, events, blocked: result?.blocked, endedAt: clock };
+    return { starts, walks, events, blocked: result?.blocked, endedAt: clock };
   };
   return { built, counts, cleared, run };
 };
@@ -429,26 +497,157 @@ describe("pending online drain, units stopped after they started", () => {
     ]);
     const spentAt = starts.findLast(({ name }) => name === "a")?.at ?? 0;
     expect(endedAt - spentAt).toBeGreaterThan(
-      PENDING_ONLINE_WAIT_LIMIT_MS - 2 * PENDING_ONLINE_YIELD_MS,
+      WAIT_LIMIT_MS - 2 * PENDING_ONLINE_YIELD_MS,
     );
     // The last try within the limit is followed by the drain's own pause.
     expect(endedAt - spentAt).toBeLessThanOrEqual(
-      PENDING_ONLINE_WAIT_LIMIT_MS + PENDING_ONLINE_YIELD_MS,
+      WAIT_LIMIT_MS + PENDING_ONLINE_YIELD_MS,
     );
   });
 
-  test("waits past that limit while nothing is set aside", async () => {
-    const waits = (2 * PENDING_ONLINE_WAIT_LIMIT_MS) / WAITED.retryAfterMs;
-    const { run, built } = database({
-      a: {
-        attempts: Array.from({ length: waits }, () => WAITED),
+  const waits = (minutes: number): Script["attempts"] =>
+    Array.from(
+      { length: (minutes * MINUTE_MS) / WAITED.retryAfterMs },
+      () => WAITED,
+    );
+
+  test("waits past that limit while no unit spent its starts, rows an operator corrects or not", async () => {
+    for (const beside of [{}, { a: { attempts: [], last: BROKEN_ROWS } }]) {
+      const { run, built } = database({
+        ...beside,
+        b: { attempts: waits(300), last: COMPLETE },
+      });
+      const { blocked, endedAt } = await run();
+      expect(blocked?.map((unit) => unit.step.name)).toEqual(
+        Object.keys(beside),
+      );
+      expect([...built]).toEqual(["b"]);
+      expect(endedAt).toBeGreaterThan(2 * WAIT_LIMIT_MS);
+    }
+  });
+
+  test("builds the index that waits out the busy window, whatever was set aside before", async () => {
+    for (const windowMinutes of [85, 90, 300]) {
+      for (const aside of [
+        { attempts: [], last: BROKEN_ROWS },
+        ALWAYS_STOPPED,
+      ]) {
+        const { run, built, counts } = database({
+          a: aside,
+          b: {
+            ...BUILDS,
+            windowEndsAt: windowMinutes * MINUTE_MS,
+          },
+        });
+        // Spent in an earlier run, so its one start here sets it aside.
+        counts.set("repair:a", ALLOWED_STARTS - 1);
+        const { blocked, endedAt } = await run();
+        expect(blocked?.map((unit) => unit.step.name)).toEqual(["a"]);
+        expect([...built]).toEqual(["b"]);
+        expect(endedAt).toBeGreaterThanOrEqual(windowMinutes * MINUTE_MS);
+      }
+    }
+  });
+
+  test("leaves the busy window out of the limit and counts the waits before and after it", async () => {
+    const waitsAroundWindow = async (after: number) => {
+      const { run, built, counts } = database({
+        a: ALWAYS_STOPPED,
+        b: {
+          attempts: [
+            ...waits(100),
+            ...Array.from({ length: 90 }, () => IN_WINDOW),
+            ...waits(after),
+          ],
+          last: COMPLETE,
+        },
+      });
+      counts.set("repair:a", ALLOWED_STARTS - 1);
+      await run();
+      return [...built];
+    };
+    expect(await waitsAroundWindow(40)).toEqual(["b"]);
+    expect(await waitsAroundWindow(60)).toEqual([]);
+  });
+
+  test("a repair the busy window holds is not given up for it", async () => {
+    const { run, built, counts } = database({
+      a: ALWAYS_STOPPED,
+      b: {
+        attempts: Array.from({ length: 300 }, () => HELD_IN_WINDOW),
         last: COMPLETE,
       },
     });
+    counts.set("repair:a", ALLOWED_STARTS - 1);
+    await run();
+    expect([...built]).toEqual(["b"]);
+  });
+
+  test("a held repair whose checkpoint moves goes on, however long its walks", async () => {
+    for (const walkMinutes of [40, 400]) {
+      const held = {
+        outcome: HELD,
+        takesMs: walkMinutes * MINUTE_MS,
+        isCheckpointMoved: true,
+      };
+      const { run, built, counts } = database({
+        a: ALWAYS_STOPPED,
+        b: {
+          attempts: [held, held, held, held, held],
+          last: { outcome: COMPLETE, takesMs: walkMinutes * MINUTE_MS },
+        },
+      });
+      counts.set("repair:a", ALLOWED_STARTS - 1);
+      const { blocked } = await run();
+      expect(blocked).toEqual([spent("a", 5)]);
+      expect([...built]).toEqual(["b"]);
+    }
+  });
+
+  test("a held repair whose checkpoint never moves ends the run by name beside a stopped unit", async () => {
+    const { run, counts } = database({
+      a: ALWAYS_STOPPED,
+      b: { attempts: [], last: HELD },
+    });
+    counts.set("repair:a", ALLOWED_STARTS - 1);
     const { blocked, endedAt } = await run();
-    expect(blocked).toEqual([]);
-    expect([...built]).toEqual(["a"]);
-    expect(endedAt).toBeGreaterThan(PENDING_ONLINE_WAIT_LIMIT_MS);
+    expect(blocked).toEqual([spent("a", 5), stillWaiting("b", HELD.reason)]);
+    expect(endedAt).toBeGreaterThan(
+      WAIT_LIMIT_MS - PENDING_ONLINE_HELD_RETRY_MS - PENDING_ONLINE_YIELD_MS,
+    );
+    expect(endedAt).toBeLessThanOrEqual(
+      WAIT_LIMIT_MS + PENDING_ONLINE_YIELD_MS,
+    );
+  });
+
+  test("its wait limit is longer than every window of the gate, the configured ones included", async () => {
+    expect(pendingOnlineWaitLimitMs(BUSY_WINDOWS)).toBe(WAIT_LIMIT_MS);
+    const clockTime = (minute: number) =>
+      `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    const window = fc
+      .tuple(
+        fc.integer({ min: 0, max: 1439 }),
+        fc.integer({ min: 1, max: 1439 }),
+      )
+      .map(([start, minutes]) => ({
+        minutes,
+        window: {
+          start: clockTime(start),
+          end: clockTime((start + minutes) % 1440),
+          timeZone: "UTC",
+        },
+      }));
+    await assertProperty(
+      "the pending drain waits an hour longer than the longest busy window",
+      fc.property(fc.array(window, { maxLength: 5 }), (windows) => {
+        expect(
+          pendingOnlineWaitLimitMs(windows.map((entry) => entry.window)),
+        ).toBe(
+          (60 + Math.max(0, ...windows.map(({ minutes }) => minutes))) *
+            MINUTE_MS,
+        );
+      }),
+    );
   });
 
   // The upgrade rehearsal gives the drain what its migrate left of 900 s.
@@ -529,6 +728,7 @@ describe("pending online drain, units stopped after they started", () => {
     const failure = await rejectionOf(
       drainPendingOnlineUnits({
         now: () => 0,
+        busyWindows: BUSY_WINDOWS,
         stops: createPendingOnlineStops({
           pool: { reserve: async () => await Promise.resolve(connection) },
         }),
@@ -556,6 +756,7 @@ describe("pending online drain, units stopped after they started", () => {
     let clock = 0;
     const { blocked } = await drainPendingOnlineUnits({
       now: () => clock,
+      busyWindows: BUSY_WINDOWS,
       stops,
       sleep: async (milliseconds) => {
         clock += milliseconds;
@@ -630,11 +831,26 @@ describe("pending online drain, units stopped after they started", () => {
   });
 
   test("ends whatever order its units stop, wait, hold and build in, and whatever they need", async () => {
-    const script = fc.record({
-      attempts: fc.array(fc.constantFrom(WAITED, STOPPED, HELD), {
-        maxLength: 12,
+    const LONGEST_WALK_MS = 200 * MINUTE_MS;
+    const takesMs = fc.constantFrom(
+      0,
+      5 * MINUTE_MS,
+      40 * MINUTE_MS,
+      LONGEST_WALK_MS,
+    );
+    const walk = fc.oneof(
+      fc.constantFrom<Walk>({ outcome: WAITED }, { outcome: IN_WINDOW }),
+      fc.record({ outcome: fc.constant(STOPPED), takesMs }),
+      fc.record({
+        outcome: fc.constantFrom(HELD, HELD_IN_WINDOW),
+        takesMs,
+        isCheckpointMoved: fc.boolean(),
       }),
-      last: fc.constantFrom(COMPLETE, STOPPED),
+    );
+    const script = fc.record({
+      attempts: fc.array(walk, { maxLength: 12 }),
+      // Without attempts before it, broken rows are set aside from the start.
+      last: fc.constantFrom(COMPLETE, STOPPED, BROKEN_ROWS),
       // A unit may need those of a lower rank, before or after it in order.
       rank: fc.nat(),
       needs: fc.array(fc.boolean(), { minLength: 5, maxLength: 5 }),
@@ -659,35 +875,62 @@ describe("pending online drain, units stopped after they started", () => {
                 },
               ] as const,
           );
-          const scriptOf = new Map<string, Script>(units);
-          const isSpent = (name: string) => {
-            const own = scriptOf.get(name);
+          const unitOf = new Map<string, (typeof units)[number][1]>(units);
+          /** Whether the unit itself cannot complete in one run. */
+          const isSetAside = (name: string) => {
+            const own = unitOf.get(name);
             return (
-              own?.last.type === "deferred" ||
-              (own?.attempts.filter((attempt) => attempt === STOPPED).length ??
-                0) >= ALLOWED_STARTS
+              own?.last !== COMPLETE ||
+              own.attempts.filter(({ outcome }) => outcome === STOPPED)
+                .length >= ALLOWED_STARTS
             );
           };
           const isHeldBack = (name: string): boolean =>
-            (scriptOf.get(name)?.needs ?? []).some(
-              (need) => isSpent(need) || isHeldBack(need),
+            (unitOf.get(name)?.needs ?? []).some(
+              (need) => isSetAside(need) || isHeldBack(need),
             );
           const { run, built, counts } = database(Object.fromEntries(units));
-          const { starts, blocked } = await run();
-          expect(blocked?.map((unit) => unit.step.name).toSorted()).toEqual(
-            units
-              .map(([name]) => name)
-              .filter((name) => isSpent(name) || isHeldBack(name)),
+          const { starts, walks, blocked = [], endedAt } = await run();
+          const named = blocked.map((unit) => unit.step.name).toSorted();
+          const unfinished = units
+            .map(([name]) => name)
+            .filter((name) => isSetAside(name) || isHeldBack(name));
+          expect(new Set(named).size).toBe(named.length);
+          expect(built.size + named.length).toBe(units.length);
+          expect(named).toEqual(expect.arrayContaining(unfinished));
+          const isCut = blocked.some(
+            ({ outcome }) => outcome.type === "still_waiting",
           );
-          expect(built.size + (blocked?.length ?? 0)).toBe(units.length);
+          if (isCut) {
+            // Only a unit that spent its starts, and a whole limit without
+            // progress after it, ends the run before its units are done.
+            expect(blocked.map(({ outcome }) => outcome.type)).toContain(
+              "starts_spent",
+            );
+            const progressAt =
+              walks.findLast(({ isProgress }) => isProgress)?.endedAt ?? 0;
+            expect(
+              endedAt + PENDING_ONLINE_HELD_RETRY_MS - progressAt,
+            ).toBeGreaterThan(WAIT_LIMIT_MS);
+            // Past the limit each unit has at most the one walk it was due.
+            expect(endedAt - progressAt).toBeLessThanOrEqual(
+              WAIT_LIMIT_MS +
+                units.length * LONGEST_WALK_MS +
+                walks.filter(({ inWindow }) => inWindow).length *
+                  (LONGEST_WALK_MS + PENDING_ONLINE_HELD_RETRY_MS),
+            );
+          } else {
+            expect(named).toEqual(unfinished);
+          }
           for (const [name] of units) {
             const own = starts.filter((start) => start.name === name);
-            expect(
-              own.filter(({ outcome }) => outcome === "stopped").length,
-            ).toBeLessThanOrEqual(ALLOWED_STARTS);
-            expect(own.length > 0).toBe(!isHeldBack(name));
+            const stops = own.filter(({ outcome }) => outcome === "stopped");
+            expect(stops.length).toBeLessThanOrEqual(ALLOWED_STARTS);
+            if (!isCut) {
+              expect(own.length > 0).toBe(!isHeldBack(name));
+            }
             expect(counts.has(`repair:${name}`)).toBe(
-              isSpent(name) && !isHeldBack(name),
+              stops.length > 0 && named.includes(name),
             );
           }
         },

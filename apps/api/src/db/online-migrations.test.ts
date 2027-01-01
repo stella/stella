@@ -1446,6 +1446,169 @@ describe("online migrations", () => {
       expect(await analyzes(["statistics:names"])).toBe(0);
     });
 
+    test("an index is built, or rebuilt, without the ANALYZE of a table the caller skips", async () => {
+      const index = pendingIndexes.find(declaresOnlineBuild);
+      if (!index) {
+        throw new TypeError("Expected a pending index");
+      }
+      const statisticsKey = `statistics:${index.tableName}`;
+      for (const state of [
+        { missingIndexes: [index.name] },
+        // Invalid to the choice, the gate and the work; valid once rebuilt.
+        { indexStates: { [index.name]: [false, false, false, true] } },
+      ]) {
+        for (const skip of [[], [statisticsKey]]) {
+          const harness = createHarness({
+            ...state,
+            buildsExpressionIndexes: true,
+          });
+          expect(
+            await runNextPendingOnlineUnit(harness.pool, {
+              indexGate: healthyIndexGate,
+              timing: { clock: () => 0, emit: () => undefined },
+              repairs: [],
+              reserveObserver: reserveHealthyObserver,
+              skip: new Set(skip),
+            }),
+          ).toMatchObject({
+            type: "ran",
+            step: { kind: "index", name: index.name },
+            outcome: { type: "complete" },
+          });
+          expect(builds(harness.statements)).toHaveLength(1);
+          expect(
+            harness.statements.filter((statement) =>
+              statement.startsWith("ANALYZE "),
+            ),
+          ).toHaveLength(skip.length === 0 ? 1 : 0);
+        }
+      }
+    });
+
+    test("an index the busy window keeps from starting says so, one the load does not", async () => {
+      const index = pendingIndexes.find(declaresOnlineBuild);
+      if (!index) {
+        throw new TypeError("Expected a pending index");
+      }
+      const outcomeOf = async (indexGate: OnlineIndexGateOptions) => {
+        const ran = await runNextPendingOnlineUnit(
+          createHarness({ missingIndexes: [index.name] }).pool,
+          {
+            indexGate,
+            timing: { clock: () => 0, emit: () => undefined },
+            repairs: [],
+            reserveObserver: reserveHealthyObserver,
+          },
+        );
+        return ran.type === "ran" ? ran.outcome : ran;
+      };
+      const waiting = {
+        type: "deferred",
+        step: index.name,
+        attempt: "not_started",
+        retryAfterMs: healthyIndexGate.config.retryMs,
+      } as const;
+      const busyWindows = [{ start: "11:00", end: "13:00", timeZone: "UTC" }];
+      const inWindow = {
+        ...healthyIndexGate.config,
+        health: { ...healthyIndexGate.config.health, busyWindows },
+      };
+      expect(
+        await outcomeOf({ ...healthyIndexGate, config: inWindow }),
+      ).toEqual({ ...waiting, inBusyWindow: true });
+      // The window would hold it whatever the disk balance says.
+      expect(await outcomeOf({ ...heldIndexGate, config: inWindow })).toEqual({
+        ...waiting,
+        inBusyWindow: true,
+      });
+      expect(await outcomeOf(heldIndexGate)).toEqual(waiting);
+    });
+
+    test("a held repair says that its checkpoint moved only when its own cursor did", async () => {
+      const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
+        ({ name }) =>
+          onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+      );
+      if (!pendingRepair) {
+        throw new TypeError("Expected a pending repair");
+      }
+      const harness = createHarness();
+      const checkpoint = `${pendingRepair.name}-pages`;
+      /** One walk that stores these cursors under these names, then is held. */
+      const walk = async (
+        cursors: readonly { name: string; cursor: string | null }[],
+        other: readonly { name: string; cursor: string | null }[] = [],
+      ) => {
+        const store = async (
+          connection: OnlineMigrationConnection,
+          rows: readonly { name: string; cursor: string | null }[],
+        ) => {
+          for (const { name, cursor } of rows) {
+            await connection.query(
+              "UPDATE public.database_backfill_states SET cursor = $2, batch = $3::text::jsonb WHERE name = $1",
+              [name, cursor, "{}"],
+            );
+          }
+        };
+        const completions: OnlineRepairCompletion[] = [
+          { type: "incomplete", reason: "fixture rows remain" },
+          {
+            type: "pending",
+            reason: "fixture hold",
+            cursor: null,
+            holdUntil: null,
+            heldSince: null,
+          },
+        ];
+        const outcome = await runNextPendingOnlineUnit(harness.pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [
+            {
+              ...pendingRepair,
+              readCompletion: async () =>
+                await Promise.resolve(
+                  completions.shift() ?? { type: "complete" },
+                ),
+              repair: async (connection) => {
+                await store(connection, cursors);
+                await store(await harness.pool.reserve(), other);
+                throw new BackfillHeldError({
+                  message: "Backfill fixture deferred (held)",
+                  holdUntil: null,
+                  heldSince: null,
+                  heldBy: [],
+                });
+              },
+            },
+          ],
+          reserveObserver: reserveHealthyObserver,
+          log: () => undefined,
+        });
+        expect(outcome).toMatchObject({ outcome: { type: "held" } });
+        return outcome.type === "ran" && outcome.checkpointMoved === true;
+      };
+      expect(await walk([])).toBe(false);
+      expect(await walk([{ name: checkpoint, cursor: "10" }])).toBe(true);
+      // It ran again and stored the same cursor.
+      expect(await walk([{ name: checkpoint, cursor: "10" }])).toBe(false);
+      // It walked everything again and ended where it began.
+      expect(
+        await walk([
+          { name: checkpoint, cursor: "20" },
+          { name: checkpoint, cursor: "10" },
+        ]),
+      ).toBe(false);
+      // Another session's walk moved, this one did not.
+      expect(
+        await walk(
+          [{ name: checkpoint, cursor: "10" }],
+          [{ name: "another-walk", cursor: "7" }],
+        ),
+      ).toBe(false);
+      expect(await walk([{ name: checkpoint, cursor: null }])).toBe(true);
+    });
+
     test("every index a repair names exists, once, and is built before a repair another index requires", async () => {
       const order = ONLINE_MIGRATION_INDEXES.map(({ name }) => name);
       const registered = new Set([
@@ -1934,6 +2097,7 @@ describe("online migrations", () => {
             runUnit: async (skip) =>
               await run(harness, [slow, later], { skip }),
             now: () => clock,
+            busyWindows: [],
             sleep: async (milliseconds) => {
               clock += milliseconds;
               await Promise.resolve();
@@ -4227,6 +4391,8 @@ type HarnessOptions = {
     name: string;
     tableName: string;
   }[];
+  /** Whether the declared indexes index an expression of a filled table. */
+  buildsExpressionIndexes?: boolean;
   /** Another session (a migrate run) holds the online lock. */
   onlineLockHeld?: boolean;
   /** The finalized repairs earlier migrate runs recorded as read complete. */
@@ -4301,6 +4467,7 @@ const createHarness = ({
   ),
   onlineLockHeld = false,
   expressionIndexesWithoutStatistics = [],
+  buildsExpressionIndexes = false,
   settledRepairs,
   settledCursor = settledRepairs === undefined
     ? undefined
@@ -4375,7 +4542,7 @@ const createHarness = ({
   };
   const answerStatisticsRead = (query: string): unknown[] | undefined => {
     if (query.includes('AS "hasExpressions"')) {
-      return [{ hasExpressions: false }];
+      return [{ hasExpressions: buildsExpressionIndexes, hasPages: true }];
     }
     if (query.includes('AS "tableName"') && query.includes("pg_stats")) {
       return [...expressionIndexesWithoutStatistics];
@@ -4622,6 +4789,14 @@ const createHarness = ({
             "SELECT to_regproc('public.entity_feature_gate_finish') IS NOT NULL AS installed"
           ) {
             return [{ installed: false }];
+          }
+          if (
+            query === "SELECT name, cursor FROM public.database_backfill_states"
+          ) {
+            return [...backfillStates].map(([name, { cursor }]) => ({
+              name,
+              cursor,
+            }));
           }
           if (query.includes("database_backfill_states")) {
             // Every watermarked backfill has been seen complete once, so its
