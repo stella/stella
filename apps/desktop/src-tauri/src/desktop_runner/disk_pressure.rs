@@ -28,21 +28,31 @@ fn probe(path: &Path) -> io::Result<Space> {
   })
 }
 
-#[derive(Default)]
 pub(super) struct DiskPressure {
-  last_cleanup: Mutex<Option<Instant>>,
+  started: Instant,
+  last_cleanup: Mutex<Option<Duration>>,
   pub(super) cleanup: Notify,
+}
+
+impl Default for DiskPressure {
+  fn default() -> Self {
+    Self {
+      started: Instant::now(),
+      last_cleanup: Mutex::new(None),
+      cleanup: Notify::new(),
+    }
+  }
 }
 
 impl DiskPressure {
   pub(super) fn check(&self, folders: &Path) -> Result<(), RejectReason> {
-    self.check_with(folders, Instant::now(), probe)
+    self.check_with(folders, self.started.elapsed(), probe)
   }
 
   fn check_with(
     &self,
     folders: &Path,
-    now: Instant,
+    now: Duration,
     probe: impl Fn(&Path) -> io::Result<Space>,
   ) -> Result<(), RejectReason> {
     // Before the first chat, only the enclosing data directory may exist.
@@ -75,7 +85,7 @@ impl DiskPressure {
           .last_cleanup
           .lock()
           .unwrap_or_else(PoisonError::into_inner);
-        if last.is_none_or(|at| now.saturating_duration_since(at) >= CLEANUP_INTERVAL) {
+        if last.is_none_or(|at| now.saturating_sub(at) >= CLEANUP_INTERVAL) {
           *last = Some(now);
           true
         } else {
@@ -107,8 +117,7 @@ mod tests {
     {
       for available in [0, critical, critical + 1, low, low + 1, total] {
         let disk = DiskPressure::default();
-        let base = Instant::now(); // kit-allow: monotonic base instant for injected clock
-        let result = disk.check_with(Path::new(FOLDERS), base, |path| {
+        let result = disk.check_with(Path::new(FOLDERS), Duration::ZERO, |path| {
           assert_eq!(path, Path::new(FOLDERS));
           Ok(Space { available, total })
         });
@@ -131,7 +140,6 @@ mod tests {
   #[test]
   fn cleanup_cools_down_but_admission_tracks_every_reading() {
     let disk = DiskPressure::default();
-    let now = Instant::now(); // kit-allow: monotonic base instant for injected clock
     for (seconds, available, admitted, cleanup) in [
       (0, 4, true, true),
       (1, 0, false, false),
@@ -139,16 +147,13 @@ mod tests {
       (59, 2, true, false),
       (60, 0, false, true),
     ] {
-      let result = disk.check_with(
-        Path::new(FOLDERS),
-        now + Duration::from_secs(seconds),
-        |_| {
+      let result =
+        disk.check_with(Path::new(FOLDERS), Duration::from_secs(seconds), |_| {
           Ok(Space {
             available,
             total: 100,
           })
-        },
-      );
+        });
       assert_eq!(result.is_ok(), admitted);
       assert_eq!(disk.cleanup.notified().now_or_never().is_some(), cleanup);
     }
@@ -158,8 +163,7 @@ mod tests {
   fn only_a_missing_run_root_uses_the_data_directory() {
     let disk = DiskPressure::default();
     let folders = Path::new(FOLDERS);
-    let base = Instant::now(); // kit-allow: monotonic base instant for injected clock
-    let result = disk.check_with(folders, base, |path| {
+    let result = disk.check_with(folders, Duration::ZERO, |path| {
       if path == folders {
         return Err(io::ErrorKind::NotFound.into());
       }
@@ -178,7 +182,7 @@ mod tests {
     let folders = Path::new(FOLDERS);
     for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::NotFound] {
       disk
-        .check_with(folders, Instant::now(), |path| {
+        .check_with(folders, Duration::ZERO, |path| {
           if kind == io::ErrorKind::PermissionDenied {
             assert_eq!(path, folders);
           }
@@ -187,7 +191,7 @@ mod tests {
         .unwrap();
     }
     disk
-      .check_with(folders, Instant::now(), |_| {
+      .check_with(folders, Duration::ZERO, |_| {
         Ok(Space {
           available: 0,
           total: 0,
