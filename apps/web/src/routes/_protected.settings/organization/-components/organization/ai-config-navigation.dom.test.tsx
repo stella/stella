@@ -1827,7 +1827,7 @@ test("one page save, offered only after a change, writes credential, model and d
     overrideModels: { chat: { provider: "google", modelId } },
     decision: { provider, modelId: decisionModelId, apiKeyMasked: "****key" },
   };
-  expect(save.getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(save)).toBe(false);
   fireEvent.click(save);
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
   const postWrites = requests.filter(({ method }) => method === "POST");
@@ -2198,7 +2198,7 @@ test("a failed auxiliary section retains its draft while successful sections cle
     const save = screen.getByRole("button", {
       name: messages.common.saveChanges,
     });
-    expect(save.getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(save)).toBe(false);
   });
   expect(
     screen.getByText(messages.settings.organization.aiPage.saveIncomplete),
@@ -2796,7 +2796,7 @@ test("page Save refuses writes after the session organization changes and retain
     const save = screen.getByRole("button", {
       name: messages.common.saveChanges,
     });
-    expect(save.getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(save)).toBe(false);
   });
   expect(writes()).toEqual([]);
   expect(serviceKeyField("DeepL")).toHaveProperty("value", "fixture-deepl-key");

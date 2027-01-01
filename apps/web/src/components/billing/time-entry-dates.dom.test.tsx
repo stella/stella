@@ -12,6 +12,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/time" });
@@ -302,7 +303,7 @@ describe("a browser on another calendar day than the zone sent", () => {
           await screen.findAllByText(/30 days back|today or an earlier/u);
           expect({
             days,
-            allowed: save.getAttribute("aria-disabled") !== "true",
+            allowed: !isDisabledControl(save),
           }).toEqual({ days, allowed });
           await act(async () => {
             cleanup();
@@ -343,7 +344,7 @@ describe("a browser on another calendar day than the zone sent", () => {
         });
         const marked = await screen.findByRole("gridcell", { current: "date" });
         expect(marked.dataset["date"]).toBe(today);
-        expect(marked.getAttribute("aria-disabled")).toBeNull();
+        expect(isDisabledControl(marked)).toBe(false);
         await act(async () => {
           fireEvent.click(marked);
         });
@@ -399,7 +400,7 @@ test("the day that begins while the calendar is open is today and can be picked"
     });
     const today = await marked();
     expect(today.dataset["date"]).toBe("2026-01-07");
-    expect(today.getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(today)).toBe(false);
     await act(async () => {
       fireEvent.click(today);
     });

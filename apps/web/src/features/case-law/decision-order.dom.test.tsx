@@ -12,6 +12,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { SEARCH_TOTAL_NOT_COUNTED } from "@stll/api-contract/search";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 import type { CaseLawIndexSearch } from "./case-law-index-search.logic";
@@ -216,7 +217,7 @@ test("oldest first from the date header moves the address, the request and the h
   // The order shown is the one checked, and both are on offer.
   expect(newest.getAttribute("aria-pressed")).toBe("true");
   expect(oldest.getAttribute("aria-pressed")).toBe("false");
-  expect(oldest.getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(oldest)).toBe(false);
 
   fireEvent.click(oldest);
 
@@ -253,7 +254,7 @@ test("a search offers newest first from the date header and says why not oldest"
     }),
   ).toBe(oldest);
   expect(view.getByText(UNAVAILABLE_REASON, { selector: "p" })).toBeDefined();
-  expect(newest.getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(newest)).toBe(false);
   // Relevance orders the search, so no date direction is checked.
   expect(newest.getAttribute("aria-pressed")).toBe("false");
 });

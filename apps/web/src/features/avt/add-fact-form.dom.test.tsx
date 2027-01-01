@@ -6,6 +6,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { cleanup, fireEvent, render, screen, waitFor } =
@@ -114,9 +116,11 @@ test("a retried add replays under its first key and the next add gets a new one"
   await waitFor(() => expect(sent).toHaveLength(1));
   await waitFor(() =>
     expect(
-      screen.getByRole<HTMLButtonElement>("button", {
-        name: messages.common.add,
-      }).disabled,
+      isDisabledControl(
+        screen.getByRole("button", {
+          name: messages.common.add,
+        }),
+      ),
     ).toBe(false),
   );
   // The input keeps the statement after a failure; the reviewer submits again.

@@ -6,6 +6,7 @@ import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-co
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { api } from "@/lib/api";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
@@ -434,7 +435,7 @@ test("billing settings wait for the refreshed configuration revision before acce
   await waitFor(() =>
     expect(control.getAttribute("aria-checked")).toBe("true"),
   );
-  expect(control.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(control)).toBe(false);
   fireEvent.click(control);
   await waitFor(() =>
     expect(writes.at(1)).toEqual({
@@ -503,7 +504,7 @@ test("a skill is not published while its text beside the offer is unsaved", asyn
       view.container.querySelector(".md-editor") ??
       panic("Expected Markdown editor"),
   );
-  expect(publish.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(publish)).toBe(false);
   await act(async () => {
     replaceSource(editor);
     await Promise.resolve();
@@ -521,7 +522,5 @@ test("a skill is not published while its text beside the offer is unsaved", asyn
   fireEvent.click(
     question.getByRole("button", { name: messages.common.leaveUnsavedAction }),
   );
-  await waitFor(() =>
-    expect(publish.getAttribute("aria-disabled")).not.toBe("true"),
-  );
+  await waitFor(() => expect(isDisabledControl(publish)).toBe(false));
 });

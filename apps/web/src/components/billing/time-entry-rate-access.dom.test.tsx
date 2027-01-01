@@ -17,6 +17,7 @@ import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { TimeTimer } from "@/features/time-timers/timer.logic";
 import messages from "@/i18n/langs/en.json";
 
@@ -701,7 +702,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
   const ready = async () => {
     await submitButton();
     await waitFor(async () =>
-      expect((await submitButton()).getAttribute("aria-disabled")).toBeNull(),
+      expect(isDisabledControl(await submitButton())).toBe(false),
     );
   };
   const press = async (name: string) => {

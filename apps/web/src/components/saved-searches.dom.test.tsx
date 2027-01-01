@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import en from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type { WebApiRoutes } from "@/lib/api-contract";
@@ -287,9 +288,7 @@ test("keeps a conflicting draft until explicit exact-resource reload and deliber
     within(dialog).getByRole("button", { name: en.common.reload }),
   );
   await waitFor(() => expect(dialog.textContent).toContain(currentSearch.name));
-  await waitFor(() =>
-    expect(save.getAttribute("aria-disabled")).not.toBe("true"),
-  );
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
   expect(input.value).toBe("My draft name");
   expect(exactReads).toBe(1);
   expect(writes).toHaveLength(1);
@@ -341,9 +340,7 @@ test.each([{ outcome: "missing" }, { outcome: "failed" }] as const)(
     });
     fireEvent.click(reload);
     await waitFor(() => expect(exactReads).toBe(1));
-    await waitFor(() =>
-      expect(reload.getAttribute("aria-disabled")).not.toBe("true"),
-    );
+    await waitFor(() => expect(isDisabledControl(reload)).toBe(false));
     expect(input.value).toBe("My draft name");
     expect(dialog.textContent).toContain(originalSearch.name);
     expect(dialog.textContent).not.toContain(currentSearch.name);

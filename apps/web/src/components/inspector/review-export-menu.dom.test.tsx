@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import type { REVIEW_EXPORT_FORMATS } from "@stll/api-contract/document-review";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import type { CounterpartyExportTarget } from "@/components/inspector/review-export-menu";
 
@@ -146,9 +147,7 @@ test.each(["Excel (.xlsx)", "Download for counterparty"])(
     expect(requests).toHaveLength(1);
 
     answer.resolve(Response.json({ message: "Refused" }, { status: 500 }));
-    await waitFor(() =>
-      expect(other.getAttribute("aria-disabled")).not.toBe("true"),
-    );
+    await waitFor(() => expect(isDisabledControl(other)).toBe(false));
   },
 );
 
@@ -184,8 +183,6 @@ test.each([
 
     await view.findByText(notice);
     expect(downloads.clicks).toEqual([]);
-    await waitFor(() =>
-      expect(choice.getAttribute("aria-disabled")).not.toBe("true"),
-    );
+    await waitFor(() => expect(isDisabledControl(choice)).toBe(false));
   },
 );

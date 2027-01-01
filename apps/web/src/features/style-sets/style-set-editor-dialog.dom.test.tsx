@@ -261,7 +261,7 @@ test.each([
     await waitFor(() =>
       expect(save().closest("fieldset")?.disabled).toBe(false),
     );
-    expect(save().getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(save())).toBe(false);
     expect(screen.getByDisplayValue(draft)).toBeDefined();
     expect(closes).toEqual([]);
   },

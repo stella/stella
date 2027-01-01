@@ -179,7 +179,7 @@ const openPicker = async () => {
 
 const optionValues = (options: HTMLElement[]) =>
   options.map((option) => {
-    expect(option.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(option)).toBe(false);
     expect(Object.hasOwn(option.dataset, "disabled")).toBe(false);
     const role = ORGANIZATION_ROLE_NAMES.find(
       (value) =>

@@ -4,7 +4,10 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
@@ -180,12 +183,12 @@ const mountTerms = ({
   };
   const submit = () => fireEvent.submit(form);
   const settle = async (response = Response.json({ inserted: 1 })) => {
-    await waitFor(() => expect(input.disabled).toBe(true));
+    await waitFor(() => expect(isDisabledControl(input)).toBe(true));
     await act(async () => {
       first.resolve(response);
       await first.promise;
     });
-    await waitFor(() => expect(input.disabled).toBe(false));
+    await waitFor(() => expect(isDisabledControl(input)).toBe(false));
   };
   const addFromMenu = (text: string) => {
     const add =

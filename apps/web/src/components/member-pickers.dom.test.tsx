@@ -6,6 +6,7 @@ import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
 
 // Every surface that asks for a person saves the member chosen in its
@@ -233,7 +234,7 @@ const pickerInput = async (name: string) => {
   if (!(input instanceof HTMLInputElement)) {
     throw new TypeError(`Expected the ${name} picker input`);
   }
-  await testing.waitFor(() => expect(input.disabled).toBe(false));
+  await testing.waitFor(() => expect(isDisabledControl(input)).toBe(false));
   return input;
 };
 

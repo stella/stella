@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost/law" });
@@ -63,7 +64,7 @@ test("keeps controlled text, input limits, direction and submit availability", (
   fireEvent.change(input, { target: { value: "قانون العمل" } });
   expect(input).toHaveProperty("value", "قانون العمل");
   expect(input.getAttribute("dir")).toBe("auto");
-  expect(submit.getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(submit)).toBe(false);
   fireEvent.change(input, { target: { value: "   " } });
   expect(submit.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(submit);

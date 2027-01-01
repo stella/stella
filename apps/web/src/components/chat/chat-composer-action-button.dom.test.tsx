@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import messages from "@/i18n/langs/en.json";
 
@@ -77,7 +78,7 @@ test("a reattached Stop becomes disabled Send on the same element when its delay
   };
   const ui = render(<Viewer />);
   const stop = ui.getByRole("button", { name: messages.chat.stopResponse });
-  expect(stop.getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(stop)).toBe(false);
   await act(async () => {
     probe.resolve(
       Response.json({ type: "transcript", turnId: "settled-turn" }),

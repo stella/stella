@@ -5,6 +5,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -128,7 +129,7 @@ test("the next policy edit starts from the acknowledged value before the setting
   await waitFor(() => expect(days(9)).toBeDefined());
   view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 8 }, 2));
   expect(days(9)).toBeDefined();
-  expect(save().getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(save())).toBe(false);
   expect(
     view.queryByRole("button", { name: messages.common.reload }),
   ).toBeNull();

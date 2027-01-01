@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 
 import type { FactDetails, ListItem } from "./types";
@@ -208,14 +209,14 @@ const mountUndescribedFact = async () => {
     screen.getAllByText(messages.avt.anchorFacts.inScoring),
   ).not.toHaveLength(0);
   const hold = await factAction(messages.avt.anchorFacts.holdOutOfScoring);
-  expect(hold.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(hold)).toBe(false);
   expect(
-    screen
-      .getByRole("menuitem", {
+    isDisabledControl(
+      screen.getByRole("menuitem", {
         name: messages.avt.anchorFacts.addInterpretationNote,
-      })
-      .getAttribute("aria-disabled"),
-  ).not.toBe("true");
+      }),
+    ),
+  ).toBe(false);
   return requests;
 };
 

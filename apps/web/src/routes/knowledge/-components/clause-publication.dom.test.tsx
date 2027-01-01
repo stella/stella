@@ -20,6 +20,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import arabicMessages from "@/i18n/langs/ar.json";
 import englishMessages from "@/i18n/langs/en.json";
@@ -469,7 +470,7 @@ describe("clause detail with the real editor", () => {
         expect(save.saveButton().getAttribute("aria-disabled")).toBe("true");
         return;
       }
-      expect(save.saveButton().getAttribute("aria-disabled")).toBeNull();
+      expect(isDisabledControl(save.saveButton())).toBe(false);
       await save.tick();
       expect(await save.started(1)).toMatchObject({
         type: "save",
@@ -585,7 +586,7 @@ describe("clause detail with the real editor", () => {
       await save.started(1);
       expect(save.saveButton().getAttribute("aria-disabled")).toBe("true");
       await save.settle(1, retry === "typing" ? C : R1);
-      expect(save.saveButton().getAttribute("aria-disabled")).toBeNull();
+      expect(isDisabledControl(save.saveButton())).toBe(false);
       await save.click(save.saveButton());
       expect(await save.started(2)).toMatchObject({
         type: "save",
@@ -620,7 +621,7 @@ describe("clause detail with the real editor", () => {
     await save.started(1);
     expect(save.saveButton().getAttribute("aria-disabled")).toBe("true");
     await save.settle(1, R2);
-    expect(save.saveButton().getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(save.saveButton())).toBe(false);
   });
 
   test("fully rejecting another rewrite cannot open publication while an earlier acceptance remains unpersisted", async () => {
@@ -647,7 +648,7 @@ describe("clause detail with the real editor", () => {
       }),
     );
     await save.settle(1, R1);
-    expect(save.saveButton().getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(save.saveButton())).toBe(false);
   });
 
   test("a clean external head delivery reseeds the real editor without a write", async () => {

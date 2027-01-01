@@ -4,6 +4,8 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 
 const { act, cleanup, fireEvent, render, waitFor, within } =
@@ -382,9 +384,7 @@ test("the destination is one choice, and an empty library says why it is short",
 
 /** A button that gives its reason stays focusable while it is off. */
 const canImport = ({ view }: Mounted): boolean =>
-  view
-    .getByRole("button", { name: /^import \d/iu })
-    .getAttribute("aria-disabled") !== "true";
+  !isDisabledControl(view.getByRole("button", { name: /^import \d/iu }));
 
 test("the parts are added to an edition of the suggested work", async () => {
   const served = serveLibrary(["First work", "Second work"]);

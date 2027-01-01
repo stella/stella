@@ -365,7 +365,7 @@ for (const triggerVariant of Object.values(triggerVariants)) {
     });
     // Only the manual edit is admitted; AI edit and creation stay hidden.
     expect(screen.getAllByRole("button")).toEqual([trigger]);
-    expect(trigger.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(trigger)).toBe(false);
     await act(async () => {
       fireEvent.click(trigger);
     });

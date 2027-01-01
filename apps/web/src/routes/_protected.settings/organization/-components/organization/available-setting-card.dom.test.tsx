@@ -5,6 +5,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { MAX_NEW_LAW_SUGGESTIONS_PER_DAY } from "@stll/api-contract/organization-ai-config";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -84,9 +85,7 @@ describe.each([
   };
 
   const isDisabled = (control: HTMLElement) =>
-    control.getAttribute("aria-disabled") === "true" ||
-    control.hasAttribute("disabled") ||
-    Object.hasOwn(control.dataset, "disabled");
+    isDisabledControl(control) || Object.hasOwn(control.dataset, "disabled");
 
   test("off with what it needs, it can be turned on", () => {
     const { readControl, changes } = mount({ enabled: false, available: true });

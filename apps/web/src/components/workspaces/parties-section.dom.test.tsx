@@ -415,11 +415,7 @@ test("creating a client from a personal matter sends a replay key and no contact
 
   const promoteButton = screen
     .getAllByRole("button", { name: messages.workspaces.parties.promoteCta })
-    .find(
-      (button) =>
-        !isDisabledControl(button) &&
-        button.getAttribute("aria-disabled") !== "true",
-    );
+    .find((button) => !isDisabledControl(button));
   expect(promoteButton).toBeDefined();
   if (!promoteButton) {
     throw new Error("expected a selected client to enable promotion");
