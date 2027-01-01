@@ -36,6 +36,7 @@ import * as v from "valibot";
 // parser-output-unchanged: [us-courtlistener] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: Citation tuples state their existing one-item minimum for schema publication; accepted values are identical.
 // parser-output-unchanged: Legislation citations are a new inline variant that no decision parser writes; existing citations validate as before.
+// parser-output-unchanged: Only the law reading joins or parts numbers raised in pieces; the stored search text takes its own path as before.
 import { pushEach } from "@stll/collections";
 import {
   normalizeNumericIndices,
@@ -570,6 +571,100 @@ const holdsNoteLink = (inline: Inline): boolean =>
     inline.children.length === 1 &&
     inline.children.every(holdsNoteLink));
 
+/**
+ * The line, or one raised or lowered piece of it. `level` spells the scripts
+ * it stands in from the outermost in: "" on the line, "^" raised, "^_"
+ * lowered within raised.
+ */
+type PrintedPiece = { level: string; isOpened: boolean };
+
+const SCRIPT_LEVELS = { superscript: "^", subscript: "_" } as const;
+
+const isEmphasis = (
+  inline: Inline,
+): inline is Extract<Inline, { type: "bold" | "italic" | "underline" }> =>
+  inline.type === "bold" ||
+  inline.type === "italic" ||
+  inline.type === "underline";
+
+const holdsOnlyWords = (nodes: readonly Inline[]): boolean =>
+  nodes.every(
+    (node) =>
+      node.type === "text" ||
+      (isEmphasis(node) && holdsOnlyWords(node.children)),
+  );
+
+/** The digits of a raised number that is neither a note nor a link's text. */
+const raisedNumberOf = (inline: Inline): string | null => {
+  if (
+    inline.type !== "superscript" ||
+    inline.role === "note-mark" ||
+    !holdsOnlyWords(inline.children)
+  ) {
+    return null;
+  }
+  const text = flattenInlineText(inline.children, "rendered");
+  return /^\p{Nd}+$/u.test(text) ? text : null;
+};
+
+/**
+ * The second of two raised digits that are one number: "477" and a raised "1"
+ * and "4". Exactly two, of one digit each, with nothing between them. A link
+ * of its own makes a digit the call of a note, and longer numbers side by
+ * side stay two.
+ */
+export const secondRaisedDigitsOf = (
+  inlines: readonly Inline[],
+): ReadonlySet<Inline> => {
+  const seconds = new Set<Inline>();
+  let run: { inline: Inline; text: string }[] = [];
+  const close = (): void => {
+    const second = run[1];
+    if (
+      second !== undefined &&
+      run.length === 2 &&
+      run.every(({ text }) => text.length === 1)
+    ) {
+      seconds.add(second.inline);
+    }
+    run = [];
+  };
+  const visit = (nodes: readonly Inline[]): void => {
+    for (const inline of nodes) {
+      if (
+        inline.type !== "page-anchor" &&
+        flattenInlineText([inline], "rendered") === ""
+      ) {
+        continue;
+      }
+      const text = raisedNumberOf(inline);
+      if (text !== null) {
+        run.push({ inline, text });
+      } else if (isEmphasis(inline)) {
+        visit(inline.children);
+      } else {
+        close();
+        if (hasInlineChildren(inline)) {
+          visit(inline.children);
+          close();
+        }
+      }
+    }
+  };
+  visit(inlines);
+  close();
+  return seconds;
+};
+
+/**
+ * Whether two pieces at one height are one number. Where a digit meets a
+ * digit, only a piece that opens with its decimal sign is surely unfinished:
+ * a raised ",0" and "2" are one. Two raised digits are read as a pair before
+ * (`secondRaisedDigitsOf`); any other number beside a number stays apart.
+ */
+const isOneRun = (before: string, after: string): boolean =>
+  !(/\p{Nd}$/u.test(before) && /^\p{Nd}/u.test(after)) || /^[.,]/u.test(before);
+
 /** The rendered axis keeps offsets; search text marks numeric superscripts. */
 export const flattenInlineText = (
   inlines: readonly Inline[],
@@ -657,44 +752,110 @@ export const flattenInlineText = (
     } else {
       appendText(before + glyph + after);
     }
-    adjacentNumericSuperscript = raised && numeric;
+    // Law text arrives in whole runs: a number beside this one is its own.
+    adjacentNumericSuperscript = raised && numeric && !law;
   };
-  const walk = (nodes: readonly Inline[], callsNote = false): void => {
+  // Law text reads a number raised in pieces, however they are wrapped, as one.
+  const line: PrintedPiece = { level: "", isOpened: true };
+  const pending = { piece: line, text: "", lastText: "", isContinued: true };
+  const secondDigits =
+    projection === "law" ? secondRaisedDigitsOf(inlines) : new Set<Inline>();
+  const flushRun = (): void => {
+    const { isContinued, piece, text } = pending;
+    if (text.length === 0) {
+      return;
+    }
+    pending.text = "";
+    if (!isContinued) {
+      appendScript(text, piece.level.endsWith(SCRIPT_LEVELS.superscript));
+      return;
+    }
+    // Back from a script or a note: its number ends where this one begins.
+    if (/\p{Nd}$/u.test(parts.at(-1) ?? "") && /^\p{Nd}/u.test(text)) {
+      appendText(" ", { at: 0, spacesAfterSign: 0 });
+    }
+    appendText(text);
+  };
+  const print = (text: string, piece: PrintedPiece): void => {
+    if (projection !== "law") {
+      appendText(text);
+      return;
+    }
+    if (text.length === 0) {
+      return;
+    }
+    const isSameRun =
+      pending.text.length > 0 &&
+      (pending.piece === piece ||
+        (pending.piece.level === piece.level &&
+          isOneRun(pending.lastText, text)));
+    if (!isSameRun) {
+      flushRun();
+      pending.isContinued = piece.isOpened;
+    }
+    if (!isSameRun || pending.piece !== piece) {
+      pending.lastText = "";
+    }
+    pending.piece = piece;
+    piece.isOpened = true;
+    pending.text += text;
+    pending.lastText += text;
+  };
+  const walk = (
+    nodes: readonly Inline[],
+    callsNote = false,
+    piece = line,
+  ): void => {
     for (const inline of nodes) {
       if (inline.type === "text") {
-        appendText(inline.text);
+        print(inline.text, piece);
         continue;
       }
       if (inline.type === "line-break") {
-        appendText(projection === "validation" ? " " : "\n");
+        print(projection === "validation" ? " " : "\n", piece);
         continue;
       }
       if (inline.type === "page-anchor") {
         continue;
       }
-      if (
-        (inline.type === "superscript" && searchable) ||
-        (inline.type === "subscript" && projection === "law")
-      ) {
+      const isNote =
+        inline.type === "superscript"
+          ? isNoteMark(inline) ||
+            (projection === "law" && (callsNote || holdsNoteLink(inline)))
+          : piece !== line && isNoteLink(inline);
+      if (searchable && isNote) {
+        flushRun();
         const text = flattenInlineText(inline.children, "rendered");
-        if (
-          inline.type === "superscript" &&
-          (isNoteMark(inline) ||
-            (projection === "law" && (callsNote || holdsNoteLink(inline))))
-        ) {
-          if (/\p{Nd}$/u.test(parts.at(-1) ?? "") && /^\S/u.test(text)) {
-            appendText(" ", { at: 0, spacesAfterSign: 0 });
-          }
-          appendText(text);
-          continue;
+        if (/\p{Nd}$/u.test(parts.at(-1) ?? "") && /^\S/u.test(text)) {
+          appendText(" ", { at: 0, spacesAfterSign: 0 });
         }
-        appendScript(text, inline.type === "superscript");
+        appendText(text);
         continue;
       }
-      walk(inline.children, callsNote || isNoteLink(inline));
+      if (inline.type === "superscript" && projection === "search") {
+        appendScript(flattenInlineText(inline.children, "rendered"), true);
+        continue;
+      }
+      if (secondDigits.has(inline)) {
+        walk(inline.children, callsNote, pending.piece);
+        continue;
+      }
+      const isScript =
+        inline.type === "superscript" || inline.type === "subscript";
+      walk(
+        inline.children,
+        callsNote || isNoteLink(inline),
+        isScript && projection === "law"
+          ? {
+              level: piece.level + SCRIPT_LEVELS[inline.type],
+              isOpened: false,
+            }
+          : piece,
+      );
     }
   };
   walk(inlines);
+  flushRun();
   const text = parts.join("");
   if (!searchable) {
     return text;

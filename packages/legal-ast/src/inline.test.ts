@@ -744,6 +744,438 @@ test("a raised link to a note is a call in law text, never a power", () => {
   }
 });
 
+const subscript = (text: string): Inline => ({
+  type: "subscript",
+  children: [{ type: "text", text }],
+});
+const noteMark = (text: string): Inline => ({
+  type: "superscript",
+  role: "note-mark",
+  children: [{ type: "text", text }],
+});
+const line = (text: string): Inline => ({ type: "text", text });
+const linked = (child: Inline): Inline => ({
+  type: "link",
+  href: "#art_2",
+  children: [child],
+});
+
+test.each<[string, Inline[], string]>([
+  [
+    "a decimal power in pieces",
+    [line("10"), superscript("0"), superscript(","), superscript("02")],
+    "10^0,02",
+  ],
+  [
+    "a power in pieces of one raised sign",
+    [
+      line("10"),
+      {
+        type: "superscript",
+        children: [
+          line("0,02"),
+          line("·(450-"),
+          { type: "italic", children: [line("λ")] },
+          line(")"),
+        ],
+      },
+    ],
+    "10^0,02·(450-λ)",
+  ],
+  [
+    "a sign and its number in two wrappers",
+    [
+      line("10"),
+      { type: "bold", children: [superscript("-")] },
+      { type: "italic", children: [superscript("6")] },
+      line(" m"),
+    ],
+    "10^-6 m",
+  ],
+  [
+    "a charge behind a lowered number",
+    [line("CO"), subscript("3"), superscript("2"), superscript("-")],
+    "CO3^2-",
+  ],
+  [
+    "a lowered number behind a raised one",
+    [line("x"), superscript("2"), subscript("1")],
+    "x2_1",
+  ],
+  [
+    "a power of a power",
+    [
+      line("10"),
+      { type: "superscript", children: [line("2"), superscript("3")] },
+    ],
+    "10^2^3",
+  ],
+  [
+    "a power that goes on behind its own power",
+    [
+      line("10"),
+      {
+        type: "superscript",
+        children: [line("2"), superscript("3"), line("4")],
+      },
+    ],
+    "10^2^3 4",
+  ],
+  [
+    "a number behind a power",
+    [line("10"), superscript("3"), line("5")],
+    "10^3 5",
+  ],
+  [
+    "a number behind a formula",
+    [line("CO"), subscript("2"), line("5 %")],
+    "CO2 5 %",
+  ],
+  [
+    "a note beside a power",
+    [line("10"), superscript("6"), noteMark("7")],
+    "10^6 7",
+  ],
+  [
+    "a note raised together with a power",
+    [line("10"), { type: "superscript", children: [line("6"), noteMark("7")] }],
+    "10^6 7",
+  ],
+  [
+    "a number behind a note",
+    [line("2026"), noteMark("3"), line("5")],
+    "2026 3 5",
+  ],
+  [
+    "a number raised in two digits",
+    [line("art. 477"), superscript("1"), superscript("4"), line(" § 2")],
+    "art. 477^14 § 2",
+  ],
+  [
+    "a number raised in two digits under one link",
+    [
+      {
+        type: "link",
+        href: "https://example.org/",
+        children: [line("art. 477"), superscript("1"), superscript("4")],
+      },
+    ],
+    "art. 477^14",
+  ],
+  [
+    "a note of two digits in its bracket",
+    [line("height ("), superscript("1"), superscript("4"), line("): ")],
+    "height (14): ",
+  ],
+  [
+    "a note of two digits in wrappers of their own",
+    [
+      { type: "bold", children: [line("acids"), superscript("2")] },
+      superscript("6"),
+    ],
+    "acids26",
+  ],
+  [
+    "two raised digits of which the second has a link of its own",
+    [line("acids"), superscript("2"), linked(superscript("6"))],
+    "acids2^6",
+  ],
+  [
+    "two raised digits of which the first has a link of its own",
+    [line("10"), linked(superscript("2")), superscript("6")],
+    "10^2^6",
+  ],
+  [
+    "a raised digit that holds a link",
+    [
+      line("10"),
+      superscript("2"),
+      { type: "superscript", children: [linked(line("6"))] },
+    ],
+    "10^2^6",
+  ],
+  [
+    "two raised digits of which one is a note",
+    [line("10"), superscript("2"), noteMark("6")],
+    "10^2 6",
+  ],
+  [
+    "an index and a note that closes with its bracket",
+    [line("Art. 22"), superscript("1"), linked(superscript("7)")), line(".")],
+    "Art. 22^1^7).",
+  ],
+  [
+    "three raised digits",
+    [line("10"), superscript("1"), superscript("2"), superscript("3")],
+    "10^1^2^3",
+  ],
+  [
+    "raised numbers of more than one digit",
+    [line("10"), superscript("12"), superscript("3")],
+    "10^12^3",
+  ],
+  [
+    "raised digits with a space between",
+    [line("10"), superscript("1"), line(" "), superscript("2")],
+    "10^1 ^2",
+  ],
+  [
+    "raised digits with an empty link between",
+    [line("10"), superscript("1"), linked(line("")), superscript("2")],
+    "10^12",
+  ],
+  [
+    "raised digits with a page break between",
+    [
+      line("10"),
+      superscript("1"),
+      { type: "page-anchor", label: "2" },
+      superscript("2"),
+    ],
+    "10^1^2",
+  ],
+  [
+    "raised digits with a comma between",
+    [line("10"), superscript("1"), line(","), superscript("2")],
+    "10^1,2",
+  ],
+  [
+    "two lowered digits",
+    [line("x1"), subscript("2"), subscript("3")],
+    "x1_2_3",
+  ],
+  [
+    "a raised and a lowered digit",
+    [line("x1"), superscript("2"), subscript("3")],
+    "x1^2_3",
+  ],
+  [
+    "a decimal power and the word raised behind it",
+    [
+      line("2 × 10"),
+      superscript("0,1 L"),
+      { type: "subscript", children: [line("WA")] },
+      line("shutting"),
+    ],
+    "2 × 10^0,1 LWAshutting",
+  ],
+  [
+    "a decimal power cut behind its first decimal",
+    [line("10"), superscript("0"), superscript(",0"), superscript("2")],
+    "10^0,02",
+  ],
+  [
+    "a number and the letter raised beside it",
+    [line("art. 18"), superscript("3"), superscript("a"), line(" § 1")],
+    "art. 18^3a § 1",
+  ],
+  ["a unit", [line("5 m"), superscript("2"), line(" and")], "5 m2 and"],
+])("law text reads %s", (_, nodes, law) => {
+  expect(flattenInlineText(nodes, "law")).toBe(law);
+});
+
+test("known limit: a year with two bare notes of one digit reads as one number", () => {
+  expect(
+    flattenInlineText(
+      [line("2026"), superscript("3"), superscript("4")],
+      "law",
+    ),
+  ).toBe("2026^34");
+});
+
+/** Every printed character, its height and the piece it is printed in. */
+const printedCharacters = (nodes: readonly Inline[]) => {
+  const printed: {
+    character: string;
+    height: string;
+    piece: number;
+    /** Every script and link around it, and whether its piece holds more. */
+    around: string;
+    isWhole: boolean;
+  }[] = [];
+  let elements = 0;
+  type Place = {
+    height: string;
+    piece: number;
+    around: string;
+    isWhole: boolean;
+  };
+  const visit = (children: readonly Inline[], place: Place) => {
+    for (const child of children) {
+      if (child.type === "text") {
+        for (const character of child.text) {
+          printed.push({ character, ...place });
+        }
+        continue;
+      }
+      if (!hasInlineChildren(child)) {
+        continue;
+      }
+      if (child.type === "bold") {
+        visit(child.children, place);
+        continue;
+      }
+      elements += 1;
+      if (child.type === "link") {
+        visit(child.children, {
+          ...place,
+          around: `${place.around}/${elements}`,
+          isWhole: false,
+        });
+        continue;
+      }
+      const isNote = child.type === "superscript" && child.role === "note-mark";
+      const isPlain = (inner: readonly Inline[]): boolean =>
+        inner.every(
+          (node) =>
+            node.type === "text" ||
+            (node.type === "bold" && isPlain(node.children)),
+        );
+      visit(child.children, {
+        height: isNote ? `note ${elements}` : `${place.height}/${child.type}`,
+        piece: elements,
+        around: `${place.around}/${elements}`,
+        isWhole:
+          child.type === "superscript" && !isNote && isPlain(child.children),
+      });
+    }
+  };
+  visit(nodes, { height: "line", piece: 0, around: "", isWhole: false });
+  return printed;
+};
+
+type Printed = ReturnType<typeof printedCharacters>;
+
+/** The raised whole number printed alone in its piece at `index`, if any. */
+const numberAt = (printed: Printed, index: number) => {
+  const here = printed[index];
+  if (here === undefined || !here.isWhole) {
+    return null;
+  }
+  const text = printed
+    .filter(({ piece }) => piece === here.piece)
+    .map(({ character }) => character)
+    .join("");
+  const parent = here.around.replace(/\/\d+$/u, "");
+  return /^\p{Nd}+$/u.test(text) ? { text, parent } : null;
+};
+
+/** Whether the digits at `index` and behind it belong to one number. */
+const isOneNumber = (printed: Printed, index: number): boolean => {
+  const here = printed[index];
+  const next = printed[index + 1];
+  if (here === undefined || here.piece === next?.piece) {
+    return here !== undefined;
+  }
+  let start = index;
+  while (printed[start - 1]?.piece === here.piece) {
+    start -= 1;
+  }
+  if (
+    here.height === next?.height &&
+    /[.,]/u.test(printed[start]?.character ?? "")
+  ) {
+    return true;
+  }
+  const [before, first, second, after] = [-1, 0, 1, 2].map((step) =>
+    numberAt(printed, index + step),
+  );
+  return (
+    first?.text.length === 1 &&
+    second?.text.length === 1 &&
+    first.parent === second.parent &&
+    before?.parent !== first.parent &&
+    after?.parent !== first.parent
+  );
+};
+
+test("inline/scripts only digits of one printed number touch", async () => {
+  const text = fc
+    .constantFrom(
+      "1",
+      "20",
+      "0",
+      ",",
+      ",0",
+      "0,5",
+      "-",
+      "– 6",
+      " ",
+      "m",
+      "(",
+      ")",
+      "",
+    )
+    .map(line);
+  const wrapped = (children: fc.Arbitrary<Inline[]>) =>
+    fc.oneof(
+      { weight: 4, arbitrary: text },
+      {
+        weight: 3,
+        arbitrary: children.map((nodes): Inline => ({
+          type: "superscript",
+          children: nodes,
+        })),
+      },
+      {
+        weight: 2,
+        arbitrary: children.map((nodes): Inline => ({
+          type: "subscript",
+          children: nodes,
+        })),
+      },
+      {
+        weight: 1,
+        arbitrary: children.map((nodes): Inline => ({
+          type: "bold",
+          children: nodes,
+        })),
+      },
+      {
+        weight: 1,
+        arbitrary: children.map((nodes): Inline => ({
+          type: "link",
+          href: "#art_2",
+          children: nodes,
+        })),
+      },
+      { weight: 1, arbitrary: fc.constantFrom("3", "4)").map(noteMark) },
+    );
+  const list = (node: fc.Arbitrary<Inline>) =>
+    fc.array(node, { minLength: 1, maxLength: 4 });
+  const nodes = list(wrapped(list(wrapped(list(text)))));
+  await assertProperty(
+    "inline/scripts only digits of one printed number touch",
+    fc.property(nodes, (inlines) => {
+      const printed = printedCharacters(inlines);
+      const rendered = printed.map(({ character }) => character).join("");
+      expect(flattenInlineText(inlines, "rendered")).toBe(rendered);
+      const offsets: number[] = [];
+      const law = flattenInlineText(inlines, "law", offsets);
+      expect(flattenInlineText(inlines, "law")).toBe(law);
+      const digitsAt = (value: string) =>
+        [...value.matchAll(/\p{Nd}/gu)].map(({ index }) => index);
+      const from = digitsAt(rendered);
+      const to = digitsAt(law);
+      expect(to.map((index) => law[index])).toEqual(
+        from.map((index) => rendered[index]),
+      );
+      if (offsets.length > 0) {
+        expect(to.map((index) => offsets[index])).toEqual(from);
+      } else {
+        expect(law).toBe(rendered);
+      }
+      for (const [order, start] of from.entries()) {
+        if (from[order + 1] !== start + 1) {
+          continue;
+        }
+        const isJoined = (to[order + 1] ?? 0) === (to[order] ?? 0) + 1;
+        expect(isJoined).toBe(isOneNumber(printed, start));
+      }
+    }),
+  );
+});
+
 test("law text keeps the spacing its block was stored with around a power", () => {
   const inlines: Inline[] = [
     { type: "text", text: "Súd j e p o v i n n ý merať 10" },
