@@ -293,8 +293,7 @@ const ledgerSteps = (changed: readonly string[]): FastPreflightStep[] => {
       name: "UI usage ledger",
       command: [
         "bun",
-        "test",
-        // Bun takes a hidden directory as a path only with the leading `./`.
+        "scripts/run-custom-lint-tests.ts",
         "./.oxlint-plugins/__tests__/ui-usage-ledger.test.ts",
       ],
     });

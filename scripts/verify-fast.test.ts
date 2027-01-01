@@ -386,7 +386,7 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
       ?.command,
   ).toEqual([
     "bun",
-    "test",
+    "scripts/run-custom-lint-tests.ts",
     "./.oxlint-plugins/__tests__/ui-usage-ledger.test.ts",
   ]);
   expect(plan("apps/api/src/server.ts").at(-1)).toEqual({

@@ -517,7 +517,7 @@ test.each(["message", "span", "fix"] as const)(
       const fix = args.includes("--fix");
       if (fix) {
         await Promise.all(
-          dirty.map((filename) =>
+          dirty.map(async (filename) =>
             Bun.write(path.join(cwd, filename), isolated ? "correct" : "wrong"),
           ),
         );
