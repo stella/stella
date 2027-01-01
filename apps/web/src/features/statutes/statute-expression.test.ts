@@ -38,7 +38,13 @@ const messageAt = (key: string): unknown => {
 test("only a version that can apply is named by the day it takes effect", () => {
   for (const expression of EVERY_EXPRESSION) {
     const from = (versionValidFrom: string) =>
-      isComingVersion({ ...expression, status: "current", versionValidFrom });
+      isComingVersion({
+        ...expression,
+        // What the API states for a window not open on the day.
+        status: "historical",
+        statusDay: "2026-09-10",
+        versionValidFrom,
+      });
     expect({ expression, coming: from("2999-01-01") }).toEqual({
       expression,
       coming: isEligibleLegislationExpression(expression),

@@ -98,6 +98,7 @@ const work = (wording: Wording) =>
     language: "cs",
     slug: "998-2015-sb-synthetic-procedure-act",
     sourceUrl: null,
+    statusDay: "2026-12-01",
     title: "998/2015 Sb., Synthetic procedure act",
     versionValidTo: null,
     wordingCheck: fixtureWordingCheck(

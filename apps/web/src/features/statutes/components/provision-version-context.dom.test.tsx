@@ -25,6 +25,7 @@ const validity = {
     windowDispositionBasis: null,
   },
   status: "historical",
+  statusDay: "2026-12-01",
   validFrom: "2023-01-06",
   validTo: "2024-01-01",
 } as const;
@@ -91,6 +92,7 @@ test("the applied current version keeps its decision attribution without a curre
         <ProvisionVersionContext
           {...validity}
           status="current"
+          statusDay="2026-12-01"
           validFrom="2024-01-01"
           validTo={null}
           decisionContext={{
@@ -127,6 +129,7 @@ test("plain views and a different selected version keep the ordinary status labe
           <ProvisionVersionContext
             {...validity}
             status="current"
+            statusDay="2026-12-01"
             validFrom="2024-01-01"
             validTo={null}
             decisionContext={context}

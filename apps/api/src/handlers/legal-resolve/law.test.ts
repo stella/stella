@@ -95,6 +95,7 @@ const documentFor = (
       language: "cs",
       documentType: "act",
       status: storedStatus,
+      statusDay: "2026-12-01",
       claimCutoff: null,
       effectiveDate: null,
       versionValidFrom,

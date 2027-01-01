@@ -1,5 +1,4 @@
 import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
-import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
   lastDayBefore,
@@ -42,10 +41,14 @@ export const versionAnchors = ({
       : wording,
   );
 
-/** The wording a reader who names no day is shown. */
-export const wordingToday = (country: string): ProvisionWordingChoice => ({
+/** The wording a reader who names no day is shown: the day the act was read. */
+export const wordingToday = ({
+  statusDay,
+}: {
+  statusDay: string;
+}): ProvisionWordingChoice => ({
   type: "on_day",
-  day: legalToday(country),
+  day: statusDay,
 });
 
 type PlaceInTextOptions = {

@@ -74,6 +74,7 @@ const STATUTE_DOCUMENT = {
   slug: "90-2012-sb-zakon-o-obchodnich-korporacich",
   sourceUrl: `${BUSINESS_CORPORATIONS_ACT_ELI}/2024-07-19`,
   status: "current",
+  statusDay: "2026-12-01",
   title: "Zákon o obchodních společnostech a družstvech",
   updatedAt: new Date("2024-07-19T00:00:00.000Z"),
   versionValidFrom: "2024-07-19",

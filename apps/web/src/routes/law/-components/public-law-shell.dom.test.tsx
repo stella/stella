@@ -32,6 +32,7 @@ afterAll(async () => await unregisterDomEnvironment());
 
 const statute = {
   status: "current",
+  statusDay: "2026-12-01",
   claimCutoff: null,
   windowDispositionBasis: null,
   versionValidTo: null,

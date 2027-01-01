@@ -5,11 +5,16 @@ import {
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
   LEGISLATION_WINDOW_DISPOSITION_BASES,
 } from "@stll/api-contract/legislation-expression";
-import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
+import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
+import type {
+  LegislationDocumentStatus,
+  LegislationListValidity,
+} from "@stll/api-contract/legislation-status";
 import {
   clampSearchQueryParam,
   STATUTE_TITLE_QUERY_MAX_BYTES,
 } from "@stll/api-contract/limits";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { PUBLIC_STATUTE_SEARCH_PAGE_SIZE_MAX } from "@stll/api-contract/search";
 import type { StatuteListSort } from "@stll/api-contract/statute-list-sort";
 import { pushEach } from "@stll/collections";
@@ -302,13 +307,39 @@ export const legislationShelfOptions = (country: string) =>
     { type: "independent" },
   );
 
+/**
+ * Each answer carries the day its status was read for. One from a server that
+ * predates the field proves no status, and its text is read for the day this
+ * clock gives the law's country. Goes once every API sends the day.
+ */
+const normalizeStatusDay = <
+  T extends {
+    country: string;
+    status: LegislationDocumentStatus;
+    statusDay?: string;
+  },
+>({
+  status,
+  statusDay,
+  ...version
+}: T) => ({
+  ...version,
+  status:
+    statusDay === undefined && isLegislationWindowStatus(status)
+      ? ("unknown" as const)
+      : status,
+  statusDay: statusDay ?? legalToday(version.country),
+});
+
 const readStatute = async (documentId: string, signal: AbortSignal) => {
   const response = await api.law
     .statutes({ documentId: toSafeId<"legislationDocument">(documentId) })
     .get({ fetch: { signal } });
 
-  return normalizeClaimCutoff(
-    unwrapPublicLawResponse(response, "readPublicStatute"),
+  return normalizeStatusDay(
+    normalizeClaimCutoff(
+      unwrapPublicLawResponse(response, "readPublicStatute"),
+    ),
   );
 };
 
@@ -373,8 +404,10 @@ const readStatutePageById = async (
     return null;
   }
 
-  return normalizeClaimCutoff(
-    unwrapPublicLawResponse(response, "readPublicStatute"),
+  return normalizeStatusDay(
+    normalizeClaimCutoff(
+      unwrapPublicLawResponse(response, "readPublicStatute"),
+    ),
   );
 };
 
@@ -419,8 +452,10 @@ const readStatutePageBySlug = async (
     return windowGap;
   }
 
-  return normalizeClaimCutoff(
-    unwrapPublicLawResponse(response, "readPublicStatuteBySlug"),
+  return normalizeStatusDay(
+    normalizeClaimCutoff(
+      unwrapPublicLawResponse(response, "readPublicStatuteBySlug"),
+    ),
   );
 };
 
@@ -507,7 +542,12 @@ const readStatuteVersionsPage = async ({
     });
 
   const data = unwrapPublicLawResponse(response, "listPublicStatuteVersions");
-  return { ...data, items: data.items.map(normalizeClaimCutoff) };
+  return {
+    ...data,
+    items: data.items.map((item) =>
+      normalizeStatusDay(normalizeClaimCutoff(item)),
+    ),
+  };
 };
 
 type StatuteVersionsPage = Awaited<ReturnType<typeof readStatuteVersionsPage>>;

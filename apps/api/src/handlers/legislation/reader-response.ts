@@ -521,6 +521,8 @@ const versionFields = {
   language: boundedString(readerTextBytes.language),
   documentType: nullableBoundedString(readerTextBytes.documentType),
   status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
+  /** The day `status` answers for, in the law's own country. */
+  statusDay: boundedString(10),
   effectiveDate: nullableBoundedString(readerTextBytes.effectiveDate),
   ...windowFields,
   sourceUrl: nullableBoundedString(readerTextBytes.sourceUrl),
@@ -720,6 +722,7 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
   language: truncateTextBytes(row.language, readerTextBytes.language),
   documentType: nullableText(row.documentType, readerTextBytes.documentType),
   status: row.status,
+  statusDay: row.statusDay,
   ...claimFields(row),
   effectiveDate: nullableText(row.effectiveDate, readerTextBytes.effectiveDate),
   versionValidFrom: nullableText(

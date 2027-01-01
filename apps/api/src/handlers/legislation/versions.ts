@@ -33,7 +33,10 @@ import {
   readLegislationAmendments,
   readLegislationAmendmentSnapshot,
 } from "@/api/lib/legal-search/legislation-amendments";
-import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
+import {
+  legislationDocumentStatusDay,
+  legislationDocumentStatusToday,
+} from "@/api/lib/legal-search/legislation-current-version";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import {
   effectOpensVersion,
@@ -163,6 +166,7 @@ export const listStatuteVersionsHandler = async ({
         language: legislationDocuments.language,
         documentType: legislationDocuments.documentType,
         status: legislationDocumentStatusToday,
+        statusDay: legislationDocumentStatusDay,
         effectiveDate: legislationDocuments.effectiveDate,
         versionValidFrom: legislationDocuments.versionValidFrom,
         versionValidTo: legislationDocuments.versionValidTo,

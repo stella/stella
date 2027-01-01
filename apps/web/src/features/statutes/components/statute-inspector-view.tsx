@@ -106,26 +106,24 @@ export const StatuteInspectorView = ({
     blocks: ast === null ? [] : ast.blocks,
     statuteTitle: statute?.title ?? payload.statuteTitle,
   });
-  const landingAnchorIds = statuteLandingAnchorIds(
-    {
-      blocks: preparedReader.blocks,
-      scheme: statuteAnchorSchemeFor(payload.country),
-    },
-    payload,
-    versionAnchors({
-      blocks: preparedReader.blocks,
-      version: statute ?? {
-        country: payload.country,
-        versionValidFrom: null,
-        versionValidTo: null,
-        windowDispositionBasis: null,
-      },
-      wording:
-        payload.wordingDay === undefined
-          ? wordingToday(payload.country)
-          : { type: "on_day", day: payload.wordingDay },
-    }),
-  );
+  const landingAnchorIds =
+    statute === undefined
+      ? []
+      : statuteLandingAnchorIds(
+          {
+            blocks: preparedReader.blocks,
+            scheme: statuteAnchorSchemeFor(payload.country),
+          },
+          payload,
+          versionAnchors({
+            blocks: preparedReader.blocks,
+            version: statute,
+            wording:
+              payload.wordingDay === undefined
+                ? wordingToday(statute)
+                : { type: "on_day", day: payload.wordingDay },
+          }),
+        );
   // The chat is bound to the consolidation the tab holds, which is the
   // document the full reader binds: a question asked here and one asked there
   // are one conversation.

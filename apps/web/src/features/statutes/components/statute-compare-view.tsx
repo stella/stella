@@ -7,7 +7,6 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
-import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
   documentTargets,
@@ -419,7 +418,7 @@ const ProvisionComparison = ({
   const { data, isError } = useQuery(
     provisionInVersionOptions({
       anchor: provision,
-      day: legalToday(onScreen.country),
+      day: onScreen.statusDay,
       documentId: other.id,
     }),
   );
@@ -431,7 +430,7 @@ const ProvisionComparison = ({
       : versionAnchors({
           blocks: onScreenBlocks,
           version: onScreen,
-          wording: wordingToday(onScreen.country),
+          wording: wordingToday(onScreen),
         })(provision);
   const heading =
     onScreenBlocks === null || applied === null
@@ -665,6 +664,7 @@ const CompareVersionPicker = ({
         <StatuteValidityIndicator
           expression={shown}
           status={shown.status}
+          statusDay={shown.statusDay}
           validFrom={shown.versionValidFrom}
           validTo={shown.versionValidTo}
         />

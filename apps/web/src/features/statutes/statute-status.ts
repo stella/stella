@@ -30,18 +30,19 @@ export const STATUTE_STATUS_LABEL_KEYS = {
 
 type StatuteTemporalStatusOptions = {
   status: string;
-  today?: string | undefined;
+  /** The day the API read `status` for, in the law's own country. */
+  statusDay: string;
   validFrom: string | null;
 };
 
 /**
  * Lifecycle status describes the consolidation in the corpus; `future` is
- * temporal presentation derived from its validity window. Keeping the two
+ * temporal presentation derived from its validity window on the same day. Keeping the two
  * separate avoids persisting a state that changes merely because today did.
  */
 export const resolveStatuteTemporalStatus = ({
   status,
-  today = Temporal.Now.plainDateISO(Temporal.Now.timeZoneId()).toString(),
+  statusDay,
   validFrom,
 }: StatuteTemporalStatusOptions): StatuteDisplayStatus | null => {
   if (!isLegislationDocumentStatus(status)) {
@@ -55,11 +56,11 @@ export const resolveStatuteTemporalStatus = ({
   }
 
   const from = validFrom === null ? null : parsePlainDate(validFrom);
-  const currentDay = parsePlainDate(today);
+  const day = parsePlainDate(statusDay);
   if (
     from !== null &&
-    currentDay !== null &&
-    Temporal.PlainDate.compare(from, currentDay) > 0
+    day !== null &&
+    Temporal.PlainDate.compare(from, day) > 0
   ) {
     return "future";
   }

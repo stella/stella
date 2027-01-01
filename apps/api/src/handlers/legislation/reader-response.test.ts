@@ -94,6 +94,7 @@ const version = (text: string) =>
     language: text,
     documentType: text,
     status: "historical",
+    statusDay: "2026-12-01",
     claimCutoff: null,
     effectiveDate: text,
     versionValidFrom: text,
@@ -223,6 +224,7 @@ test("provision history pages keep each preview wording inside its byte budget",
         windowDisposition: "effective",
         windowDispositionBasis: null,
         status: "found",
+        statusDay: "2026-12-01",
         wordingChange: "changed",
         text,
       } as const;
@@ -862,9 +864,18 @@ test("ordinary legislation keeps the recorded public response fields", async () 
           blocks: [],
         } as const;
         const claimCutoff = null;
+        const statusDay = "2026-12-01";
         const actual = {
-          version: projectStatuteVersion({ ...versionRow, claimCutoff }),
-          detail: projectStatuteReader({ ...detail, claimCutoff }),
+          version: projectStatuteVersion({
+            ...versionRow,
+            claimCutoff,
+            statusDay,
+          }),
+          detail: projectStatuteReader({
+            ...detail,
+            claimCutoff,
+            statusDay,
+          }),
           history: projectProvisionHistoryItem({ ...history, claimCutoff }),
           listing: projectStatuteListItem({ ...listing, claimCutoff }),
           resolved: projectResolveStatutesResponse({
@@ -889,8 +900,13 @@ test("ordinary legislation keeps the recorded public response fields", async () 
         };
         const unchecked = { wordingCheck: "date_unchecked" };
         const recorded = {
-          version: { ...versionRow, ...unchecked, changes: null },
-          detail: { ...detail, ...unchecked },
+          version: {
+            ...versionRow,
+            ...unchecked,
+            statusDay,
+            changes: null,
+          },
+          detail: { ...detail, ...unchecked, statusDay },
           history,
           listing,
           resolved: { items: [{ ...work, statute }] },

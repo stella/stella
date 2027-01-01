@@ -67,12 +67,14 @@ export const isVersionInForce = (version: VersionStanding): boolean =>
 export const isComingVersion = (
   version: LegislationExpressionEligibility & {
     status: string;
+    statusDay: string;
     versionValidFrom: string | null;
   },
 ): boolean =>
   isEligibleLegislationExpression(version) &&
   resolveStatuteTemporalStatus({
     status: version.status,
+    statusDay: version.statusDay,
     validFrom: version.versionValidFrom,
   }) === "future";
 
