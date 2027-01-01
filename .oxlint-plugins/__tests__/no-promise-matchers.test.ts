@@ -17,8 +17,9 @@ describe.serial("no-promise-matchers", () => {
         'export const rejected = expect(pending).rejects.toThrow("boom");',
         "export const resolved = expect(pending).resolves.toBe(1);",
         "export const negated = expect(pending).not.resolves.toBe(2);",
+        "await expect(pending).resolves.toBe(1);",
       ),
-    ).toEqual([3, 4, 5]);
+    ).toEqual([3, 4, 5, 6]);
   });
 
   test("accepts an awaited value and another framework's expect", async () => {

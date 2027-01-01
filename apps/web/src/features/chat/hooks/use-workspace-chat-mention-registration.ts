@@ -133,7 +133,6 @@ export const useWorkspaceChatMentionRegistration = (
     },
     CHAT_MENTION_SEARCH_DEBOUNCE_MS,
   );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const searchMentionItems = useCallback(
     async (query: string) => {
       const previous = pendingSearchRef.current;

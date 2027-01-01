@@ -6,9 +6,12 @@ import {
   isPathInside,
   repoRelativePath,
 } from "../packages/portable-path/src/index.ts";
-import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+import {
+  repositoryGitEnv,
+  trackedPaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
 import { canonicalBaseRef } from "./canonical-base.ts";
-import { GUARD_ROLLOUTS, type GuardRollout } from "./guard-rollout-policy.ts";
+import { type GuardRollout, guardRolloutById } from "./guard-rollout-policy.ts";
 
 export const changedLineNumbers = (diff: string): ReadonlySet<number> => {
   const lines = new Set<number>();
@@ -34,8 +37,6 @@ const FIXTURE_ROOT = path.join(ROOT, ".oxlint-plugins", "__fixtures__");
 type ChangedLines = ReadonlySet<number> | undefined;
 
 const EVERY_LINE: ReadonlySet<number> = new Set([Number.POSITIVE_INFINITY]);
-const lineCache = new Map<string, ChangedLines>();
-let mergeBase: string | undefined;
 const comparisonBaseRef = (): string => {
   const override = process.env["RATCHET_BASE_REF"];
   if (override !== undefined && override !== "") {
@@ -46,37 +47,59 @@ const comparisonBaseRef = (): string => {
     ? canonical.ref
     : panic(`${canonical.detail} (the lint takes RATCHET_BASE_REF first)`);
 };
-const changedLinesFor = (file: string): ChangedLines => {
-  if (lineCache.has(file)) {
-    return lineCache.get(file);
-  }
-  mergeBase ??= execFileSync(
-    "git",
-    ["merge-base", comparisonBaseRef(), "HEAD"],
-    {
-      cwd: ROOT,
+// A single-file lint should not scan the checkout. After a handful of files,
+// one index read and a name-only diff avoid two subprocesses per clean file.
+// Only open patches for the files whose line numbers are actually queried.
+const INDIVIDUAL_PROBES = 6;
+export const createChangedLineReader = ({
+  root,
+  baseRef,
+}: {
+  root: string;
+  baseRef: string;
+}) => {
+  const git = (args: string[]) =>
+    execFileSync("git", args, {
+      cwd: root,
+      env: repositoryGitEnv(),
       encoding: "utf-8",
       maxBuffer: 2 ** 30,
-    },
-  ).trim();
-  const tracked = trackedPaths(ROOT, { pathspecs: [file] });
-  // Untracked files (including isolated lint fixtures) are entirely new.
-  if (tracked.length === 0) {
-    return EVERY_LINE;
-  }
-  const diff = execFileSync(
-    "git",
-    ["diff", "--no-ext-diff", "--unified=0", mergeBase, "--", file],
-    {
-      cwd: ROOT,
-      encoding: "utf-8",
-      maxBuffer: 2 ** 30,
-    },
-  );
-  const lines = diff === "" ? undefined : changedLineNumbers(diff);
-  lineCache.set(file, lines);
-  return lines;
+    });
+  const mergeBase = git(["merge-base", baseRef, "HEAD"]).trim();
+  const diff = ["diff", "--no-ext-diff", "--no-renames"];
+  const cache = new Map<string, ChangedLines>();
+  let snapshot: { tracked: Set<string>; changed: Set<string> } | undefined;
+
+  const read = (file: string): ChangedLines => {
+    if (!snapshot && cache.size >= INDIVIDUAL_PROBES) {
+      snapshot = {
+        tracked: new Set(trackedPaths(root)),
+        changed: new Set(
+          git([...diff, "--name-only", "-z", mergeBase, "--"]).split("\0"),
+        ),
+      };
+    }
+    const literal = `:(top,literal)${file}`;
+    const tracked = snapshot
+      ? snapshot.tracked.has(file)
+      : trackedPaths(root, { pathspecs: [literal] }).includes(file);
+    if (!tracked) {
+      return EVERY_LINE;
+    }
+    if (snapshot && !snapshot.changed.has(file)) {
+      return undefined;
+    }
+    const patch = git([...diff, "--unified=0", mergeBase, "--", literal]);
+    return patch === "" ? undefined : changedLineNumbers(patch);
+  };
+  return (file: string) => {
+    if (!cache.has(file)) {
+      cache.set(file, read(file));
+    }
+    return cache.get(file);
+  };
 };
+let changedLinesFor: ReturnType<typeof createChangedLineReader> | undefined;
 
 type GuardFileOptions = {
   guard: string;
@@ -84,6 +107,14 @@ type GuardFileOptions = {
   file: string;
   changedLines?: ReadonlyMap<string, ReadonlySet<number>>;
 };
+
+const findRollout = (
+  guard: string,
+  rollouts: readonly GuardRollout[] | undefined,
+) =>
+  rollouts === undefined
+    ? guardRolloutById(guard)
+    : rollouts.find(({ id }) => id === guard);
 
 /**
  * `STELLA_GUARD_SCOPE` widens changed-lines rollouts to every line: `all` of
@@ -93,13 +124,13 @@ type GuardFileOptions = {
 const ALL_GUARDS = "all";
 const isFullScope = (
   guard: string,
-  rollouts: readonly GuardRollout[],
+  rollouts: readonly GuardRollout[] | undefined,
 ): boolean => {
   const scope = process.env["STELLA_GUARD_SCOPE"];
   if (scope === undefined || scope === "") {
     return false;
   }
-  if (scope !== ALL_GUARDS && !rollouts.some(({ id }) => id === scope)) {
+  if (scope !== ALL_GUARDS && !findRollout(scope, rollouts)) {
     return panic(`STELLA_GUARD_SCOPE names no guard rollout: ${scope}`);
   }
   return scope === ALL_GUARDS || scope === guard;
@@ -110,11 +141,11 @@ const isFullScope = (
 // and healing restores `type: "full"` once the full check passes.
 const enforcedLines = ({
   guard,
-  rollouts = GUARD_ROLLOUTS,
+  rollouts,
   file,
   changedLines,
 }: GuardFileOptions): ChangedLines => {
-  const rollout = rollouts.find(({ id }) => id === guard);
+  const rollout = findRollout(guard, rollouts);
   if (rollout === undefined) {
     return panic(`Unregistered guard rollout: ${guard}`);
   }
@@ -132,10 +163,15 @@ const enforcedLines = ({
   ) {
     return EVERY_LINE;
   }
-  const relative = path.isAbsolute(file) ? repoRelativePath(ROOT, file) : file;
-  return changedLines === undefined
-    ? changedLinesFor(relative)
-    : changedLines.get(relative);
+  const relative = repoRelativePath(ROOT, path.resolve(ROOT, file));
+  if (changedLines !== undefined) {
+    return changedLines.get(relative);
+  }
+  changedLinesFor ??= createChangedLineReader({
+    root: ROOT,
+    baseRef: comparisonBaseRef(),
+  });
+  return changedLinesFor(relative);
 };
 
 export const guardEnforcesLine = ({

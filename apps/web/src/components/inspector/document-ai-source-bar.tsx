@@ -131,7 +131,6 @@ export const DocumentAiSourceBar = ({
         : null,
     [activeTab.id, justification],
   );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const citations = useMemo(
     () =>
       activeDocumentJustificationContent

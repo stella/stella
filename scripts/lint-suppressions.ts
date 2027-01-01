@@ -21,6 +21,8 @@
 
 import { panic } from "better-result";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import type { Node } from "../packages/scripts/src/syntax-tree";
 import { parseSyntax } from "./parse-memo.ts";
 
@@ -519,4 +521,62 @@ export const resolveDirectiveAnchors = (
     );
     return owner ? anchorNameFor(owner.statement, pos) : MODULE_ANCHOR;
   });
+};
+
+// Trend rows count one occurrence per named rule. A blanket disable gets its
+// own row, independent of how many budgets it affects.
+export const suppressionTrends = ({
+  base,
+  head,
+}: {
+  base: ReadonlyMap<string, string>;
+  head: ReadonlyMap<string, string>;
+}) => {
+  const groups = new Map<
+    string,
+    {
+      rule: string;
+      workspace: string;
+      reason: string;
+      base: number;
+      head: number;
+    }
+  >();
+  for (const [side, files] of [
+    ["base", base],
+    ["head", head],
+  ] as const) {
+    for (const [file, content] of files) {
+      const [root = "", name = ""] = file.split("/", 2);
+      const workspace =
+        root === "apps" || root === "packages" ? `${root}/${name}` : root;
+      for (const directive of collectLintDirectives(content, file)) {
+        const reason = directiveReason(directive).replace(/\s+/gu, " ");
+        for (const rule of new Set(
+          directive.rules.length ? directive.rules : ["*"],
+        )) {
+          const key = JSON.stringify([rule, workspace, reason]);
+          const group = groups.get(key) ?? {
+            rule,
+            workspace,
+            reason,
+            base: 0,
+            head: 0,
+          };
+          group[side]++;
+          groups.set(key, group);
+        }
+      }
+    }
+  }
+  return [...groups.values()]
+    .map((row) => ({ ...row, delta: row.head - row.base }))
+    .toSorted(
+      (a, b) =>
+        b.delta - a.delta ||
+        b.head - a.head ||
+        compareCodeUnit(a.rule, b.rule) ||
+        compareCodeUnit(a.workspace, b.workspace) ||
+        compareCodeUnit(a.reason, b.reason),
+    );
 };

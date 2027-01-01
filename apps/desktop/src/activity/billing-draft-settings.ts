@@ -207,7 +207,6 @@ export const useBillingDraftSettings = (
     [consent],
   );
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const reload = useCallback(() => {
     const current = ++request.current;
     consent.invalidate();

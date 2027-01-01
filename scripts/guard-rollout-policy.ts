@@ -75,6 +75,8 @@ for (const file of readdirSync(
   loadedFiles.set(id, rollout);
 }
 
+export const guardRolloutById = (id: string) => loadedFiles.get(id);
+
 export const GUARD_ROLLOUT_FILES = Object.fromEntries(loadedFiles);
 
 // Ids are unique because file names are: a second file declaring an existing

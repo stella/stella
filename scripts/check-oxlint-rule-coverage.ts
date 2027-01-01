@@ -66,7 +66,8 @@ export const readCoverage = (text: string): Map<string, Set<string>> => {
       typeof entry["ruleId"] !== "string" ||
       (entry["outcome"] !== "clean" &&
         entry["outcome"] !== "report" &&
-        entry["outcome"] !== "fix")
+        entry["outcome"] !== "fix" &&
+        entry["outcome"] !== "refused")
     ) {
       return panic("Invalid executed rule coverage record");
     }
@@ -143,7 +144,10 @@ export const coverageProblems = ({
     if (!outcomes?.has("report") || !outcomes.has("clean")) {
       problems.push({ ruleId, category: "untested" });
     }
-    if (fixable.has(ruleId) && !outcomes?.has("fix")) {
+    if (
+      fixable.has(ruleId) &&
+      (!outcomes?.has("fix") || !outcomes.has("refused"))
+    ) {
       problems.push({ ruleId, category: "untested-fix" });
     }
   }
@@ -158,7 +162,7 @@ const REMEDIATION: Record<CoverageProblem["category"], string> = {
   "empty-scope": "give the rule at least one linted file",
   untested: "add reporting and clean test cases",
   "untested-fix":
-    "add an autofix test case (runSingleRule with fix: true) in .oxlint-plugins/__tests__/",
+    "exercise a stable fix and a diagnostic left unchanged under --fix",
 };
 
 /** Every custom rule must be wired, scoped and tested; there is no allowance. */

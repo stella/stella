@@ -109,7 +109,6 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
     }
     return next;
   }, [binding]);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const reloadReported = useCallback(() => {
     reload().catch((error: unknown) => {
       report(binding.window, DESKTOP_TELEMETRY_OPERATIONS.activityRead, error);

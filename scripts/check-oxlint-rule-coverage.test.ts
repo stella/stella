@@ -171,6 +171,7 @@ test("rejects a fixable rule without an executed autofix test", () => {
       JSON.stringify({ ruleId, outcome: "report" }),
       JSON.stringify({ ruleId, outcome: "clean" }),
       JSON.stringify({ ruleId, outcome: "fix" }),
+      JSON.stringify({ ruleId, outcome: "refused" }),
     ].join("\n"),
   );
   expect(
@@ -185,6 +186,31 @@ test("rejects a fixable rule without an executed autofix test", () => {
   ).toEqual([]);
 
   expect(coverageErrors([{ ruleId, category: "untested-fix" }])).toEqual([
-    `Custom rule coverage gap: ${ruleId}::untested-fix (add an autofix test case (runSingleRule with fix: true) in .oxlint-plugins/__tests__/)`,
+    `Custom rule coverage gap: ${ruleId}::untested-fix (exercise a stable fix and a diagnostic left unchanged under --fix)`,
   ]);
+});
+
+test("repair and refusal are independent coverage requirements", () => {
+  for (const missing of ["clean", "report", "fix", "refused"]) {
+    const outcomes = new Set(["clean", "report", "fix", "refused"]);
+    outcomes.delete(missing);
+    expect(
+      coverageProblems({
+        ruleIds,
+        registeredRuleIds: new Set(ruleIds),
+        fixableRuleIds: new Set(ruleIds),
+        lintConfig,
+        trackedFiles: ["src/example.ts"],
+        coverage: new Map([[ruleId, outcomes]]),
+      }),
+    ).toEqual([
+      {
+        ruleId,
+        category:
+          missing === "fix" || missing === "refused"
+            ? "untested-fix"
+            : "untested",
+      },
+    ]);
+  }
 });

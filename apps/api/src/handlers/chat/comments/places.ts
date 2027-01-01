@@ -29,7 +29,6 @@ export const withThreadCommentPlaces = async <
       and(
         isNull(on.id),
         eq(chatMessages.threadId, comments.threadId),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column-to-column comparison evaluated in Postgres; no JS Date is bound
         sql`${chatMessages.createdAt} <= ${comments.createdAt}`,
       ),
     )

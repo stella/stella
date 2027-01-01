@@ -299,7 +299,6 @@ export const backfillLegislationSearchIndex = async (
               isNull(legislationSearchDocuments.retryAfter),
               gt(
                 legislationDocuments.updatedAt,
-                // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column-to-column comparison evaluated in Postgres; no JS Date is bound
                 legislationSearchDocuments.updatedAt,
               ),
             ),

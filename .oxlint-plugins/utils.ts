@@ -4,7 +4,14 @@
 // `unknown` so rule files can call them without per-call type ceremony or
 // shared type-import boilerplate.
 
-import type { Context, ESTree, Ranged, Scope, Variable } from "@oxlint/plugins";
+import type {
+  Context,
+  Definition,
+  ESTree,
+  Ranged,
+  Scope,
+  Variable,
+} from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import { isDatabaseHandleName, MUTATION_METHODS } from "./database-access.ts";
@@ -468,11 +475,11 @@ export const elementName = (element: unknown): string | null => {
     : null;
 };
 
-// Every node under `root`, reached without assuming a shape: asking what a
-// component renders means crossing statements, branches, and helper calls that
-// a JSX-only traversal never sees.
-export const everyNode = (root: unknown): AstNode[] => {
-  const out: AstNode[] = [];
+// Include the root and stop before enumerating a matching node's children.
+export const someNode = (
+  root: unknown,
+  matches: (node: AstNode) => boolean,
+): boolean => {
   const seen = new Set<unknown>();
   const pending: unknown[] = [root];
   while (pending.length > 0) {
@@ -487,7 +494,9 @@ export const everyNode = (root: unknown): AstNode[] => {
       continue;
     }
     seen.add(current);
-    out.push(current);
+    if (matches(current)) {
+      return true;
+    }
     for (const [key, value] of Object.entries(current)) {
       // `parent` walks back out of the subtree under inspection.
       if (key !== "parent" && typeof value === "object") {
@@ -495,6 +504,15 @@ export const everyNode = (root: unknown): AstNode[] => {
       }
     }
   }
+  return false;
+};
+
+export const everyNode = (root: unknown): AstNode[] => {
+  const out: AstNode[] = [];
+  someNode(root, (node) => {
+    out.push(node);
+    return false;
+  });
   return out;
 };
 
@@ -550,15 +568,10 @@ export type ScopeContext = {
   sourceCode: { getScope: (node: ESTree.Node) => Scope };
 };
 
-// The variable an identifier binds to, found by walking the scope chain from
-// the identifier outwards. Null for an unresolved (global) name.
-export const resolveVariable = (
-  context: ScopeContext,
-  identifier: ESTree.IdentifierReference | ESTree.JSXIdentifier,
-): Variable | null => {
-  let scope: Scope | null = context.sourceCode.getScope(identifier);
+const variableInScope = (start: Scope, name: string): Variable | null => {
+  let scope: Scope | null = start;
   while (scope !== null) {
-    const variable = scope.set.get(identifier.name);
+    const variable = scope.set.get(name);
     if (variable !== undefined) {
       return variable;
     }
@@ -566,6 +579,18 @@ export const resolveVariable = (
   }
   return null;
 };
+
+// A fixer may introduce a name that has no identifier in the original AST.
+export const isNameShadowed = (scope: Scope, name: string): boolean =>
+  (variableInScope(scope, name)?.defs.length ?? 0) > 0;
+
+// The variable an identifier binds to, found by walking the scope chain from
+// the identifier outwards. Null for an unresolved (global) name.
+export const resolveVariable = (
+  context: ScopeContext,
+  identifier: ESTree.IdentifierReference | ESTree.JSXIdentifier,
+): Variable | null =>
+  variableInScope(context.sourceCode.getScope(identifier), identifier.name);
 
 export const isUnshadowedGlobalIdentifier = (
   context: Context,
@@ -696,6 +721,16 @@ const isCreateRequireReference = (
   );
 };
 
+export const objectPatternSource = ({ parent }: ESTree.ObjectPattern) => {
+  if (parent.type === "VariableDeclarator") {
+    return parent.init;
+  }
+  return parent.type === "AssignmentExpression" ||
+    parent.type === "AssignmentPattern"
+    ? parent.right
+    : null;
+};
+
 // Enforcement provenance recognizes stable loaders regardless of read count.
 // Admission checks must separately prove that the expression is eligible.
 export const dynamicModuleSourceForEnforcement = (
@@ -799,6 +834,48 @@ export const patternKeyFor = (
   return null;
 };
 
+const staticImportBinding = (
+  definition: Definition,
+): ImportedBinding | null => {
+  const node: unknown = definition.node;
+  const declaration: unknown = definition.parent;
+  if (
+    !isAstNode(node) ||
+    node.importKind === "type" ||
+    !isAstNode(declaration) ||
+    declaration.type !== "ImportDeclaration" ||
+    declaration.importKind === "type" ||
+    !isStringLiteral(declaration.source)
+  ) {
+    return null;
+  }
+  const source = declaration.source.value;
+  if (node.type === "ImportNamespaceSpecifier") {
+    return { source, imported: NAMESPACE_IMPORT };
+  }
+  if (node.type === "ImportDefaultSpecifier") {
+    return { source, imported: "default" };
+  }
+  const imported = getImportedName(node);
+  return imported === null ? null : { source, imported };
+};
+
+// An exemption can require the static import itself. Do not follow a local
+// alias, loader or destructuring the way enforcement provenance does.
+export const directValueImport = (
+  context: ScopeContext,
+  reference: unknown,
+): ImportedBinding | null => {
+  if (!isIdentifierReference(reference)) {
+    return null;
+  }
+  const variable = resolveVariable(context, reference);
+  const definition = variable?.defs.at(0);
+  return variable?.defs.length === 1 && definition?.type === "ImportBinding"
+    ? staticImportBinding(definition)
+    : null;
+};
+
 const bindingFromVariable = (
   context: ScopeContext,
   variable: Variable,
@@ -810,26 +887,7 @@ const bindingFromVariable = (
   }
   const node: unknown = definition.node;
   if (definition.type === "ImportBinding") {
-    const declaration: unknown = definition.parent;
-    if (
-      !isAstNode(node) ||
-      node.importKind === "type" ||
-      !isAstNode(declaration) ||
-      declaration.type !== "ImportDeclaration" ||
-      declaration.importKind === "type" ||
-      !isStringLiteral(declaration.source)
-    ) {
-      return null;
-    }
-    const source = declaration.source.value;
-    if (node.type === "ImportNamespaceSpecifier") {
-      return { source, imported: NAMESPACE_IMPORT };
-    }
-    if (node.type === "ImportDefaultSpecifier") {
-      return { source, imported: "default" };
-    }
-    const imported = getImportedName(node);
-    return imported === null ? null : { source, imported };
+    return staticImportBinding(definition);
   }
   if (
     definition.type !== "Variable" ||

@@ -6,13 +6,20 @@
 import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
+  directValueImport,
   type FilenameContext,
   getImportedName,
-  isAstNode,
+  getPropertyName,
   isIdentifier,
+  isNameShadowed,
   isUnshadowedGlobalIdentifier,
   memberPropertyName,
+  NAMESPACE_IMPORT,
+  objectPatternSource,
   repoRelativeFilename,
+  resolveImportedExpressionForEnforcement,
+  staticStringValue,
+  unwrapExpression,
 } from "./utils.ts";
 
 const CRYPTO_MODULES = new Set(["crypto", "node:crypto"]);
@@ -28,42 +35,31 @@ const isBunApiRuntimeFile = (context: FilenameContext): boolean => {
   );
 };
 
-const isAmbientCryptoRandomUuidCall = (
-  context: Context,
-  node: unknown,
-): boolean => {
-  if (
-    !isAstNode(node) ||
-    node.optional === true ||
-    !Array.isArray(node.arguments) ||
-    node.arguments.length !== 0
-  ) {
-    return false;
-  }
-  const callee = node.callee;
-  if (
-    !isAstNode(callee) ||
-    callee.type !== "MemberExpression" ||
-    callee.optional === true ||
-    callee.computed === true ||
-    !isIdentifier(callee.property, "randomUUID")
-  ) {
-    return false;
-  }
-  if (
-    isIdentifier(callee.object, "crypto") &&
-    isUnshadowedGlobalIdentifier(context, callee.object)
-  ) {
-    return true;
+const isAmbientCrypto = (context: Context, receiver: unknown): boolean => {
+  const value = unwrapExpression(receiver);
+  if (isIdentifier(value, "crypto")) {
+    return isUnshadowedGlobalIdentifier(context, value);
   }
   return (
-    isAstNode(callee.object) &&
-    callee.object.type === "MemberExpression" &&
-    callee.object.optional !== true &&
-    callee.object.computed !== true &&
-    isIdentifier(callee.object.object, "globalThis") &&
-    isUnshadowedGlobalIdentifier(context, callee.object.object) &&
-    isIdentifier(callee.object.property, "crypto")
+    value?.type === "MemberExpression" &&
+    value.optional !== true &&
+    memberPropertyName(value) === "crypto" &&
+    isIdentifier(value.object, "globalThis") &&
+    isUnshadowedGlobalIdentifier(context, value.object)
+  );
+};
+
+// A detached method read is evidence only on a known crypto receiver.
+// Report the extraction once, even when the alias is called many times.
+const isCryptoReceiver = (context: Context, receiver: unknown): boolean => {
+  if (isAmbientCrypto(context, receiver)) {
+    return true;
+  }
+  const binding = resolveImportedExpressionForEnforcement(context, receiver);
+  return (
+    binding !== null &&
+    CRYPTO_MODULES.has(binding.source) &&
+    (binding.imported === NAMESPACE_IMPORT || binding.imported === "default")
   );
 };
 
@@ -89,26 +85,29 @@ export default {
         },
       },
       createOnce(context) {
-        const randomUuidAliases = new Set();
-        const uuidModuleAliases = new Set<string>();
-
         return {
           before() {
-            randomUuidAliases.clear();
-            uuidModuleAliases.clear();
+            const source = context.sourceCode.text;
+            return (
+              source.includes("randomUUID") ||
+              source.includes("uuid") ||
+              source.includes("\\")
+            );
           },
           ImportDeclaration(node) {
-            if (typeof node.source.value !== "string") {
+            if (
+              node.importKind === "type" ||
+              typeof node.source.value !== "string"
+            ) {
               return;
             }
 
             if (node.source.value === "uuid") {
               for (const specifier of node.specifiers) {
                 if (
-                  specifier.type === "ImportNamespaceSpecifier" ||
-                  specifier.type === "ImportDefaultSpecifier"
+                  specifier.type !== "ImportSpecifier" ||
+                  specifier.importKind === "type"
                 ) {
-                  uuidModuleAliases.add(specifier.local.name);
                   continue;
                 }
                 const importedName = getImportedName(specifier);
@@ -131,8 +130,11 @@ export default {
             }
 
             for (const specifier of node.specifiers) {
-              if (getImportedName(specifier) === "randomUUID") {
-                randomUuidAliases.add(specifier.local.name);
+              if (
+                specifier.type === "ImportSpecifier" &&
+                specifier.importKind !== "type" &&
+                getImportedName(specifier) === "randomUUID"
+              ) {
                 context.report({
                   node: specifier,
                   messageId: "noCryptoRandomUuidImport",
@@ -142,44 +144,107 @@ export default {
             }
           },
 
+          ObjectPattern(node) {
+            const source = objectPatternSource(node);
+            for (const property of node.properties) {
+              if (property.type !== "Property") {
+                continue;
+              }
+              const key = property.computed
+                ? staticStringValue(property.key)
+                : getPropertyName(property.key);
+              if (key === "randomUUID" && isCryptoReceiver(context, source)) {
+                context.report({
+                  node: property,
+                  messageId: "noCryptoRandomUuid",
+                });
+              }
+            }
+          },
+          MemberExpression(node) {
+            const { parent } = node;
+            if (
+              (parent.type === "CallExpression" && parent.callee === node) ||
+              memberPropertyName(node) !== "randomUUID" ||
+              !isCryptoReceiver(context, node.object)
+            ) {
+              return;
+            }
+            // Testing a browser's support for the method never generates an id.
+            if (
+              parent.type === "UnaryExpression" ||
+              parent.type === "BinaryExpression" ||
+              (parent.type === "LogicalExpression" &&
+                parent.operator === "&&" &&
+                parent.left === node) ||
+              (parent.type === "AssignmentExpression" &&
+                parent.left === node) ||
+              (parent.type === "IfStatement" && parent.test === node) ||
+              (parent.type === "ConditionalExpression" && parent.test === node)
+            ) {
+              return;
+            }
+            if (parent.type === "CallExpression") {
+              const matcher = resolveImportedExpressionForEnforcement(
+                context,
+                parent.callee,
+              );
+              if (
+                matcher?.source === "bun:test" &&
+                matcher.imported === "expect"
+              ) {
+                return;
+              }
+            }
+            context.report({ node, messageId: "noCryptoRandomUuid" });
+          },
           CallExpression(node) {
             const callee = node.callee;
-
-            if (isIdentifier(callee) && randomUuidAliases.has(callee.name)) {
-              context.report({
-                node,
-                messageId: "noCryptoRandomUuid",
-              });
+            if (callee.type === "Identifier") {
+              const binding = directValueImport(context, callee);
+              if (
+                binding?.imported === "randomUUID" &&
+                CRYPTO_MODULES.has(binding.source)
+              ) {
+                context.report({ node, messageId: "noCryptoRandomUuid" });
+              }
+              return;
+            }
+            if (callee.type !== "MemberExpression") {
+              return;
+            }
+            const method = memberPropertyName(callee);
+            if (method !== null && DIRECT_UUID_GENERATORS.has(method)) {
+              const binding = resolveImportedExpressionForEnforcement(
+                context,
+                callee.object,
+              );
+              if (
+                binding?.source === "uuid" &&
+                (binding.imported === NAMESPACE_IMPORT ||
+                  binding.imported === "default")
+              ) {
+                context.report({
+                  node,
+                  messageId: "noDirectUuidGeneratorCall",
+                  data: { generator: method },
+                });
+              }
+              return;
+            }
+            if (method !== "randomUUID") {
               return;
             }
 
             if (
-              callee.type === "MemberExpression" &&
+              !node.optional &&
+              node.arguments.length === 0 &&
+              !callee.optional &&
               !callee.computed &&
-              isIdentifier(callee.object) &&
-              uuidModuleAliases.has(callee.object.name) &&
-              isIdentifier(callee.property) &&
-              DIRECT_UUID_GENERATORS.has(callee.property.name)
-            ) {
-              context.report({
-                node,
-                messageId: "noDirectUuidGeneratorCall",
-                data: { generator: callee.property.name },
-              });
-              return;
-            }
-
-            if (
-              !isAstNode(callee) ||
-              callee.type !== "MemberExpression" ||
-              memberPropertyName(callee) !== "randomUUID"
-            ) {
-              return;
-            }
-
-            if (
               isBunApiRuntimeFile(context) &&
-              isAmbientCryptoRandomUuidCall(context, node)
+              isAmbientCrypto(context, callee.object) &&
+              !isNameShadowed(context.sourceCode.getScope(node), "Bun") &&
+              context.sourceCode.getCommentsInside(node).length === 0
             ) {
               context.report({
                 node,

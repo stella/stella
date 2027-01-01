@@ -192,9 +192,7 @@ if (cursor.id === boundaryId) {
 // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison
 const _mutableBinding = lte(decisions.updatedAt, mutableNow);
 
-// Column-to-column comparisons run entirely in Postgres and are sound, but
-// `searchDocuments.updatedAt` and `cursor.createdAt` are the same shape, so the
-// rule cannot tell them apart. The few real sites carry a disable comment.
+// An object literal is not a schema import. Its member could hold a JS Date.
 // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison
 const _columnToColumn = gt(decisions.updatedAt, searchDocuments.updatedAt);
 

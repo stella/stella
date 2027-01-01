@@ -2056,7 +2056,6 @@ const ClipboardApp = () => {
     emptyStateTitle = t("groupEmpty");
   }
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const applySnapshotCommand = useCallback(
     (
       command: string,
@@ -2120,7 +2119,6 @@ const ClipboardApp = () => {
 
   /** Applies the settings a settings command answers with; the change event
    *  it sends brings the clips it touched. */
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const applySettingsCommand = useCallback(
     (
       command: Promise<ClipboardSettingsSnapshot | null>,

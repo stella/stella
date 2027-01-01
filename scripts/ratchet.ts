@@ -79,6 +79,7 @@ import {
   isResidualDirective,
   suppressesRule,
   suppressionMetricId,
+  suppressionTrends,
   TRACKED_SUPPRESSION_RULES,
   type TrackedRule,
 } from "./lint-suppressions";
@@ -5676,6 +5677,7 @@ const runReport = (): number => {
   const headFinished = performance.now();
   const base = comparisonBase();
   const baseline = readBase(base, head);
+  printSuppressionChanges(base, head);
   console.log(
     `ratchet timing: head ${(headFinished - started).toFixed(0)}ms; base export + scan ${(performance.now() - headFinished).toFixed(0)}ms (${base})`,
   );
@@ -6114,13 +6116,8 @@ const workingChanges = (tracked: string[]) => {
   return { changed, headTree };
 };
 
-const runChangedCheck = (): number => {
-  const pushed = process.argv.includes("--pushed");
-  const base = pushed
-    ? readGit(["merge-base", "origin/main", "HEAD"])
-    : comparisonBase();
-  const head = pushed ? "HEAD" : undefined;
-  const tracked = readGit([
+const changedPaths = (base: string, head?: string) =>
+  readGit([
     "diff",
     "--no-renames",
     "--name-only",
@@ -6131,6 +6128,51 @@ const runChangedCheck = (): number => {
   ])
     .split("\0")
     .filter(Boolean);
+
+// Compare only touched sources, even when the baseline metrics came from cache.
+// The lexical scanner already used by the budgets owns directive semantics.
+const printSuppressionChanges = (
+  base: string,
+  head: TreeScan,
+  ref?: string,
+) => {
+  const paths = changedPaths(base, ref).filter(
+    (file) =>
+      RATCHET_SOURCE_RE.test(file) &&
+      !isExcludedTestInclusiveSource(file) &&
+      /\.[cm]?[jt]sx?$/u.test(file),
+  );
+  if (paths.length === 0) {
+    return;
+  }
+  const current = new Map<string, string>();
+  for (const file of paths) {
+    const source = head.files.get(file);
+    if (source) {
+      current.set(file, source.content);
+    }
+  }
+  const before = changedRevisionTree(base, paths, "base").contents;
+  const changes = suppressionTrends({ base: before, head: current }).filter(
+    (row) => row.delta !== 0,
+  );
+  if (changes.length > 0) {
+    console.log("Lint suppression changes in touched files (report only)");
+    for (const { rule, workspace, reason, delta } of changes) {
+      console.log(
+        `  ${formatDelta(delta)} ${JSON.stringify([workspace, rule, reason])}`,
+      );
+    }
+  }
+};
+
+const runChangedCheck = (): number => {
+  const pushed = process.argv.includes("--pushed");
+  const base = pushed
+    ? readGit(["merge-base", "origin/main", "HEAD"])
+    : comparisonBase();
+  const head = pushed ? "HEAD" : undefined;
+  const tracked = changedPaths(base, head);
   if (pushed && !tracked.some((file) => RATCHET_SOURCE_RE.test(file))) {
     console.log("ratchet --changed: no changed sources in the pushed commit");
     return 0;
@@ -6198,6 +6240,7 @@ const runCheck = (): number => {
   const current = head.snapshot;
   const headFinished = performance.now();
   const base = comparisonBase(headRef);
+  printSuppressionChanges(base, head, headRef);
   const baseline = readBase(base, head);
   console.log(
     `ratchet timing: head ${(headFinished - started).toFixed(0)}ms; base export + scan ${(performance.now() - headFinished).toFixed(0)}ms (${base})`,

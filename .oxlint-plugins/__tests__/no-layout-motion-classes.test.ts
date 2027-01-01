@@ -211,3 +211,13 @@ describe.serial(RULE_NAME, () => {
     });
   });
 });
+
+test("leaves ambiguous transitions for the author", async () => {
+  const source = 'const view = <div className="transition-all" />;';
+  expect(
+    await runSingleRule(RULE_NAME, source, {
+      sourcePath: "motion-surface.tsx",
+      fix: true,
+    }),
+  ).toEqual({ source, lines: [1] });
+});

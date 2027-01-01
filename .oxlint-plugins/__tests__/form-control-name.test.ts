@@ -85,3 +85,44 @@ test("a label that draws another element ties nothing", async () => {
       "<Label htmlFor={id} render={<label />}>{name}</Label><Input id={id} />",
   });
 });
+
+test("only copies repeatable ids between siblings", async () => {
+  const markup = [
+    "<Label htmlFor={nextId()}>Name</Label><Input />",
+    "<Label>Name</Label><Input id={props.controlId} />",
+    "<Label htmlFor={++counter}>Name</Label><Input />",
+    "<Label htmlFor={/* keep */ id}>Name</Label><Input />",
+    '<Label htmlFor="">Name</Label><Input />',
+  ].join("\n");
+  const source = `${IMPORTS}const id = useId();\nconst form = <div>\n${markup}\n</div>;`;
+  expect(await runSingleRule(RULE, source, { ...SOURCE, fix: true })).toEqual({
+    source,
+    lines: [5, 6, 7, 8, 9],
+  });
+  expect(await fixed('<Label>Name</Label><Input id="name" />')).toEqual({
+    left: 0,
+    markup: '<Label htmlFor="name">Name</Label><Input id="name" />',
+  });
+});
+
+test("visible fields need nonblank accessible names", async () => {
+  const source = [
+    `${IMPORTS}import { NumberInput } from "@stll/ui/number-input";`,
+    "<div>",
+    "  <Input hidden={false} />",
+    '  <Input aria-label="" />',
+    '  <Input aria-labelledby={"  "} />',
+    "  <Input aria-label={null} />",
+    "  <Input aria-label={undefined} />",
+    '  <NumberInput inputProps={{ "aria-label": "" }} />',
+    '  <NumberInput inputProps={{ "aria-labelledby": label }} />',
+    "  <Input hidden />",
+    "  <Input hidden={true} />",
+    "  <Input type={'hidden'} />",
+    "  <Input aria-label={label} />",
+    "</div>",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, SOURCE)).toEqual([
+    5, 6, 7, 8, 9, 10,
+  ]);
+});

@@ -210,7 +210,6 @@ if (!databaseUrl || !enabled) {
             rowStatus: caseLawDecisions.corpusMirrorStatus,
             beforeRow: sql<
               boolean | null
-              // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- two columns compared in Postgres at full precision, no Date involved
             >`${caseLawCorpusUploadIntents.createdAt} < ${caseLawDecisions.createdAt}`,
             packed: sql<boolean>`${caseLawCorpusUploadIntents.packKey} IS NOT NULL`,
           })

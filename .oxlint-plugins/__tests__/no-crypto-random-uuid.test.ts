@@ -100,3 +100,75 @@ test("autofixes ambient crypto.randomUUID() only in Bun API runtime files", asyn
     }),
   ).toEqual({ lines: [1, 2], source: nonAmbient });
 });
+
+test("leaves shadowed replacements and interior comments intact", async () => {
+  const source = [
+    "function id(Bun: string) { return crypto.randomUUID(); }",
+    "globalThis.crypto.randomUUID(/* keep */);",
+    "crypto./* keep */randomUUID();",
+  ].join("\n");
+  expect(
+    await runSingleRule("no-crypto-random-uuid", source, {
+      sourcePath: "apps/api/src/example.ts",
+      fix: true,
+    }),
+  ).toEqual({ lines: [1, 2, 3], source });
+});
+
+test("resolves UUID imports and destructuring through lexical bindings", async () => {
+  const source = [
+    'import { randomUUID as make } from "node:crypto";',
+    'import * as ids from "uuid";',
+    "make();",
+    "function local(make, ids) { make(); ids.v4(); }",
+    "const alias = ids;",
+    'alias["v7"]();',
+    "const { randomUUID: fresh } = crypto;",
+    "const { randomUUID } = globalThis.crypto;",
+    "function localCrypto(crypto) { const { randomUUID } = crypto; }",
+    "const { randomUUID: unrelated } = other;",
+    "let another; ({ randomUUID: another } = crypto);",
+    'import type { randomUUID as Random } from "node:crypto";',
+    'import { type v4 as Legacy } from "uuid";',
+    "function localGlobal(globalThis) { const { randomUUID } = globalThis.crypto; }",
+  ].join("\n");
+  expect(await lintSingleRule("no-crypto-random-uuid", source)).toEqual([
+    1, 3, 6, 7, 8, 11,
+  ]);
+});
+
+test("reports detached crypto methods once at extraction and keeps unrelated reads", async () => {
+  const source = [
+    'import crypto from "node:crypto";',
+    'import * as ns from "crypto";',
+    "const { randomUUID: make } = crypto;",
+    "make();",
+    "const { randomUUID: other } = ns;",
+    "other();",
+    "const next = ns.randomUUID;",
+    "next();",
+    'const read = globalThis.crypto["randomUUID"];',
+    "const bound = crypto.randomUUID.bind(crypto);",
+    "const unrelated = thing.randomUUID;",
+    "function local(crypto) { return crypto.randomUUID; }",
+    "ns.randomUUID();",
+  ].join("\n");
+  expect(await lintSingleRule("no-crypto-random-uuid", source)).toEqual([
+    3, 5, 7, 9, 10, 13,
+  ]);
+});
+
+test("allows feature detection while reporting callback transfers", async () => {
+  const source = [
+    'import { expect as check } from "bun:test";',
+    "check(globalThis.crypto.randomUUID).toBeUndefined();",
+    'const supported = typeof crypto.randomUUID === "function";',
+    "if (crypto.randomUUID) supportedHere();",
+    "const absent = crypto.randomUUID === undefined;",
+    "register(crypto.randomUUID);",
+    "crypto.randomUUID && supportedHere();",
+    'import * as bt from "bun:test";',
+    "bt.expect(globalThis.crypto.randomUUID).toBeUndefined();",
+  ].join("\n");
+  expect(await lintSingleRule("no-crypto-random-uuid", source)).toEqual([6]);
+});

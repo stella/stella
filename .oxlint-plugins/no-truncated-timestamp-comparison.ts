@@ -2,13 +2,19 @@ import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
+  directValueImport,
+  exactModuleId,
   filenameForContext,
   isAstNode,
   isIdentifierReference,
+  NAMESPACE_IMPORT,
+  repoRelativeFilename,
   resolveVariable,
   unwrapExpression,
 } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
+
+const SCHEMA_MODULE = "apps/api/src/db/schema";
 
 // Require an exact-precision form when comparing against a timestamp column.
 //
@@ -35,8 +41,8 @@ import type { AstNode } from "./utils.ts";
 //      `(created_at, id) < (select b.created_at, b.id from t b where b.id = $1)`.
 //      The boundary never leaves the database, so nothing can truncate it.
 //
-// Like no-bare-jsonb-cast, this rule flags EVERY operand in the dangerous
-// position rather than trying to decide whether a particular value is safe.
+// A comparison between two direct schema imports stays in Postgres. Other
+// operands require an exact boundary unless they are provably fresh clocks.
 // Whether a `Date` round-tripped through the database cannot be known from one
 // file: it arrives through a cursor codec, a helper parameter, an alias, or a
 // row read three call frames away. Requiring the safe form unconditionally is
@@ -1214,20 +1220,42 @@ export default {
           );
         };
 
-        const hasSameTimestampColumnOwner = (
+        // Only direct value imports establish schema provenance. In particular,
+        // a parameter shadowing a table may hold a materialized JS row.
+        const isSchemaImport = (owner: AstNode): boolean => {
+          const table = directValueImport(context, owner);
+          if (
+            table === null ||
+            table.imported === NAMESPACE_IMPORT ||
+            table.imported === "default"
+          ) {
+            return false;
+          }
+          const moduleId = exactModuleId(
+            table.source,
+            repoRelativeFilename(context),
+          );
+          return (
+            moduleId === SCHEMA_MODULE ||
+            moduleId.startsWith(`${SCHEMA_MODULE}/`)
+          );
+        };
+
+        const comparesDatabaseColumns = (
           left: unknown,
           right: unknown,
         ): boolean => {
           const leftOwner = timestampColumnOwner(left);
           const rightOwner = timestampColumnOwner(right);
-          if (
-            leftOwner === undefined ||
-            rightOwner === undefined ||
-            leftOwner.name !== rightOwner.name
-          ) {
+          if (leftOwner === undefined || rightOwner === undefined) {
             return false;
           }
-          return isPgTableOwner(leftOwner) && isPgTableOwner(rightOwner);
+          return (
+            (leftOwner.name === rightOwner.name &&
+              isPgTableOwner(leftOwner) &&
+              isPgTableOwner(rightOwner)) ||
+            (isSchemaImport(leftOwner) && isSchemaImport(rightOwner))
+          );
         };
 
         // One hop from an identifier to the `const` initializer it was bound
@@ -1574,7 +1602,7 @@ export default {
                     : undefined;
               if (
                 leftComparisonOperand !== undefined &&
-                hasSameTimestampColumnOwner(leftComparisonOperand, expression)
+                comparesDatabaseColumns(leftComparisonOperand, expression)
               ) {
                 continue;
               }
@@ -1656,7 +1684,7 @@ export default {
                 : undefined;
             if (
               operand === undefined ||
-              hasSameTimestampColumnOwner(left, right) ||
+              comparesDatabaseColumns(left, right) ||
               isAllowedOperand(operand)
             ) {
               return;

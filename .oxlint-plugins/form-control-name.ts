@@ -15,7 +15,7 @@
 //   <Label id={id} render={<span />}> with aria-labelledby={id} on its group
 //
 // The fix ties a Label to the control right after it when one of the two
-// already carries the id. Which words name a control is for its author: a
+// already carries a literal or stable local id. Which words name a control is for its author: a
 // placeholder is often an example ("0.00"), so none is copied.
 //
 // Detection is single-file. A control that spreads its props may receive its
@@ -24,7 +24,7 @@
 // such as a prop, is taken to have its label there. A Field with a label is
 // taken to hold one control.
 
-import type { Fixer, Plugin } from "@oxlint/plugins";
+import type { Context, Fixer, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
@@ -36,7 +36,13 @@ import {
   getImportLocalName,
   isAstNode,
   isIdentifier,
+  isIdentifierReference,
+  isSingleAssignment,
   repoRelativeFilename,
+  resolveVariable,
+  someNode,
+  staticStringValue,
+  unwrapExpression,
 } from "./utils.ts";
 
 const RULE_NAME = "form-control-name";
@@ -66,8 +72,6 @@ const OTHER_CONTROLS: Readonly<Record<string, readonly string[]>> = {
   "@stll/ui/slider": ["Slider"],
 };
 const NATIVE_CONTROLS = ["input", "select", "textarea"];
-/** `NumberInput` passes its input's own attributes through one prop. */
-const NAMED_INPUT_PROPS = /"aria-label(?:ledby)?"\s*:/u;
 /** `FieldLabel`, or a row built around it. */
 const FIELD_LABEL = "FieldLabel";
 const LEGEND = /<legend\b/u;
@@ -108,12 +112,62 @@ const sourceOf = (source: string, node: unknown): string =>
     ? source.slice(node.range[0], node.range[1])
     : "";
 
-/** An id as a template would hold it, however the attribute writes it. */
-const idIn = (source: string, value: unknown): string => {
-  const id =
+const attributeExpression = (value: unknown) =>
+  unwrapExpression(
     isAstNode(value) && value.type === "JSXExpressionContainer"
       ? value.expression
-      : value;
+      : value,
+  );
+
+const hasName = (value: unknown) => {
+  const name = attributeExpression(value);
+  if (
+    !name ||
+    isIdentifier(name, "undefined") ||
+    (name.type === "Literal" && typeof name.value !== "string")
+  ) {
+    return false;
+  }
+  return staticStringValue(name)?.trim() !== "";
+};
+
+/** `NumberInput` passes its input's own attributes through one prop. */
+const hasInputName = (value: unknown) => {
+  const props = attributeExpression(value);
+  return (
+    props?.type === "ObjectExpression" &&
+    Array.isArray(props.properties) &&
+    props.properties.some((property: unknown) => {
+      if (!isAstNode(property) || property.type !== "Property") {
+        return false;
+      }
+      const key = staticStringValue(property.key);
+      return (
+        (key === "aria-label" || key === "aria-labelledby") &&
+        hasName(property.value)
+      );
+    })
+  );
+};
+
+const isHidden = (values: Attributes["values"]) => {
+  if (
+    staticStringValue(attributeExpression(values.get("type")?.value)) ===
+    "hidden"
+  ) {
+    return true;
+  }
+  const hidden = values.get("hidden");
+  if (hidden === undefined) {
+    return false;
+  }
+  const value = attributeExpression(hidden.value);
+  return value?.type !== "Literal" || Boolean(value.value);
+};
+
+/** An id as a template would hold it, however the attribute writes it. */
+const idIn = (source: string, value: unknown): string => {
+  const id = attributeExpression(value);
   if (!isAstNode(id)) {
     return "";
   }
@@ -126,7 +180,8 @@ const idIn = (source: string, value: unknown): string => {
 
 /** A label that wraps whatever its caller hands it. */
 const holdsChildren = (source: string, element: AstNode) =>
-  everyNode(element).some(
+  someNode(
+    element,
     (node) =>
       node.type === "JSXExpressionContainer" &&
       sourceOf(source, node.expression) === "children",
@@ -159,7 +214,7 @@ const addAttribute =
   };
 
 const holds = (element: AstNode, matches: (name: string) => boolean) =>
-  everyNode(element).some((node) => {
+  someNode(element, (node) => {
     const name = elementName(node);
     return name !== null && matches(name);
   });
@@ -194,7 +249,8 @@ const takes = (scope: AstNode, name: string): boolean =>
   scope.params.some(
     (param) =>
       isAstNode(param) &&
-      everyNode(param).some(
+      someNode(
+        param,
         (node) =>
           isIdentifier(node, name) &&
           // `{ id: inputId }` takes `inputId`; `id` is only its caller's word.
@@ -254,6 +310,44 @@ const namedImports = (program: AstNode): readonly NamedImport[] => {
   return imports;
 };
 
+// A second read of a getter or call could produce a different id.
+const canCopyId = (context: Context, value: unknown) => {
+  if (
+    !isAstNode(value) ||
+    context.sourceCode
+      .getAllComments()
+      .some(
+        (comment) =>
+          comment.range[0] >= value.range[0] &&
+          comment.range[1] <= value.range[1],
+      )
+  ) {
+    return false;
+  }
+  const id = attributeExpression(value);
+  const literal = staticStringValue(id);
+  if (literal !== null) {
+    return literal.trim() !== "";
+  }
+  if (!isIdentifierReference(id)) {
+    return false;
+  }
+  const variable = resolveVariable(context, id);
+  const definition = variable?.defs.at(0);
+  return (
+    variable?.defs.length === 1 &&
+    (definition?.type === "Variable" || definition?.type === "Parameter") &&
+    isSingleAssignment(variable)
+  );
+};
+
+const enforced = (context: Context, element: AstNode) =>
+  guardEnforcesLine({
+    file: repoRelativeFilename(context),
+    guard: RULE_NAME,
+    line: context.sourceCode.getLocFromIndex(element.range[0]).line,
+  });
+
 export default {
   meta: { name: RULE_NAME },
   rules: {
@@ -304,13 +398,6 @@ export default {
               ))
           );
         };
-        const enforced = (element: AstNode) =>
-          guardEnforcesLine({
-            file: repoRelativeFilename(context),
-            guard: RULE_NAME,
-            line: context.sourceCode.getLocFromIndex(element.range[0]).line,
-          });
-
         const collectImports = (program: AstNode) => {
           for (const set of collected) {
             set.clear();
@@ -342,9 +429,14 @@ export default {
         const collectTiedIds = (program: AstNode) => {
           for (const node of everyNode(program)) {
             const made = madeIdName(node);
-            const maker = scopesOf(node).at(0);
-            if (made !== null && maker !== undefined) {
-              madeIds.set(maker, (madeIds.get(maker) ?? new Set()).add(made));
+            if (made !== null) {
+              const maker = scopesOf(node).at(0);
+              if (maker !== undefined) {
+                madeIds.set(maker, (madeIds.get(maker) ?? new Set()).add(made));
+              }
+            }
+            if (node.type !== "JSXElement") {
+              continue;
             }
             const { values } = attributesOf(node);
             const tied = values.get("htmlFor");
@@ -388,17 +480,15 @@ export default {
 
         const checkControl = (element: AstNode, control: string) => {
           const { spread, values } = attributesOf(element);
-          const type = textOf(values.get("type")?.value);
           if (
             spread ||
-            values.has("aria-label") ||
-            values.has("aria-labelledby") ||
-            type === '"hidden"' ||
-            values.has("hidden") ||
-            NAMED_INPUT_PROPS.test(textOf(values.get("inputProps")?.value)) ||
+            hasName(values.get("aria-label")?.value) ||
+            hasName(values.get("aria-labelledby")?.value) ||
+            isHidden(values) ||
+            hasInputName(values.get("inputProps")?.value) ||
             idIsTied(element, values.get("id")?.value) ||
             namedFromAbove(element) ||
-            !enforced(element)
+            !enforced(context, element)
           ) {
             return;
           }
@@ -415,7 +505,9 @@ export default {
             node: element,
             messageId: "unnamedControl",
             data: { control },
-            ...(htmlFor === undefined || values.has("id")
+            ...(htmlFor === undefined ||
+            values.has("id") ||
+            !canCopyId(context, htmlFor.value)
               ? {}
               : { fix: addAttribute(element, "id", textOf(htmlFor.value)) }),
           });
@@ -430,7 +522,7 @@ export default {
             LEGEND.test(textOf(values.get("render")?.value)) ||
             holds(element, (part) => holdable.has(part)) ||
             holdsChildren(context.sourceCode.text, element) ||
-            !enforced(element)
+            !enforced(context, element)
           ) {
             return;
           }
@@ -444,7 +536,7 @@ export default {
           context.report({
             node: element,
             messageId: "looseLabel",
-            ...(id === undefined
+            ...(id === undefined || !canCopyId(context, id.value)
               ? {}
               : { fix: addAttribute(element, "htmlFor", textOf(id.value)) }),
           });

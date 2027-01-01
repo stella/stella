@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { runSingleRule } from "./lint-single-rule.ts";
+import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 const rule = "no-text-encoder-byte-length";
 const sourcePath = "apps/api/src/lib/chat/run-log.ts";
@@ -23,6 +23,9 @@ describe("no-text-encoder-byte-length", () => {
       "export const d = Buffer.byteLength(label);",
     ].join("\n");
 
+    expect(await lintSingleRule(rule, source, { sourcePath })).toEqual([
+      1, 2, 3, 5,
+    ]);
     const fixed = await runSingleRule(rule, source, { sourcePath, fix: true });
     expect(fixed.source).toBe(expected);
     expect(fixed.lines).toEqual([]);
@@ -45,6 +48,22 @@ describe("no-text-encoder-byte-length", () => {
     const result = await runSingleRule(rule, source, { sourcePath, fix: true });
     expect(result.source).toBe(source);
     expect(result.lines).toEqual([1, 2, 3]);
+  });
+
+  test("never rewrites optional or reassigned values or introduces a shadowed Buffer", async () => {
+    const source = [
+      "const measure = (value?: string) => new TextEncoder().encode(value).byteLength;",
+      'let text: string | undefined = "initial";',
+      "text = undefined;",
+      "new TextEncoder().encode(text).byteLength;",
+      'const local = (Buffer: string) => new TextEncoder().encode("ok").byteLength;',
+    ].join("\n");
+    expect(
+      await runSingleRule(rule, source, { sourcePath, fix: true }),
+    ).toEqual({
+      source,
+      lines: [1, 4, 5],
+    });
   });
 
   test("ignores preferred, empty, reused, and shadowed patterns", async () => {

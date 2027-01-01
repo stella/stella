@@ -213,6 +213,9 @@ test("uncertain receivers and observable push results stay for review", async ()
     "const list = []; list.push(...values);",
     "const list = []; const length = list.push(...values);",
     "const Math = custom; Math.max(...values);",
+    "const maxOf = custom; Math.max(...values);",
+    "const minOf = custom; Math.min(...values);",
+    "const pushEach = custom; const list = [1]; list.push(...values);",
     "const list = []; list.push(.../* keep */ values);",
     "const list = []; list?.push(...values);",
   ]) {
@@ -281,4 +284,13 @@ test("serialized callbacks keep their diagnostic without acquiring module import
       source,
     });
   }
+});
+
+test("an existing loop binding keeps the standalone append diagnostic", async () => {
+  const source =
+    "const appendedItem = 1; const target = [appendedItem]; target.push(...values);";
+  expect(await fixSource(source, "scripts/example.ts")).toEqual({
+    source,
+    lines: [1],
+  });
 });

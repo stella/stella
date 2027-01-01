@@ -40,7 +40,7 @@
 //
 // no-global-testing-library-screen
 //   Flagged: binding `screen` from a `@testing-library/*` package, by import or
-//            by destructuring `await import("@testing-library/...")`.
+//            by namespace access or destructuring a module namespace.
 //   `screen` is bound to the `document` that was global when Testing Library
 //   first loaded. DOM test files register their own happy-dom window, so in a
 //   process that runs several of them `screen` queries another file's
@@ -91,15 +91,19 @@ import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
+  dynamicModuleSourceForEnforcement,
   getPropertyName,
   isAstNode,
   isIdentifierReference,
   isStringLiteral,
   memberPropertyName,
+  NAMESPACE_IMPORT,
+  objectPatternSource,
   resolveImport,
   resolveImportedExpressionForEnforcement,
   resolveVariable,
   stableInitializer,
+  staticStringValue,
   unwrapExpression,
 } from "./utils.ts";
 import type { AstNode, FilenameContext, ScopeContext } from "./utils.ts";
@@ -1848,14 +1852,32 @@ export default {
       createOnce(context) {
         return {
           before() {
-            return context.sourceCode.text.includes(TESTING_LIBRARY_SCOPE);
+            const source = context.sourceCode.text;
+            return (
+              source.includes(TESTING_LIBRARY_SCOPE) || source.includes("\\")
+            );
+          },
+          MemberExpression(node) {
+            if (memberPropertyName(node) !== SCREEN_EXPORT) {
+              return;
+            }
+            const binding = resolveImportedExpressionForEnforcement(
+              context,
+              node,
+            );
+            if (
+              binding?.imported === SCREEN_EXPORT &&
+              binding.source.startsWith(TESTING_LIBRARY_SCOPE)
+            ) {
+              context.report({ node, messageId: "globalScreen" });
+            }
           },
           ImportSpecifier(node) {
             const { parent } = node;
             if (
-              !isAstNode(parent) ||
-              !isAstNode(parent.source) ||
-              !isStringLiteral(parent.source) ||
+              node.importKind === "type" ||
+              parent.type !== "ImportDeclaration" ||
+              parent.importKind === "type" ||
               !parent.source.value.startsWith(TESTING_LIBRARY_SCOPE)
             ) {
               return;
@@ -1867,36 +1889,29 @@ export default {
               context.report({ node, messageId: "globalScreen" });
             }
           },
-          Property(node) {
-            const { parent } = node;
-            if (
-              !isAstNode(parent) ||
-              parent.type !== "ObjectPattern" ||
-              !isAstNode(node.key) ||
-              getPropertyName(node.key) !== SCREEN_EXPORT
-            ) {
-              return;
-            }
-            const declarator = parent.parent;
-            if (
-              !isAstNode(declarator) ||
-              declarator.type !== "VariableDeclarator"
-            ) {
-              return;
-            }
-            const init = unwrapExpression(declarator.init);
-            const loaded =
-              isAstNode(init) && init.type === "AwaitExpression"
-                ? unwrapExpression(init.argument)
-                : init;
-            if (
-              isAstNode(loaded) &&
-              loaded.type === "ImportExpression" &&
-              isAstNode(loaded.source) &&
-              isStringLiteral(loaded.source) &&
-              loaded.source.value.startsWith(TESTING_LIBRARY_SCOPE)
-            ) {
-              context.report({ node, messageId: "globalScreen" });
+          ObjectPattern(node) {
+            for (const property of node.properties) {
+              if (property.type !== "Property") {
+                continue;
+              }
+              const key = property.computed
+                ? staticStringValue(property.key)
+                : getPropertyName(property.key);
+              if (key !== SCREEN_EXPORT) {
+                continue;
+              }
+              const init = objectPatternSource(node);
+              const binding = resolveImportedExpressionForEnforcement(
+                context,
+                init,
+              );
+              const source =
+                binding?.imported === NAMESPACE_IMPORT
+                  ? binding.source
+                  : dynamicModuleSourceForEnforcement(init, context);
+              if (source?.startsWith(TESTING_LIBRARY_SCOPE)) {
+                context.report({ node: property, messageId: "globalScreen" });
+              }
             }
           },
         };
@@ -1907,8 +1922,8 @@ export default {
         type: "problem",
         messages: {
           promiseMatcher:
-            "`expect(...).{{property}}` can settle after the test ends when " +
-            "it is not awaited. `await` the promise instead " +
+            "Bun tests disallow `expect(...).{{property}}` even when awaited, " +
+            "so a missing await cannot leave an assertion pending. Await the promise instead " +
             "(`expect(await promise)...`), or capture the rejection with " +
             "`rejectionOf` from `@stll/property-testing/rejection` " +
             "(`expect(await rejectionOf(promise))...`).",

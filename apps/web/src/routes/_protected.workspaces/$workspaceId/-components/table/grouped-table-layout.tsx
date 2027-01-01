@@ -662,7 +662,6 @@ const GroupSection = ({
   }, [hasRows, pendingDeletes, queryData]);
   const loadedCount = entities.length;
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const treeData = useMemo(() => toTableEntities(entities), [entities]);
 
   // Publish this section's rows to the parent so the row selection resolves

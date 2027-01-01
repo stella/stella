@@ -438,3 +438,29 @@ test("a rejected shared run falls back to lone runs and is not counted as shared
     sharedRuns.filter((run) => run.code === code).slice(sharedBefore),
   ).toEqual([]);
 });
+
+test("the autofix harness rejects a second rewrite even after a clean report", async () => {
+  const sources: string[] = [];
+  const restore = setLintRunnerForTest(CODE, async (args) => {
+    const file = args.at(-1);
+    if (!file) {
+      throw new TypeError("Expected a source path");
+    }
+    const source = await Bun.file(file).text();
+    sources.push(source);
+    await Bun.write(file, `${source};`);
+    return fakeRunnerFor(CODE, "violation")(args);
+  });
+  try {
+    const result = await Result.tryPromise(async () =>
+      runSingleRule("rule", "let value", { plugin: "plugin", fix: true }),
+    );
+    expect(sources).toEqual(["let value", "let value;"]);
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result)) {
+      expect(result.error.message).toContain("fixed point");
+    }
+  } finally {
+    restore();
+  }
+});

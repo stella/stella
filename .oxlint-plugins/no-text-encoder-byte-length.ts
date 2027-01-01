@@ -6,42 +6,43 @@
  * measure byte length is strictly slower than `Buffer.byteLength(value)`.
  *
  * Autofix is emitted only when the argument is syntactically proven to be a
- * string (string literal, template literal, or identifier with an explicit
- * `string` type annotation) and the expression has no interior comments.
+ * string (string literal, template literal, stable string binding, or
+ * required `string` parameter) and the expression has no interior comments.
  */
 
-import type { Plugin, Scope } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { isAstNode, isIdentifier, unwrapExpression } from "./utils.ts";
+import {
+  isAstNode,
+  isIdentifier,
+  isIdentifierReference,
+  isNameShadowed,
+  isSingleAssignment,
+  isUnshadowedGlobalIdentifier,
+  resolveVariable,
+  stableInitializer,
+  unwrapExpression,
+} from "./utils.ts";
 import type { AstNode } from "./utils.ts";
 
 const MESSAGE =
   "Avoid allocating a TextEncoder and Uint8Array solely to measure UTF-8 byte length. Use `Buffer.byteLength(...)` instead.";
 
-const isShadowed = (scope: Scope, name: string): boolean => {
-  let current: Scope | null = scope;
-  while (current !== null) {
-    if (current.type === "global") {
-      break;
-    }
-    for (const variable of current.variables) {
-      if (variable.name === name && variable.defs.length > 0) {
-        return true;
-      }
-    }
-    current = current.upper;
-  }
-  return false;
-};
-
-const isStringTypeAnnotation = (node: unknown): boolean => {
-  if (!isAstNode(node)) {
+// The AST carries the parameter's optional marker on the binding itself.
+const hasRequiredStringType = (name: unknown): boolean => {
+  if (
+    !isIdentifier(name) ||
+    name.optional === true ||
+    !isAstNode(name.typeAnnotation)
+  ) {
     return false;
   }
+  const annotation = name.typeAnnotation;
   const inner =
-    node.type === "TSTypeAnnotation" && isAstNode(node.typeAnnotation)
-      ? node.typeAnnotation
-      : node;
+    annotation.type === "TSTypeAnnotation" &&
+    isAstNode(annotation.typeAnnotation)
+      ? annotation.typeAnnotation
+      : annotation;
   return inner.type === "TSStringKeyword";
 };
 
@@ -55,45 +56,32 @@ const isStringLiteralOrTemplate = (node: unknown): boolean => {
   return node.type === "Literal" && typeof node.value === "string";
 };
 
-const isSyntacticallyString = (arg: AstNode, scope: Scope): boolean => {
-  const unwrapped = unwrapExpression(arg);
-  if (!isAstNode(unwrapped)) {
-    return false;
-  }
-  if (isStringLiteralOrTemplate(unwrapped)) {
+const isSyntacticallyString = (arg: AstNode, context: Context): boolean => {
+  const value = unwrapExpression(arg);
+  if (isStringLiteralOrTemplate(value)) {
     return true;
   }
-  if (isIdentifier(unwrapped)) {
-    let current: Scope | null = scope;
-    while (current !== null) {
-      if (current.type === "global") {
-        break;
-      }
-      for (const variable of current.variables) {
-        if (variable.name !== unwrapped.name) {
-          continue;
-        }
-        for (const def of variable.defs) {
-          if (
-            isAstNode(def.name) &&
-            isStringTypeAnnotation(def.name.typeAnnotation)
-          ) {
-            return true;
-          }
-          if (
-            isAstNode(def.node) &&
-            def.node.type === "VariableDeclarator" &&
-            isStringLiteralOrTemplate(def.node.init)
-          ) {
-            return true;
-          }
-        }
-        return false;
-      }
-      current = current.upper;
-    }
+  if (!isIdentifierReference(value)) {
+    return false;
   }
-  return false;
+  const variable = resolveVariable(context, value);
+  if (variable?.defs.length !== 1) {
+    return false;
+  }
+  const def = variable.defs.at(0);
+  if (def === undefined) {
+    return false;
+  }
+  if (def.type === "Parameter") {
+    return hasRequiredStringType(def.name) && isSingleAssignment(variable);
+  }
+  const init = stableInitializer(variable);
+  return (
+    init !== null &&
+    isAstNode(def.node) &&
+    isIdentifier(def.node.id) &&
+    (isStringLiteralOrTemplate(init) || hasRequiredStringType(def.name))
+  );
 };
 
 export default {
@@ -158,16 +146,15 @@ export default {
               return;
             }
             const sourceCode = context.sourceCode;
-            const scope = sourceCode.getScope(node);
-            if (
-              isShadowed(scope, "TextEncoder") ||
-              isShadowed(scope, "Buffer")
-            ) {
+            if (!isUnshadowedGlobalIdentifier(context, encoderNew.callee)) {
               return;
             }
 
-            const hasComments = sourceCode.getCommentsInside(node).length > 0;
-            if (!hasComments && isSyntacticallyString(arg, scope)) {
+            if (
+              sourceCode.getCommentsInside(node).length === 0 &&
+              !isNameShadowed(sourceCode.getScope(node), "Buffer") &&
+              isSyntacticallyString(arg, context)
+            ) {
               const argText = sourceCode.getText(arg);
               context.report({
                 node,

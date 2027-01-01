@@ -13,6 +13,32 @@ eq(rows.updatedAt, cutoff);`,
   ).toEqual([2, 3]);
 });
 
+test("only direct schema imports prove column provenance on both sides", async () => {
+  expect(
+    await lintSingleRule(
+      "no-truncated-timestamp-comparison",
+      `import {gt,sql} from "drizzle-orm";
+import {chatMessages as messages} from "@/api/db/schema";
+import {comments} from "@/api/db/schema/comments";
+import {other} from "@/api/db/schema-lookalike";
+import type {row} from "@/api/db/schema";
+gt(messages.createdAt, comments.createdAt);
+sql\`\${messages.createdAt} <= \${comments.createdAt}\`;
+sql\`(\${comments.createdAt}, \${comments.id}) > (\${messages.createdAt}, \${messages.id})\`;
+gt(messages.createdAt, cursor.createdAt);
+gt(other.createdAt, messages.createdAt);
+gt(row.createdAt, messages.createdAt);
+function local(comments) { return gt(messages.createdAt, comments.createdAt); }
+function query(messages) { return sql\`\${messages.createdAt} < \${comments.createdAt}\`; }
+sql\`\${comments.createdAt}::text = \${messages.createdAt}::text\`;
+const alias = comments;
+gt(messages.createdAt, alias.createdAt);
+const {comments: loaded} = await import("@/api/db/schema");
+gt(messages.createdAt, loaded.createdAt);`,
+    ),
+  ).toEqual([9, 10, 11, 12, 13, 14, 14, 16, 18]);
+});
+
 test("rejects raw SQL tuple and reverse timestamp comparisons", async () => {
   expect(
     await lintSingleRule(

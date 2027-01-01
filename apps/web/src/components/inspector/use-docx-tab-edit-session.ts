@@ -33,7 +33,6 @@ export const useDocxTabEditSession = ({
     Map<string, DocxCompatibility>
   >(() => new Map());
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const handleStartDocxEdit = useCallback(
     (tabId: string) => {
       const compatibility = docxCompatibilityByTab.get(tabId);

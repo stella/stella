@@ -2909,7 +2909,6 @@ function useMatterCandidates(
     type: "loading",
   });
   const candidateRequest = useRef(0);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const refreshCandidates = useCallback(() => {
     const request = ++candidateRequest.current;
     invoke<DesktopMatterCandidatesResponse>("time_entry_candidates", { date })
@@ -3127,7 +3126,6 @@ function useRecordedElsewhere(
     type: "loading",
   });
   const dayEntriesRequest = useRef(0);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const refresh = useCallback(() => {
     const request = ++dayEntriesRequest.current;
     invoke<NativeDayEntries>("time_entry_day_entries", { date })
