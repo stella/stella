@@ -651,8 +651,11 @@ const wordEvidence = (
     : "none";
 };
 
-/** One word's capitals: none, all, or the first alone. */
-const ONE_WORD_CASE = /^(?:\p{Lu}?\p{Ll}+|\p{Lu}+)$/u;
+/**
+ * One word's capitals: none, all, or the first alone. A letter without case
+ * (`Srª`) fits each, and `ß` stands among capitals as well (`DAß`).
+ */
+const ONE_WORD_CASE = /^(?:\p{Lu}?[\p{Ll}\p{Lo}]+|[\p{Lu}\p{Lo}ß]+)$/u;
 
 /**
  * Whether a run of two or three letters can be one word (`má`, `že`, `trh`):

@@ -543,6 +543,16 @@ test.each([
 );
 
 test.each([
+  ["B E S C H L U S S\nD A ß der Kläger", "BESCHLUSS\nDAß der Kläger"],
+  ["D E C I S Ã O  S r ª Maria", "DECISÃO Srª Maria"],
+])(
+  "a letter of both cases or of none stays in its word in %s",
+  (printed, read) => {
+    expect(collapseSpacedLetters(printed)).toBe(read);
+  },
+);
+
+test.each([
   ["N E J V Y Š Š Í  S O U D  Č R v Brně", "NEJVYŠŠÍ SOUD Č R v Brně"],
   ["soud Z A M Í T Á  A i B návrh", "soud ZAMÍTÁ A i B návrh"],
   ["rozhodnutí v I  S E N Á T U text", "rozhodnutí v I SENÁTU text"],
