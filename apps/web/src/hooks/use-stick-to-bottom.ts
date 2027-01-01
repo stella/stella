@@ -103,16 +103,22 @@ const readers = new WeakMap<Element, FollowedChat["state"]>();
 
 export const readerOf = (viewport: Element) => readers.get(viewport);
 
-/** Whether the chat around `element` brings a question into view, or leaves a
- *  reader who is further up, or selects text, where they are. */
-export const isReaderFollowing = (element: Element): boolean => {
-  for (let box = element.parentElement; box; box = box.parentElement) {
-    const reader = readers.get(box);
-    if (reader) {
-      return !reader.current.userScrolledUp && !isSelectingInside(box);
-    }
+/** Whether the chat around `element` keeps it in view: not for a reader who is
+ *  further up or selects text, nor while an earlier question waits. */
+export const isInFollowedView = (element: Element): boolean => {
+  let box = element.parentElement;
+  while (box && !readers.has(box)) {
+    box = box.parentElement;
   }
-  return true;
+  const first = (box ?? element.ownerDocument).querySelector(
+    `[${AWAITS_READER}]`,
+  );
+  if (first && !first.contains(element)) {
+    return false;
+  }
+  // A chat that opens follows before it knows its reader.
+  const reader = box && readers.get(box);
+  return !reader?.current.userScrolledUp && !isSelectingInside(box);
 };
 
 const metricsOf = ({ clientHeight, scrollHeight, scrollTop }: HTMLElement) => ({

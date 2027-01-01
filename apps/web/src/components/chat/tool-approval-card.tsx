@@ -161,7 +161,7 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
-import { awaitsReader, isReaderFollowing } from "@/hooks/use-stick-to-bottom";
+import { awaitsReader, isInFollowedView } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -1229,7 +1229,7 @@ const ToolApprovalStatus = ({
 /** The chat brings its card into view; the focus moves nothing, and it never
  * goes to an answer the reader does not see. */
 const focusWhereFollowed = (control: HTMLElement | null) => {
-  if (control !== null && isReaderFollowing(control)) {
+  if (control !== null && isInFollowedView(control)) {
     focusUnlessWriting(control, { preventScroll: true });
   }
 };

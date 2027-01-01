@@ -144,16 +144,16 @@ test("a question that cannot be allowed yet takes the focus too, and allows noth
   expect(answered).toEqual([]);
 });
 
-/** A chat that scrolls, with the card of `call` in it. */
+/** A chat that scrolls, with the cards of `calls` in it. */
 const scrollingChat = () => {
   const queryClient = new QueryClient();
-  return (call: string | null) => (
+  return (...calls: string[]) => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ChatApprovalContext value={testChatApprovalContextValue}>
           <ConversationScrollProvider>
             <ConversationContent>
-              {call !== null && (
+              {calls.map((call) => (
                 <ToolApprovalCard
                   asked={null}
                   isAwaitingUser
@@ -161,7 +161,7 @@ const scrollingChat = () => {
                   key={call}
                   part={pending(call)}
                 />
-              )}
+              ))}
             </ConversationContent>
           </ConversationScrollProvider>
         </ChatApprovalContext>
@@ -179,9 +179,29 @@ test("a chat opened with a question that waits gives it the focus", () => {
   );
 });
 
+for (const [name, shown] of [
+  ["comes after another", [["first"], ["first", "second"]]],
+  ["comes together with another", [[], ["first", "second"]]],
+  ["is there as the chat opens", [["first", "second"]]],
+] as const) {
+  test(`the focus stays at the first question when a second one ${name}`, () => {
+    const chat = scrollingChat();
+    const [opened, ...later] = shown;
+    const view = render(chat(...opened));
+    for (const calls of later) {
+      view.rerender(chat(...calls));
+    }
+    const [first, second] = view.getAllByRole("button", {
+      name: messages.chat.approval.allowOnce,
+    });
+    expect(second).toBeDefined();
+    expect(document.activeElement).toBe(first ?? null);
+  });
+}
+
 test("a question the reader is not taken to leaves the focus where it is", () => {
   const chat = scrollingChat();
-  const view = render(chat(null));
+  const view = render(chat());
   const box = view.container.querySelector<HTMLElement>(
     '[data-slot="scroll-area-viewport"]',
   );
