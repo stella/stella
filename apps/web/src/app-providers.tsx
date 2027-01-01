@@ -14,13 +14,10 @@ import { WebReaderPresentationProvider } from "@/components/legal-reader/web-rea
 import { PendingCacheScope } from "@/components/pending-cache";
 import { ThemeProvider } from "@/components/theme-provider";
 import { WebHangRecoveryNotice } from "@/components/web-hang-recovery-notice";
+import { useAudienceHintSync } from "@/hooks/use-audience-hint-sync";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { I18nProvider } from "@/i18n/provider";
-import {
-  getBrowserPresentationPrefs,
-  writeBrowserPresentationPrefs,
-} from "@/lib/account/presentation-prefs/provider";
 import { AnalyticsProvider } from "@/lib/analytics/analytics-provider";
 import { useAnalytics } from "@/lib/analytics/provider";
 import type { AnalyticsValue } from "@/lib/analytics/provider";
@@ -80,25 +77,8 @@ const AnalyticsAuthIdentity = () => {
   return null;
 };
 
-/** Keeps the public pages' first paint on the side of the last answer. */
 const AudienceHintSync = () => {
-  const { status } = useClientAuthStatus();
-
-  useExternalSyncEffect(() => {
-    // A session still being read, or one that could not be, says nothing.
-    if (status !== "authenticated" && status !== "anonymous") {
-      return;
-    }
-    const audienceHint = status === "authenticated" ? "member" : "visitor";
-    if (getBrowserPresentationPrefs().audienceHint === audienceHint) {
-      return;
-    }
-    detached(
-      writeBrowserPresentationPrefs({ audienceHint }),
-      "app-providers.write-audience-hint",
-    );
-  }, [status]);
-
+  useAudienceHintSync();
   return null;
 };
 

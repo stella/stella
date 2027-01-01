@@ -137,7 +137,13 @@
     "scripts/check-playwright-config-scope.test.ts": ["**"],
     "scripts/check-policy-evidence.test.ts": ["**"],
     "scripts/check-pr-body.test.ts": ["**"],
-    "scripts/check-pr-guards.test.ts": ["scripts/check-pr-guards.ts"],
+    "scripts/check-pr-guards.test.ts": [
+      "scripts/check-pr-guards.ts",
+      "scripts/check-grant-release-order.ts",
+      "scripts/grant-order-sources.ts",
+      "apps/api/src/lib/public-law-relations.ts",
+      "apps/api/src/lib/case-law/review-column-grants.ts"
+    ],
     "scripts/check-projection-totality.test.ts": ["**"],
     "scripts/check-public-assets.test.ts": ["**"],
     "scripts/check-public-law-pages.logic.test.ts": ["**"],
@@ -256,6 +262,9 @@
     "scripts/ci-static-checks.test.ts": ["**"],
     "scripts/ci-store-save.test.ts": ["**"],
     "scripts/ci-windows-dry-run-result.test.ts": ["**"],
+    "scripts/ci/check-powershell-scripts.test.ts": [
+      "scripts/guard-rollouts/**"
+    ],
     "scripts/cla-workflow.test.ts": ["**"],
     "scripts/cli-contract-derived.test.ts": ["**"],
     "scripts/cli-page-end.test.ts": ["**"],
@@ -407,6 +416,7 @@
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/legislation-window-readers.test.ts": ["**"],
+    "scripts/lint-astro-templates.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
     "scripts/load-verdict-tables.test.ts": ["**"],
     "scripts/local-readiness-curl.test.ts": ["**"],
@@ -639,6 +649,7 @@
     "scripts/stage-web-runtime.test.ts": ["**"],
     "scripts/staging-corpus-preflight.test.ts": ["**"],
     "scripts/staging-ecs-readiness.test.ts": ["**"],
+    "scripts/staging-lease-release.test.ts": ["**"],
     "scripts/staging-mcp-credentials.test.ts": ["**"],
     "scripts/staging-named-waiver.test.ts": ["**"],
     "scripts/staging-owner.test.ts": ["**"],
@@ -683,6 +694,7 @@
     "scripts/typecheck-command-probe.test.ts": ["**"],
     "scripts/typescript-compiler-api-imports.test.ts": ["**"],
     "scripts/ui-playground-selection.test.ts": ["**"],
+    "scripts/ui-style-ownership.test.ts": ["**"],
     "scripts/undeclared-api-client-writes.test.ts": ["**"],
     "scripts/unsignalled-skip.test.ts": ["**"],
     "scripts/upload-release-assets.test.ts": [

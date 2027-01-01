@@ -35,6 +35,7 @@ import {
   railChatSkill,
 } from "@/components/inspector/inspector-rail-chat.logic";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
+import { inspectorStripRows } from "@/components/inspector/inspector-strip-rows.logic";
 import {
   InspectorTabIcon,
   InspectorTabLabel,
@@ -58,6 +59,7 @@ import { useTabContextMenu } from "@/components/inspector/use-tab-context-menu";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import Tooltip from "@/components/tooltip";
 import { useMainSkill } from "@/features/knowledge/use-main-skill";
+import { rememberFrameHints } from "@/lib/account/presentation-prefs/frame-hints";
 import { useRouteErrorLifecycle } from "@/lib/analytics/route-error-lifecycle-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
@@ -133,6 +135,13 @@ export const InspectorRail = ({
     }
   };
   const collapsedGroupIds = useInspectorTabsStore((s) => s.collapsedGroupIds);
+  const strip = inspectorStripRows({
+    collapsedGroupIds,
+    groups: { visibleGroups, ungroupedTabs },
+  });
+  useExternalSyncEffect(() => {
+    rememberFrameHints({ paneStrip: strip });
+  }, [strip]);
 
   const openContextChat = () => {
     onOpenChat({

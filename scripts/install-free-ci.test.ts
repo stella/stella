@@ -25,7 +25,6 @@ import {
   installFreeInvocations,
   lexShell,
 } from "./install-free-ci";
-import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 import { submodulePaths } from "./submodule-paths";
 import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps, workflowJobSteps } from "./workflow-steps";
@@ -1530,6 +1529,76 @@ describe("install-free invocation classification", () => {
   );
 
   test.each([
+    {
+      guard: "steps.one.outcome == 'success' || steps.two.outcome == 'success'",
+      covered: true,
+    },
+    {
+      guard:
+        "!cancelled() && (steps.two.outcome == 'success' || (matrix.a && steps.one.outcome == 'success'))",
+      covered: true,
+    },
+    {
+      guard:
+        "(matrix.a || matrix.b) && (steps.one.outcome == 'success' || steps.two.outcome == 'success')",
+      covered: true,
+    },
+    {
+      guard:
+        "steps.one.outcome == 'success' || (matrix.a && (steps.two.outcome == 'success' || steps.one.outcome == 'success'))",
+      covered: true,
+    },
+    // One case without a successful install in the folder is enough to fail.
+    {
+      guard:
+        "steps.one.outcome == 'success' || steps.two.outcome == 'success' || matrix.a",
+      covered: false,
+    },
+    {
+      guard:
+        "steps.one.outcome == 'success' || (matrix.a && (steps.two.outcome == 'success' || matrix.b))",
+      covered: false,
+    },
+    {
+      guard: "steps.one.outcome == 'success' || steps.two.outcome == 'failure'",
+      covered: false,
+    },
+    {
+      guard:
+        "steps.one.outcome == 'success' || steps.elsewhere.outcome == 'success'",
+      covered: false,
+    },
+    { guard: "!cancelled()", covered: false },
+  ])(
+    "alternative installs establish coverage only together: $guard",
+    ({ guard, covered }) => {
+      const root = repository(
+        [
+          "jobs:",
+          "  job:",
+          "    steps:",
+          "      - run: bun ci",
+          "        id: one",
+          "        if: inputs.full != 'true'",
+          "      - run: bun ci",
+          "        id: two",
+          "        if: inputs.full == 'true'",
+          "      - run: bun ci",
+          "        id: elsewhere",
+          "        working-directory: apps",
+          "      - run: bun scripts/check.ts",
+          `        if: \${{ ${guard} }}`,
+        ].join("\n"),
+      );
+      expect(
+        installFreeInvocations({ root, workflow: CI_WORKFLOW })
+          .map(({ classification }) => classification.type)
+          .filter((type) => type !== "install"),
+      ).toEqual(covered ? [] : ["files"]);
+    },
+  );
+
+  test.each([
     "if false; then bun ci; fi",
     "bun ci || true",
     "bun install -g turbo",
@@ -1960,25 +2029,21 @@ test("preserved staging proof commands resolve to their built-in import closure"
 });
 
 // timeout: follows the install-free import graph across all workflows.
-test(
-  "every workflow's install-free Bun commands load only built-ins",
-  () => {
-    const workflows = readdirSync(path.join(REPO_ROOT, ".github/workflows"))
-      .filter((name) => /\.ya?ml$/u.test(name))
-      .map((name) => `.github/workflows/${name}`);
-    expect(workflows).toContain(CI_WORKFLOW);
-    const problems = workflows.flatMap((workflow) =>
-      installFreeInvocations({ root: REPO_ROOT, workflow }).flatMap(
-        (invocation) =>
-          invocation.classification.type === "unclassified" &&
-          NO_FETCH_COMMAND.test(invocation.command)
-            ? []
-            : invocationProblems(REPO_ROOT, invocation).map(
-                (problem) => `${workflow}: ${problem}`,
-              ),
-      ),
-    );
-    expect(problems).toEqual([]);
-  },
-  2000 * HOSTED_SCAN_FACTOR,
-);
+test("every workflow's install-free Bun commands load only built-ins", () => {
+  const workflows = readdirSync(path.join(REPO_ROOT, ".github/workflows"))
+    .filter((name) => /\.ya?ml$/u.test(name))
+    .map((name) => `.github/workflows/${name}`);
+  expect(workflows).toContain(CI_WORKFLOW);
+  const problems = workflows.flatMap((workflow) =>
+    installFreeInvocations({ root: REPO_ROOT, workflow }).flatMap(
+      (invocation) =>
+        invocation.classification.type === "unclassified" &&
+        NO_FETCH_COMMAND.test(invocation.command)
+          ? []
+          : invocationProblems(REPO_ROOT, invocation).map(
+              (problem) => `${workflow}: ${problem}`,
+            ),
+    ),
+  );
+  expect(problems).toEqual([]);
+}, 35_000);

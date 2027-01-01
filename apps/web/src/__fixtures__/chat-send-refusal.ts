@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
+import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
@@ -17,6 +18,7 @@ export const sendFailures = (en: LocaleMessages) => [
   { refusal: "offline", text: en.chat.sendErrorConnectionFailed },
   { refusal: "server", text: en.errors.api.server },
   { refusal: "computer", text: en.chat.localRun.refusalPermissionAboveLimit },
+  { refusal: "changed chat", text: en.errors.api.conflict },
 ] as const;
 export type SendFailure = ReturnType<typeof sendFailures>[number]["refusal"];
 
@@ -46,6 +48,14 @@ export const refuseSend = async (kind: SendFailure | "attachment") => {
           message: "The organization does not allow these permissions.",
         },
         { status: 403 },
+      );
+    case "changed chat":
+      return Response.json(
+        {
+          code: CHAT_HISTORY_CHANGED_ERROR_CODE,
+          message: "The chat changed while this message was being sent.",
+        },
+        { status: 409 },
       );
     case "attachment":
       return Response.json(

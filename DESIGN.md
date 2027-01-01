@@ -118,7 +118,7 @@ Rendered from `BRAND_PALETTE` in `packages/brand/src/palette.ts`
   `@stll/brand` constant. The `no-raw-color-literals` lint rule and the
   stylelint colour rules reject a raw hex, `rgb()`, `hsl()`, `oklch()` or
   `color()` anywhere else; colour that is document data, not design, is
-  exempted by path in `oxlint.config.ts` and `.stylelintrc.json`, each entry
+  exempted by path in `oxlint.config.ts` and `stylelint.config.mjs`, each entry
   with its reason.
 - One accent colour per surface region; everything else is neutral
   or a semantic status colour.
@@ -360,6 +360,9 @@ When a screen needs a look the components lack, add it once here and in
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                                                   |
 | Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                                                   |
 | Mark for content that expands in place                             | `DisclosureChevron` (`open`, or the state of the trigger around it): `>` closed, `v` open. A chevron that always points down opens a menu.                                                                                         |
+| Mark for what leaves the app                                       | `LeavesAppMark` (arrow up and out, mirrored under RTL): another website, another program, the system’s settings. On the website that means leaving stella.                                                                         |
+| Mark for a page of stella that opens in a new tab                  | `NewTabIcon`, and the control’s spoken name says “new tab”.                                                                                                                                                                        |
+| Mark for what opens inside stella                                  | An arrow through `DirectionalIcon`; `PanelRightIcon` for the side panel; `Maximize2Icon` for the full view.                                                                                                                        |
 | Single section with a native summary                               | `Disclosure` with a text `label` and the section content as children. The browser handles opening and closing before hydration.                                                                                                    |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                                                 |
 | Delete confirmed by typing the name                                | `DestructiveConfirmDialog`; inside another dialog `DestructiveActionConfirmation`. The text to type stands once: name, e-mail or domain in the title (`in-title`); web address, id or fixed word in the label (`in-label`).        |
@@ -392,6 +395,7 @@ When a screen needs a look the components lack, add it once here and in
 | State of a system outside the DOM, before paint                    | `@stll/ui/effects-dom`: `useObservedValue` with a `createObservedSystem` held in state                                                                                                                                             |
 | Time on screen                                                     | `@stll/ui/effects`: `useNow` for a running time, `useClockReading` for what the clock says and rarely changes, such as the day                                                                                                     |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
+| Focus for a control that appears unasked                           | `ref={focusUnlessWriting}` from `@stll/ui/editable-target`, never `autoFocus`; `SPEECH_TO_FIELD` on the controls of a running dictation                                                                                            |
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
 | Name of a section a model may have written                         | `AttributedName` (the words only together with their author), `nameWithAuthor` where a name is plain text                                                                                                                          |
@@ -552,6 +556,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SetupActionButton` `size`: `default`, `lg`
 - `SetupDocument` `clauseFocus`: `gone`, `hidden`, `shown`
 - `SetupFocus` `focus`: `gone`, `hidden`, `shown`
+- `SheetContent`, `SheetPopup` `entrance`: `motion`, `none`
 - `SheetContent`, `SheetPopup` `side`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `SheetContent`, `SheetPopup` `variant`: `default`, `inset`
 - `Sidebar` `collapsible`: `icon`, `none`, `offcanvas`

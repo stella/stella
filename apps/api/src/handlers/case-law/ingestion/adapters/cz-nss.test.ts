@@ -2463,7 +2463,18 @@ describe("cz-nss buildDecision", () => {
     expect(decision.metadata).not.toHaveProperty("legalSentence");
   });
 
-  test.each(["-", "–", "—", "−", "  --  ", "", " \n\t ", "\u00a0"])(
+  test.each([
+    "-",
+    "–",
+    "—",
+    "−",
+    "  --  ",
+    "",
+    " \n\t ",
+    "\u00a0",
+    "&amp;nbsp;",
+    "&lt;br /&gt;",
+  ])(
     "crawl and replay retain a publisher placeholder (%j) as typed absence",
     async (placeholder) => {
       const decision = await crawledWithHeadnote(placeholder);

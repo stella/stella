@@ -1,3 +1,4 @@
+// parser-output-unchanged: a stored row's texts and URL diagnostics are split off its metadata before every re-parse; a row that re-parsed before gives the same result.
 // parser-output-unchanged: the adapter definition moves unchanged out of ingestion-types, so that a reader of its types loads no publisher client.
 import { panic, Result } from "better-result";
 
@@ -34,6 +35,10 @@ import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "./source-raw-envelope";
+import {
+  type AdapterStoredRawInput,
+  splitStoredRawInput,
+} from "./stored-raw-input";
 import { readStoredRawReparseResult } from "./stored-raw-reparse-boundary";
 
 type SourceAdapterDefinition<TKey extends AdapterKey> = Omit<
@@ -44,7 +49,7 @@ type SourceAdapterDefinition<TKey extends AdapterKey> = Omit<
   readonly documentStage: (typeof ADAPTER_MANIFESTS)[TKey]["documentStage"];
   reparseStoredRaw?:
     | ((
-        stored: StoredRawReparseInput,
+        stored: AdapterStoredRawInput,
       ) => StoredRawReparseValue | Promise<StoredRawReparseValue>)
     | undefined;
 };
@@ -276,7 +281,7 @@ export const defineSourceAdapter = <
         ? undefined
         : scoped(async function (this: unknown, stored: StoredRawReparseInput) {
             const outcome = readStoredRawReparseResult(
-              await reparseStoredRaw.call(this, stored),
+              await reparseStoredRaw.call(this, splitStoredRawInput(stored)),
             );
             const record = replayedPublisherRecord(outcome);
             if (

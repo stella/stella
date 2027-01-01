@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Az ideiglenes e-mail-címek nem engedélyezettek. Használjon állandó e-mail-címet.",
       "documentMaskOverLimit": "Ez a dokumentum túl hosszú a szervezet listáján szereplő kifejezések számához képest. Távolítsa el a már nem szükséges kifejezéseket, vagy ossza fel a dokumentumot.",
       "documentProcessingLimitExceeded": "Ez a dokumentum túl nagy ahhoz, hogy el lehessen olvasni.",
+      "documentTypeFormerNameTaken": "Ez korábban a(z) „{type}” dokumentumtípus neve volt, és egyes dokumentumok még használhatják. Válasszon másik nevet.",
+      "documentTypeFormerNamesFull": "Ez a dokumentumtípus nem kaphat több új nevet. Használja valamelyik korábbi nevét, vagy hozzon létre új típust.",
       "documentTypeNameTaken": "Már létezik ilyen nevű dokumentumtípus. Válasszon másik nevet.",
       "encryptedContent": "A titkosított dokumentum tartalma nem nyerhető ki. Távolítsa el a jelszót a fájlból, és próbálja újra.",
       "filePropertyTypeImmutable": "A fájltulajdonság típusa nem módosítható. Tartsa meg a jelenlegi típust; más értékekhez hozzon létre egyéni tulajdonságot.",
@@ -1159,7 +1161,10 @@
       "setupRequiredTitle": "Kétlépcsős hitelesítés szükséges",
       "startSetup": "Beállítás"
     },
-    "unfinishedWork": "A mentés vagy a feltöltés ezen az oldalon nem fejeződött be. Ha most kilép, elveszhet a nem mentett munkája."
+    "unfinishedWork": "A mentés vagy a feltöltés ezen az oldalon nem fejeződött be. Ha most kilép, elveszhet a nem mentett munkája.",
+    "unsavedInBothTabs": "Nem mentett módosításai vannak itt és egy másik lapon vagy ablakban is. Ha kijelentkezik, ezek elvesznek.",
+    "unsavedInOtherTab": "Nem mentett módosításai vannak egy másik lapon vagy ablakban. Ha kijelentkezik, ezek elvesznek.",
+    "unsavedSignOutTitle": "Kijelentkezik mentés nélkül?"
   },
   "success": {
     "aiConfigDeleted": "AI-konfiguráció eltávolítva",

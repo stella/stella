@@ -1,7 +1,7 @@
-//! What dictation does to other sound while it records: nothing (the
-//! default), lower the output volume, or pause what plays (on a Mac, Music
-//! and Spotify; on Windows, every player in the system media controls), so
-//! it does not end up in the transcript. Optionally
+//! What dictation does to other sound while it records: nothing, lower the
+//! output volume (the default), or pause what plays (on a Mac, Music and
+//! Spotify; on Windows, every player in the system media controls), so it
+//! does not end up in the transcript. Unless the speaker turns that off,
 //! only while sound plays through speakers: a microphone does not hear
 //! headphones.
 //!
@@ -25,7 +25,7 @@ use std::{
     atomic::{AtomicBool, Ordering},
   },
   thread::{self, JoinHandle},
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,10 @@ pub const PREFERENCE_FILE_NAME: &str = "dictation-while-dictating";
 pub const SPEAKERS_ONLY_PREFERENCE_FILE_NAME: &str = "dictation-media-speakers-only";
 /// What a dictation changed and has not put back yet; empty otherwise.
 const HELD_FILE_NAME: &str = "dictation-media-held";
+/// Outputs unplugged while lowered, put back once they are connected again.
+const UNPLUGGED_FILE_NAME: &str = "dictation-media-unplugged";
+/// The oldest unplugged output is forgotten beyond this many.
+const MAX_UNPLUGGED: usize = 8;
 /// The volume goes down to this share of what it was.
 const LOWERED_SHARE: f32 = 0.2;
 /// At or below this the output is silent already: nothing to lower.
@@ -66,14 +70,30 @@ impl WhileDictating {
       &[Self::Nothing, Self::Lower]
     };
 
-  /// The stored preference; anything unknown or not offered here is
-  /// nothing.
+  /// The stored preference. Until the speaker chooses, other sound is
+  /// lowered, which asks for no permission; a stored choice that is unknown
+  /// or not offered here is nothing.
   pub fn parse(stored: Option<&str>) -> Self {
+    let Some(stored) = stored else {
+      return Self::Lower;
+    };
     Self::OFFERED
       .iter()
       .copied()
-      .find(|choice| Some(choice.stored()) == stored)
+      .find(|choice| choice.stored() == stored)
       .unwrap_or(Self::Nothing)
+  }
+
+  /// A stored choice that cannot be read may be "nothing", so nothing
+  /// changes then.
+  pub fn from_stored(stored: Result<Option<String>, String>) -> Self {
+    match stored {
+      Ok(stored) => Self::parse(stored.as_deref()),
+      Err(error) => {
+        tracing::warn!(%error, "the choice for other sound was not read");
+        Self::Nothing
+      }
+    }
   }
 
   pub const fn stored(self) -> &'static str {
@@ -120,6 +140,43 @@ enum Held {
 
 /// What the running dictation holds, for the guard and for quitting.
 static HELD: Mutex<Option<Held>> = Mutex::new(None);
+static CHANGES: Changes = Changes::new();
+
+/// Lets a change of other sound and quitting happen only one after the
+/// other: quitting puts back a change that began before it, and none begins
+/// after it.
+struct Changes {
+  quitting: Mutex<bool>,
+}
+
+impl Changes {
+  const fn new() -> Self {
+    Self {
+      quitting: Mutex::new(false),
+    }
+  }
+
+  /// Runs `change`, up to what it holds being recorded, unless the app
+  /// quits.
+  fn change(&self, change: impl FnOnce()) {
+    let quitting = self
+      .quitting
+      .lock()
+      .unwrap_or_else(|error| error.into_inner());
+    if !*quitting {
+      change();
+    }
+  }
+
+  /// Waits for a change in progress, then runs `restore`.
+  fn quit(&self, restore: impl FnOnce()) {
+    *self
+      .quitting
+      .lock()
+      .unwrap_or_else(|error| error.into_inner()) = true;
+    restore();
+  }
+}
 
 /// Changes other sound for one recording and puts it back when dropped.
 pub struct MediaGuard {
@@ -143,22 +200,12 @@ pub fn begin(
   let apply = thread::Builder::new()
     .name("dictation-media".to_string())
     .spawn(move || {
-      thread::sleep(delay);
-      if ended_before.load(Ordering::SeqCst) {
-        return;
-      }
-      if speakers_only && platform::plays_on_headphones() {
-        tracing::info!("dictation left other sound alone: it plays on headphones");
-        return;
-      }
-      let held = match choice {
-        WhileDictating::Lower => lower(),
-        WhileDictating::Pause => platform::pause(),
-        WhileDictating::Nothing => None,
-      };
-      if let Some(held) = held {
-        hold(held);
-      }
+      wait_unless_ended(delay, &ended_before);
+      CHANGES.change(|| {
+        if !ended_before.load(Ordering::SeqCst) {
+          apply_choice(choice, speakers_only);
+        }
+      });
     })
     .inspect_err(|error| {
       tracing::warn!(%error, "dictation could not change other sound");
@@ -167,17 +214,60 @@ pub fn begin(
   Some(MediaGuard { apply, ended })
 }
 
+/// Changes other sound now and holds what was changed.
+fn apply_choice(choice: WhileDictating, speakers_only: bool) {
+  put_back_unplugged();
+  if speakers_only && platform::plays_on_headphones() {
+    tracing::info!("dictation left other sound alone: it plays on headphones");
+    return;
+  }
+  let held = match choice {
+    WhileDictating::Lower => lower(),
+    WhileDictating::Pause => platform::pause(),
+    WhileDictating::Nothing => None,
+  };
+  if let Some(held) = held {
+    hold(held);
+  }
+}
+
 impl Drop for MediaGuard {
   fn drop(&mut self) {
     self.ended.store(true, Ordering::SeqCst);
     // A change in progress finishes first, so it is put back too.
-    if let Some(apply) = self.apply.take()
-      && apply.join().is_err()
-    {
-      tracing::warn!("changing other sound for dictation panicked");
+    if let Some(apply) = self.apply.take() {
+      apply.thread().unpark();
+      if apply.join().is_err() {
+        tracing::warn!("changing other sound for dictation panicked");
+      }
     }
     restore();
   }
+}
+
+/// Waits for `delay`, or until `ended` is set and the thread unparked.
+fn wait_unless_ended(delay: Duration, ended: &AtomicBool) {
+  let started = Instant::now();
+  while !ended.load(Ordering::SeqCst) {
+    let Some(left) = delay
+      .checked_sub(started.elapsed())
+      .filter(|left| !left.is_zero())
+    else {
+      return;
+    };
+    thread::park_timeout(left);
+  }
+}
+
+/// On quit: puts back what is held and lets no later change begin.
+pub fn quit() {
+  CHANGES.quit(restore);
+}
+
+/// At launch: puts back what a crash left and outputs connected again.
+pub fn launch() {
+  restore();
+  put_back_unplugged();
 }
 
 /// Puts back what a dictation still holds, or what a record left by a
@@ -234,17 +324,104 @@ fn undo(held: Held) {
       previous,
       lowered,
     } => {
-      let now = platform::output_volume(&device);
-      if should_restore_volume(now, lowered) {
-        if platform::set_output_volume(&device, previous) {
-          tracing::info!("dictation put the volume back");
-        } else {
-          tracing::warn!("dictation could not put the volume back");
-        }
+      let output = Unplugged {
+        device,
+        previous,
+        lowered,
+      };
+      if !output.put_back() {
+        remember_unplugged(output);
       }
     }
     Held::Paused { players } => platform::resume(&players),
     Held::PausedSessions { apps } => platform::resume_sessions(&apps),
+  }
+}
+
+/// An output that was gone when its volume was to be put back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Unplugged {
+  device: String,
+  previous: f32,
+  lowered: f32,
+}
+
+impl Unplugged {
+  /// Puts the volume back if it is still the one dictation set. Whether
+  /// this is settled: false only while the output is not there.
+  fn put_back(&self) -> bool {
+    let Some(now) = platform::output_volume(&self.device) else {
+      return false;
+    };
+    if should_restore_volume(now, self.lowered) {
+      if platform::set_output_volume(&self.device, self.previous) {
+        tracing::info!("dictation put the volume back");
+      } else {
+        tracing::warn!("dictation could not put the volume back");
+      }
+    }
+    true
+  }
+}
+
+/// Adds `output`. One already waiting under the same device keeps the volume
+/// it had first.
+fn with_unplugged(mut waiting: Vec<Unplugged>, output: Unplugged) -> Vec<Unplugged> {
+  if waiting.iter().all(|other| other.device != output.device) {
+    waiting.push(output);
+  }
+  let excess = waiting.len().saturating_sub(MAX_UNPLUGGED);
+  waiting.drain(..excess);
+  waiting
+}
+
+fn remember_unplugged(output: Unplugged) {
+  write_unplugged(&with_unplugged(read_unplugged(), output));
+}
+
+/// Puts back every unplugged output that is connected again. Run at launch
+/// and before a dictation changes other sound, so a lowered volume is never
+/// taken for the one the speaker chose.
+fn put_back_unplugged() {
+  let waiting = read_unplugged();
+  if waiting.is_empty() {
+    return;
+  }
+  let gone = waiting
+    .iter()
+    .filter(|output| !output.put_back())
+    .cloned()
+    .collect::<Vec<_>>();
+  if gone != waiting {
+    write_unplugged(&gone);
+  }
+}
+
+fn read_unplugged() -> Vec<Unplugged> {
+  DevicePreference::in_app_data(UNPLUGGED_FILE_NAME)
+    .read()
+    .and_then(|stored| {
+      serde_json::from_str(&stored)
+        .inspect_err(|error| {
+          tracing::warn!(%error, "the record of unplugged outputs was not read");
+        })
+        .ok()
+    })
+    .unwrap_or_default()
+}
+
+fn write_unplugged(outputs: &[Unplugged]) {
+  let record = DevicePreference::in_app_data(UNPLUGGED_FILE_NAME);
+  let written = if outputs.is_empty() {
+    record.remove()
+  } else {
+    serde_json::to_string(outputs)
+      .map_err(|error| error.to_string())
+      .and_then(|value| record.write(&value))
+  };
+  if let Err(error) = written {
+    tracing::warn!(%error, "the record of unplugged outputs was not stored");
   }
 }
 
@@ -279,9 +456,9 @@ fn sessions_to_resume(held: &[String], paused_now: &[Option<String>]) -> Vec<usi
 }
 
 /// Whether the volume is still the one dictation set: one the speaker
-/// changed meanwhile, or a device gone, is left alone.
-fn should_restore_volume(now: Option<f32>, lowered: f32) -> bool {
-  now.is_some_and(|now| (now - lowered).abs() <= SAME_VOLUME)
+/// changed meanwhile is left alone.
+fn should_restore_volume(now: f32, lowered: f32) -> bool {
+  (now - lowered).abs() <= SAME_VOLUME
 }
 
 fn record() -> DevicePreference {
@@ -563,7 +740,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn the_choice_reads_back_and_defaults_to_nothing() {
+  fn the_choice_reads_back_and_defaults_to_lower() {
     for choice in WhileDictating::OFFERED {
       assert_eq!(WhileDictating::parse(Some(choice.stored())), *choice);
       assert_eq!(
@@ -571,7 +748,7 @@ mod tests {
         serde_json::json!(choice.stored())
       );
     }
-    assert_eq!(WhileDictating::parse(None), WhileDictating::Nothing);
+    assert_eq!(WhileDictating::parse(None), WhileDictating::Lower);
     assert_eq!(WhileDictating::parse(Some("mute")), WhileDictating::Nothing);
     assert_eq!(
       WhileDictating::parse(Some("pause")),
@@ -585,12 +762,88 @@ mod tests {
 
   #[test]
   fn only_the_volume_dictation_set_is_put_back() {
-    assert!(should_restore_volume(Some(0.1), 0.1));
-    assert!(should_restore_volume(Some(0.11), 0.1));
-    // The speaker turned it up or down meanwhile, or the device is gone.
-    assert!(!should_restore_volume(Some(0.5), 0.1));
-    assert!(!should_restore_volume(Some(0.0), 0.1));
-    assert!(!should_restore_volume(None, 0.1));
+    assert!(should_restore_volume(0.1, 0.1));
+    assert!(should_restore_volume(0.11, 0.1));
+    // The speaker turned it up or down meanwhile.
+    assert!(!should_restore_volume(0.5, 0.1));
+    assert!(!should_restore_volume(0.0, 0.1));
+  }
+
+  fn unplugged(device: &str, previous: f32) -> Unplugged {
+    Unplugged {
+      device: device.to_string(),
+      previous,
+      lowered: previous * LOWERED_SHARE,
+    }
+  }
+
+  #[test]
+  fn an_unplugged_output_waits_with_the_volume_it_had_first() {
+    assert!(!unplugged("stella-no-such-audio-device", 0.5).put_back());
+    let waiting = with_unplugged(vec![unplugged("dock", 0.5)], unplugged("dock", 0.1));
+    assert_eq!(waiting, vec![unplugged("dock", 0.5)]);
+    let waiting = with_unplugged(waiting, unplugged("desk", 0.7));
+    assert_eq!(
+      waiting,
+      vec![unplugged("dock", 0.5), unplugged("desk", 0.7)]
+    );
+    let stored = serde_json::to_string(&waiting).unwrap();
+    assert_eq!(
+      serde_json::from_str::<Vec<Unplugged>>(&stored).unwrap(),
+      waiting
+    );
+  }
+
+  #[test]
+  fn the_oldest_unplugged_output_is_forgotten_first() {
+    let waiting = (0..=MAX_UNPLUGGED).fold(Vec::new(), |waiting, index| {
+      with_unplugged(waiting, unplugged(&format!("output {index}"), 0.5))
+    });
+    assert_eq!(waiting.len(), MAX_UNPLUGGED);
+    assert_eq!(waiting[0].device, "output 1");
+  }
+
+  #[test]
+  fn a_dictation_that_ends_at_once_does_not_wait_out_the_delay() {
+    let ended = Arc::new(AtomicBool::new(false));
+    let ended_before = Arc::clone(&ended);
+    let waiting = thread::spawn(move || {
+      wait_unless_ended(Duration::from_secs(600), &ended_before);
+    });
+    ended.store(true, Ordering::SeqCst);
+    waiting.thread().unpark();
+    waiting.join().unwrap();
+  }
+
+  #[test]
+  fn quitting_waits_for_a_change_puts_it_back_and_allows_no_other() {
+    let changes = Changes::new();
+    let order = Mutex::new(Vec::new());
+    changes.change(|| {
+      // Held for the whole change, so a quit that takes it has waited.
+      assert!(changes.quitting.try_lock().is_err());
+      order.lock().unwrap().push("lowered");
+    });
+    changes.quit(|| {
+      // Set only under the lock: the quit took it before it restores.
+      assert!(*changes.quitting.try_lock().unwrap());
+      order.lock().unwrap().push("put back");
+    });
+    changes.change(|| order.lock().unwrap().push("lowered after quitting"));
+    assert_eq!(order.into_inner().unwrap(), ["lowered", "put back"]);
+  }
+
+  #[test]
+  fn a_stored_choice_that_cannot_be_read_changes_nothing() {
+    assert_eq!(
+      WhileDictating::from_stored(Err("locked".to_string())),
+      WhileDictating::Nothing
+    );
+    assert_eq!(WhileDictating::from_stored(Ok(None)), WhileDictating::Lower);
+    assert_eq!(
+      WhileDictating::from_stored(Ok(Some("nothing".to_string()))),
+      WhileDictating::Nothing
+    );
   }
 
   #[test]

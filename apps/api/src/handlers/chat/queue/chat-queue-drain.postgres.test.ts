@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -12,6 +12,7 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
+  QUEUED_MESSAGE_FILES_ON_REMOVE,
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -31,6 +32,7 @@ import {
   type DesktopRunnerHarnessReport,
   type DesktopRunnerLinkedFolder,
 } from "@stll/api-contract/desktop-runner";
+import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -68,13 +70,22 @@ import {
 import {
   enqueueChatMessageOnTx,
   moveQueuedChatMessageOnTx,
+  replaceQueuedChatMessageOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
+import { createSendMessage } from "@/api/handlers/chat/send-message";
+import {
+  rollbackUnpersistedChatSideEffects,
+  uploadMessageFilesWithRollback,
+} from "@/api/handlers/chat/send-message-side-effects";
+import { createStellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { status } from "@/api/http/status";
+import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { answerChatQueueDoorbell } from "@/api/lib/chat/chat-queue-doorbell";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   chatRunTargetOf,
   storedChatRunTarget,
@@ -90,28 +101,38 @@ import {
   readActiveChatTurnStatusOnTx,
   releaseChatQueueOnTx,
   releaseQueueForMessageOnTx,
-  removeQueuedChatMessageOnTx,
   resumeChatQueueOnTx,
   takeQueuedChatMessageOnTx,
+  withdrawQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
-import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
+import {
+  createLocalDoorbell,
+  createLocalRunBell,
+} from "@/api/lib/desktop-runner/doorbell";
 import {
   claimRunnerSession,
   type MemberRunner,
   recordHarnessStatus,
   releaseRunnerSession,
 } from "@/api/lib/desktop-runner/store";
+import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 
 /**
  * The queue sends a message as the member who queued it. One queued without
@@ -129,6 +150,18 @@ const db = rootDb;
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const clock = createTestClock();
+const streamChatMock = createChatStreamMock();
+
+const orgAIConfig = {
+  providers: [{ provider: "openai", apiKey: "test-api-key" }],
+  overrideModels: {
+    chat: { provider: "openai", modelId: "gpt-5.4-mini" },
+    fast: { provider: "openai", modelId: "gpt-5.4-mini" },
+    pdf: { provider: "openai", modelId: "gpt-5.4" },
+    reasoning: { provider: "openai", modelId: "gpt-5.4" },
+  },
+  decision: null,
+} satisfies OrgAIConfig;
 
 const CODEX: ChatLocalRunTarget = {
   kind: "local",
@@ -1427,8 +1460,18 @@ if (!databaseUrl || !enabled) {
 
         // Owner cancels first message; coworker's message becomes head (position 1).
         await withAggregateTransaction(db, async (tx) => {
-          await removeQueuedChatMessageOnTx({
+          await shareLegalHoldFences({
+            tx,
+            organizationIds: [fixture.organizationId],
+          });
+          await lockChatThreadForTurnOnTx({
+            threadId: fixture.threadId,
+            tx,
+          });
+          await withdrawQueuedChatMessageOnTx({
+            filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
             id: firstId,
+            organizationId: fixture.organizationId,
             revision: 0,
             threadId: fixture.threadId,
             tx,
@@ -1506,6 +1549,10 @@ if (!databaseUrl || !enabled) {
         // Hold the thread lock while drain reads the owner's head and resolves
         // the owner, then cancel the owner's head before releasing the lock.
         await withAggregateTransaction(db, async (tx) => {
+          await shareLegalHoldFences({
+            tx,
+            organizationIds: [fixture.organizationId],
+          });
           expect(
             await lockChatThreadForTurnOnTx({
               threadId: fixture.threadId,
@@ -1523,8 +1570,10 @@ if (!databaseUrl || !enabled) {
                 { locktypes: ["transactionid", "tuple"] },
               )) > 0,
           });
-          await removeQueuedChatMessageOnTx({
+          await withdrawQueuedChatMessageOnTx({
+            filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
             id: firstId,
+            organizationId: fixture.organizationId,
             revision: 0,
             threadId: fixture.threadId,
             tx,
@@ -1756,8 +1805,18 @@ if (!databaseUrl || !enabled) {
 
         // Cancel the named-local message and queue one with no runTarget and runMode agent.
         await withAggregateTransaction(db, async (tx) => {
-          await removeQueuedChatMessageOnTx({
+          await shareLegalHoldFences({
+            tx,
+            organizationIds: [fixture.organizationId],
+          });
+          await lockChatThreadForTurnOnTx({
+            threadId: fixture.threadId,
+            tx,
+          });
+          await withdrawQueuedChatMessageOnTx({
+            filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
             id: namedLocalId,
+            organizationId: fixture.organizationId,
             revision: 0,
             threadId: fixture.threadId,
             tx,
@@ -2832,6 +2891,300 @@ if (!databaseUrl || !enabled) {
       } finally {
         await fixture.cleanUp();
       }
+    });
+
+    describe("a chat that changes while its queued message is being sent", () => {
+      const colleagues: SafeId<"user">[] = [];
+      const colleagueOf = async ({ organizationId }: Fixture) => {
+        const id = mintAuthProviderId<"user">();
+        colleagues.push(id);
+        await db.insert(user).values({
+          id,
+          name: "Fixture colleague",
+          email: `${id}@example.test`,
+          emailVerified: true,
+        });
+        await db.insert(member).values({
+          id: mintAuthProviderIdValue(),
+          organizationId,
+          userId: id,
+          role: "member",
+          createdAt: new Date(clock.now()),
+        });
+        return id;
+      };
+
+      /** An answer stored before the send; the send plans on it. */
+      const storeAnswer = async ({ threadId, userId }: Fixture) => {
+        await db.insert(chatMessages).values({
+          content: toPersistedChatMessageContentV3({
+            data: [{ content: "An answer", type: "text" }],
+          }),
+          id: createSafeId<"chatMessage">(),
+          role: "assistant",
+          threadId,
+          userId,
+          workspaceId: null,
+        });
+      };
+
+      const changeHistory = async ({ threadId }: Fixture) => {
+        await db
+          .update(chatMessages)
+          .set({
+            content: toPersistedChatMessageContentV3({
+              data: [{ content: "An answer, changed", type: "text" }],
+            }),
+          })
+          .where(eq(chatMessages.threadId, threadId));
+      };
+
+      /** The message's text, its turns and what the queue holds of it. */
+      const stateOf = async (
+        { threadId }: Fixture,
+        id: SafeId<"chatMessage">,
+      ) => ({
+        hold: await holdOf(threadId),
+        queued: (await waitsOf(threadId)).map((row) => row.id),
+        sent: (
+          await db
+            .select({ content: chatMessages.content })
+            .from(chatMessages)
+            .where(eq(chatMessages.id, id))
+        ).map(({ content }) => content.data),
+        turns: (
+          await db
+            .select({ userMessageId: chatTurns.userMessageId })
+            .from(chatTurns)
+            .where(eq(chatTurns.threadId, threadId))
+        ).map(({ userMessageId }) => userMessageId),
+      });
+
+      type ChangedCase = {
+        change: string;
+        runsOn: ChatRunTarget;
+        /** Commits after the send read the chat, before it is accepted. */
+        between: (fixture: Fixture) => Promise<void>;
+        /** What the member does between the two tries. */
+        afterRefusal?: (
+          fixture: Fixture,
+          id: SafeId<"chatMessage">,
+        ) => Promise<void>;
+        /** Where each try places the message. */
+        placed: ChatRunTarget[];
+        text: string | null;
+      };
+      const FULL_AUTO: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const CASES: ChangedCase[] = [
+        {
+          change: "a changed answer",
+          runsOn: CHAT_CLOUD_RUN_TARGET,
+          between: changeHistory,
+          placed: [CHAT_CLOUD_RUN_TARGET, CHAT_CLOUD_RUN_TARGET],
+          text: "next",
+        },
+        {
+          change: "sharing the chat",
+          runsOn: CHAT_CLOUD_RUN_TARGET,
+          between: async (fixture) => {
+            await db.insert(chatThreadShares).values({
+              id: createSafeId<"chatThreadShare">(),
+              organizationId: fixture.organizationId,
+              threadId: fixture.threadId,
+              targetKind: "member",
+              userId: await colleagueOf(fixture),
+              role: "cowork",
+              invitedByUserId: fixture.userId,
+            });
+          },
+          placed: [CHAT_CLOUD_RUN_TARGET, CHAT_CLOUD_RUN_TARGET],
+          text: "next",
+        },
+        {
+          change: "a changed answer and a lowered level",
+          runsOn: FULL_AUTO,
+          between: async (fixture) => {
+            await changeHistory(fixture);
+            await moveThread(fixture.threadId, CODEX);
+          },
+          placed: [FULL_AUTO, CODEX],
+          text: "next",
+        },
+        {
+          change: "a changed answer and a raised level",
+          runsOn: CODEX,
+          between: async (fixture) => {
+            await changeHistory(fixture);
+            await moveThread(fixture.threadId, FULL_AUTO);
+          },
+          // Never above the level the message was accepted at.
+          placed: [CODEX, CODEX],
+          text: "next",
+        },
+        {
+          change: "a changed answer, and the member edits the message",
+          runsOn: CHAT_CLOUD_RUN_TARGET,
+          between: changeHistory,
+          afterRefusal: async ({ threadId }, id) => {
+            await withAggregateTransaction(db, async (tx) => {
+              await lockChatThreadForTurnOnTx({ threadId, tx });
+              expect(
+                await replaceQueuedChatMessageOnTx({
+                  expectedRevision: 0,
+                  id,
+                  send: {
+                    sendMode: CHAT_SEND_MODE.rawOverride,
+                    message: {
+                      id,
+                      role: "user",
+                      parts: [{ type: "text", content: "next, edited" }],
+                    },
+                  },
+                  threadId,
+                  tx,
+                }),
+              ).toMatchObject({ type: "changed" });
+            });
+          },
+          placed: [CHAT_CLOUD_RUN_TARGET, CHAT_CLOUD_RUN_TARGET],
+          text: "next, edited",
+        },
+        {
+          change: "a changed answer, and the member removes the message",
+          runsOn: CHAT_CLOUD_RUN_TARGET,
+          between: changeHistory,
+          afterRefusal: async ({ organizationId, threadId }, id) => {
+            await withAggregateTransaction(db, async (tx) => {
+              await shareLegalHoldFences({
+                tx,
+                organizationIds: [organizationId],
+              });
+              await lockChatThreadForTurnOnTx({ threadId, tx });
+              expect(
+                await withdrawQueuedChatMessageOnTx({
+                  filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+                  id,
+                  organizationId,
+                  revision: 0,
+                  threadId,
+                  tx,
+                }),
+              ).toMatchObject({ type: "withdrawn" });
+            });
+          },
+          placed: [CHAT_CLOUD_RUN_TARGET],
+          text: null,
+        },
+      ];
+
+      test.each(CASES)(
+        "stays queued without a hold after $change, and the next sweep goes by the chat as it is then",
+        async ({ afterRefusal, between, placed, runsOn, text }) => {
+          const fixture = await seedThread(runsOn);
+          const now = await dbTime();
+          const control = createDesktopRunnerControl({
+            db,
+            doorbell: createLocalDoorbell(),
+            now: () => now,
+            requestFolderDiff: async () => await Promise.resolve(null),
+          });
+          const tries: { answer: unknown; placed: unknown }[] = [];
+          let changed = false;
+          const sendMessage = createSendMessage({
+            announceCommentsChange: () => undefined,
+            compactMessagesForContext: async ({ messages }) =>
+              await Promise.resolve({ messages, notice: null }),
+            createRefRegistry: createChatRefRegistry,
+            flushSearchRepairs: async () => undefined,
+            loadExternalMcpTools: async () => {
+              const close = async () => undefined;
+              return await Promise.resolve({
+                close,
+                connectors: [],
+                source: createStellaMcpToolSource({
+                  accounts: new Map(),
+                  closeClients: close,
+                  sourceTools: {},
+                }),
+                tools: asTestConnectorTools({}),
+              });
+            },
+            loadLocalRunMcpTools: async () =>
+              await Promise.resolve(
+                Result.ok({ skillTools: [], stellaTools: new Set<string>() }),
+              ),
+            loadWebSearchProviders: async () =>
+              await Promise.resolve({
+                urlFetcher: null,
+                webSearchProvider: null,
+              }),
+            localRunRuntime: { control, runBell: createLocalRunBell() },
+            rollbackSideEffects: rollbackUnpersistedChatSideEffects,
+            // The send has read the chat; its acceptance comes next.
+            startAdmission: async (options) => {
+              if (!changed) {
+                changed = true;
+                await between(fixture);
+              }
+              return await startExecutionAdmission(options);
+            },
+            streamResponse: streamChatMock,
+            uploadMessageFiles: uploadMessageFilesWithRollback,
+          });
+          const drainer = createChatQueueDrainer({
+            send: async (context) => {
+              const answer = await sendMessage.handler({
+                ...context,
+                getOrgAISettings: createTestOrgAISettingsGetter({
+                  orgAIConfig,
+                }),
+              });
+              tries.push({
+                answer,
+                placed: context.session.serverStartedTurn?.placement.runTarget,
+              });
+              return answer;
+            },
+            routeLocalRun: async ({ owner, target }) =>
+              await routeLocalRun({ control, owner, target }),
+            readMemberRunners: async (owner) =>
+              await control.readMemberRunners({ owner }),
+            signal: new AbortController().signal,
+          });
+          try {
+            await storeAnswer(fixture);
+            await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+            const id = await enqueue(fixture, undefined);
+
+            await drainer.sweep();
+            expect(tries.at(0)?.answer).toMatchObject({
+              code: 409,
+              response: { code: CHAT_HISTORY_CHANGED_ERROR_CODE },
+            });
+            expect(await stateOf(fixture, id)).toEqual({
+              hold: undefined,
+              queued: [id],
+              sent: [],
+              turns: [],
+            });
+
+            await afterRefusal?.(fixture, id);
+            await drainer.sweep();
+            await drainer.sweep();
+            expect(await stateOf(fixture, id)).toEqual({
+              hold: undefined,
+              queued: [],
+              sent: text === null ? [] : [[{ type: "text", content: text }]],
+              turns: text === null ? [] : [id],
+            });
+            expect(tries.map((attempt) => attempt.placed)).toEqual(placed);
+          } finally {
+            await streamChatMock.settleRuns();
+            await fixture.cleanUp();
+            await db.delete(user).where(inArray(user.id, colleagues.splice(0)));
+          }
+        },
+      );
     });
   });
 }

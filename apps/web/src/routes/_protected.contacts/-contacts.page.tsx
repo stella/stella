@@ -11,7 +11,6 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   createColumnHelper,
   createCoreRowModel,
-  flexRender,
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
@@ -36,13 +35,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
+  ArrowRightIcon,
   BuildingIcon,
   DownloadIcon,
-  ExternalLinkIcon,
   PlusIcon,
   UploadIcon,
   UserIcon,
@@ -68,6 +68,7 @@ import { EmptyScreen } from "@/components/empty-screen";
 import { ContactsPreview } from "@/components/empty-screen-scenes";
 import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSharedFlight, useSingleFlight } from "@/hooks/use-single-flight";
@@ -351,7 +352,7 @@ export function ContactsPage() {
                   />
                 }
               >
-                <ExternalLinkIcon />
+                <DirectionalIcon icon={ArrowRightIcon} />
                 <span className="@max-xl/selection:sr-only">
                   {t("common.open")}
                 </span>
@@ -730,7 +731,7 @@ const ContactTableRow = ({
               stopsRowClick ? (event) => event.stopPropagation() : undefined
             }
           >
-            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+            {drawColumnPart(cell.column.columnDef.cell, cell.getContext())}
           </TableCell>
         );
       })}

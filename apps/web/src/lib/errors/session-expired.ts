@@ -3,6 +3,7 @@ import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry
 import { getCoreTranslator } from "@/i18n/translator";
 import { isChoosingOrganization } from "@/lib/account/page-document";
 import { pageNotices } from "@/lib/account/page-notices";
+import type { PageNotice } from "@/lib/account/page-notices";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { getOauthHashFragment } from "@/lib/oauth-provider";
@@ -49,16 +50,53 @@ const openSignIn = () => {
   openIsolatedWindow(`/auth?redirectTo=${encodeURIComponent(path)}`);
 };
 
-/**
- * Shows the one notice for every failure of an expired session and answers
- * whether it did, so the caller drops its own toast. The page is left alone:
- * nothing navigates and nothing runs again, the person decides when to save.
- */
 export const isOrganizationSignInRequired = (error: unknown): boolean =>
   (APIError.is(error) || AuthClientError.is(error)) &&
   error.status === 403 &&
   error.code === ORGANIZATION_SIGN_IN_REQUIRED_CODE;
 
+// The notice shown before anything on the page had failed.
+let toldEarly: PageNotice | null = null;
+
+/** The same notice before anything on the page has failed; one that is
+ *  already there stays. */
+export const tellSessionEnded = (): void => {
+  if (
+    !isSessionExpected ||
+    pageNotices.getState().expired !== null ||
+    isAuthFlowPathname(window.location.pathname) ||
+    isChoosingOrganization()
+  ) {
+    return;
+  }
+  showExpiredNotice();
+  toldEarly = pageNotices.getState().expired;
+};
+
+/** The server took the session after all: only that early notice goes. */
+export const takeBackSessionEnded = (): void => {
+  if (pageNotices.getState().expired === toldEarly) {
+    closeSessionExpiredNotice();
+  }
+};
+
+const showExpiredNotice = () => {
+  const t = getCoreTranslator();
+  pageNotices.setState({
+    expired: {
+      compact: true,
+      title: t("session.expired"),
+      description: t("session.expiredDescription"),
+      action: { label: t("session.signIn"), onClick: openSignIn },
+    },
+  });
+};
+
+/**
+ * Shows the one notice for every failure of an expired session and answers
+ * whether it did, so the caller drops its own toast. The page is left alone:
+ * nothing navigates and nothing runs again, the person decides when to save.
+ */
 export const notifySessionExpired = (error: unknown): boolean => {
   const needsAnotherSignIn = isOrganizationSignInRequired(error);
   if (
@@ -72,26 +110,24 @@ export const notifySessionExpired = (error: unknown): boolean => {
   if (!needsAnotherSignIn && APIError.is(error) && isChoosingOrganization()) {
     return true;
   }
+  if (!needsAnotherSignIn) {
+    showExpiredNotice();
+    return true;
+  }
   const t = getCoreTranslator();
   pageNotices.setState({
     expired: {
-      compact: !needsAnotherSignIn,
-      title: needsAnotherSignIn
-        ? t("session.sso.different")
-        : t("session.expired"),
-      description: needsAnotherSignIn
-        ? undefined
-        : t("session.expiredDescription"),
+      compact: false,
+      title: t("session.sso.different"),
+      description: undefined,
       action: {
         label: t("session.signIn"),
-        onClick: needsAnotherSignIn
-          ? () =>
-              openAnotherSignIn(
-                window.location.pathname +
-                  window.location.search +
-                  window.location.hash,
-              )
-          : openSignIn,
+        onClick: () =>
+          openAnotherSignIn(
+            window.location.pathname +
+              window.location.search +
+              window.location.hash,
+          ),
       },
     },
   });

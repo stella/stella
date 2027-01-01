@@ -1154,7 +1154,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "create"],
-    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused when another document type has the name, and once the organization holds the maximum number of document types.",
+    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused when another document type has or had the name, and once the organization holds the maximum number of document types.",
     "name": "capability:document-types.create",
     "title": "document-types.create"
   },
@@ -1168,7 +1168,7 @@
   {
     "access": "read",
     "command": ["capability", "document-types", "list"],
-    "description": "List the organization's document types in display order, each with its id, immutable key, label, and sort order. The starter taxonomy is seeded when the organization is created, so this only ever reads. The list is bounded and returned whole rather than paginated.",
+    "description": "List the organization's document types in display order, each with its id, immutable key, label, former names (documents may still carry one), and sort order. The starter taxonomy is seeded when the organization is created, so this only ever reads. The list is bounded and returned whole rather than paginated.",
     "name": "capability:document-types.list",
     "title": "document-types.list"
   },
@@ -1182,7 +1182,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "update"],
-    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder. Refused when another document type has the name.",
+    "description": "Rename one document type. The key is immutable, and the display order is set through document-types.reorder. The type keeps its former names, so documents classified under them still belong to it. Refused when another document type has or had the name, and when the type has no room for one more former name.",
     "name": "capability:document-types.update",
     "title": "document-types.update"
   },
@@ -3430,6 +3430,41 @@
     "description": "Search the active organization across the matters you can open, by text and filters: matters, result types, editors, file types and an update date range. A search needs a query or at least one filter besides matters. Pass `cursor` from `nextCursor` for the next page. Assistant chat results need the `stella:chat` scope.",
     "name": "capability:search.results.list",
     "title": "search.results.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-archive"],
+    "description": "Archive an operating settlement account so it cannot be selected on new drafts. Issued invoices keep their snapshotted settlement coordinates.",
+    "name": "capability:seller-profiles.accounts.archive",
+    "title": "seller-profiles.accounts.archive"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-create"],
+    "description": "Create an operating settlement account for an active issuer profile. The first active account for a currency becomes the default for that currency.",
+    "name": "capability:seller-profiles.accounts.create",
+    "title": "seller-profiles.accounts.create"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-default-update"],
+    "description": "Make one active operating settlement account the default for its seller profile and currency.",
+    "name": "capability:seller-profiles.accounts.default.update",
+    "title": "seller-profiles.accounts.default.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "seller-profiles", "accounts-list"],
+    "description": "List active operating settlement accounts for an issuer profile, newest first, with cursor pagination.",
+    "name": "capability:seller-profiles.accounts.list",
+    "title": "seller-profiles.accounts.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-update"],
+    "description": "Update an active operating settlement account for an issuer profile. Editing an account never alters coordinates already snapshotted onto issued invoices.",
+    "name": "capability:seller-profiles.accounts.update",
+    "title": "seller-profiles.accounts.update"
   },
   {
     "access": "write",

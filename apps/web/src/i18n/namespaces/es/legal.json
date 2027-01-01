@@ -994,7 +994,7 @@
         "pointsTitle": "¿Qué debe contener la respuesta?",
         "readAnswerWithSkill": "Leer la respuesta con la habilidad",
         "readAnswerWithoutSkill": "Leer la respuesta sin la habilidad",
-        "refusedLegalHold": "Este asunto está sujeto a una retención legal y no se puede usar en una prueba.",
+        "refusedLegalHold": "Este asunto está protegido contra la eliminación y no se puede usar en una prueba.",
         "refusedMatterDeleting": "Este asunto se está eliminando. Elige otro.",
         "refusedNotMember": "No eres miembro de este asunto. Pide que te añadan o elige otro.",
         "refusedSkillElsewhere": "Esta habilidad solo se puede usar en otro asunto o para otro cliente. Elige un asunto en el que se aplique.",

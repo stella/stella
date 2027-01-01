@@ -41,6 +41,12 @@ pub(super) fn create_directory(path: &Path) -> io::Result<()> {
   Ok(())
 }
 
+pub(super) fn entries(path: &Path) -> io::Result<super::PrivateEntries> {
+  let _pinned = Parent::at(&path.join(".directory-check"))?;
+  let entries = fs::read_dir(path)?;
+  Ok(Box::new(entries.map(|entry| Ok(entry?.file_name()))))
+}
+
 pub(super) struct Parent {
   path: PathBuf,
   // Denying delete sharing pins every ancestor while an operation uses paths.
@@ -207,6 +213,22 @@ impl Parent {
 
   pub(super) fn link_to(&self, destination: &Self) -> io::Result<()> {
     fs::hard_link(&self.path, &destination.path)
+  }
+
+  pub(super) fn metadata_no_follow(&self) -> io::Result<fs::Metadata> {
+    use std::os::windows::fs::MetadataExt;
+    let metadata = fs::symlink_metadata(&self.path)?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+      return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    Ok(metadata)
+  }
+
+  pub(super) fn unlink(&self, kind: super::EntryKind) -> io::Result<()> {
+    match kind {
+      super::EntryKind::File => fs::remove_file(&self.path),
+      super::EntryKind::EmptyDirectory => fs::remove_dir(&self.path),
+    }
   }
 
   pub(super) fn remove(&self) -> io::Result<()> {

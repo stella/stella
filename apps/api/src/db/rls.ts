@@ -595,7 +595,8 @@ const chatTurnReadCheck = sql`(
 // (`chat-queue-store.ts`). The rows prove their tenant columns match the
 // thread, with the thread's embedded-data scope, as turns do.
 const chatQueueScopeCheck = (
-  table: "chat_queued_messages" | "chat_queue_holds",
+  table:
+    "chat_queued_messages" | "chat_kept_queued_messages" | "chat_queue_holds",
   { insert }: { insert: boolean },
 ) => sql`(
   ${insert ? sql`${userCheck} AND` : sql``}
@@ -3232,6 +3233,26 @@ export const chatQueuedMessagePolicies = () => [
   }),
 ];
 
+/** Whoever may write the thread adds what leaves its queue, whoever queued it,
+ *  under the thread's organization and matter, and finds it again by id; none
+ *  of them changes or deletes it. */
+export const chatKeptQueuedMessagePolicies = () => [
+  p.pgPolicy("chat_kept_queued_message_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadWriteCheck(
+      sql`chat_kept_queued_messages.thread_id`,
+    ),
+  }),
+  p.pgPolicy("chat_kept_queued_message_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatQueueScopeCheck("chat_kept_queued_messages", {
+      insert: false,
+    }),
+  }),
+];
+
 const queueHoldScopeCheck = chatQueueScopeCheck("chat_queue_holds", {
   insert: false,
 });
@@ -3817,6 +3838,22 @@ export const sellerProfileOwnerReadPolicy = () =>
     to: "public",
     using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.seller_profiles'::regclass)`,
   });
+
+const SETTLEMENT_ACCOUNTS_OWNER = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.settlement_accounts'::regclass)`;
+
+// Online backfill from seller_profiles runs as the table owner under FORCE RLS.
+export const settlementAccountOwnerBackfillPolicies = () => [
+  p.pgPolicy("settlement_accounts_owner_select", {
+    for: "select",
+    to: "public",
+    using: SETTLEMENT_ACCOUNTS_OWNER,
+  }),
+  p.pgPolicy("settlement_accounts_owner_backfill_insert", {
+    for: "insert",
+    to: "public",
+    withCheck: SETTLEMENT_ACCOUNTS_OWNER,
+  }),
+];
 
 // The deduction guard counts every deduction of an advance, and an invoice link
 // prints them; both run as the table owner. Only the owner gains SELECT.

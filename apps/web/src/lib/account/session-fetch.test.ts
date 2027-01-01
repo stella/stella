@@ -20,6 +20,7 @@ import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
 import { claimPage, setPageHost } from "@/lib/account/page-document";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import {
+  isStoredSessionGone,
   pageMoveFetch,
   sessionChangeFetch,
   sessionFetch,
@@ -455,6 +456,48 @@ test.each(["with Web Locks", "on plain HTTP"])(
     } finally {
       restoreRealTimers();
     }
+  },
+);
+
+test.each(["with Web Locks", "on plain HTTP"])(
+  "whether the session is gone is asked after a change under way, %s",
+  async (origin) => {
+    if (origin === "with Web Locks") {
+      installWebLocks();
+    }
+    openPageOf(ADA);
+    const change = Promise.withResolvers<Response>();
+    let reads = 0;
+    let isStored = false;
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        if (pathOf(input) === "/change") {
+          return await change.promise;
+        }
+        reads += 1;
+        return Response.json(
+          null,
+          isStored ? undefined : { headers: { [SESSION_REFUSED_HEADER]: "1" } },
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const changed = sessionChangeFetch(`${ORIGIN}/change`, {
+      method: "POST",
+      timeout: TIMEOUT,
+    });
+    const gone = isStoredSessionGone();
+    for (let step = 0; step < 50; step += 1) {
+      await Promise.resolve();
+    }
+    expect(reads).toBe(0);
+
+    isStored = true;
+    change.resolve(Response.json({}));
+    await changed;
+    expect(await gone).toBe(false);
+    isStored = false;
+    expect(await isStoredSessionGone()).toBe(true);
   },
 );
 

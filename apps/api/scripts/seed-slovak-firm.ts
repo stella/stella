@@ -22,6 +22,7 @@ import {
   rateEntries,
   rateTables,
   sellerProfiles,
+  settlementAccounts,
   timeEntries,
   timeTimers,
   vatRates,
@@ -122,6 +123,23 @@ export const persistSlovakFirmSeed = async (
       set: { invoiceLanguage: "sk" },
     });
   await tx.insert(sellerProfiles).values(fixture.seller).onConflictDoNothing();
+  if (fixture.seller.iban) {
+    await tx
+      .insert(settlementAccounts)
+      .values({
+        id: seedId<"settlementAccount">("sk-settlement-account-default"),
+        organizationId,
+        sellerProfileId: fixture.seller.id,
+        label: "Operating account",
+        currency: fixture.seller.defaultCurrency,
+        scheme: "iban",
+        iban: fixture.seller.iban.replaceAll(/\s/gu, "").toUpperCase(),
+        bic: fixture.seller.bic,
+        accountNumber: null,
+        isDefault: true,
+      })
+      .onConflictDoNothing();
+  }
   for (const client of fixture.clients) {
     await tx.insert(contacts).values(client).onConflictDoNothing();
   }

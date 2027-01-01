@@ -1,0 +1,19 @@
+{
+  "id": "no-thinned-neutral",
+  "type": "changed-lines",
+  "expiresAt": "2027-01-07T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-thinned-neutral/no-thinned-neutral",
+    "apps",
+    "packages"
+  ]
+}

@@ -67,6 +67,11 @@ export const QUEUED_MESSAGE_FILES_ON_REMOVE = {
 export type QueuedMessageFilesOnRemove =
   (typeof QUEUED_MESSAGE_FILES_ON_REMOVE)[keyof typeof QUEUED_MESSAGE_FILES_ON_REMOVE];
 
+export const QUEUED_MESSAGE_FILES_ON_REMOVE_VALUES = [
+  QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+  QUEUED_MESSAGE_FILES_ON_REMOVE.keep,
+] as const satisfies readonly QueuedMessageFilesOnRemove[];
+
 /** Error codes the queue's routes answer with. */
 export const CHAT_QUEUE_ERROR_CODE = {
   /** The thread already holds `CHAT_QUEUE_LIMIT` queued messages. */

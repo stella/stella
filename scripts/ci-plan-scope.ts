@@ -930,6 +930,7 @@ const DESKTOP_RUST_INPUTS = [
   "packages/text-normalize/src/arabic.ts",
   "packages/text-normalize/src/ascii-fold-table.ts",
   "packages/text-normalize/src/ascii-fold.ts",
+  "packages/text-normalize/src/court-words.ts",
   "packages/text-normalize/src/diacritics.ts",
   "packages/text-normalize/src/escape-regexp.ts",
   "packages/text-normalize/src/index.ts",
@@ -947,6 +948,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/ci/install-signing-test-certs.ps1",
   "scripts/ci/remove-signing-test-certs.ps1",
   "scripts/ci/smoke-desktop-transport.sh",
+  "scripts/ci/test-windows-desktop-paths.sh",
   "scripts/ci/test-windows-primitives.sh",
   "scripts/ci/vulkan-sdk.sh",
   "scripts/env-dependency-readers.ts",
@@ -1949,12 +1951,23 @@ export const OUTPUT_RULES = {
         changesWindowsCli(scope) ||
           scope.p([
             ...WINDOWS_INSTALLER_INPUTS,
+            "*.ps1",
+            "scripts/ci/check-powershell-scripts.ts",
             "packages/scripts/*",
             "packages/portable-path/*",
             "apps/api/scripts/lib/compiler-input-stamp*.ts",
             // The agent's process tree on Windows, which only runs there.
             "packages/agent-engine/src/harness/process-tree.ts",
             "packages/agent-engine/src/harness/windows-process-job*.ts",
+            // The paths an approval names and compares.
+            "packages/agent-engine/src/harness/approval-paths*.ts",
+            "packages/agent-engine/src/harness/step-output.ts",
+            "packages/agent-engine/src/harness/acp/tool-calls.ts",
+            "packages/agent-engine/src/harness/acp/turn.ts",
+            "packages/agent-engine/src/harness/claude-code/turn.ts",
+            "packages/agent-engine/src/harness/codex/turn.ts",
+            "packages/api-contract/src/chat-local-run-approval-paths.ts",
+            "packages/api-contract/src/chat-local-run-shown-text.ts",
             // The folders the pinned Codex reports there.
             "packages/agent-engine/scripts/fake-codex-app-server.ts",
             "packages/agent-engine/src/harness/codex/adapter.ts",

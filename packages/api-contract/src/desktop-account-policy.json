@@ -3,7 +3,7 @@
   "credentialLifetimeSeconds": 2592000,
   "rotationIntervalSeconds": 30,
   "clockSkewSeconds": 300,
-  "linkProtocol": 7,
+  "linkProtocol": 8,
   "credentialRefusedMessage": "Reconnect desktop to your account",
   "errorCodes": {
     "roleForbidden": "desktop_role_forbidden",

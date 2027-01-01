@@ -70,6 +70,31 @@ describe("interpretDecisionQuery", () => {
     );
   });
 
+  test("a dropped function word leaves spaced letters as they were typed", () => {
+    const { droppedFunctionWords, queryUsed } = interpret(
+      request({ query: "dluh na  x y z q" }),
+    );
+    expect(droppedFunctionWords).toEqual(["na"]);
+    expect(queryUsed).toBe("dluh  x y z q");
+    // Both readings are still asked, as they were of the original.
+    const clause = corpusFreeTextClause(queryUsed);
+    expect(clause).toContain('"x" AND "y" AND "z" AND "q"');
+    expect(clause).toContain('"xyzq"');
+    expect(clauseOf(request({ query: queryUsed }))).toBe(
+      clauseOf(request({ query: "dluh na  x y z q" })),
+    );
+    // And reading the reported query again changes nothing.
+    expect(interpret(request({ query: queryUsed })).queryUsed).toBe(queryUsed);
+  });
+
+  test("a dropped function word leaves a spaced phrase as it was typed", () => {
+    const { queryUsed } = interpret(
+      request({ query: 'dluh na "x y z q" pro  r o z h o d n u t í' }),
+    );
+    expect(queryUsed).toBe('dluh  "x y z q"  r o z h o d n u t í');
+    expect(interpret(request({ query: queryUsed })).queryUsed).toBe(queryUsed);
+  });
+
   test("strict requires every word, and reports the query untouched", () => {
     const body = request({ strict: true });
     const { droppedFunctionWords, queryUsed } = interpret(body);

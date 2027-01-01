@@ -523,12 +523,8 @@ describe("opening runs for a files table", () => {
               docTypeGate: {
                 propertyId,
                 label,
-                condition: {
-                  type: "compare",
-                  left: { type: "property", propertyId },
-                  op: "eq",
-                  right: { type: "literal", value: label },
-                },
+                columnLabels: new Map(),
+                types: [],
               },
               projection: PLAYBOOK_RUN_PROJECTION.COLUMNS,
             }),
@@ -591,6 +587,40 @@ describe("opening runs for a files table", () => {
           .set(original)
           .where(eq(fields.id, ids.fileFieldA1));
       }
+    });
+
+    test("a document classified while the run opens is not yet classified for it", async () => {
+      const definitionId = await seedPlaybookDefinition();
+      const result = await asMember(async (tx) => {
+        // The names are read before the document gets its own.
+        const readsNamesEarly = new Proxy(tx, {
+          get: (target, key): unknown =>
+            key === "selectDistinct"
+              ? () => ({
+                  from: () => ({ where: () => ({ limit: async () => [] }) }),
+                })
+              : Reflect.get(target, key, target),
+        });
+        return await createPlaybookTableRuns({
+          tx: readsNamesEarly,
+          workspaceId: ids.wsA1,
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+          playbook: pinnedPlaybook(definitionId),
+          docTypeGate: {
+            propertyId: ids.propertyA1,
+            label: "a1",
+            columnLabels: new Map(),
+            types: [],
+          },
+          projection: PLAYBOOK_RUN_PROJECTION.COLUMNS,
+        });
+      });
+      expect(result).toMatchObject({
+        runs: [],
+        skippedUnclassifiedCount: 1,
+        skippedTypeMismatchCount: 0,
+      });
     });
 
     test("a column run opens only for the file the columns read", async () => {

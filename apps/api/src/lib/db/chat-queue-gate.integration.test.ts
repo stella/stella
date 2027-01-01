@@ -53,6 +53,7 @@ import { unwrapStatus } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { storedChatRunTarget } from "@/api/lib/chat/run-target";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   admitMemberMessageOnTx,
   type ChatQueueHoldWrite,
@@ -63,12 +64,13 @@ import {
   readDrainableChatQueueHeadOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
   releaseQueueForMessageOnTx,
-  removeQueuedChatMessageOnTx,
   resumeChatQueueOnTx,
   takeQueuedChatMessageOnTx,
+  withdrawQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { readComputerAwayThreadsOfSenderOnTx } from "@/api/lib/db/chat-queue-system";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -1460,16 +1462,19 @@ const applyToBoth = async (
       if (message === undefined) {
         return;
       }
-      const removed = await asMember(
-        async (tx) =>
-          await removeQueuedChatMessageOnTx({
-            id: message.id,
-            revision: message.revision,
-            threadId,
-            tx,
-          }),
-      );
-      expect(removed.type).toBe("removed");
+      const removed = await asMember(async (tx) => {
+        await shareLegalHoldFences({ tx, organizationIds: [ids.orgA] });
+        await lockChatThreadForTurnOnTx({ threadId, tx });
+        return await withdrawQueuedChatMessageOnTx({
+          filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+          id: message.id,
+          organizationId: ids.orgA,
+          revision: message.revision,
+          threadId,
+          tx,
+        });
+      });
+      expect(removed.type).toBe("withdrawn");
       model.queue = model.queue.filter((other) => other !== message);
       return;
     }

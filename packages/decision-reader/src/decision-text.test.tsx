@@ -2675,6 +2675,7 @@ describe("the sentence a decision opens with", () => {
           <p>
             <InlineContent
               activeMatchIndex={-1}
+              storedBlock={undefined}
               anchors={anchors}
               inlines={inlines}
               pieceId="lead"

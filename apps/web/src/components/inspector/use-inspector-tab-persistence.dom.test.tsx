@@ -114,6 +114,20 @@ describe("reserving the inspector pane while tabs restore", () => {
     expect(minimized).toBe(false);
   });
 
+  test("reserves the saved pane from the first render of a known owner", () => {
+    persistOpenChat();
+    assignUserStorage(scope.userId);
+    // What each render sees, the ones no frame is painted from included.
+    const standsOpen: boolean[] = [];
+    renderHook(() => {
+      const isReserved = useInspectorTabPersistence(scope);
+      const holdsTabs = useInspectorTabsStore(({ tabs }) => tabs.length > 0);
+      standsOpen.push(isReserved || holdsTabs);
+    });
+    expect(useInspectorTabsStore.getState().tabs).toHaveLength(1);
+    expect(new Set(standsOpen)).toEqual(new Set([true]));
+  });
+
   test("both frames agree on a restore an earlier page load never settled", () => {
     persistOpenChat();
     // This page load restores the tab and marks the restore as unsettled.

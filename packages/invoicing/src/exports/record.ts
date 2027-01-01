@@ -62,6 +62,9 @@ export type InvoiceExportSeller = InvoiceParty & {
   iban?: string;
   bic?: string;
   accountNumber?: string;
+  sortCode?: string;
+  routingNumber?: string;
+  bankName?: string;
   /** The currency the seller keeps its books in. */
   homeCurrency: string;
 };

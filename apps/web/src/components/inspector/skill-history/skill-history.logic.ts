@@ -260,6 +260,22 @@ export const shownSkillState = ({
 }: ShownSkillStateOptions): SkillState =>
   hasChanges ? shownSkillCopy({ access, lookAtDraft }) : "draft";
 
+/** `only`: one copy is open to the person, so there is none to tell apart. */
+export type SkillReading = SkillState | "only";
+
+/**
+ * Which copy of a skill a person reads. Editors have the working copy alone;
+ * everyone else has two copies while something is unpublished.
+ */
+export const skillReading = ({
+  access,
+  hasChanges,
+  lookAtDraft,
+}: ShownSkillStateOptions): SkillReading =>
+  hasChanges && access !== "content"
+    ? shownSkillCopy({ access, lookAtDraft })
+    : "only";
+
 type OrganizationMember = {
   userId: string;
   user: { name?: string | null | undefined; email: string };

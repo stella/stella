@@ -1,0 +1,8 @@
+[
+  {
+    "rule": "template-classes/text-scale",
+    "file": "apps/landing/src/components/HomePage.astro",
+    "count": 1,
+    "reason": "Legacy Astro template utility predating UI style ownership adoption."
+  }
+]

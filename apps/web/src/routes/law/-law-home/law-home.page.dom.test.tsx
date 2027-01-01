@@ -89,7 +89,8 @@ afterAll(async () => {
 type LawHomeState = {
   history: "none" | "one-search" | "unread";
   reader?: "member" | "visitor" | "unknown";
-  shelf: "acts" | "empty" | "failed" | "failed-refresh" | "unread";
+  shelf:
+    "acts" | "empty" | "failed" | "failed-refresh" | "unavailable" | "unread";
 };
 
 const historyKey = lawHistoryKeys.list({
@@ -160,6 +161,11 @@ const mount = async ({ history, reader = "member", shelf }: LawHomeState) => {
       },
     });
     expect(await rejectionOf(failed)).toBeInstanceOf(TypeError);
+  } else if (shelf === "unavailable") {
+    client.setQueryData(queryKey, {
+      ...EMPTY_SHELF,
+      unavailableReason: "read_failed",
+    });
   } else if (shelf !== "unread") {
     client.setQueryData(queryKey, shelf === "acts" ? SHELF : EMPTY_SHELF);
   }
@@ -303,7 +309,11 @@ test("holds the signals' place while they load", async () => {
   ).toBeTruthy();
 });
 
-test.each([{ shelf: "failed" }, { shelf: "failed-refresh" }] as const)(
+test.each([
+  { shelf: "failed" },
+  { shelf: "failed-refresh" },
+  { shelf: "unavailable" },
+] as const)(
   "a read of the law's changes that fails says so: $shelf",
   async ({ shelf }) => {
     const { columns } = await mount({ history: "none", shelf });

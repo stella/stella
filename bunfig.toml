@@ -25,6 +25,7 @@ minimumReleaseAgeExcludes = [
   # release cadence and would otherwise be blocked on every publish cycle.
   # Permanent exclusions record their original introduction for auditability.
   "@stll/oxlint-config", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
+  "@stll/oxlint-plugin", # quarantine-excluded-since: 2026-12-31T00:00:00.000Z
   "@stll/typescript-config", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
   "@stll/aho-corasick", # quarantine-excluded-since: 2026-10-17T16:30:00.000Z
   "@stll/aho-corasick-darwin-arm64", # quarantine-excluded-since: 2026-10-17T16:30:00.000Z
@@ -84,12 +85,13 @@ minimumReleaseAgeExcludes = [
   "@stll/stdnum-win32-x64-msvc", # quarantine-excluded-since: 2026-07-26T19:50:26.000Z
   "@stll/text-search", # quarantine-excluded-since: 2026-10-14T16:29:50.763Z
   "@stll/text-search-wasm", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
-  # zbus 5.19.2, zbus 6.10.0 and zvariant 5.15.2, with the crate versions they
+  # zbus 5.19.3, zbus 6.12.0 and zvariant 5.15.2, with the crate versions they
   # require.
-  "cargo:zbus", # quarantine-expires: 2027-01-03T11:10:25.030Z
-  "cargo:zbus_macros", # quarantine-expires: 2027-01-03T11:10:01.942Z
-  "cargo:zbus_utils", # quarantine-expires: 2027-01-03T11:08:10.345Z
-  "cargo:zruntime", # quarantine-expires: 2027-01-01T11:53:00.229Z
+  "cargo:zbus", # quarantine-expires: 2027-01-05T23:03:28.820Z
+  "cargo:zbus_macros", # quarantine-expires: 2027-01-05T23:03:26.858Z
+  "cargo:zbus_utils", # quarantine-expires: 2027-01-05T20:04:30.683Z
+  "cargo:zocket", # quarantine-expires: 2027-01-02T22:40:46.314Z
+  "cargo:zruntime", # quarantine-expires: 2027-01-03T16:09:14.525Z
   "cargo:zvariant", # quarantine-expires: 2027-01-03T11:09:48.879Z
   "cargo:zvariant_utils", # quarantine-expires: 2027-01-03T11:09:40.747Z
   # Darkline 1.8.4, compiled from the commit pinned in

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Block } from "@stll/legal-ast/document-ast";
+import { type Block, projectPlainText } from "@stll/legal-ast/document-ast";
 import {
   section5Filed,
   section5Text,
@@ -578,4 +578,16 @@ test("gaps in governing text cut off by the slice move to otherGaps in readProvi
     anchorId: "par_1~2-odst_1",
     kind: "picture",
   });
+});
+
+test("a statute provision preserves point letters beside spaced emphasis", () => {
+  const text = "Podle lit. a i f i art. 8   p r á v a   stran.";
+  const inlines = [{ type: "text", text }] as const;
+  const statute = czech([
+    heading("sec-1", 2, "Section 1"),
+    { ...paragraph("sec-1-1", text), plainText: projectPlainText(inlines) },
+  ]);
+  expect(extractProvisionText(statute, "sec-1")).toBe(
+    "Section 1\nPodle lit. a i f i art. 8 práva stran.",
+  );
 });

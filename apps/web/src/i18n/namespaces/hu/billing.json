@@ -709,6 +709,28 @@
       "vatPayerHelp": "Az eladó számlái áfát számítanak fel. Kapcsolja ki olyan nyilvántartott személynél, akinek van áfaazonosítója, de nem áfaalany.",
       "vatPayerRequiresVatId": "Adja meg az áfaazonosítót, hogy áfaalanyként állíthasson ki számlát."
     },
+    "settlementAccounts": {
+      "accountType": "Számlatípus",
+      "defaultOption": "Kiállító alapértelmezett számlája",
+      "defaultOptionWithAccount": "Alapértelmezett ({label})",
+      "empty": "Nincs beállított bankszámla.",
+      "invoicePicker": "Elszámolási számla",
+      "label": "Számla elnevezése",
+      "routingNumber": "ABA azonosítószám",
+      "scheme": "Számlaformátum",
+      "schemes": {
+        "ukDomestic": "Egyesült királyságbeli sort code és számla",
+        "usDomestic": "Amerikai ABA és számlaszám"
+      },
+      "setDefault": "Beállítás alapértelmezettként",
+      "sortCode": "Brit bankkód (sort code)",
+      "unavailableOption": "Nem elérhető számla (archivált vagy eltérő pénznemű)",
+      "unavailableWarning": "A kiválasztott elszámolási számla archivált vagy nem egyezik a számla pénznemével. Véglegesítés előtt válasszon másik számlát.",
+      "usAccountTypes": {
+        "checking": "Folyószámla",
+        "savings": "Megtakarítási számla"
+      }
+    },
     "split": {
       "addSplit": "Megosztás hozzáadása",
       "percentValue": "{value}%",

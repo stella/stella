@@ -1,0 +1,5 @@
+{
+  "metric": "cross-handler-imports",
+  "delta": 1,
+  "reason": "The search preview route hands the decision page's own body read to lib/search/preview.ts, so a preview shows the text the page shows; lib may not import the handler itself."
+}

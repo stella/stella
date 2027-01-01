@@ -19,7 +19,7 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ClipboardCopyIcon,
-  ExternalLinkIcon,
+  NewTabIcon,
   PenLineIcon,
   PinIcon,
   PinOffIcon,
@@ -103,7 +103,7 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
         </>
       )}
       <MenuItem onClick={props.onOpenInNewTab}>
-        <ExternalLinkIcon />
+        <NewTabIcon />
         {t("common.openInNewTab")}
       </MenuItem>
       {props.canUpdate && (
@@ -364,7 +364,9 @@ export const useMatterContextMenu = (
 
   const [rename, setRename] = useState<
     { status: "idle" } | { status: "editing"; draft: string }
-  >({ status: "idle" });
+  >({
+    status: "idle",
+  });
 
   const commitRename = () => {
     if (rename.status !== "editing") {

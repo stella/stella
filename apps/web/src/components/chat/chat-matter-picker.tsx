@@ -7,7 +7,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { compareByLocale } from "@stll/collation";
-import { ExternalLinkIcon } from "@stll/ui/icons";
+import { NewTabIcon } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import {
@@ -223,70 +223,75 @@ const MatterCheckboxItem = ({
   checked: boolean;
   matter: Matter;
   onToggle: () => void;
-}) => (
-  <div className="group/matter-row relative">
-    <MenuCheckboxItem
-      aria-keyshortcuts={OPEN_IN_NEW_TAB_KEYS}
-      checked={checked}
-      className={TRUNCATING_ITEM_CLASS}
-      closeOnClick={false}
-      onAuxClick={(event) => {
-        if (event.button === MIDDLE_BUTTON) {
-          openIsolatedWindow(`/workspaces/${matter.id}`);
-        }
-      }}
-      // A keyboard press reaches here as the key's event, so the command
-      // key counts on Enter as on a click.
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey) {
-          openIsolatedWindow(`/workspaces/${matter.id}`);
-          return;
-        }
-        onToggle();
-      }}
-    >
-      <span className="flex min-w-0 items-center gap-2">
-        <MatterIcon className="size-3.5 shrink-0" matter={matter} />
-        <TruncatedText className="flex-1 text-sm" dir="auto">
-          {matter.name}
-        </TruncatedText>
-        {/* The row's own shortcut, drawn on the highlighted row only, so the
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="group/matter-row relative">
+      <MenuCheckboxItem
+        aria-description={t("common.openInNewTab")}
+        aria-keyshortcuts={OPEN_IN_NEW_TAB_KEYS}
+        checked={checked}
+        className={TRUNCATING_ITEM_CLASS}
+        closeOnClick={false}
+        onAuxClick={(event) => {
+          if (event.button === MIDDLE_BUTTON) {
+            openIsolatedWindow(`/workspaces/${matter.id}`);
+          }
+        }}
+        // A keyboard press reaches here as the key's event, so the command
+        // key counts on Enter as on a click.
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey) {
+            openIsolatedWindow(`/workspaces/${matter.id}`);
+            return;
+          }
+          onToggle();
+        }}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <MatterIcon className="size-3.5 shrink-0" matter={matter} />
+          <TruncatedText className="flex-1 text-sm" dir="auto">
+            {matter.name}
+          </TruncatedText>
+          {/* The row's own shortcut, drawn on the highlighted row only, so the
             keyboard way to the new tab is in sight without taking width from
-            every name; the item announces it as its key shortcut. The space
+            every name; the item announces it as its key shortcut and says
+            what it does. The space
             after it is the link's. */}
-        <MenuShortcut
-          aria-hidden
-          className="hidden group-has-data-highlighted/matter-row:inline-flex"
-          keys={["mod", "enter"]}
-        />
-        <span aria-hidden className="size-6 shrink-0" />
-      </span>
-    </MenuCheckboxItem>
-    {/* The matter's own link, beside the item rather than in it: a pointer
+          <MenuShortcut
+            aria-hidden
+            className="hidden group-has-data-highlighted/matter-row:inline-flex"
+            keys={["mod", "enter"]}
+          />
+          <span aria-hidden className="size-6 shrink-0" />
+        </span>
+      </MenuCheckboxItem>
+      {/* The matter's own link, beside the item rather than in it: a pointer
         opens it, middle-clicks it or copies it from its context menu as any
         link. It is no arrow-key stop and is hidden from assistive tech,
         where the item's shortcut opens the same tab. Shown on the row under
         the pointer or keyboard highlight (and on touch), so a long list
         reads as names. No tooltip: its popup would portal pointer events
         through the menu. */}
-    <Link
-      aria-hidden
-      // A press opens the link without focusing it: it is hidden from
-      // assistive tech, so focus never lands on it.
-      onMouseDown={(event) => {
-        event.preventDefault();
-      }}
-      className="text-muted-foreground hover:text-foreground absolute end-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-has-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
-      params={{ workspaceId: matter.id }}
-      rel="noreferrer"
-      tabIndex={-1}
-      target="_blank"
-      to="/workspaces/$workspaceId"
-    >
-      <ExternalLinkIcon aria-hidden className="size-3.5" />
-    </Link>
-  </div>
-);
+      <Link
+        aria-hidden
+        // A press opens the link without focusing it: it is hidden from
+        // assistive tech, so focus never lands on it.
+        onMouseDown={(event) => {
+          event.preventDefault();
+        }}
+        className="text-muted-foreground hover:text-foreground absolute end-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-has-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
+        params={{ workspaceId: matter.id }}
+        rel="noreferrer"
+        tabIndex={-1}
+        target="_blank"
+        to="/workspaces/$workspaceId"
+      >
+        <NewTabIcon aria-hidden className="size-3.5" />
+      </Link>
+    </div>
+  );
+};
 
 export const ChatMatterPicker = ({
   matterIds,

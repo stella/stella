@@ -140,6 +140,10 @@ export const visualRegistry = {
     label: "Chat answer from an earlier version",
     layout: "plain",
   },
+  "chat-version-change": {
+    label: "Chat that goes on with a newer version",
+    layout: "plain",
+  },
   "chat-matter-reads": { label: "Chat matter reads", layout: "plain" },
   "chat-answer-typography": {
     label: "Chat answer typography",

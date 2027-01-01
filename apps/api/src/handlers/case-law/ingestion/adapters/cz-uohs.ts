@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-uohs] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 // parser-output-unchanged: Settle publisher reads after validation without changing parsed decisions.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
@@ -55,7 +56,7 @@ import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerpr
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
 import { createParagraphLineReader } from "@stll/case-law-parsers/document-footnotes";
@@ -69,6 +70,7 @@ import {
 import type { PdfRun } from "@stll/case-law-parsers/pdf-bands";
 import { isRtf, readRtf } from "@stll/case-law-parsers/rtf-reader";
 import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
+// parser-output-unchanged: [cz-uohs] DOCX reads route through the bounded parser brake and propagate brake refusals; parsed decision output is unchanged.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [cz-uohs] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: [cz-uohs] the reconciliation compares a record's listed documents with those its row states; no decision it builds changes.
@@ -132,6 +134,10 @@ import {
   type CzUohsListedNumbers,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs-letterhead";
 import {
+  isCourtDocxBrakeError,
+  parseCourtDocxWithBrake,
+} from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
+import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
@@ -142,7 +148,6 @@ import {
   type StoredReadOutcome,
 } from "@/api/lib/errors/read-outcome";
 import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -652,6 +657,7 @@ type CzUohsDocumentText =
 const readCzUohsDocumentText = async (
   bytes: Uint8Array,
   format: CzUohsDocumentFormat,
+  signal?: AbortSignal,
 ): Promise<CzUohsDocumentText> => {
   switch (format) {
     case CZ_UOHS_DOCUMENT_FORMAT.PDF:
@@ -673,7 +679,7 @@ const readCzUohsDocumentText = async (
         type: "read",
         headersRead: false,
         value: readCzUohsFolio(
-          await parseScannedDocx(
+          await parseCourtDocxWithBrake(
             publisherDocument({
               bytes,
               mimeType: CZ_UOHS_DOCUMENT_FORMAT.DOCX,
@@ -681,6 +687,7 @@ const readCzUohsDocumentText = async (
               adapterKey: ADAPTER_KEYS.CZ_UOHS,
             }),
             { detectVariables: false, preloadFonts: false },
+            signal,
           ),
         ),
       };
@@ -1282,17 +1289,21 @@ const readCzUohsFile = async ({
   format,
   index,
   url,
+  signal,
 }: {
   bytes: Uint8Array;
   format: CzUohsDocumentFormat;
   index: number;
   url: string;
+  signal?: AbortSignal | undefined;
 }): Promise<CzUohsFileRead> => {
-  const extracted = await Result.tryPromise({
-    try: async () => await readCzUohsDocumentText(bytes, format),
-    catch: courtPdfFailure,
-  });
+  const extracted = await courtFileOutcome(
+    async () => await readCzUohsDocumentText(bytes, format, signal),
+  );
   if (Result.isError(extracted)) {
+    if (isCourtDocxBrakeError(extracted.error)) {
+      return await Promise.reject(extracted.error);
+    }
     const reason = String(extracted.error);
     return {
       type: "failed",
@@ -1375,6 +1386,9 @@ const failsBefore = (
   textIndex = Number.POSITIVE_INFINITY,
 ): boolean => failures.some(({ index }) => index < textIndex);
 
+const readSignalOf = (read: CzUohsDocumentRead): AbortSignal | undefined =>
+  read.type === "publisher" ? read.signal : undefined;
+
 const assembleCzUohsDecision = async ({
   record,
   read,
@@ -1456,6 +1470,7 @@ const assembleCzUohsDecision = async ({
       format,
       index,
       url: documentUrl,
+      signal: readSignalOf(read),
     });
     if (file.type === "failed") {
       documentFailures.push(file.failure);

@@ -187,27 +187,19 @@ export const askAboutDecisionPassage = ({
   target: Extract<ReaderAnnotationTarget, { type: "decision" }>;
 }): void => {
   // The decision has one conversation, so the passage joins it instead of
-  // opening a rival thread beside it. The draft this writes replaces
-  // whatever was unsent in that composer: losing a half-typed line is the
-  // lesser harm against asking the question away from the history it
-  // belongs to.
+  // opening a rival thread beside it, after whatever is unsent there.
   const documentKey = decisionChatKey(target.id);
   const threadId = ensureLegalDocumentChatThread({ documentKey });
   useChatDraftStore
     .getState()
-    .fillDraft(getChatThreadKey({ scope: "global", threadId }), {
-      type: "doc",
-      content: [
-        {
-          type: "paragraph",
-          content: decisionPassageContent({
-            caseNumber: target.caseNumber,
-            court: target.court,
-            decisionId: target.id,
-            quote,
-          }),
-        },
-      ],
+    .addPassage(getChatThreadKey({ scope: "global", threadId }), {
+      type: "inline",
+      content: decisionPassageContent({
+        caseNumber: target.caseNumber,
+        court: target.court,
+        decisionId: target.id,
+        quote,
+      }),
     });
   useInspectorTabsStore.getState().openChat({
     activeLegalKey: documentKey,

@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Zamykat biometrií nebo kódem",
-    "appLockHint": "Vyžaduje ověření při návratu do aplikace stella po jejím opuštění.",
+    "appLockHint": "Při návratu do aplikace stella.",
+    "lockWith": "{method, select, face {Vyžadovat Face ID} touch {Vyžadovat Touch ID} passcode {Vyžadovat kód} fingerprint {Vyžadovat otisk prstu} other {Vyžadovat zámek obrazovky}}",
     "lockedHint": "Ověřte se pro pokračování.",
     "lockedTitle": "Aplikace stella je zamčená",
     "privacyBlur": "Rozmazat v přepínači aplikací",
     "privacyBlurHint": "Skryje vaše spisy a chaty v náhledech přepínače aplikací.",
     "sectionTitle": "Soukromí zařízení",
     "unlock": "Odemknout",
-    "unlockReason": "Odemkněte aplikaci stella pro pokračování."
+    "unlockReason": "Odemkněte aplikaci stella pro pokračování.",
+    "verifyWith": "{method, select, face {Ověřte se pomocí Face ID.} touch {Ověřte se pomocí Touch ID.} passcode {Ověřte se kódem.} fingerprint {Ověřte se otiskem prstu.} other {Ověřte se zámkem obrazovky.}}"
   },
   "document": {
     "appearance": {
@@ -681,6 +683,7 @@
       "cancel": "Ponechat stávající režim",
       "closeUnconfirmed": "Není co uložit. Ukončení úprav se nepodařilo potvrdit.",
       "done": "Hotovo",
+      "draftKept": "Vaše změny zůstaly uložené jako koncept. Stáhnout si je můžete na webu ještě {days, plural, one {# den} few {# dny} many {# dne} other {# dnů}}, v tomto spisu v části Uložené koncepty.",
       "finishFailed": "Změny jsou uložené. Nepodařilo se ověřit, zda vznikla nová verze. Zkuste to znovu klepnutím na Hotovo nebo dokument znovu otevřete a zkontrolujte.",
       "leaseLost": "Úpravy byly zastaveny. Pokud chcete pokračovat, dokument znovu otevřete. Když odejdete, přijdete o neuložené změny.",
       "leave": "Odejít",
@@ -691,6 +694,7 @@
       "notStored": "Poslední změny se nepodařilo uložit. Zůstaňte a zkuste to znovu, nebo odejděte bez nich.",
       "openFailed": "Tento dokument teď nelze upravit",
       "read": "Pouze čtení",
+      "readOnly": "Tento dokument je jen pro čtení.",
       "releaseRequest": "Tento dokument chce upravit někdo další. Chcete dokončit úpravy a uvolnit dokument?",
       "resumed": "Tento dokument máte rozpracovaný, úprava proto pokračuje odtamtud. To, co jste právě napsali, se nezachovalo.",
       "resumedBehind": "Tento dokument máte rozpracovaný, úprava proto pokračuje odtamtud. Vychází z verze {baseVersion}; aktuální je už verze {currentVersion}. To, co jste právě napsali, se nezachovalo.",
@@ -1417,7 +1421,7 @@
     "cleanupRecipient": "Chyby opraví AI. Text dostane poskytovatel AI.",
     "cleanupTitle": "Úprava textu",
     "deleteAccount": "Smazat účet",
-    "deleteAccountHint": "Otevře váš účet na webu, kde ho můžete smazat i se vším, co je vaše.",
+    "deleteAccountHint": "Otevře váš účet na webu, kde ho můžete smazat.",
     "dictationAudioStorage": "Servery stella zvuk neukládají. Nahrávka, kterou se nepodařilo přepsat, zůstává v tomto telefonu, dokud se nepřepíše, nezahodíte ji nebo se neodhlásíte.",
     "dictationBuiltInMicrophone": "Mikrofon iPhonu",
     "dictationBuiltInMicrophoneHint": "AirPods i reproduktory v autě hrají dál v plné kvalitě a nepřepnou se do režimu hovoru.",

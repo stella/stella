@@ -3,7 +3,6 @@ import { useLocation } from "@tanstack/react-router";
 import {
   createColumnHelper,
   createCoreRowModel,
-  flexRender,
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
@@ -31,6 +30,7 @@ import { useIsMobile } from "@stll/ui/use-mobile";
 import { TableSkeletonRows } from "@stll/workspace-ui/table-skeleton-rows";
 
 import { ContactReadError } from "@/components/contact-read-error";
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
@@ -203,7 +203,7 @@ const CorrespondenceDropsTable = ({ workspaceId }: { workspaceId: string }) => {
             <TableRow key={group.id}>
               {group.headers.map((header) => (
                 <TableHead key={header.id}>
-                  {flexRender(
+                  {drawColumnPart(
                     header.column.columnDef.header,
                     header.getContext(),
                   )}
@@ -223,7 +223,10 @@ const CorrespondenceDropsTable = ({ workspaceId }: { workspaceId: string }) => {
             <TableRow key={row.id}>
               {row.getAllCells().map((cell) => (
                 <TableCell key={cell.id}>
-                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  {drawColumnPart(
+                    cell.column.columnDef.cell,
+                    cell.getContext(),
+                  )}
                 </TableCell>
               ))}
             </TableRow>

@@ -97,6 +97,7 @@ type HandlerErrorBaseProps<
   hint?: string | undefined;
   clause?: SafeErrorBody["clause"];
   playbookType?: SafeErrorBody["playbookType"];
+  documentTypeName?: SafeErrorBody["documentTypeName"];
   contactUrl?: ActionAdmissionRefusal["contactUrl"];
   /**
    * OAuth-style machine-readable error identifier (e.g. `login_required`,
@@ -170,6 +171,7 @@ export class HandlerError<
   declare hint?: string | undefined;
   declare clause?: HandlerErrorProps["clause"];
   declare playbookType?: HandlerErrorProps["playbookType"];
+  declare documentTypeName?: HandlerErrorProps["documentTypeName"];
   declare contactUrl?: string | undefined;
   declare retryable?: boolean | undefined;
   declare retryAfterMs?: number | undefined;
@@ -203,6 +205,7 @@ export class HandlerError<
     this.hint = props.hint;
     this.clause = props.clause;
     this.playbookType = props.playbookType;
+    this.documentTypeName = props.documentTypeName;
     this.contactUrl = props.contactUrl;
     this.retryable = props.retryable;
     this.retryAfterMs = props.retryAfterMs;
@@ -651,6 +654,8 @@ export class SubprocessError extends TaggedError("SubprocessError")<{
   message: string;
   exitCode: number | null;
   termination: SubprocessTermination | null;
+  /** True when the worker had started and was actively processing the request. */
+  workerStarted?: boolean | undefined;
   cause?: unknown;
 }> {
   static {

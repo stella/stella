@@ -207,3 +207,15 @@ describe("quotation key", () => {
     expect(answerQuoteKey("„první část […] třetí část“")).not.toBe(key);
   });
 });
+
+test("an answer locates a quotation of the stored reading", () => {
+  const plainText = "Súd jepovinný rozhodnúť o návrhu.";
+  const block = {
+    ...paragraph("p", 1, "Súd j e p o v i n n ý rozhodnúť o návrhu."),
+    plainText,
+  };
+  expect(locateQuoteInBlocks(plainText, [block])).toEqual({
+    anchorId: "p",
+    paragraph: 1,
+  });
+});

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { plugin } from "bun";
@@ -13,6 +15,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/statutes" });
 
@@ -136,7 +139,8 @@ globalThis.fetch = Object.assign(
         features: { timeBilling: false },
       });
     }
-    return Response.json({});
+    // What the reader loads beside the chat is not what this suite is about.
+    return Response.json({ message: "Not served" }, { status: 503 });
   },
   { preconnect: originalFetch.preconnect },
 );
@@ -157,7 +161,7 @@ const { ensureLegalDocumentChatThread, useLegalDocumentChatThreads } =
   await import("@/features/chat/legal-document-chat-threads");
 const { queueChatSend, queuedChatSendStatus } =
   await import("@/features/chat/queued-chat-sends");
-const { activeLegalDocumentRef } =
+const { activeLegalDocumentRef, activeLegalFromReaderTarget } =
   await import("@/components/ai-suggestions/active-legal-document");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
@@ -167,8 +171,13 @@ const { localAgentsSettings } =
   await import("@/__fixtures__/local-agents-settings");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
-const { askAboutDecisionPassage } =
+const { askAboutDecisionPassage, useReaderPassageChat } =
   await import("./annotations/reader-annotation-target");
+const { hasTypedChatDraft, useChatDraftStore } =
+  await import("@/lib/chat-draft-store");
+const { chatDraftDocPlainText } =
+  await import("@/components/chat/chat-draft-text");
+const { getChatThreadKey } = await import("@/lib/chat-thread-ref");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { DECISION_IDENTIFIER_TYPES } =
@@ -183,6 +192,7 @@ afterEach(() => {
   isAvailabilityReadable = true;
   newChatStart = CHAT_CLOUD_RUN_TARGET;
   useLegalDocumentChatThreads.setState({ threadIdByDocumentKey: {} });
+  useChatDraftStore.setState(useChatDraftStore.getInitialState(), true);
 });
 
 afterAll(async () => {
@@ -201,6 +211,8 @@ const mountReader = async (
   activeLegal: ActiveLegal,
   /** Two where a provision is open beside its own act. */
   readers: readonly string[] = ["text"],
+  /** What the reader shows beside its text, outside the composer. */
+  actions: ReactNode = null,
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -222,6 +234,7 @@ const mountReader = async (
             key={reader}
           >
             <p>{READER_CONTENT}</p>
+            {actions}
           </LegalReaderAIChat>
         )),
     }),
@@ -556,3 +569,310 @@ test("asking about a passage leaves the docked chat as the only composer", async
     queryClient.clear();
   }
 });
+
+const PASSAGE = "The tenant pays the rent by the fifth day.";
+const PASSAGE_PROMPT = `About this passage of section 2235:\n\n“${PASSAGE}”\n\n`;
+const EXPLAIN_PROMPT = `Explain this passage of section 2235:\n\n“${PASSAGE}”`;
+const TYPED_WORDS = "My own question";
+
+const PASSAGE_TARGETS = {
+  statute: {
+    type: "statute",
+    country: "CZE",
+    documentType: null,
+    eli: "/eli/cz/sb/2012/89",
+    id: CIVIL_CODE.documentId,
+    officialTitle: CIVIL_CODE.title,
+    provisionByAnchorId: new Map(),
+    title: CIVIL_CODE.title,
+    versionValidFrom: null,
+  },
+  decision: {
+    type: "decision",
+    caseNumber: "7 Azs 172/2025",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    country: "CZE",
+    court: "Nejvyšší správní soud",
+    decisionDate: null,
+    decisionType: null,
+    ecli: null,
+    id: "decision-1",
+    name: null,
+    paragraphNumberByAnchorId: new Map(),
+  },
+} as const satisfies Record<
+  ReaderAnnotationTarget["type"],
+  ReaderAnnotationTarget
+>;
+
+const ASK_LABEL = messages.common.askInChat;
+const EXPLAIN_LABEL = messages.readerAnswers.explain;
+
+/** The selection bar's two chat buttons, where the reader mounts that bar:
+ *  over its text, outside the composer. */
+const PassageActions = ({ target }: { target: ReaderAnnotationTarget }) => {
+  const passageChat = useReaderPassageChat();
+  return (
+    <>
+      <button
+        onClick={() =>
+          passageChat.ask({
+            locator: "Section 2235",
+            prompt: PASSAGE_PROMPT,
+            quote: PASSAGE,
+            target,
+          })
+        }
+        type="button"
+      >
+        {ASK_LABEL}
+      </button>
+      <button
+        onClick={() => passageChat.explain({ prompt: EXPLAIN_PROMPT, target })}
+        type="button"
+      >
+        {EXPLAIN_LABEL}
+      </button>
+    </>
+  );
+};
+
+const press = async (name: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+};
+
+const shownComposer = async () => {
+  const composer = await screen.findByRole("textbox");
+  if (!("editor" in composer) || !(composer.editor instanceof Editor)) {
+    panic("Expected the reader overlay's mounted TipTap composer");
+  }
+  return composer.editor;
+};
+
+const attachLease = async () => {
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.chat.composerMenu.open }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.chat.attachFile }),
+  );
+  const picker =
+    document.querySelector('body > input[type="file"][multiple]') ??
+    panic("File picker missing");
+  fireEvent.change(picker, {
+    target: { files: [new File(["one"], "lease.txt", { type: "text/plain" })] },
+  });
+  await screen.findAllByText("lease.txt");
+};
+
+const setViewportWidth = async (width: number) => {
+  await act(async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: width,
+    });
+    window.dispatchEvent(new Event("resize"));
+  });
+};
+
+const occurrences = (text: string, part: string) => text.split(part).length - 1;
+
+const PASSAGE_CASES = Object.values(PASSAGE_TARGETS).flatMap((target) =>
+  [
+    { holds: "words", hasWords: true, hasFile: false },
+    { holds: "file", hasWords: false, hasFile: true },
+    { holds: "words and file", hasWords: true, hasFile: true },
+  ].flatMap((held) =>
+    [1, 2].flatMap((presses) =>
+      [
+        { box: "floating", isPhone: false, isClosed: false },
+        { box: "floating on a phone", isPhone: true, isClosed: false },
+        { box: "closed", isPhone: false, isClosed: true },
+      ].map((shown) => ({
+        ...held,
+        ...shown,
+        presses,
+        target,
+        type: target.type,
+      })),
+    ),
+  ),
+);
+
+test.each(PASSAGE_CASES)(
+  "asking about a $type passage adds to the $holds in the box (pressed: $presses, box: $box)",
+  async ({ hasFile, hasWords, isClosed, isPhone, presses, target, type }) => {
+    const inspector = useInspectorTabsStore.getState();
+    const width = window.innerWidth;
+    const activeLegal = activeLegalFromReaderTarget(target);
+    const actions = <PassageActions target={target} />;
+    if (isPhone) {
+      await setViewportWidth(390);
+    }
+    let queryClient = await mountReader(activeLegal, ["text"], actions);
+    try {
+      const editor = await shownComposer();
+      if (hasFile) {
+        await attachLease();
+      }
+      if (hasWords) {
+        // The passage is asked about before the box has handed its latest
+        // keystrokes to the stored draft.
+        await act(async () => {
+          editor.commands.insertContent(TYPED_WORDS);
+        });
+      }
+      const threadKey = getChatThreadKey({
+        scope: "global",
+        threadId: ensureLegalDocumentChatThread({
+          documentKey: activeLegalDocumentRef(activeLegal).key,
+        }),
+      });
+      if (isClosed) {
+        cleanup();
+        queryClient.clear();
+        const closed = render(<PassageActions target={target} />);
+        for (let count = 0; count < presses; count += 1) {
+          await press(ASK_LABEL);
+        }
+        closed.unmount();
+      } else {
+        for (let count = 0; count < presses; count += 1) {
+          await press(ASK_LABEL);
+        }
+      }
+
+      const draft =
+        useChatDraftStore.getState().getDraft(threadKey) ??
+        panic("The draft is gone");
+      expect(draft.attachments.map((attachment) => attachment.type)).toEqual(
+        hasFile ? ["file"] : [],
+      );
+      const words = chatDraftDocPlainText(draft.doc);
+      expect(occurrences(words, PASSAGE)).toBe(presses);
+      expect(words.startsWith(hasWords ? TYPED_WORDS : "")).toBe(true);
+      expect(occurrences(words, TYPED_WORDS)).toBe(hasWords ? 1 : 0);
+      if (type === "statute" && hasWords) {
+        // The question is a paragraph of its own, so taking it out again
+        // leaves the person's words as they were.
+        expect(draft.doc.content?.at(0)).toEqual({
+          type: "paragraph",
+          content: [{ type: "text", text: TYPED_WORDS }],
+        });
+        expect(draft.doc.content).toHaveLength(1 + presses);
+      }
+
+      // The box the person sees next holds the same.
+      if (isClosed) {
+        queryClient = await mountReader(activeLegal, ["text"], actions);
+      }
+      await act(async () => {
+        useInspectorTabsStore.setState({ minimized: true });
+      });
+      const shown = await shownComposer();
+      await waitFor(() =>
+        expect(chatDraftDocPlainText(shown.getJSON())).toBe(words),
+      );
+      expect(screen.queryAllByText("lease.txt").length > 0).toBe(hasFile);
+    } finally {
+      useInspectorTabsStore.setState(inspector, true);
+      await setViewportWidth(width);
+      queryClient.clear();
+    }
+  },
+);
+
+test("an empty box takes the passage as before: a law's question as prose, a decision as its chips", async () => {
+  const inspector = useInspectorTabsStore.getState();
+  try {
+    for (const target of Object.values(PASSAGE_TARGETS)) {
+      const queryClient = await mountReader(
+        activeLegalFromReaderTarget(target),
+        ["text"],
+        <PassageActions target={target} />,
+      );
+      await shownComposer();
+      await press(ASK_LABEL);
+      const threadKey = getChatThreadKey({
+        scope: "global",
+        threadId: ensureLegalDocumentChatThread({
+          documentKey: activeLegalDocumentRef(
+            activeLegalFromReaderTarget(target),
+          ).key,
+        }),
+      });
+      const content = useChatDraftStore.getState().getDraft(threadKey)
+        ?.doc.content;
+      expect(content).toHaveLength(1);
+      expect(content?.at(0)?.content?.map((node) => node.type)).toEqual(
+        target.type === "statute"
+          ? ["text", "hardBreak", "hardBreak", "text", "hardBreak", "hardBreak"]
+          : ["pastedText", "text", "mention", "text"],
+      );
+      // A passage alone is nothing the person would lose.
+      expect(hasTypedChatDraft()).toBe(false);
+      cleanup();
+      queryClient.clear();
+    }
+  } finally {
+    useInspectorTabsStore.setState(inspector, true);
+  }
+});
+
+test.each([
+  { box: "on a phone", width: 390 },
+  { box: "beside the docked chat", width: 1280 },
+])(
+  "Explain sends beside the words and the file in the box ($box)",
+  async ({ width }) => {
+    const inspector = useInspectorTabsStore.getState();
+    const originalWidth = window.innerWidth;
+    await setViewportWidth(width);
+    const target = PASSAGE_TARGETS.statute;
+    const queryClient = await mountReader(
+      CIVIL_CODE,
+      ["text"],
+      <PassageActions target={target} />,
+    );
+    try {
+      const editor = await shownComposer();
+      await attachLease();
+      await act(async () => {
+        editor.commands.insertContent(TYPED_WORDS);
+      });
+      await press(EXPLAIN_LABEL);
+      // The docked chat is not mounted here; the floating box sends once it
+      // is the conversation's only one again.
+      await act(async () => {
+        useInspectorTabsStore.setState({ minimized: true });
+      });
+      await waitFor(() => expect(submittedTurns).toHaveLength(1));
+      const sent = JSON.stringify(submittedTurns.at(0));
+      expect(sent).toContain(PASSAGE);
+      expect(sent).not.toContain(TYPED_WORDS);
+      expect(sent).not.toContain("lease.txt");
+
+      // The server refuses every turn here: the box still holds its own.
+      await waitFor(() =>
+        expect(
+          queuedChatSendStatus({
+            scope: "global",
+            threadId: ensureLegalDocumentChatThread({
+              documentKey: activeLegalDocumentRef(CIVIL_CODE).key,
+            }),
+          }),
+        ).toBe("refused"),
+      );
+      await waitFor(async () =>
+        expect((await shownComposer()).getText()).toBe(TYPED_WORDS),
+      );
+      expect(screen.queryAllByText("lease.txt").length > 0).toBe(true);
+    } finally {
+      useInspectorTabsStore.setState(inspector, true);
+      await setViewportWidth(originalWidth);
+      queryClient.clear();
+    }
+  },
+);

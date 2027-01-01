@@ -45,7 +45,10 @@ import {
   mockAiStreamKindOf,
 } from "@/api/dev/mock-ai-stream-kinds";
 import { env } from "@/api/env";
-import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
+import {
+  ASK_USER_TOOL_NAME,
+  COUNTERPARTY_CHECK_TOOL_NAME,
+} from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { logger } from "@/api/lib/observability/logger";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { generateBatchMock } from "@/api/lib/workflow/generate-batch-mock";
@@ -821,9 +824,36 @@ type DocumentCallChunksOptions = {
   runId: string;
   /** Whether the arguments arrive as many small deltas or as one. */
   streamedArguments: boolean;
+  /** Whether an answer of several views comes before the call. */
+  afterLongAnswer: boolean;
   threadId: string;
   timestamp: number;
 };
+
+/** Enough for several views of the narrowest chat. */
+const LONG_ANSWER_SECTIONS = 40;
+
+/**
+ * @yields Each delta of the long answer.
+ */
+function* longAnswerChunks({
+  messageId,
+  model,
+  timestamp,
+}: Pick<
+  DocumentCallChunksOptions,
+  "messageId" | "model" | "timestamp"
+>): Generator<AdapterYieldChunk> {
+  for (let index = 1; index <= LONG_ANSWER_SECTIONS; index++) {
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId,
+      delta: `Section ${String(index)}. The supplier keeps the records of the contract for the whole notice period.\n\n`,
+      model,
+      timestamp,
+    };
+  }
+}
 
 /**
  * @yields Each provider event of the run, after its `RUN_STARTED`.
@@ -838,6 +868,7 @@ async function* documentCallChunks({
   streamedArguments,
   threadId,
   timestamp,
+  afterLongAnswer,
 }: DocumentCallChunksOptions): AsyncGenerator<AdapterYieldChunk> {
   yield {
     type: EventType.TEXT_MESSAGE_START,
@@ -846,6 +877,9 @@ async function* documentCallChunks({
     model,
     timestamp,
   };
+  if (afterLongAnswer) {
+    yield* longAnswerChunks({ messageId, model, timestamp });
+  }
   yield {
     type: EventType.TOOL_CALL_START,
     toolCallId,
@@ -892,6 +926,10 @@ async function* documentCallChunks({
   };
 }
 
+const asksForApproval = (text: string) =>
+  text.includes(MOCK_CHAT_PROMPT.askApproval) ||
+  text.includes(MOCK_CHAT_PROMPT.askApprovalAfterAnswer);
+
 const documentToolCall = (
   options: Parameters<AnyTextAdapter["chatStream"]>[0],
   latestUserText: string,
@@ -904,6 +942,26 @@ const documentToolCall = (
       toolCallId: `mock-docx-edit-${options.runId ?? input.documentVersion ?? "template"}`,
       toolCallName: FOLIO_AGENT_TOOL_NAMES.suggestChanges,
       serialized: JSON.stringify(input),
+    };
+  }
+  if (asksForApproval(latestUserText)) {
+    // Offered whatever the organization has set up, and a person may allow it
+    // once, for the chat or for good.
+    if (
+      !options.tools?.some(({ name }) => name === COUNTERPARTY_CHECK_TOOL_NAME)
+    ) {
+      return panic(
+        `The mock approval needs ${COUNTERPARTY_CHECK_TOOL_NAME}, which this chat does not offer`,
+      );
+    }
+    return {
+      streamedArguments: false,
+      toolCallId: `mock-ask-approval-${options.runId ?? "call"}`,
+      toolCallName: COUNTERPARTY_CHECK_TOOL_NAME,
+      serialized: JSON.stringify({
+        check: "sanctions",
+        subject: { type: "organization", name: "Example s.r.o." },
+      }),
     };
   }
   const streamedArguments = latestUserText.includes(
@@ -1016,6 +1074,7 @@ async function* mockTextChatStream(
       toolCallName: blindTurn.name,
       serialized: JSON.stringify(blindTurn.input),
       streamedArguments: false,
+      afterLongAnswer: false,
       messageId,
       model,
       runId: resolvedRunId,
@@ -1029,9 +1088,14 @@ async function* mockTextChatStream(
     messages.at(-1)?.role === "tool"
       ? undefined
       : mockDocxEdits.find(({ prompt }) => latestUserText.includes(prompt));
-  if (editDocument || createDocumentPhase === "call") {
+  const asksApproval =
+    messages.at(-1)?.role !== "tool" && asksForApproval(latestUserText);
+  if (editDocument || asksApproval || createDocumentPhase === "call") {
     yield* documentCallChunks({
       ...documentToolCall(options, latestUserText, editDocument),
+      afterLongAnswer: latestUserText.includes(
+        MOCK_CHAT_PROMPT.askApprovalAfterAnswer,
+      ),
       messageId,
       model,
       runId: resolvedRunId,

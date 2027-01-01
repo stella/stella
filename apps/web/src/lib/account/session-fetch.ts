@@ -99,9 +99,8 @@ class SessionReadError extends TaggedError("SessionReadError")<{
   cause?: unknown;
 }> {}
 
-/** The member the browser's cookies stand for now. A failed read rejects. */
-const readSignedInMember = async (): Promise<PageMember | null> => {
-  const response = await fetchWithTimeout(
+const readStoredSession = async (): Promise<Response> =>
+  await fetchWithTimeout(
     `${sessionReadUrl(browserAuthBaseUrl())}?disableCookieCache=true`,
     {
       credentials: "include",
@@ -109,6 +108,21 @@ const readSignedInMember = async (): Promise<PageMember | null> => {
       timeout: { type: "total", ms: AUTH_REQUEST_TIMEOUT_MS },
     },
   );
+
+/**
+ * Whether the server says that the browser's session is no longer stored.
+ * Finding nobody is not enough. A failed read rejects.
+ */
+export const isStoredSessionGone = async (): Promise<boolean> => {
+  await sessionChangesSettled();
+  const response = await readStoredSession();
+  await close(response);
+  return response.headers.get(SESSION_REFUSED_HEADER) === SESSION_REFUSED;
+};
+
+/** The member the browser's cookies stand for now. A failed read rejects. */
+const readSignedInMember = async (): Promise<PageMember | null> => {
+  const response = await readStoredSession();
   const stored = response.ok
     ? v.safeParse(storedSessionSchema, await response.json())
     : undefined;

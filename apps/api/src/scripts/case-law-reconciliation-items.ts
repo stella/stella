@@ -44,6 +44,7 @@ import { caseLawSources } from "@/api/db/schema";
 import { listAdapterKeys } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import {
+  countParserBrakeHeldByReason,
   countReconciliationItems,
   listReconciliationItems,
   resetTerminalReconciliationItems,
@@ -160,8 +161,22 @@ Adapter keys: ${listAdapterKeys().join(", ")}`;
   }
 
   const counts = await countReconciliationItems(ingestionDb, source.id);
+  const brakeHeld = await countParserBrakeHeldByReason(ingestionDb, source.id);
+  const brakeHeldTotal = Object.values(brakeHeld).reduce(
+    (sum, entry) => sum + entry.count,
+    0,
+  );
+  const brakeSummary = Object.entries(brakeHeld)
+    .map(
+      ([reason, entry]) =>
+        `${reason}=${String(entry.count)} (oldest=${entry.oldestAt?.toISOString() ?? "-"})`,
+    )
+    .join(", ");
   console.log(`=== RECONCILIATION ITEMS ${adapterKey} (${source.name}) ===`);
   console.log(`parked:    ${counts.parked}`);
+  console.log(
+    `brakeHeld: ${brakeHeldTotal}${brakeSummary.length > 0 ? ` (${brakeSummary})` : ""}`,
+  );
   console.log(`terminal:  ${counts.terminal}`);
 
   if (list) {

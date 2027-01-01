@@ -1,19 +1,18 @@
 import { Result } from "better-result";
-import { asc, eq } from "drizzle-orm";
 
-import { documentTypes } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { LIMITS } from "@/api/lib/limits";
+import { readDocumentTypes } from "@/api/lib/document-types/read-types";
 
 const config = {
   effect: "unverified",
   contract: "patch",
   description:
     "List the organization's document types in display order, each with its " +
-    "id, immutable key, label, and sort order. The starter taxonomy is " +
-    "seeded when the organization is created, so this only ever reads. The " +
-    "list is bounded and returned whole rather than paginated.",
+    "id, immutable key, label, former names (documents may still carry one), " +
+    "and sort order. The starter taxonomy is seeded when the organization is " +
+    "created, so this only ever reads. The list is bounded and returned " +
+    "whole rather than paginated.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -35,26 +34,13 @@ const listDocumentTypes = createSafeRootHandler(
   async function* ({ safeDb, session }) {
     const organizationId = session.activeOrganizationId;
 
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            id: documentTypes.id,
-            key: documentTypes.key,
-            label: documentTypes.label,
-            sortOrder: documentTypes.sortOrder,
-          })
-          .from(documentTypes)
-          .where(eq(documentTypes.organizationId, organizationId))
-          .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key))
-          // Bounded org taxonomy (a few dozen entries, capped well under
-          // `LIMITS.documentTypesCount`); a plain ordered array is returned
-          // rather than a paginated `Page<T>` envelope.
-          .limit(LIMITS.documentTypesCount),
-      ),
+    // Bounded org taxonomy; a plain ordered array is returned rather than a
+    // paginated `Page<T>` envelope.
+    const items = yield* Result.await(
+      safeDb(async (tx) => await readDocumentTypes(tx, organizationId)),
     );
 
-    return Result.ok({ items: rows });
+    return Result.ok({ items });
   },
 );
 

@@ -21,6 +21,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { reviewerLanguageLine } from "@/api/lib/document-review/target-language";
+import { areColumnGatesOpen } from "@/api/lib/document-types/column-gate";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { recordText } from "@/api/lib/fields/record-text";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
@@ -37,9 +38,9 @@ import type { NamedPassage } from "@/api/lib/workflow/cited-passages";
 import type {
   AIJustification,
   AIResult,
+  BatchReading,
   InputFieldRow,
 } from "@/api/lib/workflow/generate-batch-shared";
-import { fetchInputFieldsForBatch } from "@/api/lib/workflow/generate-batch-shared";
 import type { VerdictBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type {
   PositionRule,
@@ -880,9 +881,9 @@ export type ComputeVerdictBatchArgs = {
   scopedDb: ScopedDb;
   entityVersionId: SafeId<"entityVersion">;
   verdictProperties: VerdictBatchProperty[];
-  // The batch's input property ids — the ASK (and any constraint-referenced)
-  // properties whose values are read to grade each verdict.
-  inputPropertyIds: SafeId<"property">[];
+  // The values of the ASK (and any constraint-referenced) properties each
+  // verdict is graded from.
+  reading: BatchReading;
   orgAIConfig?: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
@@ -974,7 +975,7 @@ export const computeVerdictBatch = async ({
   scopedDb,
   entityVersionId,
   verdictProperties,
-  inputPropertyIds,
+  reading: { inputFields, documentTypes },
   orgAIConfig,
   managedAIResidency,
   promptCachingEnabled,
@@ -982,11 +983,6 @@ export const computeVerdictBatch = async ({
   usageMetering,
   gradeTierMatch: gradeTierMatchForVerdict = gradeTierMatch,
 }: ComputeVerdictBatchArgs): Promise<VerdictBatchOutput> => {
-  const inputFields = await fetchInputFieldsForBatch({
-    entityVersionId,
-    inputPropertyIds,
-    scopedDb,
-  });
   const fieldContentByPropertyId = new Map<string, FieldContent>(
     inputFields.map((field) => [field.propertyId, field.content]),
   );
@@ -1031,9 +1027,11 @@ export const computeVerdictBatch = async ({
   const positionMatchTasks: PositionMatchTask[] = [];
 
   for (const property of verdictProperties) {
-    const conditionsMet = property.dependencies.every((dep) =>
-      evaluateGatingCondition(dep.condition, fieldContentByPropertyId),
-    );
+    const conditionsMet = areColumnGatesOpen({
+      dependencies: property.dependencies,
+      contents: fieldContentByPropertyId,
+      documentTypes,
+    });
     if (!conditionsMet) {
       skippedPropertyIds.push(property.id);
       settlements.set(property.id, "notStated");

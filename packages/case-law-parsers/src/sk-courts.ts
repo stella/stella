@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-nss-index] The recorded index documents retain their projected text and styling across font changes.
 // parser-output-unchanged: report the existing table boundary to retention without changing which lines build blocks.
 // parser-output-unchanged: segments and inlines are appended through pushEach instead of spread into push; same elements, same order.
 /**
@@ -69,7 +70,6 @@ import {
   stripInlinePrefix,
   stripInlineSuffix,
 } from "@stll/legal-ast/inline-line";
-import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 import { LINE_JOIN } from "@stll/legal-ast/line-wrap";
 import { isPageDocketHeader } from "@stll/legal-ast/page-furniture";
 import {
@@ -92,7 +92,7 @@ import {
   skTitleFormulaStart,
 } from "@stll/legal-ast/slovak-document-roles";
 import type { SkDocumentSection } from "@stll/legal-ast/slovak-document-roles";
-import { collapseLetterSpacing } from "@stll/text-normalize";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -239,13 +239,9 @@ const extractLines = async (pdfBytes: Uint8Array): Promise<PdfLine[]> => {
       // The line as structure detection reads it. The segments keep the
       // gaps as printed, so the paragraph they join into is read once over
       // its line breaks (see `readLetterSpacing`).
-      const text = segments
-        .map((s) =>
-          s.anonymized === true ? s.text : collapseLetterSpacing(s.text),
-        )
-        .join(" ")
-        .replace(/ {2,}/gu, " ")
-        .trim();
+      const text = collapsePrintedSpacing(
+        segments.map((segment) => segment.text).join(" "),
+      ).trim();
       if (!text) {
         continue;
       }
@@ -369,7 +365,7 @@ const buildSpanSegments = (
   //    multiple spans (e.g., "N" + "apadnuté").
   // The gaps stay as the page sets them until each segment is cleaned: a
   // wider gap is the word boundary between two letter-spaced words.
-  const lineText = lineBbox.text.replaceAll("\u00A0", " ").trim();
+  const lineText = lineBbox.text.replaceAll("\u00a0", " ").trim();
   if (lineText) {
     // Build a bold map: for each char offset, is it bold?
     // Walk spans and line text in parallel.
@@ -377,10 +373,16 @@ const buildSpanSegments = (
 
     for (const range of boldRanges) {
       const chunk = lineText.slice(range.start, range.end);
-      if (!chunk.trim()) {
+      const text = chunk.trim();
+      if (!text) {
         continue;
       }
-      const seg: PdfSegment = { text: chunk.trim() };
+      // Font ranges give the gap to the preceding style. The inline
+      // builder adds one blank at each seam, so retain one more for a
+      // word boundary until readLetterSpacing has read the whole line.
+      const seg: PdfSegment = {
+        text: /\s\s$/u.test(chunk) ? `${text} ` : text,
+      };
       if (range.bold) {
         seg.bold = true;
       }
@@ -391,7 +393,7 @@ const buildSpanSegments = (
   // 3. Trailing redaction: wide whitespace at end
   const totalTextLen = segments
     .filter((s) => !s.anonymized)
-    .reduce((sum, s) => sum + s.text.length, 0);
+    .reduce((sum, s) => sum + s.text.trimEnd().length, 0);
   if (spans.length > 0 && totalTextLen >= 30) {
     const lastSpan = spans.at(-1);
     if (
@@ -406,14 +408,7 @@ const buildSpanSegments = (
     }
   }
 
-  // The gaps stay as printed: the wider gap between two letter-spaced words
-  // (`t ý m  s p á c h a l :`) is the word boundary, and a spaced word can
-  // run over a line break (`… 7.8.2006    j` / `e    n e p l a t n á.`).
-  for (const seg of segments) {
-    seg.text = seg.text.trim();
-  }
-
-  return segments.filter((s) => s.text !== "");
+  return segments;
 };
 
 /**
@@ -667,8 +662,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
         SK_CLOSING_RE.test(line.text) ||
         (inSignatures && SK_JUDGE_TITLE_RE.test(line.text));
     } else {
-      // Continuation: append text and segments.
-      // Keep latest pageIndex for page boundary detection.
+      // Tracking can continue within a word across a line break.
       prev.text += ` ${line.text}`;
       pushEach(prev.segments, line.segments);
       prev.pageIndex = line.pageIndex;
@@ -817,8 +811,6 @@ const appendDecisionTitle = ({
   });
 };
 
-const SPACES_RE = / {2,}/gu;
-
 /**
  * A paragraph read through the letter-spacing owner once its lines are
  * joined, so a spaced word broken over a line reads whole, and its runs of
@@ -826,8 +818,8 @@ const SPACES_RE = / {2,}/gu;
  */
 const readLetterSpacing = (line: PdfLine): ReadPdfLine => {
   const inlines = rewriteInlineWhitespace(
-    readInlineLetterSpacing(segmentsToInlines(line.segments)),
-    (text) => text.replaceAll(SPACES_RE, " "),
+    segmentsToInlines(line.segments),
+    collapsePrintedSpacing,
   );
   return { ...line, inlines, text: plainTextOf(inlines).trim() };
 };

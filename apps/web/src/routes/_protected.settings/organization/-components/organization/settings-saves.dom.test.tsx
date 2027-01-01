@@ -197,7 +197,7 @@ const {
   createMemoryHistory,
   RouterContextProvider,
 } = await import("@tanstack/react-router");
-const { cleanup, fireEvent, render, waitFor } =
+const { cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -481,8 +481,13 @@ test("a removal names its own term and leaves one added elsewhere", async () => 
   fireEvent.click(
     view.getByRole("button", { name: DENY_LIST_MESSAGES.deleteAction }),
   );
+  const question = await view.findByRole("alertdialog", {
+    name: DENY_LIST_MESSAGES.deleteTitle.replace("{value}", () => "Falcon"),
+  });
   fireEvent.click(
-    await view.findByRole("button", { name: messages.common.delete }),
+    within(question).getByRole("button", {
+      name: DENY_LIST_MESSAGES.deleteAction,
+    }),
   );
   await saved(1);
   await waitFor(() => expect(client.isFetching()).toBe(0));

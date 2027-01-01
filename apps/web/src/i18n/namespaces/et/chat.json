@@ -856,6 +856,7 @@
       "tryOne": "Alusta ühe nendest"
     },
     "questionAt": "{number}. küsimus: {preview}",
+    "questionsInChat": "Küsimused selles vestluses",
     "queue": {
       "actions": "Järjekorras oleva sõnumi toimingud",
       "editNeedsComposer": "Järjekorras oleva sõnumi muutmiseks avage see vestlus.",
@@ -1355,6 +1356,8 @@
     },
     "uploadFailed": "Faili töötlemine ebaõnnestus",
     "usageFallbackNotice": "Päevane AI-maht on täis; vastused jätkuvad tavamudeliga.",
+    "versionFromHere": "Dokumendi versioon {version}",
+    "versionOpen": "Ava dokumendi versioon {version}",
     "videoContent": "Loodud video",
     "webSearch": {
       "answer": "Veebiotsingu kokkuvõte",

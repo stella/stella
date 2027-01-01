@@ -17,7 +17,6 @@ import {
   entities,
   entityVersions,
   fields,
-  fileChatThreads,
   pendingUploads,
   searchProjectionRepairQueue,
   workspaces,
@@ -220,7 +219,6 @@ const buildTx = ({
   readOnly = false,
 }: BuildTxOptions = {}) => {
   const insertedTables: unknown[] = [];
-  const updatedTables: { table: unknown; values: unknown }[] = [];
 
   const cellMetadataSelect = {
     from: () => ({
@@ -398,9 +396,8 @@ const buildTx = ({
       },
     }),
     update: (table: unknown) => ({
-      set: (values: unknown) => ({
+      set: () => ({
         where: () => {
-          updatedTables.push({ table, values });
           if (table === pendingUploads) {
             return {
               returning: async () => [{ id: "intent_1" }],
@@ -413,7 +410,7 @@ const buildTx = ({
     delete: () => ({ where: async () => undefined }),
   };
 
-  return { tx, insertedTables, updatedTables };
+  return { tx, insertedTables };
 };
 
 describe("createAutoApplySuggestChangesTools", () => {
@@ -686,7 +683,7 @@ describe("createAutoApplySuggestChangesTools", () => {
         },
       ],
     };
-    const { tx, insertedTables, updatedTables } = buildTx({
+    const { tx, insertedTables } = buildTx({
       preferredName: "Jana Nováková",
     });
     const { safeDb } = createScopedDbMock(tx);
@@ -736,10 +733,6 @@ describe("createAutoApplySuggestChangesTools", () => {
       skipped: [],
     });
     expect(result.fieldId).not.toBe(fileFieldId);
-    expect(updatedTables).toContainEqual({
-      table: fileChatThreads,
-      values: { fieldId: result.fieldId },
-    });
     const fieldsInsert = insertedTables.find(
       (entry) =>
         typeof entry === "object" &&

@@ -7,10 +7,7 @@ import { Temporal } from "@stll/time";
 import { createSafeId } from "@/api/lib/branded-types";
 import { Unreachable } from "@/api/lib/errors/tagged-errors";
 import { recordText } from "@/api/lib/fields/record-text";
-import {
-  fetchInputFieldsForBatch,
-  prepareBatchInput,
-} from "@/api/lib/workflow/generate-batch-shared";
+import { prepareBatchInput } from "@/api/lib/workflow/generate-batch-shared";
 import type {
   AIJustification,
   AIResult,
@@ -124,22 +121,16 @@ const getValueFromInputFields = (
 
 export const generateBatchMock = async ({
   batch,
-  entityVersionId,
+  reading,
   onPartialAnswer,
-  scopedDb,
 }: GenerateBatchProps): Promise<GenerateBatchResult> =>
   await Result.gen(async function* () {
-    const inputFields = await fetchInputFieldsForBatch({
-      entityVersionId,
-      inputPropertyIds: batch.inputs,
-      scopedDb,
-    });
     const {
       inputProperties,
       inputFieldsForAI,
       resolvedFiles,
       skippedPropertyIds,
-    } = yield* prepareBatchInput(inputFields, batch);
+    } = yield* prepareBatchInput(batch, reading);
 
     // All properties were skipped due to conditions
     if (inputProperties.length === 0) {

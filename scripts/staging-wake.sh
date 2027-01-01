@@ -51,7 +51,9 @@ health_url="${STAGING_HEALTH_URL:-https://api-staging.stll.app/ready}"
 : "${DEPLOY_SHA:?DEPLOY_SHA is required}"
 # The hours staging-power.yml offers as choices; it refuses any other value.
 readonly allowed_lease_hours=(1 2 4 8)
-[[ " ${allowed_lease_hours[*]} " == *" ${lease_hours} "* ]] || { echo "::error::STAGING_LEASE_HOURS must be one of ${allowed_lease_hours[*]} (got '${lease_hours}')." >&2; exit 2; }
+[[ " ${allowed_lease_hours[*]} " == *" ${lease_hours} "* ]] || {
+  echo "::error::STAGING_LEASE_HOURS must be one of ${allowed_lease_hours[*]} (got '${lease_hours}')." >&2; exit 2
+}
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 deploy_run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}/actions/runs/${GITHUB_RUN_ID:?GITHUB_RUN_ID is required}"
 
@@ -59,12 +61,12 @@ deploy_run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:?GI
 # staging/verified error on the deploy commit, linked to this run.
 refuse() {
   local description="$1" message="$2"
-  echo "deploy=false" >> "$GITHUB_OUTPUT"
+  echo "deploy=false" >>"$GITHUB_OUTPUT"
   {
     echo "### Staging did not start"
     printf '%s\n' "$message"
     echo "\`${DEPLOY_SHA}\` was not deployed. Dispatch this workflow again once staging answers."
-  } >> "$summary"
+  } >>"$summary"
   echo "::error::${message} Nothing was deployed: ${deploy_run_url}"
   bash "${STAGING_STATUS_WRITER:-$(dirname "${BASH_SOURCE[0]}")/post-staging-verification.sh}" error "$description"
   exit 1
@@ -149,6 +151,11 @@ if [[ -z "$run_id" ]]; then
 fi
 
 power_run_url="https://github.com/${INFRA_REPO}/actions/runs/${run_id}"
+# The lease belongs to that run. Its id is kept for release-staging-lease.yml,
+# which hands the lease back once the proof is over.
+if [[ -n "${RUNNER_TEMP:-}" ]]; then
+  printf '%s\n' "$run_id" >>"$RUNNER_TEMP/staging-lease-runs"
+fi
 echo "Waiting for ${power_run_url} (up to ${start_minutes} minutes)..."
 start_deadline=$((SECONDS + start_minutes * 60))
 conclusion=""
@@ -185,5 +192,5 @@ until probe_ready; do
   sleep "$ready_poll"
 done
 
-echo "deploy=true" >> "$GITHUB_OUTPUT"
+echo "deploy=true" >>"$GITHUB_OUTPUT"
 echo "Staging is ready; it powers off again when its ${lease_hours} h lease ends." | tee -a "$summary"

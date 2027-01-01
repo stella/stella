@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-kis] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 import { panic, Result } from "better-result";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -54,7 +55,7 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
 import {
@@ -1549,10 +1550,9 @@ const readDocument = async (
   if (pdfBytes === undefined || !isPdf(pdfBytes)) {
     return { type: "none" };
   }
-  const read = await Result.tryPromise({
-    try: async () => await parsePlKisDocumentPdf({ ...input, pdfBytes }),
-    catch: courtPdfFailure,
-  });
+  const read = await courtFileOutcome(
+    async () => await parsePlKisDocumentPdf({ ...input, pdfBytes }),
+  );
   if (Result.isOk(read)) {
     return { type: "read", output: read.value, from: "pdf" };
   }

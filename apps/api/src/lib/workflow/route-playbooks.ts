@@ -1,15 +1,12 @@
 import { panic } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { isNameOfDocumentType } from "@stll/api-contract/document-type-names";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
 import { pushEach } from "@stll/collections";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import {
-  documentTypes,
-  fields,
-  playbookDefinitionVersions,
-  properties,
-} from "@/api/db/schema";
+import { playbookDefinitionVersions, properties } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
@@ -24,6 +21,10 @@ import {
 } from "@/api/lib/document-review/playbook-run-start";
 import { resolvePlaybookPin } from "@/api/lib/document-review/resolve-playbook-pin";
 import type { PlaybookVersionForPin } from "@/api/lib/document-review/resolve-playbook-pin";
+import {
+  readClassifiedTypeNames,
+  readDocumentTypes,
+} from "@/api/lib/document-types/read-types";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";
@@ -103,26 +104,31 @@ export const selectRoutablePlaybooks = <
 
 // Pure applicability filter shared by the DB path and its tests. A playbook with
 // no `documentTypeKey` is workspace-wide (always applies); a doc-type-scoped one
-// survives only when its resolved label is present among the classifier values.
-export const filterPlaybooksByPresentLabels = <
+// survives only when one of the names in the matter may mean its type.
+export const filterPlaybooksByPresentTypes = <
   T extends { scope: PlaybookScope | null },
 >({
   playbooks,
-  labelByKey,
-  presentLabels,
+  types,
+  presentNames,
 }: {
   playbooks: readonly T[];
-  labelByKey: ReadonlyMap<string, string>;
-  presentLabels: ReadonlySet<string>;
-}): T[] =>
-  playbooks.filter((playbook) => {
+  types: readonly (NamedDocumentType & { key: string })[];
+  presentNames: readonly string[];
+}): T[] => {
+  const typeByKey = new Map(types.map((type) => [type.key, type]));
+  return playbooks.filter((playbook) => {
     const key = playbook.scope?.documentTypeKey;
     if (!key) {
       return true;
     }
-    const label = labelByKey.get(key);
-    return label !== undefined && presentLabels.has(label);
+    const type = typeByKey.get(key);
+    return (
+      type !== undefined &&
+      presentNames.some((name) => isNameOfDocumentType(types, type, name))
+    );
   });
+};
 
 // Recursion guard for classification-driven routing. A playbook run materializes
 // ASK/verdict columns whose completion must NOT re-trigger routing; only a
@@ -139,8 +145,7 @@ export const classifierParticipatedInPlan = ({
 
 // Narrow the org's playbooks to those applicable to this workspace's documents.
 // Workspace-wide playbooks pass through; doc-type-scoped ones survive only when
-// their label is present among the classifier's values. One distinct query over
-// the candidate labels keeps the read bounded by the document-type count.
+// one of the classifier's values may mean their type.
 //
 // The `scope` this reads is the caller's responsibility: pass the pinned scope
 // (see `withPinnedScopes`), never the live definition's, so a scope edited
@@ -172,14 +177,6 @@ export const resolveApplicablePlaybooks = async <T extends RoutablePlaybook>({
     return [...playbooks];
   }
 
-  const scopedKeys = [
-    ...new Set(
-      scoped
-        .map((playbook) => playbook.scope?.documentTypeKey)
-        .filter((key): key is string => typeof key === "string"),
-    ),
-  ];
-
   const classifier =
     preResolvedClassifier === undefined
       ? await resolveDocTypeClassifier(tx, workspaceId)
@@ -190,48 +187,21 @@ export const resolveApplicablePlaybooks = async <T extends RoutablePlaybook>({
     return playbooks.filter((playbook) => !playbook.scope?.documentTypeKey);
   }
 
-  const docTypeRows = await tx
-    .select({ key: documentTypes.key, label: documentTypes.label })
-    .from(documentTypes)
-    .where(
-      and(
-        eq(documentTypes.organizationId, organizationId),
-        inArray(documentTypes.key, scopedKeys),
-      ),
-    )
-    .limit(LIMITS.documentTypesCount);
-  const labelByKey = new Map(docTypeRows.map((row) => [row.key, row.label]));
+  const types = await readDocumentTypes(tx, organizationId);
+  const presentNames = await readClassifiedTypeNames({
+    tx,
+    workspaceId,
+    classifierId: classifier.id,
+  });
 
-  const presentLabels = new Set<string>();
-  const candidateLabels = [...new Set(labelByKey.values())];
-  if (candidateLabels.length > 0) {
-    const presentRows = await tx
-      .selectDistinct({
-        value: sql<string>`${fields.content}->>'value'`,
-      })
-      .from(fields)
-      .where(
-        and(
-          eq(fields.workspaceId, workspaceId),
-          eq(fields.propertyId, classifier.id),
-          inArray(sql`${fields.content}->>'value'`, candidateLabels),
-        ),
-      )
-      .limit(LIMITS.documentTypesCount);
-    for (const row of presentRows) {
-      if (row.value) {
-        presentLabels.add(row.value);
-      }
-    }
-  }
-
-  // A playbook whose columns here wait for another name of its type applies as
-  // well: its run is refused with the reason, where leaving it out would not
-  // tell the person that a playbook they ran before is missing.
-  const labelByPlaybookId = new Map(
+  // A playbook whose columns here wait for a name its type is not known to
+  // have had applies as well: its run is refused with the reason, where
+  // leaving it out would not tell the person that a playbook they ran before
+  // is missing.
+  const typeByPlaybookId = new Map(
     scoped.map(({ id, scope }) => [
       id,
-      labelByKey.get(scope?.documentTypeKey ?? ""),
+      types.find(({ key }) => key === scope?.documentTypeKey),
     ]),
   );
   const gated = await readGatedTypeNames({
@@ -245,13 +215,15 @@ export const resolveApplicablePlaybooks = async <T extends RoutablePlaybook>({
   });
   const renamedIds = new Set(
     gated.flatMap(({ playbookId, typeName }) => {
-      const label =
-        playbookId === null ? undefined : labelByPlaybookId.get(playbookId);
-      return label === undefined || label === typeName ? [] : [playbookId];
+      const type =
+        playbookId === null ? undefined : typeByPlaybookId.get(playbookId);
+      return type === undefined || isNameOfDocumentType(types, type, typeName)
+        ? []
+        : [playbookId];
     }),
   );
   const present = new Set(
-    filterPlaybooksByPresentLabels({ playbooks, labelByKey, presentLabels }),
+    filterPlaybooksByPresentTypes({ playbooks, types, presentNames }),
   );
   return playbooks.filter(
     (playbook) => present.has(playbook) || renamedIds.has(playbook.id),

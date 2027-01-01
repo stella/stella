@@ -53,6 +53,13 @@ const emptyFiles = async function* () {
   yield* [];
 };
 
+const LEFT_OUT = {
+  copiedMessages: 3,
+  messagesEditedByOthers: 1,
+  copiedFiles: 2,
+  copiedChatTitles: 1,
+} satisfies Awaited<ReturnType<AccountExportArchiveDeps["leftOut"]>>;
+
 const fixture = () => {
   const published: {
     key: string;
@@ -63,6 +70,7 @@ const fixture = () => {
   const deps = {
     rows: emptyRows,
     files: emptyFiles,
+    leftOut: async () => LEFT_OUT,
     openObject: async () => panic("Empty file source must not open objects"),
     publish: async ({ key, bytes, mimeType }) => {
       if (!("name" in bytes) || typeof bytes.name !== "string") {
@@ -116,6 +124,7 @@ describe("account export archive", () => {
         table,
         count: 0,
       })),
+      leftOut: LEFT_OUT,
     });
     expect(
       await rejectionOf(stat(path.dirname(publication.path))),

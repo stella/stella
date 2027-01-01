@@ -1,0 +1,19 @@
+{
+  "id": "no-component-as-column-part",
+  "rules": ["no-component-as-column-part/no-component-as-column-part"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-08T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-component-as-column-part/no-component-as-column-part",
+    "apps/web/src"
+  ]
+}

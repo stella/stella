@@ -104,6 +104,8 @@ export const legislationShelfSuccessResponseSchema = v.object({
     v.array(shelfItemSchema),
     v.maxLength(LIMITS.legislationShelfPerList),
   ),
+  /** Why both lists are empty, when it is not that no act opens its window. */
+  unavailableReason: v.optional(v.literal("read_failed")),
 });
 
 export const legislationFacetsSuccessResponseSchema = v.object({

@@ -41,6 +41,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One row per file a member attached to, or a local run handed back in, a chat thread; deleted with its thread and cascade-deleted with its account.",
   },
+  chat_kept_queued_messages: {
+    boundedBy:
+      "One row per queued message that ended while a legal hold retained its chat; the account-deletion finish run deletes the chat's rows once no hold does, and they are cascade-deleted with the thread.",
+  },
   chat_subagent_runs: {
     ttlColumn: "updated_at",
     sweeper: "chat.sweepSubagentRuns",

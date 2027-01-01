@@ -98,7 +98,8 @@ const positionsSaying = (issue: string) => ({
   ],
 });
 
-/** A scopedDb whose playbookDefinitions.findFirst resolves to `playbook`. */
+/** A scopedDb whose playbookDefinitions.findFirst resolves to `playbook`, in an
+ *  organization without document types. */
 const createPlaybookScopedDb =
   (playbook: unknown): AuthorizedMcpRequestContext["scopedDb"] =>
   async (run) =>
@@ -106,8 +107,12 @@ const createPlaybookScopedDb =
       transactionDouble({
         query: {
           playbookDefinitions: { findFirst: async () => playbook },
-          documentTypes: { findFirst: async () => null },
         },
+        select: () => ({
+          from: () => ({
+            where: () => ({ orderBy: () => ({ limit: async () => [] }) }),
+          }),
+        }),
       }),
     );
 

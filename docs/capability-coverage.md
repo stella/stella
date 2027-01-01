@@ -634,6 +634,11 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via | Route |
 | --- | --- | --- | --- | --- | --- |
+| `seller-profiles.accounts.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles accounts-archive` | `POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/archive` |
+| `seller-profiles.accounts.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles accounts-create` | `POST /v1/seller-profiles/:sellerProfileId/accounts` |
+| `seller-profiles.accounts.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles accounts-default-update` | `POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/default` |
+| `seller-profiles.accounts.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles accounts-list` | `GET /v1/seller-profiles/:sellerProfileId/accounts` |
+| `seller-profiles.accounts.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles accounts-update` | `PATCH /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId` |
 | `seller-profiles.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles archive` | `POST /v1/seller-profiles/:sellerProfileId/archive` |
 | `seller-profiles.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles create` | `POST /v1/seller-profiles` |
 | `seller-profiles.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability seller-profiles default-update` | `POST /v1/seller-profiles/:sellerProfileId/default` |

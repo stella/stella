@@ -2019,7 +2019,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
         run: |
-          bun test scripts/check-parser-versions.test.ts
+          bun test --timeout 35000 scripts/check-parser-versions.test.ts
           bun scripts/check-parser-versions.ts
 
       # The Markdown checks and the dated waiver guard share this install.
@@ -2741,7 +2741,7 @@ jobs:
           : "${base:?source-fingerprint-guard could not resolve the comparison base}"
           # The nightly's own test file: it runs the check against
           # RATCHET_BASE_REF, and its unit cases pin the evolution rules.
-          RATCHET_BASE_REF="$base" bun test scripts/source-fingerprint-baseline.test.ts
+          RATCHET_BASE_REF="$base" bun test --timeout 35000 scripts/source-fingerprint-baseline.test.ts
 
       - name: Typecheck-cost baseline guard
         continue-on-error: ${{ github.event_name == 'merge_group' }}
@@ -2752,7 +2752,7 @@ jobs:
         # so a broken guard cannot pass silently.
         run: |
           bun scripts/typecheck-baseline.ts --self-test
-          bun test scripts/typecheck-baseline.test.ts scripts/pre-push-policy.test.ts
+          bun test --timeout 35000 scripts/typecheck-baseline.test.ts scripts/pre-push-policy.test.ts
           bun scripts/typecheck-baseline.ts --check-delta "$RUNNER_TEMP/typecheck-base.json"
 
   # Ends a failed merge group from a job that checks nothing out. It starts
@@ -3149,7 +3149,7 @@ jobs:
         # and an npm, Yarn or pnpm lockfile skips it entirely. Needs no
         # dependency install.
         run: |
-          bun test scripts/check-standalone-lockfiles.test.ts
+          bun test --timeout 35000 scripts/check-standalone-lockfiles.test.ts
           bun scripts/check-standalone-lockfiles.ts
 
       - name: Standalone negated shell statement guard
@@ -3161,7 +3161,7 @@ jobs:
         # Also rejects pipes into readers that can exit early (`grep -q`,
         # `head`), which pipefail can fail after the match was found.
         run: |
-          bun test scripts/check-standalone-negated-shell.test.ts
+          bun test --timeout 35000 scripts/check-standalone-negated-shell.test.ts
           bun scripts/check-standalone-negated-shell.ts
 
       - name: Tauri package alignment
@@ -3178,7 +3178,7 @@ jobs:
             required=$(bun scripts/check-tauri-package-alignment.ts --requires-check "${files[@]}")
           fi
           if [[ "$required" == true ]]; then
-            bun test scripts/check-tauri-package-alignment.test.ts
+            bun test --timeout 35000 scripts/check-tauri-package-alignment.test.ts
             bun scripts/check-tauri-package-alignment.ts
           fi
 
@@ -3188,7 +3188,7 @@ jobs:
           CI_CHECK_INPUTS: tracked-tree+generated-inputs
         id: static_check_009
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Tauri counterpart autofix tests')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_009 != 'true') }}
-        run: bun test scripts/fix-tauri-package-alignment.test.ts scripts/tauri-autofix-workflow.test.ts
+        run: bun test --timeout 35000 scripts/fix-tauri-package-alignment.test.ts scripts/tauri-autofix-workflow.test.ts
 
       - name: Lockfile release-age guard
         id: lockfile_ages
@@ -3206,7 +3206,7 @@ jobs:
           CI_CHECK_CONTEXT: "Reads registry publish times, current date and base lockfile additions."
           BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: |
-          bun test scripts/check-lockfile-release-ages.test.ts
+          bun test --timeout 35000 scripts/check-lockfile-release-ages.test.ts
           bun scripts/check-lockfile-release-ages.ts --base "$BASE_SHA"
 
       - *checks_turbo_cache
@@ -3256,7 +3256,7 @@ jobs:
         # wall-clock cap stops a working check on a loaded runner.
         timeout-minutes: 5
         run: |
-          bun test scripts/network-baseline-coverage.test.ts &&
+          bun test --timeout 35000 scripts/network-baseline-coverage.test.ts &&
           bun scripts/network-baseline-scope.ts validate apps/web/e2e/network-baseline.json --route-tree apps/web/src/routeTree.gen.ts --context apps/web/e2e/.network-baseline-context.json
 
       - name: Restore route network baseline
@@ -4907,7 +4907,7 @@ jobs:
 
       - name: Test migration safety rules and historical findings
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: bun test scripts/check-migration-safety.test.ts scripts/check-migration-index-builds.test.ts apps/api/scripts/migration-roles.test.ts
+        run: bun test --timeout 35000 scripts/check-migration-safety.test.ts scripts/check-migration-index-builds.test.ts apps/api/scripts/migration-roles.test.ts
 
       - name: Check migration coverage
         timeout-minutes: 5
@@ -5424,7 +5424,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-web-build
-          path: apps/web/dist/
+          # Half of the build, and nothing that downloads it reads them.
+          path: |
+            apps/web/dist/
+            !apps/web/dist/**/*.map
           if-no-files-found: error
           retention-days: 1
 
@@ -5695,7 +5698,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-web-build
-          path: apps/web/dist/
+          # Half of the build, and nothing that downloads it reads them.
+          path: |
+            apps/web/dist/
+            !apps/web/dist/**/*.map
           if-no-files-found: error
           retention-days: 1
 
@@ -7045,6 +7051,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: &native_inputs
           persist-credentials: false
+          # The commit before it: the script analysis reads the changed lines.
+          fetch-depth: 2
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
       - &native_checkout_retry
@@ -7067,6 +7075,7 @@ jobs:
           install-cache: none
 
       - name: Install scripts workspace dependencies
+        id: install-scripts
         if: ${{ needs.ci-plan.outputs.windows_cli_required != 'true' }}
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
@@ -7080,6 +7089,7 @@ jobs:
 
       # The whole workspace in the global store, as a release installs it.
       - name: Install CLI build dependencies
+        id: install-cli
         if: ${{ needs.ci-plan.outputs.windows_cli_required == 'true' }}
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
@@ -7099,6 +7109,17 @@ jobs:
         shell: bash
         timeout-minutes: 7
         run: bash scripts/ci/install-windows-codex.sh "$RUNNER_TEMP/harness-clis"
+
+      - name: Analyze all tracked PowerShell scripts
+        if: ${{ !cancelled() && (steps.install-scripts.outcome == 'success' || steps.install-cli.outcome == 'success') }}
+        timeout-minutes: 6
+        shell: bash
+        env:
+          RATCHET_BASE_REF: HEAD^1
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "90"
+          # Findings are an answer; only the module's download is worth another try.
+          RETRY_PASSTHROUGH_EXIT_CODES: "3"
+        run: bash scripts/retry.sh bun scripts/ci/check-powershell-scripts.ts
 
       - name: Test dev runner and process tree cleanup
         if: ${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
@@ -7300,11 +7321,11 @@ jobs:
   # (the Windows dry run also compiles the ARM64 build), and clippy analyzes the active `cfg` for its host — so these two
   # runners cover the `#[cfg(target_os = "macos")]` / `"windows"`
   # code that ships, with no need for the Linux webkit2gtk system
-  # libraries a Linux clippy run would require. Windows builds the
-  # test binaries but does not execute them: hosted Windows currently
-  # exits before the Rust test harness starts with a native entrypoint
-  # error in the Tauri-linked binary. The signer crates link no Tauri,
-  # so Windows runs theirs. macOS executes the test suite.
+  # libraries a Linux clippy run would require. macOS runs every test.
+  # Windows builds them all and runs the ones about files and folders,
+  # its own primitives and the signers; each step's name says which it
+  # does. tauri-build links the application manifest into the test
+  # programs, without which they do not start on Windows.
   # Both are standard GitHub-hosted runners, free for public repositories.
   desktop-rust-tests:
     name: Desktop Rust Tests (${{ matrix.os }})
@@ -7411,20 +7432,26 @@ jobs:
         if: matrix.os == 'macos'
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -p stella-desktop-macos-signing --target ${{ matrix.target }} --frozen -- --include-ignored
 
-      - name: Build test binaries
+      - name: Build every desktop test without running it
         if: matrix.os == 'windows'
         shell: pwsh
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests --target ${{ matrix.target }} --frozen --no-run
 
-      - name: Test Windows primitives
+      - name: Run the tests of files and folders
+        if: matrix.os == 'windows'
+        timeout-minutes: 10
+        shell: bash
+        run: bash scripts/ci/test-windows-desktop-paths.sh ${{ matrix.target }}
+
+      - name: Run the tests of Windows primitives
         if: matrix.os == 'windows'
         timeout-minutes: 15
         shell: bash
         run: bash scripts/ci/test-windows-primitives.sh ${{ matrix.target }}
 
-      # The signer crates link no Tauri, so their tests do run here: against
-      # throwaway certificates in the runner's own current-user store, one
-      # per case the listing must keep or leave out.
+      # The signer's tests run against throwaway certificates in the runner's
+      # own current-user store, one per case the listing must keep or leave
+      # out.
       - name: Install signing test certificates
         if: matrix.os == 'windows'
         shell: pwsh

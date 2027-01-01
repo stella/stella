@@ -31,6 +31,103 @@ export const SHADCN_LINT_JS_PLUGINS = [
 ] satisfies LintPlugin[];
 
 /**
+ * Shared UI style ownership plugins from `@stll/oxlint-plugin`, loaded via
+ * local `.mjs` re-exports for the reason `stella-lowercase-plugin.mjs` gives.
+ */
+export const UI_STYLE_OWNERSHIP_BACKLOG_JS_PLUGINS = [
+  "./scripts/oxlint-presets/no-raw-backdrop-filter-plugin.ts",
+  "./scripts/oxlint-presets/no-raw-shadow-plugin.ts",
+  "./scripts/oxlint-presets/text-scale-plugin.ts",
+] as const;
+
+export const UI_STYLE_OWNERSHIP_JS_PLUGINS = [
+  ...UI_STYLE_OWNERSHIP_BACKLOG_JS_PLUGINS,
+  "./scripts/oxlint-presets/no-raw-easing-plugin.ts",
+  "./scripts/oxlint-presets/no-adhoc-loader-plugin.mjs",
+  "./scripts/oxlint-presets/no-thinned-neutral-plugin.ts",
+] as const;
+
+export const UI_STYLE_OWNERSHIP_BACKLOG_RULES = {
+  "no-raw-backdrop-filter/no-raw-backdrop-filter": "error",
+  "no-raw-shadow/no-raw-shadow": "error",
+  "text-scale/text-scale": "error",
+} satisfies LintRules;
+
+export const UI_STYLE_OWNERSHIP_CLEAN_RULES = {
+  "no-raw-easing/no-raw-easing": "error",
+  "no-adhoc-loader/no-adhoc-loader": [
+    "error",
+    {
+      ownerFiles: [
+        {
+          path: "packages/ui/src/components/loader.tsx",
+          reason:
+            "Shared Loader primitive owns the spinner markup and animation.",
+        },
+      ],
+    },
+  ],
+  "no-thinned-neutral/no-thinned-neutral": [
+    "error",
+    {
+      ownerFiles: [
+        {
+          path: "packages/ui/src/components/button-classes.ts",
+          reason:
+            "Secondary button hover and press fills stay distinct from the rest fill.",
+        },
+        {
+          path: "packages/ui/src/components/button.native-classes.ts",
+          reason:
+            "Native secondary button press fill stays distinct from the rest fill.",
+        },
+        {
+          path: "packages/ui/src/components/control-face.tsx",
+          reason:
+            "Split button uses a three-step active state (muted, hover accent, active accent/80).",
+        },
+        {
+          path: "packages/ui/src/components/list.tsx",
+          reason:
+            "List items use three distinct states (chosen, hover, current).",
+        },
+        {
+          path: "packages/ui/src/components/table-shell.tsx",
+          reason:
+            "Sticky frosted table header band combines soft-surface with bg-muted/80.",
+        },
+        {
+          path: "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-day-cell.tsx",
+          reason:
+            "Calendar grid uses three ground shading tiers (out-of-month, muted month, weekend).",
+        },
+      ],
+    },
+  ],
+} satisfies LintRules;
+
+export const UI_STYLE_OWNERSHIP_RULES = {
+  ...UI_STYLE_OWNERSHIP_BACKLOG_RULES,
+  ...UI_STYLE_OWNERSHIP_CLEAN_RULES,
+} satisfies LintRules;
+
+const UI_STYLE_OWNERSHIP_FILES = [
+  "apps/**/*.{ts,tsx}",
+  "packages/**/*.{ts,tsx}",
+];
+
+export const UI_STYLE_OWNERSHIP_SCOPES = [
+  {
+    files: UI_STYLE_OWNERSHIP_FILES,
+    rules: UI_STYLE_OWNERSHIP_BACKLOG_RULES,
+  },
+  {
+    files: UI_STYLE_OWNERSHIP_FILES,
+    rules: UI_STYLE_OWNERSHIP_CLEAN_RULES,
+  },
+] satisfies readonly LintScope[];
+
+/**
  * Function shape limits: how many independent branches, lines, and positional
  * parameters one function may carry before it has to be split. They ride the
  * same backlog as the rules below for the same reason the API size bounds do:
@@ -148,6 +245,9 @@ const NO_NATIVE_UI_BACKLOG_RULES = [
 export const DESIGN_LINT_BACKLOG_RULES = [
   "shadcn/no-restyle",
   "shadcn/no-arbitrary-values",
+  "no-raw-backdrop-filter/no-raw-backdrop-filter",
+  "no-raw-shadow/no-raw-shadow",
+  "text-scale/text-scale",
   "no-raw-overflow-scroll/no-raw-overflow-scroll",
   "no-raw-context-menu/no-raw-context-menu",
   "no-direct-status-set/no-direct-status-set",
@@ -416,6 +516,9 @@ export const DESIGN_LINT_MEASURED_RULES = {
   "shadcn/no-inline-styles": "off",
   "shadcn/no-unknown-classes": "off",
   "shadcn/require-static-classes": "off",
+  "no-raw-backdrop-filter/no-raw-backdrop-filter": "off",
+  "no-raw-shadow/no-raw-shadow": "off",
+  "text-scale/text-scale": "off",
   "no-raw-overflow-scroll/no-raw-overflow-scroll": "off",
   "no-raw-context-menu/no-raw-context-menu": "off",
   "no-direct-status-set/no-direct-status-set": "off",

@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Tymczasowe adresy e-mail są niedozwolone. Użyj stałego adresu e-mail.",
       "documentMaskOverLimit": "Ten dokument jest zbyt długi jak na liczbę terminów na liście Twojej organizacji. Usuń te, których już nie potrzebujesz, albo podziel dokument.",
       "documentProcessingLimitExceeded": "Ten dokument jest zbyt duży, aby go odczytać.",
+      "documentTypeFormerNameTaken": "Tę nazwę miał wcześniej typ dokumentu „{type}” i dokumenty mogą jej nadal używać. Wybierz inną nazwę.",
+      "documentTypeFormerNamesFull": "Ten typ dokumentu nie może otrzymać kolejnej nowej nazwy. Użyj jednej z jego wcześniejszych nazw lub utwórz nowy typ.",
       "documentTypeNameTaken": "Typ dokumentu o tej nazwie już istnieje. Wybierz inną nazwę.",
       "encryptedContent": "Nie można wyodrębnić zawartości zaszyfrowanego dokumentu. Usuń hasło z pliku i spróbuj ponownie.",
       "filePropertyTypeImmutable": "Nie można zmienić typu właściwości pliku. Zachowaj obecny typ; dla innych wartości utwórz własną właściwość.",
@@ -1159,7 +1161,10 @@
       "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe",
       "startSetup": "Skonfiguruj"
     },
-    "unfinishedWork": "Zapisywanie lub przesyłanie na tej stronie nie zostało ukończone. Jeśli teraz wyjdziesz, możesz utracić niezapisaną pracę."
+    "unfinishedWork": "Zapisywanie lub przesyłanie na tej stronie nie zostało ukończone. Jeśli teraz wyjdziesz, możesz utracić niezapisaną pracę.",
+    "unsavedInBothTabs": "Masz niezapisane zmiany tutaj oraz w innej karcie lub innym oknie. Jeśli się wylogujesz, utracisz je.",
+    "unsavedInOtherTab": "Masz niezapisane zmiany w innej karcie lub innym oknie. Jeśli się wylogujesz, utracisz je.",
+    "unsavedSignOutTitle": "Wylogować się bez zapisywania?"
   },
   "success": {
     "aiConfigDeleted": "Konfiguracja AI usunięta",

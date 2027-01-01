@@ -1,7 +1,8 @@
 import { useRef } from "react";
 
-import { getRouteApi, useRouter } from "@tanstack/react-router";
+import { getRouteApi, useRouter, useRouterState } from "@tanstack/react-router";
 
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import {
   skillFileSearch,
@@ -20,6 +21,7 @@ export function MemberSkillEditorPage({
   organizationId: string;
   skillId: string;
 }) {
+  const { id: userId } = useAuthenticatedUser();
   const proposalId = skillRoute.useSearch({
     select: (search) => search.proposalId,
   });
@@ -32,7 +34,15 @@ export function MemberSkillEditorPage({
   });
   const view = skillRoute.useSearch({ select: (search) => search.view });
   const navigate = skillRoute.useNavigate();
-  const { history } = useRouter();
+  const { getMatchedRoutes, history } = useRouter();
+  // The address is another page's already while this one still stands. Read
+  // from the router, so it ends with the navigation however that ends.
+  const isLeaving = useRouterState({
+    select: ({ location }) => {
+      const [, params, route] = getMatchedRoutes(location.pathname);
+      return route?.id !== skillRoute.id || params["skillId"] !== skillId;
+    },
+  });
   // The page that full screen was entered from, while Back still leads to it.
   const enteredFrom = useRef<{
     index: number;
@@ -42,7 +52,8 @@ export function MemberSkillEditorPage({
     <>
       <SkillLawSuggestions organizationId={organizationId} skillId={skillId} />
       <SkillEditor
-        key={`${organizationId}:${skillId}`}
+        key={`${organizationId}:${userId}:${skillId}`}
+        isLeaving={isLeaving}
         view={view}
         onViewChange={(next) =>
           detached(

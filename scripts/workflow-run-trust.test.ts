@@ -39,6 +39,7 @@ const WORKFLOW_RUN_WORKFLOWS = [
   "publish-npm.yml",
   "release-desktop.yml",
   "release-npm-catch-up.yml",
+  "release-staging-lease.yml",
   "release-tag.yml",
   "scheduled-run-alerts.yml",
 ] as const;

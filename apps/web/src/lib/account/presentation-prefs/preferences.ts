@@ -42,6 +42,44 @@ export const parseLegacySidebarOpen = (
   }
 };
 
+/** As many rows as a tall window shows of the inspector's strip. */
+export const PANE_STRIP_ROWS_CEILING = 24;
+const NO_MATTER_ROOM = 0;
+const MATTER_ROOM_CEILING = 1200;
+
+const wholePixels = (least: number, most: number) =>
+  v.pipe(v.number(), v.integer(), v.minValue(least), v.maxValue(most));
+
+/**
+ * How the member's app frame last stood, for the server's first paint of it:
+ * a letter a row and one height, never a name, an id or what a tab holds.
+ * Written and cleared by `frame-hints.ts`.
+ */
+const frameHintsEntries = {
+  /** Whether the inspector's pane was open beside the page. */
+  paneOpen: v.fallback(v.boolean(), false),
+  /** The rows of the inspector's strip, top to bottom: `g` heads a group of
+   *  tabs, `t` is a tab. */
+  paneStrip: v.fallback(v.pipe(v.string(), v.regex(/^[gt]{0,24}$/u)), ""),
+  /** Whether the sidebar stood as its rail: a narrow window folds it beside an
+   *  open pane, whatever the member chose. */
+  sideRail: v.fallback(v.boolean(), false),
+  /** The sidebar's matters, top to bottom: `p` is pinned, `r` recent, and the
+   *  unfolded one is a capital. Three while this browser has not told. */
+  matterRows: v.fallback(v.pipe(v.string(), v.regex(/^[pr]{0,48}$/iu)), "rrr"),
+  /** The room under the unfolded matter. */
+  matterRoom: v.fallback(
+    wholePixels(NO_MATTER_ROOM, MATTER_ROOM_CEILING),
+    NO_MATTER_ROOM,
+  ),
+};
+const frameHintsSchema = v.object(frameHintsEntries);
+export type FrameHints = v.InferOutput<typeof frameHintsSchema>;
+/** What a browser that has told nothing yet holds, and one signed out. */
+export const NO_FRAME_HINTS = v.parse(frameHintsSchema, {});
+export const frameHintsOf = (prefs: FrameHints): FrameHints =>
+  v.parse(frameHintsSchema, prefs);
+
 // Not strict: a browser keeps its cookie for a long time, and a preference that
 // has since been removed must not cost the person all the others.
 export const corePresentationPrefsSchema = v.object({
@@ -61,12 +99,7 @@ export const corePresentationPrefsSchema = v.object({
     "compact",
   ),
   inspectorWidth: v.fallback(
-    v.pipe(
-      v.number(),
-      v.integer(),
-      v.minValue(INSPECTOR_PANE_MIN_WIDTH),
-      v.maxValue(INSPECTOR_PANE_MAX_WIDTH),
-    ),
+    wholePixels(INSPECTOR_PANE_MIN_WIDTH, INSPECTOR_PANE_MAX_WIDTH),
     INSPECTOR_PANE_DEFAULT_WIDTH,
   ),
   region: v.fallback(
@@ -95,6 +128,7 @@ export const corePresentationPrefsSchema = v.object({
   // which the server also draws before the session is read. It picks between a
   // visitor's offers and a member's placeholders and grants nothing.
   audienceHint: v.fallback(v.picklist(["visitor", "member"]), "visitor"),
+  ...frameHintsEntries,
 });
 
 export const DECISION_LAYOUT_COOKIE = "stella-decision-layouts";

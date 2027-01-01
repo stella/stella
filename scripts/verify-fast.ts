@@ -5,6 +5,7 @@ import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partitio
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
+import { GRANT_ORDER_INPUT } from "./grant-order-sources";
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
 import { RATCHET_SOURCE_RE } from "./ratchet-sources";
 import {
@@ -386,6 +387,12 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     ],
   },
   {
+    id: "grant-release-order",
+    name: "Grant release order",
+    reads: GRANT_ORDER_INPUT,
+    command: ["bun", "scripts/check-grant-release-order.ts"],
+  },
+  {
     id: "api-test-timeouts",
     name: "API test timeout guard",
     reads: /^apps\/api\/.+\.test\.ts$|^scripts\/api-test-timeout-guard\.ts$/u,
@@ -419,6 +426,26 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
       "--timeout",
       "35000",
       "src/ci-gate-coverage.test.ts",
+    ],
+  },
+  {
+    // A new or edited module can join a list, or reach a module it must not.
+    id: "web-source-lists",
+    name: "Web source lists and import rules",
+    reads:
+      /^apps\/web\/src\/(?!.*\.(?:test|spec)\.tsx?$).+\.tsx?$|^apps\/web\/src\/(?:components\/viewer\/viewer-coverage|components\/inspector\/new-chat-scope|dialog-form-inventory|features\/knowledge\/views\/knowledge-views-boundary|toolbar-icon-rows)\.test\.ts$/u,
+    command: [
+      "bun",
+      "test",
+      "--cwd",
+      "apps/web",
+      "--timeout",
+      "35000",
+      "src/components/viewer/viewer-coverage.test.ts",
+      "src/components/inspector/new-chat-scope.test.ts",
+      "src/dialog-form-inventory.test.ts",
+      "src/features/knowledge/views/knowledge-views-boundary.test.ts",
+      "src/toolbar-icon-rows.test.ts",
     ],
   },
   {

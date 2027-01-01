@@ -36,10 +36,7 @@ import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedExtractionRunId } from "@/api/lib/safe-id-boundaries";
 import { processWorkflowEntityRun } from "@/api/lib/workflow-queue";
 import * as batchGenerator from "@/api/lib/workflow/generate-batch-provider";
-import {
-  fetchInputFieldsForBatch,
-  prepareBatchInput,
-} from "@/api/lib/workflow/generate-batch-shared";
+import { prepareBatchInput } from "@/api/lib/workflow/generate-batch-shared";
 import {
   getExecutionPlanData,
   getPropertyExecutionPlan,
@@ -95,13 +92,8 @@ beforeEach(() => {
   // The real inputs and the real gate; only the model's answer is supplied.
   spyOn(batchGenerator, "getBatchGenerator").mockImplementation(
     (): BatchGenerator =>
-      async ({ batch, entityVersionId, scopedDb }) => {
-        const inputs = await fetchInputFieldsForBatch({
-          entityVersionId,
-          inputPropertyIds: batch.inputs,
-          scopedDb,
-        });
-        const prepared = prepareBatchInput(inputs, batch);
+      async ({ batch, reading }) => {
+        const prepared = prepareBatchInput(batch, reading);
         if (Result.isError(prepared)) {
           return Result.err(prepared.error);
         }

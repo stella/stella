@@ -85,6 +85,17 @@ describe("which requests rank whole decisions", () => {
     expect(shapeOf(overrides)).toEqual({ type: "passages", reason });
   });
 
+  test("letters count as the words they are asked for as", () => {
+    const letters = Array.from(
+      { length: LIMITS.caseLawSearchTermCountsMax + 1 },
+      (_, index) => String.fromCodePoint(98 + index),
+    ).join(" ");
+    expect(shapeOf({ text: `dluh  ${letters}` })).toEqual({
+      type: "passages",
+      reason: "too_many_words",
+    });
+  });
+
   test("the arm is part of the cursor's identity", () => {
     const unstrict = shapeOf({});
     const all = shapeOf({ strict: true });
@@ -280,6 +291,43 @@ describe("a word typed without its diacritics", () => {
       );
     },
   );
+
+  test("a word typed in letters is held by a decision that prints the letters", () => {
+    const shaped = shapeOf({
+      text: "dluh na  x y z q",
+      functionWords: new Set(["na"]),
+    });
+    const shape =
+      shaped.type === "ranked" ? shaped : panic("expected a ranked shape");
+    const plan = planRankedSearch(shape, {
+      fields: caseLawCorpusQueryFields({
+        generation: "case_law_v11",
+        jurisdiction: "CZE",
+        language: undefined,
+      }),
+      legalAlternatives: null,
+      filterClauses: [],
+    });
+    expect(plan.words.map(({ term }) => term)).toEqual(["dluh", "xyzq"]);
+    const { leaves, passageLeaves } =
+      plan.words.at(1) ?? panic("expected the second word");
+    expect(leaves.decisionLeaves).toContain('decision_terms:"xyzq"');
+    // One leaf asks for all the letters: a decision holding them holds the
+    // word, and one holding a single letter does not.
+    const together = leaves.decisionLeaves.filter((leaf) =>
+      leaf.includes('decision_terms:"x"'),
+    );
+    expect(together).toHaveLength(1);
+    for (const letter of "xyzq") {
+      expect(together.at(0)).toContain(`decision_terms:"${letter}"`);
+    }
+    expect(together.at(0)?.match(/\) AND \(/gu)).toHaveLength(3);
+    expect(passageLeaves).toContain('"xyzq"');
+    expect(passageLeaves.at(-1)?.match(/\) AND \(/gu)).toHaveLength(3);
+    for (const query of [plan.allWordsQuery(""), plan.wordQuery(1, "")]) {
+      expect(query).toContain(together.at(0) ?? panic("expected the letters"));
+    }
+  });
 
   test("the same word typed with its diacritics keeps every leaf it had", () => {
     const plan = planFor("nájemního", "CZE");

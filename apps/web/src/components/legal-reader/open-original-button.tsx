@@ -2,7 +2,7 @@ import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import { ExternalLinkIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { cn } from "@stll/ui/utils";
 
 import Tooltip from "@/components/tooltip";
@@ -45,7 +45,7 @@ export const OpenOriginalButton = ({
               rel="noopener noreferrer"
               target="_blank"
             >
-              <ExternalLinkIcon
+              <LeavesAppMark
                 aria-hidden="true"
                 className={cn(GLYPH_SIZE[size])}
               />

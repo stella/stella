@@ -578,7 +578,7 @@ impl LocalHarnesses for ManagedHarnesses {
     crate::local_linked_folders::LinkedFolders::for_this_computer().reports()
   }
 
-  fn prune_unused(&self) -> BoxFuture<'_, ()> {
+  fn prune_unused(&self, folders: std::path::PathBuf) -> BoxFuture<'_, ()> {
     let installation = self
       .app
       .try_state::<HarnessInstallation>()
@@ -587,7 +587,7 @@ impl LocalHarnesses for ManagedHarnesses {
       let Some(installation) = installation else {
         return;
       };
-      installation.prune_unused().await;
+      installation.prune_unused(folders).await;
     })
   }
 

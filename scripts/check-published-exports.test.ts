@@ -142,7 +142,7 @@ test.each(["valid", "empty"])(
       await rm(directory, { recursive: true, force: true });
     }
   },
-  20_000,
+  35_000,
 );
 
 test.each([

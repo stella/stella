@@ -3361,7 +3361,7 @@ describe("a listed item whose read stays unavailable", () => {
     { key: ADAPTER_KEYS.CZ_ISIR, recovery: "own row" },
     { key: ADAPTER_KEYS.CZ_ISIR, recovery: "host attachment" },
     { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "own row" },
-    { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "heading-only own row" },
+    { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "textless own row" },
     { key: ADAPTER_KEYS.CZ_ISIR, recovery: "identical reread" },
     { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "identical reread" },
   ] as const;
@@ -3374,7 +3374,7 @@ describe("a listed item whose read stays unavailable", () => {
     resetPublisherGateFixtures();
     const writesOwnRow =
       recovery === "own row" ||
-      recovery === "heading-only own row" ||
+      recovery === "textless own row" ||
       recovery === "identical reread";
     const isIsir = key === ADAPTER_KEYS.CZ_ISIR;
     const isCollection = key === ADAPTER_KEYS.CZ_NS_SBIRKA;
@@ -3459,8 +3459,8 @@ describe("a listed item whose read stays unavailable", () => {
         }
         if (isCollection) {
           return new Response(
-            recovery === "heading-only own row"
-              ? CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE
+            recovery === "textless own row"
+              ? `${CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE}<table class="content-table"><tr><td></td><td><div class="detail-section__table-heading">Sbírkový text rozhodnutí</div></td></tr></table>`
               : czNsSbirkaRecordedPage("18598"),
           );
         }
@@ -3694,7 +3694,7 @@ describe("a listed item whose read stays unavailable", () => {
       expect(attached).toEqual([{ hostDecisionId: hostId }]);
       expect(await evidence(target)).toEqual([]);
     } else {
-      if (recovery === "heading-only own row") {
+      if (recovery === "textless own row") {
         expect(filled?.fulltext).toBeNull();
       } else {
         expect(filled?.fulltext).toBeTruthy();

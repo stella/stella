@@ -283,7 +283,7 @@ const EntityFixture = ({ contentMode, columnLayout }: FixtureProps) => {
             ...columns,
             {
               id: "_flags",
-              cell: CellReviewFixture,
+              cell: () => <CellReviewFixture />,
               meta: { contextMenu: "cell" as const },
             },
           ];

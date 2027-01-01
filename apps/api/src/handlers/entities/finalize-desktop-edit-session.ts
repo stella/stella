@@ -10,6 +10,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import {
   cellMetadata,
   desktopEditSessions,
@@ -72,11 +73,19 @@ import {
   noChangesReply,
 } from "@/api/lib/entities/desktop-edit-responses";
 import { keepDocumentName } from "@/api/lib/entities/document-file-name";
+import { endEditsKeepingText } from "@/api/lib/entities/end-edits";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
 } from "@/api/lib/entity-versions/cell-companions";
-import { findDesktopEditableFileForProperty } from "@/api/lib/entity-versions/desktop-edit-session-utils";
+import {
+  findDesktopEditableFileForProperty,
+  readVersionDesktopEditTarget,
+} from "@/api/lib/entity-versions/desktop-edit-session-utils";
+import {
+  READ_ONLY_DOCX_MESSAGE,
+  readStoredDocxUse,
+} from "@/api/lib/entity-versions/docx-edit-check";
 import {
   keepWhileLinked,
   removeOwedDraftFile,
@@ -91,10 +100,12 @@ import {
   cloneFieldsForRevision,
   nextEntityVersionNumber,
 } from "@/api/lib/entity-versions/version-utils";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueuePdfDerivativeOrMarkFailed,
   startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
+import type { DocxLightPriority } from "@/api/lib/file-scan/docx-parser-host";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import {
@@ -302,6 +313,65 @@ const TOKEN_EXPIRED_BODY = {
     "Desktop edit session token has expired. Reopen the file from stella.",
 } as const;
 
+type StartedFromEditableOptions = {
+  sessionId: SafeId<"desktopEditSession">;
+  safeDb: SafeDb;
+  priority: DocxLightPriority;
+  session: Extract<
+    FinalizeSessionOptions["authorizedSession"],
+    { status: "authorized" }
+  >["value"];
+};
+
+/**
+ * Whether the draft of one of stella's editors may become a version: an edit
+ * opened before its document was checked may have started from one that is
+ * read-only. Word and other apps write their own files and are not asked. A
+ * session keeps its base version, so the answer holds until it is locked.
+ */
+const startedFromEditableDocx = async ({
+  sessionId,
+  safeDb,
+  priority,
+  session,
+}: StartedFromEditableOptions): Promise<
+  Result<boolean, SafeDbError | HandlerError<503>>
+> => {
+  if (!isBrowserDraft(session) || session.savedSha256Hex === null) {
+    return Result.ok(true);
+  }
+  const { fileType, organizationId, workspaceId } = session;
+  const base = await safeDb(async (tx) => {
+    const row = await tx.query.desktopEditSessions.findFirst({
+      where: { id: { eq: sessionId }, workspaceId: { eq: workspaceId } },
+      columns: { baseVersionId: true, propertyId: true },
+    });
+    return row?.baseVersionId
+      ? await readVersionDesktopEditTarget({
+          entityVersionId: row.baseVersionId,
+          fileType,
+          propertyId: row.propertyId,
+          tx,
+          workspaceId,
+        })
+      : null;
+  });
+  if (Result.isError(base)) {
+    return Result.err(base.error);
+  }
+  // The finish itself answers for a base that is gone.
+  if (base.value === null) {
+    return Result.ok(true);
+  }
+  const use = await readStoredDocxUse({
+    fileContent: base.value.fileContent,
+    organizationId,
+    workspaceId,
+    priority,
+  });
+  return use.map((value) => value === "editable");
+};
+
 const finalizeSession = async (options: FinalizeSessionOptions) => {
   const { sessionId, authorizedSession, tokenHash } = options;
 
@@ -339,6 +409,19 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       { sink: FINALIZE_FAILED, cause: savedRooms.error },
       503,
       { message: "The document's shared edits could not be read. Try again." },
+    );
+  }
+  const publishable = await startedFromEditableDocx({
+    sessionId,
+    safeDb,
+    priority: options.type === "client" ? "interactive" : "background",
+    session: authorizedSession.value,
+  });
+  if (Result.isError(publishable)) {
+    return observedStatus(
+      { sink: FINALIZE_FAILED, cause: publishable.error },
+      503,
+      { message: "The document could not be checked. Try again." },
     );
   }
   const sourceFileId = allocateFileObject();
@@ -636,6 +719,60 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     }
   };
 
+  /** The answer to a finish that leaves the draft as it is; null for others. */
+  const refuseDraft = async (
+    tx: Transaction,
+    {
+      conflict,
+      session,
+      sharedEdit,
+    }: {
+      conflict: ReturnType<typeof resolveEditVersionConflict>;
+      session: LockedEditSession;
+      sharedEdit: keyof typeof DIVERGED_BY;
+    },
+  ) => {
+    switch (conflict) {
+      case "stale":
+        return {
+          message: "The conflicting draft changed.",
+          statusCode: 409,
+        } as const;
+      case "retain":
+        return {
+          code: "desktop_edit_session_draft_diverged",
+          message: DIVERGED_BY[sharedEdit].retained,
+          statusCode: 409,
+        } as const;
+      case "keep": {
+        // The edit ends, so the document is free for the next person.
+        const { organizationId, workspaceId } = authorizedSession.value;
+        const events = await endEditsKeepingText({
+          tx,
+          organizationId,
+          workspaceId,
+          where: eq(desktopEditSessions.id, session.id),
+          reason: "read_only_base",
+          actorUserId: bindings.userId,
+          now: new Date(),
+        });
+        await recordAuditEvent(tx, events);
+        return {
+          code: "entity_read_only",
+          message: `${READ_ONLY_DOCX_MESSAGE} Your draft was kept.`,
+          statusCode: 409,
+        } as const;
+      }
+      case "cancel":
+      case "continue":
+      case "discard":
+        return null;
+      default:
+        conflict satisfies never;
+        return panic("Unhandled draft conflict");
+    }
+  };
+
   /** Ends an edit that has a copy elsewhere; a browser draft stays open. */
   const refuseWithoutBaseFile = async (
     tx: Transaction,
@@ -713,20 +850,15 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         currentVersionId: entity.currentVersionId,
         sharedEdit,
         onConflict: options.type === "client" ? options.onConflict : undefined,
+        publishable: matchesBase || publishable.value,
       });
-      if (conflict === "stale") {
-        return {
-          error: { message: "The conflicting draft changed.", statusCode: 409 },
-        } as const;
-      }
-      if (conflict === "retain") {
-        return {
-          error: {
-            code: "desktop_edit_session_draft_diverged",
-            message: DIVERGED_BY[sharedEdit].retained,
-            statusCode: 409,
-          },
-        } as const;
+      const refusal = await refuseDraft(tx, {
+        conflict,
+        session: editSession,
+        sharedEdit,
+      });
+      if (refusal) {
+        return { error: refusal } as const;
       }
 
       const checkpointKey = createFileKey({

@@ -15,6 +15,7 @@ import {
   hasTypedChatDraft,
   nextDraftForEditorUpdate,
   readDraftMatters,
+  registerComposerFlush,
   shouldApplyStoredDraftToEditor,
   useChatDraftStore,
 } from "@/lib/chat-draft-store";
@@ -42,7 +43,7 @@ afterEach(() => {
   useChatDraftStore.setState({
     draftMattersByThreadKey: {},
     draftsByThreadKey: {},
-    filledTextByThreadKey: {},
+    filledTextsByThreadKey: {},
   });
 });
 
@@ -378,6 +379,17 @@ describe("hasTypedChatDraft", () => {
   const store = () => useChatDraftStore.getState();
   const type = (doc: JSONContent) =>
     store().setDraft("thread", createChatDraftState({ doc }));
+  const addPassage = (
+    text: string,
+    kind: "paragraphs" | "inline" = "paragraphs",
+  ) => {
+    const words = [{ type: "text", text }];
+    store().addPassage("thread", {
+      type: kind,
+      content:
+        kind === "inline" ? words : [{ type: "paragraph", content: words }],
+    });
+  };
 
   test.each([
     { name: "nothing", doc: createEmptyChatDraftDoc(), isTyped: false },
@@ -402,7 +414,7 @@ describe("hasTypedChatDraft", () => {
   });
 
   test("what the app filled in counts once the person has changed it", () => {
-    store().fillDraft("thread", docWithText("What does section 5 say?"));
+    addPassage("What does section 5 say?");
     expect(hasTypedChatDraft()).toBe(false);
 
     type(docWithText("What does section 5 say about notice?"));
@@ -413,4 +425,48 @@ describe("hasTypedChatDraft", () => {
     type(docWithText("What does section 5 say?"));
     expect(hasTypedChatDraft()).toBe(true);
   });
+
+  test.each([{ kind: "paragraphs" }, { kind: "inline" }] as const)(
+    "words before or after a passage are the person's own, the passage is not ($kind)",
+    ({ kind }) => {
+      const passage = "What does section 5 say?";
+      type(docWithText("My own question"));
+      addPassage(passage, kind);
+      // A part of the other passage.
+      addPassage("section 5", kind);
+      expect(hasTypedChatDraft()).toBe(true);
+
+      // The person takes their own words out again.
+      type(docWithText(`${passage} section 5`));
+      expect(hasTypedChatDraft()).toBe(false);
+
+      type(docWithText(`${passage} And when?`));
+      expect(hasTypedChatDraft()).toBe(true);
+    },
+  );
+});
+
+test("adding to a draft first takes the keystrokes its composer still holds", () => {
+  const store = () => useChatDraftStore.getState();
+  const unregister = registerComposerFlush("thread", () =>
+    store().setDraft(
+      "thread",
+      createChatDraftState({ doc: docWithText("My own question") }),
+    ),
+  );
+  store().addPassage("thread", {
+    type: "paragraphs",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "Passage" }] },
+    ],
+  });
+  expect(store().getDraft("thread")?.doc.content).toEqual([
+    { type: "paragraph", content: [{ type: "text", text: "My own question" }] },
+    { type: "paragraph", content: [{ type: "text", text: "Passage" }] },
+  ]);
+
+  unregister();
+  store().clearDraft("thread");
+  store().appendParagraph("thread", "Passage");
+  expect(store().getDraft("thread")?.doc.content).toHaveLength(1);
 });

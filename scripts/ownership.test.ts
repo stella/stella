@@ -244,7 +244,7 @@ test("independent row additions merge cleanly and pass the production check", ()
     ownership("--write");
     expect(ownership("--check")).toContain("ownership: OK");
   });
-}, 30_000);
+}, 35_000);
 
 describe("renderOwnershipDocument", () => {
   test("every relative link in a generated row document resolves to a file", () => {

@@ -994,7 +994,7 @@
         "pointsTitle": "Co powinna zawierać odpowiedź?",
         "readAnswerWithSkill": "Czytaj odpowiedź z umiejętnością",
         "readAnswerWithoutSkill": "Czytaj odpowiedź bez umiejętności",
-        "refusedLegalHold": "Ta sprawa jest objęta obowiązkiem zachowania danych, więc nie można jej użyć do testu.",
+        "refusedLegalHold": "Ta sprawa jest chroniona przed usunięciem, więc nie można jej użyć do testu.",
         "refusedMatterDeleting": "Ta sprawa jest właśnie usuwana. Wybierz inną.",
         "refusedNotMember": "Nie należysz do tej sprawy. Poproś o dodanie lub wybierz inną.",
         "refusedSkillElsewhere": "Tej umiejętności można używać tylko w innej sprawie lub dla innego klienta. Wybierz sprawę, w której obowiązuje.",

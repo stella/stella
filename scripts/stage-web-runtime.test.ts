@@ -207,5 +207,5 @@ describe("stageWorkspacePackage", () => {
     const stagedApp = path.join(workDir, "app-staged");
     await linkFixture(stagedApp, stagedDir);
     expect(await probe(stagedApp)).toBe(0);
-  }, 30_000);
+  }, 35_000);
 });

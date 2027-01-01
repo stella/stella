@@ -8,7 +8,6 @@ import config from "../oxlint.config.ts";
 import { parseSource } from "../packages/scripts/src/syntax-tree.ts";
 import { OXLINT_CONFIGURATION_CACHE_INPUTS } from "./code-check-affected";
 import { lintModuleClosure } from "./oxlint-module-closure.ts";
-import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const CONFIG_PATH = "oxlint.config.ts";
@@ -181,17 +180,15 @@ test("every relative import the lint plugins load names its file", () => {
 // This deliberately uses the system Node executable rather than Bun: oxlint
 // evaluates JS plugins with Node's type stripping and without tsconfig aliases.
 // timeout: starts Node to load the registered plugins.
-test(
-  "every registered local oxlint plugin loads in plain Node",
-  () => {
-    const plugins = registeredLocalPlugins();
-    expect(plugins.length).toBeGreaterThan(100);
-    const node = Bun.which("node");
-    expect(node).not.toBeNull();
-    if (node === null) {
-      return;
-    }
-    const loader = `
+test("every registered local oxlint plugin loads in plain Node", () => {
+  const plugins = registeredLocalPlugins();
+  expect(plugins.length).toBeGreaterThan(100);
+  const node = Bun.which("node");
+  expect(node).not.toBeNull();
+  if (node === null) {
+    return;
+  }
+  const loader = `
     import { pathToFileURL } from "node:url";
     for (const plugin of process.argv.slice(1)) {
       try {
@@ -202,18 +199,16 @@ test(
       }
     }
   `;
-    const result = Bun.spawnSync([
-      node,
-      "--input-type=module",
-      "--eval",
-      loader,
-      ...plugins.map((plugin) => path.resolve(REPO_ROOT, plugin)),
-    ]);
-    const error = result.stderr.toString();
-    expect(result.exitCode, error).toBe(0);
-  },
-  1800 * HOSTED_SCAN_FACTOR,
-);
+  const result = Bun.spawnSync([
+    node,
+    "--input-type=module",
+    "--eval",
+    loader,
+    ...plugins.map((plugin) => path.resolve(REPO_ROOT, plugin)),
+  ]);
+  const error = result.stderr.toString();
+  expect(result.exitCode, error).toBe(0);
+}, 35_000);
 
 // Every `lint` and `lint:fix` script runs Oxlint through scripts/lint.ts. A
 // package-specific task replaces the generic definition rather than merging

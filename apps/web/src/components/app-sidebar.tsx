@@ -25,6 +25,7 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
+import { useObservedValue } from "@stll/ui/effects-dom";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
@@ -111,6 +112,7 @@ import {
 import { SidebarEntityRow } from "@/components/sidebar-entity-row";
 import { SidebarUserMenu } from "@/components/sidebar-user-menu";
 import Tooltip from "@/components/tooltip";
+import { useSidebarFrameHints } from "@/components/use-sidebar-frame-hints";
 import {
   getWorkspacePrimaryNavItems,
   primaryNavLayout,
@@ -146,6 +148,8 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
 import { useFormatter } from "@/i18n/formatting-context";
+import { sidebarMatterRows } from "@/lib/account/presentation-prefs/frame-hints";
+import { getBrowserPresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
@@ -488,6 +492,40 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     matterExpansion.type === "automatic"
       ? automaticExpandedMatterId
       : matterExpansion.workspaceId;
+
+  // The matter open at the last page load unfolds to the room it took then, so
+  // the matters below it are in their place before its rows are read.
+  const [firstPaint] = useState(() => {
+    const { matterRoom, matterRows } = getBrowserPresentationPrefs();
+    return {
+      activeWorkspaceId,
+      room: matterRoom,
+      unfoldedRow: matterRows.search(/[PR]/u),
+    };
+  });
+  const matterIds = [...pinned, ...recents].map(({ id }): string => id);
+  const roomFor = (workspaceId: string): number =>
+    firstPaint.activeWorkspaceId === workspaceId &&
+    matterIds.indexOf(workspaceId) === firstPaint.unfoldedRow
+      ? firstPaint.room
+      : 0;
+  const setMatterRoom = useSidebarFrameHints({
+    isCollapsed,
+    isMobile,
+    loadedMatterId: firstPaint.activeWorkspaceId,
+    matterRows:
+      workspaces === undefined
+        ? undefined
+        : sidebarMatterRows({
+            pinned: pinned.length,
+            recent: recents.length,
+            unfoldedRow:
+              expandedMatterId === null
+                ? -1
+                : matterIds.indexOf(expandedMatterId),
+          }),
+    unfoldedMatterId: expandedMatterId,
+  });
 
   const toggleMatterExpansion = (workspaceId: string) => {
     setMatterExpansion({
@@ -869,6 +907,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
+                onUnfolded={setMatterRoom}
+                unfoldedRoom={roomFor(ws.id)}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
               />
@@ -887,6 +927,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
+                onUnfolded={setMatterRoom}
+                unfoldedRoom={roomFor(ws.id)}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
               />
@@ -1096,6 +1138,10 @@ type MatterItemProps = {
   arePageLinksLoading?: boolean | undefined;
   pageLinks: MatterPageLink[];
   onExpandedChange: () => void;
+  /** The height its rows take once they are read. */
+  onUnfolded?: ((matterId: string, height: number) => void) | undefined;
+  /** The height to keep for its rows until they are read; 0 keeps none. */
+  unfoldedRoom?: number | undefined;
   onTogglePin: (id: string) => void;
   /** Navigate-away (or other cleanup) after the matter is deleted; the
    *  delete itself is owned by the shared menu via useMatterActions. */
@@ -1209,8 +1255,10 @@ export const MatterItem = ({
   onReorder,
   onEntityDrop,
   onExpandedChange,
+  onUnfolded,
   navBadge,
   runs,
+  unfoldedRoom = 0,
   userId,
 }: MatterItemProps) => {
   // The matter's expenses are a tab of its timesheets, at their own address.
@@ -1307,6 +1355,25 @@ export const MatterItem = ({
   const isOpening =
     arePageLinksLoading ||
     (activityStatus === "pending" && activityFetchStatus !== "paused");
+
+  const [rows, setRows] = useState<HTMLDivElement | null>(null);
+  const unfoldedHeight = useObservedValue<HTMLDivElement, number>(
+    rows,
+    (node, emit) => {
+      const measure = () => emit(Math.round(node.offsetHeight));
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [],
+    0,
+  );
+  useExternalSyncEffect(() => {
+    if (isExpanded && !isOpening) {
+      onUnfolded?.(ws.id, unfoldedHeight);
+    }
+  }, [isExpanded, isOpening, onUnfolded, unfoldedHeight, ws.id]);
 
   const canDrag = isPinned && !!onReorder;
   const isCollapsed = state === "collapsed" && !isMobile;
@@ -1679,8 +1746,15 @@ export const MatterItem = ({
             </Menu>
           </div>
         )}
+        {isExpanded && isOpening && unfoldedRoom > 0 ? (
+          <div
+            aria-hidden="true"
+            data-slot="matter-rows-pending"
+            style={{ height: unfoldedRoom }}
+          />
+        ) : null}
         {isExpanded ? (
-          <div hidden={isOpening} id={`matter-activity-${ws.id}`}>
+          <div hidden={isOpening} id={`matter-activity-${ws.id}`} ref={setRows}>
             {pageLinks.length > 0 && (
               <SidebarMenuSub>
                 {pageLinks.map(({ kind }) => {

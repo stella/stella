@@ -314,10 +314,14 @@ import {
   caseLawCorpusFilterClauses,
   type CaseLawCorpusFilters,
   caseLawCorpusQuery,
-  type CorpusQueryToken,
+  corpusExcerptTokens,
+  type CorpusQueryWord,
   type CorpusTermExpander,
-  formatCorpusQueryTokens,
+  corpusWordQuery,
+  distinctCorpusQueryWords,
   partitionCorpusFunctionWords,
+  readCorpusFreeText,
+  readCorpusQueryWords,
   tokenizeCorpusFreeText,
 } from "@/api/lib/legal-search/corpus-query";
 import {
@@ -444,7 +448,6 @@ import {
 import {
   allTermsHeld,
   copiesShownSinceRead,
-  distinctRequiredTerms,
   fewDecisionsHoldEveryWord,
   type HitTerms,
   hitTermsFromCoverage,
@@ -1358,6 +1361,7 @@ export const caseLawSearchPlan = ({
       m.sort_key,
       m.citation_count,
       m.citation_authority,
+      ${ftsSearch.readingIndex} AS term_reading,
       ${match === "any" ? ftsSearch.termMatches : sql`NULL::boolean[]`} AS term_matches,
       d.created_at
     FROM matched m
@@ -1581,7 +1585,7 @@ type PresentPostgresSearchPageOptions = {
   sort: SearchSort;
   relaxed: boolean;
   /** The words the search required, as `queryUsed` holds them. */
-  queryTerms: readonly CorpusQueryToken[];
+  queryReadings: ReturnType<typeof readCorpusFreeText>["readings"];
   hasMore: boolean;
   /** Decisions a reference named: nothing was read of the words they hold. */
   namedIds: ReadonlySet<string>;
@@ -1655,7 +1659,7 @@ const presentPostgresSearchPage = async ({
   decisionTypeResultRaw,
   sourceResultRaw,
   languageResultRaw,
-  queryTerms,
+  queryReadings,
 }: PresentPostgresSearchPageOptions) => {
   const countResult = arrayOrEmpty(countResultRaw);
   const describedFacets = describedFacetsOf(body, isFirstPage);
@@ -1679,6 +1683,11 @@ const presentPostgresSearchPage = async ({
     const caseNumberType = primaryReferenceTypeFromStored(
       row["case_number_type"],
     );
+    const reading = row["term_reading"];
+    const queryTerms =
+      typeof reading === "number" && queryReadings[reading]
+        ? queryReadings[reading].tokens
+        : panic("Search row has no matching query reading");
     const wordsHeld = () =>
       namedIds.has(String(row["decision_id"]))
         ? NO_HIT_TERMS
@@ -2114,7 +2123,7 @@ export const searchPostgresDecisions = async (
     isFirstPage,
     sort,
     relaxed,
-    queryTerms: tokenizeCorpusFreeText(interpretation.queryUsed),
+    queryReadings: readCorpusFreeText(interpretation.queryUsed).readings,
     hasMore,
     namedIds: shownByName,
     resultRows,
@@ -2290,7 +2299,7 @@ type ResolvedCorpusIndexQuery = {
    * than the page it sits beside.
    */
   facetQueries: () => CorpusFacetQuery | null;
-  termQueries: (tokens: readonly CorpusQueryToken[]) => string[];
+  termQueries: (words: readonly CorpusQueryWord[]) => string[];
 };
 
 /** Mode, dictionary, and shadow accounting are the shared resolver's. */
@@ -2386,25 +2395,26 @@ const resolveCorpusIndexQuery = ({
             type: resolved.type,
           },
     facetQueries,
-    termQueries: (tokens) => {
+    termQueries: (words) => {
       if (resolved.type === "empty" || !expanderByQuery.has(resolved.query)) {
         return panic("Term coverage requires an executed corpus query");
       }
       const expand = expanderByQuery.get(resolved.query);
-      return [
-        ...new Map(tokens.map((token) => [token.value, token])).values(),
-      ].map(
-        (token) =>
-          buildCorpusIndexQuery({
-            body: { ...body, query: formatCorpusQueryTokens([token]) },
-            jurisdictionClause,
-            contract,
-            fields,
-            expand,
-            functionWords,
-            legalAlternatives,
-            queryVariant,
-          }) ?? panic("Required term built to an empty coverage query"),
+      return distinctCorpusQueryWords(words).map((word) =>
+        corpusWordQuery(
+          word,
+          (query) =>
+            buildCorpusIndexQuery({
+              body: { ...body, query },
+              jurisdictionClause,
+              contract,
+              fields,
+              expand,
+              functionWords,
+              legalAlternatives,
+              queryVariant,
+            }) ?? panic("Required term built to an empty coverage query"),
+        ),
       );
     },
   };
@@ -5557,7 +5567,7 @@ const answerCorpusIndexSearch = async (
     jurisdiction: body.country,
     language: body.language,
   });
-  const excerptTokens = tokenizeCorpusFreeText(body.query);
+  const excerptTokens = corpusExcerptTokens(body.query);
   const projected = legalSearchReads(body.projection);
   const indexRanking = caseLawIndexRanking({ generation, indexId });
   const scopeOf = (scoped: SearchDecisionsBody): string =>
@@ -5952,10 +5962,10 @@ const answerCorpusIndexSearch = async (
   const byId = new Map(pageRows.value.flatMap((rows) => [...rows]));
 
   const requiredTerms = partitionCorpusFunctionWords(
-    tokenizeCorpusFreeText(body.query),
+    readCorpusQueryWords(body.query),
     interpretation.functionWords,
   ).required;
-  const checkedTerms = distinctRequiredTerms(requiredTerms);
+  const checkedTerms = distinctCorpusQueryWords(requiredTerms);
   // Every page reads each decision's words off the copy it shows: a ranked
   // page off the decision field, one aggregation per word over its own
   // decisions; a passage page from the scan, reading again only a decision

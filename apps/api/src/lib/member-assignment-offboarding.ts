@@ -1,9 +1,10 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
-import type { SQL, SQLWrapper } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
+import { compareCodeUnit } from "@stll/collation";
 
 import { agentDelegation, agentRegistration } from "@/api/db/agent-auth-schema";
 import {
@@ -92,6 +93,7 @@ import { TIME_ENTRY_REVIEW_TRANSITIONS } from "@/api/lib/billing/time-entry-appr
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   lockChatOwnerStoredContentTransitionOnTx,
   tryLockAccountChatOwnerStoredContentTransitionsOnTx,
@@ -100,12 +102,14 @@ import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   desktopEditClosureColumns,
   holdOrganizationMembers,
+  holdsChatThreadRows,
   lockChatThreadsNoWaitOnTx,
   lockDepartingTimePolicies,
   lockMemberDesktopEditPage,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
   lockWorkspaceLifecycles,
+  retainMatterRows,
   tryLockDepartingTimerOwner,
   withAggregateLock,
 } from "@/api/lib/db/aggregate-lock";
@@ -269,6 +273,9 @@ export const tryLockMemberCleanupWorkspace = async (
         ? memberCleanupBusy()
         : locked.error,
     );
+  }
+  if (locked.value.length > 0) {
+    retainMatterRows(tx, [workspaceId]);
   }
 };
 
@@ -1435,11 +1442,54 @@ export const selectMemberCleanupWorkspaceIds = async ({
   return [...ids].toSorted();
 };
 
-/** Holds the chats the end of an account takes content from. */
-const tryLockAccountContentChats = async (
-  tx: Transaction,
-  threadIds: SQL,
-): Promise<void> => {
+type WorkInChatsOptions = {
+  organizationIds: readonly SafeId<"organization">[];
+  userId: SafeId<"user">;
+};
+
+/**
+ * The chats other people own in which this person has queued messages or an
+ * unsettled turn, as a select of ids. Whoever queues takes their own
+ * membership first, so once a departure holds it no chat joins by a queued
+ * message; a turn sent directly may still add one.
+ */
+const othersChatsWithWorkOf = ({
+  organizationIds,
+  userId,
+}: WorkInChatsOptions): SQL => sql`(
+    SELECT ct.id FROM ${chatThreads} ct
+    WHERE ct.user_id <> ${userId} AND ct.id IN (
+      SELECT ${chatQueuedMessages.threadId} FROM ${chatQueuedMessages}
+      WHERE ${chatQueuedMessages.userId} = ${userId}
+        AND ${inArray(chatQueuedMessages.organizationId, [...organizationIds])}
+      UNION ALL
+      SELECT ${chatTurns.threadId} FROM ${chatTurns}
+      WHERE ${chatTurns.userId} = ${userId}
+        AND ${lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)}
+        AND ${inArray(chatTurns.organizationId, [...organizationIds])}
+    )
+  )`;
+
+type LockedMemberships = {
+  organizationIds: readonly SafeId<"organization">[];
+};
+
+/**
+ * Refuses when the account joined an organization after its locks were taken:
+ * its work there would end without them. The retry locks that one as well.
+ */
+export const refuseUnlockedMemberships = (
+  locked: LockedMemberships,
+  current: LockedMemberships,
+): void => {
+  const lockedIds = new Set(locked.organizationIds);
+  if (current.organizationIds.some((id) => !lockedIds.has(id))) {
+    abortTransaction(memberCleanupBusy());
+  }
+};
+
+/** Holds chats without waiting, or refuses for a retry. */
+const tryLockChats = async (tx: Transaction, threadIds: SQL): Promise<void> => {
   const chats = await Result.tryPromise({
     try: async () => await lockChatThreadsNoWaitOnTx({ threadIds, tx }),
     catch: (error) => error,
@@ -1489,7 +1539,7 @@ export const tryLockDeletedAccountContent = async (
   if (egress.status === "busy") {
     abortTransaction(memberCleanupBusy());
   }
-  await tryLockAccountContentChats(
+  await tryLockChats(
     tx,
     accountContentChatIds(account.userId, account.organizationId),
   );
@@ -1513,7 +1563,7 @@ export const tryLockDeletedAccountContent = async (
 export const tryLockAccountMemberCleanup = async (
   tx: Transaction,
   userId: SafeId<"user">,
-) => {
+): Promise<LockedMemberships> => {
   const organizationIds = (
     await tx
       .selectDistinct({ organizationId: member.organizationId })
@@ -1555,7 +1605,13 @@ export const tryLockAccountMemberCleanup = async (
     .for("update");
   // After the memberships, which a chat's writer locks before the chat, and
   // before the matters.
-  await tryLockAccountContentChats(tx, accountContentChatIds(userId));
+  const contentChats = accountContentChatIds(userId);
+  await tryLockChats(
+    tx,
+    organizationIds.length === 0
+      ? contentChats
+      : sql`(${contentChats} UNION ${othersChatsWithWorkOf({ organizationIds, userId })})`,
+  );
   await tryLockMatters(
     tx,
     await selectMemberCleanupWorkspaceIds({
@@ -1572,6 +1628,7 @@ export const tryLockAccountMemberCleanup = async (
     .from(workspaceMembers)
     .where(eq(workspaceMembers.userId, userId))
     .for("update");
+  return { organizationIds };
 };
 
 /**
@@ -1592,6 +1649,7 @@ const lockMemberCleanupWorkspaces = async (
       .where(eq(workspaces.id, id))
       .for("update");
   }
+  retainMatterRows(options.tx, ids);
   return ids;
 };
 
@@ -1783,6 +1841,13 @@ const lockOrganizationCleanupWorkspaces = async ({
     .orderBy(member.userId)
     .limit(reassignTo ? 2 : 1)
     .for("update");
+  // A chat's writer takes its membership, then the chat, then the matter. The
+  // held membership lets no message of theirs join a queue, and not waiting for the
+  // chat closes no cycle with a writer that waits for one of these matters.
+  await tryLockChats(
+    tx,
+    othersChatsWithWorkOf({ organizationIds: [organizationId], userId }),
+  );
   // A grant that held its matter before this membership lock may have
   // committed meanwhile; the held membership refuses every later one.
   const current = (
@@ -2044,61 +2109,55 @@ type ClearMemberConnectorAuthorizationOptions = Pick<
 /**
  * Ends what a departing member left in flight in threads other members own
  * (their queued messages, their unsettled turn), thread by thread, through
- * the routine every lost co-working ends by. Runs on the offboarding's own
- * connection, which every row policy admits.
+ * the routine every lost co-working ends by. The departure holds those
+ * threads since it took the membership, or is refused for a retry. Runs on the
+ * offboarding's own connection, which every row policy admits.
  */
-const endMemberCoworkOnTx = async ({
+export const endMemberCoworkOnTx = async ({
   tx,
+  pings,
   organizationId,
   recordAuditEvent,
   userId,
 }: {
   tx: Transaction;
+  /** Rung once the departure's transaction has ended. */
+  pings: ChatRunPings;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   userId: SafeId<"user">;
 }) => {
-  // The removal holds their membership row since it began
-  // (`lockOrganizationCleanupWorkspaces`), before their threads are read
-  // here, and enqueue takes that row in share mode before the thread lock:
-  // a message they queue is either read below or finds them gone.
-  const othersThread = (threadId: SQLWrapper) =>
-    sql`EXISTS (SELECT 1 FROM ${chatThreads} ct WHERE ct.id = ${threadId} AND ct.user_id <> ${userId})`;
-  // One statement: the offboarding runs under a statement ceiling.
   const threads = await tx
-    .select({ threadId: chatQueuedMessages.threadId })
-    .from(chatQueuedMessages)
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
     .where(
-      and(
-        eq(chatQueuedMessages.organizationId, organizationId),
-        eq(chatQueuedMessages.userId, userId),
-        othersThread(chatQueuedMessages.threadId),
+      inArray(
+        chatThreads.id,
+        othersChatsWithWorkOf({ organizationIds: [organizationId], userId }),
       ),
+    );
+  // A turn that started since the removal took their chats: the removal is
+  // tried again, and finds it.
+  if (
+    !holdsChatThreadRows(
+      tx,
+      threads.map(({ id }) => id),
     )
-    .union(
-      tx
-        .select({ threadId: chatTurns.threadId })
-        .from(chatTurns)
-        .where(
-          and(
-            eq(chatTurns.organizationId, organizationId),
-            eq(chatTurns.userId, userId),
-            lifecycleIn(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
-            othersThread(chatTurns.threadId),
-          ),
-        ),
-    );
-  const threadIds = threads.map(({ threadId }) => threadId);
-  for (const threadId of threadIds) {
-    const ended = await withChatRunPings(
-      async (pings) =>
-        await endInFlightCoworkOnTx({
-          of: { type: "member", userId },
-          pings,
-          threadId,
-          tx,
-        }),
-    );
+  ) {
+    abortTransaction(memberCleanupBusy());
+  }
+  // The order every departure takes chats in.
+  for (const { id: threadId } of threads.toSorted((a, b) =>
+    compareCodeUnit(a.id, b.id),
+  )) {
+    // db-await-in-loop: one thread at a time, under its own lock and queue order
+    const ended = await endInFlightCoworkOnTx({
+      of: { type: "member", userId },
+      organizationId,
+      pings,
+      threadId,
+      tx,
+    });
     // What it ended is recorded, as a share change records it.
     if (ended.queuedMessageIds.length > 0 || ended.turn.type !== "none") {
       // db-await-in-loop: one entry per thread whose work ended, beside that thread's own cleanup
@@ -2134,7 +2193,16 @@ const clearMemberConnectorAuthorization = async ({
   // What they left in flight in threads other members own and shared with
   // them (queued messages, an unsettled turn) ends by the same routine as
   // leaving, before the shares that let them write go.
-  await endMemberCoworkOnTx({ tx, organizationId, recordAuditEvent, userId });
+  await withChatRunPings(
+    async (pings) =>
+      await endMemberCoworkOnTx({
+        tx,
+        pings,
+        organizationId,
+        recordAuditEvent,
+        userId,
+      }),
+  );
   // The member's own chat settings: tool grants, what their agents may do
   // without asking, limit reminders, browser site approvals and the agent's
   // notes about websites. Also every share of

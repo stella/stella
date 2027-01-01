@@ -9,6 +9,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DestructiveConfirm,
   type DestructiveConfirmOutcome,
@@ -257,31 +258,35 @@ export const OrganizationProfileCard = () => {
             >
               {({ isSubmitting, isDirty, canSubmit }) =>
                 isDirty && (
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      disabled={isSubmitting}
-                      disabledReason={t("common.saving")}
-                      onClick={() => form.reset()}
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                    >
-                      {t("common.cancel")}
-                    </Button>
-                    <Button
-                      disabled={!canSubmit}
-                      disabledReason={
-                        isSubmitting
-                          ? t("common.saving")
-                          : t("templates.validationErrors")
-                      }
-                      loading={isSubmitting}
-                      size="sm"
-                      type="submit"
-                    >
-                      {t("common.saveChanges")}
-                    </Button>
-                  </div>
+                  <DecisionBar
+                    cancel={
+                      <Button
+                        disabled={isSubmitting}
+                        disabledReason={t("common.saving")}
+                        onClick={() => form.reset()}
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                      >
+                        {t("common.cancel")}
+                      </Button>
+                    }
+                    main={
+                      <Button
+                        disabled={!canSubmit}
+                        disabledReason={
+                          isSubmitting
+                            ? t("common.saving")
+                            : t("templates.validationErrors")
+                        }
+                        loading={isSubmitting}
+                        size="sm"
+                        type="submit"
+                      >
+                        {t("common.saveChanges")}
+                      </Button>
+                    }
+                  />
                 )
               }
             </form.Subscribe>

@@ -18,6 +18,8 @@
  *   step's condition, or is an `||` expression one of whose operands is.
  *   A guard requiring the install step's successful outcome also covers it,
  *   including when that install allows failure with `continue-on-error`.
+ *   An `||` operand of the step's condition is read case by case: each
+ *   alternative may be covered by a different install of the directory.
  * - A local composite action's steps are walked in place, and an
  *   unconditional install inside one counts as an install by the step that
  *   uses it. A job that calls a local reusable workflow is walked as that
@@ -627,6 +629,35 @@ export const impliesCondition = ({
         step.some((expression) => impliesOperand(expression, disjunct)),
       ),
   );
+
+type CoveredByInstallsOptions = {
+  /** The `if:` operands of each install of one directory. */
+  readonly installs: readonly (readonly string[])[];
+  /** The later step's `if:` operands. */
+  readonly step: readonly string[];
+};
+
+/** Whether one of `installs` held in every case where `step` runs. */
+const coveredByInstalls = ({
+  installs,
+  step,
+}: CoveredByInstallsOptions): boolean =>
+  installs.some((install) => impliesCondition({ install, step })) ||
+  step.some((expression, index) => {
+    const alternatives = splitTopLevel(expression, "||");
+    return (
+      alternatives.length > 1 &&
+      alternatives.every((alternative) =>
+        coveredByInstalls({
+          installs,
+          step: [
+            ...step.toSpliced(index, 1),
+            ...conditionOperands(alternative),
+          ],
+        }),
+      )
+    );
+  });
 
 // ---------------------------------------------------------------------------
 // Bun command classification
@@ -1834,11 +1865,14 @@ const walkWorkflowStep = ({
   const stepInstalls: InstallRecord[] = [];
   const installStart = installs.length;
   const covered = new Set(
-    installs
-      .filter((install) =>
-        impliesCondition({ install: install.condition, step: condition }),
+    [...Map.groupBy(installs, (install) => install.dir)]
+      .filter(([, sameDir]) =>
+        coveredByInstalls({
+          installs: sameDir.map((install) => install.condition),
+          step: condition,
+        }),
       )
-      .map((install) => install.dir),
+      .map(([dir]) => dir),
   );
   if (typeof run === "string") {
     const shell = step["shell"] ?? defaults.shell ?? "bash";

@@ -219,13 +219,20 @@ export const readLegislationShelfHandler = async (
   if (!isPublicCountry(jurisdiction)) {
     return empty;
   }
+  // The shelf is the home's empty state, not its content: the box still
+  // resolves and searches without it, so a failed read degrades and says so
+  // rather than failing.
+  const unread: LegislationShelf = {
+    ...empty,
+    unavailableReason: "read_failed",
+  };
 
   const excludedSourceIds = await readNonRedistributableLegislationSourceIds();
   if (Result.isError(excludedSourceIds)) {
     logger.warn("legislation.shelf.unavailable", {
       "error.type": errorTag(excludedSourceIds.error),
     });
-    return empty;
+    return unread;
   }
 
   const result = await legislationShelf({
@@ -234,12 +241,10 @@ export const readLegislationShelfHandler = async (
     excludedSourceIds: excludedSourceIds.value,
   });
   if (Result.isError(result)) {
-    // The shelf is the home's empty state, not its content: the box still
-    // resolves and searches without it, so degrade rather than fail.
     logger.warn("legislation.shelf.unavailable", {
       "error.type": errorTag(result.error),
     });
-    return empty;
+    return unread;
   }
   return projectLegislationShelf(result.value);
 };

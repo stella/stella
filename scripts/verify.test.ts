@@ -788,6 +788,7 @@ const copyVerifySources = (fixture: string) => {
     "scripts/design-lint-baseline.json",
     "scripts/product-frontend-files.ts",
     "scripts/verify-fast.ts",
+    "scripts/grant-order-sources.ts",
     "scripts/ratchet-sources.ts",
     "scripts/shell-format.ts",
     "scripts/workflow-actions.ts",

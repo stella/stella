@@ -182,9 +182,11 @@ test("a matter is one menu item that toggles it, or opens it in a new tab with t
     expect(
       item.querySelector("a, button, [role=menuitem], [tabindex]"),
     ).toBeNull();
+    // The shortcut is announced together with what it does.
     expect(item.getAttribute("aria-keyshortcuts")).toBe(
       "Control+Enter Meta+Enter",
     );
+    expect(item.getAttribute("aria-description")).toBe("Open in new tab");
     // The shortcut is in sight on the highlighted row, not only announced,
     // and takes no width from the other rows' names.
     const shortcut = item.querySelector('[data-slot="menu-shortcut"]');

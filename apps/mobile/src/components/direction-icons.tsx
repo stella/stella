@@ -2,11 +2,14 @@ import type { ComponentProps } from "react";
 
 import { I18nManager } from "react-native";
 
+import { LEAVES_APP_DRAWING } from "@stll/ui/leaves-app-drawing";
+
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
+  LeavesAppIcon,
 } from "@/icons.gen";
 
 type DirectionIconProps = Pick<
@@ -24,6 +27,14 @@ const alongReading = () =>
 /** The mark at the end of a row that opens something. */
 export const OnwardIcon = (props: DirectionIconProps) => (
   <ChevronRightIcon {...props} style={alongReading()} />
+);
+
+/**
+ * The mark of a row that leaves the app: a website in the browser, or the
+ * device's own settings. A row that opens a screen here ends in `OnwardIcon`.
+ */
+export const LeavesAppMark = (props: DirectionIconProps) => (
+  <LeavesAppIcon {...LEAVES_APP_DRAWING} {...props} style={alongReading()} />
 );
 
 /** The way back within a screen. */

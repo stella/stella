@@ -887,8 +887,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
   {
     path: "apps/web/src/lib/user-events-sse.ts",
     class: "operator-configured-infrastructure",
-    reason: "Reads user event streams from the configured API.",
-    transports: ["global:EventSource"],
+    reason:
+      "Reads user event streams from the configured API, and the session once a stream is refused.",
+    transports: [
+      "global:EventSource",
+      "module:apps/web/src/lib/account/session-fetch",
+    ],
   },
   {
     path: "apps/web/src/lib/workspace-sse.ts",

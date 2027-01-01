@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_KIS",
   "key": "pl-kis",
-  "parserVersion": 54,
+  "parserVersion": 56,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline 1.9.17 changes PDF text extraction, including displayed soft hyphens. Stored decisions do not identify pages that use these glyphs."
+    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."
   }
 }

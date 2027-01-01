@@ -9,6 +9,7 @@ import path from "node:path";
 
 import { failCheck } from "../packages/scripts/src/check-failure";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+import { GRANT_ORDER_INPUT } from "./grant-order-sources";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const CHILD_MAX_BUFFER = 16 * 1024 * 1024;
@@ -122,6 +123,16 @@ export const selectPrGuards = (
       env: { BASE_SHA: baseRef },
       fixHint:
         "Bump the parser version or add a `// parser-output-unchanged: <reason>` comment for pure refactors.",
+    });
+  }
+
+  if (matchesAny(changedFiles, (file) => GRANT_ORDER_INPUT.test(file))) {
+    guards.push({
+      id: "grant-release-order",
+      label: "Grant release order",
+      command: ["bun", "scripts/check-grant-release-order.ts"],
+      fixHint:
+        'Declare a column "permitted" without a grant first; grant it or make it "required" after the next production release. If the named release is old or missing, run `git fetch --tags` (`--unshallow` in a shallow clone).',
     });
   }
 

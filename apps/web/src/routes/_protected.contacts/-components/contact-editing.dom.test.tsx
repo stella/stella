@@ -102,6 +102,10 @@ const { ContactCommunicationEditor } =
   await import("@/routes/_protected.contacts/-components/contact-communication-editor");
 const { ContactCustomFieldsEditor } =
   await import("@/routes/_protected.contacts/-components/contact-custom-fields-editor");
+const { openWorkNow } = await import("@/hooks/open-work");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
+const { pageWorkSettled, pageWorkUnderWay } =
+  await import("@/lib/account/page-work");
 const { useUpdateContact } = await import("@/lib/contacts/mutations");
 const { contactOptions, contactsKeys } = await import("@/lib/contacts/queries");
 const { contactPickerKeys } =
@@ -1716,6 +1720,550 @@ test("blurred notes and committed rows flush only once when leaving", async () =
   view.unmount();
   await settlePosts(client);
   expect(posts).toHaveLength(2);
+  client.clear();
+});
+
+const CustomFieldsPage = () => {
+  const { data } = useSuspenseQuery(contactOptions(ORGANIZATION, A));
+  return <ContactCustomFieldsEditor contact={data} />;
+};
+
+const TaxIdPage = () => {
+  const { data } = useSuspenseQuery(contactOptions(ORGANIZATION, A));
+  return (
+    <EditableRow
+      contact={data}
+      field="taxId"
+      label="Tax ID"
+      value={data.taxId}
+    />
+  );
+};
+const openTaxId = (view: ReturnType<typeof testing.render>) => {
+  testing.fireEvent.click(view.getByRole("button", { name: /^Tax ID/u }));
+  return view.getByLabelText("Tax ID");
+};
+
+const FIELDS_SAVED_ON_LEAVING = [
+  {
+    name: "the note",
+    Page: NotesPage,
+    open: openNotes,
+  },
+  {
+    name: "a detail row",
+    Page: TaxIdPage,
+    open: openTaxId,
+  },
+  {
+    name: "a custom field",
+    Page: CustomFieldsPage,
+    open: (view: ReturnType<typeof testing.render>) =>
+      view.getByLabelText(messages.contacts.customFields.value),
+  },
+] as const;
+
+const isUnsaved = () => openWorkNow().some((work) => work.isUnsaved());
+/** The contact with `text` as its note, tax ID and custom field's value. */
+const contactHolding = (text: string | null) =>
+  ({
+    ...contact(A, text),
+    taxId: text,
+    metadata: {
+      version: 1,
+      customFields: [
+        { id: "reference", label: "Reference", value: text ?? "old" },
+      ],
+    },
+  }) satisfies ContactData;
+const mountField = async (Page: () => ReactNode) => {
+  const client = createClient();
+  const data = contactHolding(null);
+  serverContacts.set(A, data);
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
+  return { client, ...(await mountPage(Page, client)) };
+};
+const answerUnavailable = async (post: PendingPost) =>
+  await testing.act(async () => {
+    post.response.resolve(
+      Response.json({ message: "Unavailable" }, { status: 503 }),
+    );
+    await pageWorkSettled(AbortSignal.timeout(1000));
+  });
+const readAgain = async (client: Client) =>
+  await testing.act(
+    async () =>
+      await client.refetchQueries({
+        queryKey: contactOptions(ORGANIZATION, A).queryKey,
+      }),
+  );
+
+for (const { name, Page, open } of FIELDS_SAVED_ON_LEAVING) {
+  test(`${name} is no longer unsaved once a fresh read holds its text`, async () => {
+    const { client, view } = await mountField(Page);
+    const field = open(view);
+    // Only a note is stored with the space at its end.
+    const typed = name === "the note" ? "typed" : "typed ";
+    testing.fireEvent.change(field, { target: { value: typed } });
+    testing.fireEvent.blur(field);
+    const unanswered = await nextPost();
+    // The save arrived, its answer did not.
+    serverContacts.set(A, contactHolding("typed"));
+    await answerUnavailable(unanswered);
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+    await readAgain(client);
+    await testing.waitFor(() =>
+      expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]),
+    );
+    client.clear();
+  });
+
+  test(`${name} left without a connection is a save the page is still on`, async () => {
+    const { client, view } = await mountField(Page);
+    try {
+      onlineManager.setOnline(false);
+      const field = open(view);
+      testing.fireEvent.change(field, { target: { value: "typed" } });
+      testing.fireEvent.blur(field);
+      await testing.waitFor(() => expect(client.isMutating()).toBe(1));
+      expect([...pageWorkUnderWay()]).toEqual(["write"]);
+      expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+      expect(posts).toHaveLength(0);
+      onlineManager.setOnline(true);
+      await testing.act(async () => {
+        await Promise.all([
+          client.resumePausedMutations(),
+          settlePosts(client),
+        ]);
+      });
+      expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+    } finally {
+      onlineManager.setOnline(true);
+      client.clear();
+    }
+  });
+
+  test(`${name} counts as unsaved until the server has stored it`, async () => {
+    const { client, view } = await mountField(Page);
+    const field = open(view);
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+
+    testing.fireEvent.change(field, { target: { value: "typed" } });
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+    testing.fireEvent.blur(field);
+    const refused = await nextPost();
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+    await answerUnavailable(refused);
+    await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(view.getByDisplayValue("typed")).toBeTruthy();
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+
+    testing.fireEvent.blur(view.getByDisplayValue("typed"));
+    const stored = await nextPost(1);
+    stored.response.resolve(savedAnswer());
+    // As soon as the page's work has ended, before the field is drawn again.
+    await pageWorkSettled(AbortSignal.timeout(1000));
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+    await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+    client.clear();
+  });
+}
+
+test("a detail row that is refused leaves the person in the field they went on to", async () => {
+  const { client, view } = await mountField(() => (
+    <>
+      <TaxIdPage />
+      <CustomFieldsPage />
+    </>
+  ));
+  const field = openTaxId(view);
+  testing.fireEvent.change(field, { target: { value: "typed" } });
+  const next = view.getByLabelText(messages.contacts.customFields.value);
+  testing.act(() => next.focus());
+  const refused = await nextPost();
+  // What was typed shows while it is saved, and is not changed meanwhile.
+  expect(view.getByDisplayValue("typed")).toBe(field);
+  expect(field.hasAttribute("readonly")).toBe(true);
+  testing.fireEvent.keyDown(field, { key: "Escape" });
+  await answerUnavailable(refused);
+  await testing.waitFor(() =>
+    expect(field.hasAttribute("readonly")).toBe(false),
+  );
+  expect(view.getByDisplayValue("typed")).toBe(field);
+  expect(document.activeElement).toBe(next);
+  client.clear();
+});
+
+const DetailRowsPage = () => {
+  const { data } = useSuspenseQuery(contactOptions(ORGANIZATION, A));
+  return (
+    <>
+      <HourlyRateRows contact={data} stands={() => true} />
+      <EditableRow
+        contact={data}
+        field="paymentTermDays"
+        label="Payment term"
+        value={data.paymentTermDays?.toString()}
+      />
+      <EditableRow
+        contact={data}
+        field="taxId"
+        label="Tax ID"
+        value={data.taxId}
+      />
+    </>
+  );
+};
+const RATE_LABEL = messages.contacts.fields.defaultHourlyRate;
+const billedContact = {
+  ...contactHolding(null),
+  currency: "EUR",
+  defaultHourlyRate: cents(10_000),
+} satisfies ContactData;
+const mountDetailRows = async (locale: "en" | "cs" = "en") => {
+  const client = createClient();
+  serverContacts.set(A, billedContact);
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, billedContact);
+  const page = () => (
+    <FormattingProvider locale={locale} timeZone="UTC">
+      <DetailRowsPage />
+    </FormattingProvider>
+  );
+  return { client, ...(await mountPage(page, client)) };
+};
+/** Opens the row by its label and types into it. */
+const typeIntoRow = async (
+  view: ReturnType<typeof testing.render>,
+  label: string,
+  value: string,
+) => {
+  testing.fireEvent.click(
+    view.getByRole("button", { name: new RegExp(`^${label}`, "u") }),
+  );
+  const field = await view.findByRole("textbox", { name: label });
+  testing.fireEvent.change(field, { target: { value } });
+  return field;
+};
+
+const rateOf = (amount: number) => ({ defaultHourlyRate: cents(amount) });
+const TYPED_ROWS = [
+  { locale: "en", label: RATE_LABEL, typed: "1500", held: rateOf(150_000) },
+  { locale: "en", label: RATE_LABEL, typed: "1500.5", held: rateOf(150_050) },
+  { locale: "en", label: RATE_LABEL, typed: "1,500.00", held: rateOf(150_000) },
+  { locale: "cs", label: RATE_LABEL, typed: "1 500", held: rateOf(150_000) },
+  { locale: "cs", label: RATE_LABEL, typed: "1500,5", held: rateOf(150_050) },
+  {
+    locale: "en",
+    label: "Payment term",
+    typed: "030",
+    held: { paymentTermDays: 30 },
+  },
+  { locale: "en", label: "Tax ID", typed: "typed ", held: { taxId: "typed" } },
+] as const;
+
+for (const { locale, label, typed, held } of TYPED_ROWS) {
+  test(`${label} typed as "${typed}" (${locale}), refused, asks over a colleague's other value`, async () => {
+    const { client, view } = await mountDetailRows(locale);
+    const field = await typeIntoRow(view, label, typed);
+    testing.fireEvent.blur(field);
+    await answerUnavailable(await nextPost());
+    serverContacts.set(A, {
+      ...billedContact,
+      ...rateOf(20_000),
+      paymentTermDays: 45,
+      taxId: "theirs",
+    });
+    await readAgain(client);
+    expect((await view.findByRole("alert")).textContent).toContain(
+      messages.clauses.saveConflictDescription,
+    );
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+    testing.fireEvent.blur(field);
+    // Never rewritten under the cursor, and not sent without the choice.
+    expect(field).toHaveProperty("value", typed.trim());
+    expect(client.isMutating()).toBe(0);
+    expect(posts).toHaveLength(1);
+    client.clear();
+  });
+
+  test(`${label} typed as "${typed}" (${locale}) is done once a fresh read holds its value`, async () => {
+    const { client, view } = await mountDetailRows(locale);
+    const field = await typeIntoRow(view, label, typed);
+    testing.fireEvent.blur(field);
+    const unanswered = await nextPost();
+    expect(unanswered.body).toEqual(held);
+    // The save arrived, its answer did not.
+    serverContacts.set(A, { ...billedContact, ...held });
+    await answerUnavailable(unanswered);
+    await readAgain(client);
+    await testing.waitFor(() =>
+      expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]),
+    );
+    expect(view.queryAllByRole("alert").length).toBe(0);
+    testing.fireEvent.blur(field);
+    await testing.waitFor(() =>
+      expect(view.queryAllByRole("textbox", { name: label }).length).toBe(0),
+    );
+    expect(client.isMutating()).toBe(0);
+    expect(posts).toHaveLength(1);
+    client.clear();
+  });
+}
+
+test("a rate only written differently is no change and never replaces a colleague's", async () => {
+  const { client, view } = await mountDetailRows();
+  const field = await typeIntoRow(view, RATE_LABEL, "100");
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+  serverContacts.set(A, {
+    ...billedContact,
+    ...rateOf(20_000),
+    taxId: "theirs",
+  });
+  await readAgain(client);
+  // The page hears of the change a tick after the cache holds it.
+  await view.findByText("theirs");
+  testing.fireEvent.blur(field);
+  expect(client.isMutating()).toBe(0);
+  await testing.waitFor(() =>
+    expect(view.queryAllByRole("textbox", { name: RATE_LABEL }).length).toBe(0),
+  );
+  expect(client.isMutating()).toBe(0);
+  expect(posts).toHaveLength(0);
+  client.clear();
+});
+
+test("a rate that cannot be read stays as typed and unsaved, whatever a fresh read holds", async () => {
+  const { client, view } = await mountDetailRows();
+  const field = await typeIntoRow(view, RATE_LABEL, "1,500");
+  testing.fireEvent.blur(field);
+  serverContacts.set(A, { ...billedContact, ...rateOf(150_000) });
+  await readAgain(client);
+  await view.findByText(messages.clauses.saveConflictDescription);
+  expect(field).toHaveProperty("value", "1,500");
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+  expect(posts).toHaveLength(0);
+  client.clear();
+});
+
+test("a rate kept over a colleague's no longer holds Done once it is stored", async () => {
+  const { client, view } = await mountDetailRows();
+  const field = await typeIntoRow(view, RATE_LABEL, "150");
+  serverContacts.set(A, { ...billedContact, defaultHourlyRate: cents(20_000) });
+  await readAgain(client);
+  await view.findByRole("alert");
+  testing.fireEvent.blur(field);
+  const doneIsHeld = () =>
+    isDisabledControl(view.getByRole("button", { name: messages.common.done }));
+  expect(doneIsHeld()).toBe(true);
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.clauses.keepMyText }),
+  );
+  const kept = await nextPost();
+  serverContacts.set(A, { ...billedContact, defaultHourlyRate: cents(15_000) });
+  await testing.act(async () => kept.response.resolve(savedAnswer()));
+  await testing.waitFor(() =>
+    expect(view.queryAllByRole("textbox", { name: RATE_LABEL }).length).toBe(0),
+  );
+  expect(doneIsHeld()).toBe(false);
+  client.clear();
+});
+
+for (const { name, end } of [
+  { name: "left empty", end: async () => undefined },
+  {
+    name: "given up",
+    end: async (view: ReturnType<typeof testing.render>) => {
+      testing.fireEvent.change(
+        view.getByPlaceholderText(
+          messages.contacts.customFields.labelPlaceholder,
+        ),
+        { target: { value: "Client number" } },
+      );
+      await pressWhenEnabled(() =>
+        view.getByRole("button", { name: messages.common.cancel }),
+      );
+    },
+  },
+]) {
+  test(`a new custom field ${name} asks nothing before the page is left`, async () => {
+    const { client, view, appRouter } = await mountField(CustomFieldsPage);
+    testing.fireEvent.click(
+      view.getByRole("button", {
+        name: messages.contacts.customFields.addField,
+      }),
+    );
+    await end(view);
+    await testing.act(async () => appRouter.history.push("/elsewhere"));
+    expect(appRouter.state.location.pathname).toBe("/elsewhere");
+    client.clear();
+  });
+}
+
+test("a new custom field asks before the page is left, only while it is typed and not stored", async () => {
+  const { client, view, appRouter } = await mountField(CustomFieldsPage);
+  const { addField, labelPlaceholder } = messages.contacts.customFields;
+  const here = `/contacts/${A}`;
+  const leave = async (to: string) =>
+    await testing.act(async () => appRouter.history.push(to));
+  const path = () => appRouter.state.location.pathname;
+  testing.fireEvent.click(view.getByRole("button", { name: addField }));
+  const label = view.getByPlaceholderText(labelPlaceholder);
+  testing.fireEvent.change(label, { target: { value: "Client number" } });
+  await leave("/elsewhere");
+  const question = await view.findByRole("alertdialog", {
+    name: messages.common.leaveUnsavedTitle,
+  });
+  expect(path()).toBe(here);
+  testing.fireEvent.click(
+    testing
+      .within(question)
+      .getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  await testing.waitFor(() =>
+    expect(view.queryAllByRole("alertdialog").length).toBe(0),
+  );
+  expect(view.getByDisplayValue("Client number")).toBe(label);
+  expect(posts).toHaveLength(0);
+
+  // One question at a sign-out, not one for the text and one for the row.
+  expect(openWorkNow().filter((work) => work.isUnsaved())).toHaveLength(1);
+  testing.fireEvent.click(view.getByRole("button", { name: addField }));
+  const stored = await nextPost();
+  stored.response.resolve(savedAnswer());
+  await pageWorkSettled(AbortSignal.timeout(1000));
+  await leave("/elsewhere");
+  expect(view.queryAllByRole("alertdialog").length).toBe(0);
+  expect(path()).toBe("/elsewhere");
+  client.clear();
+});
+
+test("a new custom field counts as unsaved until it is stored or cancelled", async () => {
+  const { client, view } = await mountField(CustomFieldsPage);
+  const { addField, labelPlaceholder } = messages.contacts.customFields;
+  const press = (name: string) =>
+    testing.fireEvent.click(view.getByRole("button", { name }));
+  const typeLabel = () =>
+    testing.fireEvent.change(view.getByPlaceholderText(labelPlaceholder), {
+      target: { value: "Client number" },
+    });
+  press(addField);
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+  typeLabel();
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+  press(messages.common.cancel);
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+
+  press(addField);
+  typeLabel();
+  testing.fireEvent.change(view.getByPlaceholderText(messages.common.value), {
+    target: { value: "42" },
+  });
+  press(addField);
+  const refused = await nextPost();
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+  await answerUnavailable(refused);
+  await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(view.getByDisplayValue("Client number")).toBeTruthy();
+  expect(view.getByDisplayValue("42")).toBeTruthy();
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([true, true]);
+
+  await pressWhenEnabled(() => view.getByRole("button", { name: addField }));
+  const stored = await nextPost(1);
+  expect(stored.body).toEqual(refused.body);
+  stored.response.resolve(savedAnswer());
+  await pageWorkSettled(AbortSignal.timeout(1000));
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+  await testing.waitFor(() =>
+    expect(view.queryAllByDisplayValue("Client number").length).toBe(0),
+  );
+  client.clear();
+});
+
+test("Enter pressed twice adds a new custom field with one save", async () => {
+  const { client, view } = await mountField(CustomFieldsPage);
+  const { addField, labelPlaceholder } = messages.contacts.customFields;
+  testing.fireEvent.click(view.getByRole("button", { name: addField }));
+  const label = view.getByPlaceholderText(labelPlaceholder);
+  testing.fireEvent.change(label, { target: { value: "Client number" } });
+  const form = label.closest("form");
+  if (form === null) {
+    throw new Error("The row that adds a field is a form");
+  }
+  testing.fireEvent.submit(form);
+  testing.fireEvent.submit(form);
+  await nextPost();
+  expect(client.isMutating()).toBe(1);
+  await settlePosts(client);
+  expect(posts).toHaveLength(1);
+  client.clear();
+});
+
+test("a stored note of spaces alone is not unsaved, and opening it saves nothing", async () => {
+  const client = createClient();
+  const data = contactHolding("  ");
+  serverContacts.set(A, data);
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
+  const { view } = await mountPage(NotesPage, client);
+  testing.fireEvent.blur(openNotes(view));
+  expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]);
+  expect(client.isMutating()).toBe(0);
+  client.clear();
+});
+
+test("a cleared note whose answer was lost asks nothing after a fresh read", async () => {
+  const client = createClient();
+  const data = contactHolding("old note");
+  serverContacts.set(A, data);
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, data);
+  const { view } = await mountPage(NotesPage, client);
+  const field = openNotes(view);
+  testing.fireEvent.change(field, { target: { value: "  " } });
+  testing.fireEvent.blur(field);
+  const unanswered = await nextPost();
+  expect(unanswered.body).toEqual({ notes: null });
+  serverContacts.set(A, contactHolding(null));
+  await answerUnavailable(unanswered);
+  await readAgain(client);
+  await testing.waitFor(() =>
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]),
+  );
+  client.clear();
+});
+
+test("a new custom field whose answer was lost is not added twice", async () => {
+  const { client, view } = await mountField(CustomFieldsPage);
+  const { addField, labelPlaceholder } = messages.contacts.customFields;
+  const pressAdd = async () =>
+    await pressWhenEnabled(() => view.getByRole("button", { name: addField }));
+  await pressAdd();
+  testing.fireEvent.change(view.getByPlaceholderText(labelPlaceholder), {
+    target: { value: "Client number" },
+  });
+  await pressAdd();
+  const unanswered = await nextPost();
+  const { metadata } = v.parse(
+    v.object({
+      metadata: v.object({
+        customFields: v.array(
+          v.object({ id: v.string(), label: v.string(), value: v.string() }),
+        ),
+      }),
+    }),
+    unanswered.body,
+  );
+  // The save arrived, its answer did not.
+  serverContacts.set(A, {
+    ...contactHolding(null),
+    metadata: { version: 1, ...metadata },
+  });
+  await answerUnavailable(unanswered);
+  await readAgain(client);
+  await testing.waitFor(() =>
+    expect([isTypedTextHeld(), isUnsaved()]).toEqual([false, false]),
+  );
+  await pressAdd();
+  expect((await nextPost(1)).body).toEqual(unanswered.body);
+  await settlePosts(client);
   client.clear();
 });
 

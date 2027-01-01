@@ -556,6 +556,9 @@ test.each([
       panic("Expected the Czech corpus group to be ready");
     }
     const engine = getCorpusIndexClient(manifest.cluster);
+    // Counts are kept per query for the process: a second pass over this file
+    // must not be answered by the first.
+    const uniqueWord = `run${projection.intent.id.replaceAll(/[^a-f]/gu, "")}`;
     const requestedAggregations: string[] = [];
     const fakeEngine = installFakeCorpusEngine(engine, {
       scoredSearch: async () =>
@@ -632,7 +635,7 @@ test.each([
       const result = await searchCorpusIndexDecisions({
         body: {
           country: "CZE",
-          query: `facet selection ${selection}`,
+          query: `facet selection ${selection} ${uniqueWord}`,
           facets: [...facets],
           strict: true,
           limit: 1,
@@ -1089,6 +1092,7 @@ test("a short strict page is topped up with new partial matches only, after the 
   // aggregate one.
   let scans = 0;
   let coverageRefuses = false;
+  const wordQueries: string[] = [];
   const engine = getCorpusIndexClient(manifest.cluster);
   const fakeEngine = installFakeCorpusEngine(engine, {
     scoredSearch: async () => {
@@ -1119,6 +1123,7 @@ test("a short strict page is topped up with new partial matches only, after the 
     },
     aggregate: async ({ aggs, query }) => {
       if ("term_coverage" in aggs) {
+        wordQueries.push(query);
         if (coverageRefuses) {
           return Result.err(new CorpusIndexError({ message: "over budget" }));
         }
@@ -1157,12 +1162,13 @@ test("a short strict page is topped up with new partial matches only, after the 
     },
   });
   resetPublicCaseLawConfigForTesting(caseLawDb);
-  const search = async (strict: boolean) => {
+  const search = async (strict: boolean, query = "promlčení nároku") => {
     scans = 0;
+    wordQueries.length = 0;
     const result = await searchCorpusIndexDecisions({
       body: {
         country: "CZE",
-        query: "promlčení nároku",
+        query,
         limit: 5,
         strict,
         // This page reads its description and its word counts.
@@ -1243,6 +1249,27 @@ test("a short strict page is topped up with new partial matches only, after the 
     expect(searchPageEnd(relaxedPageAnswer(strictOnly.result))).toBe(
       SEARCH_PAGE_END.COMPLETE,
     );
+
+    // A word typed in letters is one word of the page, asked for as the word
+    // and as its letters together.
+    const spaced = await search(false, "promlčení  x y z q");
+    expect(
+      spaced.result.hits.map(({ matchedTerms, missingTerms }) => ({
+        matchedTerms,
+        missingTerms,
+      })),
+    ).toEqual([
+      { matchedTerms: ["promlčení", "xyzq"], missingTerms: [] },
+      { matchedTerms: ["promlčení"], missingTerms: ["xyzq"] },
+    ]);
+    const letters = wordQueries.filter((query) => query.includes("xyzq"));
+    expect(letters.length).toBeGreaterThan(0);
+    for (const query of letters) {
+      // `z` is a Czech preposition, which no query asks for.
+      for (const letter of "xyq") {
+        expect(query).toContain(`"${letter}"`);
+      }
+    }
 
     // A top-up that cannot finish keeps the strict page and never calls it
     // complete, however the strict scan ended.
@@ -4057,3 +4084,85 @@ test.each([
     }
   },
 );
+
+test("Postgres reports the matching spacing reading for strict and relaxed hits", async () => {
+  const db = drizzle({ client });
+  const decision = eq(caseLawSearchDocuments.decisionId, czechId);
+  const [prior] = await db
+    .select()
+    .from(caseLawSearchDocuments)
+    .where(decision);
+  if (!prior) {
+    panic("Expected an indexed decision");
+  }
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await db
+      .update(caseLawSearchDocuments)
+      .set({
+        searchableText: "x, y, z, q",
+        tsv: sql`to_tsvector('simple', 'x, y, z, q')`,
+      })
+      .where(decision);
+    const search = async (query: string) => {
+      const result = await searchPostgresDecisions(
+        { country: "CZE", query, limit: 2 },
+        caseLawDb,
+      );
+      if (!("hits" in result)) {
+        panic("Expected a successful search");
+      }
+      return result.hits.find(
+        ({ decisionId }) => decisionId === String(czechId),
+      );
+    };
+    const strict = await search("x y z q");
+    const relaxed = await search("chybějící  x y z q");
+    expect([strict, relaxed]).toMatchObject([
+      { matchedTerms: ["x", "y", "z", "q"], missingTerms: [] },
+      { matchedTerms: ["x", "y", "z", "q"], missingTerms: ["chybějící"] },
+    ]);
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+    await db.update(caseLawSearchDocuments).set(prior).where(decision);
+  }
+});
+
+test("a named decision stands beside a query typed in spaced letters", async () => {
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await withIndexedDecisions(2, async (ids) => {
+      const [named, printed] = ids;
+      if (named === undefined || printed === undefined) {
+        panic("Expected two decisions");
+      }
+      const db = drizzle({ client });
+      const docket = "25 Cdo 4321/2019";
+      const citing = `r o z s u d e k ${docket}`;
+      await db
+        .update(caseLawDecisions)
+        .set({ caseNumber: docket, citationKey: citationKeyOf(docket) })
+        .where(eq(caseLawDecisions.id, named));
+      await db
+        .update(caseLawSearchDocuments)
+        .set({
+          searchableText: citing,
+          tsv: sql`to_tsvector('simple', ${`${citing} rozsudek`})`,
+        })
+        .where(eq(caseLawSearchDocuments.decisionId, printed));
+      const page = await searchPostgresDecisions(
+        { country: "CZE", query: `${docket} r o z s u d e k`, limit: 5 },
+        caseLawDb,
+      );
+      if (!("hits" in page)) {
+        panic("Expected a successful search");
+      }
+      expect(page.hits.map(({ decisionId }) => decisionId)).toEqual([
+        named,
+        printed,
+      ]);
+    });
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+  }
+});

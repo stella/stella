@@ -125,7 +125,17 @@ describe("icon ownership in packages/ui/src/icons.ts", () => {
           "export const Used = Glyph;",
         ].join("\n"),
       ),
-    ).toEqual([1, 2]);
+      // The star passes on every owned entry, each with its own report.
+    ).toEqual([1, ...owned.map(() => 2)]);
+  });
+
+  test("keeps the phone's leaving arrow to the mark that turns it around", async () => {
+    expect(
+      await lintSingleRule(
+        "no-unowned-icon",
+        'import { LeavesAppIcon, OnwardIcon } from "@/icons.gen";',
+      ),
+    ).toEqual([1]);
   });
 
   test("allows the other entries that share the glyph", async () => {

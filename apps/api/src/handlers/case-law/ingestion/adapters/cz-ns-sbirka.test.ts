@@ -26,6 +26,7 @@ import {
   inspectPublisherFieldCoverage,
   PUBLISHER_FIELD_COVERAGE_EVENT,
 } from "@stll/case-law-ingestion-core/publisher-field-coverage";
+import { load } from "@stll/html";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
@@ -903,7 +904,7 @@ describe("the sitemap walk", () => {
     ).toEqual(["101"]);
   });
 
-  test("one unreadable entry leaves the others readable, including a heading without a table", async () => {
+  test("one unreadable entry leaves the others readable, and a heading without a text row is unread", async () => {
     const served = stubSite({
       sitemaps: [sitemapXml(entries(100, 3))],
       detail: (postId) => {
@@ -912,7 +913,6 @@ describe("the sitemap walk", () => {
             "<html><body><h1>Przerwa techniczna</h1></body></html>",
           );
         }
-        // A unit fixture for the base parser's heading-only acceptance.
         return new Response(
           postId === "101"
             ? CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE
@@ -926,10 +926,14 @@ describe("the sitemap walk", () => {
         listing: { sourceDocumentId: "100", isListingOnly: true },
         outcome: { type: "unavailable" },
       },
+      {
+        listing: { sourceDocumentId: "101", isListingOnly: true },
+        outcome: { type: "unavailable" },
+      },
     ]);
     expect(
       page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
-    ).toEqual(["101", "102"]);
+    ).toEqual(["102"]);
     expect(detailRequests(served)).toHaveLength(3);
   });
 
@@ -957,6 +961,47 @@ describe("the sitemap walk", () => {
         buildCzNsSbirkaDecision({ postId, detailHtml: body }) ??
         panic("Expected the captured collection entry");
       expect(read).toEqual({ type: "built", decision: parsedRecording });
+    },
+  );
+
+  test.each(CZ_NS_SBIRKA_RECORDINGS)(
+    "recorded entry %s without its text row is unread",
+    async (postId) => {
+      const $ = load(czNsSbirkaRecordedPage(postId));
+      const row = $(".detail-section__table-heading").closest("tr");
+      expect(row).toHaveLength(1);
+      row.remove();
+      const body = $.html();
+      testFetchState.set(asFetchMock(async () => new Response(body)));
+      const read = (
+        await readCzNsSbirkaEntry(postId, null, undefined)
+      ).unwrap();
+      expect(read).toMatchObject({
+        type: "unread",
+        read: { type: "unavailable" },
+      });
+    },
+  );
+
+  test.each(CZ_NS_SBIRKA_RECORDINGS)(
+    "recorded entry %s with an empty text cell is built without a document",
+    async (postId) => {
+      const $ = load(czNsSbirkaRecordedPage(postId));
+      const heading = $(".detail-section__table-heading");
+      const cell = heading.closest("td");
+      expect(cell).toHaveLength(1);
+      cell.empty().append(heading);
+      const body = $.html();
+      testFetchState.set(asFetchMock(async () => new Response(body)));
+      const read = (
+        await readCzNsSbirkaEntry(postId, null, undefined)
+      ).unwrap();
+      if (read.type !== "built") {
+        panic("Expected the entry with an empty text cell to be built");
+      }
+      expect(observed(read.decision.sourceDocumentId)).toBe(postId);
+      expect(read.decision.fulltext).toBeUndefined();
+      expect(hasUsableAst(read.decision.documentAst)).toBe(false);
     },
   );
 

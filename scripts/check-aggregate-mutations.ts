@@ -46,6 +46,7 @@ const AGGREGATE_LOCK_MODULES = new Set([
   REGISTRY,
   `${API}lib/db/aggregate-lock/corpus-projection.ts`,
 ]);
+const HOLD_FENCE_OWNER = `${API}lib/workspaces/legal-holds/holds.ts`;
 const REGISTRY_DIRECTORY = `${API}lib/db/aggregate-lock-entries`;
 const OWNER = `${API}lib/db/aggregate-mutation-declaration.ts`;
 const API_HANDLERS = `${API}lib/api-handlers.ts`;
@@ -1402,6 +1403,200 @@ const hasInvoiceMatterAcquisition = (
   );
 };
 
+/** `apps/<name>/` or `packages/<name>/`; callees never cross this boundary. */
+const packageRoot = (file: string) => {
+  const [scope, name] = file.split("/");
+  return (scope === "apps" || scope === "packages") && name !== undefined
+    ? `${scope}/${name}/`
+    : undefined;
+};
+
+type CalleeImplementationOptions = {
+  call: CallExpression;
+  implementation: Exclude<HandlerImplementation, undefined>;
+  access: SourceAccess;
+};
+/** Only a direct named export of a function or variable earns callee credit. */
+const isDirectNamedExport = (source: SourceTree, name: string) => {
+  if (name === "default") {
+    return false;
+  }
+  let declared = false;
+  for (const statement of source.program.body) {
+    if (statement.type === "TSExportAssignment") {
+      return false;
+    }
+    if (
+      statement.type === "ExportNamedDeclaration" &&
+      statement.specifiers.some(
+        (element) =>
+          (element.exported.type === "Identifier"
+            ? element.exported.name
+            : element.exported.value) === name ||
+          (element.local.type === "Identifier"
+            ? element.local.name
+            : element.local.value) === name,
+      )
+    ) {
+      return false;
+    }
+    if (
+      statement.type === "ExportAllDeclaration" &&
+      statement.exported &&
+      (statement.exported.type === "Identifier"
+        ? statement.exported.name
+        : statement.exported.value) === name
+    ) {
+      return false;
+    }
+    const declaration =
+      statement.type === "ExportNamedDeclaration" ||
+      statement.type === "ExportDefaultDeclaration"
+        ? statement.declaration
+        : statement;
+    const declares =
+      (declaration?.type === "FunctionDeclaration" &&
+        declaration.id?.name === name) ||
+      (declaration?.type === "VariableDeclaration" &&
+        declaration.declarations.some(
+          (item) => item.id.type === "Identifier" && item.id.name === name,
+        ));
+    if (declares) {
+      if (declared || statement.type !== "ExportNamedDeclaration") {
+        return false;
+      }
+      declared = true;
+    }
+  }
+  return declared;
+};
+
+type ImportedImplementationOptions = {
+  binding: Extract<TrustedBinding, { kind: "import" }>;
+  access: SourceAccess;
+};
+/** The function a trusted import names, where its module defines and exports it. */
+const importedImplementation = ({
+  binding: { exported, module },
+  access,
+}: ImportedImplementationOptions): HandlerImplementation => {
+  const content = module === undefined ? undefined : access.load(module);
+  if (module === undefined || content === undefined) {
+    return undefined;
+  }
+  const target = parse({ file: module, source: content });
+  if (!isDirectNamedExport(target, exported)) {
+    return undefined;
+  }
+  const definition = trustedTopLevel({
+    name: exported,
+    source: target,
+    access,
+  });
+  return definition?.kind === "function" &&
+    isCreditableFunction(definition.node)
+    ? { body: definition.body, source: target, file: module }
+    : undefined;
+};
+
+/**
+ * Resolves a direct call to a function defined in the caller's file or in a
+ * module of the same package. Both the call's binding and the definition
+ * must be trusted (`trustedBinding`): a function declaration or a `const`
+ * function literal, never written. Default, aliased and re-exported definitions (`isDirectNamedExport`) and further calls
+ * are not followed, so lock helpers count only one level below the handler.
+ */
+const calleeImplementation = ({
+  call,
+  implementation: { source, file },
+  access,
+}: CalleeImplementationOptions): HandlerImplementation => {
+  const root = packageRoot(file);
+  if (!(call.callee.type === "Identifier") || root === undefined) {
+    return undefined;
+  }
+  const binding = trustedBinding({ identifier: call.callee, access });
+  if (binding?.kind === "function") {
+    return isCreditableFunction(binding.node)
+      ? { body: binding.body, source, file }
+      : undefined;
+  }
+  if (
+    binding?.kind !== "import" ||
+    binding.module === undefined ||
+    AGGREGATE_LOCK_MODULES.has(binding.module) ||
+    !binding.module.startsWith(root)
+  ) {
+    return undefined;
+  }
+  return importedImplementation({ binding, access });
+};
+
+/**
+ * The registry's functions that lock a row in a statement of their own end in
+ * the function that records it as held, which names the aggregate.
+ */
+const HELD_ROW_RECORDERS: ReadonlyMap<string, string> = new Map([
+  ["retainChatRow", "chatThread"],
+]);
+
+/** The aggregate whose row the registry's function `body` returns as held. */
+const recordedRowName = (
+  { body, source }: Exclude<HandlerImplementation, undefined>,
+  access: SourceAccess,
+): string | undefined => {
+  const last = body.type === "BlockStatement" ? body.body.at(-1) : undefined;
+  if (
+    last?.type !== "ReturnStatement" ||
+    last.argument?.type !== "CallExpression" ||
+    last.argument.callee.type !== "Identifier"
+  ) {
+    return undefined;
+  }
+  const { callee } = last.argument;
+  return trustedBinding({ identifier: callee, access })?.kind === "function" &&
+    source.fileName === REGISTRY
+    ? HELD_ROW_RECORDERS.get(callee.name)
+    : undefined;
+};
+
+/**
+ * What an awaited call holds by the definition it runs: a registry function
+ * that records the row it locked, called itself or through the owner of the
+ * hold fence, which pairs those locks with the fence.
+ */
+const definedLockNames = ({
+  call,
+  access,
+}: Pick<
+  CalleeImplementationOptions,
+  "call" | "access"
+>): ReadonlySet<string> => {
+  const binding =
+    call.callee.type === "Identifier"
+      ? trustedBinding({ identifier: call.callee, access })
+      : undefined;
+  if (
+    binding?.kind !== "import" ||
+    (binding.module !== REGISTRY && binding.module !== HOLD_FENCE_OWNER)
+  ) {
+    return new Set();
+  }
+  const definition = importedImplementation({ binding, access });
+  if (definition === undefined) {
+    return new Set();
+  }
+  if (binding.module === HOLD_FENCE_OWNER) {
+    return awaitedAggregateNames({
+      implementation: definition,
+      access,
+      inlineCallbacks: true,
+    });
+  }
+  const name = recordedRowName(definition, access);
+  return new Set(name === undefined ? [] : [name]);
+};
+
 type AwaitedAggregateOptions = {
   implementation: Exclude<HandlerImplementation, undefined>;
   access: SourceAccess;
@@ -1474,6 +1669,9 @@ const awaitedAggregateNames = ({
       if (hasInvoiceMatterAcquisition(node.argument, access)) {
         names.add("workspace");
       }
+      for (const name of definedLockNames({ call: node.argument, access })) {
+        names.add(name);
+      }
       if (
         isTrustedImport({
           identifier: node.argument.callee,
@@ -1501,123 +1699,6 @@ const awaitedAggregateNames = ({
   };
   visit(body);
   return names;
-};
-
-/** `apps/<name>/` or `packages/<name>/`; callees never cross this boundary. */
-const packageRoot = (file: string) => {
-  const [scope, name] = file.split("/");
-  return (scope === "apps" || scope === "packages") && name !== undefined
-    ? `${scope}/${name}/`
-    : undefined;
-};
-
-type CalleeImplementationOptions = {
-  call: CallExpression;
-  implementation: Exclude<HandlerImplementation, undefined>;
-  access: SourceAccess;
-};
-/** Only a direct named export of a function or variable earns callee credit. */
-const isDirectNamedExport = (source: SourceTree, name: string) => {
-  if (name === "default") {
-    return false;
-  }
-  let declared = false;
-  for (const statement of source.program.body) {
-    if (statement.type === "TSExportAssignment") {
-      return false;
-    }
-    if (
-      statement.type === "ExportNamedDeclaration" &&
-      statement.specifiers.some(
-        (element) =>
-          (element.exported.type === "Identifier"
-            ? element.exported.name
-            : element.exported.value) === name ||
-          (element.local.type === "Identifier"
-            ? element.local.name
-            : element.local.value) === name,
-      )
-    ) {
-      return false;
-    }
-    if (
-      statement.type === "ExportAllDeclaration" &&
-      statement.exported &&
-      (statement.exported.type === "Identifier"
-        ? statement.exported.name
-        : statement.exported.value) === name
-    ) {
-      return false;
-    }
-    const declaration =
-      statement.type === "ExportNamedDeclaration" ||
-      statement.type === "ExportDefaultDeclaration"
-        ? statement.declaration
-        : statement;
-    const declares =
-      (declaration?.type === "FunctionDeclaration" &&
-        declaration.id?.name === name) ||
-      (declaration?.type === "VariableDeclaration" &&
-        declaration.declarations.some(
-          (item) => item.id.type === "Identifier" && item.id.name === name,
-        ));
-    if (declares) {
-      if (declared || statement.type !== "ExportNamedDeclaration") {
-        return false;
-      }
-      declared = true;
-    }
-  }
-  return declared;
-};
-
-/**
- * Resolves a direct call to a function defined in the caller's file or in a
- * module of the same package. Both the call's binding and the definition
- * must be trusted (`trustedBinding`): a function declaration or a `const`
- * function literal, never written. Default, aliased and re-exported definitions (`isDirectNamedExport`) and further calls
- * are not followed, so lock helpers count only one level below the handler.
- */
-const calleeImplementation = ({
-  call,
-  implementation: { source, file },
-  access,
-}: CalleeImplementationOptions): HandlerImplementation => {
-  const root = packageRoot(file);
-  if (!(call.callee.type === "Identifier") || root === undefined) {
-    return undefined;
-  }
-  const binding = trustedBinding({ identifier: call.callee, access });
-  if (binding?.kind === "function") {
-    return isCreditableFunction(binding.node)
-      ? { body: binding.body, source, file }
-      : undefined;
-  }
-  if (
-    binding?.kind !== "import" ||
-    binding.module === undefined ||
-    AGGREGATE_LOCK_MODULES.has(binding.module) ||
-    !binding.module.startsWith(root)
-  ) {
-    return undefined;
-  }
-  const content = access.load(binding.module);
-  if (content === undefined) {
-    return undefined;
-  }
-  const target = parse({ file: binding.module, source: content });
-  if (!isDirectNamedExport(target, binding.exported)) {
-    return undefined;
-  }
-  const definition = trustedTopLevel({
-    name: binding.exported,
-    source: target,
-    access,
-  });
-  return definition?.kind === "function" &&
-    isCreditableFunction(definition.node)
-    ? { body: definition.body, source: target, file: binding.module }
-    : undefined;
 };
 
 type HeldAggregateOptions = {

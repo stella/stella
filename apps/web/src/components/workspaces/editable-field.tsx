@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from "react";
+import { createContext, useContext, useState } from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 /**
  * Shared inline-editable field component.
  *
@@ -16,6 +17,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -60,6 +62,21 @@ import type {
 } from "@/lib/types";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+
+/** Told whenever an editor of the field below opens or closes. */
+export const FieldEditorOpenChange = createContext<
+  ((open: boolean) => void) | null
+>(null);
+
+/** Every inline editor renders inside this, so its host knows it is open. */
+const OpenEditor = ({ children }: PropsWithChildren): ReactNode => {
+  const onOpenChange = useContext(FieldEditorOpenChange);
+  useMountEffect(() => {
+    onOpenChange?.(true);
+    return () => onOpenChange?.(false);
+  });
+  return children;
+};
 
 type EditableFieldProps = {
   workspaceId: string;
@@ -145,7 +162,7 @@ export const EditableField = ({
 
   return (
     <InlineEditor
-      key={`${workspaceId}:${entityId}:${propertyId}`}
+      key={`${workspaceId}:${entityId}:${propertyId}:${type}`}
       fieldId={fieldId}
       content={content}
       displayVariant={resolvedDisplayVariant}
@@ -559,11 +576,15 @@ const InlineSelectEditor = (props: InlineSelectEditorProps) => {
       />
     );
 
-    if (!stopPropagation) {
-      return select;
-    }
-
-    return <ContainedFieldControl>{select}</ContainedFieldControl>;
+    return (
+      <OpenEditor>
+        {stopPropagation ? (
+          <ContainedFieldControl>{select}</ContainedFieldControl>
+        ) : (
+          select
+        )}
+      </OpenEditor>
+    );
   }
 
   const select = (
@@ -580,11 +601,15 @@ const InlineSelectEditor = (props: InlineSelectEditorProps) => {
     />
   );
 
-  if (!stopPropagation) {
-    return select;
-  }
-
-  return <ContainedFieldControl>{select}</ContainedFieldControl>;
+  return (
+    <OpenEditor>
+      {stopPropagation ? (
+        <ContainedFieldControl>{select}</ContainedFieldControl>
+      ) : (
+        select
+      )}
+    </OpenEditor>
+  );
 };
 
 // -- Date inline editor --
@@ -655,11 +680,15 @@ const InlineDateEditor = ({
     />
   );
 
-  if (!stopPropagation) {
-    return picker;
-  }
-
-  return <ContainedFieldControl>{picker}</ContainedFieldControl>;
+  return (
+    <OpenEditor>
+      {stopPropagation ? (
+        <ContainedFieldControl>{picker}</ContainedFieldControl>
+      ) : (
+        picker
+      )}
+    </OpenEditor>
+  );
 };
 
 // -- Text inline editor --
@@ -777,52 +806,54 @@ const InlineTextEditor = ({
   }
 
   return (
-    <Textarea
-      aria-label={property.name}
-      // A reopened draft must not take focus from the cell being edited now.
-      autoFocus={local.status === "editing"}
-      className="min-w-0"
-      fieldSizing="fixed"
-      dir={contentDir(state.draft)}
-      onBlur={() => {
-        const trimmed = state.draft.trim();
-        if (
-          state.draft !== state.originalValue &&
-          trimmed !== state.originalValue
-        ) {
-          onSave(trimmed, state.opened);
-        }
-        setState({ status: "display" });
-      }}
-      onChange={(e) =>
-        setState({
-          status: "editing",
-          draft: e.target.value,
-          originalValue: state.originalValue,
-          opened: state.opened,
-        })
-      }
-      onClick={(event) => {
-        if (stopPropagation) {
-          event.stopPropagation();
-        }
-      }}
-      onKeyDown={(e) => {
-        if (stopPropagation) {
-          e.stopPropagation();
-        }
-        if (e.key === "Escape") {
-          onDiscardRefused();
+    <OpenEditor>
+      <Textarea
+        aria-label={property.name}
+        // A reopened draft must not take focus from the cell being edited now.
+        autoFocus={local.status === "editing"}
+        className="min-w-0"
+        fieldSizing="fixed"
+        dir={contentDir(state.draft)}
+        onBlur={() => {
+          const trimmed = state.draft.trim();
+          if (
+            state.draft !== state.originalValue &&
+            trimmed !== state.originalValue
+          ) {
+            onSave(trimmed, state.opened);
+          }
           setState({ status: "display" });
+        }}
+        onChange={(e) =>
+          setState({
+            status: "editing",
+            draft: e.target.value,
+            originalValue: state.originalValue,
+            opened: state.opened,
+          })
         }
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-      rows={2}
-      value={state.draft}
-    />
+        onClick={(event) => {
+          if (stopPropagation) {
+            event.stopPropagation();
+          }
+        }}
+        onKeyDown={(e) => {
+          if (stopPropagation) {
+            e.stopPropagation();
+          }
+          if (e.key === "Escape") {
+            onDiscardRefused();
+            setState({ status: "display" });
+          }
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        rows={2}
+        value={state.draft}
+      />
+    </OpenEditor>
   );
 };
 
@@ -933,45 +964,47 @@ const InlineIntEditor = ({
   };
 
   return (
-    <span className="flex min-w-0 flex-col gap-1">
-      <Input
-        aria-label={property.name}
-        aria-invalid={state.invalid}
-        // A reopened draft must not take focus from the cell being edited now.
-        autoFocus={local.status === "editing"}
-        className="h-8 text-sm"
-        dir="ltr"
-        inputMode="numeric"
-        onBlur={commit}
-        onChange={(e) =>
-          setState({ ...state, draft: e.target.value, invalid: false })
-        }
-        onClick={(event) => {
-          if (stopPropagation) {
-            event.stopPropagation();
+    <OpenEditor>
+      <span className="flex min-w-0 flex-col gap-1">
+        <Input
+          aria-label={property.name}
+          aria-invalid={state.invalid}
+          // A reopened draft must not take focus from the cell being edited now.
+          autoFocus={local.status === "editing"}
+          className="h-8 text-sm"
+          dir="ltr"
+          inputMode="numeric"
+          onBlur={commit}
+          onChange={(e) =>
+            setState({ ...state, draft: e.target.value, invalid: false })
           }
-        }}
-        onKeyDown={(e) => {
-          if (stopPropagation) {
-            e.stopPropagation();
-          }
-          if (e.key === "Escape") {
-            onDiscardRefused();
-            setState({ status: "display" });
-          }
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          }
-        }}
-        value={state.draft}
-      />
-      {state.invalid ? (
-        <span className="text-destructive text-xs" role="alert">
-          {t("workspaces.fields.wholeNumberOnly")}
-        </span>
-      ) : null}
-    </span>
+          onClick={(event) => {
+            if (stopPropagation) {
+              event.stopPropagation();
+            }
+          }}
+          onKeyDown={(e) => {
+            if (stopPropagation) {
+              e.stopPropagation();
+            }
+            if (e.key === "Escape") {
+              onDiscardRefused();
+              setState({ status: "display" });
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+          }}
+          value={state.draft}
+        />
+        {state.invalid ? (
+          <span className="text-destructive text-xs" role="alert">
+            {t("workspaces.fields.wholeNumberOnly")}
+          </span>
+        ) : null}
+      </span>
+    </OpenEditor>
   );
 };
 

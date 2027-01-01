@@ -80,6 +80,7 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
+import { START_FIRST_LIMIT_MS, startFirst } from "../../../scripts/start-first";
 import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
@@ -124,6 +125,10 @@ const HOME_IDENTITY = "[user]\n\tname = Home\n\temail = home@example.test\n";
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
 const startedTurns = createStartedTurns();
+// timeout: the first start of a program on a computer can take seconds.
+beforeAll(async () => {
+  await startFirst(["git", "codex"]);
+}, START_FIRST_LIMIT_MS);
 afterEach(async () => {
   await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
@@ -740,6 +745,7 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
+  // timeout: the first launch of a run waits for a cold runner; Windows took six seconds once.
   test.each(["missing", "mismatched"])(
     "refuses a %s profile before sending a prompt",
     async (profile) => {
@@ -756,6 +762,7 @@ describe("Codex adapter over a stdio app-server", () => {
       expect(methods).toContain("thread/start");
       expect(methods).not.toContain("turn/start");
     },
+    30_000,
   );
 
   test("a protected run refuses an older server before opening any thread", async () => {
@@ -908,7 +915,9 @@ describe("Codex adapter over a stdio app-server", () => {
   describe("skill folders", () => {
     /** A real skill folder, outside the harness's own directories. */
     const skillFolder = (name: string) => {
-      const root = mkdtempSync(path.join(tmpdir(), "stella-skill-folder-"));
+      const root = realpathSync(
+        mkdtempSync(path.join(tmpdir(), "stella-skill-folder-")),
+      );
       cleanups.push(() => rmSync(root, { recursive: true, force: true }));
       const folder = path.join(root, name);
       mkdirSync(folder);

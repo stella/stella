@@ -34,9 +34,8 @@ export type SuggestedFollowupsProps = {
   /** The answer the suggestions continue; it keys the shown set. */
   messageId: string;
   /**
-   * Called when a suggestion is chosen. The caller sets the composer content
-   * and submits through `controller.submit`, so the normal `clearDraft` /
-   * `clearContent` path runs.
+   * Called when a suggestion is chosen. The caller sends it through
+   * `controller.sendPrompt`, beside what the composer holds.
    */
   onSelect: (prompt: string) => void;
   /** Prompts already gated by `resolveSuggestedPromptsAvailability`. */

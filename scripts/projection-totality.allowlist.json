@@ -96,10 +96,6 @@
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
-    "file": "apps/api/src/handlers/document-types/list.ts",
-    "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
-  },
-  {
     "file": "apps/api/src/handlers/entities/checkpoint-folio-collab-room.ts",
     "reason": "not a projection: stores a shared edit's checkpoint and answers its time, hash and link; the row type names the columns the write sets, nothing is read back to a client"
   },

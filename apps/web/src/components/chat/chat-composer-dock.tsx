@@ -32,6 +32,7 @@ import { ChatWebSearchToggle } from "@/features/chat/components/chat-web-search-
 import type { ValidatedChatContext } from "@/features/chat/queries";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
+import type { ScrollToEnd } from "@/hooks/use-stick-to-bottom";
 import {
   useChatAnonymized,
   useSetChatAnonymized,
@@ -63,6 +64,8 @@ type ChatComposerDockCommonProps = {
    * current-file chip. Surfaces without matter/file scope omit it.
    */
   leadingContext?: ReactNode | undefined;
+  /** A docked chat's transcript, which no `Conversation` scrolls. */
+  scrollToEnd?: ScrollToEnd | undefined;
   /** Row positioning override, forwarded to `ComposerStatusRow`. */
   className?: string | undefined;
 };
@@ -151,6 +154,7 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
     className,
     guideAnchorsEnabled = false,
     leadingContext,
+    scrollToEnd,
     threadRef,
   } = props;
   const renderState = resolveChatComposerDockRenderState(props);
@@ -183,7 +187,7 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
         center={
           <>
             <span data-dictation-clock="" />
-            <ConversationScrollButton />
+            <ConversationScrollButton scrollToEnd={scrollToEnd} />
           </>
         }
         className={className}

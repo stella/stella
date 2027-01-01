@@ -8,7 +8,6 @@ import { Heading } from "@stll/ui/heading";
 import {
   BanknoteIcon,
   CogIcon,
-  ExternalLinkIcon,
   FileBadgeIcon,
   KeyRoundIcon,
   LinkIcon,
@@ -17,6 +16,7 @@ import {
   UserIcon,
   XIcon,
 } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -172,7 +172,7 @@ export const ToolDetailPanelView = ({
               rel="noreferrer"
               target="_blank"
             >
-              <ExternalLinkIcon className="size-3.5" />
+              <LeavesAppMark className="size-3.5" />
             </a>
           )}
           <Button
@@ -253,10 +253,9 @@ const AuthorField = ({ ariaLabel, authorUrl, value }: AuthorFieldProps) => {
         {value}
       </TruncatedText>
       {safeAuthorUrl && (
-        <ExternalLinkIcon
-          aria-hidden="true"
-          className="text-muted-foreground size-3 shrink-0"
-        />
+        <span className="text-muted-foreground flex shrink-0">
+          <LeavesAppMark aria-hidden="true" className="size-3" />
+        </span>
       )}
     </>
   );

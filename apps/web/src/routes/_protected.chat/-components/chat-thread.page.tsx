@@ -61,6 +61,7 @@ import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import { CHAT_THREAD_CONVERSATION_CLASS } from "@/components/chat/chat-reading-column";
 import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
+import { ChatTurnAnnouncer } from "@/components/chat/chat-turn-announcer";
 import { getUserMessageHistory } from "@/components/chat/chat-ui-tools";
 import { continuePausedTurnWhenReady } from "@/components/chat/continue-paused-turn.logic";
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
@@ -159,7 +160,6 @@ import {
   ChatThreadGreeting,
   ChatThreadShell,
 } from "@/routes/_protected.chat/-components/chat-thread.pending";
-import { ChatTurnAnnouncer } from "@/routes/_protected.chat/-components/chat-turn-announcer";
 import { ChatTurnNavigator } from "@/routes/_protected.chat/-components/chat-turn-navigator";
 import { OrganizationSetupNudge } from "@/routes/_protected.chat/-components/organization-setup-nudge";
 import { UsageLimitModal } from "@/routes/_protected.chat/-components/usage-limit-modal";
@@ -881,6 +881,12 @@ const OpenChatThreadPage = ({
                   className="@container relative flex min-h-0 flex-1 flex-col"
                   key={threadRef.threadId}
                 >
+                  {/* Before the conversation, which it floats beside, so Tab goes
+                      from the last answer straight to the message box. */}
+                  <ChatTurnNavigator
+                    messages={messages}
+                    hasOlder={olderCursor !== null}
+                  />
                   <Conversation className={CHAT_THREAD_CONVERSATION_CLASS}>
                     <ConversationContent
                       className={CHAT_THREAD_TRANSCRIPT_CLASS}
@@ -957,39 +963,41 @@ const OpenChatThreadPage = ({
                                   analyticsSurface: "chat-thread",
                                   messageId: lastMessageId,
                                   onSelect: (prompt) => {
-                                    controller.setContent(
-                                      composerStoredMarkdown(prompt),
-                                    );
                                     detached(
-                                      controller.submit(async (draft) => {
-                                        const destination = sendDestinationOf(
-                                          CHAT_MEMBER_SEND_ACTION.send,
-                                        );
-                                        composerModels.openDesktopForSend(
-                                          destination.intent,
-                                        );
-                                        const runTarget =
-                                          await sendGate.ensureAvailable();
-                                        if (runTarget === null) {
-                                          return CHAT_SEND_KEPT;
-                                        }
-                                        const message =
-                                          await buildChatRequestMessage(draft);
-                                        if (message.isErr()) {
-                                          notifyUserError(
-                                            message.error,
-                                            t("chat.sendErrorMessageEmpty"),
+                                      controller.sendPrompt(
+                                        composerStoredMarkdown(prompt),
+                                        async (draft) => {
+                                          const destination = sendDestinationOf(
+                                            CHAT_MEMBER_SEND_ACTION.send,
                                           );
-                                          return CHAT_SEND_KEPT;
-                                        }
-                                        return await sendMessage(
-                                          message.value,
-                                          destination,
-                                          {
-                                            body: { runTarget },
-                                          },
-                                        );
-                                      }),
+                                          composerModels.openDesktopForSend(
+                                            destination.intent,
+                                          );
+                                          const runTarget =
+                                            await sendGate.ensureAvailable();
+                                          if (runTarget === null) {
+                                            return CHAT_SEND_KEPT;
+                                          }
+                                          const message =
+                                            await buildChatRequestMessage(
+                                              draft,
+                                            );
+                                          if (message.isErr()) {
+                                            notifyUserError(
+                                              message.error,
+                                              t("chat.sendErrorMessageEmpty"),
+                                            );
+                                            return CHAT_SEND_KEPT;
+                                          }
+                                          return await sendMessage(
+                                            message.value,
+                                            destination,
+                                            {
+                                              body: { runTarget },
+                                            },
+                                          );
+                                        },
+                                      ),
                                       "chat-thread-page.submit",
                                     );
                                   },
@@ -1068,10 +1076,6 @@ const OpenChatThreadPage = ({
                       />
                     )}
                   </Conversation>
-                  <ChatTurnNavigator
-                    messages={messages}
-                    hasOlder={olderCursor !== null}
-                  />
                 </div>
               }
               overlays={

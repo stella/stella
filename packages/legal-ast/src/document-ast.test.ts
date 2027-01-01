@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { settledAnchor } from "./applied-anchor";
 import {
   APPARATUS_ROLES,
+  blockSpacingReading,
   documentParts,
   getDocumentAstMetadata,
   hasReadableAst,
@@ -26,6 +27,7 @@ import {
 import type {
   Block,
   DocumentAst,
+  Inline,
   ParagraphNote,
   ParagraphRole,
 } from "./document-ast";
@@ -1441,4 +1443,49 @@ describe("head matter ordering", () => {
       headMatterPrecedesBody([body, paragraph("publisher-note", "publisher")]),
     ).toBe(true);
   });
+});
+
+test("wire reads retain the original projection across spacing revisions", () => {
+  const text = "Text x y z q text";
+  const sparse = {
+    ...documentAst,
+    blocks: [
+      {
+        type: "paragraph",
+        id: "p1",
+        anchorId: "p-1",
+        inlines: [{ type: "text", text }],
+      },
+    ],
+  };
+  const old = parseDocumentAst(sparse);
+  expect(old?.blocks.at(0)?.plainText).toBe("Text xyzq text");
+  if (old === null) {
+    return;
+  }
+  for (const ast of [old, withProjectedPlainText(old)]) {
+    expect(parseDocumentAst(omitDerivablePlainText(ast))).toEqual(ast);
+  }
+  const nalus = withProjectedPlainText({
+    ...old,
+    source: { ...old.source, system: "nalus.usoud.cz" },
+  });
+  expect(nalus.blocks.at(0)?.plainText).toBe("Text x y z q text");
+});
+
+test("a saved block is read by its own saved text, however often it is drawn", () => {
+  const inlines: Inline[] = [{ type: "text", text: "Text x y z q text" }];
+  const joined = { inlines, plainText: "Text xyzq text" };
+  const apart = { inlines, plainText: "Text x y z q text" };
+  for (const [block, reading] of [
+    [joined, "published"],
+    [apart, "word-evidence"],
+    [apart, "word-evidence"],
+    [joined, "published"],
+  ] as const) {
+    expect(blockSpacingReading(block)).toEqual({
+      reading,
+      plainText: block.plainText,
+    });
+  }
 });

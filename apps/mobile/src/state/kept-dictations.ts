@@ -85,6 +85,7 @@ export type KeptView = {
   /** The open field it goes to once transcribed; null with that field closed. */
   readonly owner: string | null;
   readonly status: KeptStatus;
+  readonly keptAt: number;
 };
 
 /** A finished dictation's pieces, as `keep` takes them. */
@@ -259,10 +260,8 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       );
     },
 
-    discard: (ids: readonly string[]) => {
-      for (const id of ids) {
-        drop(store, id);
-      }
+    discard: (id: string) => {
+      drop(store, id);
       store.publish();
     },
 
@@ -289,6 +288,51 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
   };
 };
 
+/** What a field shows first: one on its way before one that needs the person. */
+const SHOWN_FIRST = [
+  "retrying",
+  "waiting",
+  "needs-model",
+  "needs-person",
+] as const satisfies readonly KeptStatus[];
+
+/**
+ * The kept dictations a field stands for: its own waiting ones, else those
+ * of closed fields of its kind. `shown` is the one its words and its
+ * discard are about, the newest of those that stand alike.
+ */
+export const keptForField = (
+  views: readonly KeptView[],
+  { owner, field }: { owner: string; field: DictationField },
+) => {
+  const own = views.filter(
+    (view) => view.owner === owner && view.status !== "recovered",
+  );
+  const orphaned = views.filter(
+    (view) => view.owner === null && view.field === field,
+  );
+  const waiting =
+    own.length > 0
+      ? own
+      : orphaned.filter(({ status }) => status !== "recovered");
+  const newestFirst = waiting.toSorted((a, b) => b.keptAt - a.keptAt);
+  let shown: { id: string; status: (typeof SHOWN_FIRST)[number] } | undefined;
+  for (const status of SHOWN_FIRST) {
+    const view = newestFirst.find((candidate) => candidate.status === status);
+    if (view !== undefined) {
+      shown = { id: view.id, status };
+      break;
+    }
+  }
+  return {
+    /** Dictated into a field since closed, not this one. */
+    earlier: own.length === 0,
+    offeredId: orphaned.find(({ status }) => status === "recovered")?.id,
+    shown,
+    waitingIds: waiting.map(({ id }) => id),
+  };
+};
+
 const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
   [...entries.values()].flatMap(({ kept, retrying, needsPerson }) => {
     const status = statusOf(kept.state, retrying, needsPerson);
@@ -301,6 +345,7 @@ const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
             field: kept.field,
             owner: owner !== undefined && owners.has(owner) ? owner : null,
             status,
+            keptAt: kept.keptAt,
           },
         ];
   });

@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Bloquear con biometría o código",
-    "appLockHint": "Solicita autenticación al volver a stella después de salir de la app.",
+    "appLockHint": "Al volver a stella.",
+    "lockWith": "{method, select, face {Solicitar Face ID} touch {Solicitar Touch ID} passcode {Solicitar el código} fingerprint {Solicitar la huella digital} other {Solicitar el bloqueo de pantalla}}",
     "lockedHint": "Autentíquese para continuar.",
     "lockedTitle": "stella está bloqueada",
     "privacyBlur": "Difuminar en el selector de apps",
     "privacyBlurHint": "Oculta sus expedientes y chats en las vistas previas multitarea.",
     "sectionTitle": "Privacidad del dispositivo",
     "unlock": "Desbloquear",
-    "unlockReason": "Desbloquee stella para continuar."
+    "unlockReason": "Desbloquee stella para continuar.",
+    "verifyWith": "{method, select, face {Confirme su identidad con Face ID.} touch {Confirme su identidad con Touch ID.} passcode {Confirme su identidad con el código.} fingerprint {Confirme su identidad con la huella digital.} other {Confirme su identidad con el bloqueo de pantalla.}}"
   },
   "document": {
     "appearance": {
@@ -681,6 +683,7 @@
       "cancel": "Mantener el modo actual",
       "closeUnconfirmed": "No hay cambios que guardar. No se pudo confirmar el cierre de la sesión de edición.",
       "done": "Listo",
+      "draftKept": "Tus cambios están guardados como borrador. Puedes descargarlos en la web durante {days, plural, one {# día} many {# de días} other {# días}}, desde Borradores guardados en este asunto.",
       "finishFailed": "Sus cambios están guardados. No se pudo confirmar si se creó una nueva versión. Toque Listo para volver a intentarlo o abra de nuevo el documento para comprobarlo.",
       "leaseLost": "Se ha detenido la edición. Vuelve a abrir el documento para continuar. Si sales, perderás los cambios sin guardar.",
       "leave": "Salir",
@@ -691,6 +694,7 @@
       "notStored": "No se pudieron guardar tus últimos cambios. Quédate para intentarlo de nuevo o sal sin ellos.",
       "openFailed": "Ahora no se puede editar este documento",
       "read": "Solo lectura",
+      "readOnly": "Este documento es de solo lectura.",
       "releaseRequest": "Otra persona quiere editar este documento. ¿Quieres terminar la edición para que pueda empezar?",
       "resumed": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Lo que acabas de escribir no se ha guardado.",
       "resumedBehind": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Parte de la versión {baseVersion}; la versión actual es la {currentVersion}. Lo que acabas de escribir no se ha guardado.",
@@ -1417,7 +1421,7 @@
     "cleanupRecipient": "La IA corrige errores. El proveedor de IA recibe el texto.",
     "cleanupTitle": "Corrección de texto",
     "deleteAccount": "Eliminar cuenta",
-    "deleteAccountHint": "Abre tu cuenta en la web, donde puedes eliminarla junto con todo lo que es tuyo.",
+    "deleteAccountHint": "Abre tu cuenta en la web, donde puedes eliminarla.",
     "dictationAudioStorage": "Los servidores de stella no guardan el audio. Una grabación que no se pudo transcribir permanece en este teléfono hasta que se transcriba, se descarte o se cierre la sesión.",
     "dictationBuiltInMicrophone": "Micrófono del iPhone",
     "dictationBuiltInMicrophoneHint": "Los AirPods y los altavoces del coche siguen sonando con toda su calidad sin pasar al modo de llamada.",

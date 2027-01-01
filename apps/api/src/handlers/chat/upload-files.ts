@@ -1,5 +1,5 @@
 import { matchError, panic, Result } from "better-result";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -13,7 +13,10 @@ import {
   isChatFileMimeType,
   isRunOutputMimeType,
 } from "@stll/api-contract/chat-file-types";
-import { CHAT_QUEUE_LIMIT } from "@stll/api-contract/chat-queue";
+import {
+  CHAT_QUEUE_LIMIT,
+  QUEUED_MESSAGE_FILES_ON_REMOVE,
+} from "@stll/api-contract/chat-queue";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
@@ -23,6 +26,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  chatKeptQueuedMessages,
   chatLocalRunStepContents,
   chatMessageRewrites,
   chatMessages,
@@ -66,10 +70,7 @@ import {
   parseDataUrl,
   toDataUrl,
 } from "@/api/lib/data-url";
-import {
-  lockChatThreadWithLegalHoldFence,
-  requireChatThreadRow,
-} from "@/api/lib/db/aggregate-lock";
+import { lockChatThreadWithLegalHoldFence } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
@@ -264,9 +265,10 @@ type ReadNamedFileIdsOptions = {
 /**
  * The ids of `files` something in the thread names. A write whose answer was
  * lost may have been stored, and its message accepted from the queue since,
- * so every owner is read, under the thread lock: the queue, the message each
- * file was uploaded for (and what its newest rewrite replaced), and the steps
- * of runs. Messages are read by id, never the thread's whole history.
+ * so every owner is read, under the thread lock: the queue and what is kept of
+ * it with its files, the message each file was uploaded for (and what its newest rewrite
+ * replaced), and the steps of runs. Messages are read by id, never the
+ * thread's whole history.
  */
 const readNamedFileIdsOnTx = async ({
   files,
@@ -286,6 +288,38 @@ const readNamedFileIdsOnTx = async ({
   const named = new Set<string>(
     queued.rows.flatMap(({ uploadedFileIds }) => uploadedFileIds),
   );
+  // Kept messages have no limit of their own; the files asked about do.
+  const kept = await tx
+    .select({ id: userFiles.id })
+    .from(userFiles)
+    .where(
+      and(
+        inArray(
+          userFiles.id,
+          files.map(({ id }) => id),
+        ),
+        exists(
+          tx
+            .select({ id: chatKeptQueuedMessages.id })
+            .from(chatKeptQueuedMessages)
+            .where(
+              and(
+                eq(chatKeptQueuedMessages.threadId, threadId),
+                // Whoever took it back with its files decides about them.
+                eq(
+                  chatKeptQueuedMessages.filesOnRemove,
+                  QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+                ),
+                sql`${userFiles.id} = ANY(${chatKeptQueuedMessages.uploadedFileIds})`,
+              ),
+            ),
+        ),
+      ),
+    )
+    .limit(files.length);
+  for (const { id } of kept) {
+    named.add(id);
+  }
   const messageIds = new Set<SafeId<"chatMessage">>();
   const stepFileIds: SafeId<"userFile">[] = [];
   for (const { id, storedFor } of files) {
@@ -445,120 +479,6 @@ export const deleteUploadedChatFiles = async ({
     requestIds: checked.value.requestIds,
   });
   return Result.ok();
-};
-
-/**
- * What `deleteChatFilesOnTx` did: deleted the files, with the cleanup to hand
- * to its worker after commit (`handOffChatFileCleanup`), or nothing, because
- * a legal hold keeps the thread's files.
- */
-type ChatFilesDeletion =
-  | {
-      type: "deleted";
-      cleanup: SafeId<"entityDeletionCleanupRequest">[];
-    }
-  | { type: "held" };
-
-/**
- * Delete chat files `fileIds` of the member's thread in `tx`: their rows, and
- * a durable instruction to remove their stored objects. Under a legal hold on
- * the thread the files stay with it. The caller holds the thread's row.
- */
-export const deleteChatFilesOnTx = async ({
-  fileIds,
-  organizationId,
-  recordAuditEvent,
-  threadId,
-  tx,
-  userId,
-  workspaceId,
-}: {
-  fileIds: readonly SafeId<"userFile">[];
-  organizationId: SafeId<"organization">;
-  recordAuditEvent: AuditRecorder;
-  threadId: SafeId<"chatThread">;
-  tx: Transaction;
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | null;
-}): Promise<ChatFilesDeletion> => {
-  if (fileIds.length === 0) {
-    return { type: "deleted", cleanup: [] };
-  }
-  requireChatThreadRow(tx, threadId);
-  const hold = await requireNoHold({
-    tx,
-    organizationId,
-    target: { type: "thread", threadId },
-  });
-  if (hold.isErr()) {
-    return { type: "held" };
-  }
-  const files = await tx
-    .select({
-      id: userFiles.id,
-      s3Key: userFiles.s3Key,
-      thumbnailFileId: userFiles.thumbnailFileId,
-    })
-    .from(userFiles)
-    .where(
-      and(
-        inArray(userFiles.id, [...fileIds]),
-        eq(userFiles.threadId, threadId),
-        eq(userFiles.userId, userId),
-      ),
-    );
-  if (files.length === 0) {
-    return { type: "deleted", cleanup: [] };
-  }
-  const requestId = createSafeId<"entityDeletionCleanupRequest">();
-  await tx.insert(entityDeletionCleanupRequests).values({
-    id: requestId,
-    organizationId,
-    workspaceId,
-    s3Keys: files
-      .flatMap((file) =>
-        file.thumbnailFileId
-          ? [
-              file.s3Key,
-              createUserFileThumbnailKey({
-                sourceKey: file.s3Key,
-                thumbnailFileId: file.thumbnailFileId,
-                organizationId,
-                uploaderUserId: userId,
-              }),
-            ]
-          : [file.s3Key],
-      )
-      .filter((key) => key !== null),
-  });
-  await tx.delete(userFiles).where(
-    inArray(
-      userFiles.id,
-      files.map((file) => file.id),
-    ),
-  );
-  await recordAuditEvent(
-    tx,
-    files.map((file) => ({
-      action: AUDIT_ACTION.DELETE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_FILE,
-      resourceId: file.id,
-      workspaceId,
-      metadata: { threadId, s3Key: file.s3Key },
-    })),
-  );
-  return { type: "deleted", cleanup: [requestId] };
-};
-
-/** Hand the committed cleanup of `deleteChatFilesOnTx` to its worker. */
-export const handOffChatFileCleanup = async (
-  requestIds: readonly SafeId<"entityDeletionCleanupRequest">[],
-): Promise<void> => {
-  await handoffCommittedEntityDeletionCleanupBatch({
-    captureDeliveryError: captureError,
-    enqueueCleanup: enqueueEntityDeletionCleanup,
-    requestIds: [...requestIds],
-  });
 };
 
 type HydrateFilePartProps = {

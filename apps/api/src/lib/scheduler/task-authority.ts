@@ -315,7 +315,7 @@ export const SCHEDULER_TASK_AUTHORITY = {
   ),
   "legalHolds.finishAccountDeletions": platform(
     "account-deletion-finish.ts",
-    "Deletes the content of already deleted accounts once no legal hold retains it; reads ids and object keys only.",
+    "Deletes the content of already deleted accounts, and messages kept when they left a chat's queue, once no legal hold retains it; reads ids and object keys only.",
   ),
   "legalHolds.finishMatterDeletions": platform(
     "matter-deletion-finish.ts",

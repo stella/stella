@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -6,12 +7,14 @@ import {
   updateContactBodySchema,
 } from "@stll/api-contract/contact-write";
 import { cents } from "@stll/money";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   buildContactRatePayload,
   buildNumericContactPayload,
   buildTextContactPayload,
   contactRateInput,
+  draftAsStored,
   EDITABLE_FIELD_POLICY,
   getEditableFieldInputAttributes,
 } from "@/routes/_protected.contacts/-components/editable-row.logic";
@@ -275,6 +278,28 @@ describe("contact hourly rates", () => {
       status: "valid",
       payload: { defaultHourlyRate: cents(150_500) },
     });
+  });
+
+  test("a rate as the row shows it is already as stored", async () => {
+    await assertProperty(
+      "a rate as the row shows it is already as stored",
+      fc.property(
+        fc.integer({ min: 0, max: 100_000_000 }),
+        fc.constantFrom("EUR", "JPY", "KWD"),
+        fc.constantFrom("en", "cs", "de", "fr", "ar", "pl"),
+        (amount, currency, locale) => {
+          const shown = contactRateInput(amount, currency, locale) ?? "";
+          expect(
+            draftAsStored({
+              field: "defaultHourlyRate",
+              draft: ` ${shown} `,
+              currency,
+              locale,
+            }),
+          ).toBe(shown);
+        },
+      ),
+    );
   });
 
   test("requires currency for a nonempty rate and allows clearing", () => {

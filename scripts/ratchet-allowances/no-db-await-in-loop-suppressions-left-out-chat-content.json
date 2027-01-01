@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/account-export/pages.ts",
+  "delta": 1,
+  "reason": "The personal data file counts what it leaves out in each organization the person belongs to. A scoped transaction admits one organization, so one query cannot cover them all; three counts run per membership, and a person has few."
+}

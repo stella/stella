@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 
+import { Result } from "better-result";
+
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Input } from "@stll/ui/input";
 import type {
@@ -16,6 +18,9 @@ import {
 } from "@stll/ui/select";
 import { SettingsRow } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
+
+import { useUnsavedField } from "@/hooks/use-unsaved-field";
+import { detached } from "@/lib/detached";
 
 export const ProfileHint = ({
   title,
@@ -40,11 +45,17 @@ export function ProfileTextField({
   requiredMessage,
   state,
   onSave,
-}: Omit<TextFieldRowProps, "dir">) {
+}: Omit<TextFieldRowProps, "dir" | "onSave"> & {
+  /** Rejects when nothing was stored; `state` then says why. */
+  onSave: (value: string) => Promise<unknown>;
+}) {
   const [draft, setDraft] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const busy = state.type === "pending";
-  const shown = draft ?? (busy || state.type === "error" ? state.value : value);
+  // What was typed and is not known to be stored; undefined while untouched.
+  const typed =
+    draft ?? (busy || state.type === "error" ? state.value : undefined);
+  const shown = typed ?? value;
   const failure =
     state.type === "error" && draft === undefined ? state.message : undefined;
   const error = invalid ? requiredMessage : failure;
@@ -52,19 +63,29 @@ export function ProfileTextField({
     busy || (state.type === "saved" && draft === undefined)
       ? state.label
       : undefined;
+  const next = typed?.trim();
+  const isMissing = next === "" && requiredMessage !== undefined;
+  const trackSave = useUnsavedField(
+    next === undefined || next === value || isMissing ? null : next,
+  );
   const save = () => {
-    if (busy || (draft === undefined && state.type !== "error")) {
+    if (busy || next === undefined) {
       return;
     }
-    const next = shown.trim();
-    if (requiredMessage && !next) {
+    if (isMissing) {
       setInvalid(true);
       return;
     }
-    setDraft(undefined);
-    if (next !== value) {
-      onSave(next);
+    if (next === value) {
+      setDraft(undefined);
+      return;
     }
+    const store = async () => {
+      const saved = await Result.tryPromise(async () => await onSave(next));
+      setDraft(undefined);
+      return Result.isOk(saved);
+    };
+    detached(trackSave(store), "profile-controls.save");
   };
   return (
     <SettingsRow

@@ -228,6 +228,7 @@ export const ACTIVITY_TARGET_SOURCE_BY_RESOURCE_TYPE = {
   library_work: null,
   library_edition: null,
   seller_profile: null,
+  settlement_account: null,
   saved_time_narrative: null,
   number_series: null,
   vat_rate: null,

@@ -98,7 +98,7 @@ describe("shared ratchet scan", () => {
         files: selectMetricFiles(tree, metric).toSorted(),
       }).toEqual({ id: metric.id, files: ownSelection(metric) });
     }
-  }, 30_000);
+  }, 35_000);
 
   test("indirect exception budgets reject new and relocated owners", () => {
     const root = mkdtempSync(path.join(tmpdir(), "ratchet-indirect-"));

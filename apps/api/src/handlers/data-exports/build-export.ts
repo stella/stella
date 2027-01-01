@@ -682,6 +682,7 @@ const organizationEntries = async function* ({
     recordEntries({ context, paths: paths.records[key], table: records[key] });
   const tables = {
     sellerProfiles: table("sellerProfiles"),
+    settlementAccounts: table("settlementAccounts"),
     clauseCategories: table("clauseCategories"),
     templateCategories: table("templateCategories"),
     invoices: table("invoices"),
@@ -735,6 +736,7 @@ const organizationEntries = async function* ({
 
   return {
     sellerProfiles: tables.sellerProfiles.ref,
+    settlementAccounts: tables.settlementAccounts.ref,
     clauseCategories: tables.clauseCategories.ref,
     templateCategories: tables.templateCategories.ref,
     contacts: tables.contacts.ref,

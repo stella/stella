@@ -28,10 +28,10 @@ import {
   chatThreadAccessColumns,
   readableChatThreadPredicate,
 } from "@/api/lib/chat/thread-access";
-import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { broadcastToUser } from "@/api/lib/sse";
+import { lockChatThreadForHistoryRewrite } from "@/api/lib/workspaces/legal-holds/holds";
 
 const config = {
   effect: "write",
@@ -82,7 +82,11 @@ const leaveChatThread = createSafeRootHandler(
             // First, so a message queued meanwhile waits for this and then
             // finds its sender gone. Only a writer takes it: a co-worker
             // does, a view reader does not.
-            const locked = await lockChatThreadForTurnOnTx({ threadId, tx });
+            const locked = await lockChatThreadForHistoryRewrite({
+              organizationId,
+              threadId,
+              tx,
+            });
             const thread = (
               await tx
                 .select({
@@ -106,6 +110,7 @@ const leaveChatThread = createSafeRootHandler(
               thread.sharedRole === CHAT_THREAD_PARTICIPANT_ROLE.cowork
                 ? await endInFlightCoworkOnTx({
                     of: { type: "member", userId: user.id },
+                    organizationId,
                     pings,
                     threadId,
                     tx,
@@ -185,7 +190,11 @@ const leaveChatThread = createSafeRootHandler(
             async (pings) =>
               await endChatThreadCoworkAsSystem(
                 async (tx): Promise<LeaveAttempt | undefined> => {
-                  await lockChatThreadForTurnOnTx({ threadId, tx });
+                  await lockChatThreadForHistoryRewrite({
+                    organizationId,
+                    threadId,
+                    tx,
+                  });
                   const deleted = (
                     await tx
                       .delete(chatThreadShares)
@@ -197,6 +206,7 @@ const leaveChatThread = createSafeRootHandler(
                   }
                   const ended = await endInFlightCoworkOnTx({
                     of: { type: "member", userId: user.id },
+                    organizationId,
                     pings,
                     threadId,
                     tx,

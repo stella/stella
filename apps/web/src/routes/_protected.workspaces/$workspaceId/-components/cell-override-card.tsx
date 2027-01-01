@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from "react";
+import { useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -6,11 +6,7 @@ import { useTranslations } from "use-intl";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Input } from "@stll/ui/input";
-import {
-  PreviewCard,
-  PreviewCardPopup,
-  PreviewCardTrigger,
-} from "@stll/ui/preview-card";
+import { PreviewCardPopup } from "@stll/ui/preview-card";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { UserIdentityAvatar } from "@/components/user-avatar";
@@ -35,96 +31,94 @@ type CellOverride = NonNullable<WorkspaceCellMetadata["override"]>;
 
 const OVERRIDE_REASON_MAX_LENGTH = 500;
 
-type CellOverrideCardProps = {
-  entity: WorkspaceEntity;
-  property: WorkspaceProperty;
+export type CellOverrideDetails = {
   metadata: WorkspaceCellMetadata;
   override: CellOverride;
-  /** The cell the card is shown for. */
-  children: ReactElement;
 };
 
-/**
- * A cell whose AI value a person replaced: a small corner mark on the cell,
- * and on hover who changed it, when, why, and the value the AI produced. The
- * edit itself stays one step (type over the value); the reason is optional
- * and added here afterwards.
- */
-export const CellOverrideCard = (props: CellOverrideCardProps) => {
+/** The small corner mark on a cell whose AI value a person replaced. */
+export const CellOverrideMark = () => {
+  const t = useTranslations();
   // Only a cell that holds an override asks for the beta decision, so the
   // cells without one mount no settings query.
   const enabled = useCallerFeatureEnabled(CALLER_FEATURE.tableAnalysis);
-  return enabled ? <EnabledCellOverrideCard {...props} /> : props.children;
+  return enabled ? (
+    <span
+      aria-label={t("common.edited")}
+      className="bg-foreground-placeholder pointer-events-none absolute end-0.5 top-0.5 size-1.5 rounded-full"
+      data-override-mark
+      role="img"
+    />
+  ) : null;
 };
 
-const EnabledCellOverrideCard = ({
+type CellOverridePopupProps = CellOverrideDetails & {
+  entity: WorkspaceEntity;
+  property: WorkspaceProperty;
+};
+
+/**
+ * Who replaced a cell's AI value, when, why, and the value the AI produced.
+ * The edit itself stays one step (type over the value); the reason is
+ * optional and added here afterwards.
+ */
+export const CellOverridePopup = ({
   entity,
   property,
   metadata,
   override,
-  children,
-}: CellOverrideCardProps) => {
+}: CellOverridePopupProps) => {
   const t = useTranslations();
+  const enabled = useCallerFeatureEnabled(CALLER_FEATURE.tableAnalysis);
   const machineContent = override.machine.content;
+  if (!enabled) {
+    return null;
+  }
 
   return (
-    <PreviewCard>
-      <PreviewCardTrigger
-        closeDelay={100}
-        delay={650}
-        render={<div className="relative w-full min-w-0" />}
-      >
-        {children}
-        <span
-          aria-label={t("common.edited")}
-          className="bg-foreground-placeholder pointer-events-none absolute end-0.5 top-0.5 size-1.5 rounded-full"
-          role="img"
-        />
-      </PreviewCardTrigger>
-      <PreviewCardPopup align="start" className="w-80">
-        <div className="flex w-full flex-col gap-2 text-start text-xs">
-          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5">
-            <span className="text-foreground shrink-0 font-medium">
-              {t("common.edited")}
-            </span>
-            <span className="shrink-0">·</span>
-            <UserIdentityAvatar
-              className="text-3xs size-4 shrink-0"
-              image={override.editedByImage}
-              name={override.editedByName}
-            />
-            <TruncatedText>
-              {override.editedByName ? (
-                <>
-                  <BidiText>{override.editedByName}</BidiText>
-                  {" · "}
-                </>
-              ) : null}
-              {formatRelativeTime(override.editedAt)}
-            </TruncatedText>
+    <PreviewCardPopup align="start" className="w-80">
+      <div className="flex w-full flex-col gap-2 text-start text-xs">
+        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5">
+          <span className="text-foreground shrink-0 font-medium">
+            {t("common.edited")}
           </span>
-          <OverrideReason
-            entityId={entity.entityId}
-            manualFlags={metadata.manualFlags}
-            propertyId={property.id}
-            reason={override.reason}
-            workspaceId={property.workspaceId}
+          <span className="shrink-0">·</span>
+          <UserIdentityAvatar
+            className="text-3xs size-4 shrink-0"
+            image={override.editedByImage}
+            name={override.editedByName}
           />
-          <span className="flex flex-col gap-1 border-t pt-2">
-            <span className="text-muted-foreground font-medium">
-              {t("workspaces.cellOverride.machineValue")}
-            </span>
-            {machineContent.type === "unsupported" ? (
-              <span className="text-muted-foreground italic">
-                {t("common.notStated")}
-              </span>
-            ) : (
-              <FieldValue content={machineContent} property={property} />
-            )}
+          <TruncatedText>
+            {override.editedByName ? (
+              <>
+                <BidiText>{override.editedByName}</BidiText>
+                {" · "}
+              </>
+            ) : null}
+            {formatRelativeTime(override.editedAt)}
+          </TruncatedText>
+        </span>
+        <OverrideReason
+          entityId={entity.entityId}
+          manualFlags={metadata.manualFlags}
+          propertyId={property.id}
+          reason={override.reason}
+          workspaceId={property.workspaceId}
+        />
+        <span className="flex flex-col gap-1 border-t pt-2">
+          <span className="text-muted-foreground font-medium">
+            {t("workspaces.cellOverride.machineValue")}
           </span>
-        </div>
-      </PreviewCardPopup>
-    </PreviewCard>
+          {machineContent.type === "unsupported" ? (
+            <span className="text-muted-foreground italic">
+              {t("common.notStated")}
+            </span>
+          ) : (
+            <FieldValue content={machineContent} property={property} />
+          )}
+        </span>
+      </div>
+    </PreviewCardPopup>
   );
 };
 

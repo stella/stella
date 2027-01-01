@@ -49,6 +49,12 @@ describe("normalizeCaseLawRefinedQuery", () => {
     ).toBe("lhůta vrácení jistoty");
   });
 
+  test("keeps spaced letters apart when it drops a function word", () => {
+    expect(
+      normalizeCaseLawRefinedQuery("dluh na  x y z q", CZECH).unwrapOr(null),
+    ).toBe("dluh  x y z q");
+  });
+
   test("keeps a phrase the model quoted as one phrase", () => {
     const query = normalizeCaseLawRefinedQuery(
       "„smlouva o nájmu“ jistota",

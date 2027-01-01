@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Les adresses e-mail temporaires ne sont pas autorisées. Utilisez une adresse e-mail permanente.",
       "documentMaskOverLimit": "Ce document est trop long pour le nombre de termes que compte la liste de votre organisation. Retirez ceux dont vous n’avez plus besoin ou divisez le document.",
       "documentProcessingLimitExceeded": "Ce document est trop volumineux pour être lu.",
+      "documentTypeFormerNameTaken": "Le type de document « {type} » portait ce nom auparavant, et des documents peuvent encore l’utiliser. Choisissez un autre nom.",
+      "documentTypeFormerNamesFull": "Ce type de document ne peut plus recevoir de nouveau nom. Reprenez l’un de ses anciens noms ou créez un nouveau type.",
       "documentTypeNameTaken": "Un type de document porte déjà ce nom. Choisissez un autre nom.",
       "encryptedContent": "Le contenu d’un document chiffré ne peut pas être extrait. Retirez le mot de passe du fichier et réessayez.",
       "filePropertyTypeImmutable": "Le type d’une propriété de fichier ne peut pas être modifié. Conservez le type actuel ; créez une propriété personnalisée pour les autres valeurs.",
@@ -1159,7 +1161,10 @@
       "setupRequiredTitle": "Authentification à deux facteurs requise",
       "startSetup": "Configurer"
     },
-    "unfinishedWork": "L’enregistrement ou l’envoi sur cette page n’est pas terminé. Si vous quittez maintenant, vous risquez de perdre du travail non enregistré."
+    "unfinishedWork": "L’enregistrement ou l’envoi sur cette page n’est pas terminé. Si vous quittez maintenant, vous risquez de perdre du travail non enregistré.",
+    "unsavedInBothTabs": "Vous avez des modifications non enregistrées ici et dans un autre onglet ou une autre fenêtre. Si vous vous déconnectez, vous les perdrez.",
+    "unsavedInOtherTab": "Vous avez des modifications non enregistrées dans un autre onglet ou une autre fenêtre. Si vous vous déconnectez, vous les perdrez.",
+    "unsavedSignOutTitle": "Se déconnecter sans enregistrer ?"
   },
   "success": {
     "aiConfigDeleted": "Configuration de l’IA supprimée",

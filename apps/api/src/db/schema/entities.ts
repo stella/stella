@@ -565,7 +565,7 @@ export const DESKTOP_EDIT_SESSION_STATUSES = [
   "expired",
 ] as const;
 
-/** Why an edit was `revoked`. Null for one ended before this was recorded. */
+/** Why an edit was `revoked`. Null for one whose reason only the audit log has. */
 export const DESKTOP_EDIT_CLOSE_REASONS = [
   "access_removed",
   "version_withdrawn",

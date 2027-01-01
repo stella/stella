@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Lock with biometrics or passcode",
-    "appLockHint": "Requires authentication when returning to stella after leaving the app.",
+    "appLockHint": "When you return to stella.",
+    "lockWith": "{method, select, face {Require Face ID} touch {Require Touch ID} passcode {Require passcode} fingerprint {Require fingerprint} other {Require screen lock}}",
     "lockedHint": "Authenticate to continue.",
     "lockedTitle": "stella is locked",
     "privacyBlur": "Blur in App Switcher",
     "privacyBlurHint": "Hides your matters and chats in multitasking previews.",
     "sectionTitle": "Device privacy",
     "unlock": "Unlock",
-    "unlockReason": "Unlock stella to continue."
+    "unlockReason": "Unlock stella to continue.",
+    "verifyWith": "{method, select, face {Verify with Face ID.} touch {Verify with Touch ID.} passcode {Verify with passcode.} fingerprint {Verify with fingerprint.} other {Verify with your phone’s screen lock.}}"
   },
   "document": {
     "appearance": {
@@ -681,6 +683,7 @@
       "cancel": "Keep current mode",
       "closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
       "done": "Done",
+      "draftKept": "Your changes are kept as a draft. You can download them on the web for {days, plural, one {# day} other {# days}}, under Saved drafts in this matter.",
       "finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
       "leaseLost": "Editing stopped. Reopen the document to continue. If you leave, you’ll lose any unsaved changes.",
       "leave": "Leave",
@@ -691,6 +694,7 @@
       "notStored": "Your latest changes could not be saved. Stay to try again, or leave without them.",
       "openFailed": "This document cannot be edited right now",
       "read": "Read only",
+      "readOnly": "This document is read-only.",
       "releaseRequest": "Someone else wants to edit this document. Finish editing so they can start?",
       "resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
       "resumedBehind": "You have an unfinished edit of this document, so it continues from there. It started from version {baseVersion}; version {currentVersion} is now current. What you typed just now was not kept.",
@@ -1417,7 +1421,7 @@
     "cleanupRecipient": "AI fixes mistakes. Its provider receives the text.",
     "cleanupTitle": "Text cleanup",
     "deleteAccount": "Delete account",
-    "deleteAccountHint": "Opens your account on the web, where you can delete it and everything in it that is yours.",
+    "deleteAccountHint": "Opens your account on the web, where you can delete it.",
     "dictationAudioStorage": "stella’s servers do not store the audio. A recording that could not be transcribed stays on this phone until it is transcribed, you discard it, or you sign out.",
     "dictationBuiltInMicrophone": "iPhone microphone",
     "dictationBuiltInMicrophoneHint": "AirPods and car speakers keep playing at full quality without switching to call audio.",

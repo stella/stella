@@ -856,6 +856,7 @@
       "tryOne": "Experimente um destes para começar"
     },
     "questionAt": "Pergunta {number}: {preview}",
+    "questionsInChat": "Perguntas neste chat",
     "queue": {
       "actions": "Ações da mensagem na fila",
       "editNeedsComposer": "Abra este chat para editar uma mensagem na fila.",
@@ -1355,6 +1356,8 @@
     },
     "uploadFailed": "Falha ao processar o arquivo",
     "usageFallbackNotice": "Cota diária de IA esgotada; as respostas continuam no modelo padrão.",
+    "versionFromHere": "Versão {version} do documento",
+    "versionOpen": "Abrir a versão {version} do documento",
     "videoContent": "Vídeo gerado",
     "webSearch": {
       "answer": "Resumo da pesquisa na web",

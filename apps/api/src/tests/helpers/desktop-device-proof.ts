@@ -27,7 +27,7 @@ type SignedRequestOptions = {
 };
 
 export const createDesktopDeviceSigner = async () => {
-  const { privateKey, publicKey } = await generateKeyPair("ES256", {
+  const { privateKey, publicKey } = await generateKeyPair("ML-DSA-65", {
     extractable: true,
   });
   const jwk = await exportJWK(publicKey);
@@ -46,7 +46,7 @@ export const createDesktopDeviceSigner = async () => {
       ...(credential === undefined ? {} : { ath: sha256Base64Url(credential) }),
       ...(nonce === undefined ? {} : { nonce }),
     })
-      .setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk })
+      .setProtectedHeader({ typ: "dpop+jwt", alg: "ML-DSA-65", jwk })
       .setIssuedAt()
       .setJti(Bun.randomUUIDv7())
       .sign(privateKey);

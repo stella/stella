@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { deserialize, serialize } from "node:v8";
 
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { MalformedXmlReferenceError, XmlReadError } from "@stll/docx-core/xml";
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 import { ZipError } from "@stll/docx-core/zip";
@@ -67,6 +68,11 @@ type WorkerRequest =
   | {
       readonly id: number;
       readonly op: "openCheck";
+      readonly docxBytes: Uint8Array;
+    }
+  | {
+      readonly id: number;
+      readonly op: "editCheck";
       readonly docxBytes: Uint8Array;
     };
 
@@ -255,6 +261,8 @@ const runOperation = async (request: WorkerRequest): Promise<unknown> => {
     case "openCheck":
       await FolioDocxReviewer.fromBuffer(bytes, { session: "canonical" });
       return { ok: true };
+    case "editCheck":
+      return { editable: await canEditDocxShapes(bytes) };
     default: {
       request satisfies never;
       return panic("Unsupported DOCX worker op");
@@ -269,6 +277,7 @@ const VALID_WORKER_OPS: ReadonlySet<string> = new Set<WorkerRequest["op"]>([
   "readBilingualDocx",
   "extractDocumentStyleSet",
   "openCheck",
+  "editCheck",
 ]);
 
 const isWorkerRequest = (value: unknown): value is WorkerRequest => {

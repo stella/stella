@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Bloķēt ar biometriju vai piekļuves kodu",
-    "appLockHint": "Pieprasa autentifikāciju, atgriežoties lietotnē stella pēc tās atstāšanas.",
+    "appLockHint": "Atgriežoties lietotnē stella.",
+    "lockWith": "{method, select, face {Pieprasīt Face ID} touch {Pieprasīt Touch ID} passcode {Pieprasīt piekļuves kodu} fingerprint {Pieprasīt pirksta nospiedumu} other {Pieprasīt ekrāna bloķēšanu}}",
     "lockedHint": "Autentificējieties, lai turpinātu.",
     "lockedTitle": "Lietotne stella ir bloķēta",
     "privacyBlur": "Aizmiglot lietotņu pārslēdzējā",
     "privacyBlurHint": "Slēpj jūsu lietas un tērzēšanas vairākuzdevumu priekšskatījumos.",
     "sectionTitle": "Ierīces privātums",
     "unlock": "Atbloķēt",
-    "unlockReason": "Atbloķējiet lietotni stella, lai turpinātu."
+    "unlockReason": "Atbloķējiet lietotni stella, lai turpinātu.",
+    "verifyWith": "{method, select, face {Apstipriniet savu identitāti ar Face ID.} touch {Apstipriniet savu identitāti ar Touch ID.} passcode {Apstipriniet savu identitāti ar piekļuves kodu.} fingerprint {Apstipriniet savu identitāti ar pirksta nospiedumu.} other {Apstipriniet savu identitāti ar tālruņa ekrāna bloķēšanu.}}"
   },
   "document": {
     "appearance": {
@@ -681,6 +683,7 @@
       "cancel": "Saglabāt pašreizējo režīmu",
       "closeUnconfirmed": "Nav izmaiņu, ko saglabāt. Neizdevās apstiprināt, ka rediģēšanas sesija ir beigusies.",
       "done": "Gatavs",
+      "draftKept": "Jūsu izmaiņas ir saglabātas kā melnraksts. Pārlūkā varat tās lejupielādēt šīs lietas sadaļā „Saglabātie melnraksti” vēl {days, plural, zero {# dienu} one {# dienu} other {# dienas}}.",
       "finishFailed": "Jūsu izmaiņas ir saglabātas. Neizdevās apstiprināt, vai ir izveidota jauna versija. Pieskarieties pogai “Gatavs”, lai mēģinātu vēlreiz, vai atveriet dokumentu no jauna, lai to pārbaudītu.",
       "leaseLost": "Rediģēšana ir apturēta. Lai turpinātu, vēlreiz atveriet dokumentu. Izejot zaudēsiet nesaglabātās izmaiņas.",
       "leave": "Iziet",
@@ -691,6 +694,7 @@
       "notStored": "Pēdējās izmaiņas neizdevās saglabāt. Palieciet, lai mēģinātu vēlreiz, vai aizejiet bez tām.",
       "openFailed": "Šo dokumentu pašlaik nevar rediģēt",
       "read": "Tikai lasīšanai",
+      "readOnly": "Šis dokuments ir tikai lasāms.",
       "releaseRequest": "Kāds cits vēlas rediģēt šo dokumentu. Vai pabeigt rediģēšanu, lai šī persona varētu sākt?",
       "resumed": "Šim dokumentam ir nepabeigts labojums, tāpēc tas turpinās no turienes. Tikko ierakstītais netika saglabāts.",
       "resumedBehind": "Šim dokumentam ir nepabeigts labojums, tāpēc tas turpinās no turienes. Tā pamatā ir versija {baseVersion}; pašreizējā jau ir versija {currentVersion}. Tikko ierakstītais netika saglabāts.",
@@ -1417,7 +1421,7 @@
     "cleanupRecipient": "AI izlabo kļūdas. AI pakalpojumu sniedzējs saņem tekstu.",
     "cleanupTitle": "Teksta labošana",
     "deleteAccount": "Dzēst kontu",
-    "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst kopā ar visu, kas ir jūsu.",
+    "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst.",
     "dictationAudioStorage": "stella serveri audio neglabā. Ieraksts, ko neizdevās pārrakstīt, paliek šajā tālrunī, līdz tas tiek pārrakstīts, jūs to atmetat vai atslēdzaties.",
     "dictationBuiltInMicrophone": "iPhone mikrofons",
     "dictationBuiltInMicrophoneHint": "AirPods austiņas un automašīnas skaļruņi turpina skanēt pilnā kvalitātē un nepārslēdzas uz zvana režīmu.",

@@ -36,8 +36,8 @@ const NeutralGlyph = Lucide.LinkIcon;
 
 // oxlint-disable-next-line no-direct-entity-glyph/no-direct-entity-glyph -- named re-export
 export { FolderIcon as ReexportedGlyph } from "lucide-react";
-// oxlint-disable-next-line no-direct-entity-glyph/no-direct-entity-glyph, no-direct-matter-glyph/no-direct-matter-glyph, no-unowned-icon/no-unowned-icon -- star re-export carries every glyph
-export * from "lucide-react";
+// oxlint-disable-next-line no-direct-entity-glyph/no-direct-entity-glyph, no-direct-matter-glyph/no-direct-matter-glyph -- star re-export carries every glyph
+export * from "lucide-react"; // oxlint-disable-line no-unowned-icon/no-unowned-icon -- x2: one per owned entry, the copy glyph and the leaving arrow
 
 export const DirectEntityGlyphFixture = () => (
   <>

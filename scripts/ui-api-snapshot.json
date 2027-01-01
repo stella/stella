@@ -905,6 +905,7 @@
       "InputOTPSlot"
     ],
     "./components/label": ["Label"],
+    "./components/leaves-app-mark": ["LeavesAppMark"],
     "./components/menu": [
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -1257,7 +1258,11 @@
     ],
     "./dotted-detail": ["DOTTED_DETAIL_RULE_CLASS", "DottedDetail"],
     "./duration-field": ["DurationField", "MAX_DAY_MINUTES"],
-    "./editable-target": ["isEditableEventTarget"],
+    "./editable-target": [
+      "SPEECH_TO_FIELD",
+      "focusUnlessWriting",
+      "isEditableEventTarget"
+    ],
     "./effects": [
       "useClockReading",
       "useDebouncedCallback",
@@ -1434,7 +1439,6 @@
       "EllipsisVerticalIcon",
       "EqualIcon",
       "EraserIcon",
-      "ExternalLinkIcon",
       "EyeIcon",
       "FileAudioIcon",
       "FileBadgeIcon",
@@ -1505,6 +1509,7 @@
       "LayoutGridIcon",
       "LayoutTemplateIcon",
       "LeafIcon",
+      "LeavesAppIcon",
       "LibraryBigIcon",
       "LibraryIcon",
       "LightbulbIcon",
@@ -1546,6 +1551,7 @@
       "MoveUpRightIcon",
       "NetworkIcon",
       "NewChatIcon",
+      "NewTabIcon",
       "NotebookPenIcon",
       "PackageIcon",
       "PaletteIcon",
@@ -1824,6 +1830,8 @@
       "TOOLBAR_ROW_HEIGHT_PX",
       "TOOLBAR_ROW_TEXT"
     ],
+    "./leaves-app-drawing": ["LEAVES_APP_DRAWING"],
+    "./leaves-app-mark": ["LeavesAppMark"],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
       "OVERLAY_COLLISION_PADDING",
@@ -2771,6 +2779,7 @@
     "SetupActionButton.size": ["default", "lg"],
     "SetupDocument.clauseFocus": ["gone", "hidden", "shown"],
     "SetupFocus.focus": ["gone", "hidden", "shown"],
+    "SheetContent.entrance": ["motion", "none"],
     "SheetContent.side": [
       "block-end",
       "block-start",
@@ -2779,6 +2788,7 @@
     ],
     "SheetContent.variant": ["default", "inset"],
     "SheetFooter.variant": ["bare", "default"],
+    "SheetPopup.entrance": ["motion", "none"],
     "SheetPopup.side": [
       "block-end",
       "block-start",

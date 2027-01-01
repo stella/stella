@@ -53,6 +53,7 @@ Project: root
 - @noble/hashes 2.5.1 — MIT
 - @nodable/entities 3.1.0 — MIT
 - @openrouter/sdk 1.5.285 — Apache-2.0
+- @oxlint/plugins 1.99.0 — MIT
 - @playwright/test 1.66.1 — Apache-2.0
 - @resvg/resvg-wasm 2.6.2 — MPL-2.0
 - @silurus/ooxml 0.91.2 — MIT
@@ -186,6 +187,7 @@ Project: root
 - slimdom 4.3.5 — MIT
 - ssf 0.11.2 — Apache-2.0
 - streamdown 2.8.4 — Apache-2.0
+- stylelint 18.3.0 — MIT
 - tailwind-merge 3.7.3 — MIT
 - tailwindcss 4.3.5 — MIT
 - temporal-polyfill 1.0.9 — MIT

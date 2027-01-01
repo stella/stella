@@ -186,6 +186,7 @@ macro_rules! with_stella_commands {
       clipboard_commands::clipboard_hide => "clipboard_hide",
       clipboard_commands::clipboard_report_painted => "clipboard_report_painted",
       clipboard_commands::clipboard_open_stella => "clipboard_open_stella",
+      clipboard_commands::clipboard_dictate => "clipboard_dictate",
       time_entry_commands::time_entry_search_matters => "time_entry_search_matters",
       time_entry_commands::time_entry_candidates => "time_entry_candidates",
       time_entry_commands::time_entry_resolve_matters => "time_entry_resolve_matters",

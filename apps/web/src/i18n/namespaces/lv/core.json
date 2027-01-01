@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Pagaidu e-pasta adreses nav atļautas. Izmantojiet pastāvīgu e-pasta adresi.",
       "documentMaskOverLimit": "Šis dokuments ir pārāk garš tik daudziem terminiem, cik ir jūsu organizācijas sarakstā. Noņemiet terminus, kas vairs nav vajadzīgi, vai sadaliet dokumentu.",
       "documentProcessingLimitExceeded": "Šis dokuments ir pārāk liels, lai to nolasītu.",
+      "documentTypeFormerNameTaken": "Šis nosaukums iepriekš bija dokumenta tipam „{type}”, un dokumenti to joprojām var izmantot. Izvēlieties citu nosaukumu.",
+      "documentTypeFormerNamesFull": "Šim dokumenta tipam vairs nevar piešķirt jaunu nosaukumu. Izmantojiet kādu no tā iepriekšējiem nosaukumiem vai izveidojiet jaunu tipu.",
       "documentTypeNameTaken": "Dokumenta tips ar šādu nosaukumu jau pastāv. Izvēlieties citu nosaukumu.",
       "encryptedContent": "Šifrēta dokumenta saturu nevar izgūt. Noņemiet failam paroli un mēģiniet vēlreiz.",
       "filePropertyTypeImmutable": "Faila īpašības tipu nevar mainīt. Saglabājiet pašreizējo tipu; citām vērtībām izveidojiet pielāgotu īpašību.",
@@ -1159,7 +1161,10 @@
       "setupRequiredTitle": "Nepieciešama divu faktoru autentifikācija",
       "startSetup": "Iestatīt"
     },
-    "unfinishedWork": "Saglabāšana vai augšupielāde šajā lapā nav pabeigta. Ja iziesiet tagad, varat zaudēt nesaglabātu darbu."
+    "unfinishedWork": "Saglabāšana vai augšupielāde šajā lapā nav pabeigta. Ja iziesiet tagad, varat zaudēt nesaglabātu darbu.",
+    "unsavedInBothTabs": "Jums ir nesaglabātas izmaiņas šeit un citā cilnē vai logā. Atslēdzoties jūs tās zaudēsiet.",
+    "unsavedInOtherTab": "Jums ir nesaglabātas izmaiņas citā cilnē vai logā. Atslēdzoties jūs tās zaudēsiet.",
+    "unsavedSignOutTitle": "Vai atslēgties nesaglabājot?"
   },
   "success": {
     "aiConfigDeleted": "AI konfigurācija noņemta",

@@ -56,6 +56,10 @@ import {
   replaySingleRowReport,
   storedCitationsCurrent,
 } from "./replay";
+import {
+  type ReplayAdapterFailureOrigin,
+  replayRowFailureLogRecord,
+} from "./replay-failure";
 import { replayInputOpen } from "./replay-input";
 
 type BackgroundReplayRunnerOptions = {
@@ -359,6 +363,31 @@ const createRetainedEvidenceReplay =
     );
   };
 
+/**
+ * Logs each row's failure with where its adapter failure arose, held by row
+ * between the parse and its log line: the row's report never carries it.
+ */
+const createRowFailureLog = (log: BackgroundReplayRunnerOptions["log"]) => {
+  const origins = new Map<string, ReplayAdapterFailureOrigin>();
+  return {
+    forget: (key: string) => {
+      origins.delete(key);
+    },
+    note: (key: string, origin: ReplayAdapterFailureOrigin) => {
+      origins.set(key, origin);
+    },
+    write: (
+      key: string,
+      row: Omit<Parameters<typeof replayRowFailureLogRecord>[0], "origin">,
+    ) => {
+      log(
+        replayRowFailureLogRecord({ ...row, origin: origins.get(key) ?? null }),
+      );
+      origins.delete(key);
+    },
+  };
+};
+
 /** Every successful real parse reaches the canonical provenance writer in apply mode. */
 export const createBackgroundReplayRunner = ({
   rootDb,
@@ -373,6 +402,7 @@ export const createBackgroundReplayRunner = ({
   recordFailure = store.recordFailure,
 }: BackgroundReplayRunnerOptions) => {
   const reports = new Map<string, ReplayRowReport>();
+  const rowFailures = createRowFailureLog(log);
   const reportKey = (
     batch: Parameters<BackgroundReplayDependencies["replay"]>[0],
   ) => `${batch.id}:${batch.claimReadmission}`;
@@ -382,6 +412,7 @@ export const createBackgroundReplayRunner = ({
     replay: async (batch, { apply }) => {
       signal?.throwIfAborted();
       reports.delete(reportKey(batch));
+      rowFailures.forget(reportKey(batch));
       const expectedRawS3Key = batch.sourceRawS3Key;
       if (expectedRawS3Key === null) {
         const report: ReplayRowReport = {
@@ -466,6 +497,9 @@ export const createBackgroundReplayRunner = ({
           onRow: ({ report: rowReport }) => {
             reports.set(reportKey(batch), rowReport);
           },
+          onAdapterFailure: (origin) => {
+            rowFailures.note(reportKey(batch), origin);
+          },
         } satisfies Omit<ReplayCaseLawSourceOptions, "sourceLease">;
         // Every apply is preceded by a preview; rejection never reaches the writer.
         const preview = await replayCaseLawSource({
@@ -539,14 +573,10 @@ export const createBackgroundReplayRunner = ({
       return disposition;
     },
     recordFailure: async (batch, failure) => {
-      log({
-        event: "case_law.replay.row_failure",
+      rowFailures.write(reportKey(batch), {
         sourceId: batch.source.id,
         decisionId: batch.decisionId,
-        haltReason: failure.code,
-        failureScope: failure.scope,
-        failureCode: failure.code,
-        messageClass: failure.messageClass,
+        failure,
       });
       const replayedSourceRawS3Key = reports.get(
         reportKey(batch),

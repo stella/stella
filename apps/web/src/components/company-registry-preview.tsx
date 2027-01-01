@@ -28,7 +28,7 @@ import {
 } from "@stll/ui/accordion";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
-import { ExternalLinkIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import {
   Table,
   TableBody,
@@ -241,7 +241,7 @@ const RegisterLink = ({ hit }: { hit: RegistryHit }) => {
           size="sm"
           variant="ghost"
         >
-          <ExternalLinkIcon />
+          <LeavesAppMark />
           {t("search.registryDetails.openInRegister")}
         </Button>
       ) : null}

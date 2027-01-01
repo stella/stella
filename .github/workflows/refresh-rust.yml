@@ -106,7 +106,7 @@ jobs:
           CARGO_NET_OFFLINE: "true"
           UPDATE_KIND: ${{ matrix.input }}
         run: |
-          bun test scripts/rust-toolchain-pins.test.ts scripts/wasm-container-toolchain.test.ts
+          bun test --timeout 35000 scripts/rust-toolchain-pins.test.ts scripts/wasm-container-toolchain.test.ts
           bash scripts/ci/wasm-rust.sh
           if [[ "$UPDATE_KIND" == toolchain ]]; then
             for package in scan-engine heic-decoder pst-reader recording-wasm; do

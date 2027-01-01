@@ -195,6 +195,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_provision_scope_transitions: {
     action: ATTRIBUTE,
   },
+  case_law_reconciliation_items: {
+    parser_brake_reason: ATTRIBUTE,
+  },
   case_law_removal_reconciliation_items: {
     kind: ATTRIBUTE,
   },
@@ -266,6 +269,10 @@ export const ENUM_COLUMN_ROLES = {
   // The level a message was accepted at; an edit may lower it.
   chat_queued_messages: {
     accepted_approvals: ATTRIBUTE,
+  },
+  chat_kept_queued_messages: {
+    accepted_approvals: ATTRIBUTE,
+    files_on_remove: ATTRIBUTE,
   },
   chat_secrets: {
     decision: ATTRIBUTE,
@@ -581,6 +588,8 @@ export const ENUM_COLUMN_ROLES = {
     document_type: ATTRIBUTE,
     language: ATTRIBUTE,
     payment_instruction: ATTRIBUTE,
+    settlement_account_type: ATTRIBUTE,
+    settlement_scheme: ATTRIBUTE,
   },
   justifications: {
     entity_feature_gate: ATTRIBUTE,
@@ -902,6 +911,10 @@ export const ENUM_COLUMN_ROLES = {
   session_sign_ins: {
     location_kind: ATTRIBUTE,
     review: LIFECYCLE,
+  },
+  settlement_accounts: {
+    account_type: ATTRIBUTE,
+    scheme: ATTRIBUTE,
   },
   sharepoint_file_links: {
     entity_feature_gate: ATTRIBUTE,

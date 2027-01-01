@@ -10,28 +10,31 @@ import {
   attachFollowState,
   decideContentResize,
   followAfterHold,
+  followAfterOwnScroll,
+  followAfterRequest,
   followAfterScroll,
-  followAfterScrollToBottomRequest,
   followAfterWheel,
+  followTarget,
 } from "@/hooks/use-stick-to-bottom.logic";
-import type {
-  FollowState,
-  FollowTransition,
-} from "@/hooks/use-stick-to-bottom.logic";
+import type { ChatView, FollowState } from "@/hooks/use-stick-to-bottom.logic";
 
-type StickToBottomContextValue = {
+/** What the scroll-to-bottom button needs of the chat it stands under. */
+export type ScrollToEnd = {
+  isAtBottom: boolean;
+  isScrollable: boolean;
+  scrollToBottom: () => void;
+};
+
+type StickToBottomContextValue = ScrollToEnd & {
   scrollRef: RefCallback<HTMLDivElement>;
   /** The element `scrollRef` is attached to, for consumers that read or
    *  adjust scroll metrics directly (e.g. load-older anchoring and the
    *  IntersectionObserver root in the chat transcript). */
   scrollElementRef: RefObject<HTMLDivElement | null>;
   contentRef: RefCallback<HTMLDivElement>;
-  isAtBottom: boolean;
-  isScrollable: boolean;
   /** Moves the view to `element` at once and holds it there: a link opened
    *  the transcript at it, so its end no longer has a claim on the view. */
   holdAt: (element: HTMLElement, block?: ScrollLogicalPosition) => void;
-  scrollToBottom: () => void;
 };
 
 export const StickToBottomContext =
@@ -63,7 +66,7 @@ export const useMaybeStickToBottomContext =
  * a selection is in progress when the mouse is held down and
  * the selection range overlaps the scroll element.
  */
-const isSelectingInside = (scrollEl: HTMLElement | null): boolean => {
+const isSelectingInside = (scrollEl: Element | null): boolean => {
   const selection = document.getSelection();
   if (!selection || selection.isCollapsed) {
     return false;
@@ -77,16 +80,150 @@ const isSelectingInside = (scrollEl: HTMLElement | null): boolean => {
   return ancestor.contains(scrollEl) || scrollEl.contains(ancestor);
 };
 
+const AWAITS_READER = "data-awaits-reader";
+
+/** Marks a card that waits on the reader, by the id of what it asks. */
+export const awaitsReader = (id: string | null) => ({
+  [AWAITS_READER]: id ?? undefined,
+});
+
+/** Room between a question's card and the end of the view: as much as a chat
+ *  leaves below its last card, so that there the two ends are one. */
+const QUESTION_GAP_PX = 24;
+
+type FollowedChat = {
+  content: Element;
+  /** The one record of whether its reader stays at the end. */
+  state: { current: FollowState };
+  viewport: HTMLElement;
+};
+
+/** The reader of each chat on the page, by the element it scrolls in. */
+const readers = new WeakMap<Element, FollowedChat["state"]>();
+
+export const readerOf = (viewport: Element) => readers.get(viewport);
+
+/** Whether the chat around `element` keeps it in view: not for a reader who is
+ *  further up or selects text, nor while an earlier question waits. */
+export const isInFollowedView = (element: Element): boolean => {
+  let box = element.parentElement;
+  while (box && !readers.has(box)) {
+    box = box.parentElement;
+  }
+  const first = (box ?? element.ownerDocument).querySelector(
+    `[${AWAITS_READER}]`,
+  );
+  if (first && !first.contains(element)) {
+    return false;
+  }
+  // A chat that opens follows before it knows its reader.
+  const reader = box && readers.get(box);
+  return !reader?.current.userScrolledUp && !isSelectingInside(box);
+};
+
+const metricsOf = ({ clientHeight, scrollHeight, scrollTop }: HTMLElement) => ({
+  clientHeight,
+  scrollHeight,
+  scrollTop,
+});
+
+export const readChatView = ({
+  content,
+  viewport,
+}: Omit<FollowedChat, "state">): ChatView => {
+  const view = metricsOf(viewport);
+  const card = content.querySelector(`[${AWAITS_READER}]`);
+  const id = card?.getAttribute(AWAITS_READER);
+  if (!card || !id) {
+    return { ...view, question: null };
+  }
+  const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+  const box = viewport.getBoundingClientRect();
+  // A docked composer covers the room below the last thing in the content.
+  const covered =
+    bottomOf(content) - bottomOf(content.lastElementChild ?? card);
+  // A thread card that opens is drawn smaller than it is laid out.
+  const scale = box.height / viewport.offsetHeight || 1;
+  const cardEnd = view.scrollTop + (bottomOf(card) - box.top + covered) / scale;
+  return { ...view, question: { id, viewEnd: cardEnd + QUESTION_GAP_PX } };
+};
+
+/** The reader asks for the end, or for what waits on them: the view goes there
+ *  and follows it again. */
+export const requestEnd = ({ state, ...chat }: FollowedChat) => {
+  const view = readChatView(chat);
+  state.current = followAfterRequest(state.current, view);
+  chat.viewport.scrollTo({ top: followTarget(view), behavior: "smooth" });
+};
+
 /**
- * Brings an element of a transcript fully into view, the one way content
- * asks for the reader's eyes. It is an ordinary scroll to the hook below: a
- * reveal that lands at the end pins the view again, one that lands above it
- * leaves the view where the reader can see what waits. The element's own
- * scroll margins keep it clear of what floats over the transcript's edges
- * (a pinned header, a floating composer).
+ * Keeps `viewport` at its end, or at a question that waits on the reader, as
+ * `content` or the viewport changes size, until the reader leaves it by
+ * scrolling or by the wheel. `onChange` comes after the state may have changed.
  */
-export const revealTranscriptElement = (element: HTMLElement) => {
-  element.scrollIntoView({ behavior: "smooth", block: "nearest" });
+export const followChat = ({
+  onChange,
+  state,
+  ...chat
+}: FollowedChat & { onChange: () => void }) => {
+  const { content, viewport } = chat;
+  readers.set(viewport, state);
+  const isSelecting = () => isSelectingInside(viewport);
+  // Scrolling looks for a question only where one has waited.
+  const readOnScroll = (): ChatView =>
+    state.current.question === null
+      ? { ...metricsOf(viewport), question: null }
+      : readChatView(chat);
+  const onScroll = () => {
+    state.current = followAfterScroll(
+      state.current,
+      readOnScroll(),
+      isSelecting,
+    );
+    onChange();
+  };
+  // Wheel-escape detection, mirroring `handleWheel` in the original
+  // library: see `followAfterWheel`.
+  const onWheel = ({ deltaY }: WheelEvent) => {
+    state.current = followAfterWheel(state.current, deltaY, readOnScroll());
+    onChange();
+  };
+  viewport.addEventListener("scroll", onScroll, { passive: true });
+  viewport.addEventListener("wheel", onWheel, { passive: true });
+
+  let raf = 0;
+  const observer = new ResizeObserver(() => {
+    // Defer to rAF to avoid layout thrashing; the
+    // ResizeObserver callback fires between style
+    // recalc and paint, so reading scroll metrics here
+    // can force a synchronous layout. Matching the
+    // original library's synchronization approach.
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const decision = decideContentResize(
+        state.current,
+        readChatView(chat),
+        isSelecting,
+      );
+      state.current = decision.state;
+      if (decision.scrollTo !== null) {
+        viewport.scrollTo({ top: decision.scrollTo, behavior: "instant" });
+        state.current = followAfterOwnScroll(state.current, viewport);
+      }
+      onChange();
+    });
+  });
+  // The content's padding is the room a docked composer covers. It grows
+  // with a notice above the bar, and resizes the border box alone.
+  observer.observe(content, { box: "border-box" });
+  // An in-flow composer changes the viewport height instead.
+  observer.observe(viewport, { box: "border-box" });
+  return () => {
+    viewport.removeEventListener("scroll", onScroll);
+    viewport.removeEventListener("wheel", onWheel);
+    cancelAnimationFrame(raf);
+    observer.disconnect();
+  };
 };
 
 /**
@@ -137,22 +274,20 @@ export const useStickToBottom = () => {
     );
   };
 
-  const scrollToBottom = () => {
+  const onChange = useLatestCallback(() => {
     const el = scrollElementRef.current;
-    if (!el) {
+    setIsAtBottom(!followState.current.userScrolledUp);
+    setIsScrollable(el !== null && el.scrollHeight > el.clientHeight);
+  });
+
+  const scrollToBottom = () => {
+    const viewport = scrollElementRef.current;
+    if (!viewport || !content) {
       return;
     }
-    followState.current = followAfterScrollToBottomRequest(followState.current);
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-    setIsAtBottom(true);
+    requestEnd({ content, state: followState, viewport });
+    onChange();
   };
-
-  const applyTransition = useLatestCallback((transition: FollowTransition) => {
-    followState.current = transition.state;
-    if (transition.isAtBottom !== undefined) {
-      setIsAtBottom(transition.isAtBottom);
-    }
-  });
 
   const holdAt = useLatestCallback(
     (element: HTMLElement, block: ScrollLogicalPosition = "center") => {
@@ -162,85 +297,29 @@ export const useStickToBottom = () => {
         return;
       }
       followed.current = el;
-      applyTransition(followAfterHold(el));
+      followState.current = followAfterHold(followState.current, el);
+      onChange();
     },
   );
-
-  useLayoutSyncEffect(() => {
-    const el = scrollElement;
-    if (!el) {
-      return undefined;
-    }
-    // A freshly attached viewport starts pinned, wherever the previous
-    // thread's scroll offset happened to be.
-    if (followed.current !== el) {
-      followed.current = el;
-      followState.current = attachFollowState(el.scrollTop);
-    }
-
-    const onScroll = () => {
-      applyTransition(
-        followAfterScroll(followState.current, el, () => isSelectingInside(el)),
-      );
-    };
-
-    // Wheel-escape detection, mirroring `handleWheel` in the original
-    // library: see `followAfterWheel`.
-    const onWheel = (event: WheelEvent) => {
-      applyTransition(followAfterWheel(followState.current, event.deltaY, el));
-    };
-
-    el.addEventListener("scroll", onScroll, { passive: true });
-    el.addEventListener("wheel", onWheel, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      el.removeEventListener("wheel", onWheel);
-    };
-  }, [applyTransition, scrollElement]);
 
   useLayoutSyncEffect(() => {
     if (!content || !scrollElement) {
       return undefined;
     }
+    // A freshly attached viewport starts pinned, wherever the previous
+    // thread's scroll offset happened to be.
+    if (followed.current !== scrollElement) {
+      followed.current = scrollElement;
+      followState.current = attachFollowState(scrollElement.scrollTop);
+    }
 
-    let raf = 0;
-    const observer = new ResizeObserver(() => {
-      // Defer to rAF to avoid layout thrashing; the
-      // ResizeObserver callback fires between style
-      // recalc and paint, so reading scroll metrics here
-      // can force a synchronous layout. Matching the
-      // original library's synchronization approach.
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const el = scrollElementRef.current;
-        if (!el) {
-          return;
-        }
-        const decision = decideContentResize(followState.current, el, () =>
-          isSelectingInside(el),
-        );
-        setIsScrollable(decision.isScrollable);
-        if (!decision.scrollToBottom) {
-          return;
-        }
-        el.scrollTo({
-          top: el.scrollHeight,
-          behavior: "instant",
-        });
-        setIsAtBottom(true);
-      });
+    return followChat({
+      content,
+      onChange,
+      state: followState,
+      viewport: scrollElement,
     });
-
-    // The content's padding is the room a docked composer covers. It grows
-    // with a notice above the bar, and resizes the border box alone.
-    observer.observe(content, { box: "border-box" });
-    // An in-flow composer changes the viewport height instead.
-    observer.observe(scrollElement, { box: "border-box" });
-    return () => {
-      cancelAnimationFrame(raf);
-      observer.disconnect();
-    };
-  }, [content, scrollElement]);
+  }, [content, onChange, scrollElement]);
 
   return {
     scrollRef,

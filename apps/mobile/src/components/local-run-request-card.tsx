@@ -43,6 +43,7 @@ import {
   humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
@@ -589,65 +590,77 @@ const LocalRunApprovalAnswers = ({
       void grant(ask.toolName, scope);
     }
   };
+  const conversation = offers.conversation !== null && (
+    <Button
+      key="conversation"
+      disabled={held}
+      loading={granting === "conversation"}
+      onPress={() => {
+        if (offers.conversation === "grant") {
+          store("conversation");
+          return;
+        }
+        onAnswer("approve_for_session");
+      }}
+      size="sm"
+      variant="outline"
+    >
+      {t("approvalAllowInConversation")}
+    </Button>
+  );
   return (
     <View className="gap-3">
       <LocalRunApprovalHeading ask={ask} />
       {ask.reason === null ? null : <Text selectable>{ask.reason}</Text>}
       <LocalRunApprovalAbout ask={ask} />
       <ApprovalScope answers={localRunAnswersSent(offers)} scope={ask.scope} />
-      <View className="flex-row flex-wrap gap-2">
-        {offers.once ? (
+      <DecisionBar
+        footer
+        cancel={
           <Button
             disabled={held}
             onPress={() => {
-              onAnswer("approve");
-            }}
-            size="sm"
-          >
-            {t("approvalAllowOnce")}
-          </Button>
-        ) : null}
-        {offers.conversation === null ? null : (
-          <Button
-            disabled={held}
-            loading={granting === "conversation"}
-            onPress={() => {
-              if (offers.conversation === "grant") {
-                store("conversation");
-                return;
-              }
-              onAnswer("approve_for_session");
+              onAnswer("deny");
             }}
             size="sm"
             variant="outline"
           >
-            {t("approvalAllowInConversation")}
+            {t("approvalDeny")}
           </Button>
-        )}
-        {offers.always ? (
-          <Button
-            disabled={held}
-            loading={granting === "always"}
-            onPress={() => {
-              store("always");
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t("approvalAlwaysAllow")}
-          </Button>
-        ) : null}
-        <Button
-          disabled={held}
-          onPress={() => {
-            onAnswer("deny");
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {t("approvalDeny")}
-        </Button>
-      </View>
+        }
+        main={
+          offers.once ? (
+            <Button
+              disabled={held}
+              onPress={() => {
+                onAnswer("approve");
+              }}
+              size="sm"
+            >
+              {t("approvalAllowOnce")}
+            </Button>
+          ) : (
+            conversation
+          )
+        }
+        others={[
+          offers.once && conversation,
+          offers.always && (
+            <Button
+              key="always"
+              disabled={held}
+              loading={granting === "always"}
+              onPress={() => {
+                store("always");
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {t("approvalAlwaysAllow")}
+            </Button>
+          ),
+        ]}
+      />
       <WriteFailureNotice failure={failure} message={t("grantFailed")} />
     </View>
   );

@@ -20,6 +20,7 @@ import {
 import type { WorkspaceKanbanGrouping } from "@/components/workspaces/kanban/kanban-grouping.logic";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { KanbanCardsPending } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.pending";
+import { kanbanColumnRestingStyle } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column-tint.logic";
 
 /** The board: its columns side by side, scrolled sideways. */
 export const KANBAN_BOARD_CLASS = "flex h-full gap-4 overflow-x-auto p-4";
@@ -34,7 +35,7 @@ export const KANBAN_COLUMN_CLASS =
 /** A column's card list under its header. */
 export const KANBAN_COLUMN_BODY_CLASS = "flex-1 overflow-y-auto p-2";
 
-/** The neutral resting surface for loaded and pending columns. */
+/** The resting surface of a column without a colour of its own. */
 export const KANBAN_COLUMN_PLAIN_CLASS = "bg-muted-subtle";
 
 /**
@@ -107,7 +108,10 @@ const KanbanColumnPending = ({ group }: { group: KanbanGroup }) => {
   // neither its handle nor its menu.
   const named = group.value !== null;
   return (
-    <div className={cn(KANBAN_COLUMN_CLASS, KANBAN_COLUMN_PLAIN_CLASS)}>
+    <div
+      className={cn(KANBAN_COLUMN_CLASS, KANBAN_COLUMN_PLAIN_CLASS)}
+      style={kanbanColumnRestingStyle(group.color)}
+    >
       <KanbanColumnHeaderShell
         actions={
           named ? <ButtonFace size="icon-xs" variant="ghost" /> : undefined

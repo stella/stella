@@ -5,8 +5,8 @@ import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
-import { settingsPosition } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
 import type { SettingsPath } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
+import { settingsPosition } from "@/routes/_protected.settings/-components/settings-shell/settings-pages.logic";
 
 /** The width a page takes: the reading column every page of sections shares,
  *  or the room a table with many columns needs. */

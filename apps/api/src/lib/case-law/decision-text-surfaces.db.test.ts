@@ -70,6 +70,7 @@ import type { DocumentRemoval } from "@/api/handlers/case-law/withdraw-document"
 import { buildActiveDecisionSection } from "@/api/handlers/chat/chat-prompt";
 import type { IncomingActiveDecision } from "@/api/handlers/chat/chat-schema";
 import { resolveAnnotationTarget } from "@/api/handlers/legal-reader/annotations/document-blocks";
+import { decisionPreviewReader } from "@/api/handlers/search/preview";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -116,10 +117,7 @@ import {
   readProviderSearchHits,
 } from "@/api/lib/legal-search/pg-fts-legal-provider";
 import { HIGHLIGHT_START, HIGHLIGHT_STOP } from "@/api/lib/search/highlight";
-import {
-  buildCaseLawDecisionPreviewQuery,
-  readSearchPreview,
-} from "@/api/lib/search/preview";
+import { readSearchPreview } from "@/api/lib/search/preview";
 import { isRecord } from "@/api/lib/type-guards";
 import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -679,6 +677,7 @@ const PROBES = {
         executeRowsScopedDb(transactionScopedDb(db)),
         {
           provider: "pg-fts",
+          readDecisionText: decisionPreviewReader(caseLawDb),
           readDecision: async (statement) =>
             await readPublic(async (tx) =>
               executedRows(await tx.execute(statement)).filter(isRecord),
@@ -686,9 +685,7 @@ const PROBES = {
         },
       )
     ).unwrap(),
-    fallback: await readPublic(
-      async (tx) => await tx.execute(buildCaseLawDecisionPreviewQuery(id)),
-    ),
+    fallback: await decisionPreviewReader(caseLawDb)(id),
   }),
   "corpus-passages": async (id) => {
     const pointers = await transactionScopedDb(db)(

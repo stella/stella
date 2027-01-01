@@ -1,8 +1,6 @@
 import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
-import { normalizeIban } from "@stll/invoicing";
-
 import { sellerProfiles } from "@/api/db/schema";
 import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
@@ -38,18 +36,6 @@ export default createSafeRootHandler(
   config,
   async function* ({ body, params, safeDb, session, recordAuditEvent }) {
     const updates = pickDefined(body, SELLER_PROFILE_EDITABLE_FIELDS);
-    if (body.iban !== undefined && body.iban !== null) {
-      const normalized = normalizeIban(body.iban);
-      if (normalized === null) {
-        return Result.err(
-          new HandlerError({ status: 400, message: "Invalid IBAN" }),
-        );
-      }
-      updates.iban = normalized;
-    }
-    if (updates.bic !== undefined && updates.bic !== null) {
-      updates.bic = updates.bic.toUpperCase();
-    }
 
     const result = yield* Result.await(
       safeDb(async (tx) => {
@@ -85,9 +71,10 @@ export default createSafeRootHandler(
         if (changedFields.length === 0) {
           return { id: existing.id };
         }
+        const now = new Date();
         const updatedRows = await tx
           .update(sellerProfiles)
-          .set({ ...updates, updatedAt: new Date() })
+          .set({ ...updates, updatedAt: now })
           .where(
             and(
               eq(sellerProfiles.id, existing.id),
@@ -106,7 +93,7 @@ export default createSafeRootHandler(
             metadata: { changedFields },
           });
         }
-        return updated ?? null;
+        return updated ? { id: updated.id } : null;
       }),
     );
     if (result === "vat-payer-without-vat-id") {

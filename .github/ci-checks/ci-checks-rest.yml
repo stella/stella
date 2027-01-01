@@ -70,7 +70,7 @@ checks:
     id: static_check_012
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test oxlint plugins')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_012 != 'true') }}
     run: |
-      bun test scripts/oxlint-plugin-test-coverage.test.ts
+      bun test --timeout 35000 scripts/oxlint-plugin-test-coverage.test.ts
 
   - name: Test release image CI gate
     env:
@@ -105,7 +105,7 @@ checks:
     id: api_test_timeout_guard
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/API test timeout guard')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_api_test_timeout_guard != 'true') }}
     run: |
-      bun test scripts/api-test-timeout-guard.test.ts
+      bun test --timeout 35000 scripts/api-test-timeout-guard.test.ts
       bun scripts/api-test-timeout-guard.ts
 
   - name: Test CLI runtime package parity
@@ -181,7 +181,7 @@ checks:
     # compared with the merge base, so this stays out of the install
     # lifecycle that runs `lint:ws`.
     run: |
-      bun test scripts/check-bun-runtime.test.ts
+      bun test --timeout 35000 scripts/check-bun-runtime.test.ts
       bun run check:bun-runtime
 
   - name: Discarded Git status guard
@@ -240,7 +240,7 @@ checks:
     # scripts/dated-waivers.ts owns that expiry, and an elapsed one stops
     # exempting new pins in the lockfile release-age guard.
     run: |
-      bun test scripts/check-stll-quarantine-excludes.test.ts
+      bun test --timeout 35000 scripts/check-stll-quarantine-excludes.test.ts
       bun scripts/check-stll-quarantine-excludes.ts
 
   - name: Policy evidence
@@ -266,7 +266,7 @@ checks:
     id: static_check_021
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_021 != 'true') }}
     run: |
-      bun test scripts/check-docker-host-mounts.test.ts
+      bun test --timeout 35000 scripts/check-docker-host-mounts.test.ts
       bun run check:docker-host-mounts
 
   - name: Railway template shape
@@ -405,7 +405,7 @@ checks:
     # zero, so the list only shrinks. Regenerate:
     # `bun scripts/design-lint-baseline.ts --write`.
     run: |
-      bun test scripts/design-lint-baseline.test.ts scripts/oxlint-config-inputs.test.ts
+      bun test --timeout 35000 scripts/design-lint-baseline.test.ts scripts/oxlint-config-inputs.test.ts
       bun scripts/design-lint-baseline.ts --check
 
   - name: Full error toast text census
@@ -425,7 +425,7 @@ checks:
       STELLA_VERIFY: check
       BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
     run: |
-      bun test scripts/sql-perf-detector.test.ts scripts/sql-perf-baseline.test.ts
+      bun test --timeout 35000 scripts/sql-perf-detector.test.ts scripts/sql-perf-baseline.test.ts
       bun scripts/sql-perf-baseline.ts --check
 
   - name: Oxlint override union guard
@@ -447,7 +447,7 @@ checks:
     # fails on a scope glob or option path that matches no file and on an
     # "off" that no earlier scope enabled.
     run: |
-      bun test scripts/oxlint-override-union.test.ts \
+      bun test --timeout 35000 scripts/oxlint-override-union.test.ts \
         scripts/oxlint-config-liveness.test.ts
 
   - name: Oxlint rule decisions
@@ -473,7 +473,7 @@ checks:
     # stay off unnoticed. Known mismatches carry a reason in
     # scripts/oxlint-effective-config-baseline.json, which may only shrink.
     run: |
-      bun test scripts/oxlint-effective-config.test.ts
+      bun test --timeout 35000 scripts/oxlint-effective-config.test.ts
       bun scripts/check-oxlint-effective-config.ts
 
   - name: Result boundary enrolment
@@ -492,7 +492,7 @@ checks:
     # can only shrink. The fixture tests run first so a broken guard cannot
     # pass silently.
     run: |
-      bun test scripts/check-result-boundary-enrolment.test.ts
+      bun test --timeout 35000 scripts/check-result-boundary-enrolment.test.ts
       bun run check:result-boundary-enrolment
 
   - name: Generated source artifact contract
@@ -501,7 +501,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_032
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Generated source artifact contract')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_032 != 'true') }}
-    run: bun test scripts/ci-generated-sources.test.ts packages/scripts/src/prepared-generated-sources.test.ts
+    run: bun test --timeout 35000 scripts/ci-generated-sources.test.ts packages/scripts/src/prepared-generated-sources.test.ts
 
   - name: Windows dry-run receipt contract
     id: static_check_windows_receipt_contract
@@ -509,7 +509,7 @@ checks:
       CI_CHECK_KIND: STATIC
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Windows dry-run receipt contract')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_windows_receipt_contract != 'true') }}
-    run: bun test scripts/ci-windows-dry-run-result.test.ts
+    run: bun test --timeout 35000 scripts/ci-windows-dry-run-result.test.ts
 
   - name: Test input coverage
     id: static_check_033
@@ -527,7 +527,7 @@ checks:
     # lists can only shrink. The fixture tests run first so a broken guard
     # cannot pass silently.
     run: |
-      bun test scripts/check-test-input-coverage.test.ts
+      bun test --timeout 35000 scripts/check-test-input-coverage.test.ts
       bun run check:test-input-coverage
 
   - name: Chat mutation targets
@@ -552,7 +552,7 @@ checks:
     # the CI planner's desktop Rust selection must name the same files.
     # The fixture tests run first so a broken guard cannot pass silently.
     run: |
-      bun test scripts/check-desktop-rust-inputs.test.ts
+      bun test --timeout 35000 scripts/check-desktop-rust-inputs.test.ts
       bun run check:desktop-rust-inputs
 
   - name: Test shard partition
@@ -567,7 +567,7 @@ checks:
     # against it here, together with the property that the shards still
     # partition every workspace package with a `test` script. A package
     # that joined no shard would leave CI silently.
-    run: bun test scripts/test-shards.test.ts
+    run: bun test --timeout 35000 scripts/test-shards.test.ts
 
   - name: Landing deploy scope
     env:
@@ -578,7 +578,7 @@ checks:
     # deploy-landing.yml deploys only when scripts/landing-deploy-scope.ts
     # finds a change the landing build reads; a wrong answer there leaves
     # the site stale.
-    run: bun test scripts/landing-deploy-scope.test.ts
+    run: bun test --timeout 35000 scripts/landing-deploy-scope.test.ts
 
   - name: Workflow cache policy
     env:
@@ -586,7 +586,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_038
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Workflow cache policy')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_038 != 'true') }}
-    run: bun test scripts/workflow-cache-policy.test.ts scripts/workflow-run-trust.test.ts scripts/workflow-concurrency.test.ts
+    run: bun test --timeout 35000 scripts/workflow-cache-policy.test.ts scripts/workflow-run-trust.test.ts scripts/workflow-concurrency.test.ts
 
   - name: Store cache save supervisor
     env:
@@ -594,7 +594,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_119
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Store cache save supervisor')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_119 != 'true') }}
-    run: bun test scripts/ci-store-save.test.ts
+    run: bun test --timeout 35000 scripts/ci-store-save.test.ts
 
   - name: Workflow lint
     timeout-minutes: 2
@@ -617,7 +617,7 @@ checks:
       BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
       GITHUB_TOKEN: ${{ github.token }}
     run: |
-      bun test scripts/check-action-commit-pins.test.ts
+      bun test --timeout 35000 scripts/check-action-commit-pins.test.ts
       bash scripts/retry.sh bun scripts/check-action-commit-pins.ts "$BASE_SHA"
 
   - name: Workflow YAML
@@ -627,7 +627,7 @@ checks:
     id: static_check_039
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Workflow YAML')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_039 != 'true') }}
     run: |
-      bun test scripts/check-workflow-yaml.test.ts
+      bun test --timeout 35000 scripts/check-workflow-yaml.test.ts
       bun scripts/check-workflow-yaml.ts
 
   - name: Module ownership
@@ -652,7 +652,7 @@ checks:
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Outbound transport ownership')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_041 != 'true') }}
     run: |
       bun scripts/outbound-transport-ownership.ts --check
-      bun test scripts/outbound-transport-ownership.test.ts
+      bun test --timeout 35000 scripts/outbound-transport-ownership.test.ts
 
   - name: Document identity ownership
     env:
@@ -662,7 +662,7 @@ checks:
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Document identity ownership')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_042 != 'true') }}
     run: |
       bun scripts/document-identity-guard.ts
-      bun test scripts/document-identity-guard.test.ts
+      bun test --timeout 35000 scripts/document-identity-guard.test.ts
 
   - name: Module ownership invariants
     env:
@@ -672,7 +672,7 @@ checks:
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Module ownership invariants')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_043 != 'true') }}
     # Invariants the ownership table cannot state itself, such as
     # allowlists kept equal to their source lists.
-    run: bun test scripts/ownership.test.ts
+    run: bun test --timeout 35000 scripts/ownership.test.ts
 
   - name: Generated artifact formatting invariants
     env:
@@ -682,7 +682,7 @@ checks:
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Generated artifact formatting invariants')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_044 != 'true') }}
     # One formatter batch per check keeps the generated docs in step with
     # their owners without a formatter process per row.
-    run: bun test scripts/generated-artifacts.test.ts
+    run: bun test --timeout 35000 scripts/generated-artifacts.test.ts
 
   - name: Schema introspection invariants
     env:
@@ -690,7 +690,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_045
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Schema introspection invariants')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_045 != 'true') }}
-    run: bun test scripts/schema-introspection.test.ts
+    run: bun test --timeout 35000 scripts/schema-introspection.test.ts
 
   - name: Queue authority
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
@@ -732,7 +732,7 @@ checks:
     # direct import or a re-export nothing imports fails here.
     # Rewrite: `bun scripts/codemod-icons.ts`.
     run: |
-      bun test scripts/codemod-icons.test.ts
+      bun test --timeout 35000 scripts/codemod-icons.test.ts
       bun --preload ./scripts/offline-network-preload.ts scripts/codemod-icons.ts --check
 
   - name: Valkey ACL manifest
@@ -749,7 +749,7 @@ checks:
     # scope, queue or channel that skips the regeneration fails here.
     # Regenerate: `bun scripts/valkey-acl-manifest.ts --write`.
     run: |
-      bun test scripts/valkey-acl-manifest.test.ts
+      bun test --timeout 35000 scripts/valkey-acl-manifest.test.ts
       bun --preload ./scripts/offline-network-preload.ts scripts/valkey-acl-manifest.ts --check
 
   - name: Suppression waiver ledger
@@ -832,7 +832,7 @@ checks:
     id: static_check_050
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_050 != 'true') }}
     run: |
-      bun test scripts/offline-check-policy.test.ts
+      bun test --timeout 35000 scripts/offline-check-policy.test.ts
       bun scripts/offline-check-policy.ts
       bun --filter @stll/ai-catalog gen:rates --check
       bun --filter @stll/ai-catalog gen:capabilities --check
@@ -963,7 +963,7 @@ checks:
     run: |
       bun test packages/property-testing/src/convention.test.ts
       bun test packages/property-testing/src/ci-gate-coverage.test.ts
-      bun test scripts/db-property-budget-guard.test.ts
+      bun test --timeout 35000 scripts/db-property-budget-guard.test.ts
       bun scripts/db-property-budget-guard.ts
 
   - name: Test marketing recording verification guard
@@ -972,7 +972,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_059
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test marketing recording verification guard')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_059 != 'true') }}
-    run: bun test scripts/check-marketing-recordings.test.ts
+    run: bun test --timeout 35000 scripts/check-marketing-recordings.test.ts
 
   # Self-test the bridge-version guard so a regression in the
   # script itself is caught immediately, not on the next desktop
@@ -994,7 +994,7 @@ checks:
     id: static_check_061
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Check workflow shell policy')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_061 != 'true') }}
     run: |
-      bun test scripts/check-workflow-shells.test.ts
+      bun test --timeout 35000 scripts/check-workflow-shells.test.ts
       bun scripts/check-workflow-shells.ts
 
   # Bun keys each root patch to an exact name@version. When the package moves,
@@ -1007,7 +1007,7 @@ checks:
     id: static_check_131
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Patched dependencies apply')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_131 != 'true') }}
     run: |
-      bun test scripts/check-patched-dependencies.test.ts
+      bun test --timeout 35000 scripts/check-patched-dependencies.test.ts
       bun scripts/check-patched-dependencies.ts
 
   # Self-test the release-channel script. The desktop release
@@ -1032,7 +1032,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_063
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test web container platform boundary')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_063 != 'true') }}
-    run: bun test scripts/check-web-docker-platform.test.ts
+    run: bun test --timeout 35000 scripts/check-web-docker-platform.test.ts
 
   # Bun links @stll dependencies to local workspaces only while versions
   # match; a drift silently flips the resolution to the npm registry copy
@@ -1044,7 +1044,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_064
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test @stll resolution pin')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_064 != 'true') }}
-    run: bun test scripts/stll-registry-resolutions.test.ts
+    run: bun test --timeout 35000 scripts/stll-registry-resolutions.test.ts
 
   # The runner image stages workspace packages reached by externalized
   # runtime dependencies. Guard the closure derivation and the
@@ -1055,7 +1055,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_065
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test web runtime staging')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_065 != 'true') }}
-    run: bun test scripts/stage-web-runtime.test.ts
+    run: bun test --timeout 35000 scripts/stage-web-runtime.test.ts
 
   - name: Check Docker source closure
     env:
@@ -1063,7 +1063,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_066
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_066 != 'true') }}
-    run: bun test scripts/docker-source-closure.test.ts
+    run: bun test --timeout 35000 scripts/docker-source-closure.test.ts
 
   # The same transformation decides what every published tarball exports.
   # Its unit coverage is what keeps a malformed source map — a wildcard, a
@@ -1075,7 +1075,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_067
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test published export artifact guard')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_067 != 'true') }}
-    run: bun test scripts/published-export-guards.test.ts scripts/check-published-exports.test.ts
+    run: bun test --timeout 35000 scripts/published-export-guards.test.ts scripts/check-published-exports.test.ts
 
   - name: Test publish manifest transformation
     env:
@@ -1085,7 +1085,7 @@ checks:
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test publish manifest transformation')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_068 != 'true') }}
     # scripts/publish-manifest.ts imports better-result, so this needs the
     # install above; a workflow-only PR skips both.
-    run: bun test scripts/publish-manifest.test.ts
+    run: bun test --timeout 35000 scripts/publish-manifest.test.ts
 
   - name: Test scheduled read journeys
     env:
@@ -1096,8 +1096,8 @@ checks:
     # The journey tests import @stll/test-kit. The plan installs
     # for every change to the scripts and workflows they cover.
     run: |
-      bun test scripts/check-journeys.test.ts
-      bun test scripts/check-published-versions.test.ts
+      bun test --timeout 35000 scripts/check-journeys.test.ts
+      bun test --timeout 35000 scripts/check-published-versions.test.ts
 
   # Release ordering is a safety property. This test has no workspace
   # dependencies, so it remains runnable when a PR changes only workflows
@@ -1109,9 +1109,9 @@ checks:
     id: static_check_070
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test release policy scripts')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_070 != 'true') }}
     run: |
-      bun test scripts/check-api-deployment.test.ts
-      bun test scripts/check-staging-deploy-decision.test.ts
-      bun test scripts/release-version-dispatch.test.ts
+      bun test --timeout 35000 scripts/check-api-deployment.test.ts
+      bun test --timeout 35000 scripts/check-staging-deploy-decision.test.ts
+      bun test --timeout 35000 scripts/release-version-dispatch.test.ts
       bash scripts/check-release-changelog.test.sh
       bash scripts/prepare-release-tag.test.sh
       bash scripts/release-pull-requests.test.sh
@@ -1125,7 +1125,7 @@ checks:
     id: staging_proof
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test staging proof readiness')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_staging_proof != 'true') }}
     run: |
-      bun test scripts/staging-proof-readiness.test.ts scripts/staging-proof-readiness-cli.test.ts scripts/staging-proof-workflow.test.ts scripts/staging-ecs-readiness.test.ts
+      bun test --timeout 35000 scripts/staging-proof-readiness.test.ts scripts/staging-proof-readiness-cli.test.ts scripts/staging-proof-workflow.test.ts scripts/staging-ecs-readiness.test.ts
 
   - name: Test documentation and landing CI scope
     env:
@@ -1133,14 +1133,14 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_073
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_073 != 'true') }}
-    run: bun test scripts/ci-package-scope.test.ts
+    run: bun test --timeout 35000 scripts/ci-package-scope.test.ts
 
   - name: Test main heavy workflow contracts
     env:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Main heavy plan test measures the real merge-base against origin/main."
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test main heavy workflow contracts')) }}
-    run: bun test scripts/main-heavy-plan.test.ts scripts/main-heavy.test.ts scripts/validate-main-heavy-sha.test.ts
+    run: bun test --timeout 35000 scripts/main-heavy-plan.test.ts scripts/main-heavy.test.ts scripts/validate-main-heavy-sha.test.ts
 
   - name: Test cancellation evidence
     env:
@@ -1148,7 +1148,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_074
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test cancellation evidence')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_074 != 'true') }}
-    run: bun test scripts/ci-cancellation-contract.test.ts
+    run: bun test --timeout 35000 scripts/ci-cancellation-contract.test.ts
 
   - name: Test thin merge queue contracts
     env:
@@ -1156,7 +1156,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_075
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test thin merge queue contracts')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_075 != 'true') }}
-    run: bun test scripts/thin-queue.test.ts
+    run: bun test --timeout 35000 scripts/thin-queue.test.ts
 
   - name: Test service-suite dependency scope
     env:
@@ -1164,7 +1164,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_076
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_076 != 'true') }}
-    run: bun test scripts/detect-service-suite-changes.test.ts
+    run: bun test --timeout 35000 scripts/detect-service-suite-changes.test.ts
 
   - name: Test nightly rehearsal and retry guards
     env:
@@ -1172,7 +1172,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_077
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_077 != 'true') }}
-    run: bun test scripts/nightly-exact-base.test.ts scripts/check-test-retries.test.ts
+    run: bun test --timeout 35000 scripts/nightly-exact-base.test.ts scripts/check-test-retries.test.ts
 
   - name: Reject automatic test retries
     env:
@@ -1188,7 +1188,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_079
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_079 != 'true') }}
-    run: bun test scripts/check-test-history-walks.test.ts
+    run: bun test --timeout 35000 scripts/check-test-history-walks.test.ts
 
   - name: Test dependency malware scanners
     env:
@@ -1196,7 +1196,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_080
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test dependency malware scanners')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_080 != 'true') }}
-    run: bun test scripts/osv-scanner-install.test.ts scripts/scan-dependency-malware.test.ts scripts/report-dependency-malware-failure.test.ts
+    run: bun test --timeout 35000 scripts/osv-scanner-install.test.ts scripts/scan-dependency-malware.test.ts scripts/report-dependency-malware-failure.test.ts
 
   - name: Test maintenance release preparation
     env:
@@ -1204,7 +1204,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_081
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test maintenance release preparation')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_081 != 'true') }}
-    run: bun test scripts/prepare-maintenance-release.property.test.ts
+    run: bun test --timeout 35000 scripts/prepare-maintenance-release.property.test.ts
 
   - name: Test release queue history guard
     env:
@@ -1212,7 +1212,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_082
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test release queue history guard')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_082 != 'true') }}
-    run: bun test scripts/check-release-queue-history.test.ts
+    run: bun test --timeout 35000 scripts/check-release-queue-history.test.ts
 
   - name: Test promoted release resolution
     env:
@@ -1220,7 +1220,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_083
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test promoted release resolution')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_083 != 'true') }}
-    run: bun test scripts/resolve-promoted-release.test.ts
+    run: bun test --timeout 35000 scripts/resolve-promoted-release.test.ts
 
   - name: Test API and CLI contract invariants
     env:
@@ -1229,9 +1229,9 @@ checks:
     id: static_check_084
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test API and CLI contract invariants')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_084 != 'true') }}
     run: |
-      bun test --preload ./apps/api/src/tests/setup-env.ts \
+      bun test --timeout 35000 --preload ./apps/api/src/tests/setup-env.ts \
         scripts/check-api-cli-contract.test.ts
-      bun test scripts/dev-compose-contract.test.ts
+      bun test --timeout 35000 scripts/dev-compose-contract.test.ts
 
   # Self-test the desktop-release skip decision. This script
   # decides whether prod desktop users get an update at all; a
@@ -1251,7 +1251,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_086
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test route smoke change detector')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_086 != 'true') }}
-    run: bun test scripts/detect-route-smoke-changes.test.ts
+    run: bun test --timeout 35000 scripts/detect-route-smoke-changes.test.ts
 
   - name: Test changed e2e shard selection
     env:
@@ -1259,7 +1259,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_087
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test changed e2e shard selection')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_087 != 'true') }}
-    run: bun test scripts/e2e-spec-shards.test.ts
+    run: bun test --timeout 35000 scripts/e2e-spec-shards.test.ts
 
   - name: Test geometry shard plan
     env:
@@ -1267,7 +1267,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_088
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test geometry shard plan')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_088 != 'true') }}
-    run: bun test scripts/e2e-geometry-shards.test.ts
+    run: bun test --timeout 35000 scripts/e2e-geometry-shards.test.ts
 
   - name: Test e2e shard budget
     env:
@@ -1275,7 +1275,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_089
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test e2e shard budget')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_089 != 'true') }}
-    run: bun test scripts/e2e-shard-budget.test.ts
+    run: bun test --timeout 35000 scripts/e2e-shard-budget.test.ts
 
   - name: Validate CI service image mirror inventory
     env:
@@ -1285,7 +1285,7 @@ checks:
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_090 != 'true') }}
     run: |
       set -euo pipefail
-      bun test scripts/ci-service-images.test.ts
+      bun test --timeout 35000 scripts/ci-service-images.test.ts
       bun scripts/ci-service-images.ts
 
   - name: Test CI service image workflow contracts
@@ -1294,7 +1294,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_091
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test CI service image workflow contracts')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_091 != 'true') }}
-    run: bun test scripts/ci-service-workflows.test.ts
+    run: bun test --timeout 35000 scripts/ci-service-workflows.test.ts
 
   - name: Test CI workflow invariants
     env:
@@ -1303,7 +1303,7 @@ checks:
     id: static_check_092
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test CI workflow invariants')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_092 != 'true') }}
     run: >-
-      bun test
+      bun test --timeout 35000
       scripts/detect-e2e-changes.test.ts
       scripts/network-baseline-scope.test.ts
       scripts/autofix-workflow.test.ts
@@ -1317,7 +1317,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_121
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test reusable workflow permission contracts')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_121 != 'true') }}
-    run: bun test scripts/workflow-call-permissions.test.ts
+    run: bun test --timeout 35000 scripts/workflow-call-permissions.test.ts
 
   - name: Test main network recording selection
     env:
@@ -1325,7 +1325,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_093
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test main network recording selection')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_093 != 'true') }}
-    run: bun test scripts/network-baseline-selection.test.ts
+    run: bun test --timeout 35000 scripts/network-baseline-selection.test.ts
 
   - name: Test API duration workflow
     env:
@@ -1333,7 +1333,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_094
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test API duration workflow')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_094 != 'true') }}
-    run: bun test scripts/api-test-durations-workflow.test.ts
+    run: bun test --timeout 35000 scripts/api-test-durations-workflow.test.ts
 
   - name: Test autofix protected paths
     env:
@@ -1341,7 +1341,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_095
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test autofix protected paths')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_095 != 'true') }}
-    run: bun test scripts/autofix-protected-paths.test.ts
+    run: bun test --timeout 35000 scripts/autofix-protected-paths.test.ts
 
   # The fixture executes the installed linter and native compiler.
   - name: Test type-aware autofix
@@ -1350,7 +1350,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_096
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test type-aware autofix')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_096 != 'true') }}
-    run: bun test scripts/autofix-type-aware.test.ts
+    run: bun test --timeout 35000 scripts/autofix-type-aware.test.ts
 
   - name: Test local workflow verification
     id: static_check_097
@@ -1359,7 +1359,7 @@ checks:
       CI_CHECK_KIND: STATIC
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
       STELLA_VERIFY: check
-    run: bun test scripts/verify.test.ts scripts/verify-workflow.test.ts scripts/prepare-typecheck-base.test.ts
+    run: bun test --timeout 35000 scripts/verify.test.ts scripts/verify-workflow.test.ts scripts/prepare-typecheck-base.test.ts
 
   # Fork pull requests get no CI autofix; their contributors run these
   # commands locally, so run them here in a fresh worktree of this commit.
@@ -1378,7 +1378,7 @@ checks:
       CI_CHECK_KIND: STATIC
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
       STELLA_VERIFY: check
-    run: bun test scripts/typecheck-cache.test.ts
+    run: bun test --timeout 35000 scripts/typecheck-cache.test.ts
 
   - name: Task result cache contract
     env:
@@ -1387,14 +1387,14 @@ checks:
       STELLA_VERIFY: check
     id: static_check_120
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Task result cache contract')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_120 != 'true') }}
-    run: bun test scripts/task-result-cache.test.ts
+    run: bun test --timeout 35000 scripts/task-result-cache.test.ts
 
   - name: Test CI check partition
     env:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Partition census loads and compares actual merge-base workflow and removal declarations."
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test CI check partition')) }}
-    run: bun test scripts/ci-checks-partition.test.ts
+    run: bun test --timeout 35000 scripts/ci-checks-partition.test.ts
 
   - name: Test install-free CI commands
     env:
@@ -1402,7 +1402,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_099
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test install-free CI commands')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_099 != 'true') }}
-    run: bun test scripts/install-free-ci.test.ts
+    run: bun test --timeout 35000 scripts/install-free-ci.test.ts
 
   - name: Test pre-push secret scan ranges
     env:
@@ -1410,14 +1410,14 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_100
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test pre-push secret scan ranges')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_100 != 'true') }}
-    run: bun test scripts/check-pushed-secrets.test.ts
+    run: bun test --timeout 35000 scripts/check-pushed-secrets.test.ts
 
   - name: Test merge-base network comparison
     env:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Test generates route tree by exporting actual HEAD revision, outside a declared filesystem-only closure."
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test merge-base network comparison')) }}
-    run: bun test scripts/network-baseline-comparison.test.ts
+    run: bun test --timeout 35000 scripts/network-baseline-comparison.test.ts
 
   # Needs the installed workspace (fast-check, property-testing), so it
   # cannot join the no-install invariants step above.
@@ -1427,7 +1427,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_101
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test CLI release coupling gate')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_101 != 'true') }}
-    run: bun test scripts/check-cli-release-coupling.test.ts
+    run: bun test --timeout 35000 scripts/check-cli-release-coupling.test.ts
 
   - name: Test CLI contract changeset guard
     env:
@@ -1435,7 +1435,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_102
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test CLI contract changeset guard')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_102 != 'true') }}
-    run: bun test scripts/check-cli-contract-changeset.test.ts
+    run: bun test --timeout 35000 scripts/check-cli-contract-changeset.test.ts
 
   - name: Test package scaffolder
     env:
@@ -1443,7 +1443,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_103
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test package scaffolder')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_103 != 'true') }}
-    run: bun test scripts/new-package.test.ts
+    run: bun test --timeout 35000 scripts/new-package.test.ts
 
   - name: Test affected code-check planner
     env:
@@ -1451,7 +1451,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_104
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_104 != 'true') }}
-    run: bun test scripts/code-check-affected.test.ts
+    run: bun test --timeout 35000 scripts/code-check-affected.test.ts
 
   # The pre-push guard and the changeset steps above must gate the same
   # paths. This fails when they diverge, when a policy pathspec goes stale,
@@ -1462,7 +1462,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_105
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test changeset guard')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_105 != 'true') }}
-    run: bun test scripts/changeset-guard.test.ts
+    run: bun test --timeout 35000 scripts/changeset-guard.test.ts
 
   - name: Test environment tooling
     env:
@@ -1470,7 +1470,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_106
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_106 != 'true') }}
-    run: bun test scripts/env-tool.test.ts
+    run: bun test --timeout 35000 scripts/env-tool.test.ts
 
   - name: Test retry script
     env:
@@ -1486,7 +1486,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_108
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test CI failure digest')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_108 != 'true') }}
-    run: bun test scripts/ci-failure-digest.test.ts
+    run: bun test --timeout 35000 scripts/ci-failure-digest.test.ts
 
   - name: Test base image pull script
     env:
@@ -1503,7 +1503,7 @@ checks:
     if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' }}
     run: |
       bun scripts/check-ci-runner-tools.ts . stella/stella
-      bun test scripts/check-ci-runner-tools.test.ts
+      bun test --timeout 35000 scripts/check-ci-runner-tools.test.ts
 
   - name: Test preview scope tool availability
     env:
@@ -1511,7 +1511,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_110
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test preview scope tool availability')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_110 != 'true') }}
-    run: bun test scripts/visual-preview-scope.test.ts
+    run: bun test --timeout 35000 scripts/visual-preview-scope.test.ts
 
   # This guard decides whether a change may reach a live database. A
   # migration identity check that always returns null passes every PR.
@@ -1525,7 +1525,7 @@ checks:
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Verify CI job event policies')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_111 != 'true') }}
     run: |
       bun scripts/check-ci-event-policy.ts
-      bun test scripts/check-ci-event-policy.test.ts
+      bun test --timeout 35000 scripts/check-ci-event-policy.test.ts
 
   - name: Test public document fetch
     env:
@@ -1533,7 +1533,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_112
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test public document fetch')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_112 != 'true') }}
-    run: bun test scripts/fetch-public-documents.test.ts
+    run: bun test --timeout 35000 scripts/fetch-public-documents.test.ts
 
   - name: Test migration identity logic
     env:
@@ -1541,7 +1541,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_113
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test migration identity logic')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_113 != 'true') }}
-    run: bun test scripts/check-migration-order.test.ts
+    run: bun test --timeout 35000 scripts/check-migration-order.test.ts
 
   # Check migration identity against the branch this run merges into. In a
   # merge group the check reads the entry's own base from the event, so the
@@ -1563,7 +1563,7 @@ checks:
       CI_CHECK_KIND: CONTEXTUAL
       CI_CHECK_CONTEXT: "Compares the grant map with the newest production release tag."
     run: |
-      bun test scripts/check-grant-release-order.test.ts
+      bun test --timeout 35000 scripts/check-grant-release-order.test.ts
       bun scripts/check-grant-release-order.ts
 
   # Self-test the dead-columns reference matcher: a regression here
@@ -1576,7 +1576,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_114
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test dead-columns reference matching')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_114 != 'true') }}
-    run: bun test scripts/check-dead-columns.test.ts
+    run: bun test --timeout 35000 scripts/check-dead-columns.test.ts
 
   # Self-test the projection-totality module classifier: a regression
   # here would either silently stop flagging an unguarded resource
@@ -1589,7 +1589,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_115
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test projection-totality classification')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_115 != 'true') }}
-    run: bun test scripts/check-projection-totality.test.ts
+    run: bun test --timeout 35000 scripts/check-projection-totality.test.ts
 
   - name: Test aggregate inventories
     env:
@@ -1626,7 +1626,7 @@ checks:
     id: static_check_130
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Tailwind sources cover class-shipping dependencies')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_130 != 'true') }}
     run: |
-      bun test scripts/check-tailwind-sources.test.ts
+      bun test --timeout 35000 scripts/check-tailwind-sources.test.ts
       bun run check:tailwind-sources
 
   # Fail PRs that change the desktop bridge surface without

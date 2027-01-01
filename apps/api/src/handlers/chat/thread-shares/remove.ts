@@ -79,6 +79,7 @@ const removeChatThreadParticipant = createSafeRootHandler(
             // unless the matter share still lets them co-work.
             const ended = await endInFlightCoworkOnTx({
               of: { type: "lost-cowork" },
+              organizationId,
               pings,
               threadId,
               tx,

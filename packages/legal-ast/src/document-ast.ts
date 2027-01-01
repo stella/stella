@@ -1,3 +1,6 @@
+// parser-output-unchanged: Recorded outputs retain identical letter spacing for sources keeping their versions.
+// parser-output-unchanged: [case-law-citations] Replay preserves the derived citation stream across the spacing changes.
+// parser-output-unchanged: [case-law-reviews] Replay preserves the derived review stream across the spacing changes.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 import { panic } from "better-result";
 /**
@@ -58,7 +61,10 @@ import * as v from "valibot";
 // parser-output-unchanged: a stored document may hold the statute text gap, an inline no decision parser writes; every other block is read as before.
 // parser-output-unchanged: [case-law-citations] the gap is written for statutes only; citation extraction reads decisions, which refuse it.
 import { pushEach } from "@stll/collections";
-import { collapseSpacedLetters } from "@stll/text-normalize";
+import {
+  collapseSpacedLetters,
+  type LetterSpacingOptions,
+} from "@stll/text-normalize";
 
 import type { AppliedAnchor } from "./applied-anchor.js";
 import {
@@ -638,13 +644,14 @@ export type DecisionDocumentAst = DocumentAst<DecisionMetadata>;
 export const plainTextOf = (inlines: readonly Inline[]): string =>
   flattenInlineText(inlines, "rendered");
 
+const PUBLISHED_READING = "published";
+
 /**
  * Trailing spaces and tabs before a line break, which carry no meaning
  * in rendered text and would otherwise survive into the search text.
  * The lookbehind anchors the match at the run's first character.
  */
 const SPACE_BEFORE_NEWLINE = /(?<![ \t])[ \t]+\n/gu;
-const NO_BREAK_SPACE = /\u00a0/gu;
 
 /**
  * `inlines` reduced to the text that feeds search and AI reads: the raw
@@ -661,13 +668,58 @@ const NO_BREAK_SPACE = /\u00a0/gu;
  * function, so a stored value is always rebuildable from the `inlines`
  * stored beside it.
  */
-export const projectPlainText = (inlines: readonly Inline[]): string =>
-  collapseSpacedLetters(
-    flattenInlineText(inlines)
-      .replace(NO_BREAK_SPACE, " ")
-      .replace(SPACE_BEFORE_NEWLINE, "\n")
-      .trim(),
-  );
+export const projectPlainText = (
+  inlines: readonly Inline[],
+  reading?: LetterSpacingOptions["reading"],
+): string => {
+  const text = flattenInlineText(inlines)
+    .replaceAll("\u00a0", " ")
+    .replace(SPACE_BEFORE_NEWLINE, "\n")
+    .trim();
+  return collapseSpacedLetters(text, reading);
+};
+
+// An omitted wire field always decodes with the original projection.
+const wirePlainText = (inlines: readonly Inline[]) =>
+  projectPlainText(inlines, PUBLISHED_READING);
+
+type SavedText = { inlines: readonly Inline[]; plainText: string };
+
+type BlockSpacingReading = {
+  readonly reading: NonNullable<LetterSpacingOptions["reading"]>;
+  readonly plainText: string;
+};
+
+const readBlockSpacing = ({
+  inlines,
+  plainText,
+}: SavedText): BlockSpacingReading => {
+  const published = wirePlainText(inlines);
+  return published !== plainText && projectPlainText(inlines) === plainText
+    ? { reading: "word-evidence", plainText }
+    : { reading: PUBLISHED_READING, plainText: published };
+};
+
+/** A page draws a block many times; its saved text is read once. */
+const blockReadings = new WeakMap<
+  readonly Inline[],
+  { saved: string; read: BlockSpacingReading }
+>();
+
+/**
+ * The spacing a saved block or cell was read with, and its inlines read so.
+ * Ties keep the published reading. Even identical plain text can have
+ * different display gaps or acquire different joins around a note call.
+ */
+export const blockSpacingReading = (block: SavedText): BlockSpacingReading => {
+  const known = blockReadings.get(block.inlines);
+  if (known?.saved === block.plainText) {
+    return known.read;
+  }
+  const read = readBlockSpacing(block);
+  blockReadings.set(block.inlines, { saved: block.plainText, read });
+  return read;
+};
 
 /**
  * A table cell on the wire, with the rebuildable `plainText` absent.
@@ -701,13 +753,13 @@ const fillBlockPlainText = (block: WireBlock): Block => {
     case "heading": {
       return {
         ...block,
-        plainText: block.plainText ?? projectPlainText(block.inlines),
+        plainText: block.plainText ?? wirePlainText(block.inlines),
       };
     }
     case "paragraph": {
       return {
         ...block,
-        plainText: block.plainText ?? projectPlainText(block.inlines),
+        plainText: block.plainText ?? wirePlainText(block.inlines),
       };
     }
     case "image": {
@@ -722,7 +774,7 @@ const fillBlockPlainText = (block: WireBlock): Block => {
         rows: block.rows.map((row) =>
           row.map((cell) => ({
             ...cell,
-            plainText: cell.plainText ?? projectPlainText(cell.inlines),
+            plainText: cell.plainText ?? wirePlainText(cell.inlines),
           })),
         ),
       };
@@ -789,7 +841,10 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
         }
         case "heading":
         case "paragraph": {
-          return { ...block, plainText: projectPlainText(block.inlines) };
+          return {
+            ...block,
+            plainText: projectPlainText(block.inlines),
+          };
         }
         default: {
           block satisfies never;
@@ -811,9 +866,12 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
 export const omitDerivablePlainText = (ast: DocumentAst): WireDocumentAst =>
   mapDocumentBlocks(ast, (blocks) =>
     blocks.map((block): WireBlock => {
-      // Every branch drops `plainText` and keeps the rest of the block by
-      // spreading it. Listing the fields to keep instead would silently
-      // drop each one added later.
+      if (
+        (block.type === "heading" || block.type === "paragraph") &&
+        block.plainText !== wirePlainText(block.inlines)
+      ) {
+        return block;
+      }
       switch (block.type) {
         case "heading":
         case "paragraph":
@@ -825,7 +883,11 @@ export const omitDerivablePlainText = (ast: DocumentAst): WireDocumentAst =>
           return {
             ...block,
             rows: block.rows.map((row) =>
-              row.map(({ plainText: _cellDerived, ...cell }) => cell),
+              row.map(({ plainText, ...cell }) =>
+                plainText === wirePlainText(cell.inlines)
+                  ? cell
+                  : { ...cell, plainText },
+              ),
             ),
           };
         }
@@ -1073,7 +1135,7 @@ const unreadRowsShape = v.array(v.array(unreadPartShape));
 const unreadText = (part: Record<string, unknown>, depth: number): string => {
   const inlines = v.safeParse(persistedInlineArraySchema, part["inlines"]);
   if (inlines.success && inlines.output.length > 0) {
-    return projectPlainText(inlines.output);
+    return wirePlainText(inlines.output);
   }
   const rows = v.safeParse(unreadRowsShape, part["rows"]);
   if (rows.success && rows.output.length > 0) {
@@ -1173,7 +1235,7 @@ const unreadBlock = (draft: UnreadBlockDraft, index: number): UnreadBlock => {
     role: "unknown",
     storedType: draft.storedType,
     inlines,
-    plainText: projectPlainText(inlines),
+    plainText: wirePlainText(inlines),
   };
 };
 

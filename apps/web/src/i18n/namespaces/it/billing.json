@@ -709,6 +709,28 @@
       "vatPayerHelp": "Le fatture di questo emittente applicano l’IVA. Disattiva per un soggetto registrato che ha una partita IVA ma non è soggetto passivo IVA.",
       "vatPayerRequiresVatId": "Inserisci la partita IVA per emettere fatture come soggetto passivo IVA."
     },
+    "settlementAccounts": {
+      "accountType": "Tipo di conto",
+      "defaultOption": "Conto predefinito dell’emittente",
+      "defaultOptionWithAccount": "Predefinito ({label})",
+      "empty": "Nessun conto bancario configurato.",
+      "invoicePicker": "Conto di regolamento",
+      "label": "Nome del conto",
+      "routingNumber": "Numero di instradamento (ABA)",
+      "scheme": "Formato bancario",
+      "schemes": {
+        "ukDomestic": "Sort code e conto (UK)",
+        "usDomestic": "Routing e conto (US)"
+      },
+      "setDefault": "Imposta come predefinito",
+      "sortCode": "Codice bancario (UK)",
+      "unavailableOption": "Conto non disponibile (archiviato o valuta diversa)",
+      "unavailableWarning": "Il conto di regolamento selezionato è archiviato o non corrisponde alla valuta della fattura. Scegli un altro conto prima di finalizzare.",
+      "usAccountTypes": {
+        "checking": "Conto corrente",
+        "savings": "Conto di risparmio"
+      }
+    },
     "split": {
       "addSplit": "Aggiungi suddivisione",
       "percentValue": "{value}%",

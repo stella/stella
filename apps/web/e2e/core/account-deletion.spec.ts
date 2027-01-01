@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 
+import catalogue from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
 import { readMailedCode } from "../helpers/auth-pages";
 import { readChatHistory } from "../helpers/chat-history";
@@ -39,7 +40,7 @@ const LEFT_OPEN = "Call the land registry";
 const REPORT = "Lease deposit report.docx";
 const PRIVATE_FILE = "Private notes.docx";
 const QUESTION = "Which of my notes mention the deposit?";
-const PHRASE = "Deletion is irreversible.";
+const PHRASE = catalogue.settings.account.deleteAccountConfirmationPhrase;
 const THREAD_ROUTE = /\/chat\/[0-9a-f-]{36}$/u;
 
 const deletionDialog = (page: Page) =>
@@ -47,18 +48,31 @@ const deletionDialog = (page: Page) =>
     has: page.getByRole("button", { exact: true, name: "Cancel" }),
   });
 
-/** Opens the deletion on the profile page and types the phrase it asks for. */
-const beginDeletion = async (page: Page) => {
+/**
+ * Opens the deletion on the profile page and types the phrase it asks for.
+ * Someone with open tasks hands them over first.
+ */
+const beginDeletion = async (
+  page: Page,
+  handOver?: (dialog: ReturnType<typeof deletionDialog>) => Promise<void>,
+) => {
   // The page has one action named Delete, in its danger zone.
   await page.getByRole("button", { exact: true, name: "Delete" }).click(ready);
   const dialog = deletionDialog(page);
+  if (handOver) {
+    await handOver(dialog);
+    await dialog
+      .getByRole("button", { exact: true, name: "Continue" })
+      .click(ready);
+  }
   const phrase = dialog.getByRole("textbox", {
-    name: "Type this phrase to continue",
+    exact: true,
+    name: catalogue.common.typeWordsToConfirm.replace("{words}", () => PHRASE),
   });
   await expect(phrase).toBeVisible(ready);
   const send = dialog.getByRole("button", {
     exact: true,
-    name: "Send verification code",
+    name: catalogue.settings.account.sendOtpCode,
   });
   await expect(send, "nothing goes on without the phrase").toBeDisabled();
   await phrase.fill(PHRASE);
@@ -190,16 +204,8 @@ test(
       const chooseSuccessor = async (
         dialog: ReturnType<typeof deletionDialog>,
       ) => {
-        const task = dialog
-          .locator("div")
-          .filter({ has: theirs.getByText(HANDED_OVER, { exact: true }) })
-          .filter({
-            has: theirs.getByRole("combobox", { name: "Select a member…" }),
-          })
-          // The task's own box is the innermost element that holds both.
-          .last();
-        await task
-          .getByRole("combobox", { name: "Select a member…" })
+        await dialog
+          .getByRole("combobox", { exact: true, name: HANDED_OVER })
           .click(ready);
         await theirs
           .getByRole("option")
@@ -207,13 +213,17 @@ test(
           .click(ready);
       };
       const sendCode = async () => {
-        const { dialog, send } = await beginDeletion(theirs);
-        await expect(
-          dialog.getByText(
-            "Unsaved changes to documents are deleted too, unless a legal hold applies. Download what you want to keep first.",
-          ),
-        ).toBeVisible(ready);
-        await chooseSuccessor(dialog);
+        const { dialog, send } = await beginDeletion(theirs, chooseSuccessor);
+        for (const text of [
+          catalogue.settings.account.deleteAccountConfirmDescription,
+          catalogue.settings.account.deleteAccountKeptInMatters,
+          catalogue.settings.account.deleteAccountWarningExplanation,
+        ]) {
+          // As it reads on screen, without the marks of its bold part.
+          await expect(
+            dialog.getByText(text.replace(/<\/?b>/gu, "")),
+          ).toBeVisible(ready);
+        }
         await send.click(ready);
         const code = dialog.getByRole("textbox", { name: "Verification code" });
         await expect(code).toBeVisible(ready);

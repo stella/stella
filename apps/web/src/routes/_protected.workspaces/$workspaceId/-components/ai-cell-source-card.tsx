@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { PropsWithChildren } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -30,22 +31,13 @@ import {
   useFlagLabel,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags";
 
-type AICellSourceCardProps = React.PropsWithChildren<{
-  entity: WorkspaceEntity;
+export type AICellSource = {
   justification: WorkspaceJustification;
   cellMetadata: WorkspaceCellMetadata | undefined;
-  /**
-   * Opens the cited document with this justification highlighted. Omitted for
-   * verdict cells, whose provenance is the rationale itself with no document to
-   * open; the card then renders as a static (non-clickable) popover.
-   */
-  onOpen?: () => void;
-  /**
-   * Overrides the trigger wrapper sizing. Defaults to filling the cell
-   * (`w-full min-w-0`); a verdict dot beside an ASK value passes `shrink-0` so
-   * the card hugs the dot instead of stretching across the merged cell.
-   */
-  triggerClassName?: string;
+};
+
+type AICellSourceContentProps = AICellSource & {
+  entity: WorkspaceEntity;
   /**
    * Optional heading rendered above the statements. The verdict dot passes the
    * tier label here so the always-on text label can be dropped from the cell
@@ -59,36 +51,16 @@ type AICellSourceCardProps = React.PropsWithChildren<{
    * cells keep clamping so a long extraction can't push the evidence away.
    */
   clampStatements?: boolean;
-}>;
+};
 
-/**
- * Hover provenance for AI-filled cells: the source document and the
- * extraction statements with their citations, so the value can be
- * verified without opening the file. Clicking the card opens the
- * document preview at the justification, same as the cell's inline
- * Preview action.
- */
-export const AICellSourceCard = ({
+const AICellSourceContent = ({
   entity,
   justification,
   cellMetadata,
-  onOpen,
-  triggerClassName,
   title,
   clampStatements = true,
-  children,
-}: AICellSourceCardProps) => {
+}: AICellSourceContentProps) => {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
-  // The card is a hover preview: a click on the cell (to edit it) should dismiss
-  // it and keep it dismissed until the pointer leaves; re-hovering reopens it.
-  const dismissedRef = useRef(false);
-  const handleOpenChange = (next: boolean) => {
-    if (next && dismissedRef.current) {
-      return;
-    }
-    setOpen(next);
-  };
   const flags = cellMetadata ? cellMetadata.manualFlags : [];
   const sourceFiles = resolveSourceFiles(entity, justification);
   const primaryFile = sourceFiles.at(0);
@@ -110,7 +82,7 @@ export const AICellSourceCard = ({
     !clampStatements && "block max-h-64 overflow-y-auto",
   );
 
-  const cardContent = (
+  return (
     <>
       {title !== undefined && (
         <span className="text-foreground text-xs font-semibold">{title}</span>
@@ -186,71 +158,111 @@ export const AICellSourceCard = ({
       )}
     </>
   );
+};
+
+type AICellSourcePopupProps = AICellSourceContentProps & {
+  /**
+   * Opens the cited document with this justification highlighted. Omitted for
+   * verdict cells, whose provenance is the rationale itself with no document to
+   * open.
+   */
+  onOpen?: () => void;
+};
+
+/**
+ * Hover provenance for AI-filled cells: the source document and the
+ * extraction statements with their citations, so the value can be
+ * verified without opening the file. Clicking the card opens the
+ * document preview at the justification, same as the cell's inline
+ * Preview action.
+ */
+export const AICellSourcePopup = ({
+  onOpen,
+  ...source
+}: AICellSourcePopupProps) => (
+  <PreviewCardPopup align="start" className="w-80 p-0">
+    {onOpen ? (
+      <Button
+        className="block w-full"
+        focusRing="inside"
+        onClick={onOpen}
+        variant="plain"
+      >
+        <span className="hover:bg-muted-subtle flex w-full flex-col gap-2 rounded-lg p-3">
+          <AICellSourceContent {...source} />
+        </span>
+      </Button>
+    ) : (
+      <div className="flex w-full flex-col gap-2 rounded-lg p-3 text-start">
+        <AICellSourceContent {...source} />
+      </div>
+    )}
+  </PreviewCardPopup>
+);
+
+type AICellSourceCardProps = PropsWithChildren<
+  AICellSourceContentProps & {
+    /**
+     * Overrides the trigger sizing. Defaults to filling the cell (`w-full
+     * min-w-0`); a verdict dot beside an ASK value passes `shrink-0` so the
+     * card hugs the dot instead of stretching across the merged cell.
+     */
+    triggerClassName?: string;
+  }
+>;
+
+/**
+ * The provenance card of a verdict: its rationale, with no document to open.
+ * The children carry no control (callers keep a cell's flag buttons beside the
+ * card), so the trigger itself is the button keyboard users reach the popup
+ * through. Enter and Space open it; a pointer press dismisses it until the
+ * pointer leaves.
+ */
+export const AICellSourceCard = ({
+  triggerClassName,
+  children,
+  ...source
+}: AICellSourceCardProps) => {
+  const [open, setOpen] = useState(false);
+  const dismissedRef = useRef(false);
 
   return (
-    <PreviewCard onOpenChange={handleOpenChange} open={open}>
+    <PreviewCard
+      onOpenChange={(next) => {
+        if (!next || !dismissedRef.current) {
+          setOpen(next);
+        }
+      }}
+      open={open}
+    >
       <PreviewCardTrigger
         closeDelay={100}
         delay={650}
         render={
-          onOpen === undefined ? (
-            // Static provenance card (verdict rationale): the children carry no
-            // control (callers keep a cell's flag buttons beside the card), so
-            // the trigger itself is the button keyboard users reach the popup
-            // through. Enter and Space open it; a pointer press dismisses it.
-            <Button
-              className={cn(triggerClassName ?? "w-full min-w-0")}
-              focusRing="inside"
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  dismissedRef.current = false;
-                  setOpen(true);
-                }
-              }}
-              onPointerDown={() => {
-                dismissedRef.current = true;
-                setOpen(false);
-              }}
-              onPointerLeave={() => {
+          <Button
+            className={cn(triggerClassName ?? "w-full min-w-0")}
+            focusRing="inside"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
                 dismissedRef.current = false;
-              }}
-              variant="plain"
-            />
-          ) : (
-            <div
-              className={cn(triggerClassName ?? "w-full min-w-0")}
-              onPointerDown={() => {
-                dismissedRef.current = true;
-                setOpen(false);
-              }}
-              onPointerLeave={() => {
-                dismissedRef.current = false;
-              }}
-            />
-          )
+                setOpen(true);
+              }
+            }}
+            onPointerDown={() => {
+              dismissedRef.current = true;
+              setOpen(false);
+            }}
+            onPointerLeave={() => {
+              dismissedRef.current = false;
+            }}
+            variant="plain"
+          />
         }
       >
         {children}
       </PreviewCardTrigger>
-      <PreviewCardPopup align="start" className="w-80 p-0">
-        {onOpen ? (
-          <Button
-            className="block w-full"
-            focusRing="inside"
-            onClick={onOpen}
-            variant="plain"
-          >
-            <span className="hover:bg-muted-subtle flex w-full flex-col gap-2 rounded-lg p-3">
-              {cardContent}
-            </span>
-          </Button>
-        ) : (
-          <div className="flex w-full flex-col gap-2 rounded-lg p-3 text-start">
-            {cardContent}
-          </div>
-        )}
-      </PreviewCardPopup>
+      <AICellSourcePopup {...source} />
     </PreviewCard>
   );
 };

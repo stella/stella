@@ -98,3 +98,48 @@ describe("buildPgFtsSearchSql", () => {
     ]);
   });
 });
+
+test("the full text predicate uses the same spacing as the indexed passage", () => {
+  const dialect = new PgDialect();
+  const compiled = dialect.sqlToQuery(
+    buildPgFtsSearchSql({
+      configs,
+      query: "Osoby A B C D oraz   p r á v a   stron",
+      refs,
+    }).predicate,
+  );
+  expect(compiled.params).toContain("Osoby A B C D oraz práva stron");
+  const phrase = dialect.sqlToQuery(
+    buildPgFtsSearchSql({ configs, query: '"D E C I S Ã O"', refs }).predicate,
+  );
+  expect(phrase.params).toContain('"DECISÃO"');
+});
+
+test("the full text predicate also accepts the printed phrase", () => {
+  const dialect = new PgDialect();
+  for (const match of ["any", "all"] as const) {
+    const { params } = dialect.sqlToQuery(
+      buildPgFtsSearchSql({ configs, match, query: '"x y z q"', refs })
+        .predicate,
+    );
+    expect(params).toContain(match === "all" ? '"x y z q"' : "x y z q");
+    expect(params).toContain(match === "all" ? '"xyzq"' : "xyzq");
+  }
+});
+
+test("coverage and per-word reporting evaluate the printed reading too", () => {
+  const dialect = new PgDialect();
+  const search = buildPgFtsSearchSql({
+    configs,
+    match: "any",
+    query: "x y z q",
+    refs,
+  });
+  for (const statement of [search.coverage, search.termMatches]) {
+    const { params } = dialect.sqlToQuery(statement);
+    expect(params).toContain("xyzq");
+    for (const letter of "xyzq") {
+      expect(params).toContain(letter);
+    }
+  }
+});

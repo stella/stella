@@ -120,6 +120,13 @@ const { INSPECTOR_FOCUS_INTENT } =
   await import("@/components/inspector/inspector-store-types");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { useInspectorCommandStore } =
+  await import("@/components/inspector/inspector-command-store");
+const { FILE_CHAT_DRAFT_DELIVERY } =
+  await import("@/components/inspector/inspector-store-types");
+const { composerText } = await import("@/components/chat-editor-source");
+const { PDF_SELECTION_CHAT, PdfSelectionToolbar } =
+  await import("@/components/pdf/pdf-selection-toolbar");
 const { SKILL_BUILDER_SKILL_NAME } =
   await import("@/features/chat/thread-active-skill-store");
 const { TemplateStudioChat } =
@@ -293,6 +300,10 @@ type ServeOptions = {
   newThreadRead?: Promise<ThreadResponse>;
   /** How the server answers a posted turn; it takes none unless told to. */
   answerTurn?: () => Promise<Response> | undefined;
+  /** What to ask next, under the chat's answer. */
+  followUps?: readonly string[];
+  /** The chat another session stored first for an open file. */
+  fileThreadStoredElsewhere?: string;
 };
 
 const serve = ({
@@ -302,6 +313,8 @@ const serve = ({
   ai = aiAvailableResponse(),
   newThreadRead,
   answerTurn = () => undefined,
+  followUps,
+  fileThreadStoredElsewhere,
 }: ServeOptions) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -346,6 +359,19 @@ const serve = ({
         (await availability()) === "read"
       ) {
         return Response.json(ai);
+      }
+      if (followUps !== undefined && pathname.endsWith("/suggested-prompts")) {
+        return Response.json({ prompts: followUps });
+      }
+      if (
+        fileThreadStoredElsewhere !== undefined &&
+        pathname.endsWith("/file-thread")
+      ) {
+        return Response.json(
+          request.method === "GET"
+            ? { ...newThread(), filePropertyId: null, threadId: null }
+            : { ...storedThread(false), threadId: fileThreadStoredElsewhere },
+        );
       }
       if (pathname.endsWith("/chat/template-thread/rotate")) {
         return Response.json({ threadId: NEXT_THREAD_ID });
@@ -401,6 +427,7 @@ afterEach(() => {
   claimQueuedChatSend(threadRef);
   settleQueuedChatSend(threadRef, "sent");
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
+  useInspectorCommandStore.setState({ pendingFileChatDraft: null });
   globalThis.fetch = previousFetch;
 });
 afterAll(async () => {
@@ -997,10 +1024,13 @@ test.each(
         testing.screen.queryByText(messages.chat.sendDraftRefused),
       ).toBeNull();
     } else {
-      const expected =
-        refusal === "offline" || refusal === "server"
-          ? messages.chat.sendDraftUnknown
-          : messages.chat.sendDraftLimit;
+      const expected = {
+        offline: messages.chat.sendDraftUnknown,
+        server: messages.chat.sendDraftUnknown,
+        "changed chat": messages.chat.sendDraftRefused,
+        "plan limit": messages.chat.sendDraftLimit,
+        "usage limit": messages.chat.sendDraftLimit,
+      }[refusal];
       const notice = await testing.screen.findByText(expected);
       expect(notice.getAttribute("role")).toBe("status");
       expect(
@@ -1220,6 +1250,272 @@ test("an uncertain Ask in chat leaves the composer's own draft alone", async () 
   expect(testing.screen.getByRole("textbox").textContent).toContain(
     NEXT_QUESTION,
   );
+});
+
+/** How the server meets a prompt a button sends, and the message before it. */
+const PROMPT_SENDS = [
+  { meeting: "it is taken", another: null, own: "taken" },
+  { meeting: "it is refused", another: null, own: "refused" },
+  {
+    meeting: "another message is being sent, and taken",
+    another: "taken",
+    own: "taken",
+  },
+  {
+    meeting: "another message is being sent, and refused",
+    another: "refused",
+    own: "taken",
+  },
+] as const;
+const PASSAGE_PROMPT_SURFACES = COMMAND_SURFACES.filter(
+  ({ surface }) => surface !== "the chat page",
+);
+
+test.each(
+  PASSAGE_PROMPT_SURFACES.flatMap((surface) =>
+    PROMPT_SENDS.map((send) => ({ ...surface, ...send })),
+  ),
+)(
+  "$surface keeps the words and the file in its box when a button sends a prompt and $meeting",
+  async ({ element, another, own }) => {
+    const answer = (meeting: "taken" | "refused") =>
+      meeting === "taken"
+        ? answered()
+        : Response.json({ message: "Not allowed" }, { status: 403 });
+    const first = Promise.withResolvers<Response>();
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      answerTurn: async () =>
+        await (another !== null && turns.length === 1
+          ? first.promise
+          : Promise.resolve(answer(own))),
+    });
+    await openSurface(element);
+    if (another !== null) {
+      await write(QUESTION);
+      await pressWhenEnabled(() =>
+        testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+      await testing.waitFor(() => expect(turns).toHaveLength(1));
+    }
+    await write("My own words");
+    await attachLease();
+
+    queueChatSend(threadRef, `<p>${NEXT_QUESTION}</p>`);
+    if (another !== null) {
+      first.resolve(answer(another));
+    }
+    await testing.waitFor(() =>
+      expect(JSON.stringify([...turns, ...queuedMessages])).toContain(
+        NEXT_QUESTION,
+      ),
+    );
+    await testing.waitFor(() =>
+      expect(queuedChatSendStatus(threadRef)).toBe(
+        own === "refused" ? "refused" : undefined,
+      ),
+    );
+
+    const sent = [...turns, ...queuedMessages].map((message) =>
+      JSON.stringify(message),
+    );
+    const prompt = sent.find((message) => message.includes(NEXT_QUESTION));
+    expect(prompt).not.toContain("My own words");
+    expect(prompt).not.toContain("lease.txt");
+    const draft = useChatDraftStore
+      .getState()
+      .getDraft(getChatThreadKey(threadRef));
+    expect(draft?.attachments).toHaveLength(1);
+    const box = testing.screen
+      .getAllByRole("textbox")
+      .find((textbox) => "editor" in textbox);
+    expect(box?.textContent).toContain("My own words");
+    expect(testing.screen.getAllByText("lease.txt").length).toBeGreaterThan(0);
+  },
+);
+
+const FILE_MATTER_ID = "00000000-0000-7000-8000-0000000000a2";
+const FILE_FIELD_ID = "00000000-0000-7000-8000-0000000000f1";
+const PASSAGE = "The seller shall deliver the goods.";
+const OWN_WORDS = "My own words";
+
+/** A matter's PDF with its selection bar and its chat. */
+const PdfWithChat = ({ chatThreadId }: { chatThreadId?: typeof THREAD_ID }) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  return (
+    <DockedChatStackProvider>
+      <div ref={rootRef}>
+        <div data-page-id="page-a">
+          <div data-text-layer="page-a">
+            <span>{PASSAGE}</span>
+          </div>
+        </div>
+      </div>
+      <PdfSelectionToolbar
+        chat={PDF_SELECTION_CHAT.fileChat}
+        citedDocument={{
+          fileFieldId: FILE_FIELD_ID,
+          name: "Lease.pdf",
+          reference: null,
+        }}
+        pageNumberOf={() => 1}
+        rootRef={rootRef}
+      />
+      <FileChatOverlay
+        activeFile={{
+          entityId: "00000000-0000-7000-8000-0000000000f2",
+          fileFieldId: FILE_FIELD_ID,
+          fileName: "Lease.pdf",
+        }}
+        {...(chatThreadId === undefined ? {} : { chatThreadId })}
+        draftPersistence={{ status: "idle" }}
+        onNewThread={() => undefined}
+        workspaceId={FILE_MATTER_ID}
+      />
+    </DockedChatStackProvider>
+  );
+};
+
+const pressExplain = async () => {
+  const words = testing.screen.getByText(PASSAGE);
+  const range = document.createRange();
+  range.selectNodeContents(words);
+  const rect = new DOMRect(20, 40, 120, 20);
+  spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600),
+  );
+  Object.defineProperty(range, "getClientRects", { value: () => [rect] });
+  document.getSelection()?.removeAllRanges();
+  document.getSelection()?.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", {
+      name: messages.readerAnswers.explain,
+    }),
+  );
+};
+
+const boxText = () =>
+  testing.screen
+    .queryAllByRole("textbox")
+    .find((textbox) => "editor" in textbox)?.textContent ?? "";
+
+const sentMessages = () =>
+  [...turns, ...queuedMessages].map((message) => JSON.stringify(message));
+
+/** Only the prompt went out; the box still has what the person put there. */
+const expectSentAlone = async (prompt: string) => {
+  await testing.waitFor(() =>
+    expect(sentMessages().some((sent) => sent.includes(prompt))).toBe(true),
+  );
+  expect(sentMessages()).toHaveLength(1);
+  expect(sentMessages().at(0)).not.toContain(OWN_WORDS);
+  expect(sentMessages().at(0)).not.toContain("lease.txt");
+  expect(boxText()).toBe(OWN_WORDS);
+  expect(testing.screen.queryAllByText("lease.txt").length).toBeGreaterThan(0);
+};
+
+test.each(COMMAND_SURFACES)(
+  "a follow-up on $surface goes out alone, beside the words and the file in the box",
+  async ({ element }) => {
+    const followUp = "What about the annex?";
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      answerTurn: async () => await Promise.resolve(answered()),
+      followUps: [followUp],
+    });
+    await openSurface(element);
+    await testing.waitFor(() => {
+      const reopen = reopenButton();
+      if (reopen !== null) {
+        testing.fireEvent.click(reopen);
+      }
+      expect(testing.screen.queryAllByText(followUp).length).toBe(1);
+    });
+    await write(OWN_WORDS);
+    await attachLease();
+    await testing.waitFor(() =>
+      expect(
+        isDisabledControl(
+          testing.screen.getByRole("button", {
+            name: messages.chat.sendPrompt,
+          }),
+        ),
+      ).toBe(false),
+    );
+    testing.fireEvent.click(testing.screen.getByText(followUp));
+
+    await expectSentAlone(followUp);
+  },
+);
+
+test("Explain on a PDF sends the passage alone, beside the words and the file in the box", async () => {
+  serve({
+    thread: { type: "stored", usedAnonymization: false },
+    answerTurn: async () => await Promise.resolve(answered()),
+  });
+  await openSurface(
+    () => <PdfWithChat chatThreadId={THREAD_ID} />,
+    FILE_MATTER_ID,
+  );
+  await write(OWN_WORDS);
+  await attachLease();
+  await pressExplain();
+
+  await expectSentAlone(PASSAGE);
+});
+
+test("Explain on a PDF whose chat another session stored first keeps everything in that chat's box", async () => {
+  serve({
+    thread: { type: "stored", usedAnonymization: false },
+    fileThreadStoredElsewhere: NEXT_THREAD_ID,
+  });
+  await openSurface(() => <PdfWithChat />, FILE_MATTER_ID);
+  await write(OWN_WORDS);
+  await attachLease();
+  await pressExplain();
+
+  await testing.waitFor(() => {
+    expect(Object.keys(useChatDraftStore.getState().draftsByThreadKey)).toEqual(
+      [
+        getChatThreadKey({
+          scope: "workspace",
+          threadId: NEXT_THREAD_ID,
+          workspaceId: FILE_MATTER_ID,
+        }),
+      ],
+    );
+    expect(boxText()).toMatch(new RegExp(`${PASSAGE}.*${OWN_WORDS}$`, "u"));
+    expect(testing.screen.queryAllByText("lease.txt").length).toBeGreaterThan(
+      0,
+    );
+  });
+  expect(sentMessages()).toEqual([]);
+});
+
+test("a playbook's Ask in chat joins the words and the file in the box", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  await openSurface(
+    () => <PdfWithChat chatThreadId={THREAD_ID} />,
+    FILE_MATTER_ID,
+  );
+  await write(OWN_WORDS);
+  await attachLease();
+  // What the playbook's card asks of the open document's chat.
+  useInspectorCommandStore.getState().requestFileChatDraft({
+    fileFieldId: FILE_FIELD_ID,
+    handoff: {
+      type: "prose",
+      delivery: FILE_CHAT_DRAFT_DELIVERY.draft,
+      markdown: composerText("The cap is missing."),
+    },
+  });
+
+  await testing.waitFor(() =>
+    expect(boxText()).toBe(`${OWN_WORDS}The cap is missing.`),
+  );
+  expect(testing.screen.queryAllByText("lease.txt").length).toBeGreaterThan(0);
+  expect(sentMessages()).toEqual([]);
 });
 
 test.each(PANELS)(

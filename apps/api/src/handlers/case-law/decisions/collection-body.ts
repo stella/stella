@@ -226,9 +226,10 @@ export const canonicalCollectionBodyContextOf = ({
   } as const;
 };
 
-type CollectionBodyReadOptions = CollectionPublicationReadOptions & {
+type CollectionBodyReadOptions = {
+  decisionId: SafeId<"caseLawDecision">;
   identity: CollectionIdentity;
-  selection?: CollectionSelection;
+  selection: CollectionSelection;
 };
 
 type LoadedCollectionSnapshot = LoadedCollectionPublication & {
@@ -290,15 +291,15 @@ const loadCollectionSnapshots = async ({
   return { status: "loaded", publications: loaded } as const;
 };
 
-/** Only retained, exact-owned objects are read; no publisher access or writes. */
+/**
+ * Only retained, exact-owned objects are read; no publisher access or writes.
+ * The caller reads the selection, so no transaction is open while the store answers.
+ */
 export const readCollectionBody = async ({
-  tx,
   decisionId,
   identity,
-  selection,
+  selection: selected,
 }: CollectionBodyReadOptions) => {
-  const selected =
-    selection ?? (await readCollectionPublications({ tx, decisionId }));
   if (selected.decisionId !== decisionId) {
     return { status: "unavailable" } as const;
   }

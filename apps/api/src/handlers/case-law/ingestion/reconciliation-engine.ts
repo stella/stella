@@ -34,6 +34,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   min,
   notInArray,
   or,
@@ -121,6 +122,13 @@ import {
 import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-isir-proceeding-removal";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  createDocxBrakeTickBudget,
+  DOCX_BRAKE_ADAPTER_KEYS,
+  type DocxBrakeTickBudget,
+  type ReconciliationDocxBrakeScope,
+  withReconciliationDocxBrakeScope,
+} from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
 import {
   isHeldPublisherPartDeferral,
   withPublisherPartSource,
@@ -269,6 +277,7 @@ import {
 } from "@/api/lib/legal-search/reconciliation-payload";
 import {
   closeLegacyAnnualItems,
+  countParserBrakeHeldByReason,
   countTrackedReconciliationItems,
   deferParkedSliceRetries,
   hasLegacyAnnualItems,
@@ -280,6 +289,7 @@ import {
   owedReconciliationBatches,
   parkReconciliationItem,
   type ParkReconciliationItemResult,
+  type ParserBrakeState,
   pruneUnlistedReconciliationItems,
   RECONCILIATION_PART_RETRY,
   recordOwedReconciliationItems,
@@ -290,6 +300,7 @@ import {
   retiresReportedRecord,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -1630,20 +1641,26 @@ type SelectLedgerBoundsOptions = {
   tipStart: string;
 };
 
+type LedgerBounds = {
+  /** The oldest slice with a row, at or above the floor. */
+  oldest: string | null;
+  /** The newest one below the tip window. */
+  newestBelowTips: string | null;
+  /** How many slices below the tip window have a row. */
+  belowTips: number;
+};
+
 /**
- * The oldest slice at or above the floor that this source has a ledger row
- * for, and the newest one below the tip window.
- *
- * The historical sweep fills downward from the oldest, so it is the sweep's
- * frontier: the slice below it is the newest one never surveyed. Nothing else
- * writes below the frontier, so the sweep cannot skip a slice and call the
- * source surveyed. The slices between the newest and the tip window passed
- * through the window while no turn ran; the plan records them owed.
+ * Where this source's ledger rows lie. The slices between the newest and the
+ * tip window passed through the window while no turn ran; the plan records
+ * them owed. What lies between the oldest and the newest is the sweep's to
+ * check: see `selectSweepSlice`.
  */
 const selectLedgerBounds = async (
   scopedDb: ScopedDb,
   { fromSlice, sourceId, tipStart }: SelectLedgerBoundsOptions,
-): Promise<{ oldest: string | null; newestBelowTips: string | null }> => {
+): Promise<LedgerBounds> => {
+  const belowTips = sql`${caseLawCoverageSlices.slice} < ${tipStart}`;
   const row = (
     await scopedDb(
       async (tx) =>
@@ -1652,7 +1669,8 @@ const selectLedgerBounds = async (
             oldest: min(caseLawCoverageSlices.slice),
             newestBelowTips: sql<
               string | null
-            >`max(${caseLawCoverageSlices.slice}) filter (where ${caseLawCoverageSlices.slice} < ${tipStart})`,
+            >`max(${caseLawCoverageSlices.slice}) filter (where ${belowTips})`,
+            belowTips: sql<number>`(count(*) filter (where ${belowTips}))::int`,
           })
           .from(caseLawCoverageSlices)
           .where(
@@ -1667,7 +1685,68 @@ const selectLedgerBounds = async (
   return {
     oldest: row?.oldest ?? null,
     newestBelowTips: row?.newestBelowTips ?? null,
+    belowTips: row?.belowTips ?? 0,
   };
+};
+
+type SelectSweepSliceOptions = {
+  bounds: LedgerBounds;
+  reconciliation: SourceReconciliation;
+  sourceId: SafeId<"caseLawSource">;
+  tipStart: string;
+};
+
+/**
+ * The sweep's frontier: the newest slice below the tip window that was never
+ * surveyed.
+ *
+ * The sweep fills downward, so that is the slice below the oldest row as long
+ * as every slice above it has one. A crawl records a slice it could not read
+ * wherever it lies, which can be far below everything the sweep has reached;
+ * the slices above such a row are still to be surveyed. The rows are read
+ * only when their number is not that of the walk.
+ */
+const selectSweepSlice = async (
+  scopedDb: ScopedDb,
+  { bounds, reconciliation, sourceId, tipStart }: SelectSweepSliceOptions,
+): Promise<string | null> => {
+  const { belowTips, newestBelowTips, oldest } = bounds;
+  if (oldest === null || newestBelowTips === null) {
+    return reconciliation.previousSlice(tipStart);
+  }
+  // One slice lists the whole source, so nothing is missing beside it.
+  if (reconciliation.wholeSource !== undefined) {
+    return reconciliation.previousSlice(oldest);
+  }
+  const reached: string[] = [];
+  for (
+    let slice: string | null = newestBelowTips;
+    slice !== null && slice >= oldest;
+    slice = reconciliation.previousSlice(slice)
+  ) {
+    reached.push(slice);
+  }
+  if (reached.length !== belowTips) {
+    const rows = await scopedDb(
+      async (tx) =>
+        await tx
+          .select({ slice: caseLawCoverageSlices.slice })
+          .from(caseLawCoverageSlices)
+          .where(
+            and(
+              eq(caseLawCoverageSlices.sourceId, sourceId),
+              gte(caseLawCoverageSlices.slice, oldest),
+              lte(caseLawCoverageSlices.slice, newestBelowTips),
+            ),
+          ),
+    );
+    const recorded = new Set(rows.map(({ slice }) => slice));
+    const missing = reached.find((slice) => !recorded.has(slice));
+    if (missing !== undefined) {
+      return missing;
+    }
+  }
+  return reconciliation.previousSlice(oldest);
 };
 
 /** Owed slices recorded per transaction. */
@@ -1807,6 +1886,7 @@ type IngestItemOptions = {
   isolatedPart?: CanaryPublisherPart | undefined;
   turn: ReconciliationTurn;
   observeFailureInSample?: ((error: unknown) => void) | undefined;
+  docxBrakeTickBudget: DocxBrakeTickBudget;
 };
 
 const beforeReconciliationMark = async (
@@ -1976,6 +2056,7 @@ const parkListedItem = async (
     unsettledPart?: CanaryPublisherPart | undefined;
     waitingOnPartHold?: string | undefined;
   },
+  parserBrake?: ParserBrakeState | null,
 ): Promise<void> => {
   if (failureDisposition === "hold") {
     summary.failed += 1;
@@ -1992,6 +2073,7 @@ const parkListedItem = async (
     payload: item.payload,
     errorTag: tag,
     ...partRetry,
+    parserBrake,
     now,
     listingObservedAt,
   });
@@ -2093,11 +2175,42 @@ const failListedItem = async (
   options: IngestItemOptions,
   error: unknown,
   refused?: true,
+  parserBrake?: ParserBrakeState,
 ) => {
   const { signal, summary, adapterKey, slice, item, failureDisposition } =
     options;
   if (signal.aborted || holdsOnRefusal(options, error)) {
     throw error;
+  }
+  // Real DOCX worker busy / tick budget reached is transient capacity, not a
+  // fault of the decision: ensure an untracked item is recorded as owed
+  // (insert-only, zero attempts spent; existing rows stay untouched), mark the
+  // tick busy so no further publisher downloads run, and defer.
+  // An "aborted" refusal from ITEM_FETCH_TIMEOUT_MS (shutdown signal not
+  // aborted) falls through to normal parking with attempts + 1 and backoff.
+  if (
+    WorkRefusal.is(error) &&
+    error.pool === "docx-light" &&
+    error.reason === "busy"
+  ) {
+    options.docxBrakeTickBudget.busy = true;
+    if (failureDisposition !== "hold") {
+      await beforeReconciliationMark(options.lease, options.turn);
+      await options.lease.fencedDb(
+        async (tx) =>
+          await recordOwedReconciliationItems(tx, {
+            sourceId: options.sourceId,
+            slice,
+            items: [{ identityKey: item.identityKey, payload: item.payload }],
+            now: options.now,
+            listingObservedAt: options.listingObservedAt ?? options.now,
+            revisionOf: options.reconciliation.revisionOf,
+            revisionCompatibility: options.reconciliation.revisionCompatibility,
+          }),
+      );
+    }
+    summary.deferred += 1;
+    return;
   }
   summary.failed += 1;
   reportItemFailure({
@@ -2111,6 +2224,8 @@ const failListedItem = async (
     await parkListedItem(
       options,
       refused ? PUBLISHER_REFUSAL_REASON : errorTag(error),
+      undefined,
+      parserBrake,
     );
   }
 };
@@ -2316,6 +2431,14 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     turn,
   } = options;
   const observation: { refused?: true } = {};
+  const brakeScope: ReconciliationDocxBrakeScope = {
+    db: lease.fencedDb,
+    sourceId,
+    leaseToken: lease.leaseToken,
+    identityKey: item.identityKey,
+    now: () => now,
+    tickBudget: options.docxBrakeTickBudget,
+  };
   const park = async (tag: string) => await parkListedItem(options, tag);
 
   try {
@@ -2324,10 +2447,17 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     signal.throwIfAborted();
     turn.enter("building", ITEM_FETCH_TIMEOUT_MS);
     const build = async () =>
-      await buildDecision(
-        item.payload,
-        AbortSignal.any([signal, AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS)]),
-        observation,
+      await withReconciliationDocxBrakeScope(
+        brakeScope,
+        async () =>
+          await buildDecision(
+            item.payload,
+            AbortSignal.any([
+              signal,
+              AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS),
+            ]),
+            observation,
+          ),
       );
     const built =
       reconciliation.deferredParts === true
@@ -2482,7 +2612,12 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       }
     }
   } catch (error) {
-    await failListedItem(options, error, observation.refused);
+    await failListedItem(
+      options,
+      error,
+      observation.refused,
+      brakeScope.lastBrakeFailure,
+    );
   }
 };
 
@@ -3038,6 +3173,18 @@ const listSliceForReconciliation = async ({
   });
 };
 
+const provesPublisherCount = ({
+  keyed,
+  listed,
+  publisherCount,
+  repeatedAcrossPages,
+}: ListedSlice): boolean => {
+  if (repeatedAcrossPages) {
+    return publisherCount !== undefined && keyed.size >= publisherCount;
+  }
+  return publisherCount === undefined || listed >= publisherCount;
+};
+
 const settleListedSlice = async ({
   publisherScope,
   adapterKey,
@@ -3090,14 +3237,16 @@ const settleListedSlice = async ({
   turn.enter("settling", settlementBudgetMs(publicationTurnStartedAt));
   // Only a complete identity listing can prove withdrawal. A stand-in or
   // short enumeration can reach settlement, but leaves ownership intact.
-  // Publisher counts may include repeats, so compare them with the raw list.
+  // Publisher counts may include repeats, so compare them with the raw list. A
+  // repeat on a later page may be one of those too, or stand in the raw count
+  // for an entry the pages skipped. Nothing tells the two apart, so only the
+  // distinct identities prove such a list.
   // When absence is proved, prune in bounded batches before storing coverage.
   let pruned = 0;
   const canProveAbsence =
     listing.standIn !== true &&
     listing.unidentifiable === 0 &&
-    (listing.publisherCount === undefined ||
-      listing.listed >= listing.publisherCount);
+    provesPublisherCount(listing);
   let batchRemoved = canProveAbsence ? PRUNE_ROW_LIMIT : 0;
   while (batchRemoved === PRUNE_ROW_LIMIT) {
     await lease.beforeDatabaseMark();
@@ -3738,6 +3887,9 @@ type RecheckTextlessHeldOptions = Pick<
   turn: ReconciliationTurn;
 };
 
+const isDocxBrakeTickExhausted = (budget: DocxBrakeTickBudget): boolean =>
+  budget.busy || budget.used >= budget.max;
+
 const recheckTextlessHeldRows = async ({
   admitOwedBatch,
   adapterKey,
@@ -3799,9 +3951,15 @@ const recheckTextlessHeldRows = async ({
   const rows = candidates.filter(({ id }) => claims.has(id));
   /** The claimed rows a governor hold left untried. */
   let untried: typeof rows = [];
+  const docxBrakeTickBudget = createDocxBrakeTickBudget();
   for (const [index, row] of rows.entries()) {
     turn.progress(index === 0 ? undefined : "item");
     signal.throwIfAborted();
+    if (isDocxBrakeTickExhausted(docxBrakeTickBudget)) {
+      untried = rows.slice(index);
+      summary.deferred += untried.length;
+      break;
+    }
     if (index > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
@@ -3916,6 +4074,7 @@ const recheckTextlessHeldRows = async ({
         await recheck.buildDecisionFromStored(stored, buildSignal),
       failureDisposition: "hold",
       signal,
+      docxBrakeTickBudget,
     });
     const held = await ingestion.catch(
       async (error: unknown) => await holdOnRefusal(error, identityKey),
@@ -4279,8 +4438,13 @@ const runParkedRetryBatch = async ({
   const sample = initialReconciliationFailures(
     REPEATED_INTERNAL_FAILURE_SAMPLE_SIZE,
   );
+  const docxBrakeTickBudget = createDocxBrakeTickBudget();
   for (const [index, cached] of outstanding.entries()) {
     signal.throwIfAborted();
+    if (isDocxBrakeTickExhausted(docxBrakeTickBudget)) {
+      summary.deferred += outstanding.length - index;
+      break;
+    }
     const itemWholeSource =
       wholeSource?.slice === cached.slice ? wholeSource : undefined;
     if (itemWholeSource !== undefined && wholeSourceSpent) {
@@ -4400,6 +4564,7 @@ const runParkedRetryBatch = async ({
       wholeSource: itemWholeSource,
       isolatedPart: isolatedParts.get(item.identityKey),
       observeFailureInSample: sample.observe,
+      docxBrakeTickBudget,
     });
     if (ingested === true) {
       // The refused item itself is parked on the retry schedule (counted
@@ -4420,6 +4585,38 @@ const runParkedRetryBatch = async ({
     }
   }
   return Result.ok(summary);
+};
+
+const lastReportedBrakeHeldTotal = new Map<SafeId<"caseLawSource">, number>();
+
+const reportDocxBrakeHeldCensus = async ({
+  scopedDb,
+  sourceId,
+  adapterKey,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  adapterKey: string;
+}): Promise<void> => {
+  if (!DOCX_BRAKE_ADAPTER_KEYS.has(adapterKey)) {
+    return;
+  }
+  const heldByBrake = await countParserBrakeHeldByReason(scopedDb, sourceId);
+  const total = Object.values(heldByBrake).reduce(
+    (sum, entry) => sum + entry.count,
+    0,
+  );
+  const previous = lastReportedBrakeHeldTotal.get(sourceId) ?? 0;
+  lastReportedBrakeHeldTotal.set(sourceId, total);
+  if (total === 0) {
+    return;
+  }
+  const fields = { sourceId, adapterKey, total, byReason: heldByBrake };
+  if (total > previous) {
+    logger.warn("case_law.reconciliation.parser_brake_held", fields);
+  } else {
+    logger.info("case_law.reconciliation.parser_brake_held", fields);
+  }
 };
 
 /**
@@ -4457,6 +4654,7 @@ const retryParkedItems = async (
     onlySlice: resumed?.slice,
     publicationOnly: adapterKey === ADAPTER_KEYS.CZ_US,
   });
+  await reportDocxBrakeHeldCensus({ scopedDb, sourceId, adapterKey });
   turn.progress();
   summary.keyable = due.length;
   // The runner deadline reserves one whole listing. Pick the oldest due
@@ -5613,12 +5811,15 @@ const planLegacyReconciliationUnit = async ({
   }
   turn.progress();
 
-  // The sweep frontier: the oldest slice with any row, bounded above by the
-  // tip window's own start so a source with only tip rows still sweeps.
-  const frontier =
-    ledgerBounds.oldest === null || ledgerBounds.oldest > tipStart
-      ? tipStart
-      : ledgerBounds.oldest;
+  const sweepSlice = await selectSweepSlice(scopedDb, {
+    bounds: ledgerBounds,
+    reconciliation,
+    sourceId,
+    tipStart,
+  });
+  if (isSignalAborted(signal)) {
+    return null;
+  }
   // Every slice that passed through the tip window while no turn ran, however
   // many: the leased unit records them all before any tip. The whole-source
   // slice keeps its own first-listing marker instead.
@@ -5658,7 +5859,7 @@ const planLegacyReconciliationUnit = async ({
       gap[0] === undefined
         ? failedCandidate
         : { slice: gap[0], checkedAt: SLICE_NEVER_READ_AT },
-    sweepSlice: reconciliation.previousSlice(frontier),
+    sweepSlice,
     recheckCandidate,
     slicesHeldForRetry: new Set(
       wholeSourceLedger?.documentRequestsLeft === 0

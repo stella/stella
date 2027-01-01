@@ -12,7 +12,7 @@ import {
   useDocxFitZoom,
   useDocxWheelZoom,
 } from "@/components/docx-preview-zoom";
-import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 
 const ReadOnlyDocxViewer = framePart(
   async () => {
@@ -20,7 +20,7 @@ const ReadOnlyDocxViewer = framePart(
     return { default: m.DocxEditor };
   },
   "inline",
-  () => <DocxLoadingShell />,
+  () => <DocxLoadingSheet />,
 );
 
 /**

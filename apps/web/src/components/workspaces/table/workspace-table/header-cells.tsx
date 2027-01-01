@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { useRef } from "react";
 
 import { disableNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/disable-native-drag-preview";
-import { flexRender } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -11,6 +10,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { GripVerticalIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import type { SelectAllState } from "@/components/workspaces/table/select-all.logic";
 import type {
   TableHeader,
@@ -97,7 +97,7 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
         />
       );
   } else if (!header.isPlaceholder) {
-    headerContent = flexRender(
+    headerContent = drawColumnPart(
       header.column.columnDef.header,
       header.getContext(),
     );

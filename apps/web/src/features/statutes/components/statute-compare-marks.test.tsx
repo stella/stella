@@ -247,6 +247,7 @@ describe("reader marks", () => {
     const html = renderWithIntl(
       <InlineContent
         activeMatchIndex={0}
+        storedBlock={undefined}
         inlines={[{ type: "text", text: "old new found" }]}
         pieceId="p"
         ranges={[

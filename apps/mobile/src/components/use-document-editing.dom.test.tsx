@@ -24,11 +24,15 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 type AlertButton = { text: string; onPress?: () => void };
 
 /** What the person was told, with the buttons under it. */
-const alerts: { message: string; buttons: AlertButton[] }[] = [];
+const alerts: {
+  message: string;
+  detail: string | undefined;
+  buttons: AlertButton[];
+}[] = [];
 void mock.module("react-native", () => ({
   Alert: {
-    alert: (message: string, _detail?: string, buttons: AlertButton[] = []) => {
-      alerts.push({ message, buttons });
+    alert: (message: string, detail?: string, buttons: AlertButton[] = []) => {
+      alerts.push({ message, detail, buttons });
     },
   },
   AppState: {
@@ -126,6 +130,29 @@ const Screen = ({ ref }: { ref: Ref<Editing> }) => {
   return null;
 };
 
+/** The screen of a document, once its edit was asked for and answered. */
+const requestEditing = async () => {
+  const screen: { current: Editing | null } = { current: null };
+  const root = createRoot(document.createElement("div"));
+  unmount = async () => {
+    await act(async () => {
+      root.unmount();
+    });
+  };
+  await act(async () => {
+    root.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <Screen ref={screen} />
+      </IntlProvider>,
+    );
+  });
+  const editing = () => screen.current ?? panic("The screen did not render");
+  await act(async () => {
+    editing().requestEdit();
+  });
+  return editing;
+};
+
 /**
  * A document being edited on the phone, until the server ends the edit.
  * `answer` replies to a save or a finish.
@@ -170,24 +197,7 @@ const openEditing = async (answer: (action: string) => Response = ended) => {
     { preconnect: () => undefined },
   );
 
-  const screen: { current: Editing | null } = { current: null };
-  const root = createRoot(document.createElement("div"));
-  unmount = async () => {
-    await act(async () => {
-      root.unmount();
-    });
-  };
-  await act(async () => {
-    root.render(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <Screen ref={screen} />
-      </IntlProvider>,
-    );
-  });
-  const editing = () => screen.current ?? panic("The screen did not render");
-  await act(async () => {
-    editing().requestEdit();
-  });
+  const editing = await requestEditing();
   expect(editing().canEdit).toBe(true);
   return {
     editing,
@@ -345,4 +355,47 @@ test("a version that finds the storage full leaves a stored draft that can be ed
   act(() => editing().editDirty(1));
   expect(await save()).toBe(true);
   expect(sent).toEqual(["open", "checkpoint", "finalize", "checkpoint"]);
+});
+
+const readOnly = (status: number) =>
+  Response.json(
+    { code: "entity_read_only", message: "Read-only." },
+    { status },
+  );
+
+test("a document that opens for reading only is said to be so, and stays in view", async () => {
+  globalThis.fetch = Object.assign(async () => readOnly(422), {
+    preconnect: () => undefined,
+  });
+  const editing = await requestEditing();
+  expect(alerts.map(({ message }) => message)).toEqual([edit.readOnly]);
+  expect(editing()).toMatchObject({
+    canEdit: false,
+    phase: { status: "viewing" },
+  });
+});
+
+test("an edit whose document opens for reading only ends with Done", async () => {
+  const opened = await openEditing((action) =>
+    action === "checkpoint" ? Response.json({}) : readOnly(409),
+  );
+  const { editing, sent } = opened;
+  const { revision } = editing();
+  act(() => editing().editDirty(1));
+  expect(await finishWith(opened, () => editing().requestFinish())).toEqual({
+    isStored: true,
+    message: edit.readOnly,
+    buttons: [],
+  });
+  // The phone lists no drafts, so the message names the place that does.
+  expect(alerts.at(-1)?.detail).toBe(
+    "Your changes are kept as a draft. You can download them on the web for 30 days, under Saved drafts in this matter.",
+  );
+  expect(editing()).toMatchObject({
+    canEdit: false,
+    phase: { status: "viewing" },
+    // The viewer loads the document again.
+    revision: revision + 1,
+  });
+  expect(sent).toEqual(["open", "checkpoint", "finalize"]);
 });

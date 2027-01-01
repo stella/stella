@@ -37,6 +37,7 @@ import {
 } from "@/api/lib/account-export/archive";
 import { readAccountExportAnnotationPage } from "@/api/lib/account-export/owner-read";
 import {
+  countLeftOutChatContent,
   exportAccountFiles,
   exportAccountRows,
 } from "@/api/lib/account-export/pages";
@@ -650,6 +651,8 @@ describe.skipIf(!enabled)("account export personal data", () => {
               exportAccountRows({ ...options, scopedDatabase }),
             files: (options) =>
               exportAccountFiles({ ...options, scopedDatabase }),
+            leftOut: async (options) =>
+              await countLeftOutChatContent({ ...options, scopedDatabase }),
             openObject: async () => panic("The fixture has no personal files"),
             publish: async ({ bytes }) => {
               published.push(new Uint8Array(await bytes.arrayBuffer()));

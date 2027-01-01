@@ -7,6 +7,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
   CHAT_QUEUE_LIMIT,
   CHAT_QUEUE_PER_SENDER_LIMIT,
+  QUEUED_MESSAGE_FILES_ON_REMOVE,
 } from "@stll/api-contract/chat-queue";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { assertProperty } from "@stll/property-testing";
@@ -44,9 +45,9 @@ import {
   markSteeredQueuedMessageOnTx,
 } from "@/api/handlers/chat/queue/steered-message";
 import type { ChatTurnOutcome } from "@/api/handlers/chat/types";
-import { deleteChatFilesOnTx } from "@/api/handlers/chat/upload-files";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { deleteChatFilesOnTx } from "@/api/lib/chat/chat-file-deletion";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
@@ -54,11 +55,12 @@ import {
   holdChatQueueOnTx,
   holdDueChatQueueOnTx,
   releaseChatQueueOnTx,
-  removeQueuedChatMessageOnTx,
   takeQueuedChatMessageOnTx,
+  withdrawQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { sweepThreadsWithDueQueueOnTx } from "@/api/lib/db/chat-queue-system";
 import { createUserFileKey } from "@/api/lib/file-key";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -411,6 +413,10 @@ const suite = (
     run: (tx: Transaction) => Promise<T>,
   ): Promise<T> =>
     await database.transaction(async (tx) => {
+      await shareLegalHoldFences({
+        tx,
+        organizationIds: [owner.organizationId],
+      });
       const thread = await lockQueueThreadOnTx({
         organizationId: owner.organizationId,
         threadId,
@@ -583,8 +589,10 @@ const suite = (
           threadId,
           owner,
           async (tx) =>
-            await removeQueuedChatMessageOnTx({
+            await withdrawQueuedChatMessageOnTx({
+              filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
               id: item.id,
+              organizationId: owner.organizationId,
               revision: item.revision + 1,
               threadId,
               tx,
@@ -595,14 +603,16 @@ const suite = (
           threadId,
           owner,
           async (tx) =>
-            await removeQueuedChatMessageOnTx({
+            await withdrawQueuedChatMessageOnTx({
+              filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
               id: item.id,
+              organizationId: owner.organizationId,
               revision: item.revision,
               threadId,
               tx,
             }),
         );
-        expect(removed.type).toBe("removed");
+        expect(removed.type).toBe("withdrawn");
         model.queue.splice(op.slot, 1);
         model.cancelled.add(item.id);
         if (model.queue.length === 0) {
@@ -613,8 +623,10 @@ const suite = (
           threadId,
           owner,
           async (tx) =>
-            await removeQueuedChatMessageOnTx({
+            await withdrawQueuedChatMessageOnTx({
+              filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
               id: item.id,
+              organizationId: owner.organizationId,
               revision: item.revision,
               threadId,
               tx,
@@ -1273,18 +1285,20 @@ const suite = (
         });
       });
       const deletion = await withLock(threadId, owner, async (tx) => {
-        const removed = await removeQueuedChatMessageOnTx({
+        const removed = await withdrawQueuedChatMessageOnTx({
+          filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
           id: queuedId,
+          organizationId: owner.organizationId,
           revision: 0,
           threadId,
           tx,
         });
-        if (removed.type !== "removed") {
+        if (removed.type !== "withdrawn") {
           return panic("The queued message was not removed");
         }
-        expect(removed.uploadedFileIds).toEqual([stored]);
+        expect(removed.message.uploadedFileIds).toEqual([stored]);
         return await deleteChatFilesOnTx({
-          fileIds: removed.uploadedFileIds,
+          fileIds: removed.message.uploadedFileIds,
           organizationId: owner.organizationId,
           recordAuditEvent: async () => undefined,
           threadId,

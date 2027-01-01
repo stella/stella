@@ -41,6 +41,7 @@ const EXPECTED_REGISTRY_RESOLVED = [
   "@stll/fuzzy-search-wasm32-wasi",
   "@stll/fuzzy-search-win32-x64-msvc",
   "@stll/oxlint-config",
+  "@stll/oxlint-plugin",
   "@stll/regex-set",
   "@stll/regex-set-darwin-arm64",
   "@stll/regex-set-darwin-x64",

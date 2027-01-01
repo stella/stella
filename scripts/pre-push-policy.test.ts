@@ -448,6 +448,49 @@ test("a shell's dependency under a listed directory can introduce a sparse impor
   }
 });
 
+test("each changed production source is held to its own transport entry", () => {
+  const { cwd, git, write, commitBase, publish } = fixture();
+  const file = "apps/web/src/lib/loader.ts";
+  const moved = "apps/web/src/lib/font-loader.tsx";
+  const untouched = "apps/web/src/lib/untouched.ts";
+  const send = 'import { boundedFetch } from "@stll/fetch";\nboundedFetch();';
+  const listed = (owner: typeof file | typeof moved) => ({
+    path: owner,
+    class: "package-owned-client" as const,
+    reason: "Loads a bundled asset.",
+    transports: ["module:@stll/fetch"],
+  });
+  const errors = (...census: ReturnType<typeof listed>[]) =>
+    pushedGuardErrors(cwd, undefined, census).join("\n");
+  try {
+    write(untouched, send);
+    git("update-ref", "refs/remotes/origin/main", commitBase());
+    write(file, send);
+    publish();
+    write(file, "");
+    // The pushed text decides, and only for the files this branch changes.
+    expect(errors()).toBe(
+      [
+        `${file}: transport census differs (observed module:@stll/fetch; declared )`,
+        "Update scripts/outbound-transport-census.ts, commit it and push again.",
+      ].join("\n"),
+    );
+    expect(errors(listed(file))).toBe("");
+    write(file, send);
+    publish();
+    git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
+    git("mv", file, moved);
+    publish();
+    expect(errors(listed(file))).toContain(`${file}: stale transport entry`);
+    expect(errors(listed(file))).toContain(
+      `${moved}: transport census differs`,
+    );
+    expect(errors(listed(moved))).toBe("");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("only adding, renaming or deleting a script test selects committed declarations", () => {
   const { cwd, git, write, commitBase, publish } = fixture();
   const ledger = "scripts/script-test-inputs.json";

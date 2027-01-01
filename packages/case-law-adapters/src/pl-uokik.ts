@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uokik] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 
@@ -67,7 +68,7 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   courtPdfOutcome,
   unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
@@ -1435,10 +1436,9 @@ const readDocument = async (
   if (input.pdfs.length === 0) {
     return { type: "no-text" };
   }
-  const read = await Result.tryPromise({
-    try: async () => await parsePlUokikDocument(input),
-    catch: courtPdfFailure,
-  });
+  const read = await courtFileOutcome(
+    async () => await parsePlUokikDocument(input),
+  );
   if (Result.isOk(read)) {
     return read.value === null
       ? { type: "no-text" }

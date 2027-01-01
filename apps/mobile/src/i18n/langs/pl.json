@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Blokuj biometrią lub kodem",
-    "appLockHint": "Wymaga uwierzytelnienia po powrocie do aplikacji stella po jej opuszczeniu.",
+    "appLockHint": "Po powrocie do aplikacji stella.",
+    "lockWith": "{method, select, face {Wymagaj Face ID} touch {Wymagaj Touch ID} passcode {Wymagaj kodu} fingerprint {Wymagaj odcisku palca} other {Wymagaj blokady ekranu}}",
     "lockedHint": "Uwierzytelnij się, aby kontynuować.",
     "lockedTitle": "Aplikacja stella jest zablokowana",
     "privacyBlur": "Rozmyj w przełączniku aplikacji",
     "privacyBlurHint": "Ukrywa Twoje sprawy i czaty w podglądach wielozadaniowości.",
     "sectionTitle": "Prywatność urządzenia",
     "unlock": "Odblokuj",
-    "unlockReason": "Odblokuj aplikację stella, aby kontynuować."
+    "unlockReason": "Odblokuj aplikację stella, aby kontynuować.",
+    "verifyWith": "{method, select, face {Potwierdź tożsamość za pomocą Face ID.} touch {Potwierdź tożsamość za pomocą Touch ID.} passcode {Potwierdź tożsamość za pomocą kodu.} fingerprint {Potwierdź tożsamość za pomocą odcisku palca.} other {Potwierdź tożsamość za pomocą blokady ekranu telefonu.}}"
   },
   "document": {
     "appearance": {
@@ -681,6 +683,7 @@
       "cancel": "Zachowaj bieżący tryb",
       "closeUnconfirmed": "Nie ma zmian do zapisania. Nie udało się potwierdzić zakończenia sesji edycji.",
       "done": "Gotowe",
+      "draftKept": "Twoje zmiany są zapisane jako wersja robocza. Możesz je pobrać w przeglądarce w tej sprawie, w sekcji Zapisane wersje robocze, jeszcze przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}.",
       "finishFailed": "Zmiany są zapisane. Nie udało się potwierdzić, czy powstała nowa wersja. Stuknij Gotowe, aby spróbować ponownie, lub otwórz dokument jeszcze raz, aby to sprawdzić.",
       "leaseLost": "Edycja została zatrzymana. Otwórz dokument ponownie, aby kontynuować. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
       "leave": "Wyjdź",
@@ -691,6 +694,7 @@
       "notStored": "Nie udało się zapisać ostatnich zmian. Zostań, aby spróbować ponownie, albo wyjdź bez nich.",
       "openFailed": "Tego dokumentu nie można teraz edytować",
       "read": "Tylko do odczytu",
+      "readOnly": "Ten dokument jest tylko do odczytu.",
       "releaseRequest": "Ktoś inny chce edytować ten dokument. Czy chcesz zakończyć edycję, aby ta osoba mogła zacząć?",
       "resumed": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. To, co przed chwilą wpisano, nie zostało zachowane.",
       "resumedBehind": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. Powstała na podstawie wersji {baseVersion}; aktualna jest już wersja {currentVersion}. To, co przed chwilą wpisano, nie zostało zachowane.",
@@ -1417,7 +1421,7 @@
     "cleanupRecipient": "AI poprawia błędy. Jej dostawca otrzymuje tekst.",
     "cleanupTitle": "Korekta tekstu",
     "deleteAccount": "Usuń konto",
-    "deleteAccountHint": "Otwiera Twoje konto w przeglądarce, gdzie możesz je usunąć wraz ze wszystkim, co do Ciebie należy.",
+    "deleteAccountHint": "Otwiera Twoje konto w przeglądarce, gdzie możesz je usunąć.",
     "dictationAudioStorage": "Serwery stella nie przechowują dźwięku. Nagranie, którego nie udało się przepisać, zostaje na tym telefonie, dopóki nie zostanie przepisane, nie odrzucisz go lub się nie wylogujesz.",
     "dictationBuiltInMicrophone": "Mikrofon iPhone’a",
     "dictationBuiltInMicrophoneHint": "Słuchawki AirPods i głośniki samochodowe nadal odtwarzają dźwięk w pełnej jakości bez przełączania się w tryb rozmowy.",

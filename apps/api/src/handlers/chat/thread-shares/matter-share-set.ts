@@ -99,6 +99,7 @@ const setChatThreadMatterShare = createSafeRootHandler(
                 .where(matterShareOf({ threadId, organizationId }));
               const ended = await endInFlightCoworkOnTx({
                 of: { type: "lost-cowork" },
+                organizationId,
                 pings,
                 threadId,
                 tx,

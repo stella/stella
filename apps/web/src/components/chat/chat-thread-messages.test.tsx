@@ -23,6 +23,7 @@ import {
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   PROVIDER_SETUP_ERROR_CATALOGUE,
@@ -2136,13 +2137,18 @@ describe("chat thread messages", () => {
     { status: 429, copy: messages.errors.api.rateLimited },
     { status: 500, copy: messages.errors.api.server },
     { status: 503, copy: messages.errors.api.serviceUnavailable },
+    {
+      status: 409,
+      code: CHAT_HISTORY_CHANGED_ERROR_CODE,
+      copy: messages.chat.sendDraftRefused,
+    },
   ])(
     "an HTTP $status refusal keeps localized copy through transport wrappers",
-    ({ status, copy }) => {
+    ({ status, code = "unrecognized_http_refusal", copy }) => {
       const refusal = toAPIError({
         status,
         value: {
-          code: "unrecognized_http_refusal",
+          code,
           message: "Private request diagnostics",
         },
       });

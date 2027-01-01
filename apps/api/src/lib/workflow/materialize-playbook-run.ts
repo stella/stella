@@ -1,8 +1,13 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
+import {
+  isNameOfDocumentType,
+  isSameDocumentType,
+} from "@stll/api-contract/document-type-names";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
 import {
   FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
   isFileProperty,
@@ -25,9 +30,11 @@ import {
   lockPlaybookColumns,
   lockWorkspaceLifecycle,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { loadLatestApprovedVersions } from "@/api/lib/document-review/approved-playbook-versions";
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import { resolvePlaybookPin } from "@/api/lib/document-review/resolve-playbook-pin";
+import { readDocumentTypes } from "@/api/lib/document-types/read-types";
 import { LIMITS } from "@/api/lib/limits";
 import { requireComputedColumnInputs } from "@/api/lib/properties/computed-column-input";
 import { createDefaultTool } from "@/api/lib/properties/create-schema";
@@ -110,12 +117,34 @@ const buildVerdictTool = ({
 
 export type DocTypeGate = {
   propertyId: SafeId<"property">;
-  condition: ConditionNode;
-  // The resolved taxonomy label the classifier field must equal for a row to
-  // match; ephemeral review compares the active document's classification
-  // against it directly (dependency-row consumers ignore this field).
+  /** The type name a new column waits for. */
   label: string;
+  /** The type name each column the playbook already has here waits for. */
+  columnLabels: ReadonlyMap<SafeId<"property">, string>;
+  /** What the names mean. */
+  types: readonly NamedDocumentType[];
 };
+
+/** Whether a document of this type name is one the playbook's columns take. */
+export const isTakenByDocTypeGate = (
+  { label, columnLabels, types }: DocTypeGate,
+  documentTypeName: string,
+): boolean =>
+  [label, ...columnLabels.values()].some((name) =>
+    isSameDocumentType(types, name, documentTypeName),
+  );
+
+/** What a column of the playbook waits for. One that is there already keeps
+ *  its name: under another one, documents could lose the answers they have. */
+const columnGateCondition = (
+  { propertyId, label, columnLabels }: DocTypeGate,
+  columnId: SafeId<"property">,
+): ConditionNode => ({
+  type: "compare",
+  left: { type: "property", propertyId },
+  op: "eq",
+  right: { type: "literal", value: columnLabels.get(columnId) ?? label },
+});
 
 // The workspace's "Document Type" classifier column, identified by property id.
 export type DocTypeClassifier = { id: SafeId<"property"> };
@@ -186,7 +215,8 @@ const gatedTypeName = (
     ? condition.right.value
     : null;
 
-/** The type names the matching playbook columns of a matter are gated to. */
+/** The type names the matching playbook columns of a matter are gated to, the
+ *  oldest column first. */
 export const readGatedTypeNames = async ({
   tx,
   workspaceId,
@@ -198,22 +228,33 @@ export const readGatedTypeNames = async ({
   classifierId: SafeId<"property">;
   columns: SQL | undefined;
 }) => {
-  const rows = await tx
-    .select({
-      propertyId: properties.id,
-      playbookId: properties.playbookDefinitionId,
-      condition: propertyDependencies.condition,
-    })
-    .from(propertyDependencies)
-    .innerJoin(properties, eq(properties.id, propertyDependencies.propertyId))
-    .where(
-      and(
-        eq(propertyDependencies.workspaceId, workspaceId),
-        eq(propertyDependencies.dependsOnPropertyId, classifierId),
-        columns,
-      ),
-    );
-  return rows.flatMap(({ propertyId, playbookId, condition }) => {
+  const read = await readBounded(
+    tx
+      .select({
+        propertyId: properties.id,
+        playbookId: properties.playbookDefinitionId,
+        condition: propertyDependencies.condition,
+      })
+      .from(propertyDependencies)
+      .innerJoin(properties, eq(properties.id, propertyDependencies.propertyId))
+      .where(
+        and(
+          eq(propertyDependencies.workspaceId, workspaceId),
+          eq(propertyDependencies.dependsOnPropertyId, classifierId),
+          columns,
+        ),
+      )
+      .orderBy(asc(properties.createdAt), asc(properties.id)),
+    LIMITS.propertiesCount,
+  );
+  if (read.type === "overflow") {
+    // A column waits for the classifier once, and a matter's columns are
+    // capped. Leaving one out here would hide the name it waits for.
+    return panic("Gated columns exceed the matter's column limit", {
+      cap: read.cap,
+    });
+  }
+  return read.rows.flatMap(({ propertyId, playbookId, condition }) => {
     const typeName = gatedTypeName(condition, classifierId);
     return typeName === null ? [] : [{ propertyId, playbookId, typeName }];
   });
@@ -227,12 +268,19 @@ type DocTypeGateResolution =
   /** The playbook's columns here wait for another type name. */
   | { type: "renamed"; label: string; columnsLabel: string };
 
+/** Whether the column can give a document a name that means the same type. */
+const offersType = (
+  { offeredNames }: OfferingDocTypeClassifier,
+  types: readonly NamedDocumentType[],
+  name: string,
+): boolean =>
+  [...offeredNames].some((offered) => isSameDocumentType(types, offered, name));
+
 // A playbook scoped to a document TYPE gates its materialized columns on the
 // workspace's "Document Type" classifier, so a row only extracts/grades when
-// its classified type matches. The gate compares names, and a column whose gate
-// matches no document loses its answers in the next run, so a name the
-// classifier does not offer, or one that differs from the name the playbook's
-// columns are gated to, resolves to no gate.
+// its classified type matches. A column whose gate matches no document loses
+// its answers in the next run, so a type the classifier has no name of, or
+// columns that wait for a name of another type, resolve to no gate.
 const resolveDocTypeGate = async ({
   tx,
   workspaceId,
@@ -246,13 +294,8 @@ const resolveDocTypeGate = async ({
   documentTypeKey: string;
   playbook: GatedPlaybook;
 }): Promise<DocTypeGateResolution> => {
-  const documentType = await tx.query.documentTypes.findFirst({
-    where: {
-      organizationId: { eq: organizationId },
-      key: { eq: documentTypeKey },
-    },
-    columns: { label: true },
-  });
+  const types = await readDocumentTypes(tx, organizationId);
+  const documentType = types.find(({ key }) => key === documentTypeKey);
   if (!documentType) {
     return { type: "unresolved", label: null };
   }
@@ -272,11 +315,13 @@ const resolveDocTypeGate = async ({
       playbook.positions.map(({ sourceId }) => sourceId),
     ),
   });
-  const otherName = gated.find(({ typeName }) => typeName !== label);
+  const otherName = gated.find(
+    ({ typeName }) => !isNameOfDocumentType(types, documentType, typeName),
+  );
   if (otherName !== undefined) {
     return { type: "renamed", label, columnsLabel: otherName.typeName };
   }
-  if (!classifier.offeredNames.has(label)) {
+  if (!offersType(classifier, types, label)) {
     return { type: "unresolved", label };
   }
 
@@ -284,13 +329,14 @@ const resolveDocTypeGate = async ({
     type: "resolved",
     gate: {
       propertyId: classifier.id,
-      condition: {
-        type: "compare",
-        left: { type: "property", propertyId: classifier.id },
-        op: "eq",
-        right: { type: "literal", value: label },
-      },
-      label,
+      // A new position joins the columns there are, so that its columns take
+      // the same documents: the name of the oldest one where they differ. A
+      // playbook without columns starts with today's name.
+      label: gated.at(0)?.typeName ?? label,
+      columnLabels: new Map(
+        gated.map(({ propertyId, typeName }) => [propertyId, typeName]),
+      ),
+      types,
     },
   };
 };
@@ -405,10 +451,12 @@ export const columnRunRefusal = async (
 /**
  * The playbook columns a run has to leave as they are, each with the reason. A
  * column run rewrites no gate but follows the stored one, and a document that
- * no longer matches it loses its answer. The columns go on under a former name
- * of the type for as long as sorting can only give the documents that name.
- * They are held once the classifier no longer offers it, or offers the type's
- * name today beside it. A column without a gate depends on no type name.
+ * no longer matches it loses its answer. A name the playbook's type has or had
+ * goes on for as long as the classifier offers one of its names. Another name
+ * was given up in a rename nobody kept, or belongs to the type the playbook
+ * was for: its columns go on while sorting can only give the documents that
+ * name, and are held once the classifier no longer offers it, or offers the
+ * playbook's type beside it. A column without a gate depends on no type name.
  */
 export const readHeldColumns = async ({
   tx,
@@ -435,7 +483,11 @@ export const readHeldColumns = async ({
         : inArray(properties.id, propertyIds),
     ),
   });
-  const nameToday = await readTypeNamesToday({
+  if (gated.length === 0) {
+    return [];
+  }
+  const types = await readDocumentTypes(tx, organizationId);
+  const typeKeys = await readPlaybookTypeKeys({
     tx,
     organizationId,
     playbookIds: [
@@ -447,11 +499,14 @@ export const readHeldColumns = async ({
     ],
   });
   return gated.flatMap(({ propertyId, playbookId, typeName }) => {
-    const current = playbookId === null ? undefined : nameToday.get(playbookId);
-    const isRenamed = current !== undefined && current !== typeName;
+    const typeKey = playbookId === null ? undefined : typeKeys.get(playbookId);
+    // A playbook without a type, or whose type was deleted, has none.
+    const type = types.find(({ key }) => key === typeKey);
+    const isOtherName =
+      type !== undefined && !isNameOfDocumentType(types, type, typeName);
     const goesOn =
-      classifier.offeredNames.has(typeName) &&
-      !(isRenamed && classifier.offeredNames.has(current));
+      offersType(classifier, types, typeName) &&
+      !(isOtherName && offersType(classifier, types, type.label));
     if (goesOn) {
       return [];
     }
@@ -459,18 +514,18 @@ export const readHeldColumns = async ({
       {
         propertyId,
         refusal: scopeRefusal(
-          isRenamed
-            ? { type: "renamed", label: current, columnsLabel: typeName }
-            : { type: "unresolved", label: typeName },
+          isOtherName
+            ? { type: "renamed", label: type.label, columnsLabel: typeName }
+            : { type: "unresolved", label: type?.label ?? typeName },
         ),
       },
     ];
   });
 };
 
-/** The name each playbook's document type has today. A playbook without a
- *  type, or whose type was deleted, has none. */
-const readTypeNamesToday = async ({
+/** The key of the document type each playbook runs for; a playbook without a
+ *  type has none. */
+const readPlaybookTypeKeys = async ({
   tx,
   organizationId,
   playbookIds,
@@ -495,27 +550,14 @@ const readTypeNamesToday = async ({
     organizationId,
     playbookDefinitionIds: playbookIds,
   });
-  const scoped = definitions.flatMap((definition) => {
-    const { definitionSnapshot } = resolvePlaybookPin({
-      definition,
-      latestApprovedVersion: approvedVersions.get(definition.id) ?? null,
-    });
-    const documentTypeKey = definitionSnapshot.scope?.documentTypeKey;
-    return documentTypeKey ? [{ id: definition.id, documentTypeKey }] : [];
-  });
-  const types = await tx.query.documentTypes.findMany({
-    where: {
-      organizationId: { eq: organizationId },
-      key: { in: scoped.map(({ documentTypeKey }) => documentTypeKey) },
-    },
-    columns: { key: true, label: true },
-    limit: LIMITS.playbookDefinitionsCount,
-  });
-  const labels = new Map(types.map(({ key, label }) => [key, label]));
   return new Map(
-    scoped.flatMap(({ id, documentTypeKey }) => {
-      const label = labels.get(documentTypeKey);
-      return label === undefined ? [] : [[id, label] as const];
+    definitions.flatMap((definition) => {
+      const { definitionSnapshot } = resolvePlaybookPin({
+        definition,
+        latestApprovedVersion: approvedVersions.get(definition.id) ?? null,
+      });
+      const documentTypeKey = definitionSnapshot.scope?.documentTypeKey;
+      return documentTypeKey ? [[definition.id, documentTypeKey] as const] : [];
     }),
   );
 };
@@ -732,7 +774,7 @@ export const materializePlaybookRun = async ({
         workspaceId,
         propertyId: askId,
         dependsOnPropertyId: docTypeGate.propertyId,
-        condition: docTypeGate.condition,
+        condition: columnGateCondition(docTypeGate, askId),
       });
     }
 
@@ -789,7 +831,7 @@ export const materializePlaybookRun = async ({
         workspaceId,
         propertyId: verdictId,
         dependsOnPropertyId: docTypeGate.propertyId,
-        condition: docTypeGate.condition,
+        condition: columnGateCondition(docTypeGate, verdictId),
       });
     }
   }

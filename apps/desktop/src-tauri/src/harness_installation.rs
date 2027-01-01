@@ -32,6 +32,8 @@
   allow(dead_code, reason = "the desktop agent runner consumes the lease API")
 )]
 
+mod sessions;
+
 use std::{
   collections::{HashMap, HashSet},
   future::Future,
@@ -177,6 +179,7 @@ enum Operation {
 }
 
 struct Slot {
+  sessions: sessions::Cursor,
   state: watch::Sender<HarnessInstallState>,
   operation: Operation,
   leases: HashMap<String, NonZeroUsize>,
@@ -302,6 +305,7 @@ impl HarnessInstallation {
       let dir = root.join(managed.id());
       remove_staging(&dir);
       Mutex::new(Slot {
+        sessions: sessions::Cursor::default(),
         state: watch::channel(disk_state(&dir)).0,
         operation: Operation::Idle,
         leases: HashMap::new(),
@@ -482,16 +486,18 @@ impl HarnessInstallation {
   }
 
   /// Removes superseded harness release directories that no lease holds and
-  /// sweeps aged disposable scratch entries under `harness-home`.
+  /// sweeps aged session and scratch entries under `harness-home`.
   ///
   /// Callers must only invoke this once no detached sidecar holder is running
   /// or draining, because in-process leases do not cover processes a surviving
   /// holder started before a desktop restart.
-  pub async fn prune_unused(&self) {
-    self.prune_unused_at(std::time::SystemTime::now()).await;
+  pub async fn prune_unused(&self, folders: PathBuf) {
+    self
+      .prune_unused_at(folders, std::time::SystemTime::now())
+      .await;
   }
 
-  async fn prune_unused_at(&self, now: std::time::SystemTime) {
+  async fn prune_unused_at(&self, folders: PathBuf, now: std::time::SystemTime) {
     for managed in ManagedInstall::ALL {
       let dir = self.0.harness_dir(managed);
       let tombstones = {
@@ -544,11 +550,16 @@ impl HarnessInstallation {
         }
       }
     }
-    let config_root = self.0.config_root.clone();
-    let _swept = tokio::task::spawn_blocking(move || {
-      sweep_harness_home_scratch(&config_root, now);
+    let inner = Arc::clone(&self.0);
+    if tokio::task::spawn_blocking(move || {
+      sessions::sweep(&inner, &folders, now);
+      sweep_harness_home_scratch(&inner.config_root, now);
     })
-    .await;
+    .await
+    .is_err()
+    {
+      tracing::warn!("managed harness home sweep stopped early");
+    }
   }
 
   /// The active release's executable, held in place until the lease drops.
@@ -1126,6 +1137,9 @@ fn sweep_harness_home_scratch(config_root: &Path, now: std::time::SystemTime) {
   let Some(cutoff) = now.checked_sub(HARNESS_SCRATCH_MAX_AGE) else {
     return;
   };
+  if !std::fs::symlink_metadata(config_root).is_ok_and(|metadata| metadata.is_dir()) {
+    return;
+  }
   let codex_home = config_root.join(ManagedHarness::Codex.id());
   if !std::fs::symlink_metadata(&codex_home)
     .is_ok_and(|metadata| metadata.file_type().is_dir())
@@ -2370,7 +2384,7 @@ pub(crate) mod tests {
       drop(first);
 
       let active_lease = upgraded.acquire(ManagedHarness::Codex).unwrap();
-      upgraded.prune_unused().await;
+      upgraded.prune_unused(dir.path().join("agent-runs")).await;
       assert_eq!(pointer(&dir), ("2.0.0".to_string(), None));
       assert_eq!(entries(&codex_dir(&dir)), names(["2.0.0", ACTIVE_POINTER]));
       drop(active_lease);

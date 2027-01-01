@@ -59,12 +59,15 @@ const digestSchema = v.object({
 });
 const signedSchema = v.object({ versionNumber: v.number() });
 
+const devicePublicKeySchema = v.object({ pub: v.string() });
+
 const deviceKey = () => {
-  const { privateKey, publicKey } = generateKeyPairSync("ec", {
-    namedCurve: "P-256",
-  });
-  const { x, y } = publicKey.export({ format: "jwk" });
-  const jwk = { crv: "P-256", kty: "EC", x, y };
+  const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-65");
+  const { pub } = v.parse(
+    devicePublicKeySchema,
+    publicKey.export({ format: "jwk" }),
+  );
+  const jwk = { alg: "ML-DSA-65", kty: "AKP", pub };
   const encode = (part: object) =>
     Buffer.from(JSON.stringify(part)).toString("base64url");
   return {
@@ -78,11 +81,8 @@ const deviceKey = () => {
         jti: randomUUID(),
         ...binding,
       };
-      const input = `${encode({ typ: "dpop+jwt", alg: "ES256", jwk })}.${encode(claims)}`;
-      const signature = signBytes("sha256", Buffer.from(input), {
-        key: privateKey,
-        dsaEncoding: "ieee-p1363",
-      });
+      const input = `${encode({ typ: "dpop+jwt", alg: "ML-DSA-65", jwk })}.${encode(claims)}`;
+      const signature = signBytes(null, Buffer.from(input), privateKey);
       return `${input}.${signature.toString("base64url")}`;
     },
   };

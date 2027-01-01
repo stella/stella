@@ -11,6 +11,7 @@ import type {
 } from "@stll/business-registries/entity-checks";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { toSafeId } from "@/api/lib/branded-types";
 import type {
   runSanctionsCheck,
@@ -18,10 +19,7 @@ import type {
 } from "@/api/lib/business-registries/sanctions-check";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 
-import {
-  COUNTERPARTY_CHECK_TOOL_NAME,
-  createCounterpartyCheckTools,
-} from "./counterparty-check-tools.js";
+import { createCounterpartyCheckTools } from "./counterparty-check-tools.js";
 
 const executeWith = (
   runCheck: typeof runEntityCheck,

@@ -493,6 +493,20 @@ describe("containers and text this reader has no rule for", () => {
     return result.value;
   };
 
+  test("lettered points and initials beside one-letter words stay apart", () => {
+    const texts = [
+      "w związku z art. 32 ust. 1 lit. b i d w zw. z art. 32 ust. 2",
+      "umowy zawarte przez Spółkę z X i Y w zakresie zabezpieczeń",
+    ];
+    const parsed = parseBody(
+      `<xBlock>${texts.map((text) => `<xText>${text}</xText>`).join("")}</xBlock>`,
+    );
+    expect(parsed.documentAst.blocks.map((block) => block.plainText)).toEqual([
+      "Decyzja",
+      ...texts,
+    ]);
+  });
+
   test("a marker-only unit is retained before its nested units", () => {
     const parsed = parseBody(`<xBlock>
       <xUnit xType="pass"><xName xSffx=")">1</xName>

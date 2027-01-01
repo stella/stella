@@ -22,6 +22,8 @@ export type EpcQrPaymentInput = {
   amountMinor: CentsAmount;
   currency: string;
   beneficiaryName: string;
+  /** Structured ISO 11649 RF creditor reference (mutually exclusive with remittance). */
+  structuredReference?: string | null;
   /** Unstructured remittance text, such as the invoice number. */
   remittance: string | null;
 };
@@ -49,6 +51,7 @@ export const buildEpcQrPaymentPayload = ({
   amountMinor,
   currency,
   beneficiaryName,
+  structuredReference = null,
   remittance,
 }: EpcQrPaymentInput): InvoicingResult<EpcQrPaymentResult> => {
   if (documentType === "credit_note") {
@@ -85,7 +88,13 @@ export const buildEpcQrPaymentPayload = ({
     account.value.iban,
     `EUR${trimFraction(account.value.amount)}`,
   ];
-  if (remittance !== null) {
+  const normalizedStructured =
+    structuredReference?.replaceAll(/\s/gu, "").toUpperCase() ?? "";
+  if (normalizedStructured !== "") {
+    // EPC069-12: line 10 holds the ISO 11649 structured creditor reference
+    // (mutually exclusive with unstructured remittance text on line 11).
+    lines.push("", normalizedStructured);
+  } else if (remittance !== null) {
     // Multi-byte names and text can outgrow the standard's byte budget; the
     // remittance text gives way first.
     const used = encoder.encode(`${lines.join("\n")}\n\n\n`).length;

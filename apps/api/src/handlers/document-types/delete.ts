@@ -11,6 +11,7 @@ import { documentTypeParamsSchema } from "@/api/handlers/document-types/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { lockOrganizationDocumentTypes } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
@@ -91,6 +92,10 @@ const deleteDocumentType = createSafeRootHandler(
       if (referencing.type === "overflow" || referencing.rows.length > 0) {
         return { inUse: referencing } as const;
       }
+
+      // A rename or a new type decides from the names there are. Taken only
+      // for the removal: the check above needs no lock, the FK stands behind it.
+      await lockOrganizationDocumentTypes(tx, organizationId);
 
       // Another writer may rename or delete the type after the reference
       // check. Only the row actually removed can authorize an audit entry.

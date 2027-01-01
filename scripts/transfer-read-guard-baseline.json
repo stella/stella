@@ -175,13 +175,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/document-types/list.ts",
-    "function": "module/listDocumentTypes/createSafeRootHandler[1]",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/entities/read-property-facets.ts",
     "function": "module/readPropertyFacets/createSafeHandler[1]",
     "kind": "constant-limit",
@@ -992,13 +985,6 @@
     "kind": "numeric-timeout",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/api/src/lib/workflow/route-playbooks.ts",
-    "function": "module/resolveApplicablePlaybooks",
-    "kind": "constant-limit",
-    "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
     "file": "apps/api/src/scripts/better-auth-microsoft-identity-map.ts",

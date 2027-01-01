@@ -18,6 +18,7 @@ import {
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import {
+  chatKeptQueuedMessages,
   chatQueuedMessages,
   chatQueueHolds,
   chatThreads,
@@ -282,7 +283,9 @@ export type EnqueueRefusal =
   | { type: "not-sender" }
   | { type: "full" }
   | { type: "sender-full" }
-  | { type: "sent" };
+  | { type: "sent" }
+  /** A message queued under this id ended and is kept (`chatKeptQueuedMessages`). */
+  | { type: "ended" };
 
 export type EnqueueOutcome =
   { type: "queued"; item: ChatQueueItem } | EnqueueRefusal;
@@ -333,8 +336,12 @@ export const checkEnqueueOnTx = async ({
   if (await wasSentOnTx({ id, threadId, tx })) {
     return { type: "sent" };
   }
-  const [{ queued, bySender } = { queued: 0, bySender: 0 }] = await tx
+  const [
+    { queued, bySender, ended } = { queued: 0, bySender: 0, ended: false },
+  ] = await tx
     .select({
+      // The message a repeat names; nothing brings it back.
+      ended: sql<boolean>`EXISTS (SELECT 1 FROM ${chatKeptQueuedMessages} WHERE ${chatKeptQueuedMessages.threadId} = ${threadId} AND ${chatKeptQueuedMessages.messageId} = ${id})`,
       queued: count(),
       bySender: count(
         sql`CASE WHEN ${chatQueuedMessages.userId} = ${senderUserId} THEN 1 END`,
@@ -342,6 +349,9 @@ export const checkEnqueueOnTx = async ({
     })
     .from(chatQueuedMessages)
     .where(eq(chatQueuedMessages.threadId, threadId));
+  if (ended) {
+    return { type: "ended" };
+  }
   if (queued >= CHAT_QUEUE_LIMIT) {
     return { type: "full" };
   }

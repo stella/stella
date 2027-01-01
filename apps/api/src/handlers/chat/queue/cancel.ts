@@ -19,16 +19,16 @@ import {
 } from "@/api/handlers/chat/queue/shared";
 import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
-import {
-  deleteChatFilesOnTx,
-  handOffChatFileCleanup,
-} from "@/api/handlers/chat/upload-files";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import {
+  deleteChatFilesOnTx,
+  handOffChatFileCleanup,
+} from "@/api/lib/chat/chat-file-deletion";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { removeQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";
+import { withdrawQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";
 import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
 const config = {
@@ -70,14 +70,12 @@ const cancelQueuedChatMessage = createSafeRootHandler(
   }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        // Deleting files checks legal holds, whose fence goes before the
-        // thread's row.
-        if (files === QUEUED_MESSAGE_FILES_ON_REMOVE.delete) {
-          await shareLegalHoldFences({
-            tx,
-            organizationIds: [session.activeOrganizationId],
-          });
-        }
+        // What a legal hold keeps of the message and its files is read under
+        // the organization's fence, which goes before the thread's row.
+        await shareLegalHoldFences({
+          tx,
+          organizationIds: [session.activeOrganizationId],
+        });
         const thread = await lockQueueThreadOnTx({
           organizationId: session.activeOrganizationId,
           threadId,
@@ -88,7 +86,8 @@ const cancelQueuedChatMessage = createSafeRootHandler(
           return undefined;
         }
         // Its sender or the thread's owner removes a queued message; the
-        // files its enqueue stored are the sender's, removed only by them.
+        // files its enqueue stored are the sender's, removed only by them, now
+        // or once a hold is released.
         const sender = await queuedMessageSenderOnTx({
           id: messageId,
           threadId,
@@ -104,30 +103,38 @@ const cancelQueuedChatMessage = createSafeRootHandler(
         ) {
           return "not-sender" as const;
         }
-        const removesOwnFiles = sender === user.id;
-        const removed = await removeQueuedChatMessageOnTx({
+        const filesOnRemove =
+          sender === user.id ? files : QUEUED_MESSAGE_FILES_ON_REMOVE.keep;
+        const withdrawal = await withdrawQueuedChatMessageOnTx({
+          filesOnRemove,
           id: messageId,
+          organizationId: session.activeOrganizationId,
           revision,
           threadId,
           tx,
         });
-        if (removed.type !== "removed") {
-          return { removed, deletion: NO_FILES_DELETED };
+        if (withdrawal.type !== "withdrawn") {
+          return { withdrawal, deletion: NO_FILES_DELETED };
         }
+        const { outcome, uploadedFileIds } = withdrawal.message;
         await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
+          action:
+            outcome === "deleted" ? AUDIT_ACTION.DELETE : AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
           resourceId: messageId,
           workspaceId: thread.workspaceId,
-          metadata: { threadId, queued: true },
+          metadata:
+            outcome === "deleted"
+              ? { threadId, queued: true }
+              : { threadId, queued: true, change: "queued-message-ended" },
         });
         // Remove deletes the files its enqueue stored (Edit keeps them for
         // the composer); files it named that were stored before are never
         // its own.
         const deletion = await deleteChatFilesOnTx({
           fileIds:
-            removesOwnFiles && files === QUEUED_MESSAGE_FILES_ON_REMOVE.delete
-              ? removed.uploadedFileIds
+            filesOnRemove === QUEUED_MESSAGE_FILES_ON_REMOVE.delete
+              ? uploadedFileIds
               : [],
           organizationId: session.activeOrganizationId,
           recordAuditEvent,
@@ -136,7 +143,7 @@ const cancelQueuedChatMessage = createSafeRootHandler(
           userId: user.id,
           workspaceId: thread.workspaceId,
         });
-        return { removed, deletion };
+        return { withdrawal, deletion };
       }),
     );
     if (result === undefined) {
@@ -148,9 +155,9 @@ const cancelQueuedChatMessage = createSafeRootHandler(
     if (result.deletion.type === "deleted") {
       await handOffChatFileCleanup(result.deletion.cleanup);
     }
-    const outcome = result.removed;
+    const outcome = result.withdrawal;
     switch (outcome.type) {
-      case "removed":
+      case "withdrawn":
       case "not-found": {
         await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
@@ -163,8 +170,8 @@ const cancelQueuedChatMessage = createSafeRootHandler(
         ringChatQueue(threadId);
         return Result.ok({
           message:
-            outcome.type === "removed"
-              ? parseQueuedChatSend(outcome.request).message
+            outcome.type === "withdrawn"
+              ? parseQueuedChatSend(outcome.message.request).message
               : null,
         });
       }

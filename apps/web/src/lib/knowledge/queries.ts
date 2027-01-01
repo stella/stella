@@ -19,6 +19,7 @@ import {
 } from "@/lib/errors/api";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import { visitCursorPages } from "@/lib/infinite-query";
+import { withFormerNames } from "@/lib/knowledge/document-type-answers.logic";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import {
   chatSkillAvailabilityKey,
@@ -1005,8 +1006,9 @@ export const documentTypesOptions = (organizationId: string) =>
       queryKey: knowledgeKeys.documentTypes.all(organizationId),
       queryFn: async ({ signal }) => {
         const response = await api["document-types"].get({ fetch: { signal } });
+        const answer = unwrapApiResponse(response);
 
-        return unwrapApiResponse(response);
+        return { ...answer, items: withFormerNames(answer.items) };
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),

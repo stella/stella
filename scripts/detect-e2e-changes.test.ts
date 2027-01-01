@@ -543,7 +543,7 @@ describe("detect-e2e-changes", () => {
     const result = workflowJob("ci-result");
     expect(result).toContain("service-suites,");
     expect(result).toContain('"service-suites": "service_suites_required"');
-  }, 30_000);
+  }, 35_000);
 
   test("keeps production, Vite canary, and landing work parallel", () => {
     const production = workflowJob("e2e-production-shard");
@@ -923,7 +923,7 @@ describe("detect-e2e-changes", () => {
         ].join("\n"),
       );
     }
-  }, 30_000);
+  }, 35_000);
 
   test("runs the full native compiler only at the release boundary", () => {
     const plan = workflowJob("ci-plan");

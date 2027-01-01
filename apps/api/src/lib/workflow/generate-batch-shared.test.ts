@@ -29,8 +29,8 @@ const batch: PropertyBatch = {
 
 describe("prepareBatchInput", () => {
   test("money and person inputs reach the model as text", () => {
-    const prepared = prepareBatchInput(
-      [
+    const prepared = prepareBatchInput(batch, {
+      inputFields: [
         {
           id: toSafeId<"field">("field-price"),
           propertyId: priceId,
@@ -40,6 +40,7 @@ describe("prepareBatchInput", () => {
             amountCents: 125_000_050,
             currency: "CZK",
           },
+          aiSettlement: null,
         },
         {
           id: toSafeId<"field">("field-owner"),
@@ -51,10 +52,11 @@ describe("prepareBatchInput", () => {
             name: "Responsible lawyer",
             image: null,
           },
+          aiSettlement: null,
         },
       ],
-      batch,
-    );
+      documentTypes: null,
+    });
 
     expect(Result.isOk(prepared) && prepared.value.textInputs).toEqual([
       { propertyId: priceId, value: "1250000.50 CZK", valueKind: "content" },

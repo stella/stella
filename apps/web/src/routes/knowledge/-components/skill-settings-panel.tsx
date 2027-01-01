@@ -37,6 +37,7 @@ type SkillSettingsPanelProps = {
   enabled: boolean;
   icon: SkillIconName;
   invocation: SkillInvocation;
+  isCommandReadOnly: boolean;
   /** The field for the skill's name. */
   name: ReactNode;
   /** What its icon is suggested from. */
@@ -70,6 +71,7 @@ export const SkillSettingsPanel = ({
   enabled,
   icon,
   invocation,
+  isCommandReadOnly,
   name,
   onChangeCommand,
   onChangeIcon,
@@ -156,7 +158,7 @@ export const SkillSettingsPanel = ({
                 invalid={commandError !== null}
                 onBlur={onCommitCommand}
                 onChange={onChangeCommand}
-                readOnly={false}
+                readOnly={isCommandReadOnly}
                 value={command}
               />
             ) : (

@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Gli indirizzi email temporanei non sono ammessi. Usa un indirizzo email permanente.",
       "documentMaskOverLimit": "Questo documento è troppo lungo per il numero di termini nell’elenco della tua organizzazione. Rimuovi quelli che non ti servono più o dividi il documento.",
       "documentProcessingLimitExceeded": "Questo documento è troppo grande per essere letto.",
+      "documentTypeFormerNameTaken": "Il tipo di documento «{type}» aveva in precedenza questo nome e alcuni documenti potrebbero ancora usarlo. Scegli un altro nome.",
+      "documentTypeFormerNamesFull": "Questo tipo di documento non può ricevere un altro nome nuovo. Usa uno dei suoi nomi precedenti o crea un nuovo tipo.",
       "documentTypeNameTaken": "Esiste già un tipo di documento con questo nome. Scegli un altro nome.",
       "encryptedContent": "Non è possibile estrarre il contenuto di un documento cifrato. Rimuovi la password dal file e riprova.",
       "filePropertyTypeImmutable": "Il tipo di una proprietà dei file non può essere modificato. Mantieni il tipo esistente; crea una proprietà personalizzata per altri valori.",
@@ -1159,7 +1161,10 @@
       "setupRequiredTitle": "Autenticazione a due fattori obbligatoria",
       "startSetup": "Configura"
     },
-    "unfinishedWork": "Il salvataggio o il caricamento in questa pagina non è terminato. Se esci ora, potresti perdere il lavoro non salvato."
+    "unfinishedWork": "Il salvataggio o il caricamento in questa pagina non è terminato. Se esci ora, potresti perdere il lavoro non salvato.",
+    "unsavedInBothTabs": "Hai modifiche non salvate qui e in un’altra scheda o finestra. Se esci, le perderai.",
+    "unsavedInOtherTab": "Hai modifiche non salvate in un’altra scheda o finestra. Se esci, le perderai.",
+    "unsavedSignOutTitle": "Uscire senza salvare?"
   },
   "success": {
     "aiConfigDeleted": "Configurazione AI rimossa",

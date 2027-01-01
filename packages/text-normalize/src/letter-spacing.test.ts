@@ -3,7 +3,11 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { collapseLetterSpacing, documentWordCounts } from "./letter-spacing.js";
+import {
+  collapseLetterSpacing,
+  documentWordCounts,
+  joinWordSeams,
+} from "./letter-spacing.js";
 import { normalizeUnicode } from "./unicode.js";
 
 /** Spell words the way the court emphasises them: letters apart, words wider. */
@@ -386,4 +390,63 @@ describe("collapseLetterSpacing (properties)", () => {
       { numRuns: 300 },
     );
   });
+});
+
+test("uneven pieces cannot consume a row of point letters", () => {
+  const text = "Por. lit. b i d w zw. z art. 6.";
+  expect(
+    collapseLetterSpacing(text, { documentWords: documentWordCounts([text]) }),
+  ).toBe(text);
+});
+
+test("seam repair leaves single-letter runs for the spacing reader", () => {
+  const text = "X i Y w zakresie";
+  expect(joinWordSeams(text, new Set())).toBe(text);
+});
+
+test("an intact word can confirm an otherwise ambiguous run inside prose", () => {
+  expect(collapseLetterSpacing("Podle b o d u platí.")).toBe(
+    "Podle bodu platí.",
+  );
+  const text = "Podle P D P K T platí.";
+  expect(collapseLetterSpacing(text)).toBe(text);
+  expect(
+    collapseLetterSpacing(text, {
+      documentWords: documentWordCounts(["PDPKT"]),
+    }),
+  ).toBe(text);
+});
+
+test.each([
+  ["lit. c oraz", "coraz"],
+  ["který m. in. w", "kterým"],
+  ["je n a tom", "jenatom"],
+])(
+  "a whole word elsewhere cannot absorb a separate letter in %s",
+  (text, witness) => {
+    expect(
+      collapseLetterSpacing(text, {
+        documentWords: documentWordCounts([text, witness]),
+      }),
+    ).toBe(text);
+  },
+);
+
+test("an intact witness cannot turn a point label into a prefix or suffix", () => {
+  for (const point of "abcdefghijklmnopqrstuvwxyz") {
+    for (const text of [`lit. ${point} oraz`, `który ${point}. in.`]) {
+      const documentWords = documentWordCounts([
+        text,
+        `${point}oraz który${point}`,
+      ]);
+      expect(collapseLetterSpacing(text, { documentWords })).toBe(text);
+    }
+  }
+});
+
+test("multiple fragments can confirm an uneven word without absorbing the next preposition", () => {
+  const documentWords = documentWordCounts(["bolo v súlade s textom"]);
+  expect(
+    collapseLetterSpacing("b ol o  v  sú l ad e  s textom", { documentWords }),
+  ).toBe("bolo  v  súlade  s textom");
 });

@@ -8,6 +8,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { createTestState } from "@stll/test-state";
 
 import messages from "@/i18n/langs/en.json";
+import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
+import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
@@ -338,6 +340,77 @@ test("the server's paint of the frame's nav follows the presentation cookie", ()
   };
   expect(serverNav(true)).toContain('data-nav-item="timesheets"');
   expect(serverNav(false)).not.toContain('data-nav-item="timesheets"');
+});
+
+test("the server's paint of the frame stands as the cookie says it last stood", () => {
+  const serverFrame = (hints: Partial<PresentationPrefs>) => {
+    const prefs = { ...defaultPresentationPrefs, ...hints };
+    const frame = document.createElement("div");
+    // safe-html: React's own static markup of the component under test.
+    frame.innerHTML = renderToStaticMarkup(
+      <PresentationPrefsProvider
+        initialPrefs={prefs}
+        sync={createTestPresentationPrefsSync(prefs)}
+      >
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <ProtectedPendingSkeleton />
+        </IntlProvider>
+      </PresentationPrefsProvider>,
+    );
+    const dock = frame.querySelector<HTMLElement>(
+      '[data-slot="inspector-pending-dock"]',
+    );
+    return {
+      hasPaneWidth: (dock?.getAttribute("style") ?? "").includes("width"),
+      coversPhone:
+        frame.querySelector('[data-slot="inspector-pending-sheet"]') !== null,
+      phoneHead: frame.querySelectorAll(
+        '[data-slot="inspector-pending-sheet"] [data-slot="skeleton"]',
+      ).length,
+      strip: frame.querySelectorAll("[data-strip-row]").length,
+      matters: frame.querySelectorAll('[data-pending-place="matter"]').length,
+      unfolded: frame.innerHTML.includes("margin-bottom:132px"),
+      sidebar: frame.querySelector<HTMLElement>('[data-slot="pending-sidebar"]')
+        ?.dataset["state"],
+    };
+  };
+  expect(serverFrame({})).toEqual({
+    hasPaneWidth: false,
+    coversPhone: false,
+    phoneHead: 0,
+    strip: 0,
+    matters: 3,
+    unfolded: false,
+    sidebar: "expanded",
+  });
+  const kept = {
+    paneOpen: true,
+    paneStrip: "gtt",
+    matterRows: "pPrrrr",
+    matterRoom: 132,
+  };
+  const stands = {
+    hasPaneWidth: true,
+    coversPhone: true,
+    // The button for the tabs, the file's mark and its name.
+    phoneHead: 3,
+    strip: 3,
+    matters: 6,
+    unfolded: true,
+    sidebar: "expanded",
+  };
+  expect(serverFrame(kept)).toEqual(stands);
+  expect(serverFrame({ ...kept, paneStrip: "gt" })).toEqual({
+    ...stands,
+    phoneHead: 2,
+    strip: 2,
+  });
+  // Folded for want of room beside the pane, whatever the member chose.
+  expect(serverFrame({ ...kept, sideRail: true })).toEqual({
+    ...stands,
+    unfolded: false,
+    sidebar: "collapsed",
+  });
 });
 
 test("a page in the server's frame stands in its one main landmark", () => {

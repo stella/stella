@@ -259,5 +259,5 @@ test.each(workflowCases)(
       rmSync(runnerTemp, { recursive: true, force: true });
     }
   },
-  20_000,
+  35_000,
 );

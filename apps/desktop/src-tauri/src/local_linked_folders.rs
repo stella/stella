@@ -658,6 +658,8 @@ mod tests {
     );
   }
 
+  // The rule compares devices, which only the Unix code does.
+  #[cfg(unix)]
   #[test]
   fn a_mount_point_left_behind_by_an_unmounted_volume_is_offline() {
     let place = Place::new();

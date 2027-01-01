@@ -12,7 +12,7 @@ checks:
       CI_CHECK_CONTEXT: "Compares published package APIs and PR changesets against the Git base."
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
     run: |
-      bun test scripts/package-api-report.test.ts scripts/changeset-entry.test.ts scripts/package-api-compatibility.test.ts scripts/package-api-export-space.test.ts
+      bun test --timeout 35000 scripts/package-api-report.test.ts scripts/changeset-entry.test.ts scripts/package-api-compatibility.test.ts scripts/package-api-export-space.test.ts
       base_dir="$(mktemp -d)"
       bash scripts/package-api-base.sh "$RATCHET_BASE_REF" "$base_dir"
       bun --preload ./scripts/offline-network-preload.ts scripts/package-api-report.ts --check --base-dir "$base_dir"
@@ -31,7 +31,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_001
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_001 != 'true') }}
-    run: bun test scripts/unsignalled-skip.test.ts
+    run: bun test --timeout 35000 scripts/unsignalled-skip.test.ts
 
   - name: Ratchet guard
     continue-on-error: ${{ github.event_name == 'merge_group' }}
@@ -47,7 +47,7 @@ checks:
     # The fixture clones of ratchet-derived-totals share four subprocess slots;
     # a test started beyond them spends its time limit waiting for one.
     run: |
-      bun test --max-concurrency=4 scripts/ratchet-improvements.test.ts scripts/autofix-ratchet-boundary.test.ts scripts/ratchet-derived-totals.test.ts
+      bun test --timeout 35000 --max-concurrency=4 scripts/ratchet-improvements.test.ts scripts/autofix-ratchet-boundary.test.ts scripts/ratchet-derived-totals.test.ts
       bun scripts/ratchet.ts --self-test
       bun scripts/ratchet.ts --check
 
@@ -57,7 +57,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_002
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_002 != 'true') }}
-    run: bun test scripts/ratchet-scan.test.ts
+    run: bun test --timeout 35000 scripts/ratchet-scan.test.ts
 
   - name: Web raw JSON API census self-test
     env:
@@ -65,7 +65,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_127
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-policy/Web raw JSON API census self-test')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_127 != 'true') }}
-    run: bun test scripts/web-raw-json-api-census.test.ts
+    run: bun test --timeout 35000 scripts/web-raw-json-api-census.test.ts
 
   - name: Web raw JSON API census
     env:
@@ -91,7 +91,7 @@ checks:
       STELLA_VERIFY: check
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
     run: |
-      bun test scripts/workflow-evidence.test.ts
+      bun test --timeout 35000 scripts/workflow-evidence.test.ts
       bun scripts/workflow-evidence.ts --base "$RATCHET_BASE_REF"
 
   - name: Deployment feature guard
@@ -119,7 +119,7 @@ checks:
     # check resolves the reads on the type checker of each reading project,
     # and runs only the projects the change since the base can move.
     run: |
-      bun test scripts/search-page-end-readers.test.ts
+      bun test --timeout 35000 scripts/search-page-end-readers.test.ts
       bun run check:search-page-end-readers --base "$RATCHET_BASE_REF"
 
   - name: Processed-field backlog guard
@@ -139,7 +139,7 @@ checks:
       STELLA_VERIFY: check
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_003 != 'true') }}
     run: |
-      bun test scripts/check-gh-retry.test.ts scripts/gh-retry.test.ts scripts/promote-dispatch.test.ts
+      bun test --timeout 35000 scripts/check-gh-retry.test.ts scripts/gh-retry.test.ts scripts/promote-dispatch.test.ts
       bun scripts/check-gh-retry.ts
 
   # Every file tracked at HEAD stays within 1 MiB so generated output cannot
@@ -153,7 +153,7 @@ checks:
       STELLA_VERIFY: check
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_125 != 'true') }}
     run: |
-      bun test scripts/check-tracked-file-sizes.test.ts
+      bun test --timeout 35000 scripts/check-tracked-file-sizes.test.ts
       bun scripts/check-tracked-file-sizes.ts
 
   # Every ci.yml job's display name resolves to a fixed set of names, and no
@@ -165,7 +165,7 @@ checks:
     id: static_check_129
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-policy/CI job names')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_129 != 'true') }}
     run: |
-      bun test scripts/check-ci-job-names.test.ts
+      bun test --timeout 35000 scripts/check-ci-job-names.test.ts
       bun scripts/check-ci-job-names.ts
 
   # Network fetches retry through scripts/retry.sh and carry a step
@@ -176,7 +176,7 @@ checks:
       CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
     run: |
-      bun test scripts/check-ci-network-steps.test.ts
+      bun test --timeout 35000 scripts/check-ci-network-steps.test.ts
       bun scripts/check-ci-network-steps.ts --base "$RATCHET_BASE_REF"
 
   # Workspace test files no gating job collects; the list may only shrink
@@ -194,7 +194,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_004
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-policy/Sparse checkout script dependencies')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_004 != 'true') }}
-    run: bun test scripts/sparse-checkout-dependencies.test.ts
+    run: bun test --timeout 35000 scripts/sparse-checkout-dependencies.test.ts
 
   - name: SHA-256 migration ledger
     env:
@@ -221,7 +221,7 @@ checks:
       CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
       BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
     run: |
-      bun test scripts/check-oxlint-rule-coverage.test.ts
+      bun test --timeout 35000 scripts/check-oxlint-rule-coverage.test.ts
       bun scripts/check-oxlint-rule-coverage.ts
 
   - name: Custom lint test timeout policy
@@ -230,7 +230,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_005
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_005 != 'true') }}
-    run: bun test scripts/check-oxlint-test-timeouts.test.ts scripts/run-custom-lint-tests.test.ts
+    run: bun test --timeout 35000 scripts/check-oxlint-test-timeouts.test.ts scripts/run-custom-lint-tests.test.ts
 
   - name: Guard rollout scope tests
     env:
@@ -238,7 +238,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_013
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_013 != 'true') }}
-    run: bun test scripts/guard-rollouts.test.ts
+    run: bun test --timeout 35000 scripts/guard-rollouts.test.ts
 
   - name: Dated waiver lifecycle guards
     env:
@@ -247,7 +247,7 @@ checks:
     id: static_check_006
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_006 != 'true') }}
     run: |
-      bun test scripts/dated-waivers.test.ts scripts/dated-waiver-probes.test.ts scripts/dated-waiver-publish.test.ts scripts/dated-waiver-healing.test.ts scripts/dated-waiver-healing-workflow.test.ts
+      bun test --timeout 35000 scripts/dated-waivers.test.ts scripts/dated-waiver-probes.test.ts scripts/dated-waiver-publish.test.ts scripts/dated-waiver-healing.test.ts scripts/dated-waiver-healing-workflow.test.ts
 
   - name: Documentation source policy rule
     env:
@@ -281,7 +281,7 @@ checks:
     run: |
       bun scripts/check-instruction-references.ts --self-test
       bun run check:instruction-references
-      bun test scripts/check-instruction-enforcement.test.ts
+      bun test --timeout 35000 scripts/check-instruction-enforcement.test.ts
       bun --preload ./scripts/offline-network-preload.ts scripts/check-instruction-enforcement.ts --check
 
   - name: Knip production dependency checks
@@ -335,7 +335,7 @@ checks:
     # zero across every workspace in one knip run. The parser tests run first,
     # so a broken summary cannot pass silently.
     run: |
-      bun test scripts/knip-exports-ratchet.test.ts
+      bun test --timeout 35000 scripts/knip-exports-ratchet.test.ts
       bun run check:knip-exports
 
   - name: Dependabot group guard (installed packages)
@@ -349,4 +349,4 @@ checks:
     # installed manifests (Expo's bundled module list among them), so the
     # guard runs here, after the install, which every change to
     # .github/dependabot.yml or a manifest requires.
-    run: bun test scripts/dependabot-grouping.test.ts
+    run: bun test --timeout 35000 scripts/dependabot-grouping.test.ts

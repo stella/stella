@@ -100,6 +100,7 @@ export const CHAT_RESOURCE_LINK_DISPOSITION = {
   [RESOURCE_TYPE.REPORT_EXPORT]: { type: "unsupported" },
   [RESOURCE_TYPE.SAVED_SEARCH]: { type: "unsupported" },
   [RESOURCE_TYPE.SELLER_PROFILE]: { type: "unsupported" },
+  [RESOURCE_TYPE.SETTLEMENT_ACCOUNT]: { type: "unsupported" },
   [RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: { type: "unsupported" },
   [RESOURCE_TYPE.NUMBER_SERIES]: { type: "unsupported" },
   [RESOURCE_TYPE.VAT_RATE]: { type: "unsupported" },

@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Temporäre E-Mail-Adressen sind nicht zulässig. Verwenden Sie eine dauerhafte E-Mail-Adresse.",
       "documentMaskOverLimit": "Dieses Dokument ist für die Anzahl der Begriffe auf der Liste Ihrer Organisation zu lang. Entfernen Sie Begriffe, die Sie nicht mehr benötigen, oder teilen Sie das Dokument auf.",
       "documentProcessingLimitExceeded": "Dieses Dokument ist zu groß, um gelesen zu werden.",
+      "documentTypeFormerNameTaken": "Diesen Namen hatte früher die Dokumentart „{type}“, und Dokumente können ihn noch verwenden. Wählen Sie einen anderen Namen.",
+      "documentTypeFormerNamesFull": "Diese Dokumentart kann keinen weiteren neuen Namen erhalten. Verwenden Sie einen ihrer früheren Namen oder erstellen Sie eine neue Dokumentart.",
       "documentTypeNameTaken": "Eine Dokumentart mit diesem Namen ist bereits vorhanden. Wählen Sie einen anderen Namen.",
       "encryptedContent": "Der Inhalt verschlüsselter Dokumente kann nicht extrahiert werden. Entfernen Sie das Passwort aus der Datei und versuchen Sie es erneut.",
       "filePropertyTypeImmutable": "Der Typ einer Dateieigenschaft kann nicht geändert werden. Behalten Sie den bestehenden Typ bei; erstellen Sie für andere Werte eine benutzerdefinierte Eigenschaft.",
@@ -1159,7 +1161,10 @@
       "setupRequiredTitle": "Zwei-Faktor-Authentifizierung erforderlich",
       "startSetup": "Einrichten"
     },
-    "unfinishedWork": "Das Speichern oder Hochladen auf dieser Seite wurde nicht abgeschlossen. Wenn Sie die Seite jetzt verlassen, kann nicht gespeicherte Arbeit verloren gehen."
+    "unfinishedWork": "Das Speichern oder Hochladen auf dieser Seite wurde nicht abgeschlossen. Wenn Sie die Seite jetzt verlassen, kann nicht gespeicherte Arbeit verloren gehen.",
+    "unsavedInBothTabs": "Sie haben ungespeicherte Änderungen hier und in einem anderen Tab oder Fenster. Wenn Sie sich abmelden, gehen sie verloren.",
+    "unsavedInOtherTab": "Sie haben ungespeicherte Änderungen in einem anderen Tab oder Fenster. Wenn Sie sich abmelden, gehen sie verloren.",
+    "unsavedSignOutTitle": "Ohne Speichern abmelden?"
   },
   "success": {
     "aiConfigDeleted": "KI-Konfiguration entfernt",

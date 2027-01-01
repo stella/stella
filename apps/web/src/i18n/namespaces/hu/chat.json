@@ -856,6 +856,7 @@
       "tryOne": "Kezdésként próbálja ki valamelyiket"
     },
     "questionAt": "{number}. kérdés: {preview}",
+    "questionsInChat": "Kérdések ebben a csevegésben",
     "queue": {
       "actions": "A sorban álló üzenet műveletei",
       "editNeedsComposer": "Nyissa meg ezt a csevegést a sorban álló üzenet szerkesztéséhez.",
@@ -1355,6 +1356,8 @@
     },
     "uploadFailed": "A fájl feldolgozása sikertelen",
     "usageFallbackNotice": "A napi AI-keret elfogyott; a válaszok a normál modellen folytatódnak.",
+    "versionFromHere": "A dokumentum {version}. verziója",
+    "versionOpen": "A dokumentum {version}. verziójának megnyitása",
     "videoContent": "Generált videó",
     "webSearch": {
       "answer": "Webes keresés összefoglalója",

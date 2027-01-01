@@ -15,6 +15,7 @@ import { useTable } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
 import { ENTITY_KINDS, VIEW_SORTS_MAX } from "@stll/api-contract";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { TableIcon } from "@stll/ui/icons";
 import type { KanbanGroup } from "@stll/ui/kanban";
@@ -70,7 +71,9 @@ import {
   tableEndFillerCellStyle,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { documentTypesOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
 import { visibleEntityFieldIds } from "@/lib/workspaces/queries/entities";
@@ -225,6 +228,12 @@ export const GroupedTableLayout = ({
         : new Map<string, Set<string>>(),
     [classifierPropertyId, properties],
   );
+  // A column can wait for a name its type no longer has, so the sections need
+  // to know what the names mean. They stay in their loading state until then,
+  // so no column appears beside rows somebody already reads.
+  const typeNames = useDocumentTypeNames({
+    enabled: gateLabelsByColumnId.size > 0,
+  });
   // Only "kind" and single/multi-select property groupings are supported for a
   // document table. Status grouping is task-only, so on a document table (which
   // excludes tasks) group-counts would report task buckets while the row fetch
@@ -261,7 +270,7 @@ export const GroupedTableLayout = ({
     }
     return map;
   })();
-  const countsLoaded = countsData !== undefined;
+  const countsLoaded = countsData !== undefined && typeNames.settled;
 
   // Each section loads its own rows; collect them by group so the row selection
   // resolves across every group the way the flat table does (the view toolbar
@@ -376,10 +385,12 @@ export const GroupedTableLayout = ({
           {groupCountsView.type !== "pending" && (
             <QueryViewFeedback view={groupCountsView} />
           )}
+          {typeNames.feedback}
           <div className={GROUPED_TABLE_CLASS} ref={scrollRef}>
             {groups.map((group) => (
               <GroupSection
                 columns={columns}
+                documentTypes={typeNames.types}
                 count={
                   countsLoaded
                     ? (countByValue.get(group.value) ?? 0)
@@ -405,6 +416,33 @@ export const GroupedTableLayout = ({
       </TableWithUploadFooter>
     </FindHighlightScope>
   );
+};
+
+const NO_TYPE_NAMES: readonly NamedDocumentType[] = [];
+
+/** The organization's document types with the names they have and had. Where
+ *  they could not be read, `feedback` says so and a name means only itself. */
+const useDocumentTypeNames = ({ enabled }: { enabled: boolean }) => {
+  const t = useTranslations();
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const query = useQuery({
+    ...documentTypesOptions(activeOrganizationId),
+    enabled,
+  });
+  const view = queryView(query, { isEmpty: () => false });
+  return {
+    types: view.type === "items" ? view.items.items : NO_TYPE_NAMES,
+    settled: !enabled || view.type !== "pending",
+    feedback:
+      enabled && view.type !== "pending" ? (
+        <QueryViewFeedback
+          view={view}
+          message={t("workspaces.partLoadNamed", {
+            name: t("settings.organization.documentTypes.title"),
+          })}
+        />
+      ) : null,
+  };
 };
 
 const NO_ROWS: TableTreeNode[] = [];
@@ -522,6 +560,8 @@ type GroupSectionProps = {
   // column selection when grouped by the "Document Type" classifier. Empty for
   // other groupings (every section then renders the full column set).
   gateLabelsByColumnId: Map<string, Set<string>>;
+  // What those labels and the group's value mean.
+  documentTypes: readonly NamedDocumentType[];
   tableState: ReturnType<typeof useViewTableState>;
   outerScrollRef: RefObject<HTMLDivElement | null>;
   reportGroupTreeData: (groupKey: string, nodes: TableTreeNode[]) => void;
@@ -538,6 +578,7 @@ const GroupSection = ({
   fieldIds,
   find,
   columns,
+  documentTypes,
   gateLabelsByColumnId,
   tableState,
   outerScrollRef,
@@ -551,6 +592,7 @@ const GroupSection = ({
   // classifier; for other groupings this returns the shared columns unchanged.
   const sectionColumns = selectGroupColumns({
     columns,
+    documentTypes,
     gateLabelsByColumnId,
     groupValue: group.value,
   });

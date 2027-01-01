@@ -123,6 +123,7 @@ describe("hyperlinks a source document carries", () => {
     const html = renderToStaticMarkup(
       <InlineContent
         activeMatchIndex={-1}
+        storedBlock={undefined}
         inlines={[citedStatute(VENDOR)]}
         pieceId="p"
         ranges={[]}
@@ -148,6 +149,7 @@ describe("hyperlinks a source document carries", () => {
         >
           <InlineContent
             activeMatchIndex={-1}
+            storedBlock={undefined}
             anchorPresentation={anchorPresentation}
             inlines={[footnoteRef]}
             pieceId="p"
@@ -178,6 +180,7 @@ describe("hyperlinks a source document carries", () => {
         <ReaderNoteTargets value={new Map([["[1]", "fn:1"]])}>
           <InlineContent
             activeMatchIndex={-1}
+            storedBlock={undefined}
             inlines={[{ type: "link", href: "#printed", children: [marker] }]}
             pieceId="p"
             ranges={[]}
@@ -193,6 +196,7 @@ describe("hyperlinks a source document carries", () => {
     const content = (
       <InlineContent
         activeMatchIndex={-1}
+        storedBlock={undefined}
         anchorPresentation="quoted"
         inlines={[
           {

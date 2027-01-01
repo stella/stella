@@ -205,6 +205,11 @@ const APPROVED_PROCEDURAL_STATEMENTS = new Set([
   // recreated function has exactly the same privileges in this transaction.
   "20261230072351_invoice_payment_instruction/migration.sql:0274385a25a3515339d36faacad2b2a4089f8edf9f98120aa96f9b527d3911b1",
   "20261230072351_invoice_payment_instruction/migration.sql:78a46b98da934dfe9f8d6c896936192f38e12e6e13bf704201065c211b2df5af",
+  // Check the existing invoice link owner and grants, then verify that the
+  // recreated invoice_link_invoice and invoice_link_seller functions keep the
+  // exact same privileges in this transaction.
+  "20270101080151_settlement_accounts/migration.sql:86a971e7a3617907b550e18e99020195e9f1bab1083e8de13777c486a2b2c057",
+  "20270101080151_settlement_accounts/migration.sql:7a4fb43055b29f3ee355819fd7f787d4c3d0789f8da43dcd2257ef8c5e3d7f0d",
 ]);
 
 // These exact fingerprints cover the 94 generated catalog lookups plus their

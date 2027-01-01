@@ -18,22 +18,30 @@ export const PageMain = ({ children }: { children: ReactNode }) => (
 );
 
 /**
- * Whether the app frame drawn around the routes has the main landmark. The
- * frame follows the page, so a layout may name one frame and stand in another:
- * a page of its own inside the sign-in layout takes the sign-in frame away.
+ * Whether the frame drawn around the routes has the main landmark: the app
+ * frame, or the shell a layout draws itself. The frame follows the page, so a
+ * layout may name one frame and stand in another: a page of its own inside the
+ * sign-in layout takes the sign-in frame away.
  */
 export const FrameHasMainContext = createContext(false);
 
-/** Who draws the main landmark of a scope: the app frame, or the route's own
- *  component (a page of its own, a layout's shell). */
+/**
+ * The page's notice, for what stands in place of a shell that would have drawn
+ * it. The app frame hands it down: loading views use this module, and the
+ * notice's own code is too heavy for them.
+ */
+export const ShellNoticeContext = createContext<ReactNode>(null);
+
+/** Who draws the main landmark of a scope: a frame, which says so above, or the
+ *  page itself. */
 const MAIN_DRAWN_BY = {
   auth: "frame",
   knowledge: "frame",
   member: "frame",
-  none: "route",
+  none: "page",
   published: "frame",
-  shell: "route",
-} as const satisfies Record<AppFrameScope, "frame" | "route">;
+  shell: "frame",
+} as const satisfies Record<AppFrameScope, "frame" | "page">;
 
 type InPlaceState = "failed" | "loading" | "missing";
 
@@ -53,7 +61,8 @@ const lacksMain = (
     case "failed":
       return !frameHasMain;
     case "missing":
-      // The route's own component stays around what is missing inside it.
+      // A page's own component stays around what is missing inside it. A shell
+      // does too, unless a guard below it answered before it was drawn.
       return MAIN_DRAWN_BY[scope] === "frame" && !frameHasMain;
     default: {
       state satisfies never;
@@ -64,7 +73,8 @@ const lacksMain = (
 
 /**
  * What a route shows in place of its page, with the main landmark where
- * nothing around it has one.
+ * nothing around it has one. In place of a whole shell it shows the page's
+ * notice too, which the shell would have drawn.
  */
 export const InPlaceOfPage = ({
   children,
@@ -74,14 +84,19 @@ export const InPlaceOfPage = ({
   state: InPlaceState;
 }) => {
   const frameHasMain = use(FrameHasMainContext);
+  const shellNotice = use(ShellNoticeContext);
   const scope = useMatch({
     strict: false,
     select: ({ staticData }) => staticData.appFrame,
     shouldThrow: false,
   });
-  return lacksMain(scope, state, frameHasMain) ? (
-    <PageMain>{children}</PageMain>
-  ) : (
-    children
+  if (!lacksMain(scope, state, frameHasMain)) {
+    return children;
+  }
+  return (
+    <>
+      {scope === APP_FRAME_SCOPE.shell && shellNotice}
+      <PageMain>{children}</PageMain>
+    </>
   );
 };

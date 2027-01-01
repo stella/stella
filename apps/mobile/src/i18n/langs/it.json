@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Blocca con biometria o codice di accesso",
-    "appLockHint": "Richiede l’autenticazione al ritorno in stella dopo aver lasciato l’app.",
+    "appLockHint": "Quando torni in stella.",
+    "lockWith": "{method, select, face {Richiedi Face ID} touch {Richiedi Touch ID} passcode {Richiedi il codice} fingerprint {Richiedi l’impronta digitale} other {Richiedi il blocco schermo}}",
     "lockedHint": "Autenticati per continuare.",
     "lockedTitle": "stella è bloccata",
     "privacyBlur": "Sfoca nel selettore app",
     "privacyBlurHint": "Nasconde le tue pratiche e chat nelle anteprime del multitasking.",
     "sectionTitle": "Privacy del dispositivo",
     "unlock": "Sblocca",
-    "unlockReason": "Sblocca stella per continuare."
+    "unlockReason": "Sblocca stella per continuare.",
+    "verifyWith": "{method, select, face {Verifica la tua identità con Face ID.} touch {Verifica la tua identità con Touch ID.} passcode {Verifica la tua identità con il codice.} fingerprint {Verifica la tua identità con l’impronta digitale.} other {Verifica la tua identità con il blocco schermo.}}"
   },
   "document": {
     "appearance": {
@@ -681,6 +683,7 @@
       "cancel": "Mantieni la modalità attuale",
       "closeUnconfirmed": "Nessuna modifica da salvare. Non è stato possibile confermare la chiusura della sessione di modifica.",
       "done": "Fatto",
+      "draftKept": "Le tue modifiche sono salvate come bozza. Puoi scaricarle sul web per {days, plural, one {# giorno} many {# di giorni} other {# giorni}}, da Bozze salvate in questa pratica.",
       "finishFailed": "Le modifiche sono salvate. Non è stato possibile verificare se è stata creata una nuova versione. Tocca Fatto per riprovare o riapri il documento per controllare.",
       "leaseLost": "La modifica è stata interrotta. Riapri il documento per continuare. Se esci, perderai le modifiche non salvate.",
       "leave": "Esci",
@@ -691,6 +694,7 @@
       "notStored": "Non è stato possibile salvare le ultime modifiche. Resta per riprovare, oppure esci senza salvarle.",
       "openFailed": "Al momento questo documento non può essere modificato",
       "read": "Sola lettura",
+      "readOnly": "Questo documento è di sola lettura.",
       "releaseRequest": "Un’altra persona vuole modificare questo documento. Vuoi terminare le modifiche per consentirle di iniziare?",
       "resumed": "Hai una modifica di questo documento rimasta in sospeso, quindi si riprende da lì. Quanto hai appena digitato non è stato conservato.",
       "resumedBehind": "Hai una modifica di questo documento rimasta in sospeso, quindi si riprende da lì. Parte dalla versione {baseVersion}; quella attuale è ora la versione {currentVersion}. Quanto hai appena digitato non è stato conservato.",
@@ -1417,7 +1421,7 @@
     "cleanupRecipient": "L’AI corregge gli errori. Il suo fornitore riceve il testo.",
     "cleanupTitle": "Correzione del testo",
     "deleteAccount": "Elimina account",
-    "deleteAccountHint": "Apre il tuo account sul web, dove puoi eliminarlo insieme a tutto ciò che contiene di tuo.",
+    "deleteAccountHint": "Apre il tuo account sul web, dove puoi eliminarlo.",
     "dictationAudioStorage": "I server di stella non conservano l’audio. Una registrazione che non è stato possibile trascrivere resta su questo telefono finché non viene trascritta, non la scarti o non esci dall’account.",
     "dictationBuiltInMicrophone": "Microfono dell’iPhone",
     "dictationBuiltInMicrophoneHint": "Gli AirPods e gli altoparlanti dell’auto continuano a riprodurre l’audio a piena qualità senza passare alla modalità chiamata.",

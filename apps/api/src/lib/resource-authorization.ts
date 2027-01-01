@@ -145,6 +145,10 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
     owner: "saved_searches",
   },
   [RESOURCE_TYPE.SELLER_PROFILE]: { type: "domain_policy", owner: "billing" },
+  [RESOURCE_TYPE.SETTLEMENT_ACCOUNT]: {
+    type: "domain_policy",
+    owner: "billing",
+  },
   [RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: {
     type: "domain_policy",
     owner: "saved_time_narratives",

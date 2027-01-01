@@ -5,6 +5,8 @@ import { NEUTRAL_COLORS } from "@stll/brand";
 import { isCountryCode } from "@stll/country-codes";
 import {
   formatExchangeRate,
+  formatRfReference,
+  formatUkSortCode,
   homeCurrencyVat,
   INVOICE_COUNTRY_PROFILES,
   INVOICE_PDF_LABELS,
@@ -17,6 +19,8 @@ import {
   isVatRateSource,
   legalNotesFor,
   normalizeIban,
+  resolvePaymentReference,
+  settlementAccountTransferScheme,
   VAT_RATE_QUOTE_BASIS,
   type VatTreatment,
 } from "@stll/invoicing";
@@ -429,21 +433,95 @@ const templatePayment = ({
         };
       }
       // A draft has no symbol until issuing assigns its number.
-      const symbol = field(l.variableSymbol, variableSymbol);
+      const normalizedIban = seller.iban ? normalizeIban(seller.iban) : null;
+      const transferScheme =
+        normalizedIban !== null &&
+        (seller.settlementScheme === undefined ||
+          seller.settlementScheme === null ||
+          seller.settlementScheme === "iban")
+          ? settlementAccountTransferScheme({
+              coordinates: {
+                scheme: "iban",
+                iban: normalizedIban,
+                bic: seller.bic,
+                accountNumber: seller.accountNumber,
+              },
+              currency: invoice.currency,
+            })
+          : null;
+      const resolvedRef = resolvePaymentReference({
+        invoiceNumber:
+          invoice.status === "draft" ? "" : (invoice.invoiceNumber ?? ""),
+        reference: invoice.reference,
+        transferScheme,
+      });
+      const paymentReference =
+        resolvedRef.kind === "rf_reference"
+          ? field(l.paymentReference, formatRfReference(resolvedRef.value))
+          : field(l.variableSymbol, variableSymbol);
+      const bankName = field(l.bankName, seller.settlementBankName ?? null);
       const accountNumber = field(l.accountNumber, seller.accountNumber);
+      const bic = field(l.bic, seller.bic);
+      if (seller.settlementScheme === "uk_domestic") {
+        const sortCode = field(
+          l.sortCode,
+          seller.settlementSortCode === null ||
+            seller.settlementSortCode === undefined
+            ? null
+            : formatUkSortCode(seller.settlementSortCode),
+        );
+        return {
+          status: "due",
+          amountDue,
+          dueDate,
+          accountNumber,
+          details: [
+            bankName,
+            sortCode,
+            accountNumber,
+            bic,
+            paymentReference,
+          ].filter((detail) => detail !== null),
+          qr: null,
+        };
+      }
+      if (seller.settlementScheme === "us_domestic") {
+        const routingNumber = field(
+          l.routingNumber,
+          seller.settlementRoutingNumber ?? null,
+        );
+        const accountType = field(
+          l.accountType,
+          seller.settlementAccountType ? l[seller.settlementAccountType] : null,
+        );
+        return {
+          status: "due",
+          amountDue,
+          dueDate,
+          accountNumber,
+          details: [
+            bankName,
+            routingNumber,
+            accountNumber,
+            accountType,
+            bic,
+            paymentReference,
+          ].filter((detail) => detail !== null),
+          qr: null,
+        };
+      }
       const iban = field(
         "IBAN",
         seller.iban === null ? null : printedIban(seller.iban),
       );
-      const bic = field(l.bic, seller.bic);
       return {
         status: "due",
         amountDue,
         dueDate,
         accountNumber,
         details: (DOMESTIC_ACCOUNT_FIRST.has(invoice.language)
-          ? [accountNumber, iban, bic, symbol]
-          : [iban, bic, accountNumber, symbol]
+          ? [bankName, accountNumber, iban, bic, paymentReference]
+          : [bankName, iban, bic, accountNumber, paymentReference]
         ).filter((detail) => detail !== null),
         qr,
       };

@@ -6,7 +6,8 @@ import {
   drawnText,
 } from "./display-elision.js";
 
-const drawn = (text: string): string => drawnText(text, displayElisions(text));
+const drawn = (text: string): string =>
+  drawnText(text, displayElisions(text, "word-evidence"));
 
 describe("a quotation mark the publisher printed escaped", () => {
   // As rozhodnuti.nsoud.cz serves 21 Cdo 1484/2004: `\&quot;` throughout.
@@ -16,7 +17,7 @@ describe("a quotation mark the publisher printed escaped", () => {
     'zástavní právo\\".';
 
   test("is drawn without the backslash, which stays in the text", () => {
-    const elisions = displayElisions(SENTENCE);
+    const elisions = displayElisions(SENTENCE, "word-evidence");
 
     expect(drawnText(SENTENCE, elisions)).toBe(
       'Žalobce se domáhal, aby bylo určeno, že "smlouva o půjčce ' +
@@ -35,7 +36,7 @@ describe("a quotation mark the publisher printed escaped", () => {
       'Cesta C:\\Users\\"spis" zůstává, jak ji soud uvedl.',
       'Výraz \\"manko\\" a "škoda" stojí vedle sebe.',
     ]) {
-      expect(displayElisions(text)).toEqual([]);
+      expect(displayElisions(text, "word-evidence")).toEqual([]);
     }
   });
 });
@@ -45,7 +46,7 @@ describe("a letter-spaced word", () => {
     const heading = "O d ů v o d n ě n í :";
 
     expect(drawn(heading)).toBe("Odůvodnění:");
-    expect(displayElisions(heading)).toEqual(
+    expect(displayElisions(heading, "word-evidence")).toEqual(
       [1, 3, 5, 7, 9, 11, 13, 15, 17, 19].map((start) => ({
         kind: DISPLAY_ELISION_KIND.LETTER_SPACING,
         start,
@@ -67,7 +68,7 @@ describe("a letter-spaced word", () => {
       "s ohledem na § 237 odst. 1 písm. a) o. s. ř.",
       "Nejvyšší soud České republiky rozhodl v senátě.",
     ]) {
-      expect(displayElisions(text)).toEqual([]);
+      expect(displayElisions(text, "word-evidence")).toEqual([]);
     }
   });
 });

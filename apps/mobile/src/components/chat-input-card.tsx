@@ -43,6 +43,7 @@ import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants"
 import { getApprovalInputRows } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
@@ -183,40 +184,45 @@ export const ChatInputCard = ({
           <Text variant="caption">{t("alreadyAnswered")}</Text>
         ) : null}
         <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
-        <View className="flex-row flex-wrap gap-2">
-          {pending.reason === "computer" && turnId !== null ? (
+        <DecisionBar
+          cancel={
             <Button
               disabled={busy || refreshing}
               loading={refreshing}
-              onPress={() => {
-                stop(turnId);
-              }}
+              onPress={refresh}
               size="sm"
+              variant="outline"
             >
-              {t("stop")}
+              {t("refreshChat")}
             </Button>
-          ) : null}
-          {pending.reason === "review" || pending.reason === "other" ? (
-            <Button
-              disabled={busy || refreshing}
-              onPress={() => {
-                void openChat();
-              }}
-              size="sm"
-            >
-              {t("openChatWeb")}
-            </Button>
-          ) : null}
-          <Button
-            disabled={busy || refreshing}
-            loading={refreshing}
-            onPress={refresh}
-            size="sm"
-            variant="outline"
-          >
-            {t("refreshChat")}
-          </Button>
-        </View>
+          }
+          main={
+            pending.reason === "computer" && turnId !== null ? (
+              <Button
+                disabled={busy || refreshing}
+                loading={refreshing}
+                onPress={() => {
+                  stop(turnId);
+                }}
+                size="sm"
+              >
+                {t("stop")}
+              </Button>
+            ) : (
+              (pending.reason === "review" || pending.reason === "other") && (
+                <Button
+                  disabled={busy || refreshing}
+                  onPress={() => {
+                    void openChat();
+                  }}
+                  size="sm"
+                >
+                  {t("openChatWeb")}
+                </Button>
+              )
+            )
+          }
+        />
       </View>
     );
   }
@@ -775,56 +781,65 @@ const ApprovalRow = ({
       {approval.toolName === BROWSER_CONTROL_TOOL_NAME ? (
         <Text variant="caption">{t("approvalBrowserNote")}</Text>
       ) : null}
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          disabled={allowHeld}
-          onPress={() => {
-            onDecide(true);
-          }}
-          selected={decision === true}
-          size="sm"
-          variant={decision === undefined ? "default" : "outline"}
-        >
-          {t("approvalAllowOnce")}
-        </Button>
-        {offersGrant(approval, read) ? (
-          <>
-            <Button
-              disabled={allowHeld}
-              loading={granting === "conversation"}
-              onPress={() => {
-                void grant(approval.toolName, "conversation");
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {t("approvalAllowInConversation")}
-            </Button>
-            <Button
-              disabled={allowHeld}
-              loading={granting === "always"}
-              onPress={() => {
-                void grant(approval.toolName, "always");
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {t("approvalAlwaysAllow")}
-            </Button>
-          </>
-        ) : null}
-        <Button
-          disabled={held}
-          onPress={() => {
-            onDecide(false);
-          }}
-          selected={decision === false}
-          size="sm"
-          variant="outline"
-        >
-          {t("approvalDeny")}
-        </Button>
-      </View>
+      <DecisionBar
+        footer
+        cancel={
+          <Button
+            disabled={held}
+            onPress={() => {
+              onDecide(false);
+            }}
+            selected={decision === false}
+            size="sm"
+            variant="outline"
+          >
+            {t("approvalDeny")}
+          </Button>
+        }
+        main={
+          <Button
+            disabled={allowHeld}
+            onPress={() => {
+              onDecide(true);
+            }}
+            selected={decision === true}
+            size="sm"
+            variant={decision === undefined ? "default" : "outline"}
+          >
+            {t("approvalAllowOnce")}
+          </Button>
+        }
+        others={
+          offersGrant(approval, read)
+            ? [
+                <Button
+                  key="conversation"
+                  disabled={allowHeld}
+                  loading={granting === "conversation"}
+                  onPress={() => {
+                    void grant(approval.toolName, "conversation");
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  {t("approvalAllowInConversation")}
+                </Button>,
+                <Button
+                  key="always"
+                  disabled={allowHeld}
+                  loading={granting === "always"}
+                  onPress={() => {
+                    void grant(approval.toolName, "always");
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  {t("approvalAlwaysAllow")}
+                </Button>,
+              ]
+            : []
+        }
+      />
       <WriteFailureNotice failure={failure} message={t("grantFailed")} />
     </View>
   );
@@ -962,34 +977,39 @@ export const QuestionCard = ({
       {questions.length > 1 && firstMissing ? (
         <Text variant="error">{firstMissing.prompt}</Text>
       ) : null}
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <Button disabled={busy} onPress={() => send(null)} variant="ghost">
-          {t("questionDismiss")}
-        </Button>
-        <Button
-          disabled={busy || (!complete && missingIds.length === 0)}
-          loading={busy}
-          onPress={() => {
-            if (!complete) {
-              setUnanswered(missingIds);
-              const first = questions.find((q) => q.id === missingIds[0]);
-              if (first) {
-                const hint = questionHint(
-                  first,
-                  answersInOwnWords(first, draftOf(first)),
-                );
-                AccessibilityInfo.announceForAccessibility(
-                  `${first.prompt}\n${t(hint)}`,
-                );
+      <DecisionBar
+        footer
+        cancel={
+          <Button disabled={busy} onPress={() => send(null)} variant="ghost">
+            {t("questionDismiss")}
+          </Button>
+        }
+        main={
+          <Button
+            disabled={busy || (!complete && missingIds.length === 0)}
+            loading={busy}
+            onPress={() => {
+              if (!complete) {
+                setUnanswered(missingIds);
+                const first = questions.find((q) => q.id === missingIds[0]);
+                if (first) {
+                  const hint = questionHint(
+                    first,
+                    answersInOwnWords(first, draftOf(first)),
+                  );
+                  AccessibilityInfo.announceForAccessibility(
+                    `${first.prompt}\n${t(hint)}`,
+                  );
+                }
+                return;
               }
-              return;
-            }
-            send(answers);
-          }}
-        >
-          {t("questionContinue")}
-        </Button>
-      </View>
+              send(answers);
+            }}
+          >
+            {t("questionContinue")}
+          </Button>
+        }
+      />
     </View>
   );
 };

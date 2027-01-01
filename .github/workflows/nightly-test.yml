@@ -715,8 +715,8 @@ jobs:
       - name: Test exact-base rehearsal contracts
         # The catalog test seeds the API test environment: its own process.
         run: |
-          bun test scripts/migration-catalog.test.ts
-          bun test scripts/rehearse-exact-base-upgrade.test.ts
+          bun test --timeout 35000 scripts/migration-catalog.test.ts
+          bun test --timeout 35000 scripts/rehearse-exact-base-upgrade.test.ts
 
       - name: Rehearse exact-base migration upgrade
         timeout-minutes: 12

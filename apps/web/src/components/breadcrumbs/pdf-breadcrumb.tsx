@@ -15,6 +15,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DocumentSwitcher } from "@/components/breadcrumbs/document-switcher";
+import { NameWithSwitcher } from "@/components/breadcrumbs/name-with-switcher";
 import {
   canRenameDocumentCrumb,
   resolveCrumbRenameShortcut,
@@ -121,94 +122,99 @@ export const PdfBreadcrumb = () => {
           fileName={storedName}
           mimeType={file?.originalMimeType}
         />
-        {(() => {
-          if (rename.state.mode === "edit") {
-            return (
-              <InlineEdit
-                inputAriaLabel={tCommon("documentName")}
-                onCancel={rename.cancel}
-                onChange={rename.setDraft}
-                onCommit={() => {
-                  detached(rename.commit(), "pdf-breadcrumb.commit");
-                }}
-                suffix={fileExtensionSuffix(storedName)}
-                value={rename.state.draft}
-              />
-            );
-          }
-
-          if (pendingName !== null) {
-            return (
-              <BreadcrumbPage>
-                <TruncatedText
-                  className="max-w-64 whitespace-pre"
-                  render={<BidiText as="span" />}
-                >
-                  {pendingName}
-                </TruncatedText>
-              </BreadcrumbPage>
-            );
-          }
-
-          const crumbLink = (
-            <TrailLink
-              isParent={pdfMode !== undefined}
-              className="hover:text-foreground max-w-64 min-w-0"
-              params={{ workspaceId, viewId }}
-              onDoubleClick={(event) => {
-                if (!isRenameable) {
-                  return;
-                }
-                // Keeps the second click from selecting the crumb text; the
-                // first click's navigation to this same route already ran.
-                event.preventDefault();
-                rename.startEditing(baseName);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  !isRenameable ||
-                  resolveCrumbRenameShortcut(event.key) === "ignore"
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                rename.startEditing(baseName);
-              }}
-              search={currentSearch}
-              to="/workspaces/$workspaceId/$viewId/document"
-              {...(isRenameable ? { "aria-keyshortcuts": "F2" } : {})}
-            >
-              <TruncatedText className="whitespace-pre" render={<BidiText />}>
-                {storedName}
-              </TruncatedText>
-            </TrailLink>
-          );
-
-          if (!isRenameable) {
-            return crumbLink;
-          }
-
-          return (
-            <Tooltip
-              content={tCommon("doubleClickToRename")}
-              render={crumbLink}
-            />
-          );
-        })()}
         {/* Switching away while pages are being organized would drop the
             unsaved arrangement, so the caret waits until that ends. */}
-        {rename.state.mode !== "edit" &&
-        pendingName === null &&
-        pdfMode === undefined &&
-        entityId.length > 0 ? (
-          <DocumentSwitcher
-            entityId={entityId}
-            fieldId={fieldId}
-            fileName={storedName}
-            viewId={viewId}
-            workspaceId={workspaceId}
-          />
-        ) : null}
+        <NameWithSwitcher
+          switcher={
+            rename.state.mode !== "edit" &&
+            pendingName === null &&
+            pdfMode === undefined &&
+            entityId.length > 0 ? (
+              <DocumentSwitcher
+                entityId={entityId}
+                fieldId={fieldId}
+                fileName={storedName}
+                viewId={viewId}
+                workspaceId={workspaceId}
+              />
+            ) : null
+          }
+        >
+          {(() => {
+            if (rename.state.mode === "edit") {
+              return (
+                <InlineEdit
+                  inputAriaLabel={tCommon("documentName")}
+                  onCancel={rename.cancel}
+                  onChange={rename.setDraft}
+                  onCommit={() => {
+                    detached(rename.commit(), "pdf-breadcrumb.commit");
+                  }}
+                  suffix={fileExtensionSuffix(storedName)}
+                  value={rename.state.draft}
+                />
+              );
+            }
+
+            if (pendingName !== null) {
+              return (
+                <BreadcrumbPage>
+                  <TruncatedText
+                    className="max-w-64 whitespace-pre"
+                    render={<BidiText as="span" />}
+                  >
+                    {pendingName}
+                  </TruncatedText>
+                </BreadcrumbPage>
+              );
+            }
+
+            const crumbLink = (
+              <TrailLink
+                isParent={pdfMode !== undefined}
+                className="hover:text-foreground max-w-64 min-w-0"
+                params={{ workspaceId, viewId }}
+                onDoubleClick={(event) => {
+                  if (!isRenameable) {
+                    return;
+                  }
+                  // Keeps the second click from selecting the crumb text; the
+                  // first click's navigation to this same route already ran.
+                  event.preventDefault();
+                  rename.startEditing(baseName);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    !isRenameable ||
+                    resolveCrumbRenameShortcut(event.key) === "ignore"
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  rename.startEditing(baseName);
+                }}
+                search={currentSearch}
+                to="/workspaces/$workspaceId/$viewId/document"
+                {...(isRenameable ? { "aria-keyshortcuts": "F2" } : {})}
+              >
+                <TruncatedText className="whitespace-pre" render={<BidiText />}>
+                  {storedName}
+                </TruncatedText>
+              </TrailLink>
+            );
+
+            if (!isRenameable) {
+              return crumbLink;
+            }
+
+            return (
+              <Tooltip
+                content={tCommon("doubleClickToRename")}
+                render={crumbLink}
+              />
+            );
+          })()}
+        </NameWithSwitcher>
         <DocxDocumentStatus
           document={{ entityId, fileFieldId: fieldId, workspaceId }}
           header={DOCX_EDITOR_SLOT.main}

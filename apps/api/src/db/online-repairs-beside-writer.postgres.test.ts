@@ -222,6 +222,7 @@ type RowSeed = {
     column?: string;
     id: string;
     organizationId?: string;
+    role?: "stella";
     table: string;
   };
 };
@@ -1979,7 +1980,7 @@ const SEEDS = {
       // Unmarked repeats are only stored before the unique index is built.
       await client.unsafe("DROP INDEX public.invoices_seller_number_uidx");
       await client.unsafe(
-        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z')`,
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at, settlement_snapshotted_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z', '2026-09-30T10:00:00Z')`,
       );
     },
     writerLock: { id: ID, table: "invoices" },
@@ -2153,6 +2154,22 @@ const SEEDS = {
       status: "succeeded",
       runId: toSafeId(ID_3),
       erasureJobId: toSafeId(ID_3),
+    },
+  ),
+  case_law_reconciliation_items_parser_brake_complete: typedNoRowSeed(
+    caseLawReconciliationItems,
+    "case_law_reconciliation_items_parser_brake_complete",
+    {
+      id: toSafeId(ID),
+      sourceId: toSafeId(ID_2),
+      slice: "2026-01",
+      identityKey: "document:fixture",
+      payload: { documentId: "fixture" },
+      status: "owed",
+      parserBrakeReason: "docx-brake:memory",
+      parserBrakeAttempts: 1,
+      parserBrakeVersion: "folio-core@0.110.1+w1+m768+t45+o64",
+      parserBrakeSha256: "a".repeat(64),
     },
   ),
   case_law_reconciliation_items_status_values: typedNoRowSeed(
@@ -3074,6 +3091,49 @@ const SEEDS = {
     "citation_doctrine_reviews_text_revision_sha256",
     `INSERT INTO case_law_citation_doctrine_reviews (id, citing_decision_id, citation_key, doctrinal_treatment, review_ref, origin, text_revision_sha256) VALUES ('${ID}', '${ID_2}', 'key', 'not_stated', 'ref', 'human-review', repeat('a', 64))`,
   ),
+  "seller-settlement-accounts-backfill": {
+    kind: "row-work",
+    ...repairedWhen(
+      "seller-settlement-accounts-backfill",
+      "SELECT EXISTS (SELECT 1 FROM settlement_accounts WHERE seller_profile_id = $1) AS repaired",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency, iban) VALUES ('${ID}', 'org', 'Example Law Office', 'EUR', 'DE89370400440532013000'), ('${ID_2}', 'org', 'Second Law Office', 'EUR', 'DE89370400440532013000')`,
+        );
+      });
+    },
+    writerLock: {
+      id: ID,
+      organizationId: "org",
+      role: "stella",
+      table: "seller_profiles",
+    },
+  },
+  invoices_settlement_constraints: invoiceFkSeed(
+    "invoices_settlement_account_id_settlement_accounts_id_fk",
+  ),
+  "issued-invoice-settlement-snapshot-backfill": {
+    kind: "row-work",
+    ...repairedWhen(
+      "issued-invoice-settlement-snapshot-backfill",
+      "SELECT settlement_snapshotted_at IS NOT NULL AS repaired FROM invoices WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency, iban) VALUES ('${ID_3}', 'org', 'Example Law Office', 'EUR', 'DE89370400440532013000')`,
+        );
+      });
+      await client.unsafe(
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-2', '2026-09-30', 'EUR', 'sent', '2026-09-30T11:00:00Z')`,
+      );
+    },
+    writerLock: { id: ID, table: "invoices" },
+  },
 } as const satisfies Record<SeededRepairName, Seed>;
 const seedsByName: Readonly<Record<string, Seed>> = SEEDS;
 
@@ -3356,7 +3416,12 @@ const exercise = async (repair: (typeof ONLINE_MIGRATION_REPAIRS)[number]) => {
       "CREATE TABLE repair_writer_heartbeat (id integer PRIMARY KEY, touched_at timestamptz)",
     );
     await owner.unsafe("INSERT INTO repair_writer_heartbeat (id) VALUES (1)");
-    const { column = "id", organizationId } = seed.writerLock;
+    const { column = "id", organizationId, role } = seed.writerLock;
+    if (role !== undefined) {
+      await owner.unsafe(
+        `GRANT SELECT, UPDATE ON TABLE repair_writer_heartbeat TO ${quoteIdentifier(role)}`,
+      );
+    }
     const writerUpdate = {
       parameters: [seed.writerLock.id],
       statement: `WITH held AS MATERIALIZED (SELECT 1 FROM public."${seed.writerLock.table}" WHERE "${column}" = $1 FOR UPDATE), changed AS (UPDATE repair_writer_heartbeat SET touched_at = clock_timestamp() WHERE id = 1 AND EXISTS (SELECT FROM held) RETURNING 1) SELECT 1 / CASE count(*) WHEN 1 THEN 1 ELSE 0 END FROM changed`,
@@ -3379,13 +3444,17 @@ const exercise = async (repair: (typeof ONLINE_MIGRATION_REPAIRS)[number]) => {
         connection: openClient({
           connection: { lock_timeout: DEADLINE_MS },
         }).sql,
-        updates:
-          organizationId === undefined
-            ? [writerUpdate]
+        updates: [
+          ...(role === undefined
+            ? []
+            : [`SET LOCAL ROLE ${quoteIdentifier(role)}`]),
+          ...(organizationId === undefined
+            ? []
             : [
                 `SELECT set_config('app.organization_id', '${organizationId}', true)`,
-                writerUpdate,
-              ],
+              ]),
+          writerUpdate,
+        ],
         work: async () => {
           await seed.assertPending(owner, seed.writerLock.id);
           const workStartedAt = systemClock.now();

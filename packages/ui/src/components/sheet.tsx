@@ -104,22 +104,35 @@ const SheetPopup = ({
   children,
   showCloseButton = true,
   closeLabel,
+  entrance = "motion",
   side = "inline-end",
   variant = "default",
   ...props
 }: SheetPrimitive.Popup.Props &
   SheetCloseButtonProps & {
+    /** `none` for a sheet that is open when its page appears, which stands
+     *  there from the first frame instead of arriving over the page. */
+    entrance?: "motion" | "none";
     side?: SheetSide;
     variant?: "default" | "inset";
   }) => (
   <SheetPortal>
-    <SheetBackdrop />
+    <SheetBackdrop
+      className={
+        entrance === "none"
+          ? "transition-none data-starting-style:opacity-100"
+          : undefined
+      }
+    />
     <SheetViewport ref={dialogViewportRef} side={side} variant={variant}>
       <SheetPrimitive.Popup
         className={cn(
-          "bg-popover text-popover-foreground shadow-popup before:shadow-edge relative flex max-h-full min-h-0 w-full min-w-0 flex-col transition-[opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0 max-sm:before:hidden",
-          DIALOG_MOTION.sheetPopup,
-          DIALOG_MOTION.sheetSide[side],
+          "bg-popover text-popover-foreground shadow-popup before:shadow-edge relative flex max-h-full min-h-0 w-full min-w-0 flex-col not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 max-sm:before:hidden",
+          entrance === "motion" && [
+            "transition-[opacity,translate] duration-200 ease-out will-change-transform data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0",
+            DIALOG_MOTION.sheetPopup,
+            DIALOG_MOTION.sheetSide[side],
+          ],
           // Content as tall as the popup gives way to a page notice beside it.
           "[&>.h-full]:min-h-0",
           // The popup paints to the screen edge it is attached to; its content

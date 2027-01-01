@@ -12,6 +12,7 @@ import {
   findQueuedChatSend,
   queueChatSend,
 } from "@/features/chat/queued-chat-sends";
+import { normalizeOptionalArray } from "@/lib/arrays";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -29,13 +30,10 @@ type OpenPublicLawChatOptions = {
 };
 
 /**
- * Opens an inspector chat with the prompt already in the composer. The reader
- * sends it, so the question can be edited before it costs a request. The chat
- * is global: the public reader has no matter to scope it to.
- *
- * The draft this writes replaces whatever was unsent in that composer: losing
- * a half-typed line is the lesser harm against asking the question away from
- * the history it belongs to.
+ * Opens an inspector chat with the prompt already in the composer, after
+ * whatever is unsent there. The reader sends it, so the question can be edited
+ * before it costs a request. The chat is global: the public reader has no
+ * matter to scope it to.
  */
 export const openPublicLawChat = ({
   document,
@@ -50,10 +48,12 @@ export const openPublicLawChat = ({
       : ensureLegalDocumentChatThread({ documentKey });
   useChatDraftStore
     .getState()
-    .fillDraft(
-      getChatThreadKey({ scope: "global", threadId }),
-      createChatComposerDocument(prompt),
-    );
+    .addPassage(getChatThreadKey({ scope: "global", threadId }), {
+      type: "paragraphs",
+      content: normalizeOptionalArray(
+        createChatComposerDocument(prompt).content,
+      ),
+    });
   useInspectorTabsStore.getState().openChat({
     id: threadId,
     label,

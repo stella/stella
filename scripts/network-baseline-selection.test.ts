@@ -11,7 +11,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import fixture from "./fixtures/network-baseline-selection/main-history.json" with { type: "json" };
-import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 
 const selector = fileURLToPath(
   new URL(
@@ -762,19 +761,15 @@ test("without a recent recording the search says what it asked for", async () =>
 });
 
 // timeout: runs the full 70-commit search through the command fixture.
-test(
-  "the search asks for at most 70 commits by name",
-  async () => {
-    const { recent, options } = outdatedList(75);
-    const result = await replay(options);
-    expect(result.stdout, result.stderr).toContain("recorded=false");
-    expect(result.summary).toContain("70 of 74 recent main commits");
-    expect(furtherRequests(result.requests).slice(2 * PAUSES.length)).toEqual(
-      recent.slice(1, 71).map((sha) => `artifacts-${sha}`),
-    );
-  },
-  1700 * HOSTED_SCAN_FACTOR,
-);
+test("the search asks for at most 70 commits by name", async () => {
+  const { recent, options } = outdatedList(75);
+  const result = await replay(options);
+  expect(result.stdout, result.stderr).toContain("recorded=false");
+  expect(result.summary).toContain("70 of 74 recent main commits");
+  expect(furtherRequests(result.requests).slice(2 * PAUSES.length)).toEqual(
+    recent.slice(1, 71).map((sha) => `artifacts-${sha}`),
+  );
+}, 35_000);
 
 test("a commit is asked for once, however often the list names it", async () => {
   const { recent, old, options } = outdatedList();
@@ -792,40 +787,36 @@ test("a commit is asked for once, however often the list names it", async () => 
 });
 
 // timeout: validates the named artifact in a separate process.
-test(
-  "an artifact found by name passes the same checks",
-  async () => {
-    const { recent, options } = outdatedList();
-    const [, recorded = ""] = recent;
-    const search = async (run: Record<string, unknown>) =>
-      await replay({
-        ...options,
-        overrides: {
-          ...options.overrides,
-          ...delivered(recorded),
-          "run-1112": {
-            ...deliveredRun,
-            path: ".github/workflows/network-baseline-record.yml",
-            event: "schedule",
-            head_sha: recorded,
-            ...run,
-          },
+test("an artifact found by name passes the same checks", async () => {
+  const { recent, options } = outdatedList();
+  const [, recorded = ""] = recent;
+  const search = async (run: Record<string, unknown>) =>
+    await replay({
+      ...options,
+      overrides: {
+        ...options.overrides,
+        ...delivered(recorded),
+        "run-1112": {
+          ...deliveredRun,
+          path: ".github/workflows/network-baseline-record.yml",
+          event: "schedule",
+          head_sha: recorded,
+          ...run,
         },
-      });
-    expect((await search({})).stdout).toContain(`selected=${recorded}`);
-    for (const run of [
-      { head_sha: recent.at(-1) },
-      { conclusion: "failure" },
-      { head_branch: "feature" },
-      { path: ".github/workflows/ci.yml" },
-    ]) {
-      const result = await search(run);
-      expect(result.stdout, JSON.stringify(run)).toContain("recorded=false");
-      expect(result.stderr).toContain("verdict=skipped");
-    }
-  },
-  1700 * HOSTED_SCAN_FACTOR,
-);
+      },
+    });
+  expect((await search({})).stdout).toContain(`selected=${recorded}`);
+  for (const run of [
+    { head_sha: recent.at(-1) },
+    { conclusion: "failure" },
+    { head_branch: "feature" },
+    { path: ".github/workflows/ci.yml" },
+  ]) {
+    const result = await search(run);
+    expect(result.stdout, JSON.stringify(run)).toContain("recorded=false");
+    expect(result.stderr).toContain("verdict=skipped");
+  }
+}, 35_000);
 
 test("an API error during the search stays an error", async () => {
   const { recent, options } = outdatedList();

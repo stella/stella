@@ -846,11 +846,11 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-12-07T00:00:00.000Z",
+    checkedAt: "2027-01-01T00:00:00.000Z",
     dependency: "@resvg/resvg-wasm",
     explanation:
       "https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt returns 404. See the WebAssembly build's README at https://github.com/yisibl/resvg-js/blob/HEAD/wasm/README.md and the type declarations in the package.",
-    expiresAt: "2027-01-06T00:00:00.000Z",
+    expiresAt: "2027-01-31T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
@@ -1054,19 +1054,19 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-12-07T00:00:00.000Z",
+    checkedAt: "2027-01-01T00:00:00.000Z",
     dependency: "@tailwindcss/cli",
     explanation:
       "https://tailwindcss.com/llms.txt and https://tailwindcss.com/docs/llms.txt return 404. Use the CLI installation guide at https://tailwindcss.com/docs/installation/tailwind-cli directly; the Outlook add-in build runs only its --input, --output and --minify options.",
-    expiresAt: "2027-01-06T00:00:00.000Z",
+    expiresAt: "2027-01-31T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-12-07T00:00:00.000Z",
+    checkedAt: "2027-01-01T00:00:00.000Z",
     dependency: "@types/office-js",
     explanation:
       "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt and https://raw.githubusercontent.com/OfficeDev/office-js/HEAD/llms.txt return 404. Use the Outlook add-in API reference at https://learn.microsoft.com/javascript/api/outlook directly, with the declarations in @types/office-js.",
-    expiresAt: "2027-01-06T00:00:00.000Z",
+    expiresAt: "2027-01-31T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {

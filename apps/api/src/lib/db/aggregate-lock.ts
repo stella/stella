@@ -124,6 +124,7 @@ import {
   properties,
   requestIdempotencyReceipts,
   sellerProfiles,
+  settlementAccounts,
   templates,
   timeEntries,
   workspaceMembers,
@@ -702,6 +703,7 @@ type InvoiceRepairBatchOptions = {
   connection: Pick<OnlineMigrationConnection, "query">;
   predicate: string;
   limit: number;
+  afterId?: string;
 };
 
 /** Online invoice repairs hold their candidates through the batch transaction. */
@@ -709,11 +711,17 @@ export const lockInvoiceRepairBatch = async ({
   connection,
   predicate,
   limit,
+  afterId,
 }: InvoiceRepairBatchOptions) =>
-  await connection.query(
-    `SELECT i.id FROM public.invoices i WHERE ${predicate} ORDER BY i.id LIMIT $1 FOR UPDATE OF i`,
-    [limit],
-  );
+  afterId === undefined
+    ? await connection.query(
+        `SELECT i.id FROM public.invoices i WHERE ${predicate} ORDER BY i.id LIMIT $1 FOR UPDATE OF i`,
+        [limit],
+      )
+    : await connection.query(
+        `SELECT i.id FROM public.invoices i WHERE i.id > $1::uuid AND (${predicate}) ORDER BY i.id LIMIT $2 FOR UPDATE OF i`,
+        [afterId, limit],
+      );
 
 /**
  * The chat turn numbering repair takes each thread's row lock, the one a send
@@ -1226,6 +1234,29 @@ export const lockWorkspaceLifecycle = async (
     sql`SELECT pg_advisory_xact_lock(hashtext(${matterKeyId(workspaceId)}))`,
   );
   retainMatterKeys(tx, [workspaceId]);
+};
+
+/**
+ * Record matters whose key and row a statement of the caller's own locked
+ * `FOR UPDATE`, so the rules on this order see them as any other lock.
+ */
+export const retainMatterRows = (
+  tx: object,
+  workspaceIds: readonly SafeId<"workspace">[],
+): void => {
+  const history = lockHistory(tx);
+  for (const id of workspaceIds) {
+    retainLock(
+      history,
+      physicalRowLock({
+        aggregate: "workspace",
+        table: getTableName(workspaces),
+        values: [id],
+        mode: "update",
+      }),
+    );
+  }
+  retainMatterKeys(tx, workspaceIds);
 };
 
 const AGGREGATE_SAVEPOINT_PARENT: unique symbol = Symbol(
@@ -2378,6 +2409,11 @@ const workspaceKeyed = ({
   second: sql`hashtext(${id.workspaceId})`,
   order: [aggregate, id.workspaceId],
 });
+/** The second key and lock order of an aggregate several strings identify. */
+const partsKeyed = (aggregate: AggregateName, parts: readonly string[]) => ({
+  second: sql`hashtext(${JSON.stringify(parts)})`,
+  order: [aggregate, ...parts],
+});
 const LEGISLATION_ADDRESS_NAMESPACE = 0x0f_10_cc_ba;
 const LEGISLATION_WORK_NAMESPACE = 0x0f_10_cc_ad;
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
@@ -2396,13 +2432,11 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "legislationAmendmentWork":
       return {
         first: sql`${LEGISLATION_WORK_NAMESPACE}::integer`,
-        second: sql`hashtext(${JSON.stringify([options.id.sourceId, options.id.eli, options.id.language])})`,
-        order: [
-          options.aggregate,
+        ...partsKeyed(options.aggregate, [
           options.id.sourceId,
           options.id.eli,
           options.id.language,
-        ],
+        ]),
       };
     case "chatOwnerStoredContentEgress": {
       const key = chatOwnerStoredContentEgressKey(options.id);
@@ -2417,16 +2451,23 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         first: sql`${CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE}::integer`,
         ...hashedId(options),
       };
+    case "fileChatStart":
+      return {
+        first: sql`${0x0f_10_cc_bc}::integer`,
+        ...partsKeyed(options.aggregate, [
+          options.id.userId,
+          options.id.entityId,
+          options.id.propertyId,
+        ]),
+      };
     case "desktopBatch":
       return {
         first: sql`${0x0f_10_cc_ac}::integer`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId, options.id.idempotencyKey])})`,
-        order: [
-          options.aggregate,
+        ...partsKeyed(options.aggregate, [
           options.id.organizationId,
           options.id.userId,
           options.id.idempotencyKey,
-        ],
+        ]),
       };
     case "organizationDataBoxes":
       return {
@@ -4792,6 +4833,10 @@ export const lockCaseLawReconciliationItem = async ({
         revivalCount: items.revivalCount,
         lastError: items.lastError,
         waitingOnPartHold: items.waitingOnPartHold,
+        parserBrakeReason: items.parserBrakeReason,
+        parserBrakeAttempts: items.parserBrakeAttempts,
+        parserBrakeVersion: items.parserBrakeVersion,
+        parserBrakeSha256: items.parserBrakeSha256,
         payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL OR NOT starts_with(${items.payloadHash}, ${currentHashPrefix}) THEN ${items.payload} ELSE NULL END`,
         payloadHash: items.payloadHash,
         listingObservedAt: items.listingObservedAt,
@@ -5277,6 +5322,7 @@ export const lockInvoiceInStatus = async (
       reference: invoices.reference,
       sentAt: invoices.sentAt,
       sellerProfileId: invoices.sellerProfileId,
+      settlementAccountId: invoices.settlementAccountId,
       issuedSellerVatPayer: invoices.issuedSellerVatPayer,
       taxableSupplyDate: invoices.taxableSupplyDate,
       totalAmount: invoices.totalAmount,
@@ -6152,8 +6198,8 @@ export const lockSellerProfileForIssue = async ({
 };
 
 /**
- * Held by whoever adds or renames a document type of the organization, so its
- * names and their number stand until the transaction ends.
+ * Held by whoever adds, renames or deletes a document type of the organization,
+ * so its names and their number stand until the transaction ends.
  */
 export const lockOrganizationDocumentTypes = async (
   tx: ExecuteTransaction,
@@ -9481,4 +9527,43 @@ export const lockAnnotationForUpdate = async (
     where: (narrow?: SQL) =>
       and(inArray(legalReaderAnnotations.id, ids), narrow),
   };
+};
+
+/** Serializes default/archive mutations on a seller profile's settlement accounts. */
+export const lockSellerProfileSettlementAccounts = async (
+  tx: Transaction,
+  sellerProfileId: SafeId<"sellerProfile">,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${sellerProfileId}, 0))`,
+  );
+};
+
+/** Locks one active operating settlement account row for update. */
+export const lockActiveSettlementAccount = async (
+  tx: Transaction,
+  {
+    organizationId,
+    sellerProfileId,
+    settlementAccountId,
+  }: {
+    organizationId: SafeId<"organization">;
+    sellerProfileId: SafeId<"sellerProfile">;
+    settlementAccountId: SafeId<"settlementAccount">;
+  },
+) => {
+  const rows = await tx
+    .select()
+    .from(settlementAccounts)
+    .where(
+      and(
+        eq(settlementAccounts.id, settlementAccountId),
+        eq(settlementAccounts.sellerProfileId, sellerProfileId),
+        eq(settlementAccounts.organizationId, organizationId),
+        isNull(settlementAccounts.archivedAt),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  return rows.at(0);
 };

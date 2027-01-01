@@ -2,12 +2,8 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/components/button";
 import { StellaMark } from "@stll/ui/components/stella-mark";
-import {
-  EllipsisIcon,
-  ExternalLinkIcon,
-  LogOutIcon,
-  RefreshCcwIcon,
-} from "@stll/ui/icons";
+import { EllipsisIcon, LogOutIcon, RefreshCcwIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import {
   Menu,
   MenuItem,
@@ -47,7 +43,7 @@ export const AppHeader = ({
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuLinkItem href={env.webOrigin} rel="noreferrer" target="_blank">
-            <ExternalLinkIcon />
+            <LeavesAppMark />
             {t("openStella")}
           </MenuLinkItem>
           <MenuItem onClick={onRefresh}>

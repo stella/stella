@@ -27,6 +27,8 @@ type TypedSkillWorkOptions = {
   dropAllText: () => void;
   /** The field a colleague's change holds back; the page says so itself. */
   heldBack: SkillTextField | null;
+  /** Another page is opening over this one. */
+  isLeaving?: boolean | undefined;
   /** A setting beside the text fields is being saved. */
   isSwitching: boolean;
   /** Whether the write went through; a failure is told already. */
@@ -43,6 +45,23 @@ export type SkillPageWork = SkillTypedWork & {
   isDirty: boolean;
   /** A save is running or about to; a failed one is not. */
   isSaving: boolean;
+  /** Settle because the page is being left; the details wait meanwhile. */
+  settleToLeave: () => Promise<boolean>;
+};
+
+type HoldWhileOptions = {
+  hold: (step: 1 | -1) => void;
+  run: () => Promise<boolean>;
+};
+
+/** Lets go however the run ends. */
+const holdWhile = async ({ hold, run }: HoldWhileOptions) => {
+  hold(1);
+  try {
+    return await run();
+  } finally {
+    hold(-1);
+  }
 };
 
 /**
@@ -55,6 +74,7 @@ export const useTypedSkillWork = ({
   draft,
   dropAllText,
   heldBack,
+  isLeaving = false,
   isSwitching,
   save,
   setCommandError,
@@ -67,6 +87,7 @@ export const useTypedSkillWork = ({
     () => new Set(),
   );
   const [settling, setSettling] = useState(0);
+  const [leaving, setLeaving] = useState(0);
   // Read across awaits, where the values of a render are too old.
   const [edits] = useState(() => new Map<SkillTextField, { raw: string }>());
   const [savedEdits] = useState(
@@ -175,6 +196,17 @@ export const useTypedSkillWork = ({
           isSkillTextUnsaved(shownWrite(field), { stored, writes }),
         );
   const texts = [...unsaved];
+  const settle = async () => {
+    setSettling((count) => count + 1);
+    const saved = await Promise.all([
+      owner.settle(),
+      ...unsavedFields.map(
+        async (field) => await settleField(shownWrite(field)),
+      ),
+    ]);
+    setSettling((count) => count - 1);
+    return !saved.includes(false);
+  };
   const work: SkillPageWork = {
     discard: () => {
       owner.discard();
@@ -193,19 +225,16 @@ export const useTypedSkillWork = ({
       SKILL_TEXT_FIELDS.some(
         (field) => writes[field]?.status.type === "pending",
       ),
-    settle: async () => {
-      setSettling((count) => count + 1);
-      const saved = await Promise.all([
-        owner.settle(),
-        ...unsavedFields.map(
-          async (field) => await settleField(shownWrite(field)),
-        ),
-      ]);
-      setSettling((count) => count - 1);
-      return !saved.includes(false);
-    },
+    settle,
+    settleToLeave: async () =>
+      await holdWhile({
+        hold: (step) => setLeaving((count) => count + step),
+        run: settle,
+      }),
   };
   return {
+    /** What is typed once the page is being left would go with it. */
+    areDetailsReadOnly: isLeaving || leaving > 0,
     /** The person left the field; what they type next waits for its own turn. */
     commitField: async (field: SkillTextField) => {
       const write = shownWrite(field);

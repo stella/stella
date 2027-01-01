@@ -576,13 +576,15 @@ const DeleteDenyListEntryDialog = ({
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("common.confirmAction")}</AlertDialogTitle>
-          <AlertDialogDescription>
+          <AlertDialogTitle>
             {term === null
               ? null
-              : t("settings.organization.anonymization.deleteConfirm", {
+              : t("settings.organization.anonymization.deleteTitle", {
                   value: term,
                 })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("settings.organization.anonymization.deleteConsequence")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -600,7 +602,7 @@ const DeleteDenyListEntryDialog = ({
                 type="button"
                 variant="destructive"
               >
-                {t("common.delete")}
+                {t("settings.organization.anonymization.deleteAction")}
               </Button>
             }
           />

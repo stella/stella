@@ -61,7 +61,9 @@ import {
   chatLimitReminders,
   chatRunOnUserChoices,
   chatSubagentRuns,
+  chatThreadReaderStates,
   chatThreads,
+  chatThreadShares,
   chatToolGrants,
   citationStyleUserChoices,
   clipboardPinEnvelopes,
@@ -148,6 +150,7 @@ import {
   BUFFER_INTENT_STALE_MS,
   preserveBufferObjectCleanupIntents,
 } from "@/api/lib/buffer-intent-reconciliation";
+import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   holdsChatThreadRows,
   lockLibraryUsageItemsUsedBy,
@@ -176,6 +179,7 @@ import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal"
 import {
   clearMemberAssignments,
   clearPersonalDesktopData,
+  endMemberCoworkOnTx,
   memberCleanupBusy,
   tryHoldTaskRecipients,
   tryLockAccountMemberCleanup,
@@ -189,6 +193,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { accountDeletionAudit } from "@/api/lib/system-audit/account-deletion";
 import { selectTaskRecipients } from "@/api/lib/tasks/assignment-membership";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
@@ -1937,6 +1942,68 @@ export const deleteChatThreadsAndFileLinks = async ({
     { tx, swept, chatOf: (thread) => thread.id, matterOf: null },
   );
   return links.length + deletedActions.length + runs.length + threads.length;
+};
+
+type LeaveOthersChatsOptions = {
+  tx: Transaction;
+  currentUserId: SafeId<"user">;
+  organizationIds: readonly SafeId<"organization">[];
+  /** Rung once the deletion's transaction has ended. */
+  pings: ChatRunPings;
+};
+
+/**
+ * What removing a member ends in chats other people own: the person's queued
+ * messages and unsettled turn, then the shares that name them and their read
+ * markers and pins. The chats and the messages in them stay.
+ */
+export const leaveOthersChats = async ({
+  tx,
+  currentUserId,
+  organizationIds,
+  pings,
+}: LeaveOthersChatsOptions): Promise<void> => {
+  for (const organizationId of organizationIds.toSorted()) {
+    // db-await-in-loop: one organization's chats at a time, as a removal ends them.
+    await endMemberCoworkOnTx({
+      tx,
+      pings,
+      organizationId,
+      recordAuditEvent: createBackgroundAuditRecorder({
+        organizationId,
+        workspaceId: null,
+        ...accountDeletionAudit(currentUserId),
+      }),
+      userId: currentUserId,
+    });
+  }
+  const readerStates = await tx
+    .delete(chatThreadReaderStates)
+    .where(eq(chatThreadReaderStates.userId, currentUserId))
+    .returning({ id: chatThreadReaderStates.organizationId });
+  const shares = await tx
+    .delete(chatThreadShares)
+    .where(eq(chatThreadShares.userId, currentUserId))
+    .returning({ id: chatThreadShares.organizationId });
+  const changed = new Set([...readerStates, ...shares].map(({ id }) => id));
+  await recordAuditGroups({
+    tx,
+    groups: [...changed].map((changedIn) => ({
+      bindings: {
+        organizationId: changedIn,
+        workspaceId: null,
+        ...accountDeletionAudit(currentUserId),
+      },
+      events: [
+        {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+          resourceId: changedIn,
+          metadata: { change: "account-shared-chats-cleared" },
+        },
+      ],
+    })),
+  });
 };
 
 const DELETE_PRIVATE_READER_ANSWERS_TABLES = [

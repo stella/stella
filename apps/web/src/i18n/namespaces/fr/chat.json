@@ -856,6 +856,7 @@
       "tryOne": "Essayez l’une d’entre elles pour commencer"
     },
     "questionAt": "Question {number} : {preview}",
+    "questionsInChat": "Questions dans cette conversation",
     "queue": {
       "actions": "Actions du message en file d’attente",
       "editNeedsComposer": "Ouvrez cette conversation pour modifier un message en file d'attente.",
@@ -1355,6 +1356,8 @@
     },
     "uploadFailed": "Échec du traitement du fichier",
     "usageFallbackNotice": "Quota d’IA quotidien épuisé ; les réponses se poursuivent sur le modèle standard.",
+    "versionFromHere": "Version {version} du document",
+    "versionOpen": "Ouvrir la version {version} du document",
     "videoContent": "Vidéo générée",
     "webSearch": {
       "answer": "Synthèse de la recherche web",

@@ -355,13 +355,16 @@ const openBrowserEditor = async (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const showsReply = { threadExists: replyAskedFor !== undefined };
+  const draftOf = (threadId: typeof THREAD_ID) =>
+    ({ filePropertyId: null, threadExists: false, threadId }) as const;
   for (const [fieldId, thread] of [
-    [FIELD_ID, { ...showsReply, threadId: THREAD_ID }] as const,
     [
-      OTHER_FIELD_ID,
-      { threadExists: false, threadId: OTHER_THREAD_ID },
+      FIELD_ID,
+      replyAskedFor === undefined
+        ? draftOf(THREAD_ID)
+        : ({ threadExists: true, threadId: THREAD_ID } as const),
     ] as const,
+    [OTHER_FIELD_ID, draftOf(OTHER_THREAD_ID)] as const,
   ]) {
     queryClient.setQueryData(
       fileChatThreadOptions({

@@ -994,7 +994,7 @@
         "pointsTitle": "Cosa deve contenere la risposta?",
         "readAnswerWithSkill": "Leggi la risposta con la skill",
         "readAnswerWithoutSkill": "Leggi la risposta senza la skill",
-        "refusedLegalHold": "Questa pratica è soggetta a un blocco a fini legali e non può essere usata per un test.",
+        "refusedLegalHold": "Questa pratica è protetta dall’eliminazione e non può essere usata per un test.",
         "refusedMatterDeleting": "Questa pratica è in fase di eliminazione. Scegline un’altra.",
         "refusedNotMember": "Non sei membro di questa pratica. Chiedi di essere aggiunto o scegline un’altra.",
         "refusedSkillElsewhere": "Questa skill si può usare solo in un’altra pratica o per un altro cliente. Scegli una pratica in cui è valida.",

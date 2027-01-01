@@ -86,23 +86,43 @@ export const ChatComposerPaste = Extension.create<ChatComposerPasteOptions>({
   },
 });
 
+type CredentialSendNotice = {
+  sendAnyway: () => void;
+  /** The warning ended in any other way; the message was not sent. */
+  onUnsent?: () => void;
+};
+
 /**
  * The warning every chat editor shows before it sends a message whose text
  * looks like a credential, as a stable callback: the message is held, and
- * the warning's action sends it anyway through `sendAnyway`.
+ * the warning's action sends it anyway through `sendAnyway`. The warning
+ * ends once, and the returned function ends it unsent.
  */
 export const useCredentialSendNotice = (): ((
-  sendAnyway: () => void,
-) => void) => {
+  notice: CredentialSendNotice,
+) => () => void) => {
   const t = useTranslations();
-  return useLatestCallback((sendAnyway: () => void) => {
-    stellaToast.warning(t("chat.credentialSendTitle"), {
+  return useLatestCallback(({ sendAnyway, onUnsent }: CredentialSendNotice) => {
+    let isOpen = true;
+    const end = (then: (() => void) | undefined) => {
+      if (!isOpen) {
+        return;
+      }
+      isOpen = false;
+      then?.();
+    };
+    const id = stellaToast.warning(t("chat.credentialSendTitle"), {
       description: t("chat.credentialSendDescription"),
       action: {
         label: t("chat.credentialSendAction"),
-        onClick: sendAnyway,
+        onClick: () => end(sendAnyway),
       },
+      onClose: () => end(onUnsent),
     });
+    return () => {
+      end(onUnsent);
+      stellaToast.close(id);
+    };
   });
 };
 

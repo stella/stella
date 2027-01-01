@@ -2156,6 +2156,9 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.hint ? { hint: error.hint } : {}),
   ...(error.clause ? { clause: error.clause } : {}),
   ...(error.playbookType ? { playbookType: error.playbookType } : {}),
+  ...(error.documentTypeName
+    ? { documentTypeName: error.documentTypeName }
+    : {}),
   ...(error.contactUrl ? { contactUrl: error.contactUrl } : {}),
   ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
   ...(error.retryAfterMs === undefined

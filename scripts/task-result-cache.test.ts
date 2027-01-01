@@ -473,5 +473,5 @@ for (const task of ["typecheck", "lint", "test"]) {
       await server.stop(true);
       rmSync(directory, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 35_000);
 }

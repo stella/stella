@@ -442,6 +442,7 @@ describe("positions in the stored original", () => {
 
   test("letter joins require attested spacing", () => {
     for (const [original, changed] of [
+      ["A B C D apply", "ABCD apply"],
       ["Codes A B C apply", "Codes ABC apply"],
       ["strana A i B souhlasí", "strana AiB souhlasí"],
       ["v A", "vA"],
@@ -470,7 +471,6 @@ describe("positions in the stored original", () => {
     for (const [raw, plain] of [
       ["12 <span>:</span>", "12:"],
       ["R O Z S U D E K", "ROZSUDEK"],
-      ["A B C D apply", "ABCD apply"],
       ["text  A B C D  here", "text ABCD here"],
       ["&amp;nbsp;", "&nbsp;"],
     ] as const) {
@@ -887,7 +887,7 @@ describe("stored subsequence and source gaps", () => {
                 check(`Text ${a}`, `Text${a}`, false);
                 check(`${a} text`, `${a}text`, false);
                 check("Text word", "Textword", false);
-                check(`A B C D ${a}`, `ABCD ${a}`, true);
+                check(`A B C D ${a}`, `ABCD ${a}`, false);
                 break;
               }
             }

@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Lukusta biomeetria või pääsukoodiga",
-    "appLockHint": "Nõuab autentimist, kui naasete rakendusse stella pärast sellest lahkumist.",
+    "appLockHint": "Kui naasete rakendusse stella.",
+    "lockWith": "{method, select, face {Nõua Face ID-d} touch {Nõua Touch ID-d} passcode {Nõua pääsukoodi} fingerprint {Nõua sõrmejälge} other {Nõua ekraanilukku}}",
     "lockedHint": "Jätkamiseks autentige end.",
     "lockedTitle": "stella on lukustatud",
     "privacyBlur": "Hägusta rakenduste vahetajas",
     "privacyBlurHint": "Peidab teie toimikud ja vestlused multitegumtöö eelvaadetes.",
     "sectionTitle": "Seadme privaatsus",
     "unlock": "Ava lukustus",
-    "unlockReason": "Jätkamiseks avage rakendus stella."
+    "unlockReason": "Jätkamiseks avage rakendus stella.",
+    "verifyWith": "{method, select, face {Kinnitage oma isik Face ID-ga.} touch {Kinnitage oma isik Touch ID-ga.} passcode {Kinnitage oma isik pääsukoodiga.} fingerprint {Kinnitage oma isik sõrmejäljega.} other {Kinnitage oma isik telefoni ekraanilukuga.}}"
   },
   "document": {
     "appearance": {
@@ -681,6 +683,7 @@
       "cancel": "Säilita praegune režiim",
       "closeUnconfirmed": "Salvestatavaid muudatusi pole. Redigeerimisseansi lõppu ei õnnestunud kinnitada.",
       "done": "Valmis",
+      "draftKept": "Teie muudatused on mustandina salvestatud. Saate need veebis selle toimiku jaotisest „Salvestatud mustandid“ alla laadida veel {days, plural, one {# päeva} other {# päeva}}.",
       "finishFailed": "Teie muudatused on salvestatud. Uue versiooni loomist ei õnnestunud kinnitada. Uuesti proovimiseks puudutage nuppu „Valmis“ või avage dokument uuesti, et tulemust kontrollida.",
       "leaseLost": "Redigeerimine peatus. Jätkamiseks ava dokument uuesti. Lahkumisel kaotad salvestamata muudatused.",
       "leave": "Lahku",
@@ -691,6 +694,7 @@
       "notStored": "Viimaseid muudatusi ei õnnestunud salvestada. Jää ja proovi uuesti või lahku ilma nendeta.",
       "openFailed": "Seda dokumenti ei saa praegu muuta",
       "read": "Kirjutuskaitstud",
+      "readOnly": "See dokument on kirjutuskaitstud.",
       "releaseRequest": "Keegi teine soovib seda dokumenti redigeerida. Kas lõpetad redigeerimise, et ta saaks alustada?",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
       "resumedBehind": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. See põhineb versioonil {baseVersion}; praegune on juba versioon {currentVersion}. Äsja kirjutatut ei säilitatud.",
@@ -1417,7 +1421,7 @@
     "cleanupRecipient": "Tehisintellekt parandab vead. Selle teenusepakkuja saab teksti.",
     "cleanupTitle": "Teksti parandamine",
     "deleteAccount": "Kustuta konto",
-    "deleteAccountHint": "Avab teie konto veebis, kus saate selle koos kõigega, mis on teie oma, kustutada.",
+    "deleteAccountHint": "Avab teie konto veebis, kus saate selle kustutada.",
     "dictationAudioStorage": "stella serverid heli ei talleta. Salvestis, mida ei õnnestunud transkribeerida, jääb sellesse telefoni, kuni see transkribeeritakse, te sellest loobute või välja logite.",
     "dictationBuiltInMicrophone": "iPhone’i mikrofon",
     "dictationBuiltInMicrophoneHint": "AirPodsid ja autokõlarid mängivad edasi täies kvaliteedis ega lülitu kõnerežiimi.",

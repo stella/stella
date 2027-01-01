@@ -6,12 +6,8 @@ import { useTranslations } from "use-intl";
 
 import { isolatedText } from "@stll/api-contract/display-name";
 import { useMountEffect } from "@stll/ui/effects";
-import {
-  DownloadIcon,
-  ExternalLinkIcon,
-  LinkIcon,
-  MonitorIcon,
-} from "@stll/ui/icons";
+import { DownloadIcon, LinkIcon, MonitorIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ItemRow, type RowAction, type RowState } from "@stll/ui/rows";
 import { SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
@@ -155,7 +151,7 @@ export const DesktopConnectionGroup = ({
       case "opening":
         return {
           kind: "button",
-          icon: ExternalLinkIcon,
+          icon: LeavesAppMark,
           label: t("settings.account.desktopOpenApp"),
           onPress: () => {
             if (card.type === "opening") {

@@ -259,6 +259,7 @@ const TABLE_CLASSIFICATIONS = {
   chatContentV3BackfillReceipts: FORMAT_SCOPE_EXCLUSION,
   chatLimitReminders: FORMAT_SCOPE_EXCLUSION,
   chatLocalRunStepContents: FORMAT_SCOPE_EXCLUSION,
+  chatKeptQueuedMessages: FORMAT_SCOPE_EXCLUSION,
   chatMessageRevisions: FORMAT_SCOPE_EXCLUSION,
   chatMessageRewrites: FORMAT_SCOPE_EXCLUSION,
   chatMessageSearchDocuments: FORMAT_SCOPE_EXCLUSION,
@@ -523,6 +524,7 @@ const TABLE_CLASSIFICATIONS = {
   searchProjectionRepairQueue: FORMAT_SCOPE_EXCLUSION,
   securityEmailLog: FORMAT_SCOPE_EXCLUSION,
   sellerProfiles: "included",
+  settlementAccounts: "included",
   serviceOAuthClients: FORMAT_SCOPE_EXCLUSION,
   sharepointConnections: FORMAT_SCOPE_EXCLUSION,
   sharepointFileLinks: FORMAT_SCOPE_EXCLUSION,
@@ -731,6 +733,7 @@ type ArchiveRows = {
   documentFileIds: string[];
   documentVersionCount: number;
   sellerProfiles: JsonRow[];
+  settlementAccounts: JsonRow[];
   clauseCategories: JsonRow[];
   templateCategories: JsonRow[];
 };
@@ -758,6 +761,10 @@ const readArchiveRows = async (
     ),
     invoices: await readRecordTable(zip, organization.invoices),
     sellerProfiles: await readRecordTable(zip, organization.sellerProfiles),
+    settlementAccounts: await readRecordTable(
+      zip,
+      organization.settlementAccounts,
+    ),
     clauseCategories: await readRecordTable(zip, organization.clauseCategories),
     templateCategories: await readRecordTable(
       zip,
@@ -843,6 +850,7 @@ const readArchiveRows = async (
     clauses: rowIds(clauses),
     templates: rowIds(templates),
     sellerProfiles: rowIds(organizationRows.sellerProfiles),
+    settlementAccounts: rowIds(organizationRows.settlementAccounts),
     clauseCategories: rowIds(organizationRows.clauseCategories),
     templateCategories: rowIds(organizationRows.templateCategories),
     clauseVersions: rowIds(nestedRows(clauses, "versions")),
@@ -859,6 +867,7 @@ const readArchiveRows = async (
     documentFileIds: fileRefs.map((file) => file.fileId),
     documentVersionCount: versions.length,
     sellerProfiles: organizationRows.sellerProfiles,
+    settlementAccounts: organizationRows.settlementAccounts,
     clauseCategories: organizationRows.clauseCategories,
     templateCategories: organizationRows.templateCategories,
   };
@@ -912,22 +921,35 @@ const readOrganizationCategoryRows = async (
   db: TestDatabase,
   organizationId: SafeId<"organization">,
 ) => {
-  const [sellerProfiles, clauseCategories, templateCategories] =
-    await Promise.all([
-      db
-        .select({ id: schema.sellerProfiles.id })
-        .from(schema.sellerProfiles)
-        .where(eq(schema.sellerProfiles.organizationId, organizationId)),
-      db
-        .select({ id: schema.clauseCategories.id })
-        .from(schema.clauseCategories)
-        .where(eq(schema.clauseCategories.organizationId, organizationId)),
-      db
-        .select({ id: schema.templateCategories.id })
-        .from(schema.templateCategories)
-        .where(eq(schema.templateCategories.organizationId, organizationId)),
-    ]);
-  return { sellerProfiles, clauseCategories, templateCategories };
+  const [
+    sellerProfiles,
+    settlementAccounts,
+    clauseCategories,
+    templateCategories,
+  ] = await Promise.all([
+    db
+      .select({ id: schema.sellerProfiles.id })
+      .from(schema.sellerProfiles)
+      .where(eq(schema.sellerProfiles.organizationId, organizationId)),
+    db
+      .select({ id: schema.settlementAccounts.id })
+      .from(schema.settlementAccounts)
+      .where(eq(schema.settlementAccounts.organizationId, organizationId)),
+    db
+      .select({ id: schema.clauseCategories.id })
+      .from(schema.clauseCategories)
+      .where(eq(schema.clauseCategories.organizationId, organizationId)),
+    db
+      .select({ id: schema.templateCategories.id })
+      .from(schema.templateCategories)
+      .where(eq(schema.templateCategories.organizationId, organizationId)),
+  ]);
+  return {
+    sellerProfiles,
+    settlementAccounts,
+    clauseCategories,
+    templateCategories,
+  };
 };
 
 const readDatabaseRows = async (
@@ -968,8 +990,12 @@ const readDatabaseRows = async (
     ...organizationInvoices.map((row) => row.id),
     ...matterInvoices.map((row) => row.id),
   ];
-  const { sellerProfiles, clauseCategories, templateCategories } =
-    await readOrganizationCategoryRows(db, fixture.organizationId);
+  const {
+    sellerProfiles,
+    settlementAccounts,
+    clauseCategories,
+    templateCategories,
+  } = await readOrganizationCategoryRows(db, fixture.organizationId);
   const [
     invoiceLineRows,
     invoicePaymentRows,
@@ -1125,6 +1151,7 @@ const readDatabaseRows = async (
     clauses: clauseRows.map((row) => row.id),
     templates: templateRows.map((row) => row.id),
     sellerProfiles: sellerProfiles.map((row) => row.id),
+    settlementAccounts: settlementAccounts.map((row) => row.id),
     clauseCategories: clauseCategories.map((row) => row.id),
     templateCategories: templateCategories.map((row) => row.id),
     clauseVersions: clauseVersionRows.map((row) => row.id),

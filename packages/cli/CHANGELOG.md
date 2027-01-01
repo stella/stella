@@ -1,5 +1,31 @@
 # @stll/cli
 
+## 11.5.1
+
+### Patch Changes
+
+- [#13904](https://github.com/stella/stella/pull/13904) [`d713c7f`](https://github.com/stella/stella/commit/d713c7ff7716ce6c392547a2b80bfe6146d3bb71) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When requesting an upload URL for a new file version, pass `expectedCurrentVersionId` to stop the upload if the document has changed since you opened it.
+
+- [#13840](https://github.com/stella/stella/pull/13840) [`d0bd0c1`](https://github.com/stella/stella/commit/d0bd0c1eab891247a417628a02e0345d5d90fe4e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The bundled tool reference says when a run of playbook columns is refused because the matter's document types use another name, and that a run without named columns leaves such columns as they are.
+
+- [#13895](https://github.com/stella/stella/pull/13895) [`df8401f`](https://github.com/stella/stella/commit/df8401f3b8d4b9eca9d3711dd5b012308eaef716) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clarify that the task link listing also accepts a linked document ID.
+
+- [#13865](https://github.com/stella/stella/pull/13865) [`23e9f6e`](https://github.com/stella/stella/commit/23e9f6e4c4976e483685a8c4110137a596152979) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When a selected time entry or expense is already on an invoice, `invoices.create` and `client-invoices.create` now return 409 with `time_entry_invoiced` or `expense_invoiced`. `stella` exits with 10 (conflict) instead of 2 for it. Refresh the selection before trying again.
+
+- [#13877](https://github.com/stella/stella/pull/13877) [`fcbd09c`](https://github.com/stella/stella/commit/fcbd09c6c2a864b3318c072ba86030bb3ee5a2eb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The quotation check names a quote that has the same letters as the decision and differs only in the gaps between words. It stays unverified.
+
+- [#13833](https://github.com/stella/stella/pull/13833) [`d03269b`](https://github.com/stella/stella/commit/d03269b9ecef5d2a86463b7773941969bcd17426) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The help of `billing-codes update` and `billing-codes firm update` says which activity codes keep their code string: those that rates use, and every firm-wide one.
+
+- [#13835](https://github.com/stella/stella/pull/13835) [`b07b4e4`](https://github.com/stella/stella/commit/b07b4e4dcc73ab29d86bd9b6e813b34b2bc16587) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Document read endpoints report busy and document-size limit responses in the capability catalog.
+
+- [#13845](https://github.com/stella/stella/pull/13845) [`ad833cb`](https://github.com/stella/stella/commit/ad833cb8f3146069131cb7e2be575469cc51a172) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability entities copy` lists the values and files the target matter has no column for, as `droppedColumns` and `droppedFiles`. With `deleteSource`, which moves the item, the command is refused until you confirm the listed values: repeat it with the `confirmedDroppedColumns` value from the answer. A file without a file column in the target matter cannot be moved; copy the item instead, or give the target matter a file column of the same name.
+
+- [#13776](https://github.com/stella/stella/pull/13776) [`7122c56`](https://github.com/stella/stella/commit/7122c56221bf70d64a26698173c8a706327bd6f8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The help for creating and changing the status of invoices explains when to acknowledge that some XML formats cannot carry a payment method or reference. Arguments are unchanged.
+
+- [#13920](https://github.com/stella/stella/pull/13920) [`24e0a54`](https://github.com/stella/stella/commit/24e0a54d333581f1b19b8f50a06c70cfef10cfe3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The statute tool descriptions and the generated tool reference say that `versionValidTo` and `windowEnd.on` are exclusive: the first day the version does not cover.
+- Updated dependencies [[`ab07cba`](https://github.com/stella/stella/commit/ab07cba967ec45c68d61629a93900cdd76461a69)]:
+  - @stll/fetch@0.3.2
+
 ## 11.5.0
 
 ### Minor Changes

@@ -20,7 +20,7 @@ import { Text } from "@stll/ui/text";
 
 import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
-import { OnwardIcon } from "@/components/direction-icons";
+import { LeavesAppMark, OnwardIcon } from "@/components/direction-icons";
 import { LawSuggestionsOnComputerSetting } from "@/components/law-suggestions-on-computer-setting";
 import { NotificationPreferencesSetting } from "@/components/notification-preferences-setting";
 import {
@@ -40,12 +40,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
 import type { StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import {
-  BellIcon,
-  DictateIcon,
-  ExternalLinkIcon,
-  KeyboardIcon,
-} from "@/icons.gen";
+import { BellIcon, DictateIcon, KeyboardIcon } from "@/icons.gen";
 import { keyboardDictationAvailable } from "@/native/keyboard-dictation";
 import { getPhonePush } from "@/native/push-device";
 import {
@@ -271,7 +266,7 @@ const AccountSheet = ({
           <SettingsCard>
             <PickerRow last onPress={openProfile}>
               <SettingsLabel title={t("settings.manageProfile")} />
-              <ExternalLinkIcon color={ui.mutedForeground} size={18} />
+              <LeavesAppMark color={ui.mutedForeground} size={18} />
             </PickerRow>
           </SettingsCard>
           <View className="gap-2">
@@ -284,7 +279,7 @@ const AccountSheet = ({
                     </SettingsTitle>
                   }
                 />
-                <ExternalLinkIcon color={ui.destructiveForeground} size={18} />
+                <LeavesAppMark color={ui.destructiveForeground} size={18} />
               </PickerRow>
             </SettingsCard>
             <View className="px-4">

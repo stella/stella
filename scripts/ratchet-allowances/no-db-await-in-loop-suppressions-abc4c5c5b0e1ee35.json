@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/member-assignment-offboarding.ts",
+  "delta": 1,
+  "reason": "The loop was there; its await moved out of a per-chat callback, so that the pings go out once, after the departure. Each chat's queue and turn end in lock order."
+}

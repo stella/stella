@@ -185,6 +185,9 @@ export type ChatMessageMetadata = {
         fieldId: SafeId<"field">;
         versionId: SafeId<"entityVersion">;
         versionNumber: number;
+        /** What the version was to the document when the question was asked.
+         * A message stored without it does not say. */
+        shownAs?: "current" | "earlier";
       }
     | undefined;
   /** Server-owned: the number of the earlier version of the open document the

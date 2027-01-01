@@ -20,6 +20,7 @@ import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createOrganizationScopedTestDb } from "@/api/tests/helpers/handler-context";
@@ -169,6 +170,14 @@ const readRow = async (
       .where(eq(documentTypes.id, documentTypeId))
   ).at(0);
 
+const readFormerNames = async (documentTypeId: SafeId<"documentType">) =>
+  (
+    await testDb
+      .select({ formerNames: documentTypes.formerNames })
+      .from(documentTypes)
+      .where(eq(documentTypes.id, documentTypeId))
+  ).at(0)?.formerNames;
+
 beforeAll(async () => {
   testDb = await getTestDb();
   ids = createTestIds();
@@ -215,15 +224,11 @@ describe("document-types write handlers", () => {
     ]);
   });
 
-  test("create: a name another type had before yields a distinct key and a later sortOrder", async () => {
+  test("create: a name that makes the same key yields a distinct key and a later sortOrder", async () => {
     const context = createOrgContext(ids.orgA, ids.userA1);
 
     const first = await createType(context, "NDA");
-    await runHandler(updateDocumentType, context, {
-      params: { documentTypeId: first.id },
-      body: { label: "Confidentiality agreement" },
-    });
-    const second = await createType(context, "NDA");
+    const second = await createType(context, "NDA?");
 
     expect(first.key).toBe("nda");
     expect(second.key).toBe("nda-2");
@@ -246,6 +251,91 @@ describe("document-types write handlers", () => {
     expect(updated.id).toBe(created.id);
     expect(updated.label).toBe("Rental Lease");
     expect(updated.key).toBe(created.key);
+    expect(await readFormerNames(created.id)).toEqual(["Lease Agreement"]);
+  });
+
+  test("a former name stays with its type: refused for another, by its name, and free for itself", async () => {
+    const context = createOrgContext(ids.orgA, ids.userA1);
+    const tenancy = await createType(context, "Sublease");
+    const other = await createType(context, "Storage contract");
+    const rename = async (
+      documentTypeId: SafeId<"documentType">,
+      label: string,
+    ) =>
+      await runHandler(updateDocumentType, context, {
+        params: { documentTypeId },
+        body: { label },
+      });
+    await rename(tenancy.id, "Subtenancy");
+
+    for (const refused of [
+      await runHandler(createDocumentType, context, {
+        body: { label: " SUBLEASE" },
+      }),
+      await rename(other.id, "sublease"),
+    ]) {
+      expect(refused).toMatchObject({
+        code: 409,
+        response: {
+          code: "document_type_former_name_taken",
+          documentTypeName: "Subtenancy",
+        },
+      });
+    }
+    expect((await readRow(other.id))?.label).toBe("Storage contract");
+
+    expect(getStatusCode(await rename(tenancy.id, "Sublease"))).toBeNull();
+    expect(await readFormerNames(tenancy.id)).toEqual(["Subtenancy"]);
+  });
+
+  test("update: a type that remembers the most names it can is not renamed", async () => {
+    const context = createOrgContext(ids.orgA, ids.userA1);
+    const created = await createType(context, "Name 0");
+    const rename = async (label: string) =>
+      await runHandler(updateDocumentType, context, {
+        params: { documentTypeId: created.id },
+        body: { label },
+      });
+    const formerNames = Array.from(
+      { length: LIMITS.documentTypeFormerNamesCount },
+      (_, index) => `Former ${String(index)}`,
+    );
+    await testDb
+      .update(documentTypes)
+      .set({ formerNames })
+      .where(eq(documentTypes.id, created.id));
+
+    expect(await rename("One name more")).toMatchObject({
+      code: 409,
+      response: { code: "document_type_former_names_full" },
+    });
+    expect((await readRow(created.id))?.label).toBe("Name 0");
+    expect(await readFormerNames(created.id)).toEqual(formerNames);
+
+    // The way on that the refusal names.
+    expect(getStatusCode(await rename("Former 3"))).toBeNull();
+    expect(await readFormerNames(created.id)).toEqual([
+      ...formerNames.filter((name) => name !== "Former 3"),
+      "Name 0",
+    ]);
+  });
+
+  test("delete: frees the names the type has and had", async () => {
+    const context = createOrgContext(ids.orgA, ids.userA1);
+    const created = await createType(context, "Franchise");
+    await runHandler(updateDocumentType, context, {
+      params: { documentTypeId: created.id },
+      body: { label: "Franchising" },
+    });
+    await runHandler(deleteDocumentType, context, {
+      params: { documentTypeId: created.id },
+    });
+
+    for (const label of ["Franchise", "Franchising"]) {
+      const again = await createType(context, label);
+      expect(again.id).not.toBe(created.id);
+      expect(await readFormerNames(again.id)).toEqual([]);
+    }
   });
 
   test("delete: succeeds for an unused document type", async () => {

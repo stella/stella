@@ -856,6 +856,7 @@
       "tryOne": "Prueba uno de estos para empezar"
     },
     "questionAt": "Pregunta {number}: {preview}",
+    "questionsInChat": "Preguntas en este chat",
     "queue": {
       "actions": "Acciones del mensaje en cola",
       "editNeedsComposer": "Abre este chat para editar un mensaje en cola.",
@@ -1355,6 +1356,8 @@
     },
     "uploadFailed": "Error al procesar el archivo",
     "usageFallbackNotice": "Se agotó la asignación diaria de IA: las respuestas continúan con el modelo estándar.",
+    "versionFromHere": "Versión {version} del documento",
+    "versionOpen": "Abrir la versión {version} del documento",
     "videoContent": "Vídeo generado",
     "webSearch": {
       "answer": "Resumen de la búsqueda web",

@@ -70,3 +70,27 @@ test("popover field controls and command lists leave decisions in scope", async 
     ]),
   ).toEqual([8, 10, 11, 14]);
 });
+
+test("a card's answers are a decision; its tools and page turns are not", async () => {
+  const quiet = '<Choice variant="ghost"/>';
+  const lines = (
+    await runSingleRule(
+      "decision-bar-owns-choices",
+      [
+        'import {Button as Choice} from "@stll/ui/button";',
+        `const ApprovalAnswers = () => <div>{once && <Choice/>}${quiet}</div>;`,
+        `const QuestionCard = () => <form><View><Choice/>${quiet}</View></form>;`,
+        `const RunApprovalRow = () => <div><Choice/>${quiet}</div>;`,
+        `const PagesCard = () => <div>${quiet}${quiet}</div>;`,
+        `const FileRow = () => <div><Choice/>${quiet}</div>;`,
+        `const PagedCard = () => <div><Choice variant={open ? "secondary" : "ghost"}/>${quiet}</div>;`,
+        `const ToolsCard = () => <div><Choice variant="outline"/>${quiet}</div>;`,
+        `const ListCard = () => <ul>{rows.map((row) => <div><Choice variant={row ? "default" : "outline"}/>${quiet}</div>)}</ul>;`,
+        `const Saved = () => <PopoverPopup>{rows.map((row) => <div>${quiet}<Choice/></div>)}</PopoverPopup>;`,
+        `const DoneCard = () => <DecisionBar main={<Choice/>} cancel={${quiet}}/>;`,
+      ].join("\n"),
+      { sourcePath: "cards.tsx" },
+    )
+  ).lines;
+  expect(lines).toEqual([2, 3, 4, 9]);
+});

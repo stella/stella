@@ -819,7 +819,12 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     observationOrder: 1n,
   });
   const snapshot = await readPublic(
-    async (tx) => await readCollectionBody({ tx, decisionId: id, identity }),
+    async (tx) =>
+      await readCollectionBody({
+        decisionId: id,
+        identity,
+        selection: await readCollectionPublications({ tx, decisionId: id }),
+      }),
   );
   expect(snapshot).toMatchObject({
     status: "empty",
@@ -834,7 +839,6 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     const selection = await readCollectionPublications({ tx, decisionId: id });
     expect(selection.rows).toHaveLength(1);
     return await readCollectionBody({
-      tx,
       decisionId: createSafeId<"caseLawDecision">(),
       identity,
       selection,
@@ -868,7 +872,12 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     })
     .where(eq(caseLawHeldDecisionAttachments.sourceDocumentId, postId));
   const publisher = await readPublic(
-    async (tx) => await readCollectionBody({ tx, decisionId: id, identity }),
+    async (tx) =>
+      await readCollectionBody({
+        decisionId: id,
+        identity,
+        selection: await readCollectionPublications({ tx, decisionId: id }),
+      }),
   );
   expect(publisher).toMatchObject({
     status: "empty",
@@ -884,7 +893,12 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     .where(eq(caseLawHeldDecisionAttachments.sourceDocumentId, postId));
   const beforeParkedRead = store.requests.length;
   const parked = await readPublic(
-    async (tx) => await readCollectionBody({ tx, decisionId: id, identity }),
+    async (tx) =>
+      await readCollectionBody({
+        decisionId: id,
+        identity,
+        selection: await readCollectionPublications({ tx, decisionId: id }),
+      }),
   );
   expect(parked).toEqual({ status: "absent" });
   expect(store.requests.length).toBe(beforeParkedRead);
@@ -1002,9 +1016,9 @@ test("already preferred collection keeps every paragraph, anchor and citation of
   const baseline = await readPublic(
     async (tx) =>
       await readCollectionBody({
-        tx,
         decisionId: id,
         identity: { ...identity, ecli: undefined },
+        selection: await readCollectionPublications({ tx, decisionId: id }),
       }),
   );
   if (baseline.status !== "present") {

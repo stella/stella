@@ -856,6 +856,7 @@
       "tryOne": "Začni s jedním z těchto"
     },
     "questionAt": "Otázka {number}: {preview}",
+    "questionsInChat": "Otázky v tomto chatu",
     "queue": {
       "actions": "Akce zprávy ve frontě",
       "editNeedsComposer": "Zprávu ve frontě upravíte, když otevřete tento chat.",
@@ -1355,6 +1356,8 @@
     },
     "uploadFailed": "Zpracování souboru selhalo",
     "usageFallbackNotice": "Denní příděl AI je vyčerpán; odpovědi pokračují na standardním modelu.",
+    "versionFromHere": "Verze {version} dokumentu",
+    "versionOpen": "Otevřít verzi {version} dokumentu",
     "videoContent": "Vygenerované video",
     "webSearch": {
       "answer": "Shrnutí webového vyhledávání",

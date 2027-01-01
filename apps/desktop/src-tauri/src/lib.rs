@@ -356,7 +356,7 @@ pub fn run() {
       // Before any window exists, so none opens in the wrong scheme first.
       appearance::apply(&handle, appearance::saved());
       // Sound a dictation lowered or paused before a crash comes back.
-      dictation_media::restore();
+      dictation_media::launch();
       #[cfg(target_os = "macos")]
       if let Ok(mut clipboard) = clipboard_manager.lock()
         && let Err(error) = clipboard.reconcile_image_exports()
@@ -747,7 +747,7 @@ pub fn run() {
         app_exit::exiting(app);
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.
-        dictation_media::restore();
+        dictation_media::quit();
         dictation_worker::quit();
         activity::flush_on_exit(app);
         desktop_crash::clean_exit(app);

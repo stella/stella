@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -54,6 +55,41 @@ test("only UI production sources select the read-only UI report check", () => {
   expect(ui("packages/workspace-ui/src/index.ts")).toBeUndefined();
 });
 
+test("the web source lists run for each web module and for their own files", () => {
+  const lists = (file: string) =>
+    planFastPreflightSteps([file], "origin/main").filter(
+      ({ id }) => id === "web-source-lists",
+    );
+  for (const file of [
+    "apps/web/src/lib/loader.ts",
+    "apps/web/src/components/viewer/viewer.tsx",
+    "apps/web/src/components/viewer/viewer-coverage.test.ts",
+    "apps/web/src/components/inspector/new-chat-scope.test.ts",
+    "apps/web/src/dialog-form-inventory.test.ts",
+    "apps/web/src/features/knowledge/views/knowledge-views-boundary.test.ts",
+    "apps/web/src/toolbar-icon-rows.test.ts",
+  ]) {
+    expect(lists(file), file).toHaveLength(1);
+  }
+  for (const file of [
+    "apps/web/src/lib/loader.test.ts",
+    "apps/web/src/components/viewer/viewer.dom.test.tsx",
+    "apps/web/src/styles.css",
+    "apps/web/e2e/core/chat.spec.ts",
+    "apps/api/src/lib/loader.ts",
+  ]) {
+    expect(lists(file), file).toEqual([]);
+  }
+  const root = path.resolve(import.meta.dir, "../apps/web");
+  const tests = lists("apps/web/src/lib/loader.ts")
+    .flatMap(({ command }) => command)
+    .filter((argument) => argument.endsWith(".test.ts"));
+  expect(tests).toHaveLength(5);
+  for (const file of tests) {
+    expect(existsSync(path.join(root, file)), file).toBe(true);
+  }
+});
+
 test("planFastPreflightSteps returns empty plan for empty diff", () => {
   expect(planFastPreflightSteps([], "origin/main")).toEqual([]);
   expect(formatFastPreflightPlan([], [])).toEqual([
@@ -82,6 +118,7 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx fil
     "child-output-buffer",
     "root-check-closure",
     "install-free-ci",
+    "web-source-lists",
     "result-boundary",
     "ratchet-changed-files",
   ]);
@@ -303,6 +340,7 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
     "ui-usage-ledger",
     "env-usages",
     "child-output-buffer",
+    "web-source-lists",
     "result-boundary",
     "ratchet-changed-files",
   ]);
@@ -596,6 +634,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
     "instruction-references",
     "env-usages",
     "child-output-buffer",
+    "web-source-lists",
     "result-boundary",
     "ratchet-changed-files",
   ]);
@@ -667,6 +706,15 @@ const guardCases = [
       "packages/chat/src/view.tsx",
     ],
     command: ["bun", "run", "check:tailwind-sources"],
+  },
+  {
+    id: "grant-release-order",
+    files: [
+      "apps/api/drizzle/20260823190000_public_law_reader_role/migration.sql",
+      "apps/api/src/lib/public-law-relations.ts",
+      "apps/api/src/lib/db/role-privilege-census.json",
+    ],
+    command: ["bun", "scripts/check-grant-release-order.ts"],
   },
   {
     id: "projection-totality",

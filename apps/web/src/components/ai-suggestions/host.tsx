@@ -20,7 +20,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEventHandler,
   ReactNode,
-  RefObject,
+  Ref,
 } from "react";
 
 import { Link } from "@tanstack/react-router";
@@ -37,6 +37,7 @@ import { Button } from "@stll/ui/button";
 import { COMPOSER_CONTROL_BUTTON_SIZE } from "@stll/ui/composer";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { DOC_FLOAT_SURFACE_CLASS } from "@stll/ui/composer-tokens";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
@@ -54,6 +55,7 @@ import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CHAT_THREAD_SCROLL_SLOT } from "@/components/ai-suggestions/use-thread-scroll";
 import { useChatComposerWiring } from "@/components/chat-editor-provider";
 import type {
   ChatEditorController,
@@ -301,7 +303,7 @@ type PromptBarProps = {
 
 type ChatThreadCardProps = {
   /** Scroll container ref for the transcript inside the card. */
-  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollRef: Ref<HTMLDivElement>;
   onCollapse: () => void;
   onMoveToMain?: MouseEventHandler<HTMLAnchorElement> | undefined;
   /** Only offer a destination for saved chats outside the main view. */
@@ -383,11 +385,13 @@ export const ChatThreadCard = ({
           explicit height (this card caps with `max-h` only, so flex-1
           children get no definite size to base `size-full` on). */}
         <div
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-1 pb-3"
+          className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-3"
+          data-slot={CHAT_THREAD_SCROLL_SLOT}
           ref={scrollRef}
           style={{ scrollbarGutter: "stable" }}
         >
-          {children}
+          {/* One box, whose size `useThreadScroll` follows. */}
+          <div className="flex flex-col gap-3">{children}</div>
         </div>
       </div>
     </DockedChatSurface>
@@ -1140,27 +1144,33 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
       )}
 
       {showAcceptUI && isResolvable && (
-        <div className="mt-2 flex items-center gap-1.5">
-          <Button
-            type="button"
-            size="xs"
-            className="rounded-md"
-            onClick={() => onAccept(suggestion.id)}
-            disabled={suggestion.status === "stale"}
-            disabledReason={t("docxReview.suggestionOutOfDate")}
-          >
-            <CheckIcon aria-hidden="true" />
-            {t("common.accept")}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="rounded-md"
-            onClick={() => onReject(suggestion.id)}
-          >
-            {t("docxReview.reject")}
-          </Button>
+        <div className="mt-2">
+          <DecisionBar
+            cancel={
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="rounded-md"
+                onClick={() => onReject(suggestion.id)}
+              >
+                {t("docxReview.reject")}
+              </Button>
+            }
+            main={
+              <Button
+                type="button"
+                size="xs"
+                className="rounded-md"
+                onClick={() => onAccept(suggestion.id)}
+                disabled={suggestion.status === "stale"}
+                disabledReason={t("docxReview.suggestionOutOfDate")}
+              >
+                <CheckIcon aria-hidden="true" />
+                {t("common.accept")}
+              </Button>
+            }
+          />
         </div>
       )}
     </div>
