@@ -96,7 +96,7 @@ export const INSTALL_OWNED_IGNORED_GENERATED_OUTPUTS = [
     command: [
       "bun",
       "packages/scripts/src/api-typecheck-partition.ts",
-      "--write",
+      "--write-projects",
     ],
     outputs: CI_GENERATED_OUTPUTS.apiTypecheckProjects,
   },

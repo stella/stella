@@ -49,7 +49,7 @@ describe("workspace hygiene", () => {
         expect(command).toEqual([
           "bun",
           "packages/scripts/src/api-typecheck-partition.ts",
-          "--write",
+          "--write-projects",
         ]);
         expect(cwd).toBe(rootDir);
         for (const output of outputs) {

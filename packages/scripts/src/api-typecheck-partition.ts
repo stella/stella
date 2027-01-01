@@ -481,9 +481,13 @@ if (import.meta.main) {
     process.stdout.write("API tests declaration boundary: ok\n");
     process.exit(0);
   }
-  const partition = await deriveApiTestPartition(root);
-  if (process.argv.includes("--write")) {
-    await writeApiTestPartition(root);
+  const writeAll = process.argv.includes("--write");
+  // Installs refresh only the ignored projects, never the tracked turbo.json.
+  const partition =
+    writeAll || process.argv.includes("--write-projects")
+      ? await writeApiTestPartition(root)
+      : await deriveApiTestPartition(root);
+  if (writeAll) {
     const api = path.join(root, "apps/api");
     writeTurboTypecheckInputs(
       path.join(root, "turbo.json"),
