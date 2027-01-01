@@ -97,7 +97,7 @@
     "dictationKeptModelWithdrawn": "لم يعد هذا النموذج متاحًا. التسجيل محفوظ.",
     "dictationKeptRefused": "تعذّر تفريغ هذا الإملاء.",
     "dictationKeptRetrying": "لم يُفرَّغ بعد. ستعيد stella المحاولة تلقائيًا.",
-    "dictationKeptUnanswered": "لم يستجب نموذج الكلام. التسجيل محفوظ.",
+    "dictationKeptUnanswered": "لم يستجب النموذج. التسجيل محفوظ.",
     "dictationListening": "جارٍ الاستماع… {elapsed} من {limit}",
     "dictationNoSignal": "لا يعطي الميكروفون أي إشارة. تحقق من أنه غير مكتوم ولا يستخدمه تطبيق آخر.",
     "dictationOpenSettings": "فتح الإعدادات",

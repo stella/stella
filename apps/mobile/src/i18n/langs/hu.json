@@ -97,7 +97,7 @@
     "dictationKeptModelWithdrawn": "Ez a modell már nem érhető el. A felvétel megmaradt.",
     "dictationKeptRefused": "Ezt a diktálást nem sikerült leírni.",
     "dictationKeptRetrying": "Még nincs leírva. A stella magától újrapróbálja.",
-    "dictationKeptUnanswered": "A beszédmodell nem válaszolt. A felvétel megmaradt.",
+    "dictationKeptUnanswered": "A modell nem válaszolt. A felvétel megmaradt.",
     "dictationListening": "Figyelek… {elapsed} / {limit}",
     "dictationNoSignal": "A mikrofon nem ad jelet. Ellenőrizze, hogy nincs-e lenémítva, és nem használja-e másik alkalmazás.",
     "dictationOpenSettings": "Beállítások megnyitása",

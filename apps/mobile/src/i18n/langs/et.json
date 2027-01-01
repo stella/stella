@@ -97,7 +97,7 @@
     "dictationKeptModelWithdrawn": "Seda mudelit enam ei pakuta. Salvestis on alles.",
     "dictationKeptRefused": "Seda dikteeringut ei õnnestunud transkribeerida.",
     "dictationKeptRetrying": "Veel transkribeerimata. stella proovib ise uuesti.",
-    "dictationKeptUnanswered": "Kõnemudel ei vastanud. Salvestis on alles.",
+    "dictationKeptUnanswered": "Mudel ei vastanud. Salvestis on alles.",
     "dictationListening": "Kuulan… {elapsed} / {limit}",
     "dictationNoSignal": "Mikrofon ei anna signaali. Kontrollige, et see poleks vaigistatud ega teise rakenduse kasutuses.",
     "dictationOpenSettings": "Ava seaded",

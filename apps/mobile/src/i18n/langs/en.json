@@ -97,7 +97,7 @@
     "dictationKeptModelWithdrawn": "This model is no longer offered. Recording kept.",
     "dictationKeptRefused": "This dictation could not be transcribed.",
     "dictationKeptRetrying": "Not transcribed yet. stella tries again by itself.",
-    "dictationKeptUnanswered": "The speech model did not answer. Recording kept.",
+    "dictationKeptUnanswered": "The model did not answer. Recording kept.",
     "dictationListening": "Listening… {elapsed} of {limit}",
     "dictationNoSignal": "The microphone gives no signal. Check that it is not muted or used by another app.",
     "dictationOpenSettings": "Open Settings",
