@@ -115,6 +115,36 @@ describe("a saved answer with review tags", () => {
 });
 
 describe("everything else stays as it is", () => {
+  const subagentWith = (parts: readonly unknown[]) => ({
+    type: "subagent",
+    subagent: { id: "child", messages: [{ parts }], name: "research" },
+  });
+
+  test("a sub-agent's answer under a call id its parent used too", () => {
+    const child = subagentWith(
+      savedReading({
+        id: "call_0",
+        text: "The fee is ten.",
+        toolName: "browser_control",
+      }),
+    );
+    const tagged = savedReading({
+      id: "call_0",
+      text: MARKED_DOCX_TEXT.stored,
+    });
+    expect(readsAs([...tagged, child]).at(-1)).toBe(child);
+  });
+
+  test("its parent's answer under a call id the sub-agent used too", () => {
+    const plain = savedReading({ id: "call_0", text: "The fee is ten." });
+    const child = subagentWith(
+      savedReading({ id: "call_0", text: MARKED_DOCX_TEXT.stored }),
+    );
+    const read = readsAs([...plain, child]);
+    expect(read.slice(0, 2)).toEqual(plain);
+    expect(JSON.stringify(read.at(-1))).not.toContain("gross-up");
+  });
+
   test("a long run of backslashes, read in one pass", () => {
     const text = `${"\\".repeat(100_000)}review-`;
     const parts = savedReading({ id: "call-1", text });

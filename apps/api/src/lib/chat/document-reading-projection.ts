@@ -89,47 +89,35 @@ const collectAnswers = (
       if (answerHoldsReviewTag(part["output"])) {
         calls.tagged.add(id);
       }
-    } else if (type === "tool-result" && typeof toolCallId === "string") {
-      if (answerHoldsReviewTag(part["content"])) {
-        calls.tagged.add(toolCallId);
-      }
-    } else if (type === "subagent") {
-      for (const message of nestedMessagesOf(part)) {
-        collectAnswers(nestedPartsOf(message), calls);
-      }
+    } else if (
+      type === "tool-result" &&
+      typeof toolCallId === "string" &&
+      answerHoldsReviewTag(part["content"])
+    ) {
+      calls.tagged.add(toolCallId);
     }
   }
+};
+
+type DocumentReadingProjection = {
+  parts: <T>(parts: readonly T[]) => readonly T[];
 };
 
 /**
  * The parts a model may read: an answer that read documents and holds a review
  * tag becomes `EARLIER_READING_NOTE`, in the call and in its result alike, so
  * the pair stays whole. Every other part is returned as it is. The full batch
- * names the tool of a result held apart from its call.
+ * names the tool of a result held apart from its call. Call ids are unique in
+ * one transcript only, so a sub-agent's messages get a projection of their own.
  */
 export const createDocumentReadingProjection = (
   messageParts: readonly (readonly unknown[])[],
-) => {
+): DocumentReadingProjection => {
   const calls: AnsweredCalls = { reads: new Set(), tagged: new Set() };
   for (const parts of messageParts) {
     collectAnswers(parts, calls);
   }
   const leftOut = calls.tagged.intersection(calls.reads);
-
-  const projectMessage = (message: unknown): unknown => {
-    if (!isRecord(message)) {
-      return message;
-    }
-    const parts = nestedPartsOf(message);
-    const projected = projectParts(parts);
-    if (projected === parts) {
-      return message;
-    }
-    const content = message["content"];
-    return isRecord(content)
-      ? { ...message, content: { ...content, data: projected } }
-      : { ...message, parts: projected };
-  };
 
   const projectPart = <T>(part: T): T => {
     if (!isRecord(part)) {
@@ -150,7 +138,10 @@ export const createDocumentReadingProjection = (
     }
     if (type === "subagent" && isRecord(subagent)) {
       const messages = nestedMessagesOf(part);
-      const projected = messages.map(projectMessage);
+      const own = createDocumentReadingProjection(messages.map(nestedPartsOf));
+      const projected = messages.map((message) =>
+        projectNestedMessage(message, own),
+      );
       return projected.every((message, index) => message === messages[index])
         ? part
         : { ...part, subagent: { ...subagent, messages: projected } };
@@ -159,9 +150,6 @@ export const createDocumentReadingProjection = (
   };
 
   const projectParts = <T>(parts: readonly T[]): readonly T[] => {
-    if (leftOut.size === 0) {
-      return parts;
-    }
     const projected = parts.map((part) => projectPart(part));
     return projected.every((part, index) => part === parts[index])
       ? parts
@@ -169,6 +157,24 @@ export const createDocumentReadingProjection = (
   };
 
   return { parts: projectParts };
+};
+
+const projectNestedMessage = (
+  message: unknown,
+  projection: DocumentReadingProjection,
+): unknown => {
+  if (!isRecord(message)) {
+    return message;
+  }
+  const parts = nestedPartsOf(message);
+  const projected = projection.parts(parts);
+  if (projected === parts) {
+    return message;
+  }
+  const content = message["content"];
+  return isRecord(content)
+    ? { ...message, content: { ...content, data: projected } }
+    : { ...message, parts: projected };
 };
 
 /** `messages` as a model may read them; the same array when nothing changes. */
