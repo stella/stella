@@ -1376,6 +1376,48 @@ test("a signed digit behind any other letter takes no second digit", () => {
   ).toBe("5 W/K^-1^4");
 });
 
+test.each(["nm", "\u00B5m", "\u03BCm", "mm", "cm", "dm", "m", "km", "s"])(
+  "a raised digit behind a power of %s is a note, whatever stands before the unit",
+  (unit) => {
+    const read = (before: string, power: string) =>
+      flattenInlineText(
+        [line(`${before}${unit}`), superscript(power), superscript("1")],
+        "law",
+      );
+    for (const before of ["5 ", "W/", "N·", "N⋅", "N×", "N∙", "N•", "N*"]) {
+      for (const power of ["2", "3", "4"]) {
+        expect(read(before, power)).toBe(`${before}${unit}${power} 1`);
+      }
+      for (const power of ["1", "5", "6", "7", "8", "9"]) {
+        expect(read(before, power)).toBe(`${before}${unit}${power}1`);
+      }
+    }
+  },
+);
+
+test.each(["\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF"])(
+  "the character without width %j changes nothing in law text",
+  (nothing) => {
+    const read = (nodes: Inline[]) =>
+      flattenInlineText(nodes, "law").replaceAll(nothing, "");
+    const two = [superscript("1"), superscript("4")];
+    expect(
+      read([line("477"), superscript("1"), line(nothing), superscript("4")]),
+    ).toBe("477^14");
+    expect(read([line(`477${nothing}`), ...two])).toBe("477^14");
+    expect(
+      read([line("477"), superscript(`1${nothing}`), superscript("4")]),
+    ).toBe("477^14");
+  },
+);
+
+test("a number raised within a lowered sign is no note behind a unit", () => {
+  const within: Inline = { type: "subscript", children: [superscript("1")] };
+  expect(
+    flattenInlineText([line("5 m"), superscript("2"), within], "law"),
+  ).toBe("5 m2^1");
+});
+
 test("known limit: a year with two bare notes of one digit reads as one number", () => {
   expect(
     flattenInlineText(
