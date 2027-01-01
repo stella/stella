@@ -43,7 +43,8 @@ export const fillCollections = async (page: Page) => {
     handler: (route: Route, url: URL) => Promise<void>,
   ) => {
     await page.route(
-      ({ pathname }) => pathname.replace(/\/$/u, "") === path,
+      // The API may sit behind a prefix on the web origin (`/api/v1/...`).
+      ({ pathname }) => pathname.replace(/\/$/u, "").endsWith(path),
       async (route) => {
         if (route.request().method() === "GET") {
           await handler(route, new URL(route.request().url()));

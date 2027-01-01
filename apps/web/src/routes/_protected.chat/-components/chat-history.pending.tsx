@@ -110,10 +110,10 @@ const ChatHistoryPendingView = () => (
             className={CHAT_HISTORY_SEARCH_FIELD_CLASS}
             size="sm"
           >
-            <span className="sm:hidden">
+            <span className="md:hidden">
               <PendingText barClassName="w-12" id="navigation.search" />
             </span>
-            <span className="hidden sm:inline">
+            <span className="hidden md:inline">
               <PendingText barClassName="w-16" id="chat.history.search" />
             </span>
           </SearchFieldFace>

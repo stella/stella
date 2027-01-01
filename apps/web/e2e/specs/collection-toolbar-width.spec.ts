@@ -3,6 +3,8 @@
 import type { Page } from "@playwright/test";
 
 import { getStorageKey } from "../../src/consts";
+import arabic from "../../src/i18n/langs/ar.json" with { type: "json" };
+import czech from "../../src/i18n/langs/cs.json" with { type: "json" };
 import {
   fillCollections,
   FILLED_ROW,
@@ -21,11 +23,15 @@ const MIN_SEARCH_BUTTON_WIDTH = 28;
 /** From here on a search beside a chosen filter is as wide as any other. */
 const FILTERED_ROW_WIDTH = 592;
 
+/** Whether the page's rows end in a menu button, and when it shows. */
+type RowMenus = "always" | "on hover" | "none";
+
 type CollectionPage = {
   path: string;
   minSearchWidth: number;
   /** The name of a row the page lists; `null` for stella's own catalogue. */
   row: string | null;
+  rowMenus: RowMenus;
 };
 
 const PAGES: CollectionPage[] = [
@@ -33,37 +39,49 @@ const PAGES: CollectionPage[] = [
     path: "/knowledge",
     minSearchWidth: MIN_SEARCH_WIDTH,
     row: FILLED_ROW.template,
+    rowMenus: "none",
   },
   {
     path: "/knowledge/library",
     minSearchWidth: MIN_SEARCH_WIDTH,
     row: FILLED_ROW.book,
+    rowMenus: "always",
   },
-  { path: "/knowledge/tools", minSearchWidth: MIN_SEARCH_WIDTH, row: null },
+  {
+    path: "/knowledge/tools",
+    minSearchWidth: MIN_SEARCH_WIDTH,
+    row: null,
+    rowMenus: "always",
+  },
   {
     path: "/knowledge/templates",
     minSearchWidth: MIN_SEARCH_WIDTH,
     row: FILLED_ROW.template,
+    rowMenus: "always",
   },
   {
     path: "/knowledge/playbooks",
     minSearchWidth: MIN_SEARCH_WIDTH,
     row: FILLED_ROW.playbook,
+    rowMenus: "none",
   },
   {
     path: "/knowledge/clauses",
     minSearchWidth: MIN_SEARCH_WIDTH,
     row: FILLED_ROW.clause,
+    rowMenus: "none",
   },
   {
     path: "/chat/history",
     minSearchWidth: MIN_SEARCH_WIDTH,
     row: FILLED_ROW.chat,
+    rowMenus: "on hover",
   },
   {
     path: "/workspaces",
     minSearchWidth: MIN_SEARCH_BUTTON_WIDTH,
     row: FILLED_ROW.matter,
+    rowMenus: "always",
   },
 ];
 // Labels appear when the row's content box reaches 448, 576 and 672; the row
@@ -97,12 +115,23 @@ const FILTERED_ROWS: Row[] = ROW_WIDTHS.map((width) => ({
       : MIN_SEARCH_BUTTON_WIDTH,
 }));
 
-/** Controls the row cuts off or lays over each other, and search fields too
- *  narrow to use, per row width. */
+/** A field as it is drawn: a search field, or a combobox with its arrow. */
+const FIELD = '[data-slot="input-group"], :has(> [data-slot="input-control"])';
+/** What the row lays out, each as one control; a tab list stands for its
+ *  tabs, a field for the buttons in it. */
+const CONTROLS = `button, a, [role="tablist"], ${FIELD}`;
+const IN_A_CONTROL = `[inert], [role="tablist"], ${FIELD}`;
+
+/** A row of a page's list, and the menu button at its end. */
+const LIST_ROW = "main :is(li, tbody tr)";
+const ROW_MENU = `:is(${LIST_ROW}) button[aria-haspopup]`;
+
+/** Controls the row cuts off, squeezes to nothing or lays over each other,
+ *  and search fields too narrow to use, per row width. A control the row
+ *  hides on purpose draws no box at all (`display: none`) or is inert. */
 const misfits = async (page: Page, rows: Row[]) =>
-  await page
-    .locator("[data-collection-toolbar-end]:visible")
-    .evaluate(async (end, widths) => {
+  await page.locator("[data-collection-toolbar-end]:visible").evaluate(
+    async (end, { widths, controls, inAControl }) => {
       const row = end.parentElement;
       if (row === null) {
         throw new TypeError("The toolbar's end slot has no row");
@@ -120,13 +149,9 @@ const misfits = async (page: Page, rows: Row[]) =>
         // Distances from the row's start, which is its right edge in Arabic.
         const isRtl = getComputedStyle(row).direction === "rtl";
         let previousEnd = 0;
-        for (const control of row.querySelectorAll(
-          'button, a, [data-slot="input-group"]',
-        )) {
+        for (const control of row.querySelectorAll(controls)) {
           const box = control.getBoundingClientRect();
-          const nested = control.parentElement?.closest(
-            '[inert], [data-slot="input-group"], [role="tablist"]',
-          );
+          const nested = control.parentElement?.closest(inAControl);
           if (nested || control.getClientRects().length === 0) {
             continue;
           }
@@ -135,7 +160,9 @@ const misfits = async (page: Page, rows: Row[]) =>
             found.push(`${String(width)}: search ${String(box.width)}`);
           }
           if (box.width === 0) {
-            continue;
+            found.push(
+              `${String(width)}: no width: ${control.getAttribute("aria-label") ?? control.textContent}`,
+            );
           }
           const start = isRtl
             ? bounds.right - box.right
@@ -147,16 +174,19 @@ const misfits = async (page: Page, rows: Row[]) =>
           previousEnd = controlEnd;
         }
       }
+      row.style.width = "";
       return found;
-    }, rows);
+    },
+    { widths: rows, controls: CONTROLS, inAControl: IN_A_CONTROL },
+  );
 
 /** Controls of the row, and menus at the end of the list's rows, that a
  *  clipping ancestor or the window cuts off from sight, at the row's own
- *  width. */
-const outOfSight = async (page: Page) =>
-  await page
-    .locator("[data-collection-toolbar-end]:visible")
-    .evaluate((end) => {
+ *  width. Finding nothing to check is a fault too, and so is a menu on a
+ *  page named as having none. */
+const outOfSight = async (page: Page, rowMenus: RowMenus) =>
+  await page.locator("[data-collection-toolbar-end]:visible").evaluate(
+    (end, { controls, menu, menus }) => {
       const row = end.parentElement;
       if (row === null) {
         throw new TypeError("The toolbar's end slot has no row");
@@ -181,22 +211,44 @@ const outOfSight = async (page: Page) =>
       const shown = (control: Element) =>
         control.getClientRects().length > 0 &&
         control.closest("[inert]") === null;
+      const inRow = [...row.querySelectorAll(controls)].filter(shown);
+      const inList = [...document.querySelectorAll(menu)];
+      const shownInList = inList.filter(shown);
       return [
-        ...row.querySelectorAll('button, a, [data-slot="input-group"]'),
-        ...document.querySelectorAll("main li button[aria-haspopup]"),
-      ]
-        .filter((control) => shown(control) && cut(control))
-        .map(
-          (control) =>
-            control.getAttribute("aria-label") ?? control.textContent,
-        );
-    });
+        ...(inRow.length === 0 ? ["no control in the row"] : []),
+        ...(menus !== "none" && shownInList.length === 0
+          ? ["no menu in the list's rows"]
+          : []),
+        ...(menus === "none" && inList.length > 0
+          ? ["a menu in the list's rows"]
+          : []),
+        ...[...inRow, ...shownInList]
+          .filter(cut)
+          .map(
+            (control) =>
+              control.getAttribute("aria-label") ?? control.textContent,
+          ),
+      ];
+    },
+    { controls: CONTROLS, menu: ROW_MENU, menus: rowMenus },
+  );
 
-const expectInSight = async (page: Page, state: string) => {
+const expectInSight = async (
+  page: Page,
+  { path, rowMenus }: Pick<CollectionPage, "path" | "rowMenus">,
+) => {
+  if (rowMenus === "on hover") {
+    // By coordinates: `hover()` may scroll a cut row into view.
+    const box = await page.locator(LIST_ROW).first().boundingBox();
+    if (box === null) {
+      throw new TypeError(`${path} lists no row`);
+    }
+    await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  }
   await expect
     .configure({ soft: true })
-    .poll(async () => await outOfSight(page), {
-      message: `${state}: controls out of sight`,
+    .poll(async () => await outOfSight(page, rowMenus), {
+      message: `${path}: controls out of sight`,
       timeout: 5000,
     })
     .toEqual([]);
@@ -248,6 +300,11 @@ const expectNamedActions = async (page: Page, path: string) => {
         .toHaveAccessibleName(/\S/u);
     }
   }
+  await end.evaluate((slot) => {
+    if (slot.parentElement !== null) {
+      slot.parentElement.style.width = "";
+    }
+  });
 };
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -312,7 +369,7 @@ for (const lang of ["cs", "de"]) {
       await fillCollections(page);
       await openSidePanel(page, lang);
       await openCollection(page, collection, "open");
-      await expectInSight(page, path);
+      await expectInSight(page, collection);
       expect
         .soft(await misfits(page, rowsWithSearch(minSearchWidth)), path)
         .toEqual([]);
@@ -322,14 +379,13 @@ for (const lang of ["cs", "de"]) {
 }
 
 for (const collection of PAGES) {
-  const { path } = collection;
-  test(`${path} toolbar is in sight with the side panel closed`, async ({
+  test(`${collection.path} toolbar is in sight with the side panel closed`, async ({
     page,
   }) => {
     await fillCollections(page);
     await setLanguage(page, "cs");
     await openCollection(page, collection, "closed");
-    await expectInSight(page, path);
+    await expectInSight(page, collection);
   });
 }
 
@@ -360,7 +416,10 @@ for (const { lang, kind } of [
       await unchosen.first().click();
     }
     await page.keyboard.press("Escape");
-    await expectInSight(page, "tools");
+    await expectInSight(page, {
+      path: "/knowledge/tools",
+      rowMenus: "always",
+    });
     expect.soft(await misfits(page, FILTERED_ROWS), "tools").toEqual([]);
 
     await page.goto("/knowledge/templates", { waitUntil: "domcontentloaded" });
@@ -374,15 +433,19 @@ for (const { lang, kind } of [
         .locator('[data-slot="templates-toolbar"]')
         .getByRole("button", { name: FILLED_TEMPLATE_TAG }),
     ).toBeVisible();
-    await expect(
-      page.locator("main li button[aria-haspopup]").first(),
-    ).toBeVisible();
-    await expectInSight(page, "templates");
+    await expect(page.locator(ROW_MENU).first()).toBeVisible();
+    await expectInSight(page, {
+      path: "/knowledge/templates",
+      rowMenus: "always",
+    });
     expect.soft(await misfits(page, FILTERED_ROWS), "templates").toEqual([]);
   });
 }
 
-for (const lang of ["cs", "ar"]) {
+for (const { lang, messages } of [
+  { lang: "cs", messages: czech },
+  { lang: "ar", messages: arabic },
+]) {
   test(`chat history shows its fields' words (${lang})`, async ({ page }) => {
     await fillCollections(page);
     await setLanguage(page, lang);
@@ -391,6 +454,16 @@ for (const lang of ["cs", "ar"]) {
     await expect(page.locator(CHAT_HISTORY_FIELDS)).toHaveCount(2);
     await expect
       .poll(async () => await cutPlaceholders(page), "on a phone")
+      .toEqual([]);
+
+    // The narrowest row with the long search words (`md`).
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(page.locator(CHAT_HISTORY_FIELDS).first()).toHaveAttribute(
+      "placeholder",
+      messages.chat.history.search,
+    );
+    await expect
+      .poll(async () => await cutPlaceholders(page), "on a tablet")
       .toEqual([]);
 
     await page.setViewportSize({ width: 1280, height: 800 });
