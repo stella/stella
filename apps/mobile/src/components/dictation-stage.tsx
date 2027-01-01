@@ -152,7 +152,7 @@ export const DictationStage = ({
   silent: boolean;
 }) => (
   <DictationStageView
-    dictation={useDictation(onText, { field: "document" })}
+    dictation={useDictation(onText, { field: "document", takesOne: true })}
     silent={silent}
   />
 );

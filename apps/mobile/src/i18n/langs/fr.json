@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Elle n’est enregistrée nulle part ailleurs.} many {Elles ne sont enregistrées nulle part ailleurs.} other {Elles ne sont enregistrées nulle part ailleurs.}}",
     "signOutDictationsTitle": "{count, plural, one {Se déconnecter et supprimer # dictée ?} many {Se déconnecter et supprimer # de dictées ?} other {Se déconnecter et supprimer # dictées ?}}",
     "signOutFailed": "La déconnexion n’a pas pu aboutir. Réessayez.",
+    "signOutUnreadMessage": "stella n’a pas pu vérifier s’il y en a sur ce téléphone.",
+    "signOutUnreadTitle": "Se déconnecter et supprimer les dictées non enregistrées ?",
     "styleWording": "Conserve vos formulations.",
     "textRecipient": "Le texte est envoyé au fournisseur d’IA de votre organisation.",
     "timerDetails": "Détails du minuteur",

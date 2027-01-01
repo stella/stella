@@ -26,6 +26,8 @@ export const device: {
   readonly appStateListeners: Set<(state: string) => void>;
   /** Writes the clipboard; null in a build that cannot, decided at import. */
   copy: ((text: string) => Promise<void>) | null;
+  /** What a screen that holds on to something does as the person leaves it; null when it lets them. */
+  leaves: ((removal: { repeat: () => void }) => void) | null;
   /** What the person does on the server's sign-in page; closes it by default. */
   openAuthSession: OpenAuthSession;
   /** What the person's event stream answers. */
@@ -38,6 +40,7 @@ export const device: {
   announced: [],
   appStateListeners: new Set(),
   copy: null,
+  leaves: null,
   openAuthSession: async () => await Promise.resolve({ type: "cancel" }),
   openEventStream: async () => await unused(),
   session: null,
@@ -142,8 +145,24 @@ void mock.module("react-native", () => ({
       device.announced.push(announcement);
     },
   },
-  ActionSheetIOS: {},
-  Alert: {},
+  // Asked, the person here goes through with it.
+  ActionSheetIOS: {
+    showActionSheetWithOptions: (
+      { destructiveButtonIndex = 0 }: { destructiveButtonIndex?: number },
+      pick: (index: number) => void,
+    ) => {
+      pick(destructiveButtonIndex);
+    },
+  },
+  Alert: {
+    alert: (
+      _title: string,
+      _message: string | undefined,
+      buttons: readonly { style?: string; onPress?: () => void }[] = [],
+    ) => {
+      buttons.find(({ style }) => style === "destructive")?.onPress?.();
+    },
+  },
   Animated: { Value: Object, View: Shown },
   AppState: {
     addEventListener: (_type: string, listener: (state: string) => void) => {
@@ -155,7 +174,12 @@ void mock.module("react-native", () => ({
   FlatList: Nothing,
   I18nManager: { isRTL: false },
   Image: Nothing,
+  Keyboard: {
+    addListener: () => ({ remove: () => undefined }),
+    isVisible: () => false,
+  },
   KeyboardAvoidingView: Shown,
+  LayoutAnimation: {},
   Linking: {},
   Modal,
   PanResponder: { create: () => ({ panHandlers: {} }) },
@@ -169,6 +193,7 @@ void mock.module("react-native", () => ({
   Share: {},
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Text: Worded,
+  TextInput: Nothing,
   View: Measured,
   useColorScheme: () => "light",
   useWindowDimensions: () => ({ fontScale: 1, height: 800, width: 400 }),
@@ -289,6 +314,15 @@ void mock.module("expo-router", () => ({
     useExternalSyncEffect(onFocus, [onFocus]);
   },
   useGlobalSearchParams: () => ({}),
+  useNavigation: () => ({ isFocused: () => true }),
+  usePreventRemove: (
+    prevented: boolean,
+    asks: (removal: { repeat: () => void }) => void,
+  ) => {
+    useExternalSyncEffect(() => {
+      device.leaves = prevented ? asks : null;
+    }, [prevented, asks]);
+  },
   useRouter: () => ({}),
   useSegments: () => [],
 }));

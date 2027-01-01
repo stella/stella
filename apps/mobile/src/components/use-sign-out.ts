@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { useKeptDictations } from "@/components/kept-dictations";
 import { useSession } from "@/connection/session-provider";
 import { quickDictationPhase } from "@/native/quick-dictation";
+import type { HeldDictations } from "@/state/kept-dictations";
 import { signOutTelling } from "@/state/sign-out";
 
 /**
@@ -21,11 +22,18 @@ export const useSignOut = () => {
   const [leaving, startLeaving] = useTransition();
   const [failed, setFailed] = useState(false);
 
-  const agrees = async (count: number) =>
+  const agrees = async (count: HeldDictations) =>
     await new Promise<boolean>((resolve) => {
+      const [title, message] =
+        count === "unknown"
+          ? [t("signOutUnreadTitle"), t("signOutUnreadMessage")]
+          : [
+              t("signOutDictationsTitle", { count }),
+              t("signOutDictationsMessage", { count }),
+            ];
       Alert.alert(
-        t("signOutDictationsTitle", { count }),
-        t("signOutDictationsMessage", { count }),
+        title,
+        message,
         [
           {
             onPress: () => {
@@ -59,7 +67,7 @@ export const useSignOut = () => {
       startLeaving(async () => {
         const outcome = await signOutTelling({
           asks: agrees,
-          kept: kept?.views().length ?? 0,
+          kept: async () => (kept === null ? "unknown" : await kept.held()),
           quickDictation: quickDictationPhase,
           signOut,
         });

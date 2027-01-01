@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Jis niekur kitur neišsaugotas.} few {Jie niekur kitur neišsaugoti.} many {Jie niekur kitur neišsaugoti.} other {Jie niekur kitur neišsaugoti.}}",
     "signOutDictationsTitle": "{count, plural, one {Atsijungti ir ištrinti # diktavimą?} few {Atsijungti ir ištrinti # diktavimus?} many {Atsijungti ir ištrinti # diktavimo?} other {Atsijungti ir ištrinti # diktavimų?}}",
     "signOutFailed": "Nepavyko atsijungti. Bandykite dar kartą.",
+    "signOutUnreadMessage": "Nepavyko patikrinti, ar šiame telefone jų yra.",
+    "signOutUnreadTitle": "Atsijungti ir ištrinti neišsaugotus diktavimus?",
     "styleWording": "Išlaiko jūsų formuluotes.",
     "textRecipient": "Tekstas siunčiamas jūsų organizacijos DI paslaugų teikėjui.",
     "timerDetails": "Laikmačio informacija",

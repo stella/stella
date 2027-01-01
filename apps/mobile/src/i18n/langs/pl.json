@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Nie jest zapisane nigdzie indziej.} few {Nie są zapisane nigdzie indziej.} many {Nie są zapisane nigdzie indziej.} other {Nie są zapisane nigdzie indziej.}}",
     "signOutDictationsTitle": "{count, plural, one {Wylogować się i usunąć # dyktowanie?} few {Wylogować się i usunąć # dyktowania?} many {Wylogować się i usunąć # dyktowań?} other {Wylogować się i usunąć # dyktowania?}}",
     "signOutFailed": "Nie udało się wylogować. Spróbuj ponownie.",
+    "signOutUnreadMessage": "Nie udało się sprawdzić, czy na tym telefonie jakieś są.",
+    "signOutUnreadTitle": "Wylogować się i usunąć niezapisane dyktowania?",
     "styleWording": "Zachowuje Twoje sformułowania.",
     "textRecipient": "Tekst otrzymuje dostawca AI Twojej organizacji.",
     "timerDetails": "Szczegóły licznika",

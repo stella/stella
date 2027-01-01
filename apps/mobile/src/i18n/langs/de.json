@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Es ist nirgendwo sonst gespeichert.} other {Sie sind nirgendwo sonst gespeichert.}}",
     "signOutDictationsTitle": "{count, plural, one {Abmelden und # Diktat löschen?} other {Abmelden und # Diktate löschen?}}",
     "signOutFailed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuchen Sie es erneut.",
+    "signOutUnreadMessage": "stella konnte nicht prüfen, ob es auf diesem Telefon welche gibt.",
+    "signOutUnreadTitle": "Abmelden und nicht gespeicherte Diktate löschen?",
     "styleWording": "Behält Ihre Formulierungen bei.",
     "textRecipient": "Der Text geht an den KI-Anbieter Ihrer Organisation.",
     "timerDetails": "Timer-Details",

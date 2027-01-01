@@ -1,5 +1,7 @@
 "use dom";
 
+import { Suspense, use, useState } from "react";
+
 import dmSansRegular from "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf";
 import dmSansMedium from "@expo-google-fonts/dm-sans/500Medium/DMSans_500Medium.ttf";
 import dmSansSemiBold from "@expo-google-fonts/dm-sans/600SemiBold/DMSans_600SemiBold.ttf";
@@ -11,13 +13,19 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { interfaceFontFaces, useDomAppearance } from "@/components/dom-theme";
 import type { DomAppearance } from "@/components/dom-theme";
 
-type DictationEditorProps = {
+export type DictationEditorProps = {
   /** The app's appearance, which sets the web view's `dark` class. */
   appearance: DomAppearance;
   label: string;
-  /** The text the editor opens with; it owns the text from then on. */
-  markdown: string;
   onChange: (markdown: string) => Promise<void>;
+  /**
+   * The text as it stands, asked each time the editor opens; it owns the
+   * text from then on. Not a prop: the system restarts a web view under
+   * memory pressure, and it then starts from the first props it was given.
+   */
+  readMarkdown: () => Promise<string>;
+  /** While the text is being written anew, which would replace what is typed. */
+  readOnly: boolean;
   /** The person's text size, as the platform scales the app's own text. */
   textScale: number;
   dom?: DOMProps;
@@ -48,10 +56,12 @@ html,body{height:100%;margin:0;background:var(--background);color:var(--foregrou
 const DictationEditor = ({
   appearance,
   label,
-  markdown,
   onChange,
+  readMarkdown,
+  readOnly,
   textScale,
 }: DictationEditorProps) => {
+  const [opened] = useState(readMarkdown);
   useDomAppearance(appearance);
   useExternalSyncEffect(() => {
     document.documentElement.style.fontSize = `${String(16 * textScale)}px`;
@@ -61,20 +71,39 @@ const DictationEditor = ({
     <>
       <style>{STYLES}</style>
       <div className="dictation">
-        <MarkdownHybridEditor
-          allowsImageSource={NO_IMAGES}
-          // Copy and Save read the text the moment they are pressed.
-          changeEmission="immediate"
-          label={label}
-          markdown={markdown}
-          onMarkdownChange={(next) => {
-            void onChange(next);
-          }}
-          onOpenLink={LINKS_STAY_TEXT}
-        />
+        <Suspense>
+          <OpenedEditor
+            label={label}
+            onChange={onChange}
+            opened={opened}
+            readOnly={readOnly}
+          />
+        </Suspense>
       </div>
     </>
   );
 };
+
+const OpenedEditor = ({
+  label,
+  onChange,
+  opened,
+  readOnly,
+}: Pick<DictationEditorProps, "label" | "onChange" | "readOnly"> & {
+  opened: Promise<string>;
+}) => (
+  <MarkdownHybridEditor
+    allowsImageSource={NO_IMAGES}
+    // Copy and Save read the text the moment they are pressed.
+    changeEmission="immediate"
+    label={label}
+    markdown={use(opened)}
+    onMarkdownChange={(next) => {
+      void onChange(next);
+    }}
+    onOpenLink={LINKS_STAY_TEXT}
+    readOnly={readOnly}
+  />
+);
 
 export default DictationEditor;

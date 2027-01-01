@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {See ei ole kuhugi mujale salvestatud.} other {Need ei ole kuhugi mujale salvestatud.}}",
     "signOutDictationsTitle": "{count, plural, one {Kas logida välja ja kustutada # diktaat?} other {Kas logida välja ja kustutada # diktaati?}}",
     "signOutFailed": "Väljalogimist ei saanud lõpule viia. Proovige uuesti.",
+    "signOutUnreadMessage": "Ei õnnestunud kontrollida, kas selles telefonis neid on.",
+    "signOutUnreadTitle": "Kas logida välja ja kustutada salvestamata diktaadid?",
     "styleWording": "Säilitab teie sõnastuse.",
     "textRecipient": "Tekst saadetakse teie organisatsiooni tehisintellektiteenuse pakkujale.",
     "timerDetails": "Taimeri üksikasjad",

@@ -6,6 +6,7 @@ import type { BeforeSessionEnd } from "@/connection/session-end";
 import { keptDictationFolder } from "@/native/dictation-device";
 import { keptDictationSchema } from "@/state/dictation-kept";
 import type { KeptDictation } from "@/state/dictation-kept";
+import type { KeptListing } from "@/state/kept-dictations";
 
 /** The phone could not write, read or remove a kept dictation's files. */
 class KeptDictationFileError extends TaggedError("KeptDictationFileError")<{
@@ -48,12 +49,13 @@ const failure =
 /**
  * Every kept dictation this build can read. One whose description it
  * cannot read (written by a newer build, or unreadable) stays on the phone
- * until its account signs out, and does not keep the others from being read.
+ * until its account signs out, and does not keep the others from being read;
+ * `unread` counts those, as signing out deletes them too.
  * One a sign-out could not read then is settled first. A description
  * whose replacement was cut short reads from the one being written.
  */
 export const listKeptDictations = async (): Promise<
-  Result<KeptDictation[], KeptDictationFileError>
+  Result<KeptListing, KeptDictationFileError>
 > =>
   await Result.tryPromise({
     try: async () => {
@@ -62,11 +64,11 @@ export const listKeptDictations = async (): Promise<
           .list()
           .map(async (entry) => {
             if (!(entry instanceof Directory) || (await leftToForget(entry))) {
-              return [];
+              return null;
             }
             const description = descriptionIn(entry);
             if (description === null) {
-              return [];
+              return "unread";
             }
             const text = await Result.tryPromise(
               async () => await description.text(),
@@ -75,10 +77,13 @@ export const listKeptDictations = async (): Promise<
               v.pipe(v.string(), v.parseJson(), keptDictationSchema),
               text.unwrapOr(""),
             );
-            return parsed.success ? [parsed.output] : [];
+            return parsed.success ? parsed.output : "unread";
           }),
       );
-      return read.flat();
+      return {
+        kept: read.filter((entry) => entry !== null && entry !== "unread"),
+        unread: read.filter((entry) => entry === "unread").length,
+      };
     },
     catch: failure("The kept dictations could not be listed"),
   });

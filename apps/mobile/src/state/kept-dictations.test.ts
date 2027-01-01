@@ -30,9 +30,19 @@ const SETUP = {
 const memoryFiles = (initial: readonly KeptDictation[] = []) => {
   const described = new Map(initial.map((kept) => [kept.id, kept]));
   const recordings = new Map<string, Set<string>>();
-  const writes = { fail: false };
+  const writes = { fail: false, silent: false, unlisted: false, unread: 0 };
   const files: KeptFiles = {
-    list: async () => await Promise.resolve(Result.ok([...described.values()])),
+    list: async () =>
+      await (writes.silent
+        ? Promise.withResolvers<never>().promise
+        : Promise.resolve(
+            writes.unlisted
+              ? Result.err("busy")
+              : Result.ok({
+                  kept: [...described.values()],
+                  unread: writes.unread,
+                }),
+          )),
     keep: (kept, moved) => {
       described.set(kept.id, kept);
       recordings.set(kept.id, new Set(moved.map(({ file }) => file)));
@@ -745,6 +755,90 @@ describe("kept dictations", () => {
     expect(texts).toEqual([]);
     await kept.store.retry("kept-1", "here");
     expect(texts).toEqual([whole.text]);
+  });
+
+  test("asked from two fields at once, a later try by itself writes into neither", async () => {
+    const { store } = setUp({
+      outcomes: [offline(), { type: "transcribed", dictated: whole }],
+    });
+    const texts: string[] = [];
+    for (const field of ["one", "two"]) {
+      store.own(
+        field,
+        takes(({ text }) => {
+          texts.push(`${field}: ${text}`);
+          return true;
+        }),
+      );
+    }
+    store.keep({
+      owner: "closed",
+      setup: SETUP,
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      refused: false,
+      refusedFor: null,
+    });
+    await Promise.all([
+      store.retry("kept-1", "one"),
+      store.retry("kept-1", "two"),
+    ]);
+    expect(store.views().map(({ owner }) => owner)).toEqual([null]);
+    await store.retryWaiting();
+    expect(texts).toEqual([]);
+    expect(store.views().map(({ status }) => status)).toEqual(["recovered"]);
+  });
+
+  test("what signing out deletes: kept ones and those in hand", async () => {
+    const { store } = setUp({ outcomes: [] });
+    expect(await store.held()).toBe(0);
+    const release = store.hold();
+    expect(await store.held()).toBe(1);
+    store.keep({
+      owner: "here",
+      setup: SETUP,
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      refused: true,
+      refusedFor: null,
+    });
+    release();
+    release();
+    expect(await store.held()).toBe(1);
+  });
+
+  test("an earlier run's dictations count even before they were read", async () => {
+    const { disk, store } = setUp({ outcomes: [] });
+    store.keep({
+      owner: "here",
+      setup: SETUP,
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      refused: true,
+      refusedFor: null,
+    });
+    const next = setUp({
+      initial: [...disk.described.values()],
+      outcomes: [],
+    });
+    expect(await next.store.held()).toBe(1);
+  });
+
+  test("never says none when the phone could not read them", async () => {
+    const { disk, store } = setUp({ outcomes: [] });
+    disk.writes.unlisted = true;
+    await store.load();
+    expect(await store.held()).toBe("unknown");
+    disk.writes.unlisted = false;
+    disk.writes.unread = 1;
+    expect(await store.held()).toBe("unknown");
+    disk.writes.unread = 0;
+    expect(await store.held()).toBe(0);
+  });
+
+  test("a phone that does not answer in time is one that could not say", async () => {
+    const { disk, store, time } = setUp({ outcomes: [] });
+    disk.writes.silent = true;
+    const held = store.held();
+    time.advance(3000);
+    expect(await held).toBe("unknown");
   });
 
   test("the model it was last tried with is the one it goes on with", async () => {

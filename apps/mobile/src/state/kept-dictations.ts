@@ -1,5 +1,4 @@
-import { panic } from "better-result";
-import type { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type {
   DesktopDictationCleanupStyle,
@@ -26,9 +25,21 @@ import type {
   PieceFailure,
 } from "@/state/dictation-kept";
 
+/** What the phone holds, and how many more it could not read. */
+export type KeptListing = {
+  readonly kept: readonly KeptDictation[];
+  readonly unread: number;
+};
+
+/**
+ * How many dictations signing out would delete: `unknown` when the phone
+ * could not say, which is never none.
+ */
+export type HeldDictations = number | "unknown";
+
 /** Where kept dictations live on the phone (`native/kept-dictation-files`). */
 export type KeptFiles = {
-  readonly list: () => Promise<Result<KeptDictation[], unknown>>;
+  readonly list: () => Promise<Result<KeptListing, unknown>>;
   /** Each says whether it was done. */
   readonly keep: (
     kept: KeptDictation,
@@ -142,12 +153,17 @@ type Entry = {
   cancelTimer: (() => void) | null;
   /** The retry under way, which a later ask waits for instead of starting another. */
   inFlight: Promise<void> | null;
+  /** The field the person asked that retry from, which its text goes to. */
+  askedFrom: string | null;
 };
 
 /** An open field. */
 type KeptOwner = {
-  /** Takes a dictation's text; false while the field takes none. */
-  readonly deliver: (dictated: Dictated) => boolean;
+  /**
+   * Takes a dictation's text, one just dictated into it or one `kept` from
+   * before; false while the field takes none.
+   */
+  readonly deliver: (dictated: Dictated, from: "dictated" | "kept") => boolean;
   readonly field: DictationField;
   /** Tells the person of a dictation that came to no text; false while the field takes none. */
   readonly onNothing: (notice: NothingNotice) => boolean;
@@ -161,6 +177,10 @@ type Store = {
   /** The field each kept dictation was dictated into. */
   readonly ownerOf: Map<string, string>;
   readonly publish: () => void;
+  /** Dictations in the app that are not kept: being recorded, on their way to text, or unsaved on a screen. */
+  readonly inHand: Set<symbol>;
+  /** The phone's files being read, and whether all of them could be. */
+  reading: Promise<boolean> | null;
   stopped: boolean;
 };
 
@@ -186,15 +206,33 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
         listener();
       }
     },
+    inHand: new Set(),
+    reading: null,
     stopped: false,
   };
 
   return {
     /**
      * Reads what an earlier run kept for the account and drops offers that
-     * ran out. Whether the phone could list them.
+     * ran out. Whether the phone could read them all.
      */
-    load: async (): Promise<boolean> => await loadKept(store),
+    load: async (): Promise<boolean> => await readAgain(store),
+
+    /**
+     * A dictation in hand, which no file holds: it counts as `held` until the
+     * returned function is called.
+     */
+    hold: () => {
+      const mark = Symbol("dictation in hand");
+      store.inHand.add(mark);
+      return () => {
+        store.inHand.delete(mark);
+      };
+    },
+
+    /** What signing out now would delete, once the phone's files are read. */
+    held: async (): Promise<HeldDictations> =>
+      (await allRead(store)) ? views.length + store.inHand.size : "unknown",
 
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -247,7 +285,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       setup: KeptSetup;
       dictated: Dictated;
     }) => {
-      if (store.owners.get(owner)?.deliver(dictated) !== true) {
+      if (store.owners.get(owner)?.deliver(dictated, "dictated") !== true) {
         offerText(store, setup, dictated);
       }
     },
@@ -259,27 +297,14 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
      */
     retry: async (id: string, owner: string) => {
       const entry = store.entries.get(id);
-      if (entry === undefined) {
+      if (entry?.kept.state.type !== "waiting") {
         return;
       }
-      const before = store.ownerOf.get(id);
-      store.ownerOf.set(id, owner);
+      // For this try only: one that goes on by itself afterwards must not
+      // write into a field it was not dictated into.
+      entry.askedFrom = owner;
       entry.needsPerson = false;
       await retryEntry(store, entry);
-      // Still without a text, it stays with the field it came from: one
-      // that goes on by itself must not write into another later.
-      if (
-        store.entries.get(id) === entry &&
-        entry.kept.state.type === "waiting" &&
-        before !== owner
-      ) {
-        if (before === undefined) {
-          store.ownerOf.delete(id);
-        } else {
-          store.ownerOf.set(id, before);
-        }
-        store.publish();
-      }
     },
 
     /** Tries every dictation that retries by itself, as the phone comes online or back to the front. */
@@ -375,9 +400,9 @@ export const keptForField = (
 
 const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
   [...entries.values()].flatMap(
-    ({ kept, retrying, needsPerson, refusedAgain }) => {
+    ({ askedFrom, kept, retrying, needsPerson, refusedAgain }) => {
       const status = statusOf(kept.state, retrying, needsPerson);
-      const owner = ownerOf.get(kept.id);
+      const owner = askedFrom ?? ownerOf.get(kept.id);
       return status === null
         ? []
         : [
@@ -412,7 +437,33 @@ const newEntry = (kept: KeptDictation, failures: number): Entry => ({
   refusedAgain: false,
   cancelTimer: null,
   inFlight: null,
+  askedFrom: null,
 });
+
+/** How long a sign-out waits for the phone's files before it asks anyway. */
+const READ_WITHIN_MS = 3000;
+
+const readAgain = async (store: Store): Promise<boolean> => {
+  store.reading = loadKept(store);
+  return await store.reading;
+};
+
+/** Whether every kept dictation has been read, reading again what could not be. */
+const allRead = async (store: Store): Promise<boolean> => {
+  const late = Promise.withResolvers<boolean>();
+  const cancel = store.deps.later(() => {
+    late.resolve(false);
+  }, READ_WITHIN_MS);
+  const read = async () =>
+    (store.reading !== null && (await store.reading)) ||
+    (await readAgain(store));
+  const all = await Promise.race([
+    Result.tryPromise(read).then((outcome) => outcome.unwrapOr(false)),
+    late.promise,
+  ]);
+  cancel();
+  return all;
+};
 
 const loadKept = async (store: Store): Promise<boolean> => {
   const listed = await store.deps.files.list();
@@ -420,7 +471,7 @@ const loadKept = async (store: Store): Promise<boolean> => {
     return false;
   }
   const now = store.deps.now();
-  for (const kept of listed.value) {
+  for (const kept of listed.value.kept) {
     if (!keptFor(kept, store.deps.account) || store.entries.has(kept.id)) {
       continue;
     }
@@ -441,7 +492,7 @@ const loadKept = async (store: Store): Promise<boolean> => {
   }
   tellNothing(store);
   store.publish();
-  return true;
+  return listed.value.unread === 0;
 };
 
 type KeepArgs = {
@@ -555,9 +606,9 @@ const expire = (store: Store, entry: Entry) => {
   );
 };
 
-/** The field a kept dictation was dictated into, while it is open. */
+/** The field a kept dictation goes to, asked for there or dictated into it, while it is open. */
 const openOwner = (store: Store, id: string): KeptOwner | undefined => {
-  const owner = store.ownerOf.get(id);
+  const owner = store.entries.get(id)?.askedFrom ?? store.ownerOf.get(id);
   return owner === undefined ? undefined : store.owners.get(owner);
 };
 
@@ -590,7 +641,7 @@ const tellNothing = (store: Store) => {
 /** A transcribed text goes to its open field, else it is offered. */
 const settle = (store: Store, entry: Entry, dictated: Dictated) => {
   const previous = entry.kept;
-  if (openOwner(store, previous.id)?.deliver(dictated) === true) {
+  if (openOwner(store, previous.id)?.deliver(dictated, "kept") === true) {
     drop(store, previous.id);
     return;
   }
@@ -646,6 +697,7 @@ const removeRecordings = (
 const retryEntry = async (store: Store, entry: Entry) => {
   entry.inFlight ??= runRetry(store, entry).finally(() => {
     entry.inFlight = null;
+    entry.askedFrom = null;
   });
   await entry.inFlight;
 };
@@ -722,6 +774,7 @@ const runRetry = async (store: Store, entry: Entry) => {
       outcome satisfies never;
       panic("A retry came to no known outcome");
   }
+  entry.askedFrom = null;
   store.publish();
 };
 

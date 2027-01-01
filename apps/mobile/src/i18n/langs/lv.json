@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, zero {Tie nekur citur nav saglabāti.} one {Tas nekur citur nav saglabāts.} other {Tie nekur citur nav saglabāti.}}",
     "signOutDictationsTitle": "{count, plural, zero {Izrakstīties un dzēst # diktātu?} one {Izrakstīties un dzēst # diktātu?} other {Izrakstīties un dzēst # diktātus?}}",
     "signOutFailed": "Neizdevās pabeigt izrakstīšanos. Mēģiniet vēlreiz.",
+    "signOutUnreadMessage": "Neizdevās pārbaudīt, vai šajā tālrunī tādi ir.",
+    "signOutUnreadTitle": "Izrakstīties un dzēst nesaglabātos diktātus?",
     "styleWording": "Saglabā jūsu formulējumu.",
     "textRecipient": "Tekstu saņem jūsu organizācijas AI pakalpojumu sniedzējs.",
     "timerDetails": "Taimera informācija",

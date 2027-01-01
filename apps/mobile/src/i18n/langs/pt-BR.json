@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Ele não está salvo em nenhum outro lugar.} many {Eles não estão salvos em nenhum outro lugar.} other {Eles não estão salvos em nenhum outro lugar.}}",
     "signOutDictationsTitle": "{count, plural, one {Sair e excluir # ditado?} many {Sair e excluir # de ditados?} other {Sair e excluir # ditados?}}",
     "signOutFailed": "Não foi possível concluir a saída. Tente novamente.",
+    "signOutUnreadMessage": "O stella não conseguiu verificar se há algum neste telefone.",
+    "signOutUnreadTitle": "Sair e excluir os ditados não salvos?",
     "styleWording": "Mantém suas palavras.",
     "textRecipient": "O texto vai para o provedor de IA da sua organização.",
     "timerDetails": "Detalhes do cronômetro",

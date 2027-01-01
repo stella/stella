@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Non è salvata da nessun’altra parte.} many {Non sono salvate da nessun’altra parte.} other {Non sono salvate da nessun’altra parte.}}",
     "signOutDictationsTitle": "{count, plural, one {Uscire ed eliminare # dettatura?} many {Uscire ed eliminare # di dettature?} other {Uscire ed eliminare # dettature?}}",
     "signOutFailed": "Non è stato possibile completare l’uscita. Riprova.",
+    "signOutUnreadMessage": "stella non ha potuto verificare se ce ne sono su questo telefono.",
+    "signOutUnreadTitle": "Uscire ed eliminare le dettature non salvate?",
     "styleWording": "Mantiene le tue espressioni.",
     "textRecipient": "Il testo viene inviato al fornitore di AI della tua organizzazione.",
     "timerDetails": "Dettagli del timer",

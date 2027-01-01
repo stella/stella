@@ -54,9 +54,12 @@ const withDictationFile = async ({
  * one, or to another app through the share sheet.
  */
 export const useDictationExport = ({
+  onShared,
   plain,
   text,
 }: {
+  /** Another app took the whole text as a file. */
+  onShared: () => void;
   /** The text without its formatting marks, for a plain text file. */
   plain: string;
   text: string;
@@ -107,7 +110,10 @@ export const useDictationExport = ({
               return "discard";
             }
             if (destination !== "matter") {
-              await Share.share({ url: file.uri });
+              const { action } = await Share.share({ url: file.uri });
+              if (action === Share.sharedAction) {
+                onShared();
+              }
               return "discard";
             }
             const facts = await readLocalFile(fetch, file.uri);

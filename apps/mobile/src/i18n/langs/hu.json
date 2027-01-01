@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Máshol nincs elmentve.} other {Máshol nincsenek elmentve.}}",
     "signOutDictationsTitle": "{count, plural, one {Kijelentkezik, és töröl # diktálást?} other {Kijelentkezik, és töröl # diktálást?}}",
     "signOutFailed": "A kijelentkezést nem sikerült befejezni. Próbálja újra.",
+    "signOutUnreadMessage": "Nem sikerült ellenőrizni, hogy van-e ilyen a telefonon.",
+    "signOutUnreadTitle": "Kijelentkezik, és törli a nem mentett diktálásokat?",
     "styleWording": "Megőrzi az Ön megfogalmazását.",
     "textRecipient": "A szöveget a szervezete AI-szolgáltatója kapja meg.",
     "timerDetails": "Időzítő részletei",

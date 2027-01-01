@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {No está guardado en ningún otro sitio.} many {No están guardados en ningún otro sitio.} other {No están guardados en ningún otro sitio.}}",
     "signOutDictationsTitle": "{count, plural, one {¿Cerrar sesión y eliminar # dictado?} many {¿Cerrar sesión y eliminar # de dictados?} other {¿Cerrar sesión y eliminar # dictados?}}",
     "signOutFailed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo.",
+    "signOutUnreadMessage": "stella no pudo comprobar si hay alguno en este teléfono.",
+    "signOutUnreadTitle": "¿Cerrar sesión y eliminar los dictados no guardados?",
     "styleWording": "Mantiene tus expresiones.",
     "textRecipient": "El texto se envía al proveedor de IA de tu organización.",
     "timerDetails": "Detalles del temporizador",

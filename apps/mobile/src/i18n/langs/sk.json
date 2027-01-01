@@ -1482,6 +1482,8 @@
     "signOutDictationsMessage": "{count, plural, one {Nie je uložený nikde inde.} few {Nie sú uložené nikde inde.} many {Nie sú uložené nikde inde.} other {Nie sú uložené nikde inde.}}",
     "signOutDictationsTitle": "{count, plural, one {Odhlásiť sa a zmazať # diktát?} few {Odhlásiť sa a zmazať # diktáty?} many {Odhlásiť sa a zmazať # diktátu?} other {Odhlásiť sa a zmazať # diktátov?}}",
     "signOutFailed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova.",
+    "signOutUnreadMessage": "Nepodarilo sa zistiť, či v telefóne nejaké sú.",
+    "signOutUnreadTitle": "Odhlásiť sa a zmazať neuložené diktáty?",
     "styleWording": "Zachová vaše formulácie.",
     "textRecipient": "Text dostane poskytovateľ AI vašej organizácie.",
     "timerDetails": "Podrobnosti časovača",

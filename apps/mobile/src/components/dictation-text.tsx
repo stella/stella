@@ -1,4 +1,5 @@
 import { useRef, useState, useTransition } from "react";
+import type { ComponentType } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
@@ -17,12 +18,15 @@ import { useTranslations } from "use-intl";
 import { DESKTOP_DICTATION_CLEANUP_STYLES } from "@stll/api-contract/desktop-dictation-cleanup";
 import { blocksToText, parseCleanedMarkdown } from "@stll/transcript/cleanup";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 import { Textarea } from "@stll/ui/textarea";
 
 import { ChoiceMenu } from "@/components/choice-menu";
 import DictationEditor from "@/components/dictation-editor.dom";
+import type { DictationEditorProps } from "@/components/dictation-editor.dom";
 import { DictationMoreSheet } from "@/components/dictation-more-sheet";
+import { useKeptDictations } from "@/components/kept-dictations";
 import {
   KeyboardAvoidingPane,
   useKeyboardShown,
@@ -34,26 +38,36 @@ import type { AccessTokenSource } from "@/connection/session";
 import { EllipsisIcon } from "@/icons.gen";
 import { copyText } from "@/native/quick-dictation";
 import type { Dictated } from "@/state/dictation";
+import { losesText, shownText } from "@/state/dictation-draft";
+import type { Cleaned, DictationDraft } from "@/state/dictation-draft";
 import { useUiColors } from "@/theme";
 
-const VERSIONS = ["polished", "raw"] as const;
-type Version = (typeof VERSIONS)[number];
+const VERSIONS = ["polished", "raw"] as const satisfies readonly Version[];
+type Version = DictationDraft["version"];
 
 const useDraftDismissal = ({
   source,
-  edited,
+  unsaved,
   busy,
 }: {
   source: AccessTokenSource;
-  edited: boolean;
+  /** Leaving would lose the text, or a correction to it. */
+  unsaved: boolean;
   busy: boolean;
 }) => {
+  const kept = useKeptDictations();
+  // Signing out from under the screen would lose it just as well.
+  const inHand = unsaved || busy;
+  useExternalSyncEffect(
+    () => (inHand ? kept?.hold() : undefined),
+    [inHand, kept],
+  );
   const navigation = useNavigation();
   const chat = useTranslations("chat");
   const scan = useTranslations("scan");
   const sending = useRef(false);
   const [leaving, setLeaving] = useState(false);
-  usePreventRemove(!leaving && (edited || busy), ({ repeat }) => {
+  usePreventRemove(!leaving && (unsaved || busy), ({ repeat }) => {
     const leave = () => {
       setLeaving(true);
       repeat();
@@ -85,19 +99,14 @@ const useDraftDismissal = ({
   };
 };
 
-/** The cleaned-up text as stella wrote it, and as the person left it. */
-type Cleaned = {
-  readonly base: string;
-  readonly text: string;
-  /** Counts the cleanups: each one opens the editor anew. */
-  readonly revision: number;
-};
-
 /** The dictation as it stands: what was heard, and its cleaned-up text. */
-const draftsOf = ({ raw, text }: Pick<Dictated, "raw" | "text">) =>
+const draftsOf = ({
+  raw,
+  text,
+}: Pick<Dictated, "raw" | "text">): Pick<DictationDraft, "raw" | "cleaned"> =>
   raw === undefined || raw === text
     ? { raw: text, cleaned: null }
-    : { raw, cleaned: { base: text, text, revision: 0 } satisfies Cleaned };
+    : { raw, cleaned: { base: text, from: raw, text, revision: 0 } };
 
 /** Past this text size two words no longer fit side by side on a phone. */
 const STACK_FROM_SCALE = 1.5;
@@ -127,9 +136,12 @@ const problemOf = ({
  * from; Copy, a matter, a chat or a file take whichever is shown.
  */
 export const DictationText = ({
+  Editor = DictationEditor,
   initial,
   source,
 }: {
+  /** What the cleaned-up text is corrected in. */
+  Editor?: ComponentType<DictationEditorProps>;
   source: AccessTokenSource;
   initial: Pick<Dictated, "text" | "raw">;
 }) => {
@@ -149,7 +161,12 @@ export const DictationText = ({
   const [cleaned, setCleaned] = useState<Cleaned | null>(opened.cleaned);
   const [version, setVersion] = useState<Version>("polished");
   const shown = cleaned !== null && version === "polished" ? cleaned : null;
-  const text = shown?.text ?? raw;
+  const [taken, setTaken] = useState<readonly string[]>([]);
+  const draft = { heard: opened.raw, raw, cleaned, version, taken };
+  const text = shownText(draft);
+  const takeWhole = () => {
+    setTaken((earlier) => [...earlier, text]);
+  };
   const [copied, setCopied] = useState<string>();
   const [moreOpen, setMoreOpen] = useState(false);
   const [exportError, setExportError] = useState<ExportError>();
@@ -167,6 +184,7 @@ export const DictationText = ({
       setVersion("polished");
       setCleaned((last) => ({
         base: result,
+        from: raw,
         text: result,
         revision: (last?.revision ?? 0) + 1,
       }));
@@ -177,13 +195,16 @@ export const DictationText = ({
   // What a plain-text place takes: the words, without their formatting marks.
   const plain =
     shown === null ? raw : blocksToText(parseCleanedMarkdown(shown.text));
-  const { exportFile, failed, preparing } = useDictationExport({ plain, text });
+  const { exportFile, failed, preparing } = useDictationExport({
+    onShared: takeWhole,
+    plain,
+    text,
+  });
   const empty = text.trim() === "" || cleaning || preparing;
 
   const markSending = useDraftDismissal({
     source,
-    edited:
-      raw !== opened.raw || (cleaned?.text ?? "") !== (cleaned?.base ?? ""),
+    unsaved: losesText(draft),
     busy: cleaning || preparing,
   });
 
@@ -207,6 +228,7 @@ export const DictationText = ({
       );
       if (done.isOk() && done.value) {
         setCopied(text);
+        takeWhole();
         setExportError(undefined);
       } else {
         setExportError("copyFailed");
@@ -222,6 +244,8 @@ export const DictationText = ({
       );
       if (shared.isErr()) {
         setExportError("shareFailed");
+      } else if (shared.value.action === Share.sharedAction) {
+        takeWhole();
       }
     });
   };
@@ -300,7 +324,7 @@ export const DictationText = ({
             />
           </ScrollView>
         ) : (
-          <DictationEditor
+          <Editor
             appearance={scheme === "dark" ? "dark" : "light"}
             dom={{
               automaticallyAdjustContentInsets: false,
@@ -309,7 +333,6 @@ export const DictationText = ({
             }}
             key={shown.revision}
             label={t("text")}
-            markdown={shown.base}
             onChange={async (next) => {
               setCleaned((last) =>
                 last === null ? null : { ...last, text: next },
@@ -317,6 +340,8 @@ export const DictationText = ({
               setExportError(undefined);
               await Promise.resolve();
             }}
+            readMarkdown={async () => await Promise.resolve(shown.text)}
+            readOnly={cleaning || preparing}
             textScale={fontScale}
           />
         )}

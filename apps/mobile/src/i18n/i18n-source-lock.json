@@ -1277,6 +1277,8 @@
   "settings.signOutDictationsMessage": "{count, plural, one {It is not saved anywhere else.} other {They are not saved anywhere else.}}",
   "settings.signOutDictationsTitle": "{count, plural, one {Sign out and delete # dictation?} other {Sign out and delete # dictations?}}",
   "settings.signOutFailed": "Sign-out could not be completed. Try again.",
+  "settings.signOutUnreadMessage": "stella could not check whether this phone has any.",
+  "settings.signOutUnreadTitle": "Sign out and delete unsaved dictations?",
   "settings.styleWording": "Keeps your wording.",
   "settings.textRecipient": "Text goes to your organization’s AI provider.",
   "settings.timerDetails": "Timer details",

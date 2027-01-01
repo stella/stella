@@ -231,9 +231,13 @@ test("the title stays while a failed one is tried again", async () => {
 
 test("of several, trying again and discarding are about the open one", async () => {
   const retried: string[] = [];
+  const discarded: string[] = [];
   const state: Partial<Dictation> = {
     waiting: [kept({ id: "new", keptAt: 2 }), kept({ id: "old" })],
     shownId: "new",
+    discardWaiting: (id) => {
+      discarded.push(id);
+    },
     retryWaiting: (id) => {
       retried.push(id);
     },
@@ -255,6 +259,14 @@ test("of several, trying again and discarding are about the open one", async () 
   });
   press((label) => label === chat.retry);
   expect(retried).toEqual(["old"]);
+  act(() => {
+    host
+      .querySelector<HTMLElement>(
+        `[aria-label^="${chat.dictationMoreOptions}"]`,
+      )
+      ?.click();
+  });
+  expect(discarded).toEqual(["old"]);
 });
 
 test("without the microphone the one way on is Settings", async () => {

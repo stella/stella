@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   createAudioPlayer,
@@ -6,14 +6,24 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
 } from "expo-audio";
+import { useFocusEffect } from "expo-router";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import type { WaitingRecording } from "@/components/use-dictation";
 
+/** Silences the recording that plays, wherever it does. */
+const sounding: { stop: (() => void) | null } = { stop: null };
+
+/** A microphone about to open must not hear a recording being played. */
+export const stopRecordingPlayback = () => {
+  sounding.stop?.();
+};
+
 /**
  * Plays one kept recording at a time, its pieces one after another, so a
- * person hears what would be lost before they discard it.
+ * person hears what would be lost before they discard it. It falls silent
+ * as the person leaves the screen or starts to dictate.
  */
 export const useRecordingPlayback = () => {
   const player = useAudioPlayer(null);
@@ -46,18 +56,35 @@ export const useRecordingPlayback = () => {
     };
   }, [player, onPieceEnd]);
 
+  const stop = useCallback(() => {
+    upcoming.current = [];
+    player.pause();
+    setId(undefined);
+  }, [player]);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (sounding.stop === stop) {
+          sounding.stop = null;
+          stop();
+        }
+      },
+      [stop],
+    ),
+  );
+
   return {
     /** The recording that sounds now. */
     playingId: playing ? id : undefined,
-    stop: () => {
-      upcoming.current = [];
-      player.pause();
-      setId(undefined);
-    },
+    stop,
     toggle: async (recording: WaitingRecording) => {
       if (playing && id === recording.id) {
         player.pause();
         return;
+      }
+      if (sounding.stop !== stop) {
+        stopRecordingPlayback();
+        sounding.stop = stop;
       }
       // Heard with the ringer off too: the person asked for the sound.
       await setAudioModeAsync({
