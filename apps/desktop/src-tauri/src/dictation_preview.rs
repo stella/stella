@@ -409,6 +409,15 @@ impl Preview {
     self.set(Stage::Locked, text)
   }
 
+  /// What finishes a hands-free dictation changed while it goes on.
+  pub fn rekey(&mut self, key: Option<String>) -> bool {
+    if self.snapshot.stage != Stage::Locked || self.snapshot.finish_key == key {
+      return false;
+    }
+    self.snapshot.finish_key = key;
+    true
+  }
+
   /// The text so far, in recording order. Empty when a fallback or a
   /// failure discarded what was shown.
   pub fn text(&mut self, text: &str) -> bool {
@@ -822,6 +831,11 @@ pub fn lock(app: &AppHandle, key: Option<String>, id: DictationId) {
   apply(app, |preview| {
     preview.snapshot.id == Some(id) && preview.lock(key)
   });
+}
+
+/// The key that finishes a dictation changed, or stopped or started working.
+pub fn finish_key(app: &AppHandle, key: Option<String>) {
+  apply(app, |preview| preview.rekey(key));
 }
 
 pub fn paused(app: &AppHandle, paused: bool) {
@@ -2135,6 +2149,23 @@ mod tests {
     assert!(preview.lock(None));
     assert!(preview.visible());
     assert_eq!(preview.snapshot().stage, Stage::Locked);
+    assert_eq!(preview.snapshot().finish_key, None);
+  }
+
+  #[test]
+  fn a_locked_dictation_follows_the_key_that_works() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(!preview.rekey(Some("fn".to_string())), "not locked yet");
+    assert_eq!(preview.snapshot().finish_key, None);
+    preview.lock(Some("fn".to_string()));
+    assert!(!preview.rekey(Some("fn".to_string())));
+    assert!(preview.rekey(None));
+    assert_eq!(preview.snapshot().finish_key, None);
+    assert!(preview.rekey(Some("Right ⌘".to_string())));
+    assert_eq!(preview.snapshot().finish_key.as_deref(), Some("Right ⌘"));
+    preview.release();
+    assert!(!preview.rekey(Some("fn".to_string())));
     assert_eq!(preview.snapshot().finish_key, None);
   }
 
