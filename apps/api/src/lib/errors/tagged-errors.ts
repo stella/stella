@@ -651,6 +651,8 @@ export class SubprocessError extends TaggedError("SubprocessError")<{
   message: string;
   exitCode: number | null;
   termination: SubprocessTermination | null;
+  /** True when the worker had started and was actively processing the request. */
+  workerStarted?: boolean | undefined;
   cause?: unknown;
 }> {
   static {

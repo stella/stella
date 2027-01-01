@@ -123,6 +123,13 @@ import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-is
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
+  createDocxBrakeTickBudget,
+  DOCX_BRAKE_ADAPTER_KEYS,
+  type DocxBrakeTickBudget,
+  type ReconciliationDocxBrakeScope,
+  withReconciliationDocxBrakeScope,
+} from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
+import {
   isHeldPublisherPartDeferral,
   withPublisherPartSource,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
@@ -270,6 +277,7 @@ import {
 } from "@/api/lib/legal-search/reconciliation-payload";
 import {
   closeLegacyAnnualItems,
+  countParserBrakeHeldByReason,
   countTrackedReconciliationItems,
   deferParkedSliceRetries,
   hasLegacyAnnualItems,
@@ -281,6 +289,7 @@ import {
   owedReconciliationBatches,
   parkReconciliationItem,
   type ParkReconciliationItemResult,
+  type ParserBrakeState,
   pruneUnlistedReconciliationItems,
   RECONCILIATION_PART_RETRY,
   recordOwedReconciliationItems,
@@ -291,6 +300,7 @@ import {
   retiresReportedRecord,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -1876,6 +1886,7 @@ type IngestItemOptions = {
   isolatedPart?: CanaryPublisherPart | undefined;
   turn: ReconciliationTurn;
   observeFailureInSample?: ((error: unknown) => void) | undefined;
+  docxBrakeTickBudget: DocxBrakeTickBudget;
 };
 
 const beforeReconciliationMark = async (
@@ -2045,6 +2056,7 @@ const parkListedItem = async (
     unsettledPart?: CanaryPublisherPart | undefined;
     waitingOnPartHold?: string | undefined;
   },
+  parserBrake?: ParserBrakeState | null,
 ): Promise<void> => {
   if (failureDisposition === "hold") {
     summary.failed += 1;
@@ -2061,6 +2073,7 @@ const parkListedItem = async (
     payload: item.payload,
     errorTag: tag,
     ...partRetry,
+    parserBrake,
     now,
     listingObservedAt,
   });
@@ -2162,11 +2175,42 @@ const failListedItem = async (
   options: IngestItemOptions,
   error: unknown,
   refused?: true,
+  parserBrake?: ParserBrakeState,
 ) => {
   const { signal, summary, adapterKey, slice, item, failureDisposition } =
     options;
   if (signal.aborted || holdsOnRefusal(options, error)) {
     throw error;
+  }
+  // Real DOCX worker busy / tick budget reached is transient capacity, not a
+  // fault of the decision: ensure an untracked item is recorded as owed
+  // (insert-only, zero attempts spent; existing rows stay untouched), mark the
+  // tick busy so no further publisher downloads run, and defer.
+  // An "aborted" refusal from ITEM_FETCH_TIMEOUT_MS (shutdown signal not
+  // aborted) falls through to normal parking with attempts + 1 and backoff.
+  if (
+    WorkRefusal.is(error) &&
+    error.pool === "docx-light" &&
+    error.reason === "busy"
+  ) {
+    options.docxBrakeTickBudget.busy = true;
+    if (failureDisposition !== "hold") {
+      await beforeReconciliationMark(options.lease, options.turn);
+      await options.lease.fencedDb(
+        async (tx) =>
+          await recordOwedReconciliationItems(tx, {
+            sourceId: options.sourceId,
+            slice,
+            items: [{ identityKey: item.identityKey, payload: item.payload }],
+            now: options.now,
+            listingObservedAt: options.listingObservedAt ?? options.now,
+            revisionOf: options.reconciliation.revisionOf,
+            revisionCompatibility: options.reconciliation.revisionCompatibility,
+          }),
+      );
+    }
+    summary.deferred += 1;
+    return;
   }
   summary.failed += 1;
   reportItemFailure({
@@ -2180,6 +2224,8 @@ const failListedItem = async (
     await parkListedItem(
       options,
       refused ? PUBLISHER_REFUSAL_REASON : errorTag(error),
+      undefined,
+      parserBrake,
     );
   }
 };
@@ -2385,6 +2431,14 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     turn,
   } = options;
   const observation: { refused?: true } = {};
+  const brakeScope: ReconciliationDocxBrakeScope = {
+    db: lease.fencedDb,
+    sourceId,
+    leaseToken: lease.leaseToken,
+    identityKey: item.identityKey,
+    now: () => now,
+    tickBudget: options.docxBrakeTickBudget,
+  };
   const park = async (tag: string) => await parkListedItem(options, tag);
 
   try {
@@ -2393,10 +2447,17 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     signal.throwIfAborted();
     turn.enter("building", ITEM_FETCH_TIMEOUT_MS);
     const build = async () =>
-      await buildDecision(
-        item.payload,
-        AbortSignal.any([signal, AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS)]),
-        observation,
+      await withReconciliationDocxBrakeScope(
+        brakeScope,
+        async () =>
+          await buildDecision(
+            item.payload,
+            AbortSignal.any([
+              signal,
+              AbortSignal.timeout(ITEM_FETCH_TIMEOUT_MS),
+            ]),
+            observation,
+          ),
       );
     const built =
       reconciliation.deferredParts === true
@@ -2551,7 +2612,12 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       }
     }
   } catch (error) {
-    await failListedItem(options, error, observation.refused);
+    await failListedItem(
+      options,
+      error,
+      observation.refused,
+      brakeScope.lastBrakeFailure,
+    );
   }
 };
 
@@ -3821,6 +3887,9 @@ type RecheckTextlessHeldOptions = Pick<
   turn: ReconciliationTurn;
 };
 
+const isDocxBrakeTickExhausted = (budget: DocxBrakeTickBudget): boolean =>
+  budget.busy || budget.used >= budget.max;
+
 const recheckTextlessHeldRows = async ({
   admitOwedBatch,
   adapterKey,
@@ -3882,9 +3951,15 @@ const recheckTextlessHeldRows = async ({
   const rows = candidates.filter(({ id }) => claims.has(id));
   /** The claimed rows a governor hold left untried. */
   let untried: typeof rows = [];
+  const docxBrakeTickBudget = createDocxBrakeTickBudget();
   for (const [index, row] of rows.entries()) {
     turn.progress(index === 0 ? undefined : "item");
     signal.throwIfAborted();
+    if (isDocxBrakeTickExhausted(docxBrakeTickBudget)) {
+      untried = rows.slice(index);
+      summary.deferred += untried.length;
+      break;
+    }
     if (index > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
@@ -3999,6 +4074,7 @@ const recheckTextlessHeldRows = async ({
         await recheck.buildDecisionFromStored(stored, buildSignal),
       failureDisposition: "hold",
       signal,
+      docxBrakeTickBudget,
     });
     const held = await ingestion.catch(
       async (error: unknown) => await holdOnRefusal(error, identityKey),
@@ -4362,8 +4438,13 @@ const runParkedRetryBatch = async ({
   const sample = initialReconciliationFailures(
     REPEATED_INTERNAL_FAILURE_SAMPLE_SIZE,
   );
+  const docxBrakeTickBudget = createDocxBrakeTickBudget();
   for (const [index, cached] of outstanding.entries()) {
     signal.throwIfAborted();
+    if (isDocxBrakeTickExhausted(docxBrakeTickBudget)) {
+      summary.deferred += outstanding.length - index;
+      break;
+    }
     const itemWholeSource =
       wholeSource?.slice === cached.slice ? wholeSource : undefined;
     if (itemWholeSource !== undefined && wholeSourceSpent) {
@@ -4483,6 +4564,7 @@ const runParkedRetryBatch = async ({
       wholeSource: itemWholeSource,
       isolatedPart: isolatedParts.get(item.identityKey),
       observeFailureInSample: sample.observe,
+      docxBrakeTickBudget,
     });
     if (ingested === true) {
       // The refused item itself is parked on the retry schedule (counted
@@ -4503,6 +4585,38 @@ const runParkedRetryBatch = async ({
     }
   }
   return Result.ok(summary);
+};
+
+const lastReportedBrakeHeldTotal = new Map<SafeId<"caseLawSource">, number>();
+
+const reportDocxBrakeHeldCensus = async ({
+  scopedDb,
+  sourceId,
+  adapterKey,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  adapterKey: string;
+}): Promise<void> => {
+  if (!DOCX_BRAKE_ADAPTER_KEYS.has(adapterKey)) {
+    return;
+  }
+  const heldByBrake = await countParserBrakeHeldByReason(scopedDb, sourceId);
+  const total = Object.values(heldByBrake).reduce(
+    (sum, entry) => sum + entry.count,
+    0,
+  );
+  const previous = lastReportedBrakeHeldTotal.get(sourceId) ?? 0;
+  lastReportedBrakeHeldTotal.set(sourceId, total);
+  if (total === 0) {
+    return;
+  }
+  const fields = { sourceId, adapterKey, total, byReason: heldByBrake };
+  if (total > previous) {
+    logger.warn("case_law.reconciliation.parser_brake_held", fields);
+  } else {
+    logger.info("case_law.reconciliation.parser_brake_held", fields);
+  }
 };
 
 /**
@@ -4540,6 +4654,7 @@ const retryParkedItems = async (
     onlySlice: resumed?.slice,
     publicationOnly: adapterKey === ADAPTER_KEYS.CZ_US,
   });
+  await reportDocxBrakeHeldCensus({ scopedDb, sourceId, adapterKey });
   turn.progress();
   summary.keyable = due.length;
   // The runner deadline reserves one whole listing. Pick the oldest due

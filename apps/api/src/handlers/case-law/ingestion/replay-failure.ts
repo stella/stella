@@ -4,6 +4,9 @@ import type { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ReplaySourceKey } from "@/api/lib/case-law/replay-policy";
+import { SubprocessError } from "@/api/lib/errors/tagged-errors";
+import { DocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 import {
   getPgDriverErrorCode,
   getPgErrorCode,
@@ -412,6 +415,19 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
     }
     if (isStoredPayloadBudgetTag(tagOf(current))) {
       return replayFailure("stored-raw-too-large");
+    }
+    if (
+      DocumentParserLimitError.is(current) ||
+      (SubprocessError.is(current) &&
+        current.workerStarted === true &&
+        current.termination?.reason !== "cancelled")
+    ) {
+      return replayFailure("adapter-exception");
+    }
+    if (WorkRefusal.is(current) && current.pool === "docx-light") {
+      // Worker busy / capacity unavailable is transient infrastructure load,
+      // not a fault of the decision row.
+      return replayFailure("writer-retryable");
     }
     if (
       current["name"] === "TimeoutError" ||
