@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Page, Route } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiGet, apiUploadDocx, apiWrite } from "../helpers/api";
 import type { ApiOk } from "../helpers/route-mock";
+import { apiJson, respond } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -25,24 +26,38 @@ const GENERATED_ANSWER =
   /^Thirty days written notice required\. Reading \S+\.$/u;
 const DRAFT_START = "Sixty days written notice";
 const DRAFT_END = " by registered mail.";
-/** Longer than a card waits before it opens. */
-const PAST_HOVER_DELAY_MS = 5000;
+const REASON = "Agreed with the supplier by phone";
+/** Just over the 650 ms a card waits before it opens. */
+const PAST_CARD_DELAY_MS = 1000;
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
-/** Keeps the page's requests to `url` from the server until `release`. */
+/**
+ * Keeps the page's requests to `url` from the server until `release`, or until
+ * the test leaves the scope, passed or failed.
+ */
 const holdRequests = async (page: Page, url: string) => {
   const asked = Promise.withResolvers<undefined>();
   const released = Promise.withResolvers<undefined>();
-  await page.route(url, async (route) => {
-    asked.resolve(undefined);
+  const held: Promise<void>[] = [];
+  const passOn = async (route: Route) => {
     await released.promise;
     await route.continue();
-  });
-  return {
-    asked: asked.promise,
-    release: () => released.resolve(undefined),
   };
+  const hold = async (route: Route) => {
+    asked.resolve(undefined);
+    const passed = passOn(route);
+    held.push(passed);
+    await passed;
+  };
+  await page.route(url, hold);
+  const release = async () => {
+    released.resolve(undefined);
+    // Removing the route first would take the held requests from `hold`.
+    await Promise.all(held);
+    await page.unroute(url, hold);
+  };
+  return { asked: asked.promise, release, [Symbol.asyncDispose]: release };
 };
 
 const sourcesUrl = ({ id }: TestWorkspace) =>
@@ -125,6 +140,27 @@ const answerTwoDocuments = async (
   };
 };
 
+/** Who replaced an answer, and why, is shown where the organization has it. */
+const showReplacedAnswers = async (page: Page, request: APIRequestContext) => {
+  const settings = await apiGet<ApiOk<"v1/organization-settings", "get">>(
+    request,
+    "/organization-settings",
+  );
+  await page.route("**/v1/organization-settings", async (route) => {
+    await respond(
+      route,
+      apiJson("v1/organization-settings", "get", {
+        ...settings,
+        declaredFeatureIds: [...settings.declaredFeatureIds, "table-analysis"],
+        capabilities: {
+          ...settings.capabilities,
+          "table-analysis": { status: "enabled" },
+        },
+      }),
+    );
+  });
+};
+
 const tableOf = (page: Page, matter: TestWorkspace) => {
   const row = (name: string) => page.getByRole("row").filter({ hasText: name });
   return {
@@ -183,11 +219,11 @@ test.describe("an AI answer and its source in the table", () => {
 
     // Load again, with the answers there and their sources still on the way.
     await page.mouse.move(0, 0);
-    const sources = await holdRequests(page, sourcesUrl(matter));
+    await using sources = await holdRequests(page, sourcesUrl(matter));
     await table.open();
     await sources.asked;
     await table.answer(NEIGHBOR_FILE).hover(ready);
-    await page.clock.runFor(PAST_HOVER_DELAY_MS);
+    await page.clock.runFor(PAST_CARD_DELAY_MS);
     await expect(
       table.card,
       "an answer without a source has no card",
@@ -199,7 +235,7 @@ test.describe("an AI answer and its source in the table", () => {
     await page.keyboard.type(DRAFT_START);
     await expect(table.editor).toHaveValue(DRAFT_START);
     await expect(table.openCellSource).toHaveCount(0);
-    sources.release();
+    await sources.release();
     await expect(table.openCellSource, "the source has arrived").toBeVisible();
     await expect(table.editor, "the draft stays").toHaveValue(DRAFT_START);
     await expect(table.editor, "the draft keeps the focus").toBeFocused();
@@ -246,11 +282,11 @@ test.describe("an AI answer and its source in the table", () => {
     await expect(table.card).toContainText(await readQuote(openedId));
 
     // A new answer replaces the first, and its source follows later.
-    const answers = await holdRequests(
+    await using answers = await holdRequests(
       page,
       `**/v1/entities/${matter.id}/query-window`,
     );
-    const sources = await holdRequests(page, sourcesUrl(matter));
+    await using sources = await holdRequests(page, sourcesUrl(matter));
     await apiWrite(request, {
       method: "post",
       path: "v1/workspaces/:workspaceId/cell-retry",
@@ -264,7 +300,7 @@ test.describe("an AI answer and its source in the table", () => {
       }, ready)
       .toBe(true);
     const { value: reading } = await readAnswer(openedId);
-    answers.release();
+    await answers.release();
     await expect(
       table.answer(OPENED_FILE, reading ?? panic("The rerun has no answer")),
     ).toBeVisible(ready);
@@ -273,10 +309,109 @@ test.describe("an AI answer and its source in the table", () => {
     await table.answer(OPENED_FILE).press("Enter");
     await expect(table.editor).toBeFocused();
     await expect(table.openCellSource).toHaveCount(0);
-    sources.release();
+    await sources.release();
     await expect(table.openCellSource, "the source is back").toBeVisible();
-    await page.clock.runFor(PAST_HOVER_DELAY_MS);
+    await page.clock.runFor(PAST_CARD_DELAY_MS);
     await expect(table.card, "nothing covers the editor").toHaveCount(0);
     await expect(table.editor).toBeFocused();
+  });
+
+  test("no card opens over an editor, and a closed answer still shows its own", async ({
+    page,
+    request,
+  }) => {
+    const matter = workspace ?? panic("The matter was not created");
+    await showReplacedAnswers(page, request);
+    const { openedId, readAnswer, readQuote } = await answerTwoDocuments(
+      request,
+      matter,
+    );
+    const table = tableOf(page, matter);
+    const expectOnlyEditor = async (how: string) => {
+      await expect(table.editor).toBeFocused();
+      // The focus alone would open a card after its delay.
+      await page.clock.runFor(PAST_CARD_DELAY_MS);
+      await expect(table.card, how).toHaveCount(0);
+    };
+    /** Opens the table afresh with the card of `value` on screen. */
+    const hoverAnswer = async (value: string | RegExp, shows: string) => {
+      await page.mouse.move(0, 0);
+      await table.open();
+      await table.answer(OPENED_FILE, value).hover(ready);
+      await expect(table.card).toContainText(shows);
+    };
+
+    await page.clock.install();
+    const quote = await readQuote(openedId);
+    await hoverAnswer(GENERATED_ANSWER, quote);
+    await table.answer(OPENED_FILE).press("Enter");
+    await expectOnlyEditor("source there, opened by keyboard");
+
+    await hoverAnswer(GENERATED_ANSWER, quote);
+    await table.answer(OPENED_FILE).click();
+    await expect(table.editor).toBeFocused();
+    await page.mouse.move(0, 0);
+    await expectOnlyEditor("source there, opened by a click, pointer gone");
+    await table.editor.hover();
+    await expectOnlyEditor("source there, pointer back");
+
+    const { value: machineAnswer = panic("The document has no answer") } =
+      await readAnswer(openedId);
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type(DRAFT_START);
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => (await readAnswer(openedId)).value)
+      .toBe(DRAFT_START);
+
+    // The card of a replaced answer takes the reason while the cell is closed.
+    await hoverAnswer(DRAFT_START, machineAnswer);
+    const reason = table.card.getByRole("textbox");
+    await reason.click();
+    await page.keyboard.type(REASON);
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" &&
+          new URL(response.url()).pathname ===
+            `/v1/fields/${matter.id}/metadata`,
+      ),
+      page.keyboard.press("Enter"),
+    ]);
+    expect(saved.ok()).toBe(true);
+
+    await hoverAnswer(DRAFT_START, machineAnswer);
+    await expect(reason, "the reason is stored").toHaveValue(REASON);
+    await table.answer(OPENED_FILE, DRAFT_START).press("Enter");
+    await expectOnlyEditor("replaced answer, opened by keyboard");
+
+    await hoverAnswer(DRAFT_START, machineAnswer);
+    await table.answer(OPENED_FILE, DRAFT_START).click();
+    await expect(table.editor).toBeFocused();
+    await page.mouse.move(0, 0);
+    await expectOnlyEditor("replaced answer, opened by a click, pointer gone");
+  });
+
+  test("a source that arrives under a resting pointer opens", async ({
+    page,
+    request,
+  }) => {
+    const matter = workspace ?? panic("The matter was not created");
+    const { openedId, readQuote } = await answerTwoDocuments(request, matter);
+    const table = tableOf(page, matter);
+    const quote = await readQuote(openedId);
+
+    await page.clock.install();
+    await using sources = await holdRequests(page, sourcesUrl(matter));
+    await table.open();
+    await sources.asked;
+    await table.answer(OPENED_FILE).hover(ready);
+    await page.clock.runFor(PAST_CARD_DELAY_MS);
+    await expect(table.card).toHaveCount(0);
+
+    await sources.release();
+    await expect(table.card).toContainText(quote);
+    await page.mouse.move(0, 0);
+    await expect(table.card, "and closes when it leaves").toHaveCount(0);
   });
 });
