@@ -13,9 +13,11 @@ import {
 import type {
   LeaveAnswer,
   LeaveQuestion,
+  LeaveRisk,
   OpenWork,
   SessionChangeKind,
 } from "@/hooks/open-work";
+import { OPEN_WORK_LOCK } from "@/hooks/open-work-flag";
 import { fillOpenWorkQuestionSlot } from "@/hooks/open-work-question-slot";
 import { getCoreTranslator } from "@/i18n/translator";
 import { currentPageHold } from "@/lib/account/page-document";
@@ -38,28 +40,50 @@ import { OpenWorkQuestion } from "@/routes/-open-work-question";
 /** How long the page may take to mount the question. */
 const QUESTION_MOUNT_WAIT_MS = 2000;
 
-const captureFailure = (error: unknown, step: "ask" | "save") => {
+const ANSWER_LIMITS = {
+  "other-tabs": { label: "Reading what other tabs hold", timeoutMs: 1000 },
+  save: { label: "Saving open work", timeoutMs: SAVE_ANSWER_WAIT_MS },
+};
+
+const captureFailure = (
+  error: unknown,
+  step: "ask" | "other-tabs" | "save",
+) => {
   getAnalytics().captureError(error, {
     fingerprintKey: `settle-open-work:${step}`,
     scope: { type: "handler", handlerId: `settle-open-work.${step}` },
   });
 };
 
-/** A save that fails or does not answer never keeps the person in. */
-const isSaved = async (save: () => Promise<boolean>): Promise<boolean> => {
-  const saved = await Result.tryPromise({
-    try: async () =>
-      await withTimeout(save, {
-        label: "Saving open work",
-        timeoutMs: SAVE_ANSWER_WAIT_MS,
-      }),
+/** What fails or does not answer never keeps the person in: undefined then. */
+const answerWithin = async <T>(
+  ask: () => Promise<T>,
+  step: "other-tabs" | "save",
+): Promise<T | undefined> => {
+  const answer = await Result.tryPromise({
+    try: async () => await withTimeout(ask, ANSWER_LIMITS[step]),
     catch: (error) => error,
   });
-  if (saved.isErr()) {
-    captureFailure(saved.error, "save");
-    return false;
+  if (answer.isErr()) {
+    captureFailure(answer.error, step);
+    return undefined;
   }
-  return saved.value;
+  return answer.value;
+};
+
+const isSaved = async (save: () => Promise<boolean>): Promise<boolean> =>
+  (await answerWithin(save, "save")) === true;
+
+/** Whether another tab says that it holds work (`open-work-flag.ts`). */
+const isWorkInOtherTab = async (): Promise<boolean> => {
+  const locks =
+    "locks" in navigator
+      ? await answerWithin(
+          async () => await navigator.locks.query(),
+          "other-tabs",
+        )
+      : undefined;
+  return locks?.held?.some(({ name }) => name === OPEN_WORK_LOCK) === true;
 };
 
 type LeaveDecision = LeaveAnswer | "unavailable";
@@ -222,13 +246,14 @@ const waitForPageWork = async (
  * first, so staying in one leaves the others as they are. Once the page's work
  * has ended every editor is looked at again, since one can have been opened or
  * typed in meanwhile. Whatever is at risk then is one question, not one for
- * each kind.
+ * each kind; with work in another tab, that question is for the editors too.
  */
 const askOpenWork = async (
   change: SessionChangeKind,
   cancelled: () => boolean,
 ): Promise<LeaveDecision> => {
-  const left = await askEditors();
+  const isElsewhere = change === "sign-out" && (await isWorkInOtherTab());
+  const left = isElsewhere ? new Set<OpenWork>() : await askEditors();
   if (left === "stay") {
     return "stay";
   }
@@ -242,15 +267,18 @@ const askOpenWork = async (
     return "stay";
   }
   const isUnfinished = () => !saved.isAllSaved || pageWork.isUnfinished();
-  const isAtRisk = () =>
-    isUnfinished() ||
+  const isUnsaved = () =>
     openWorkNow().some((work) => !left.has(work) && work.isUnsaved());
-  return isAtRisk()
-    ? await askAboutTheRest({
-        risk: isUnfinished() ? "unfinished-work" : "unsaved-changes",
-        isAtRisk,
-      })
-    : "leave";
+  const readRisk = (): LeaveRisk | null => {
+    if (isElsewhere) {
+      return isUnfinished() || isUnsaved() ? "both-tabs" : "other-tab";
+    }
+    if (isUnfinished()) {
+      return "unfinished-work";
+    }
+    return isUnsaved() ? "unsaved-changes" : null;
+  };
+  return readRisk() === null ? "leave" : await askAboutTheRest({ readRisk });
 };
 
 /** A voluntary sign-in can replace the cookie in every tab. Never offer to

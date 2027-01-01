@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Nepieciešama divu faktoru autentifikācija",
       "startSetup": "Iestatīt"
     },
-    "unfinishedWork": "Saglabāšana vai augšupielāde šajā lapā nav pabeigta. Ja iziesiet tagad, varat zaudēt nesaglabātu darbu."
+    "unfinishedWork": "Saglabāšana vai augšupielāde šajā lapā nav pabeigta. Ja iziesiet tagad, varat zaudēt nesaglabātu darbu.",
+    "unsavedInBothTabs": "Jums ir nesaglabātas izmaiņas šeit un citā cilnē vai logā. Atslēdzoties jūs tās zaudēsiet.",
+    "unsavedInOtherTab": "Jums ir nesaglabātas izmaiņas citā cilnē vai logā. Atslēdzoties jūs tās zaudēsiet.",
+    "unsavedSignOutTitle": "Vai atslēgties nesaglabājot?"
   },
   "success": {
     "aiConfigDeleted": "AI konfigurācija noņemta",

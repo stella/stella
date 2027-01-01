@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Autenticazione a due fattori obbligatoria",
       "startSetup": "Configura"
     },
-    "unfinishedWork": "Il salvataggio o il caricamento in questa pagina non è terminato. Se esci ora, potresti perdere il lavoro non salvato."
+    "unfinishedWork": "Il salvataggio o il caricamento in questa pagina non è terminato. Se esci ora, potresti perdere il lavoro non salvato.",
+    "unsavedInBothTabs": "Hai modifiche non salvate qui e in un’altra scheda o finestra. Se esci, le perderai.",
+    "unsavedInOtherTab": "Hai modifiche non salvate in un’altra scheda o finestra. Se esci, le perderai.",
+    "unsavedSignOutTitle": "Uscire senza salvare?"
   },
   "success": {
     "aiConfigDeleted": "Configurazione AI rimossa",

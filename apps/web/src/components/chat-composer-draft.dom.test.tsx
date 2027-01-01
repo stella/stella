@@ -635,10 +635,10 @@ const checkLastKeystroke = async (kind: SessionChangeKind) => {
   const { settleBeforeSessionChange } =
     await import("@/hooks/settle-open-work");
   const { controller } = await mount(firstThread);
-  const questions: string[] = [];
+  const questions: unknown[] = [];
   const stop = registerOpenWorkQuestion({
-    ask: async ({ risk }) => {
-      questions.push(risk);
+    ask: async ({ readRisk }) => {
+      questions.push(readRisk());
       return "stay";
     },
     showWait: () => () => undefined,

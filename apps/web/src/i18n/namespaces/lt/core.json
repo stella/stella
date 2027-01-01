@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Reikalingas dviejų veiksnių autentifikavimas",
       "startSetup": "Nustatyti"
     },
-    "unfinishedWork": "Išsaugojimas arba įkėlimas šiame puslapyje nebuvo baigtas. Jei išeisite dabar, galite prarasti neišsaugotą darbą."
+    "unfinishedWork": "Išsaugojimas arba įkėlimas šiame puslapyje nebuvo baigtas. Jei išeisite dabar, galite prarasti neišsaugotą darbą.",
+    "unsavedInBothTabs": "Turite neišsaugotų pakeitimų čia ir kitame skirtuke arba lange. Atsijungę juos prarasite.",
+    "unsavedInOtherTab": "Kitame skirtuke arba lange turite neišsaugotų pakeitimų. Atsijungę juos prarasite.",
+    "unsavedSignOutTitle": "Atsijungti neišsaugojus?"
   },
   "success": {
     "aiConfigDeleted": "DI konfigūracija pašalinta",

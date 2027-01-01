@@ -53,13 +53,16 @@ export type LeaveRisk =
   /** Changes nobody has saved yet. */
   | "unsaved-changes"
   /** A save or an upload that failed or takes too long. */
-  | "unfinished-work";
+  | "unfinished-work"
+  /** Work that only another tab or window holds. */
+  | "other-tab"
+  /** Work here and in another tab or window. */
+  | "both-tabs";
 
 export type LeaveQuestion = {
-  readonly risk: LeaveRisk;
-  /** Editors tell what they saved through their next render, so whoever asks
-   *  reads it again after it. */
-  readonly isAtRisk: () => boolean;
+  /** Null once nothing is at risk. Editors tell what they saved through their
+   *  next render, so whoever asks reads it after that. */
+  readonly readRisk: () => LeaveRisk | null;
 };
 
 type OpenWorkQuestion = {

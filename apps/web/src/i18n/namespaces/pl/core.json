@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Wymagane uwierzytelnianie dwuskładnikowe",
       "startSetup": "Skonfiguruj"
     },
-    "unfinishedWork": "Zapisywanie lub przesyłanie na tej stronie nie zostało ukończone. Jeśli teraz wyjdziesz, możesz utracić niezapisaną pracę."
+    "unfinishedWork": "Zapisywanie lub przesyłanie na tej stronie nie zostało ukończone. Jeśli teraz wyjdziesz, możesz utracić niezapisaną pracę.",
+    "unsavedInBothTabs": "Masz niezapisane zmiany tutaj oraz w innej karcie lub innym oknie. Jeśli się wylogujesz, utracisz je.",
+    "unsavedInOtherTab": "Masz niezapisane zmiany w innej karcie lub innym oknie. Jeśli się wylogujesz, utracisz je.",
+    "unsavedSignOutTitle": "Wylogować się bez zapisywania?"
   },
   "success": {
     "aiConfigDeleted": "Konfiguracja AI usunięta",

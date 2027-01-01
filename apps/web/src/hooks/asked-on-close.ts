@@ -75,14 +75,15 @@ export const askBeforeLosingWaitingChange = (
   queryClient: QueryClient,
 ): void => {
   window.addEventListener("beforeunload", (event) => {
-    if (
-      isAskedOnClose("waiting-change") &&
-      queryClient
-        .getMutationCache()
-        .getAll()
-        .some(({ state }) => state.isPaused)
-    ) {
+    if (isAskedOnClose("waiting-change") && hasWaitingChange(queryClient)) {
       event.preventDefault();
     }
   });
 };
+
+/** Whether a change has yet to be sent. */
+export const hasWaitingChange = (queryClient: QueryClient): boolean =>
+  queryClient
+    .getMutationCache()
+    .getAll()
+    .some(({ state }) => state.isPaused);

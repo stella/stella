@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Kétlépcsős hitelesítés szükséges",
       "startSetup": "Beállítás"
     },
-    "unfinishedWork": "A mentés vagy a feltöltés ezen az oldalon nem fejeződött be. Ha most kilép, elveszhet a nem mentett munkája."
+    "unfinishedWork": "A mentés vagy a feltöltés ezen az oldalon nem fejeződött be. Ha most kilép, elveszhet a nem mentett munkája.",
+    "unsavedInBothTabs": "Nem mentett módosításai vannak itt és egy másik lapon vagy ablakban is. Ha kijelentkezik, ezek elvesznek.",
+    "unsavedInOtherTab": "Nem mentett módosításai vannak egy másik lapon vagy ablakban. Ha kijelentkezik, ezek elvesznek.",
+    "unsavedSignOutTitle": "Kijelentkezik mentés nélkül?"
   },
   "success": {
     "aiConfigDeleted": "AI-konfiguráció eltávolítva",

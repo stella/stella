@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování",
       "startSetup": "Nastavit"
     },
-    "unfinishedWork": "Ukládání nebo nahrávání na této stránce se nedokončilo. Když teď odejdete, můžete přijít o neuloženou práci."
+    "unfinishedWork": "Ukládání nebo nahrávání na této stránce se nedokončilo. Když teď odejdete, můžete přijít o neuloženou práci.",
+    "unsavedInBothTabs": "Máte neuložené změny tady i na jiné kartě nebo v jiném okně. Odhlášením o ně přijdete.",
+    "unsavedInOtherTab": "Na jiné kartě nebo v jiném okně máte neuložené změny. Odhlášením o ně přijdete.",
+    "unsavedSignOutTitle": "Odhlásit se bez uložení?"
   },
   "success": {
     "aiConfigDeleted": "Nastavení AI odebráno",

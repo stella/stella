@@ -1159,7 +1159,10 @@
       "setupRequiredTitle": "Vyžaduje sa dvojfaktorové overovanie",
       "startSetup": "Nastaviť"
     },
-    "unfinishedWork": "Ukladanie alebo nahrávanie na tejto stránke sa nedokončilo. Ak teraz odídete, môžete prísť o neuloženú prácu."
+    "unfinishedWork": "Ukladanie alebo nahrávanie na tejto stránke sa nedokončilo. Ak teraz odídete, môžete prísť o neuloženú prácu.",
+    "unsavedInBothTabs": "Máte neuložené zmeny tu aj na inej karte alebo v inom okne. Odhlásením o ne prídete.",
+    "unsavedInOtherTab": "Na inej karte alebo v inom okne máte neuložené zmeny. Odhlásením o ne prídete.",
+    "unsavedSignOutTitle": "Odhlásiť sa bez uloženia?"
   },
   "success": {
     "aiConfigDeleted": "Konfigurácia AI odstránená",
