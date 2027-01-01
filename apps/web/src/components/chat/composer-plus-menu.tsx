@@ -505,7 +505,7 @@ const ComposerModelsSubmenu = ({
         <CpuIcon />
         {t("chat.composerMenu.models")}
       </MenuSubTrigger>
-      <MenuSubPopup className="w-[min(32rem,calc(100vw-2rem))] max-w-(--available-width)">
+      <MenuSubPopup className="w-[min(22rem,calc(100vw-2rem))] max-w-(--available-width)">
         <ChatModelOptionsMenu
           enabled={enabled && open}
           key={open ? "open" : "closed"}

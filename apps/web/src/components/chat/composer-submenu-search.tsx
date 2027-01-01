@@ -38,11 +38,14 @@ type ComposerSubmenuSearchProps = {
   onChange: (value: string) => void;
   placeholder: string;
   ref: React.RefObject<HTMLInputElement | null>;
-  trigger?: ComposerSearchTrigger | undefined;
   value: string;
-};
+} & (
+  | { appearance?: "field"; trigger?: ComposerSearchTrigger | undefined }
+  | { appearance: "header"; trigger?: never }
+);
 
 export const ComposerSubmenuSearch = ({
+  appearance = "field",
   onChange,
   placeholder,
   ref,
@@ -99,6 +102,38 @@ export const ComposerSubmenuSearch = ({
     };
   };
 
+  const input = (
+    <InputGroupInput
+      type={appearance === "header" ? "search" : undefined}
+      aria-label={placeholder}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      onKeyDown={(event) => {
+        if (trigger && isTriggerErase(event.key, value)) {
+          event.preventDefault();
+          event.stopPropagation();
+          trigger.onErase();
+          return;
+        }
+        if (!isMenuNavigationKey(event.key, "menu")) {
+          event.stopPropagation();
+        }
+      }}
+      placeholder={placeholder}
+      ref={ref}
+      size="sm"
+      value={value}
+    />
+  );
+  if (appearance === "header") {
+    return (
+      <div className="mx-1 mb-1 border-b py-1" ref={bindPopupKeys}>
+        {input}
+      </div>
+    );
+  }
+
   return (
     <div className="px-2 pt-1.5 pb-2" ref={bindPopupKeys}>
       <InputGroup>
@@ -109,27 +144,7 @@ export const ComposerSubmenuSearch = ({
             <SearchIcon />
           )}
         </InputGroupAddon>
-        <InputGroupInput
-          aria-label={placeholder}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (trigger && isTriggerErase(event.key, value)) {
-              event.preventDefault();
-              event.stopPropagation();
-              trigger.onErase();
-              return;
-            }
-            if (!isMenuNavigationKey(event.key, "menu")) {
-              event.stopPropagation();
-            }
-          }}
-          placeholder={placeholder}
-          ref={ref}
-          size="sm"
-          value={value}
-        />
+        {input}
       </InputGroup>
     </div>
   );
