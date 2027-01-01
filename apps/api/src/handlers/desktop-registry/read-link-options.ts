@@ -19,7 +19,7 @@ import {
 export const createReadLinkOptions = (keyAlgorithm: DesktopLinkKeyAlgorithm) =>
   createSafePublicHandler(
     {
-      effect: "unverified",
+      effect: "read",
       contract: "patch",
       cache: NO_CACHE,
       accountAccess: ACCOUNT_ACCESS.sandbox,

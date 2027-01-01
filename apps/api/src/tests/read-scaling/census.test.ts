@@ -61,6 +61,7 @@ import { decisionSummaryScalingScenario } from "./decision-summary";
 import { desktopBatchUndoScalingScenario } from "./desktop-batch-undo";
 import { desktopCalendarEventsScalingScenario } from "./desktop-calendar-events";
 import { desktopDayEntriesScalingScenario } from "./desktop-day-entries";
+import { desktopLinkOptionsScalingScenario } from "./desktop-link-options";
 import { desktopRunnerUpgradeScalingScenario } from "./desktop-runner-upgrade";
 import {
   desktopDictationCleanupModelsScalingScenario,
@@ -276,6 +277,7 @@ const measuredApiScenarios = [
   timeEntryReportScalingScenario,
   approvalQueueCountScalingScenario,
   mobileClientMetadataScalingScenario,
+  desktopLinkOptionsScalingScenario,
   memberRoleScalingScenario,
   outlookClientMetadataScalingScenario,
   ...documentAnnotationScalingScenarios,
