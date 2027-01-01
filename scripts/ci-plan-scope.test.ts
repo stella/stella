@@ -1203,6 +1203,10 @@ test("service suite scope without an API manifest uses checkout runner metadata"
     nodePath.join(checkout, "packages"),
     nodePath.join(root, "packages"),
   );
+  symlinkSync(
+    nodePath.join(checkout, "package.json"),
+    nodePath.join(root, "package.json"),
+  );
   const lines: string[] = [];
   const original = console.log;
   console.log = (...values) => {

@@ -407,6 +407,10 @@ const createModules = ({ root, alias }: SourceTree) => {
   const packageFiles = new Set<string>();
 
   const resolveModule = (from: string, specifier: string) => {
+    // A JSON import carries data, never a module to follow.
+    if (specifier.endsWith(".json")) {
+      return undefined;
+    }
     let base: string | undefined;
     if (specifier.startsWith(alias)) {
       base = path.join(root, specifier.slice(alias.length));
