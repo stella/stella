@@ -23,11 +23,13 @@ pub fn apply() -> std::io::Result<()> {
     }
 
     // Disable core dumps before any mode reads credentials or starts threads.
+    // One byte holds no core file, and it also keeps the kernel from piping
+    // the memory to a crash handler, which a limit of zero does not (core(5)).
     setrlimit(
       Resource::Core,
       Rlimit {
-        current: Some(0),
-        maximum: Some(0),
+        current: Some(1),
+        maximum: Some(1),
       },
     )?;
   }
@@ -81,8 +83,8 @@ mod tests {
     if std::env::var_os(DEBUG_OPT_OUT).is_some() {
       assert_eq!(after, before);
     } else {
-      assert_eq!(after.current, Some(0));
-      assert_eq!(after.maximum, Some(0));
+      assert_eq!(after.current, Some(1));
+      assert_eq!(after.maximum, Some(1));
     }
     Ok(())
   }
