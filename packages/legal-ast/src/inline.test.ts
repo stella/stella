@@ -1085,6 +1085,297 @@ test("inline/scripts a note link is one note, however it is cut", async () => {
   );
 });
 
+test.each<[string, string[], string]>([
+  ["5 m", ["2", "1"], "5 m2 1"],
+  ["5 m", ["3", "1"], "5 m3 1"],
+  ["12 m", ["2", "1"], "12 m2 1"],
+  ["5 cm", ["4", "1"], "5 cm4 1"],
+  ["5 mm", ["4", "1"], "5 mm4 1"],
+  ["5 m", ["4", "1"], "5 m4 1"],
+  ["5 km", ["2", "1"], "5 km2 1"],
+  ["5 m", ["2", "12"], "5 m2 12"],
+  ["5 m", ["2", "1)"], "5 m2 1)"],
+  ["mg/m", ["3", "(5)"], "mg/m3 (5)"],
+  ["m", ["2", "1"], "m2 1"],
+  ["5 m/s", ["2", "1"], "5 m/s2 1"],
+  ["5 kg/m", ["3", "1"], "5 kg/m3 1"],
+  ["5 N.m", ["2", "1"], "5 N.m2 1"],
+  ["5 N·m", ["2", "1"], "5 N·m2 1"],
+  ["5 s", ["2", "1"], "5 s2 1"],
+  ["5 m/s", ["3", "1"], "5 m/s3 1"],
+  ["5 s", ["-", "1", "1"], "5 s^-1 1"],
+  ["5 s", ["-1", "1"], "5 s^-1 1"],
+  ["5 m", ["-", "3", "1"], "5 m^-3 1"],
+  ["5 m", ["-3", "1"], "5 m^-3 1"],
+  ["5 m", ["\u2212", "3", "1"], "5 m^-3 1"],
+  ["5 m", ["\u22123", "1"], "5 m^-3 1"],
+  ["5 m", ["–", "3", "1"], "5 m^-3 1"],
+  ["5 m", ["–3", "1"], "5 m^-3 1"],
+  ["5 kg·m", ["-", "3", "1"], "5 kg·m^-3 1"],
+  ["5 kg·m", ["-3", "1"], "5 kg·m^-3 1"],
+])(
+  "a raised digit behind the power of a unit is a note: %s %j",
+  (base, pieces, law) => {
+    const nodes = [line(base), ...pieces.map(superscript)];
+    const offsets: number[] = [];
+    expect(flattenInlineText(nodes, "law", offsets)).toBe(law);
+    const rendered = flattenInlineText(nodes, "rendered");
+    expect(rendered[offsets.at(-1) ?? -1]).toBe(rendered.at(-1));
+    const inBold = [
+      line(base),
+      ...pieces.map((piece): Inline => ({
+        type: "bold",
+        children: [superscript(piece)],
+      })),
+    ];
+    expect(flattenInlineText(inBold, "law")).toBe(law);
+  },
+);
+
+test.each<[string, string[], string]>([
+  ["5 kg", ["1", "4"], "5 kg14"],
+  ["5 m", ["1", "4"], "5 m14"],
+  ["50 km/h", ["2", "1"], "50 km/h21"],
+  ["čl. 5 písm. m", ["1", "4"], "čl. 5 písm. m14"],
+  ["čl. 5 písm. m", ["2", "1"], "čl. 5 písm. m21"],
+  ["§ 5 lit.m", ["2", "1"], "§ 5 lit.m21"],
+  ["5 items", ["2", "1"], "5 items21"],
+  ["height (", ["2", "1"], "height (21"],
+  ["10", ["-", "1", "2"], "10^-12"],
+])(
+  "two raised digits behind what has no such power are one number: %s %j",
+  (base, pieces, law) => {
+    expect(
+      flattenInlineText([line(base), ...pieces.map(superscript)], "law"),
+    ).toBe(law);
+  },
+);
+
+test.each<[string, Inline[], string]>([
+  [
+    "a bracket beside a raised digit",
+    [line("477"), superscript("(1)"), superscript("4")],
+    "477^(1) 4",
+  ],
+  [
+    "a raised digit beside a bracket",
+    [line("477"), superscript("4"), superscript("(1)")],
+    "477^4^(1)",
+  ],
+  [
+    "a bracket in three pieces",
+    [line("477"), ...["(", "14", ")"].map(superscript)],
+    "477^(14)",
+  ],
+  [
+    "an empty note mark between two digits",
+    [line("10"), superscript("1"), noteMark(""), superscript("2")],
+    "10^12",
+  ],
+  [
+    "an empty note link between two digits",
+    [line("10"), superscript("1"), noteLink(line("")), superscript("2")],
+    "10^12",
+  ],
+  [
+    "an empty raised note link between two digits",
+    [line("10"), superscript("1"), noteLink(superscript("")), superscript("2")],
+    "10^12",
+  ],
+  [
+    "a no-break space between two digits",
+    [line("477"), superscript("1"), line("\u00A0"), superscript("4")],
+    "477^1\u00A0^4",
+  ],
+  [
+    "a raised no-break space between two digits",
+    [line("477"), superscript("1"), superscript("\u00A0"), superscript("4")],
+    "477^1\u00A0^4",
+  ],
+  [
+    "a space that ends the first piece",
+    [line("477"), superscript("1 "), superscript("4")],
+    "477^1 ^4",
+  ],
+  [
+    "a space that opens the second piece",
+    [line("477"), superscript("1"), superscript(" 4")],
+    "477^1 ^4",
+  ],
+  [
+    "a character without width between two digits",
+    [line("477"), superscript("1"), line("\u200B"), superscript("4")],
+    "477^1\u200B4",
+  ],
+  [
+    "two digits behind a note",
+    [line("10"), noteMark("3"), superscript("1"), superscript("4")],
+    "10 3^14",
+  ],
+  [
+    "two digits before a note",
+    [line("10"), superscript("1"), superscript("4"), noteMark("3")],
+    "10^14 3",
+  ],
+  [
+    "a note link in bold inside a raised sign",
+    [
+      line("10"),
+      {
+        type: "superscript",
+        children: [{ type: "bold", children: [noteLink(line("3"))] }],
+      },
+    ],
+    "10 3",
+  ],
+  [
+    "a space behind a decimal piece",
+    [line("10"), superscript(",0 "), superscript("2")],
+    "10^,0 ^2",
+  ],
+  [
+    "a space before the digit behind a decimal piece",
+    [line("10"), superscript(",0"), superscript(" 2")],
+    "10^,0 ^2",
+  ],
+  [
+    "a note link raised together with a power",
+    [
+      line("10"),
+      { type: "superscript", children: [line("6"), noteLink(line("7"))] },
+    ],
+    "10^6 7",
+  ],
+])("law text reads %s", (_, nodes, law) => {
+  expect(flattenInlineText(nodes, "law")).toBe(law);
+});
+
+test.each<[string, Inline[], string, string]>([
+  [
+    "two raised digits",
+    [line("477"), superscript("1"), superscript("4")],
+    "477^14",
+    "47714",
+  ],
+  [
+    "a power of a unit and a note",
+    [line("5 m"), superscript("2"), superscript("1")],
+    "5 m21",
+    "5 m21",
+  ],
+  [
+    "a decimal power in pieces",
+    [line("10"), superscript("0"), superscript(","), superscript("02")],
+    "10^0,02",
+    "100,02",
+  ],
+  [
+    "a signed power in pieces",
+    [line("10"), superscript("-"), superscript("6")],
+    "10-6",
+    "10-6",
+  ],
+  [
+    "a bracket beside a raised digit",
+    [line("477"), superscript("(1)"), superscript("4")],
+    "477(1)4",
+    "477(1)4",
+  ],
+  [
+    "a no-break space between two digits",
+    [line("477"), superscript("1"), line("\u00A0"), superscript("4")],
+    "477^1\u00A04",
+    "4771\u00A04",
+  ],
+  [
+    "a note in pieces inside one link",
+    [line("art. 5"), noteLink(superscript("1"), superscript("4"))],
+    "art. 5^14",
+    "art. 514",
+  ],
+  [
+    "a number behind a power",
+    [line("10"), superscript("3"), line("5")],
+    "10^35",
+    "1035",
+  ],
+])(
+  "the stored readings of %s stay as they were",
+  (_, nodes, search, rendered) => {
+    expect(flattenInlineText(nodes)).toBe(search);
+    expect(flattenInlineText(nodes, "search")).toBe(search);
+    expect(flattenInlineText(nodes, "validation")).toBe(rendered);
+    expect(flattenInlineText(nodes, "rendered")).toBe(rendered);
+  },
+);
+
+test("inline/scripts what prints nothing changes nothing in law text", async () => {
+  const text = fc.constantFrom(
+    "1",
+    "4",
+    "20",
+    "0",
+    ",0",
+    "-",
+    "5 m",
+    "2",
+    "(1)",
+    " ",
+  );
+  const node = fc.oneof(
+    { weight: 2, arbitrary: text.map(line) },
+    { weight: 4, arbitrary: text.map(superscript) },
+    { weight: 1, arbitrary: text.map(subscript) },
+    { weight: 1, arbitrary: fc.constantFrom("3", "14").map(noteMark) },
+    {
+      weight: 1,
+      arbitrary: fc
+        .array(fc.constantFrom("1", "4"), { minLength: 1, maxLength: 3 })
+        .map((pieces) => noteLink(...pieces.map(superscript))),
+    },
+  );
+  const nothing = fc.constantFrom<Inline>(
+    line(""),
+    line("\u200B"),
+    superscript(""),
+    superscript("\u2060"),
+    subscript(""),
+    noteMark(""),
+    noteMark("\u200B"),
+    noteLink(),
+    noteLink(superscript("")),
+    linked(line("")),
+    { type: "bold", children: [] },
+  );
+  const nodes = fc.array(fc.tuple(node, fc.option(nothing)), {
+    minLength: 1,
+    maxLength: 6,
+  });
+  await assertProperty(
+    "inline/scripts what prints nothing changes nothing in law text",
+    fc.property(nodes, (list) => {
+      const plain = list.map(([inline]) => inline);
+      const mixed = list.flatMap(([inline, empty]) =>
+        empty === null ? [inline] : [inline, empty],
+      );
+      const visible = (value: string) =>
+        value.replaceAll(/\u200B|\u2060/gu, "");
+      expect(visible(flattenInlineText(mixed, "law"))).toBe(
+        flattenInlineText(plain, "law"),
+      );
+    }),
+  );
+});
+
+test("a signed digit behind any other letter takes no second digit", () => {
+  expect(
+    flattenInlineText(
+      [line("5 W/K"), ...["-", "1", "4"].map(superscript)],
+      "law",
+    ),
+  ).toBe("5 W/K^-1^4");
+});
+
 test("known limit: a year with two bare notes of one digit reads as one number", () => {
   expect(
     flattenInlineText(
@@ -1110,48 +1401,90 @@ const printedCharacters = (nodes: readonly Inline[]) => {
     piece: number;
     around: string;
     isWhole: boolean;
+    /** The note link around a line, whose raised pieces are one note. */
+    noteLink: number | null;
+    isNote: boolean;
   };
+  const isPlain = (inner: readonly Inline[]): boolean =>
+    inner.every(
+      (node) =>
+        node.type === "text" ||
+        (node.type === "bold" && isPlain(node.children)),
+    );
+  const isToNote = (child: Inline) =>
+    child.type === "link" && child.href.startsWith("#note-");
+  const isNoteAlone = (child: Inline): boolean =>
+    isToNote(child) ||
+    (hasInlineChildren(child) &&
+      child.children.length === 1 &&
+      child.children.every(isNoteAlone));
+  const noteAt = (piece: number, around: string): Place => ({
+    height: `note ${piece}`,
+    piece,
+    around,
+    isWhole: false,
+    noteLink: null,
+    isNote: true,
+  });
   const visit = (children: readonly Inline[], place: Place) => {
     for (const child of children) {
       if (child.type === "text") {
+        const { around, height, isWhole, piece } = place;
         for (const character of child.text) {
-          printed.push({ character, ...place });
+          printed.push({ character, height, piece, around, isWhole });
         }
         continue;
       }
       if (!hasInlineChildren(child)) {
         continue;
       }
-      if (child.type === "bold") {
+      if (child.type === "bold" || place.isNote) {
         visit(child.children, place);
         continue;
       }
       elements += 1;
+      const around = `${place.around}/${elements}`;
       if (child.type === "link") {
-        visit(child.children, {
-          ...place,
-          around: `${place.around}/${elements}`,
-          isWhole: false,
-        });
+        const isNested = isToNote(child) && place.height !== "line";
+        visit(
+          child.children,
+          isNested
+            ? noteAt(elements, around)
+            : {
+                ...place,
+                around,
+                isWhole: false,
+                noteLink: isToNote(child) ? elements : place.noteLink,
+              },
+        );
         continue;
       }
-      const isNote = child.type === "superscript" && child.role === "note-mark";
-      const isPlain = (inner: readonly Inline[]): boolean =>
-        inner.every(
-          (node) =>
-            node.type === "text" ||
-            (node.type === "bold" && isPlain(node.children)),
-        );
+      if (
+        child.type === "superscript" &&
+        (child.role === "note-mark" ||
+          place.noteLink !== null ||
+          isNoteAlone(child))
+      ) {
+        visit(child.children, noteAt(place.noteLink ?? elements, around));
+        continue;
+      }
       visit(child.children, {
-        height: isNote ? `note ${elements}` : `${place.height}/${child.type}`,
+        ...place,
+        height: `${place.height}/${child.type}`,
         piece: elements,
-        around: `${place.around}/${elements}`,
-        isWhole:
-          child.type === "superscript" && !isNote && isPlain(child.children),
+        around,
+        isWhole: child.type === "superscript" && isPlain(child.children),
       });
     }
   };
-  visit(nodes, { height: "line", piece: 0, around: "", isWhole: false });
+  visit(nodes, {
+    height: "line",
+    piece: 0,
+    around: "",
+    isWhole: false,
+    noteLink: null,
+    isNote: false,
+  });
   return printed;
 };
 
@@ -1191,6 +1524,25 @@ const isOneNumber = (printed: Printed, index: number): boolean => {
   const [before, first, second, after] = [-1, 0, 1, 2].map((step) =>
     numberAt(printed, index + step),
   );
+  // A sign raised with the pair makes its first digit the power of a letter.
+  let sign = index - 1;
+  while (
+    printed[sign]?.character === " " &&
+    printed[sign]?.height === here.height
+  ) {
+    sign -= 1;
+  }
+  let base = sign - 1;
+  while (printed[base]?.character === " ") {
+    base -= 1;
+  }
+  if (
+    printed[sign]?.height === here.height &&
+    /\p{Dash}/u.test(printed[sign]?.character ?? "") &&
+    printed[base]?.character === "m"
+  ) {
+    return false;
+  }
   return (
     first?.text.length === 1 &&
     second?.text.length === 1 &&
@@ -1244,11 +1596,13 @@ test("inline/scripts only digits of one printed number touch", async () => {
       },
       {
         weight: 1,
-        arbitrary: children.map((nodes): Inline => ({
-          type: "link",
-          href: "#art_2",
-          children: nodes,
-        })),
+        arbitrary: fc
+          .tuple(fc.constantFrom("#art_2", "#note-3"), children)
+          .map(([href, nodes]): Inline => ({
+            type: "link",
+            href,
+            children: nodes,
+          })),
       },
       { weight: 1, arbitrary: fc.constantFrom("3", "4)").map(noteMark) },
     );
