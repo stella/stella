@@ -24,8 +24,7 @@ import {
 } from "../helpers/stable-geometry";
 
 const SECTION = '[data-playground-section="inspector-pane"]';
-/** The pane's own scroller, not the box a table scrolls in. */
-const VIEWPORT = `${SECTION} [data-slot="scroll-area-viewport"]:has(> .reader-paper)`;
+const VIEWPORT = `${SECTION} [data-slot="scroll-area-viewport"]`;
 
 /** The pane's minimum and its default, from `@stll/ui/inspector`. */
 const PANE_WIDTHS = [320, 512] as const;
@@ -142,7 +141,7 @@ test("a table too wide for the column scrolls inside its own box", async ({
       `${sectionSelector}[data-pane-width="320"]`,
     );
     const table = narrow?.querySelector("table");
-    const box = table?.closest('[data-slot="scroll-area-viewport"]');
+    const box = table?.parentElement;
     if (!(box instanceof HTMLElement)) {
       throw new TypeError("inspector pane bench is missing its table");
     }
@@ -152,7 +151,7 @@ test("a table too wide for the column scrolls inside its own box", async ({
     };
   }, SECTION);
 
-  expect(["auto", "scroll"]).toContain(tableScrollers.overflowX);
+  expect(tableScrollers.overflowX).toBe("auto");
   expect(tableScrollers.scrolls).toBe(true);
 });
 

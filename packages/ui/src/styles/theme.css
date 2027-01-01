@@ -961,6 +961,28 @@
   }
 }
 
+/*
+ * The same bar, always drawn while the content overflows, also where the
+ * system hides idle scrollbars: Chromium and Safari draw a bar styled only by
+ * these pseudo-elements all the time, and the standard properties, which
+ * inherit, switch them off. Safari on iOS has no such bar; pair it with an
+ * edge fade.
+ */
+@utility scrollbar-persistent {
+  @apply scrollbar-subtle;
+
+  @supports selector(::-webkit-scrollbar) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    @media (forced-colors: active) {
+      background-color: ButtonText;
+    }
+  }
+}
+
 /* A page-level scroller whose content height changes while you use it
  * (filtering, expanding, loading). Reserving the track keeps the scrollbar's
  * appearing and disappearing from shifting the whole layout sideways. */

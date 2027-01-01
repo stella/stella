@@ -751,11 +751,7 @@ const revealRange = (range: Range): void => {
 const SCROLL_VIEWPORT_SELECTOR = '[data-slot="scroll-area-viewport"]';
 
 /** Centres `rect` between the sides of a table's own box. */
-const scrollTableSideways = (table: Element, rect: DOMRect): void => {
-  const box = table.querySelector(SCROLL_VIEWPORT_SELECTOR);
-  if (!box) {
-    return;
-  }
+const scrollTableSideways = (box: Element, rect: DOMRect): void => {
   const boxRect = box.getBoundingClientRect();
   // Counted from where the box stands, so it holds in a right-to-left table
   // too, whose positions are negative.

@@ -12,6 +12,9 @@ import {
   waitForStableGeometry,
 } from "../helpers/stable-geometry";
 
+// Playwright hides every scroll bar by default.
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
 const openTables = async (page: Page) => {
   await page.goto("/dev?visual=reader-tables", {
     waitUntil: "domcontentloaded",
@@ -32,7 +35,13 @@ const openTables = async (page: Page) => {
 
 /** The box a table scrolls in. */
 const boxOf = (table: Locator) =>
-  table.locator('xpath=ancestor::*[@data-slot="scroll-area-viewport"][1]');
+  table.locator("xpath=ancestor::*[@data-reader-table][1]");
+
+/** The height the scroll bar of a box takes, which is none while it is hidden. */
+const barHeightOf = async (box: Locator) =>
+  await box.evaluate((node) =>
+    node instanceof HTMLElement ? node.offsetHeight - node.clientHeight : 0,
+  );
 
 /** Words drawn on more than one line, and how many words were measured. */
 const wordsOf = async (tables: Locator) =>
@@ -62,7 +71,7 @@ const wordsOf = async (tables: Locator) =>
 /** How far a table overflows its own box, and anything around that box. */
 const overflowOf = async (table: Locator) =>
   await table.evaluate((element) => {
-    const box = element.closest('[data-slot="scroll-area-viewport"]');
+    const box = element.closest("[data-reader-table]");
     if (box === null) {
       throw new TypeError("The table stands outside its box");
     }
@@ -124,19 +133,11 @@ for (const width of [1280, 390, 320]) {
         const { box: overflow } = await overflowOf(table);
         const scrolls = overflow > 0;
         const box = boxOf(table);
-        const bar = box.locator(
-          'xpath=following-sibling::*[@data-orientation="horizontal"]',
-        );
-        await expect(bar).toBeVisible({ visible: scrolls });
+        await expect
+          .poll(async () => await barHeightOf(box))
+          .toBe(scrolls ? 8 : 0);
         await expect(box).toHaveJSProperty("tabIndex", scrolls ? 0 : -1);
         if (scrolls) {
-          await expect(bar).toHaveCSS("opacity", "1");
-          const { barWidth, thumbWidth } = await bar.evaluate((node) => ({
-            barWidth: node.clientWidth,
-            thumbWidth: node.firstElementChild?.clientWidth ?? 0,
-          }));
-          expect(thumbWidth).toBeGreaterThan(0);
-          expect(thumbWidth).toBeLessThan(barWidth);
           await expect(box).toHaveAttribute("role", "group");
           await expect(box).toHaveAccessibleName(/^(Vyměřovací|Položka)/u);
         } else {
@@ -191,16 +192,13 @@ test("on paper a wide table shows no scroll bar and no fade", async ({
 }) => {
   const { wide } = await openTables(page);
   const box = boxOf(wide);
-  const bar = box.locator(
-    'xpath=following-sibling::*[@data-orientation="horizontal"]',
-  );
-  await expect(bar).toBeVisible();
+  await expect.poll(async () => await barHeightOf(box)).toBe(8);
   await page.emulateMedia({ media: "print" });
-  await expect(bar).toBeHidden();
+  await expect.poll(async () => await barHeightOf(box)).toBe(0);
   await expect(box).toHaveCSS("overflow-x", "visible");
   await expect(box).toHaveCSS("mask-image", "none");
   // A table longer than a sheet goes on over the next one as a plain block.
-  await expect(box.locator("xpath=..")).toHaveCSS("display", "block");
+  await expect(box).toHaveCSS("display", "block");
 });
 
 test("a table that widens after it was drawn gets its scroll bar", async ({
@@ -210,9 +208,7 @@ test("a table that widens after it was drawn gets its scroll bar", async ({
   const box = boxOf(spans);
   await expect(box).toHaveJSProperty("tabIndex", -1);
   await spans.evaluate((table) => table.style.setProperty("width", "3000px"));
-  await expect(
-    box.locator('xpath=following-sibling::*[@data-orientation="horizontal"]'),
-  ).toBeVisible();
+  await expect.poll(async () => await barHeightOf(box)).toBe(8);
   await expect(box).toHaveAttribute("tabindex", "0");
 });
 
@@ -225,10 +221,7 @@ for (const [change, rule] of [
   }) => {
     const { units } = await openTables(page);
     const box = boxOf(units);
-    const bar = box.locator(
-      'xpath=following-sibling::*[@data-orientation="horizontal"]',
-    );
-    await expect(bar).toBeHidden();
+    await expect.poll(async () => await barHeightOf(box)).toBe(0);
     // What a landing and Find hold on to: the last cell, and a range in it.
     const held = await units.evaluateHandle((table) => {
       const cell = [...table.querySelectorAll("td")].at(-2);
@@ -251,14 +244,12 @@ for (const [change, rule] of [
     const style = await page.addStyleTag({
       content: `[data-playground-section="reader-tables"], [data-playground-section="reader-tables"] * { ${rule}; }`,
     });
-    await expect(bar).toBeVisible();
+    await expect.poll(async () => await barHeightOf(box)).toBe(8);
     await expect(box).toHaveJSProperty("tabIndex", 0);
 
     const landed = await held.evaluate(({ cell, range, text }) => {
       cell.scrollIntoView({ behavior: "instant", block: "center" });
-      const view = cell
-        .closest('[data-slot="scroll-area-viewport"]')
-        ?.getBoundingClientRect();
+      const view = cell.closest("[data-reader-table]")?.getBoundingClientRect();
       const { bottom, left, right, top } = range.getBoundingClientRect();
       return {
         connected: cell.isConnected,
@@ -279,81 +270,87 @@ for (const [change, rule] of [
         node.remove();
       }
     });
-    await expect(bar).toBeHidden();
+    await expect.poll(async () => await barHeightOf(box)).toBe(0);
     await expect(box).toHaveJSProperty("tabIndex", -1);
   });
 }
 
-test("the bar of a wide table takes no room, and dragging it moves the table", async ({
+test("high contrast draws the bar of a wide table in a system colour", async ({
+  page,
+}) => {
+  const { wide } = await openTables(page);
+  await page.emulateMedia({ forcedColors: "active" });
+  const colours = await boxOf(wide).evaluate((node) => {
+    const probe = document.createElement("i");
+    probe.style.setProperty("color", "ButtonText");
+    node.ownerDocument.body.append(probe);
+    const expected = getComputedStyle(probe).color;
+    probe.remove();
+    const thumb = getComputedStyle(node, "::-webkit-scrollbar-thumb");
+    return { expected, thumb: thumb.backgroundColor };
+  });
+  expect(colours.thumb).toBe(colours.expected);
+});
+
+test("the wheel and the arrow keys move a wide table, to its end", async ({
   page,
 }) => {
   const { wide } = await openTables(page);
   const box = boxOf(wide);
-  const bar = box.locator(
-    'xpath=following-sibling::*[@data-orientation="horizontal"]',
-  );
-  await expect(bar).toBeVisible();
-  const added = await box.evaluate(
-    (node) =>
-      (node.parentElement?.getBoundingClientRect().height ?? 0) -
-      node.getBoundingClientRect().height,
-  );
-  expect(added).toBe(0);
+  const places = async () =>
+    await box.evaluate((node) => ({
+      left: Math.abs(node.scrollLeft),
+      rest: node.scrollWidth - node.clientWidth - Math.abs(node.scrollLeft),
+      towardsEnd: getComputedStyle(node).direction === "rtl" ? -1 : 1,
+    }));
+  const { towardsEnd } = await places();
 
-  const { rtl, x, y, width } = await bar.evaluate((node) => {
-    node.scrollIntoView({ behavior: "instant", block: "center" });
-    const rect = node.getBoundingClientRect();
-    return {
-      rtl: getComputedStyle(node).direction === "rtl",
-      width: rect.width,
-      x: rect.x,
-      y: rect.y + rect.height / 2,
-    };
-  });
-  // From the thumb at the text's start to beyond the bar's other end.
-  await page.mouse.move(rtl ? x + width - 4 : x + 4, y);
-  await page.mouse.down();
-  await page.mouse.move(rtl ? x - 50 : x + width + 50, y, { steps: 5 });
-  await page.mouse.up();
-  await expect
-    .poll(
-      async () =>
-        await box.evaluate(
-          (node) =>
-            node.scrollWidth - node.clientWidth - Math.abs(node.scrollLeft),
-        ),
-    )
-    .toBeLessThan(2);
+  await box.focus();
+  await page.keyboard.press(towardsEnd === 1 ? "ArrowRight" : "ArrowLeft");
+  await expect.poll(async () => (await places()).left).toBeGreaterThan(0);
+
+  await wide.hover({ position: { x: 40, y: 40 } });
+  await page.mouse.wheel(towardsEnd * 5000, 0);
+  await expect.poll(async () => (await places()).rest).toBeLessThan(2);
+  // Nothing more on that side: the edge is sharp there and fades on the other.
+  const [start, end] =
+    towardsEnd === 1
+      ? ["--scroll-fade-left", "--scroll-fade-right"]
+      : ["--scroll-fade-right", "--scroll-fade-left"];
+  await expect(box).toHaveCSS(start, "64px");
+  await expect(box).toHaveCSS(end, /^[01](?:\.\d+)?px$/u);
 });
 
 test.describe("in a low window", () => {
   test.use({ viewport: { width: 390, height: 400 } });
 
-  test("a tall table keeps its scroll bar in view, above a floating chat", async ({
+  test("in the middle of a tall table its edge still says there is more", async ({
     page,
   }) => {
     const { units } = await openTables(page);
-    const roomUnderBar = async () =>
-      await units.evaluate((table) => {
-        const bar = table
-          .closest("[data-reader-table]")
-          ?.querySelector(':scope > [data-orientation="horizontal"]');
-        if (!bar) {
-          throw new TypeError("The table has no scroll bar");
-        }
-        return window.innerHeight - bar.getBoundingClientRect().bottom;
-      });
-    expect(
-      await units.evaluate((table) => table.getBoundingClientRect().bottom),
-    ).toBeGreaterThan(400);
-    await expect.poll(roomUnderBar).toBeGreaterThanOrEqual(0);
-
-    await page
-      .locator("[data-file-viewer-ai]")
-      .evaluate((host) =>
-        host.style.setProperty("--document-panel-bottom-inset", "100px"),
-      );
-    await expect.poll(roomUnderBar).toBeGreaterThanOrEqual(100);
+    const box = boxOf(units);
+    const view = await box.evaluate((node) => {
+      const { height } = node.getBoundingClientRect();
+      node.scrollIntoView({ behavior: "instant", block: "center" });
+      const { bottom } = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        barOutOfSight: bottom > window.innerHeight,
+        fade: style.getPropertyValue(
+          style.direction === "rtl"
+            ? "--scroll-fade-left"
+            : "--scroll-fade-right",
+        ),
+        masked: style.maskImage !== "none",
+        tall: height > window.innerHeight,
+      };
+    });
+    expect(view).toEqual({
+      barOutOfSight: true,
+      fade: expect.stringMatching(/^(?:[2-5]\d|6[0-4])(?:\.\d+)?px$/u),
+      masked: true,
+      tall: true,
+    });
   });
 
   test("nothing moves while the page scrolls past the tables", async ({
@@ -370,7 +367,7 @@ test.describe("in a low window", () => {
           if (
             node.scrollHeight > node.clientHeight &&
             /auto|scroll/u.test(getComputedStyle(node).overflowY) &&
-            node.dataset["slot"] !== "scroll-area-viewport"
+            !Object.hasOwn(node.dataset, "readerTable")
           ) {
             return node;
           }
