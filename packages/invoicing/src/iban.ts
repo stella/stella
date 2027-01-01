@@ -164,6 +164,125 @@ const CZ_SK_DOMESTIC_PATTERN =
 const CZ_SK_PREFIX_WEIGHTS = [10, 5, 8, 4, 2, 1] as const;
 const CZ_SK_ACCOUNT_WEIGHTS = [6, 3, 7, 9, 10, 5, 8, 4, 2, 1] as const;
 
+// Official 4-digit payment system bank codes published by CNB (CZ) and NBS (SK).
+// The two registries are disjoint, preventing a CZ domestic account from being
+// silently converted into an SK IBAN (or vice versa) when seller country is wrong.
+export const CZ_SK_BANK_CODES = {
+  CZ: [
+    "0100",
+    "0300",
+    "0600",
+    "0710",
+    "0800",
+    "2010",
+    "2020",
+    "2060",
+    "2070",
+    "2100",
+    "2200",
+    "2220",
+    "2240",
+    "2250",
+    "2260",
+    "2275",
+    "2600",
+    "2700",
+    "3030",
+    "3050",
+    "3060",
+    "3500",
+    "4000",
+    "4300",
+    "5500",
+    "5800",
+    "6000",
+    "6100",
+    "6200",
+    "6210",
+    "6300",
+    "6363",
+    "6600",
+    "6700",
+    "6800",
+    "7101",
+    "7910",
+    "7940",
+    "7950",
+    "7960",
+    "7970",
+    "7980",
+    "7990",
+    "8030",
+    "8040",
+    "8060",
+    "8090",
+    "8150",
+    "8190",
+    "8198",
+    "8199",
+    "8200",
+    "8215",
+    "8220",
+    "8225",
+    "8230",
+    "8240",
+    "8250",
+    "8255",
+    "8265",
+    "8270",
+    "8280",
+    "8293",
+    "8299",
+    "8500",
+    "8610",
+    "8620",
+    "8660",
+  ],
+  SK: [
+    "0200",
+    "0720",
+    "0900",
+    "1100",
+    "1111",
+    "3000",
+    "3100",
+    "5200",
+    "5600",
+    "5900",
+    "6500",
+    "7300",
+    "7500",
+    "7930",
+    "8050",
+    "8100",
+    "8120",
+    "8130",
+    "8160",
+    "8170",
+    "8180",
+    "8191",
+    "8320",
+    "8330",
+    "8360",
+    "8370",
+    "8400",
+    "8410",
+    "8420",
+    "8430",
+    "8450",
+    "9950",
+    "9952",
+    "9955",
+    "9956",
+  ],
+} as const satisfies Record<CzSkCountry, readonly string[]>;
+
+const CZ_SK_BANK_CODE_SETS: Readonly<Record<CzSkCountry, ReadonlySet<string>>> =
+  {
+    CZ: new Set(CZ_SK_BANK_CODES.CZ),
+    SK: new Set(CZ_SK_BANK_CODES.SK),
+  };
+
 const hasValidMod11 = (
   paddedDigits: string,
   weights: readonly number[],
@@ -201,6 +320,11 @@ export const czSkDomesticToIban = (
   }
   if (bankCode === "0000") {
     return invalidInput("Domestic CZ/SK bank code cannot be 0000");
+  }
+  if (!CZ_SK_BANK_CODE_SETS[country].has(bankCode)) {
+    return invalidInput(
+      `Domestic bank code ${bankCode} is not valid for ${country}`,
+    );
   }
 
   const paddedPrefix = prefix.padStart(6, "0");

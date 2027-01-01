@@ -64,11 +64,11 @@ describe("CZ/SK domestic account to IBAN conversion", () => {
     expect(czSkDomesticToIban(" 19 - 2000145399 / 0800 ", "CZ").unwrap()).toBe(
       "CZ6508000000192000145399",
     );
-    expect(czSkDomesticToIban("19-8742637541/1200", "SK").unwrap()).toBe(
-      "SK3112000000198742637541",
-    );
     expect(czSkDomesticToIban("2918599669/1100", "SK").unwrap()).toBe(
       "SK9611000000002918599669",
+    );
+    expect(czSkDomesticToIban("19-8742637541/0900", "SK").unwrap()).toBe(
+      "SK6209000000198742637541",
     );
   });
 
@@ -103,6 +103,24 @@ describe("CZ/SK domestic account to IBAN conversion", () => {
       "CZ6508000000192000145399",
     ]) {
       expect(czSkDomesticToIban(bad, "CZ").isErr()).toBe(true);
+    }
+  });
+
+  test("rejects cross-country CZ/SK bank codes", () => {
+    const czCodeUnderSk = czSkDomesticToIban("19-2000145399/0800", "SK");
+    expect(czCodeUnderSk.isErr()).toBe(true);
+    if (czCodeUnderSk.isErr()) {
+      expect(czCodeUnderSk.error.message).toBe(
+        "Domestic bank code 0800 is not valid for SK",
+      );
+    }
+
+    const skCodeUnderCz = czSkDomesticToIban("2918599669/0900", "CZ");
+    expect(skCodeUnderCz.isErr()).toBe(true);
+    if (skCodeUnderCz.isErr()) {
+      expect(skCodeUnderCz.error.message).toBe(
+        "Domestic bank code 0900 is not valid for CZ",
+      );
     }
   });
 

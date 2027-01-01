@@ -23,18 +23,23 @@ const SETTLEMENT_ACCOUNTS_MIGRATION = "20270101080151_settlement_accounts";
  *
  * 1. Create a default operating `settlement_accounts` row for every
  *    `(seller_profile_id, currency)` pair across `seller_profiles.default_currency`
- *    and every distinct currency used on the seller's `invoices` (issued or draft),
+ *    and every distinct currency on the seller's unsnapshotted `invoices`
+ *    (`settlement_account_id IS NULL AND settlement_snapshotted_at IS NULL`),
  *    whenever the seller carries a valid legacy `iban` or a convertible CZ/SK
- *    domestic `account_number` and lacks an active default for that currency.
+ *    domestic `account_number`, has no archived or edited settlement accounts,
+ *    and lacks a settlement account for that currency.
  *    Scans with a keyset cursor (`sp.id > lastId`) so rows with unparseable
- *    legacy coordinates are skipped cleanly without re-selection.
+ *    legacy coordinates or diverged settlement accounts are skipped cleanly
+ *    without re-selection.
  * 2. Backfill snapshotted settlement coordinates onto pre-cutover issued
  *    `invoices` (`(status <> 'draft' OR finalized_at IS NOT NULL) AND
  *    settlement_snapshotted_at IS NULL`) using a keyset cursor (`i.id > lastId`).
  *    Rows whose seller carries an unparseable non-empty legacy IBAN are skipped
  *    without stamping `settlement_snapshotted_at` so invalid-IBAN refusals stay
- *    intact; rows with valid, CZ/SK-convertible, or absent bank details are
- *    stamped so the backfill terminates and post-cutover invoices are never altered.
+ *    intact; rows with valid IBANs or domestic-only / absent bank details are
+ *    stamped (without deriving a new IBAN onto already-issued domestic-only
+ *    invoices) so the backfill terminates and post-cutover invoices are never
+ *    altered.
  */
 
 const BATCH_SIZE = 500;
@@ -59,10 +64,34 @@ const SELLER_TARGET_CURRENCIES_SUBQUERY = `
   FROM public.invoices i
   WHERE i.seller_profile_id = sp.id
     AND i.organization_id = sp.organization_id
+    AND i.settlement_account_id IS NULL
+    AND i.settlement_snapshotted_at IS NULL
+    AND (
+      NOT EXISTS (
+        SELECT 1
+        FROM public.settlement_accounts sa_first
+        WHERE sa_first.seller_profile_id = sp.id
+      )
+      OR i.created_at <= (
+        SELECT min(sa_first.created_at)
+        FROM public.settlement_accounts sa_first
+        WHERE sa_first.seller_profile_id = sp.id
+      )
+    )
 `;
 
-const SELLER_MISSING_CURRENCY_DEFAULT_PREDICATE = `
-  EXISTS (
+const SELLER_NO_ARCHIVED_ACCOUNTS_PREDICATE = `
+  NOT EXISTS (
+    SELECT 1
+    FROM public.settlement_accounts sa
+    WHERE sa.seller_profile_id = sp.id
+      AND sa.archived_at IS NOT NULL
+  )
+`;
+
+const SELLER_MISSING_CURRENCY_ACCOUNT_PREDICATE = `
+  ${SELLER_NO_ARCHIVED_ACCOUNTS_PREDICATE}
+  AND EXISTS (
     SELECT 1
     FROM (
       ${SELLER_TARGET_CURRENCIES_SUBQUERY}
@@ -72,8 +101,6 @@ const SELLER_MISSING_CURRENCY_DEFAULT_PREDICATE = `
       FROM public.settlement_accounts sa
       WHERE sa.seller_profile_id = sp.id
         AND sa.currency = target_currency.currency
-        AND sa.is_default = true
-        AND sa.archived_at IS NULL
     )
   )
 `;
@@ -113,11 +140,26 @@ const resolveLegacySellerIban = (row: {
   return null;
 };
 
+const normalizeLegacyBic = (bic: string | null): string | null =>
+  bic ? bic.trim().toUpperCase() || null : null;
+
+const hasDivergentSettlementAccount = (
+  existingIbans: readonly (string | null)[],
+  existingBics: readonly (string | null)[],
+  legacyIban: string,
+  legacyBic: string | null,
+): boolean =>
+  existingIbans.some((iban) => iban !== legacyIban) ||
+  existingBics.some((bic) => normalizeLegacyBic(bic) !== legacyBic);
+
 const sellerCandidateSchema = v.object({
   id: v.string(),
   country: v.nullable(v.string()),
   iban: v.nullable(v.string()),
+  bic: v.nullable(v.string()),
   account_number: v.nullable(v.string()),
+  existing_ibans: v.array(v.nullable(v.string())),
+  existing_bics: v.array(v.nullable(v.string())),
 });
 
 const sellerRowSchema = v.object({
@@ -127,6 +169,8 @@ const sellerRowSchema = v.object({
   iban: v.nullable(v.string()),
   bic: v.nullable(v.string()),
   account_number: v.nullable(v.string()),
+  existing_ibans: v.array(v.nullable(v.string())),
+  existing_bics: v.array(v.nullable(v.string())),
   missing_currencies: v.array(v.string()),
 });
 
@@ -152,6 +196,16 @@ const repairSellerSettlementBatch = async (
             sp.bic,
             sp.account_number,
             ARRAY(
+              SELECT sa.iban
+              FROM public.settlement_accounts sa
+              WHERE sa.seller_profile_id = sp.id
+            ) AS existing_ibans,
+            ARRAY(
+              SELECT sa.bic
+              FROM public.settlement_accounts sa
+              WHERE sa.seller_profile_id = sp.id
+            ) AS existing_bics,
+            ARRAY(
               SELECT target_currency.currency
               FROM (
                 ${SELLER_TARGET_CURRENCIES_SUBQUERY}
@@ -161,15 +215,13 @@ const repairSellerSettlementBatch = async (
                 FROM public.settlement_accounts sa
                 WHERE sa.seller_profile_id = sp.id
                   AND sa.currency = target_currency.currency
-                  AND sa.is_default = true
-                  AND sa.archived_at IS NULL
               )
               ORDER BY target_currency.currency
             ) AS missing_currencies
           FROM public.seller_profiles sp
           WHERE sp.id > $1::uuid
             AND ${SELLER_CONVERTIBLE_CANDIDATE_PREDICATE}
-            AND ${SELLER_MISSING_CURRENCY_DEFAULT_PREDICATE}
+            AND ${SELLER_MISSING_CURRENCY_ACCOUNT_PREDICATE}
           ORDER BY sp.id
           LIMIT $2
         `,
@@ -178,10 +230,18 @@ const repairSellerSettlementBatch = async (
       const rows = v.parse(v.array(sellerRowSchema), rawRows);
       for (const row of rows) {
         const resolved = resolveLegacySellerIban(row);
-        if (resolved === null) {
+        const bic = normalizeLegacyBic(row.bic);
+        if (
+          resolved === null ||
+          hasDivergentSettlementAccount(
+            row.existing_ibans,
+            row.existing_bics,
+            resolved.iban,
+            bic,
+          )
+        ) {
           continue;
         }
-        const bic = row.bic ? row.bic.trim().toUpperCase() || null : null;
         for (const currency of row.missing_currencies) {
           await connection.query(
             `
@@ -233,11 +293,26 @@ export const SELLER_SETTLEMENT_ACCOUNTS_BACKFILL = {
     for (;;) {
       const rawRows = await connection.query(
         `
-          SELECT sp.id, sp.country, sp.iban, sp.account_number
+          SELECT
+            sp.id,
+            sp.country,
+            sp.iban,
+            sp.bic,
+            sp.account_number,
+            ARRAY(
+              SELECT sa.iban
+              FROM public.settlement_accounts sa
+              WHERE sa.seller_profile_id = sp.id
+            ) AS existing_ibans,
+            ARRAY(
+              SELECT sa.bic
+              FROM public.settlement_accounts sa
+              WHERE sa.seller_profile_id = sp.id
+            ) AS existing_bics
           FROM public.seller_profiles sp
           WHERE sp.id > $1::uuid
             AND ${SELLER_CONVERTIBLE_CANDIDATE_PREDICATE}
-            AND ${SELLER_MISSING_CURRENCY_DEFAULT_PREDICATE}
+            AND ${SELLER_MISSING_CURRENCY_ACCOUNT_PREDICATE}
           ORDER BY sp.id
           LIMIT $2
         `,
@@ -248,11 +323,20 @@ export const SELLER_SETTLEMENT_ACCOUNTS_BACKFILL = {
         return { type: "complete" } as const;
       }
       for (const row of rows) {
-        if (resolveLegacySellerIban(row) !== null) {
+        const resolved = resolveLegacySellerIban(row);
+        if (
+          resolved !== null &&
+          !hasDivergentSettlementAccount(
+            row.existing_ibans,
+            row.existing_bics,
+            resolved.iban,
+            normalizeLegacyBic(row.bic),
+          )
+        ) {
           return {
             type: "incomplete",
             reason:
-              "Seller profiles with convertible bank details lack a default settlement account for one or more currencies",
+              "Seller profiles with convertible bank details lack a settlement account for one or more currencies",
           } as const;
         }
       }
@@ -354,10 +438,10 @@ const repairIssuedInvoiceSettlementBatch = async (
         if (!isConvertibleLegacyIban(row.iban)) {
           continue;
         }
-        const resolved = resolveLegacySellerIban(row);
-        const normalizedIban = resolved?.iban ?? null;
-        const accountNumber =
-          resolved?.accountNumber ?? (row.account_number?.trim() || null);
+        const trimmedIban = row.iban?.trim() ?? "";
+        const normalizedIban =
+          trimmedIban !== "" ? normalizeIban(trimmedIban) : null;
+        const accountNumber = row.account_number?.trim() || null;
         const bic = row.bic?.trim().toUpperCase() || null;
         const scheme = normalizedIban !== null ? "iban" : null;
         await connection.query(

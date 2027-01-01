@@ -107,7 +107,7 @@ describe("settlement account coordinates", () => {
     const fromIbanField = parseSettlementAccountCoordinates(
       {
         scheme: "iban",
-        iban: "19-8742637541/1200",
+        iban: "2918599669/1100",
       },
       { country: "SK" },
     );
@@ -115,9 +115,9 @@ describe("settlement account coordinates", () => {
     if (fromIbanField.isOk()) {
       expect(fromIbanField.value).toEqual({
         scheme: "iban",
-        iban: "SK3112000000198742637541",
+        iban: "SK9611000000002918599669",
         bic: null,
-        accountNumber: "19-8742637541/1200",
+        accountNumber: "2918599669/1100",
       });
     }
 
@@ -130,6 +130,33 @@ describe("settlement account coordinates", () => {
       { country: "DE" },
     );
     expect(rejectedForGermany.isErr()).toBe(true);
+
+    // Mismatched domestic numbers across iban and accountNumber fields are rejected.
+    const mismatched = parseSettlementAccountCoordinates(
+      {
+        scheme: "iban",
+        iban: "19-2000145399/0800",
+        accountNumber: "2970297/0100",
+      },
+      { country: "CZ" },
+    );
+    expect(mismatched.isErr()).toBe(true);
+    if (mismatched.isErr()) {
+      expect(mismatched.error.message).toBe(
+        "Domestic account number in IBAN field does not match account number",
+      );
+    }
+
+    // Matching domestic numbers (ignoring formatting whitespace) succeed.
+    const matching = parseSettlementAccountCoordinates(
+      {
+        scheme: "iban",
+        iban: "19-2000145399/0800",
+        accountNumber: "19 - 2000145399 / 0800",
+      },
+      { country: "CZ" },
+    );
+    expect(matching.isOk()).toBe(true);
   });
 
   test("normalizes UK domestic coordinates and formats sort code", () => {

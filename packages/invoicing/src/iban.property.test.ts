@@ -3,7 +3,12 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { CZ_SK_COUNTRIES, czSkDomesticToIban, parseIban } from "./iban";
+import {
+  CZ_SK_BANK_CODES,
+  CZ_SK_COUNTRIES,
+  czSkDomesticToIban,
+  parseIban,
+} from "./iban";
 
 const PREFIX_WEIGHTS = [10, 5, 8, 4, 2, 1] as const;
 const ACCOUNT_WEIGHTS = [6, 3, 7, 9, 10, 5, 8, 4, 2, 1] as const;
@@ -49,22 +54,23 @@ const validAccountArb = validMod11DigitsArb(ACCOUNT_WEIGHTS, false).map((d) =>
   d.replace(/^0+/u, ""),
 );
 
-const validBankCodeArb = fc
-  .integer({ min: 1, max: 9999 })
-  .map((code) => String(code).padStart(4, "0"));
-
-const countryArb = fc.constantFrom(...CZ_SK_COUNTRIES);
+const countryAndBankCodeArb = fc
+  .constantFrom(...CZ_SK_COUNTRIES)
+  .chain((country) =>
+    fc
+      .constantFrom(...CZ_SK_BANK_CODES[country])
+      .map((bankCode) => ({ country, bankCode })),
+  );
 
 describe("CZ/SK domestic account to IBAN properties", () => {
   test("every valid mod-11 CZ/SK domestic account converts to a valid 24-char IBAN preserving BBAN components", async () => {
     await assertProperty(
       "every valid mod-11 CZ/SK domestic account converts to a valid 24-char IBAN preserving BBAN components",
       fc.property(
-        countryArb,
+        countryAndBankCodeArb,
         validPrefixArb,
         validAccountArb,
-        validBankCodeArb,
-        (country, prefix, account, bankCode) => {
+        ({ country, bankCode }, prefix, account) => {
           const domestic =
             prefix === ""
               ? `${account}/${bankCode}`
@@ -86,12 +92,11 @@ describe("CZ/SK domestic account to IBAN properties", () => {
     await assertProperty(
       "mutating any single digit of a valid account base breaks mod-11 validation",
       fc.property(
-        countryArb,
+        countryAndBankCodeArb,
         validAccountArb,
-        validBankCodeArb,
         fc.nat(),
         fc.integer({ min: 1, max: 9 }),
-        (country, account, bankCode, indexSeed, delta) => {
+        ({ country, bankCode }, account, indexSeed, delta) => {
           const pos = indexSeed % account.length;
           const original = Number(account[pos]);
           const replacement = (original + delta) % 10;

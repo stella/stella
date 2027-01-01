@@ -187,8 +187,29 @@ export const parseSettlementAccountCoordinates = (
         } else if (country !== null) {
           const converted = czSkDomesticToIban(trimmedIban, country);
           if (converted.isOk()) {
+            const compactIbanDomestic = trimmedIban.replaceAll(/\s/gu, "");
+            if (trimmedAccountNumber !== null) {
+              const convertedAccountNumber = czSkDomesticToIban(
+                trimmedAccountNumber,
+                country,
+              );
+              const compactAccountNumber = trimmedAccountNumber.replaceAll(
+                /\s/gu,
+                "",
+              );
+              if (
+                (convertedAccountNumber.isOk() &&
+                  convertedAccountNumber.value !== converted.value) ||
+                (convertedAccountNumber.isErr() &&
+                  compactAccountNumber !== compactIbanDomestic)
+              ) {
+                return invalidInput(
+                  "Domestic account number in IBAN field does not match account number",
+                );
+              }
+            }
             iban = converted;
-            accountNumber ??= trimmedIban.replaceAll(/\s/gu, "");
+            accountNumber ??= compactIbanDomestic;
           } else {
             iban = directIban;
           }
