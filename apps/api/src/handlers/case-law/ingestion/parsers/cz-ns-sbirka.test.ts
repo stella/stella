@@ -173,6 +173,68 @@ describe("an entry's detail page", () => {
     expect(withTwoExtra.textHtml).not.toContain("Text A.");
     expect(withTwoExtra.extraUnlabelledRows).toBe(2);
   });
+
+  test("a heading cell beside the text never hides it", () => {
+    const text = (body: string) =>
+      `<div class="detail-section__table-heading"><span>${CZ_NS_SBIRKA_TEXT_HEADING}</span></div><p>${body}</p>`;
+    const read = (rows: string) =>
+      readCzNsSbirkaPage(
+        `<table class="content-table"><tbody>${rows}</tbody></table>`,
+      );
+    const textCell = `<td>${text("Text A.")}</td>`;
+    for (const row of [
+      `<th>x</th><td></td>${textCell}`,
+      `<th></th><td></td>${textCell}`,
+      `<th>x</th><th></th><td></td>${textCell}`,
+      `<td></td><th>x</th>${textCell}`,
+      `<td></td>${textCell}<th>x</th>`,
+      `<td></td><td></td>${textCell}`,
+      `<th>x</th><td></td><td></td>${textCell}`,
+      `<th></th>${textCell}`,
+      `<td></td><th>${text("Text A.")}</th>`,
+    ]) {
+      const page = read(`<tr>${row}</tr>`);
+      expect({ row, textHtml: page.textHtml }).toEqual({
+        row,
+        textHtml: text("Text A."),
+      });
+      expect(page.textHeading).toBe(CZ_NS_SBIRKA_TEXT_HEADING);
+      expect(page.extraUnlabelledRows).toBe(0);
+    }
+
+    // A text found in another place never replaces one in the second data cell.
+    const other = `<td>${text("Text B.")}</td>`;
+    for (const shifted of [
+      `<tr><th></th>${other}</tr>`,
+      `<tr><td></td><td></td>${other}</tr>`,
+      `<tr><th>x</th><td></td><td></td>${other}</tr>`,
+      `<tr><td></td><th>x</th><td></td>${other}</tr>`,
+    ]) {
+      for (const rows of [
+        `<tr><td></td>${textCell}</tr>${shifted}`,
+        `${shifted}<tr><td></td>${textCell}</tr>`,
+      ]) {
+        const page = read(rows);
+        expect({ rows, textHtml: page.textHtml }).toEqual({
+          rows,
+          textHtml: text("Text A."),
+        });
+        expect(page.extraUnlabelledRows).toBe(1);
+      }
+    }
+    expect(
+      read(
+        `<tr><td>Soud:</td><td>A</td></tr><tr><th>Soud:</th><td>B</td></tr><tr><th>Rok:</th><td>2020</td></tr><tr><td>Sešit:</td><th>3</th></tr><tr><td>Druh:</td><td></td></tr>`,
+      ).fields,
+    ).toEqual(
+      new Map([
+        ["Soud", ["A"]],
+        ["Rok", ["2020"]],
+        ["Sešit", ["3"]],
+        ["Druh", []],
+      ]),
+    );
+  });
 });
 
 describe("the collection's text", () => {

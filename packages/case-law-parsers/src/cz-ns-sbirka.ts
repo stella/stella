@@ -134,6 +134,59 @@ const cellLines = (cell: cheerio.Cheerio<AnyNode>): string[] =>
       return text === "" ? [] : [text];
     });
 
+type PageRow =
+  | { type: "text"; heading: string; html: string }
+  | { type: "field"; label: string; lines: readonly string[] };
+
+/**
+ * What a table row states: the collection's text, a labelled value, or
+ * neither. The text stands in the second cell; `first-printed` looks for it in
+ * the first cell after the label that prints anything.
+ */
+const readPageRow = (
+  $: cheerio.CheerioAPI,
+  cells: cheerio.Cheerio<AnyNode>,
+  textCell: "second" | "first-printed",
+): PageRow | undefined => {
+  const labelCell = cells.eq(0).clone();
+  labelCell.find(".tooltip2").remove();
+  const label = collapse(visibleHtmlText(labelCell));
+  if (label === "") {
+    const printed =
+      textCell === "second"
+        ? cells.eq(1)
+        : cells
+            .slice(1)
+            .filter(
+              (_, cell) =>
+                $(cell).children(TEXT_HEADING_SELECTOR).length > 0 ||
+                collapse(visibleHtmlText($(cell))) !== "",
+            )
+            .first();
+    const heading = printed.children(TEXT_HEADING_SELECTOR);
+    return heading.length === 0
+      ? undefined
+      : {
+          type: "text",
+          heading: collapse(visibleHtmlText(heading)),
+          html: printed.html() ?? "",
+        };
+  }
+  return label.endsWith(":") && label.length > 1
+    ? {
+        type: "field",
+        label: label.slice(0, -1).trimEnd(),
+        lines: cellLines(cells.eq(1)),
+      }
+    : undefined;
+};
+
+/** The value a heading cell holds directly beside its label. */
+const headingCellLines = (cells: cheerio.Cheerio<AnyNode>): string[] => {
+  const beside = cells.eq(1);
+  return beside.is("th") && cells.eq(0).is("td") ? cellLines(beside) : [];
+};
+
 /** Read one entry's detail page into its labelled parts. */
 export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
   const $ = load(html);
@@ -149,22 +202,33 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
     ...ownTableRows($(".detail-section__hidden table").first()).toArray(),
   ];
   for (const row of rows) {
+    const dataCells = $(row).children("td");
     const cells = $(row).children("td, th");
-    const labelCell = cells.eq(0).clone();
-    labelCell.find(".tooltip2").remove();
-    const label = collapse(visibleHtmlText(labelCell));
-    const valueCell = cells.eq(1);
-    const heading = valueCell.children(TEXT_HEADING_SELECTOR);
-    if (label === "" && heading.length > 0) {
+    const stated = readPageRow($, dataCells, "second");
+    // Any other place only fills what no row stated, and never replaces it.
+    const filling =
+      stated === undefined
+        ? (readPageRow($, dataCells, "first-printed") ??
+          readPageRow($, cells, "first-printed"))
+        : undefined;
+    const read = stated ?? filling;
+    if (read?.type === "text") {
       if (textHtml !== undefined) {
         extraUnlabelledRows += 1;
       }
-      textHeading = collapse(visibleHtmlText(heading));
-      textHtml = valueCell.html() ?? "";
+      if (stated !== undefined || textHtml === undefined) {
+        textHeading = read.heading;
+        textHtml = read.html;
+      }
       continue;
     }
-    if (label.endsWith(":") && label.length > 1) {
-      fields.set(label.slice(0, -1).trimEnd(), cellLines(valueCell));
+    if (read?.type === "field") {
+      if (stated !== undefined || !fields.has(read.label)) {
+        fields.set(
+          read.label,
+          read.lines.length === 0 ? headingCellLines(cells) : read.lines,
+        );
+      }
       continue;
     }
     const rowHasText = cells
@@ -562,10 +626,9 @@ const detectMainReportEdition = (
 };
 
 /**
- * Entries that `origin/main` classifies as report editions (`section` or
- * `complete`) keep `origin/main`'s unchanged reading so multi-post decisions
- * compose identically to `origin/main`; single unclassified entries use the
- * structured reading.
+ * An entry that prints a report edition (`section` or `complete`) keeps the
+ * plain reading, so the posts of one decision compose by one set of rules; any
+ * other entry uses the structured reading.
  */
 export const parseCzNsSbirkaText = (
   textHtml: string,
