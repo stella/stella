@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 
 import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/memory/memory-tabs.logic";
+import { settingsPosition } from "@/routes/_protected.settings/-components/settings-shell/settings-pages.logic";
+import type { SettingsPosition } from "@/routes/_protected.settings/-components/settings-shell/settings-pages.logic";
 
 /*
  * The one list of what the settings area holds. The menu, its search, the
@@ -15,6 +17,9 @@ import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/me
  *
  * A `gate` closes what a member cannot open or would not see: a closed page
  * is in no menu, no grouped page and no search answer.
+ *
+ * The app's first load does not read this list but `./settings-pages.logic.ts`,
+ * which repeats each page's name and parent and is held to this one by type.
  */
 
 /** What a member may see beyond the role that opens the organization. */
@@ -692,43 +697,25 @@ export type SettingsWords = {
   names?: readonly string[] | undefined;
 };
 
-type SettingsCrumb = { labelKey: SettingsPageLabelKey; to: SettingsPath };
-
-type SettingsPosition = {
-  page: SettingsCrumb;
-  /** The grouped page whose row opens this one. */
-  parent?: SettingsCrumb;
-};
-
-const SETTINGS_POSITIONS: ReadonlyMap<string, SettingsPosition> = new Map(
-  SETTINGS_MENU.flatMap(({ entries }) => [...entries]).flatMap((entry) => {
-    const page = { labelKey: entry.labelKey, to: entry.to };
-    const positions: [string, SettingsPosition][] = [[entry.to, { page }]];
-    if (entry.type === "group") {
-      for (const { pages } of entry.sections) {
-        for (const { labelKey, to } of pages) {
-          positions.push([to, { page: { labelKey, to }, parent: page }]);
-        }
-      }
-    }
-    if ("detail" in entry) {
-      const { to, labelKey } = entry.detail;
-      positions.push([to, { page: { to, labelKey }, parent: page }]);
-    }
-    return positions;
-  }),
-);
+const SETTINGS_PATHS: readonly SettingsPath[] = SETTINGS_MENU.flatMap(
+  ({ entries }) => [...entries],
+).flatMap((entry): SettingsPath[] => [
+  entry.to,
+  ...(entry.type === "group"
+    ? entry.sections.flatMap(({ pages }) => pages.map(({ to }) => to))
+    : []),
+  ...("detail" in entry ? [entry.detail.to] : []),
+]);
 
 /** The settings page an address opens, itself or a part of it. */
 export const settingsPositionAt = (
   pathname: string,
-): SettingsPosition | undefined =>
-  SETTINGS_POSITIONS.get(pathname) ??
-  [...SETTINGS_POSITIONS].find(([to]) => pathname.startsWith(`${to}/`))?.[1];
-
-/** Where a settings page is, for its crumbs, its title and the search. */
-export const settingsPosition = (to: SettingsPath): SettingsPosition =>
-  SETTINGS_POSITIONS.get(to) ?? panic(`No settings page at ${to}`);
+): SettingsPosition | undefined => {
+  const path =
+    SETTINGS_PATHS.find((to) => to === pathname) ??
+    SETTINGS_PATHS.find((to) => pathname.startsWith(`${to}/`));
+  return path === undefined ? undefined : settingsPosition(path);
+};
 
 /** The names on the way to a page, its own last. */
 export const settingsPlace = (

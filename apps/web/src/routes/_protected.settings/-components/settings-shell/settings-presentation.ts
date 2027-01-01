@@ -1,8 +1,8 @@
 import { pageTitle } from "@/lib/page-title";
 import { routePresentation } from "@/routes/-route-presentation";
 import type { RouteBreadcrumb } from "@/routes/-route-presentation";
-import { settingsPosition } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
 import type { SettingsPath } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
+import { settingsPosition } from "@/routes/_protected.settings/-components/settings-shell/settings-pages.logic";
 
 type LabelCrumb = Extract<RouteBreadcrumb, { type: "label" }>;
 
