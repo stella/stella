@@ -54,7 +54,8 @@ export const signOutTelling = async <T>({
   } finally {
     underWay -= 1;
     if (underWay === 0) {
-      await releaseQuickDictation();
+      // The sign-out stands as it ended, whatever this answers.
+      await Result.tryPromise(releaseQuickDictation);
     }
   }
 };

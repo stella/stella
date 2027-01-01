@@ -149,4 +149,17 @@ describe("signing out", () => {
     await waiting;
     expect(holds).toBe(false);
   });
+
+  test("one that went through stays so when recordings cannot be let in again", async () => {
+    expect(
+      await signOutTelling({
+        asks: async () => true,
+        kept: async () => 0,
+        quickDictation: async () => "idle",
+        releaseQuickDictation: async () =>
+          await Promise.reject(new TypeError("synthetic")),
+        signOut: async () => "signed out",
+      }),
+    ).toBe("signed out");
+  });
 });
