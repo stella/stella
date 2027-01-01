@@ -331,17 +331,31 @@ const scrollerOf = async (inside: Locator) => {
       ),
     scrollable: async () =>
       await scroller.evaluate((el) => el.scrollHeight - el.clientHeight),
-    /** Resolves once a smooth scroll is over: while one runs, the browser
-     *  drops a single turn of the wheel. */
+    /** Resolves once the chat's messages keep their place on the screen: a smooth
+     *  scroll is over, during which the browser drops a single turn of the
+     *  wheel, and no row was added or changed its height. */
     atRest: async () => {
       await scroller.evaluate(async (el) => {
-        let last = el.scrollTop;
+        const places = () =>
+          [
+            el.scrollTop,
+            el.scrollHeight,
+            ...Array.from(
+              el.querySelectorAll("[data-chat-message-id]"),
+              (message) => {
+                const { bottom, top } = message.getBoundingClientRect();
+                return `${top} ${bottom}`;
+              },
+            ),
+          ].join(",");
+        let last = places();
         for (let still = 0; still < 12; still++) {
           await new Promise((resolve) => {
             requestAnimationFrame(resolve);
           });
-          if (el.scrollTop !== last) {
-            last = el.scrollTop;
+          const now = places();
+          if (now !== last) {
+            last = now;
             still = 0;
           }
         }
@@ -362,6 +376,28 @@ const scrollerOf = async (inside: Locator) => {
     hiddenAbove: async (element: Locator) =>
       Math.max(0, -(await roomAbove(element))),
   };
+};
+
+/** Selects the first `word` in `text` with a double click where it stands. */
+const selectWord = async (text: Locator, word: string) => {
+  const { x, y } = await text.evaluate((element, wanted) => {
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const at = texts.currentNode.nodeValue?.indexOf(wanted) ?? -1;
+      if (at !== -1) {
+        const range = document.createRange();
+        range.setStart(texts.currentNode, at);
+        range.setEnd(texts.currentNode, at + wanted.length);
+        const box = range.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) {
+          throw new Error(`"${wanted}" is not drawn`);
+        }
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }
+    }
+    throw new Error(`The text has no "${wanted}"`);
+  }, word);
+  await text.page().mouse.dblclick(x, y);
 };
 
 /** Two frames: a resize is reported, and answered, by the second one. */
@@ -806,9 +842,12 @@ test("document chat: a question that comes while text is selected shows its butt
   // Not the answer being written: that one is drawn anew as it goes on.
   const sent = chat.getByText(MOCK_CHAT_PROMPT.askApproval);
   await expect(sent).toBeInViewport(ready);
+  // Two questions and two answers: the second answer has started, which adds
+  // its row, and waits before its question.
+  await expect(chat.locator("[data-chat-message-id]")).toHaveCount(4, ready);
   const scroller = await scrollerOf(sent);
   await scroller.atRest();
-  await sent.dblclick({ position: { x: 12, y: 8 } });
+  await selectWord(sent, "Look");
   // Nobody writes now, so the question could take the focus.
   await expect(messageField(chat)).not.toBeFocused();
   const selected = async () =>
