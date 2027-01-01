@@ -9,7 +9,11 @@ import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/protected-pending-inspector-scope";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
-import { FrameHasMainContext, PageMain } from "@/components/page-main";
+import {
+  FrameHasMainContext,
+  PageMain,
+  ShellNoticeContext,
+} from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
@@ -108,6 +112,24 @@ const FRAME_HAS_MAIN = {
   shell: false,
   unresolved: true,
 } as const satisfies Record<AppFrame, boolean>;
+
+/**
+ * Who draws the page's notice. A workspace frame does, under its top bar: its
+ * sidebar and side panel are fixed to the window and would cover a line above
+ * it. A `shell` is such a frame too, drawn by its own layout. Anywhere else
+ * the notice stands above the page.
+ */
+const NOTICE_DRAWN_BY = {
+  auth: "frame",
+  checking: "host",
+  member: "frame",
+  neutral: "host",
+  none: "host",
+  public: "frame",
+  published: "frame",
+  shell: "frame",
+  unresolved: "host",
+} as const satisfies Record<AppFrame, "frame" | "host">;
 
 /**
  * Renders the frame the matched routes call for around them. The frame lives
@@ -304,8 +326,10 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
 
   const page = (
     <FrameHasMainContext.Provider value={FRAME_HAS_MAIN[frame]}>
-      {frame !== "member" && frame !== "auth" && <PageNoticeSlot />}
-      {children}
+      {NOTICE_DRAWN_BY[frame] === "host" && <PageNoticeSlot />}
+      <ShellNoticeContext value={<PageNoticeSlot />}>
+        {children}
+      </ShellNoticeContext>
     </FrameHasMainContext.Provider>
   );
 
