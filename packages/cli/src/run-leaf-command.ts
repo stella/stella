@@ -956,6 +956,9 @@ const followAll = async ({
     firstWindow.kind === "windowed-text"
       ? {
           ...(firstWindow.url === undefined ? {} : { url: firstWindow.url }),
+          ...(firstWindow.inlineScriptWarning === undefined
+            ? {}
+            : { inlineScriptWarning: firstWindow.inlineScriptWarning }),
           ...(firstWindow.source_url === undefined
             ? {}
             : { source_url: firstWindow.source_url }),

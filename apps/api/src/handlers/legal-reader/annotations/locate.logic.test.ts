@@ -496,3 +496,46 @@ test("annotation quotes use scalar matching after isolated-surrogate replacement
     spans: [{ blockAnchorId: "p", startOffset: 1, endOffset: 2, quote: "�" }],
   });
 });
+
+describe("a quote of a raised number", () => {
+  const raised = (base: string, power: string, rest: string): Block => ({
+    anchorId: "p-1",
+    id: "id-p-1",
+    plainText: base + power + rest,
+    type: "paragraph",
+    inlines: [
+      { type: "text", text: base },
+      { type: "superscript", children: [{ type: "text", text: power }] },
+      { type: "text", text: rest },
+    ],
+  });
+
+  test("is placed on the letters when it holds the whole number", () => {
+    for (const [base, power, rest, quote, letters] of [
+      ["Under 10", "25", " Bq", "10^25 Bq", "1025 Bq"],
+      ["Under 10", "– 15", " Bq", "10^-15", "10– 15"],
+      ["BW", "0,75", " kg", "BW^0,75", "BW0,75"],
+      ["From 10", "2", "–105 Bq", "10^2", "102"],
+    ] as const) {
+      expect(
+        locatePassages([raised(base, power, rest)], [{ quote }], "law"),
+      ).toMatchObject({ status: "located", spans: [{ quote: letters }] });
+    }
+  });
+
+  test("is refused when it holds only a part of it, or joins two", () => {
+    for (const [base, power, rest, quote] of [
+      ["Under 10", "25", " Bq", "10^2"],
+      ["Under 10", "25", " Bq", "10^"],
+      ["Under 10", "-15", " Bq", "10^-1"],
+      ["Under 10", "-15", " Bq", "10^-"],
+      ["Under 10", "2", " 5 Bq", "10^25"],
+      ["BW", "0,75", " kg", "BW^0"],
+      ["100 s", "-15", " Bq", "s^-"],
+    ] as const) {
+      expect(
+        locatePassages([raised(base, power, rest)], [{ quote }], "law"),
+      ).toMatchObject({ status: "rejected" });
+    }
+  });
+});

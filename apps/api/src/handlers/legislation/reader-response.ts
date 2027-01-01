@@ -52,6 +52,7 @@ import type {
   LegislationAmendmentPositiveEvidence,
   LegislationAmendmentStoredCoverage,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import type { InlineScriptReading } from "@/api/lib/legal-search/legislation-inline-script";
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import {
   otherGapsResponse,
@@ -733,7 +734,8 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
   documentUrl: nullableText(row.documentUrl, readerTextBytes.documentUrl),
 });
 
-type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema>;
+type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema> &
+  InlineScriptReading;
 type ReaderRow = Omit<
   Reader,
   "wordingCheck" | "createdAt" | "updatedAt" | "claimCutoff"
@@ -777,7 +779,8 @@ export const projectStatuteReader = (
   };
 };
 
-type HistoryItem = v.InferOutput<typeof provisionHistoryItemSchema>;
+type HistoryItem = v.InferOutput<typeof provisionHistoryItemSchema> &
+  InlineScriptReading;
 type FoundHistoryItem = v.InferOutput<typeof foundProvisionHistoryItemSchema>;
 type HistoryRow = (
   | Omit<FoundHistoryItem, "claimCutoff">
@@ -785,7 +788,7 @@ type HistoryRow = (
       v.InferOutput<typeof unavailableProvisionHistoryItemSchema>,
       "claimCutoff"
     >
-) & { claimCutoff: string | null };
+) & { claimCutoff: string | null } & InlineScriptReading;
 export const projectProvisionHistoryItem = (row: HistoryRow): HistoryItem =>
   row.status === "found"
     ? projectFoundProvisionHistoryItem(row)

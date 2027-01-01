@@ -17,19 +17,72 @@ import {
   selectionCopyText,
 } from "@stll/citations/quoted-copy";
 import type { SelectionCopyText } from "@stll/citations/quoted-copy";
+import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
 import { GAP_ELLIPSIS } from "@stll/legal-ast/text-gap";
 
 import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
+import { rangeOfSpan } from "@/components/legal-reader/annotations/selection-anchor";
+import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { parseDecisionDate } from "@/lib/decision-date";
 
 /** Chrome that must never leak into a quotation. */
 const QUOTE_CHROME_SELECTOR = "[data-reader-chrome], .reader-note-ref";
 const TEXT_GAP_SELECTOR = "[data-reader-gap]";
 
-const BLOCK_BOUNDARY_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote";
+const BLOCK_BOUNDARY_SELECTOR =
+  "p, h1, h2, h3, h4, h5, h6, li, blockquote, th, td";
 
-export const cleanSelectionText = (range: Range): string => {
+// Retain the selected script runs through formatting wrappers. Offsets for
+// saved annotations are measured separately on the untouched DOM.
+const selectedInlines = (root: Element): Inline[] => {
+  const inlines: Inline[] = [];
+  const visit = (parent: Element): void => {
+    for (const node of parent.childNodes) {
+      if (node instanceof Text) {
+        inlines.push({ type: "text", text: node.data });
+      } else if (node instanceof Element) {
+        switch (node.tagName) {
+          case "SUP":
+            inlines.push({
+              type: "superscript",
+              children: selectedInlines(node),
+              ...(node instanceof HTMLElement &&
+              node.dataset["scriptRole"] === "note-mark"
+                ? { role: "note-mark" as const }
+                : {}),
+            });
+            break;
+          case "A":
+            inlines.push({
+              type: "link",
+              href: node.getAttribute("href") ?? "",
+              children: selectedInlines(node),
+            });
+            break;
+          case "SUB":
+            inlines.push({
+              type: "subscript",
+              children: selectedInlines(node),
+            });
+            break;
+          case "BR":
+            inlines.push({ type: "line-break" });
+            break;
+          default:
+            visit(node);
+        }
+      }
+    }
+  };
+  visit(root);
+  return inlines;
+};
+
+export const cleanSelectionText = (
+  range: Range,
+  target: ReaderAnnotationTarget["type"] = "decision",
+): string => {
   const holder =
     range.startContainer.ownerDocument?.createElement("div") ?? null;
   if (holder === null) {
@@ -62,11 +115,34 @@ export const cleanSelectionText = (range: Range): string => {
   for (const block of holder.querySelectorAll(BLOCK_BOUNDARY_SELECTOR)) {
     block.append("\n");
   }
-  return holder.textContent
+  return flattenInlineText(
+    selectedInlines(holder),
+    target === "statute" ? "law" : "search",
+  )
     .replaceAll(/[^\S\n]+/gu, " ")
     .replaceAll(/ *\n */gu, "\n")
     .trim();
 };
+
+type SpansTextOptions = {
+  root: HTMLElement | null;
+  spans: readonly SelectionAnchor[];
+  target: ReaderAnnotationTarget["type"];
+};
+
+/**
+ * The words of a passage for whoever is handed it. A span's own quote is its
+ * anchor on the rendered letters, where a raised 25 after 10 is "1025"; it
+ * stands in only where the page no longer has the span's paragraph.
+ */
+export const spansText = ({ root, spans, target }: SpansTextOptions): string =>
+  spans
+    .map((span) => {
+      const range = root === null ? null : rangeOfSpan(root, span);
+      const text = range === null ? "" : cleanSelectionText(range, target);
+      return text === "" ? span.quote : text;
+    })
+    .join(" ");
 
 type ReaderPassage = {
   locator: string | null;

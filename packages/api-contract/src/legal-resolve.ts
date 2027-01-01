@@ -153,6 +153,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
   }),
   v.strictObject({
     kind: v.literal("provision"),
+    inlineScriptWarning: v.optional(v.string()),
     documentId: v.string(),
     eli: v.string(),
     country: v.string(),
@@ -295,13 +296,16 @@ export const legalResolveResponseSchema = v.variant("status", [
 ]);
 
 // Keep the published decision envelope stable. Only citation resolution
-// can return a provision with a publisher-stated wording limit.
+// can return a provision with a wording limit or an inline script warning.
 const [resolved, ...unresolved] = legalResolveResponseSchema.options;
 const [decision, provision] = legalResolveDocumentSchema.options;
 export const decisionResolveResponseSchema = v.variant("status", [
   v.strictObject({
     ...resolved.entries,
-    document: v.variant("kind", [decision, v.omit(provision, ["windowEnd"])]),
+    document: v.variant("kind", [
+      decision,
+      v.omit(provision, ["windowEnd", "inlineScriptWarning"]),
+    ]),
   }),
   ...unresolved,
 ]);

@@ -34,6 +34,7 @@ import { ReaderCopyMenu } from "@/components/legal-reader/annotations/reader-cop
 import {
   cleanSelectionText,
   readerTargetCitation,
+  spansText,
 } from "@/components/legal-reader/annotations/reader-copy-text.logic";
 import {
   readerAnnotationActivationAction,
@@ -187,6 +188,10 @@ export const AnnotationToolbar = ({
   const [copyOpen, setCopyOpen] = useState(false);
   // The bar copies the words selected in the reader while it is showing.
   const selectionCopy = useSelectionCopyControl({
+    nativeText: (range) =>
+      range.cloneContents().querySelector("sup, sub") === null
+        ? undefined
+        : cleanSelectionText(range, target.type),
     ownsSelection: (selection, root) =>
       barRef.current !== null &&
       root.contains(selection.anchorNode) &&
@@ -204,6 +209,9 @@ export const AnnotationToolbar = ({
   const locatorOf = useLatestCallback(
     (range: Range, root: HTMLElement, spans: readonly SelectionAnchor[]) =>
       readerSelectionLocator({ range, root, spans, target }),
+  );
+  const copyText = useLatestCallback((range: Range) =>
+    cleanSelectionText(range, target.type),
   );
   const writePassage = useLatestCallback(
     (dataTransfer: DataTransfer, quote: string) =>
@@ -350,7 +358,7 @@ export const AnnotationToolbar = ({
           setSelected(null);
           return;
         }
-        const cleanText = cleanSelectionText(range);
+        const cleanText = copyText(range);
         setSelected({
           cleanText: cleanText === "" ? text : cleanText,
           locator: locatorOf(range, root, spans),
@@ -465,7 +473,10 @@ export const AnnotationToolbar = ({
       ) {
         return;
       }
-      writePassage(event.dataTransfer, quote);
+      writePassage(
+        event.dataTransfer,
+        copyText(selection.getRangeAt(0)) || quote,
+      );
     };
     ownerDoc.addEventListener("selectionchange", onSelectionChange);
     ownerDoc.addEventListener("keydown", onKeyDown);
@@ -545,7 +556,11 @@ export const AnnotationToolbar = ({
       target.type === "decision" ? (target.name ?? target.court) : target.title;
     return {
       citation: cited === null ? uncitedName : inlineCitationText(cited),
-      quote: spans.map((span) => span.quote).join(" "),
+      quote: spansText({
+        root: scrollContainerRef.current,
+        spans,
+        target: target.type,
+      }),
     };
   };
   const passageAIActions = ({

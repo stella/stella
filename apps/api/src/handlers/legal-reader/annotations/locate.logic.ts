@@ -11,9 +11,18 @@
 import { panic } from "better-result";
 
 import { READER_ANNOTATION_QUOTE_MAX_LENGTH } from "@stll/api-contract/legal-reader-annotations";
-import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
+import {
+  readerAnchorInlinesOf,
+  readerAnchorPiecesOf,
+} from "@stll/legal-ast/case-law-reader";
 import { courtParagraphNumber } from "@stll/legal-ast/court-paragraph-number";
-import type { Block } from "@stll/legal-ast/document-ast";
+import { type Block, plainTextOf } from "@stll/legal-ast/document-ast";
+import {
+  inlineReading,
+  type PassageProjection,
+  renderedSpanOf,
+} from "@stll/legal-ast/passage-reading";
+import { cutsQuoteNumber } from "@stll/legal-ast/quote-locate";
 import {
   readerTextQuoteContext,
   readerTextQuoteOccurrences,
@@ -70,6 +79,8 @@ type LocateContext = {
   blocksByAnchor: ReadonlyMap<string, Block>;
   /** The note mark the served text prints before a block, by its anchor. */
   noteLabelsByAnchor: ReadonlyMap<string, string>;
+  /** How the caller's document text spells raised and lowered numbers. */
+  projection: PassageProjection;
 };
 
 type LocateOneResult =
@@ -104,6 +115,56 @@ const matchesIn = (blocks: readonly Block[], quote: string) =>
         piece,
       })),
     ),
+  );
+
+const RAISED_NUMBER = /\^[\p{Dash}+]?\p{Nd}+(?:[.,]\p{Nd}+)?/gu;
+
+/** Whether a border of a quote lies inside a power: "10^2" of "10^25". */
+const cutsPower = (text: string, border: number): boolean =>
+  cutsQuoteNumber(text, border) ||
+  [...text.matchAll(RAISED_NUMBER)].some(
+    ({ 0: power, index }) => index < border && border < index + power.length,
+  );
+
+const numbersOf = (text: string): string =>
+  Array.from(text.matchAll(/\p{Nd}+/gu), ([number]) => number).join(" ");
+
+/**
+ * Whether a found passage holds the numbers of the quote, whole: whitespace
+ * is no difference between two quotes, but "10^25" is not "10^2 5".
+ */
+const readsSameNumbers = (
+  text: string,
+  { startOffset, endOffset }: { startOffset: number; endOffset: number },
+  quote: string,
+): boolean =>
+  !cutsPower(text, startOffset) &&
+  !cutsPower(text, endOffset) &&
+  numbersOf(text.slice(startOffset, endOffset)) === numbersOf(quote);
+
+/**
+ * A quote as the document text spells it where that differs from the letters
+ * the reader renders: "10^25" for a raised 25 after 10. It is found in the
+ * text as it reads and placed on the letters.
+ */
+const readingMatches = (
+  blocks: readonly Block[],
+  quote: string,
+  projection: PassageProjection,
+) =>
+  blocks.flatMap((block) =>
+    readerAnchorInlinesOf(block).flatMap(({ anchorId, inlines }) => {
+      const reading = inlineReading(inlines, projection);
+      return reading === null
+        ? []
+        : readerTextQuoteOccurrences(reading.text, quote)
+            .filter((found) => readsSameNumbers(reading.text, found, quote))
+            .map((found) => ({
+              block,
+              occurrence: renderedSpanOf(reading, found),
+              piece: { anchorId, text: plainTextOf(inlines) },
+            }));
+    }),
   );
 
 /**
@@ -154,17 +215,21 @@ const servedNoteMatches = (
 };
 
 /**
- * The quote as the reader's text holds it, else as the served text prints it
- * with a paragraph number or a note mark in front.
+ * The quote as the reader's text holds it, else as the served text prints it:
+ * with its powers marked, or a paragraph number or a note mark in front.
  */
 const quoteMatches = (
   candidates: readonly Block[],
-  noteLabelsByAnchor: ReadonlyMap<string, string>,
+  { noteLabelsByAnchor, projection }: LocateContext,
   quote: string,
 ) => {
   const literal = matchesIn(candidates, quote);
   if (literal.length > 0) {
     return literal;
+  }
+  const read = readingMatches(candidates, quote, projection);
+  if (read.length > 0) {
+    return read;
   }
   const paragraph = servedParagraphMatches(candidates, quote);
   if (paragraph.length > 0) {
@@ -174,10 +239,11 @@ const quoteMatches = (
 };
 
 const locateOne = (
-  { blocks, blocksByAnchor, noteLabelsByAnchor }: LocateContext,
+  context: LocateContext,
   { anchor, quote }: AnnotationPassage,
   passageIndex: number,
 ): LocateOneResult => {
+  const { blocks, blocksByAnchor } = context;
   const block = anchor === undefined ? undefined : blocksByAnchor.get(anchor);
   if (anchor !== undefined && block === undefined) {
     return issue({
@@ -196,7 +262,7 @@ const locateOne = (
     });
   }
   const candidates = block === undefined ? blocks : [block];
-  const matches = quoteMatches(candidates, noteLabelsByAnchor, quote);
+  const matches = quoteMatches(candidates, context, quote);
   const [match, ...others] = matches;
   if (match === undefined) {
     return issue({
@@ -256,9 +322,11 @@ const locateOne = (
 export const locatePassages = (
   blocks: readonly Block[],
   passages: readonly AnnotationPassage[],
+  projection: PassageProjection = "search",
 ): LocatePassagesResult => {
   const context: LocateContext = {
     blocks,
+    projection,
     blocksByAnchor: new Map(
       blocks.map((block) => [block.anchorId, block] as const),
     ),

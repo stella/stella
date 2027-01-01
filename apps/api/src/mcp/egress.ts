@@ -6,6 +6,7 @@ import { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anony
 import { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { hasVisibleMoney } from "@/api/lib/billing/money-response";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import {
   servedWindowSize,
   statuteTextGapFields,
@@ -754,6 +755,7 @@ const compatFetchSubjectMetadata = (subject: McpCompatFetchSubject) => {
       return {
         kind: subject.kind,
         documentStatus: subject.documentStatus,
+        ...inlineScriptWarning(subject),
         wordingCheck: subject.wordingCheck,
       };
     default:

@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import { pushEach } from "@stll/collections";
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
-import { blockText, placeGaps } from "@stll/legal-ast/text-gap";
+import { lawBlockText, placeGaps } from "@stll/legal-ast/text-gap";
 import type { PlacedGap } from "@stll/legal-ast/text-gap";
 import {
   corpusTokens,
@@ -12,6 +12,7 @@ import {
 } from "@stll/legal-morphology/corpus-tokens";
 import { documentTermMatcher } from "@stll/legal-morphology/term-matcher";
 import { createSha256 } from "@stll/sha256/bun";
+import { numericIndicesWithOffsets } from "@stll/text-normalize";
 
 import {
   servedBlockText,
@@ -95,8 +96,11 @@ const phraseHits = (
   phrase: readonly string[],
   termOf: (token: string) => string,
 ): PhraseHits | null => {
-  const spans = corpusTokenSpans(block.plainText);
-  const { gaps } = placeGaps(normalizeCorpusText(block.plainText), [block]);
+  const { text } = lawBlockText(block);
+  const normalized = normalizeCorpusText(text);
+  const folded = numericIndicesWithOffsets(normalized);
+  const spans = corpusTokenSpans(folded.text);
+  const { gaps } = placeGaps(normalized, [block]);
   const terms = spans.map(({ value }) => termOf(value));
   let first: PhraseHits | null = null;
   let count = 0;
@@ -104,9 +108,12 @@ const phraseHits = (
     if (!phrase.every((term, offset) => terms[index + offset] === term)) {
       continue;
     }
-    const start = spans[index]?.start ?? panic("A hit starts on a token");
-    const end =
+    const foldedStart = spans[index]?.start ?? panic("A hit starts on a token");
+    const foldedEnd =
       spans[index + phrase.length - 1]?.end ?? panic("A hit ends on a token");
+    // Snippets and gap locations still address the printed characters.
+    const start = folded.original(foldedStart);
+    const end = folded.original(foldedEnd - 1) + 1;
     if (gaps.some(({ at }) => at >= start && at < end)) {
       continue;
     }
@@ -143,7 +150,9 @@ const snippetAround = ({
   end: number;
   start: number;
 }): Snippet => {
-  const marked = placeGaps(normalizeCorpusText(block.plainText), [block]);
+  const marked = placeGaps(normalizeCorpusText(lawBlockText(block).text), [
+    block,
+  ]);
   const normalized = marked.text;
   let from = Math.max(0, start - Math.floor(chars / 3));
   let to = Math.min(normalized.length, from + chars);
@@ -232,7 +241,9 @@ export const searchStatuteProvisions = ({
   snippetChars,
 }: SearchStatuteProvisionsOptions): StatuteProvisionSearch => {
   const termOf = documentTermMatcher(language);
-  const phrase = corpusTokens(query).map(termOf);
+  const phrase = corpusTokens(
+    numericIndicesWithOffsets(normalizeCorpusText(query)).text,
+  ).map(termOf);
   if (phrase.length === 0) {
     return panic("A statute query must carry a word");
   }
@@ -291,12 +302,12 @@ export const searchStatuteProvisions = ({
   const elsewhere: PlacedGap[] = [];
   for (const block of blocks) {
     if (shownHeadings.has(block)) {
-      pushEach(here, blockText(block).gaps);
+      pushEach(here, lawBlockText(block).gaps);
       continue;
     }
     const snippet = snippets.get(block);
     if (snippet === undefined) {
-      pushEach(elsewhere, blockText(block).gaps);
+      pushEach(elsewhere, lawBlockText(block).gaps);
     } else {
       pushEach(here, snippet.here);
       pushEach(elsewhere, snippet.elsewhere);

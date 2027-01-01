@@ -116,11 +116,13 @@ const courtNumbersOf = (blocks: readonly Block[]): ReadonlySet<number> =>
  * "paragraph 2". A heading is never labelled as a paragraph.
  */
 const blockLabel = ({
+  text,
   block,
   number,
   courtNumbers,
 }: {
   block: Block;
+  text: string;
   number: number | null;
   courtNumbers: ReadonlySet<number>;
 }): string | null => {
@@ -128,7 +130,7 @@ const blockLabel = ({
     return String(number);
   }
   const printed =
-    block.type === "paragraph" ? printedParagraphLabel(block.plainText) : null;
+    block.type === "paragraph" ? printedParagraphLabel(text) : null;
   if (printed === null) {
     return null;
   }
@@ -172,7 +174,7 @@ export const locateDecisionBlocks = (
         paths.get(block.anchorId) ??
         panic("Every AST anchor has a heading path")
       ).map(({ title }) => title),
-      label: blockLabel({ block, number, courtNumbers }),
+      label: blockLabel({ block, number, courtNumbers, text: blockText }),
     });
   }
   return located;

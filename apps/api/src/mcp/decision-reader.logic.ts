@@ -11,6 +11,7 @@ import {
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
 
 import type { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 import { LIMITS } from "@/api/lib/limits";
 import {
   decodePaginationCursor,
@@ -89,7 +90,8 @@ export const selectReaderWindow = ({
     return { status: "not_found" as const, missing: resolved.missing };
   }
   const byAnchor = new Map(primary.map((block) => [block.anchorId, block]));
-  const nonEmpty = primary.filter((block) => block.plainText.length > 0);
+  const project = corpusBlockTextProjection(primary);
+  const nonEmpty = primary.filter((block) => project(block).length > 0);
   const selected =
     resolved === null
       ? nonEmpty.slice(0, DEFAULT_WINDOW_BLOCKS)
@@ -100,7 +102,7 @@ export const selectReaderWindow = ({
         );
   if (
     paragraphs !== undefined &&
-    selected.reduce((count, block) => count + block.plainText.length, 0) >
+    selected.reduce((count, block) => count + project(block).length, 0) >
       READER_OPEN_TEXT_CHARS
   ) {
     return { status: "too_large" as const };
@@ -116,14 +118,14 @@ export const selectReaderWindow = ({
       return [];
     }
     const bounds = resolveTextWindowBounds({
-      text: block.plainText,
+      text: project(block),
       offset: 0,
       size: remaining,
     });
     const text =
-      bounds.end > remaining ? "" : block.plainText.slice(0, bounds.end);
+      bounds.end > remaining ? "" : project(block).slice(0, bounds.end);
     remaining -= text.length;
-    truncated ||= text.length < block.plainText.length;
+    truncated ||= text.length < project(block).length;
     return [
       {
         anchorId: block.anchorId,
@@ -135,20 +137,22 @@ export const selectReaderWindow = ({
   return { status: "selected" as const, window, truncated };
 };
 
-export const readerOutline = (ast: DocumentAst) =>
-  documentParts(ast)
+export const readerOutline = (ast: DocumentAst) => {
+  const project = corpusBlockTextProjection(ast.blocks);
+  return documentParts(ast)
     .primary.flatMap((block) =>
       block.type === "heading"
         ? [
             {
               anchorId: block.anchorId,
-              title: block.plainText.slice(0, 80),
+              title: project(block).slice(0, 80),
               level: block.level,
             },
           ]
         : [],
     )
     .slice(0, READER_OUTLINE_ENTRIES);
+};
 
 /** Pack complete values, accounting for JSON escaping; an indivisible oversized block is an explicit refusal. */
 export const packReaderPage = <T>(items: readonly T[], offset: number) => {

@@ -12,6 +12,7 @@ import {
   tableCellPieceId,
 } from "./document-ast.js";
 import { withDesignatorHeadingLevels } from "./heading-designator-levels.js";
+import type { Inline } from "./inline.js";
 import type { ReaderTextPiece } from "./reader-text-quote.js";
 import { leadingSourceContentsBlockIds } from "./source-contents.js";
 
@@ -25,30 +26,25 @@ export const parseCaseLawDecisionAst = (raw: unknown): DocumentAst | null => {
 type ReaderAnchorPiece = { anchorId: string; text: string };
 
 /**
- * The anchored pieces a reader selection can land in, each with the text
- * its offsets index. A table is anchored per cell, an image not at all.
+ * The anchored runs of a block, one per place a selection can land in. A
+ * table is anchored per cell, an image not at all.
  */
-export const readerAnchorPiecesOf = (block: Block): ReaderTextPiece[] => {
+export const readerAnchorInlinesOf = (
+  block: Block,
+): { anchorId: string; inlines: readonly Inline[] }[] => {
   switch (block.type) {
     case "heading":
     case "paragraph":
-      return [
-        {
-          kind: "body",
-          anchorId: block.anchorId,
-          text: plainTextOf(block.inlines),
-        },
-      ];
+      return [{ anchorId: block.anchorId, inlines: block.inlines }];
     case "table":
       return block.rows.flatMap((row, rowIndex) =>
-        row.map((cell, columnIndex) => ({
-          kind: "body" as const,
+        row.map(({ inlines }, columnIndex) => ({
           anchorId: tableCellPieceId({
             blockId: block.id,
             columnIndex,
             rowIndex,
           }),
-          text: plainTextOf(cell.inlines),
+          inlines,
         })),
       );
     case "image":
@@ -58,6 +54,17 @@ export const readerAnchorPiecesOf = (block: Block): ReaderTextPiece[] => {
       return panic(`Unhandled block type: ${String(block)}`);
   }
 };
+
+/**
+ * The anchored pieces a reader selection can land in, each with the text
+ * its offsets index.
+ */
+export const readerAnchorPiecesOf = (block: Block): ReaderTextPiece[] =>
+  readerAnchorInlinesOf(block).map(({ anchorId, inlines }) => ({
+    kind: "body",
+    anchorId,
+    text: plainTextOf(inlines),
+  }));
 
 const FULLTEXT_PARAGRAPH_PREFIX = "fulltext:";
 
@@ -185,8 +192,8 @@ export const separateOpinionStartAnchorId = (
 /**
  * The pieces of a decision's AST the reader shows and lets someone select.
  * The reader's check before Explain and every server read of a decision for
- * Explain or for a mark use this one list, so the server never accepts or
- * cites text the reader hides.
+ * Explain or for a mark use the pieces of these same blocks, so the server
+ * never accepts or cites text the reader hides.
  */
 export const visibleReaderAnchorPiecesOf = (
   ast: DocumentAst | null,

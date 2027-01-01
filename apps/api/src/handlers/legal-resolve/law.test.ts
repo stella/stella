@@ -181,6 +181,7 @@ describe("law citation resolution", () => {
           "versionValidFrom",
           "versionValidTo",
           "wordingCheck",
+          "inlineScriptWarning",
           "versionStatus",
           "inForce",
           "documentStatus",
@@ -198,6 +199,8 @@ describe("law citation resolution", () => {
         versionValidFrom: null,
         versionValidTo: null,
         wordingCheck: "date_unchecked",
+        inlineScriptWarning:
+          "powers and indices may be missing in this text; check the official text",
         versionStatus: "date_unchecked",
       },
     });

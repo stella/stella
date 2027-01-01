@@ -510,6 +510,26 @@ describe("withProvisionRanges", () => {
   });
 });
 
+test("statute labels and ranges keep the raised letter while decision headings stay rendered", () => {
+  const block: HeadingBlock = {
+    ...heading({ anchorId: "par-5a", level: 2, lines: ["§ 5a"] }),
+    inlines: [
+      ...inlineText("§ 5"),
+      { type: "superscript", children: inlineText("a") },
+    ],
+  };
+  expect(provisionHeadingLine(block)).toEqual({ index: 0, text: "§ 5^a" });
+  for (const numbering of ["plain", "raised"] as const) {
+    const outline = statuteOutlineFromHeadings(
+      [heading({ anchorId: "part", level: 1, lines: ["Part I"] }), block],
+      numbering,
+    );
+    expect(outline.at(1)?.label).toBe("§ 5^a");
+    expect(outline.at(0)?.meta).toBe("§ 5^a");
+  }
+  expect(decisionOutlineFromBlocks([block]).at(0)?.label).toBe("§ 5a");
+});
+
 test("an outline keeps a raised article number apart from the number it follows", () => {
   const block: HeadingBlock = {
     type: "heading",

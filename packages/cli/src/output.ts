@@ -75,6 +75,7 @@ export type RenderPlan =
   | { kind: "composite"; payload: unknown; view: CompositeView }
   | {
       kind: "windowed-text";
+      inlineScriptWarning?: string;
       text: string;
       nextCursor: string | null;
       url?: string | null;
@@ -274,8 +275,12 @@ export const buildRenderPlan = ({
       containerPath === "" ? payload : valueAtPath(payload, containerPath);
     const url = fieldOf(container, "url");
     const sourceUrl = fieldOf(container, "source_url");
+    const inlineScriptWarning = fieldOf(container, "inlineScriptWarning");
     return {
       kind: "windowed-text",
+      ...(typeof inlineScriptWarning === "string"
+        ? { inlineScriptWarning }
+        : {}),
       ...(typeof url === "string" || url === null ? { url } : {}),
       ...(typeof sourceUrl === "string" ? { source_url: sourceUrl } : {}),
       text,
@@ -714,6 +719,17 @@ export type Writers = {
   stderr: (text: string) => void;
 };
 
+const writeStatuteWarnings = (writers: Writers, items: readonly unknown[]) => {
+  // A table takes its columns from the first hit and can truncate a warning.
+  for (const item of items) {
+    const warning = asString(fieldOf(item, "inlineScriptWarning"));
+    const eli = asString(fieldOf(item, "eli"));
+    if (warning !== null && eli !== null) {
+      writers.stderr(`${eli}: ${warning}\n`);
+    }
+  }
+};
+
 /** A stopped page says so on stderr; `--all` states its last page's stop once. */
 const writeStop = (
   writers: Writers,
@@ -750,19 +766,19 @@ export const renderResult = ({
   }
 
   if (plan.kind === "windowed-text") {
+    const { kind: _kind, nextCursor, ...window } = plan;
     const textResult = {
-      text: plan.text,
-      ...(allActive && plan.nextCursor !== null
-        ? { nextCursor: plan.nextCursor }
-        : {}),
-      ...(plan.url === undefined ? {} : { url: plan.url }),
-      ...(plan.source_url === undefined ? {} : { source_url: plan.source_url }),
+      ...window,
+      ...(allActive && nextCursor !== null ? { nextCursor } : {}),
     };
     if (format === "json") {
       writers.stdout(`${JSON.stringify(textResult, null, 2)}\n`);
     } else if (format === "jsonl") {
       writers.stdout(jsonlLine(textResult));
     } else {
+      if (plan.inlineScriptWarning !== undefined) {
+        writers.stderr(`${plan.inlineScriptWarning}\n`);
+      }
       writers.stdout(plan.text.endsWith("\n") ? plan.text : `${plan.text}\n`);
     }
     if (!allActive && plan.nextCursor !== null) {
@@ -829,6 +845,7 @@ export const renderResult = ({
       writers.stdout(jsonlLine(item));
     }
   } else {
+    writeStatuteWarnings(writers, plan.items);
     writers.stdout(
       `${renderTable({ items: plan.items, columns: plan.columns, end: plan.end, width })}\n`,
     );

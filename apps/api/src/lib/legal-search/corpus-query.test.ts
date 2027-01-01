@@ -1629,3 +1629,9 @@ describe("words typed in spaced letters", () => {
     );
   });
 });
+
+test("signed superscripts and caret powers share search tokens", () => {
+  for (const query of ["10⁻²", "10^−2", "10^–2"]) {
+    expect(corpusFreeTextClause(query)).toBe(corpusFreeTextClause("10^-2"));
+  }
+});

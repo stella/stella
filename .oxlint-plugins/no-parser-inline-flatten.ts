@@ -1,3 +1,5 @@
+import type { ESTree, Plugin } from "@oxlint/plugins";
+
 // Parser helpers that accept Inline arrays and return text delegate to the
 // legal-ast projection owner. Reading leaf text in such a helper loses numeric
 // superscript boundaries. Detects declared string/string[] returns, imported
@@ -6,14 +8,21 @@
 // returns, local type aliases and opaque helper calls are outside this
 // syntactic guard. Inline tree transforms and source DOM text readers, in the
 // same helper or not, retain their separate contracts.
-import type { Plugin } from "@oxlint/plugins";
-
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
+  filenameForContext,
   getPropertyName,
   isAstNode,
   isIdentifier,
   memberPropertyName,
+  resolveImportedExpressionForEnforcement,
 } from "./utils.ts";
+
+const RAW_PROJECTIONS = new Set([
+  "plainTextOf",
+  "blockText",
+  "flattenInlineText",
+]);
 
 const unwrapType = (value: unknown) => {
   let node = isAstNode(value) ? value : null;
@@ -33,13 +42,34 @@ export default {
     "no-parser-inline-flatten": {
       meta: {
         type: "problem",
-        schema: [],
+        schema: [
+          {
+            type: "object",
+            properties: { delivery: { type: "boolean" } },
+            additionalProperties: false,
+          },
+        ],
         messages: {
+          delivery:
+            "Serve law and decision text through lawBlockText or corpusBlockTextProjection so script boundaries survive.",
           projection:
             "Project inline text through flattenInlineText from @stll/legal-ast/inline; use plainTextOf only for renderer offsets and cuts.",
         },
       },
       createOnce(context) {
+        let delivery = false;
+        const reportDelivery = (node: ESTree.Node) => {
+          if (
+            delivery &&
+            guardEnforcesLine({
+              guard: "corpus-text-delivery",
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            })
+          ) {
+            context.report({ node, messageId: "delivery" });
+          }
+        };
         const inlineNames = new Set<string>();
         const projections: boolean[] = [];
         // Names bound to the projection's Inline arrays and to their nodes.
@@ -145,12 +175,29 @@ export default {
         };
         return {
           Program() {
+            const options = context.options.at(0);
+            delivery =
+              typeof options === "object" &&
+              options !== null &&
+              "delivery" in options &&
+              options.delivery === true;
             inlineNames.clear();
             projections.length = 0;
             arrays.clear();
             nodes.clear();
           },
+          Property(node) {
+            if (
+              node.parent.type === "ObjectPattern" &&
+              getPropertyName(node.key) === "plainText"
+            ) {
+              reportDelivery(node);
+            }
+          },
           ImportSpecifier(node) {
+            if (RAW_PROJECTIONS.has(getPropertyName(node.imported) ?? "")) {
+              reportDelivery(node);
+            }
             if (getPropertyName(node.imported) === "Inline") {
               inlineNames.add(node.local.name);
             }
@@ -193,9 +240,19 @@ export default {
             }
           },
           MemberExpression(node) {
+            const property = memberPropertyName(node);
+            if (
+              (property === "plainText" &&
+                memberPropertyName(node.parent) !== "length") ||
+              (delivery &&
+                RAW_PROJECTIONS.has(property ?? "") &&
+                resolveImportedExpressionForEnforcement(context, node) !== null)
+            ) {
+              reportDelivery(node);
+            }
             if (
               projections.includes(true) &&
-              memberPropertyName(node) === "text" &&
+              property === "text" &&
               isInlineNode(node.object)
             ) {
               context.report({ node, messageId: "projection" });

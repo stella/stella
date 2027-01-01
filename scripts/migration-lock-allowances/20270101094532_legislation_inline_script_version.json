@@ -1,0 +1,4 @@
+{
+  "add-column": "Nullable smallint without a default needs no scan or rewrite. Lock acquisition is bounded by 1s and each statement by 5s.",
+  "create-trigger": "Installing the row trigger only changes the catalog. Existing rows remain unknown and lock acquisition is bounded by 1s."
+}

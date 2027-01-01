@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { raisedDigits } from "@stll/legal-ast/provision-numbering";
 import { textGapInline } from "@stll/legal-ast/text-gap";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   decodeStatuteQueryCursor,
@@ -25,6 +28,35 @@ const search = (
   });
 
 describe("searchStatuteProvisions", () => {
+  test("printed numeric indices remain searchable as printed and with a caret", async () => {
+    await assertProperty(
+      "printed numeric indices remain searchable as printed and with a caret",
+      fc.property(
+        fc.oneof(fc.constant(10), fc.constant(505), fc.nat(9999)),
+        fc.constantFrom("", "-", "+"),
+        fc.integer({ min: 0, max: 999 }),
+        (base, sign, power) => {
+          const printed = `${base}${sign.replace("-", "⁻").replace("+", "⁺")}${raisedDigits(String(power))}`;
+          const plainText = `Limit ${printed} Bq`;
+          const blocks: Block[] = [
+            {
+              type: "paragraph",
+              id: "p1",
+              anchorId: "p1",
+              plainText,
+              inlines: [{ type: "text", text: plainText }],
+            },
+          ];
+          for (const query of [printed, `${base}^${sign}${power}`]) {
+            const found = search(query, { blocks });
+            expect(found.hitCount).toBe(1);
+            expect(found.provisions.at(0)?.snippet).toBe(plainText);
+          }
+        },
+      ),
+    );
+  });
+
   test("an inflected phrase finds the general rule and each company form's own rule, with the title each sits in", () => {
     const found = search("finanční asistenci");
     expect(found.provisions.map(({ anchor }) => anchor)).toEqual([

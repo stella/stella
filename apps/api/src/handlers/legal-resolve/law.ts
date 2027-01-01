@@ -85,6 +85,7 @@ import {
   undeterminedWordingMiss,
   wordingBasis,
 } from "@/api/lib/legal-search/legal-answer-basis";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import { versionStandingOn } from "@/api/lib/legal-search/legislation-validity-window";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
 import { servedText } from "@/api/lib/legal-search/statute-text-gaps";
@@ -996,6 +997,7 @@ const createLawResolver =
             preview.url ??
             panic("Resolved public-law provision has no reader URL"),
           ...recordedWindow(document, legalDay),
+          ...inlineScriptWarning(document),
           // Clients of an earlier release draw this text as it is, so it
           // states its gaps itself.
           blocks: preview.blocks.map(({ gaps = [], text, ...block }) => ({

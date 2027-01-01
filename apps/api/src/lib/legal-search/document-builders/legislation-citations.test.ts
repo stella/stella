@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { plainTextOf } from "@stll/legal-ast/document-ast";
-import type { Inline, InlineLegislationTarget } from "@stll/legal-ast/inline";
+import type {
+  Inline,
+  InlineLegislationTarget,
+  InlineSubscript,
+  InlineSuperscript,
+} from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -22,6 +27,18 @@ const act = (
   year,
   number,
   ...(date === undefined ? {} : { appliedVersion: { date } }),
+});
+
+test("citation assembly retains every script field", () => {
+  const scripts = [
+    {
+      type: "superscript",
+      role: "note-mark",
+      children: [{ type: "text", text: "3" }],
+    },
+    { type: "subscript", children: [{ type: "text", text: "2" }] },
+  ] satisfies [Required<InlineSuperscript>, Required<InlineSubscript>];
+  expect(withLegislationCitations(scripts)).toEqual(scripts);
 });
 
 describe("printed act designations", () => {

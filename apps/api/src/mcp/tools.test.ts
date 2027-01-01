@@ -987,6 +987,9 @@ const createStatuteAst = () => ({
   version: 1,
 });
 
+const LEGACY_SCRIPT_WARNING =
+  "powers and indices may be missing in this text; check the official text";
+
 /** One consolidation as the public statute read projects it. */
 const createStatuteReadResult = ({
   allowsDerivedAi = true,
@@ -6857,6 +6860,7 @@ describe("OpenAI-compatible MCP tools", () => {
             resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
             score: 1.5,
             snippet: "nahrada skody",
+            inlineScriptWarning: LEGACY_SCRIPT_WARNING,
             status: "unknown",
             title: STATUTE_TITLE,
           },
@@ -7057,6 +7061,7 @@ describe("OpenAI-compatible MCP tools", () => {
         url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2014-01-01`,
         source_url: "https://example.test/89-2012",
         charCount: expectedText.length,
+        inlineScriptWarning: LEGACY_SCRIPT_WARNING,
         country: "CZE",
         documentId: STATUTE_ID,
         documentType: "act",
@@ -7940,6 +7945,34 @@ describe("OpenAI-compatible MCP tools", () => {
         }),
       );
 
+    test("every law text carries the note until the stored reading can be read", async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        status: "current",
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      const request = { eli: STATUTE_ELI, anchor: PROVISION_ANCHOR };
+      const { statute } = asTestRaw<{ statute: StatedText }>(
+        await call("read_statute", { eli: STATUTE_ELI }),
+      );
+      const query = asTestRaw<{ statute: StatedText }>(
+        await call("read_statute", { eli: STATUTE_ELI, query: "fee" }),
+      );
+      const { items } = asTestRaw<{ items: StatedText[] }>(
+        await call("read_statute_provisions", { items: [request] }),
+      );
+      const { metadata } = asTestRaw<{ metadata: StatedText }>(
+        await call("fetch", { id: `statute:${STATUTE_ELI}` }),
+      );
+      expect(items).toHaveLength(1);
+      for (const result of [statute, query.statute, ...items, metadata]) {
+        expect(result).toHaveProperty(
+          "inlineScriptWarning",
+          LEGACY_SCRIPT_WARNING,
+        );
+      }
+    });
+
     test("read_statute marks each place in the window that holds it and counts the rest", async () => {
       const pages: StatedText[] = [];
       let cursor: string | undefined;
@@ -8087,6 +8120,12 @@ describe("OpenAI-compatible MCP tools", () => {
         }),
       );
 
+      for (const item of items) {
+        expect(item).toHaveProperty(
+          "inlineScriptWarning",
+          LEGACY_SCRIPT_WARNING,
+        );
+      }
       expect(
         items.map(({ text, textComplete, textGaps }) => ({
           text,
@@ -8117,38 +8156,52 @@ describe("OpenAI-compatible MCP tools", () => {
       ]);
     });
 
-    test("search_legislation passes a bare sign in an excerpt through unchanged", async () => {
+    test("search_legislation keeps stored snippets and warns even without a headline", async () => {
       searchLegislationHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
         pageReach: SEARCH_PAGE_REACH.REACHED,
-        items: [
-          {
-            documentId: STATUTE_ID,
-            effectiveDate: "2014-01-01",
-            wordingCheck: "dated_wording",
-            versionValidFrom: "2014-01-01",
-            versionValidTo: null,
-            eli: STATUTE_ELI,
-            country: "CZE",
-            documentType: "act",
-            headline: `the <mark>fee</mark> is ${OBJECT_SIGN} a day`,
-            language: "cs",
-            match: { type: LEGISLATION_SEARCH_MATCH_TYPES[0] },
-            score: 1.5,
-            slug: "89-2012-sb-obcansky-zakonik",
-            sourceUrl: "https://example.test/89-2012",
-            status: "in_force",
-            title: STATUTE_TITLE,
-          },
-        ],
+        items: (
+          [
+            { headline: "Čl. 18^3a <mark>fee</mark>" },
+            { headline: "Čl. 183a <mark>fee</mark>" },
+            { headline: null },
+            { headline: `the <mark>fee</mark> is ${OBJECT_SIGN} a day` },
+          ] as const
+        ).map((reading) => ({
+          ...reading,
+          documentId: STATUTE_ID,
+          effectiveDate: "2014-01-01",
+          wordingCheck: "dated_wording",
+          versionValidFrom: "2014-01-01",
+          versionValidTo: null,
+          eli: STATUTE_ELI,
+          country: "CZE",
+          documentType: "act",
+          language: "cs",
+          match: { type: LEGISLATION_SEARCH_MATCH_TYPES[0] },
+          score: 1.5,
+          slug: "89-2012-sb-obcansky-zakonik",
+          sourceUrl: "https://example.test/89-2012",
+          status: "in_force",
+          title: STATUTE_TITLE,
+        })),
         nextCursor: null,
         total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
       });
 
-      const { results } = asTestRaw<{ results: { snippet: string }[] }>(
+      const { results } = asTestRaw<{ results: { snippet: string | null }[] }>(
         await call("search_legislation", { country: "CZE", query: "fee" }),
       );
+      for (const hit of results) {
+        expect(hit).toHaveProperty(
+          "inlineScriptWarning",
+          LEGACY_SCRIPT_WARNING,
+        );
+      }
       expect(results.map(({ snippet }) => snippet)).toEqual([
+        "Čl. 18^3a fee",
+        "Čl. 183a fee",
+        null,
         `the fee is ${OBJECT_SIGN} a day`,
       ]);
     });
@@ -9605,6 +9658,7 @@ describe("OpenAI-compatible MCP tools", () => {
           resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
           status: "found",
           text: "\u00a7 1729 as amended",
+          inlineScriptWarning: LEGACY_SCRIPT_WARNING,
           governingText: [],
           nextTextCursor: null,
           truncated: false,
@@ -9621,6 +9675,7 @@ describe("OpenAI-compatible MCP tools", () => {
           resourceName: `stella://resource/legislation_document/id=${STATUTE_PRIOR_ID}`,
           status: "found",
           text: "\u00a7 1729 as enacted",
+          inlineScriptWarning: LEGACY_SCRIPT_WARNING,
           governingText: [],
           truncated: false,
           versionValidFrom: "2012-03-22",
@@ -9748,6 +9803,7 @@ describe("OpenAI-compatible MCP tools", () => {
           resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
           status: "found",
           text: "\u00a7 1729 as amended",
+          inlineScriptWarning: LEGACY_SCRIPT_WARNING,
           governingText: [],
           truncated: false,
           versionValidFrom: "2014-01-01",

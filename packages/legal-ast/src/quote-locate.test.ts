@@ -112,3 +112,53 @@ describe("quote offsets", () => {
     expect(locateQuote("paid on time", "not paid on time")).toBeNull();
   });
 });
+
+test("a signed index locates the original glyphs without losing its sign", () => {
+  for (const power of ["10⁻²", "10^−2", "10^―2", "10^﹣2", "10^－2"]) {
+    expect(locateQuote(`a ${power} Bq`, "10^-2")).toEqual({
+      start: 2,
+      end: 2 + power.length,
+    });
+    expect(locateQuote(power, "10^2")).toBeNull();
+    expect(locateQuote(power, "10-2")).toBeNull();
+  }
+});
+
+test("a quote cannot stop inside a signed power", () => {
+  for (const power of ["10⁻²", "10^-2", "10^+𝟚"]) {
+    expect(locateQuote(`Limit je ${power} Bq.`, "Limit je 10")).toBeNull();
+  }
+});
+
+test("a power is quoted with a space after its sign", () => {
+  for (const [text, quotes] of [
+    ["10^-6", ["10^-6", "10^- 6", "10^–\u00A06", "10⁻⁶"]],
+    ["s^-1", ["s^-1", "s^–1"]],
+    ["(m · s)^-2", ["(m · s)^−2"]],
+    ["(v/90)^3,5", ["(v/90)^3,5"]],
+  ] as const) {
+    for (const quote of quotes) {
+      expect(locateQuote(`je ${text} Bq`, quote)).toEqual({
+        start: 3,
+        end: 3 + text.length,
+      });
+    }
+  }
+  // As with every power of a number, the bare digits are another number.
+  for (const quote of ["10-6", "10- 6", "106", "10^6"]) {
+    expect(locateQuote("je 10^-6 Bq", quote)).toBeNull();
+  }
+  // A charge is not the sign of the number after it.
+  expect(locateQuote("NO3^- 6 mg", "6 mg")).toEqual({ start: 6, end: 10 });
+});
+
+test("a quoted power is not found where the text prints none", () => {
+  for (const [text, quote] of [
+    ["výše (1 + r)-1 celkem", "(1 + r)^-1"],
+    ["podle přílohy A-1 zákona", "přílohy A^-1 zákona"],
+    ["podle písm. a) 3,5 % ceny", "písm. a) ^3,5 % ceny"],
+    ["sazba x 2,5 procenta", "sazba x ^2,5 procenta"],
+  ] as const) {
+    expect(locateQuote(text, quote)).toBeNull();
+  }
+});

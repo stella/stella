@@ -21,3 +21,11 @@ describe("numeric superscript indices", () => {
     expect(normalizeNumericIndices("m² a x³")).toBe("m² a x³");
   });
 });
+
+test("normalizes the sign only inside numeric indices", () => {
+  for (const dash of "-‐‑‒–—―−﹣－⁻") {
+    expect(normalizeNumericIndices(`10^${dash}2`)).toBe("10^-2");
+    expect(normalizeNumericIndices(`10${dash}2`)).toBe(`10${dash}2`);
+  }
+  expect(normalizeNumericIndices("10⁻² 10⁺²²")).toBe("10^-2 10^+22");
+});

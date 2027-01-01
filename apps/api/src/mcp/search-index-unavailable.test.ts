@@ -746,7 +746,11 @@ describe("public corpus statement budgets", () => {
           resolveAnnotationTarget: async () => ({
             status: "available",
             readBlocks: async () => ({ type: "no-blocks" }),
-            readTextPieces: async () => ({ type: "pieces", pieces: [] }),
+            readTextPieces: async () => ({
+              type: "pieces",
+              pieces: [],
+              blocks: [],
+            }),
             resolveHeldAnchors: async () => new Map(),
           }),
         },

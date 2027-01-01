@@ -14,7 +14,7 @@
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import type { TextGap } from "@stll/legal-ast/inline";
-import { blockText, textWithGapMarkers } from "@stll/legal-ast/text-gap";
+import { lawBlockText, textWithGapMarkers } from "@stll/legal-ast/text-gap";
 import type {
   GapInText,
   PlacedGap,
@@ -47,7 +47,7 @@ export const storedExcerpt = (quoted: string): string =>
 
 /** One block's wording for a model, its gaps marked. */
 export const servedBlockText = (block: Block): string =>
-  servedText(blockText(block));
+  servedText(lawBlockText(block));
 
 /**
  * The same two counts `statuteTextGapFields` states, for a prompt that prints

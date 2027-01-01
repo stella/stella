@@ -936,6 +936,7 @@ export const readCompatStatute = async ({
     return unavailable;
   }
   const storedText = toPlainCorpusText({
+    projection: "law",
     blocks: hasReadableAst(document.documentAst)
       ? document.documentAst.blocks
       : null,
@@ -972,6 +973,7 @@ export const readCompatStatute = async ({
     type: "read",
     subject: {
       kind: "statute",
+      inlineScriptVersion: document.inlineScriptVersion,
       documentStatus: document.status,
       wordingCheck: document.wordingCheck,
       gaps: whole.gaps,

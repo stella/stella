@@ -9,7 +9,10 @@
  * words alone.
  */
 
-import { readerTextQuoteContext } from "@stll/legal-ast/reader-text-quote";
+import {
+  readerTextQuoteContext,
+  readerTextQuoteKey,
+} from "@stll/legal-ast/reader-text-quote";
 import type { ReaderTextQuoteSelector } from "@stll/legal-ast/reader-text-quote";
 
 const READER_CHROME_ATTRIBUTE = "data-reader-chrome";
@@ -92,27 +95,32 @@ const isChrome = (node: Node): boolean => {
 };
 
 /** Text and explicit line breaks share the renderer's UTF-16 offset axis. */
-const blockWords = (root: Node): string => {
+const wordNodes = (root: Node): { node: Node; words: string }[] => {
   const walker = root.ownerDocument?.createTreeWalker(
     root,
     NodeFilter.SHOW_ALL,
   );
   if (walker === undefined) {
-    return "";
+    return [];
   }
-  const words: string[] = [];
+  const nodes: { node: Node; words: string }[] = [];
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     if (isChrome(node)) {
       continue;
     }
     if (node instanceof Text) {
-      words.push(node.data);
+      nodes.push({ node, words: node.data });
     } else if (node instanceof Element && node.tagName === "BR") {
-      words.push("\n");
+      nodes.push({ node, words: "\n" });
     }
   }
-  return words.join("");
+  return nodes;
 };
+
+const blockWords = (root: Node): string =>
+  wordNodes(root)
+    .map(({ words }) => words)
+    .join("");
 
 /**
  * Text offset of a DOM point within the block's words. A point on an element
@@ -183,4 +191,49 @@ export const selectionAnchorsFrom = (
     });
   }
   return spans;
+};
+
+/**
+ * The page's own range for a span, the inverse of `selectionAnchorsFrom`.
+ * Null when its paragraph is not on the page or reads other words there.
+ */
+export const rangeOfSpan = (
+  root: HTMLElement,
+  { blockAnchorId, endOffset, quote, startOffset }: SelectionAnchor,
+): Range | null => {
+  const anchored = [...root.querySelectorAll<HTMLElement>("[data-anchor]")];
+  const block = anchored.find(
+    (candidate) =>
+      candidate.dataset["anchor"] === blockAnchorId &&
+      isInnermostAnchoredBlock(candidate, anchored),
+  );
+  if (block === undefined) {
+    return null;
+  }
+  const range = block.ownerDocument.createRange();
+  const marked: string[] = [];
+  let from = 0;
+  for (const { node, words } of wordNodes(block)) {
+    const start = Math.max(startOffset - from, 0);
+    const end = Math.min(endOffset - from, words.length);
+    if (start < end) {
+      if (marked.length === 0) {
+        if (node instanceof Text) {
+          range.setStart(node, start);
+        } else {
+          range.setStartBefore(node);
+        }
+      }
+      if (node instanceof Text) {
+        range.setEnd(node, end);
+      } else {
+        range.setEndAfter(node);
+      }
+      marked.push(words.slice(start, end));
+    }
+    from += words.length;
+  }
+  return readerTextQuoteKey(marked.join("")) === readerTextQuoteKey(quote)
+    ? range
+    : null;
 };

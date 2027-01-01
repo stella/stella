@@ -9,6 +9,7 @@ import type { ComponentProps, RefObject } from "react";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { copyRichToClipboard, copyToClipboard } from "@stll/clipboard";
 import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
@@ -56,6 +57,7 @@ type NativeCopyTarget = {
   confirm: () => void;
   /** Whether this copy put exactly the control's own payload there. */
   matches: (copy: NativeCopy) => boolean;
+  nativeText?: (selection: Selection) => string | undefined;
   selectionChanged: () => void;
 };
 
@@ -77,7 +79,7 @@ const nativeCopyText = (event: Event, selection: Selection) => {
   const clipboardData =
     event instanceof ClipboardEvent ? event.clipboardData : null;
   const written = event.defaultPrevented
-    ? clipboardData?.getData("text/plain")
+    ? clipboardData?.getData(PLAIN_TEXT_MIME_TYPE)
     : undefined;
   return written === undefined || written === ""
     ? selection.toString()
@@ -103,6 +105,20 @@ const listenersFor = (ownerDoc: Document): DocumentCopyListeners => {
       const selection = ownerDoc.getSelection();
       if (selection === null || selection.isCollapsed) {
         return;
+      }
+      if (
+        !event.defaultPrevented &&
+        event instanceof ClipboardEvent &&
+        event.clipboardData !== null
+      ) {
+        for (const target of listeners.targets) {
+          const text = target.nativeText?.(selection);
+          if (text !== undefined) {
+            event.clipboardData.setData(PLAIN_TEXT_MIME_TYPE, text);
+            event.preventDefault();
+            break;
+          }
+        }
       }
       const copy = { selection, text: nativeCopyText(event, selection) };
       for (const target of listeners.targets) {
@@ -254,6 +270,8 @@ type SelectionCopyOptions = {
    * reader's own copy of it copies the same words.
    */
   ownsSelection: (selection: Selection, root: HTMLElement) => boolean;
+  /** Supply a text representation when the selection's rendered glyphs lose meaning. */
+  nativeText?: (range: Range) => string | undefined;
 };
 
 /**
@@ -263,6 +281,7 @@ type SelectionCopyOptions = {
  */
 export const useSelectionCopyControl = ({
   ownsSelection,
+  nativeText,
   rootRef,
 }: SelectionCopyOptions): CopyControlState<"selection"> => {
   const { copied, confirm, reset } = useCopiedFeedback();
@@ -270,6 +289,7 @@ export const useSelectionCopyControl = ({
   // reader moved on to other words never confirms a copy of those words.
   const generationRef = useRef(0);
   const owns = useLatestCallback(ownsSelection);
+  const textOf = useLatestCallback((range: Range) => nativeText?.(range));
   const copy = useCopyWrite({
     confirm,
     confirmation: "in-place",
@@ -286,6 +306,10 @@ export const useSelectionCopyControl = ({
     return registerNativeCopy(root.ownerDocument, {
       confirm,
       matches: ({ selection }) => owns(selection, root),
+      nativeText: (selection) =>
+        owns(selection, root) && selection.rangeCount === 1
+          ? textOf(selection.getRangeAt(0))
+          : undefined,
       selectionChanged: () => {
         generationRef.current += 1;
         reset();

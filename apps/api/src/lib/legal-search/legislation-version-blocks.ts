@@ -191,6 +191,34 @@ export const readVersionText = async ({
   }
 };
 
+// Corpus storage can be off. Compare only the reading, excluding the
+// document envelope, and let jsonb ignore object key order.
+export const matchesStoredReading = async ({
+  scopedDb,
+  id,
+  fulltext,
+  ast,
+}: {
+  scopedDb: ScopedDb;
+  id: SafeId<"legislationDocument">;
+  fulltext: string | null;
+  ast: DocumentAst | EmptyAst | null;
+}) =>
+  await scopedDb(async (tx) => {
+    const [match] = await tx
+      .select({ id: legislationDocuments.id })
+      .from(legislationDocuments)
+      .where(
+        and(
+          eq(legislationDocuments.id, id),
+          sql`${legislationDocuments.fulltext} IS NOT DISTINCT FROM ${fulltext}`,
+          sql`${legislationDocuments.documentAst}->'blocks' IS NOT DISTINCT FROM ${ast?.blocks !== undefined ? JSON.stringify(ast.blocks) : null}::text::jsonb`,
+          sql`${legislationDocuments.documentAst}->'furtherEditions' IS NOT DISTINCT FROM ${ast?.furtherEditions !== undefined ? JSON.stringify(ast.furtherEditions) : null}::text::jsonb`,
+        ),
+      );
+    return match !== undefined;
+  });
+
 /** Corpus index projection reads the selected legislation version. */
 export const readLegislationProjectionText = async (key: string) =>
   await readCorpusText(key);

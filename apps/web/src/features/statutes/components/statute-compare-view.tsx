@@ -33,7 +33,7 @@ import type {
 } from "@stll/legal-ast/statute-compare";
 import { compareText, markSide } from "@stll/legal-ast/statute-diff-marks";
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
-import { blockText, textWithGapEllipsis } from "@stll/legal-ast/text-gap";
+import { lawBlockText, textWithGapEllipsis } from "@stll/legal-ast/text-gap";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
@@ -486,7 +486,7 @@ const ProvisionComparison = ({
         heading === undefined
           ? t("statutes.compareTitle")
           : t("statutes.compareProvisionTitle", {
-              provision: textWithGapEllipsis(blockText(heading)),
+              provision: textWithGapEllipsis(lawBlockText(heading)),
             })
       }
     >

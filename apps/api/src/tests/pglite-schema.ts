@@ -1853,6 +1853,17 @@ export const installPgliteLegislationPayloadRevision = async (
     ).filter((statement) =>
       executableSql(statement).startsWith("CREATE OR REPLACE FUNCTION"),
     ),
+    ...readMigrationStatements(
+      nodePath.join(
+        DRIZZLE_DIR,
+        "20270101094532_legislation_inline_script_version",
+        "migration.sql",
+      ),
+    ).filter((statement) =>
+      /^(?:CREATE (?:FUNCTION|TRIGGER)|REVOKE ALL ON FUNCTION) /u.test(
+        executableSql(statement),
+      ),
+    ),
   ];
   for (const statement of statements) {
     await db.execute(sql.raw(statement));

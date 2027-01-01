@@ -73,6 +73,11 @@ export default {
           "Reads legislation version payloads under their own version admission.",
       },
       {
+        path: "apps/api/src/lib/legal-search/legislation-stored-original.ts",
+        reason:
+          "Reads a legislation source's own content-addressed original for ingestion.",
+      },
+      {
         path: "apps/api/src/handlers/legislation/search-index.ts",
         reason:
           "Reads stored legislation text for its matching search index version.",
