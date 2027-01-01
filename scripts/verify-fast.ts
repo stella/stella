@@ -60,6 +60,8 @@ const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
 const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
+const SHARED_TYPE_DIRECTORIES_RE =
+  /^(?:apps\/api\/src\/db\/schema|packages\/api-contract\/src)\/.+\.ts$/u;
 
 const normalizePath = (filePath: string): string =>
   filePath.replaceAll("\\", "/").replace(/^\.\//u, "");
@@ -95,6 +97,53 @@ const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
           command: ["bun", "run", "check:mcp-surface-compat"],
           // Run after the planned readers even though generated modules now change by rename.
           after: [...RESULT_CONSUMPTION_STEP_IDS, "projection-totality"],
+        },
+      ]
+    : [];
+
+// Changed-file lint cannot report an incomplete map in an untouched consumer.
+const sharedTypeSteps = (changed: readonly string[]): FastPreflightStep[] =>
+  changed.some(
+    (file) =>
+      file === "apps/api/src/lib/audit/audit-types.ts" ||
+      SHARED_TYPE_DIRECTORIES_RE.test(file),
+  )
+    ? [
+        {
+          id: "shared-types-cli-runtime",
+          name: "Prepare CLI modules imported by the API project",
+          command: ["bun", "--cwd=packages/cli", "run", "codegen:runtime"],
+          after: [
+            ...RESULT_CONSUMPTION_STEP_IDS,
+            "projection-totality",
+            "mcp-surface-compat",
+          ],
+        },
+        {
+          id: "shared-types-api",
+          name: "API project typecheck for shared type changes",
+          command: [
+            "bun",
+            "check",
+            "-i",
+            "--no-pretty",
+            "--all",
+            "--project=apps/api/tsconfig.json",
+          ],
+          after: ["bun-lint-type-aware", "shared-types-cli-runtime"],
+        },
+        {
+          id: "shared-types-web",
+          name: "Web project typecheck for shared type changes",
+          command: [
+            "bun",
+            "check",
+            "-i",
+            "--no-pretty",
+            "--all",
+            "--project=apps/web/tsconfig.json",
+          ],
+          after: ["shared-types-api"],
         },
       ]
     : [];
@@ -841,7 +890,10 @@ export const planFastPreflightSteps = (
     });
   }
 
-  for (const item of mcpSurfaceSteps(normalized)) {
+  for (const item of [
+    ...mcpSurfaceSteps(normalized),
+    ...sharedTypeSteps(normalized),
+  ]) {
     steps.push(item);
   }
 

@@ -933,6 +933,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-direct-pdf-save.fixture.ts", [
     "no-direct-pdf-save/no-direct-pdf-save",
   ]),
+  fixtureRuleOverride("no-raw-matter-visibility.fixture.ts", [
+    "no-raw-matter-visibility/no-raw-matter-visibility",
+  ]),
   fixtureRuleOverride("no-direct-entity-insert.fixture.ts", [
     "no-direct-entity-insert/no-direct-entity-insert",
   ]),
@@ -2624,6 +2627,7 @@ const config = {
     "./.oxlint-plugins/case-law-graph-write-owner.ts",
     "./.oxlint-plugins/no-unvalidated-clause-write.ts",
     "./.oxlint-plugins/no-direct-template-version-write.ts",
+    "./.oxlint-plugins/no-raw-matter-visibility.ts",
     "./.oxlint-plugins/no-direct-entity-insert.ts",
     "./.oxlint-plugins/no-direct-pdf-save.ts",
     "./.oxlint-plugins/no-condition-combinator-outside-conditions.ts",
@@ -3009,6 +3013,7 @@ const config = {
     {
       files: ["apps/api/src/**/*.ts"],
       rules: {
+        "no-raw-matter-visibility/no-raw-matter-visibility": "error",
         "gdp-ts/no-define-proof": "error",
         "gdp-ts/no-proof-assertion": [
           "error",

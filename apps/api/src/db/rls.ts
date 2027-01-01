@@ -245,7 +245,7 @@ const denyAllRows = sql`false`;
 // thread from outliving the user's access to a contributing matter.
 const chatThreadDataScopeCheck = sql`(
   cardinality(data_workspace_ids) = 0
-  OR ${workspaceArrayCheck(sql`data_workspace_ids`)}
+  OR ${workspaceArrayCheck(sql`chat_threads.data_workspace_ids`)}
 )`;
 
 const chatThreadScopeCheck = sql`(
@@ -305,7 +305,7 @@ const chatThreadCoworkShareCheck = (
 // that matter's id.
 const chatThreadPinnedScopeCheck = sql`(
   cardinality(context_matter_ids) = 0
-  OR ${workspaceArrayCheck(sql`context_matter_ids`)}
+  OR ${workspaceArrayCheck(sql`chat_threads.context_matter_ids`)}
 )`;
 
 // Who may write the conversation of the `chat_threads` row aliased `ct`: its
@@ -785,7 +785,7 @@ const commentAuthorCheck = sql`author_id =
 // whoever wrote a comment they can still open.
 const commentMentionAuthorCheck = sql`EXISTS (
   SELECT 1 FROM public.comments c
-  WHERE c.id = comment_id
+  WHERE c.id = comment_mentions.comment_id
     AND c.author_id =
       (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
 )`;
@@ -1827,7 +1827,7 @@ export const mcpConnectorPolicies = () => [
 const mcpOAuthClientCheck = sql`(
   ${organizationCheck} AND EXISTS (
   SELECT 1 FROM mcp_connectors mc
-  WHERE mc.id = connector_id
+  WHERE mc.id = mcp_oauth_clients.connector_id
   )
 )`;
 
@@ -2540,7 +2540,7 @@ const internalTimeEntryAccessCheck = sql`(
     WHERE m.organization_id = time_entries.organization_id
       AND m.user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
       AND (time_entries.user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
-        OR approver_user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
+        OR time_entries.approver_user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
         OR m.role IN (${organizationManagementRoleValues}))
   )
 )`;
@@ -2689,7 +2689,7 @@ const agentSkillChildVisibleCheck = (tableName: string) => sql`(
   ${organizationCheck} AND EXISTS (
     SELECT 1
     FROM agent_skills s
-    WHERE s.id = skill_id
+    WHERE s.id = ${sql.raw(tableName)}.skill_id
       AND s.organization_id = ${sql.raw(tableName)}.organization_id
       AND ${agentSkillViewRule("s")}
   )
@@ -2698,7 +2698,7 @@ const agentSkillChildVisibleCheck = (tableName: string) => sql`(
 const agentSkillChildWriteCheck = (table: string) => sql`(
   ${organizationCheck} AND EXISTS (
     SELECT 1 FROM agent_skills s
-    WHERE s.id = skill_id
+    WHERE s.id = ${sql.raw(table)}.skill_id
       AND s.organization_id = ${sql.raw(table)}.organization_id
       AND ${agentSkillWriteRule("s", "edit")}
   )
@@ -3081,7 +3081,7 @@ const aiMemoryScopeCheck = sql`(
   ) AND
   (
     cardinality(source_data_workspace_ids) = 0
-    OR ${workspaceArrayCheck(sql`source_data_workspace_ids`)}
+    OR ${workspaceArrayCheck(sql`ai_memories.source_data_workspace_ids`)}
   )
 )`;
 

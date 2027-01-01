@@ -24,6 +24,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
+import { assertMatterRlsMatrix } from "@/api/tests/helpers/matter-rls-matrix";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 
@@ -239,6 +240,25 @@ describe.skipIf(!runPostgresTests)("matter visibility (postgres)", () => {
         visibility: "all_members",
         client: false,
         assigned: [],
+      });
+
+      await assertMatterRlsMatrix({
+        restricted: matters.walled,
+        unrestricted: matters.all,
+        organizationId: a.organizationId,
+        assigned: a.users.member,
+        unassigned: a.users.intern,
+        foreign: { organizationId: b.organizationId, userId: b.users.member },
+        read: async (reader) => {
+          const rows = await createMembershipScopedDb(markRlsDatabase(db), {
+            ...reader,
+            serverValidatedWorkspaceIds: [],
+          })(
+            async (tx) =>
+              await tx.select({ id: workspaces.id }).from(workspaces),
+          );
+          return rows.map(({ id }) => id);
+        },
       });
 
       const expected: Record<Role, (keyof typeof matters)[]> = {
