@@ -28,6 +28,7 @@ import {
   buildMemoryBaseReadPredicate,
   MEMORY_CURRENT_STATUSES,
   MEMORY_TEXT_STANDING,
+  memoryMatterIdsOf,
   resolveEffectiveMatterIds,
 } from "@/api/lib/memory/memory-read-scope";
 import { logger } from "@/api/lib/observability/logger";
@@ -61,6 +62,7 @@ type MemoryRow = {
   kind: typeof aiMemories.$inferSelect.kind;
   pinned: boolean;
   scope: typeof aiMemories.$inferSelect.scope;
+  sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
   workspaceId: SafeId<"workspace"> | null;
 };
 
@@ -83,6 +85,7 @@ const memorySelectColumns = {
   kind: aiMemories.kind,
   pinned: aiMemories.pinned,
   scope: aiMemories.scope,
+  sourceDataWorkspaceIds: aiMemories.sourceDataWorkspaceIds,
   workspaceId: aiMemories.workspaceId,
 };
 
@@ -227,7 +230,7 @@ export type MemoryPromptBlocks = {
   block: string;
   /** The same memories alone, for a prompt the citing does not fit in. */
   uncitedBlock: string;
-  /** The matters whose memories stand in the blocks. */
+  /** The matters the memories in the blocks belong to or were drawn from. */
   matterIds: readonly SafeId<"workspace">[];
 };
 
@@ -264,7 +267,7 @@ type PreparedBullet = {
   bullet: string;
   id: SafeId<"aiMemory">;
   scope: MemoryRow["scope"];
-  workspaceId: MemoryRow["workspaceId"];
+  matterIds: readonly SafeId<"workspace">[];
 };
 
 const RENDER_SCOPE_ORDER = ["organization", "user", "workspace"] as const;
@@ -330,7 +333,7 @@ export const renderMemoryBlock = ({
       bullet: `${prefix}${renderedContent}`,
       id: row.id,
       scope: row.scope,
-      workspaceId: row.workspaceId,
+      matterIds: memoryMatterIdsOf(row),
     });
   }
 
@@ -387,8 +390,8 @@ export const renderMemoryBlock = ({
       bullets.push(item.bullet);
       citableBullets.push(`${item.bullet} (id: ${item.id})`);
       renderedRowIds.push(item.id);
-      if (item.workspaceId !== null) {
-        matterIds.add(item.workspaceId);
+      for (const matterId of item.matterIds) {
+        matterIds.add(matterId);
       }
     }
   }

@@ -104,13 +104,16 @@ const openChat = () => {
     send: async (
       contextMatterIds: SafeId<"workspace">[],
       turns: readonly ScriptedTurn[],
+      edited?: SafeId<"chatMessage">,
     ) => {
+      const id = edited ?? createSafeId<"chatMessage">();
       harness.script(threadId, turns);
-      return await harness.send(
+      const answer = await harness.send(
         harness.sendContext({
           contextMatterIds,
+          edits: edited !== undefined,
           message: {
-            id: createSafeId<"chatMessage">(),
+            id,
             parts: [{ content: "What is in the matter?", type: "text" }],
             role: "user",
           },
@@ -118,8 +121,9 @@ const openChat = () => {
           threadId,
         }),
       );
+      return { answer, id };
     },
-    /** Shares the chat with a colleague who cannot open `wsA1`. */
+    /** Shares the chat with a colleague outside `wsA1`. */
     share: async () =>
       await abortableTx(safeDb, async (tx) => {
         const thread = { organizationId: ids.orgA, threadId, tx };
@@ -216,7 +220,17 @@ describe("a pinned matter and the chat's own matters", () => {
 describe("a pinned matter's memories", () => {
   const FACT = "The hearing bundle uses zebrawood tabs.";
 
-  const withMemory = async (run: () => Promise<void>) => {
+  const OWNERS = {
+    firm: { kind: "instruction", scope: "organization", workspaceId: null },
+    matter: { kind: "fact", scope: "workspace", workspaceId: () => ids.wsA1 },
+    person: { kind: "preference", scope: "user", workspaceId: null },
+  } as const;
+
+  const withMemory = async (
+    owner: keyof typeof OWNERS,
+    run: () => Promise<void>,
+  ) => {
+    const { kind, scope, workspaceId } = OWNERS[owner];
     const id = createSafeId<"aiMemory">();
     const before =
       (
@@ -244,12 +258,13 @@ describe("a pinned matter's memories", () => {
       content: FACT,
       createdBy: ids.userA1,
       dedupKey: sha256Hex(id),
-      kind: "fact",
+      kind,
       organizationId: ids.orgA,
-      scope: "workspace",
+      scope,
       source: "user",
       sourceDataWorkspaceIds: [ids.wsA1],
-      workspaceId: ids.wsA1,
+      userId: scope === "user" ? ids.userA1 : null,
+      workspaceId: workspaceId === null ? null : workspaceId(),
     });
     try {
       await run();
@@ -259,13 +274,13 @@ describe("a pinned matter's memories", () => {
     }
   };
 
-  test("stay with the chat once the prompt held them", async () => {
-    await withMemory(async () => {
+  test("stay with an answer when a later message is edited", async () => {
+    await withMemory("matter", async () => {
       const chat = openChat();
       try {
         await chat.send([ids.wsA1], [ANSWER]);
-        expect(chat.handedOver().join("\n")).toContain(FACT);
-        await chat.send([], [ANSWER]);
+        const { id } = await chat.send([ids.wsA1], [runs(COUNTS), ANSWER]);
+        await chat.send([], [ANSWER], id);
         expect(await chat.storedMatters()).toEqual({
           pinned: [],
           read: [ids.wsA1],
@@ -277,12 +292,36 @@ describe("a pinned matter's memories", () => {
   });
 
   test.each([
+    { owner: "matter" } as const,
+    { owner: "person" } as const,
+    { owner: "firm" } as const,
+  ])(
+    "stay with the chat once the prompt held them: $owner",
+    async ({ owner }) => {
+      await withMemory(owner, async () => {
+        const chat = openChat();
+        try {
+          await chat.send([ids.wsA1], [ANSWER]);
+          expect(chat.handedOver().join("\n")).toContain(FACT);
+          await chat.send([], [ANSWER]);
+          expect(await chat.storedMatters()).toEqual({
+            pinned: [],
+            read: [ids.wsA1],
+          });
+        } finally {
+          await chat.close();
+        }
+      });
+    },
+  );
+
+  test.each([
     { refusal: "scope lock", status: 409 },
     { refusal: "fault", status: 500 },
   ])(
     "reach no model when the chat cannot carry them: $refusal",
     async ({ refusal, status }) => {
-      await withMemory(async () => {
+      await withMemory("matter", async () => {
         const chat = openChat();
         // The chat's matters change between the send's acceptance and its run.
         await testDb.execute(
@@ -305,8 +344,8 @@ describe("a pinned matter's memories", () => {
           EXECUTE FUNCTION public.refuse_read_scope()`),
         );
         try {
-          const sent = await chat.send([ids.wsA1], []);
-          expect(sent).toMatchObject({
+          const { answer } = await chat.send([ids.wsA1], []);
+          expect(answer).toMatchObject({
             rejection: { code: status },
             status: "rejected",
           });

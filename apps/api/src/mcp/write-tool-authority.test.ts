@@ -179,6 +179,7 @@ const chatWriteTools = (
       contextMode: "private",
       matterIds: [],
       memoryOrigin: null,
+      readMatters: () => undefined,
     },
     withheldToolNames: [],
     featureAccessSnapshot,

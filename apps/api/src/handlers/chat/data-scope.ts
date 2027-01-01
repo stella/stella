@@ -217,9 +217,8 @@ type ComputeAssistantTurnWorkspaceIdsInput = {
   // The just-finished assistant message's parts (structural
   // `workspaceId`/`matterRef` fields plus resolved `#stella-*` text refs).
   responseParts: readonly unknown[];
-  // What the run read through the shared ref registry, whether or not the
-  // registry knew the matter before the run. Refs only offered (tool-schema
-  // choices, pinned matters) are not in it.
+  // What the run read through the shared ref registry. Refs only offered
+  // (tool-schema choices, pinned matters) are not in it.
   readWorkspaceIds: readonly SafeId<"workspace">[];
   // Only ids the caller can currently access widen scope — guards against
   // a hallucinated or stale UUID (from the model, or a workspace the

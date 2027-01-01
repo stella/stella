@@ -44,6 +44,8 @@ export type McpChatTurn = {
   memoryOrigin: McpChatMemoryOrigin | null;
   /** The matters the chat is about, never every matter its caller can open. */
   matterIds: readonly SafeId<"workspace">[];
+  /** Counts matters as read by the chat whose content an answer holds. */
+  readMatters: (workspaceIds: readonly SafeId<"workspace">[]) => void;
 };
 
 /**
@@ -209,5 +211,7 @@ export const resolveMcpChatFacts = async (
     matterIds: reachable(
       resolveEffectiveMatterIds({ contextMatterIds, workspaceId }),
     ),
+    // A run's settlement counts every matter the run reached.
+    readMatters: () => undefined,
   });
 };

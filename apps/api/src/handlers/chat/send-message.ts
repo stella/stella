@@ -4526,7 +4526,7 @@ export const createSendMessage = (
           Result.tryPromise({
             try: async () => {
               // Refs bound so far name what the prompt and the history name.
-              // A matter read from here on, named before or not, widens
+              // A matter read from here on widens
               // `data_workspace_ids` as each tool returns and again at finish.
               toolReadScope.startTurn();
 

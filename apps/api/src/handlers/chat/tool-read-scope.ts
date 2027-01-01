@@ -51,7 +51,10 @@ type CreateToolReadScopeRecorderOptions<PersistError> = {
   persist: (
     workspaceIds: readonly WorkspaceId[],
   ) => Promise<Result<unknown, PersistError>>;
-  refRegistry: Pick<ChatRefRegistry, "getReadWorkspaceIds" | "startReads">;
+  refRegistry: Pick<
+    ChatRefRegistry,
+    "getReadWorkspaceIds" | "readMatters" | "startReads"
+  >;
 };
 
 export const createToolReadScopeRecorder = <PersistError>({
@@ -60,6 +63,7 @@ export const createToolReadScopeRecorder = <PersistError>({
   refRegistry,
 }: CreateToolReadScopeRecorderOptions<PersistError>): ToolReadScopeRecorder<PersistError> => {
   let started = false;
+  const promptReads = new Set<WorkspaceId>();
   const recorded = new Set<WorkspaceId>();
 
   const record = async (
@@ -84,13 +88,20 @@ export const createToolReadScopeRecorder = <PersistError>({
   return {
     startTurn: () => {
       refRegistry.startReads();
+      // The answer rests on them as on any other read of its turn.
+      refRegistry.readMatters([...promptReads]);
       started = true;
     },
     recordObservedReads: async () =>
       started
         ? await record(refRegistry.getReadWorkspaceIds())
         : Result.ok(undefined),
-    recordPromptReads: record,
+    recordPromptReads: async (workspaceIds) => {
+      for (const id of workspaceIds) {
+        promptReads.add(id);
+      }
+      return await record(workspaceIds);
+    },
   };
 };
 

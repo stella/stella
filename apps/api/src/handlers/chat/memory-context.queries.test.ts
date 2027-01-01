@@ -61,6 +61,7 @@ type MemoryRowStub = {
   kind: "preference";
   pinned: boolean;
   scope: "user";
+  sourceDataWorkspaceIds: [];
   workspaceId: null;
 };
 
@@ -70,6 +71,7 @@ const memoryRow = (content: string): MemoryRowStub => ({
   kind: "preference",
   pinned: false,
   scope: "user",
+  sourceDataWorkspaceIds: [],
   workspaceId: null,
 });
 

@@ -70,6 +70,7 @@ const searchMemory = async (
       contextMode: "private",
       matterIds: [MATTER_ID],
       memoryOrigin: null,
+      readMatters: refRegistry.readMatters,
     },
     featureAccessSnapshot: snapshot,
     memberRole: sessionMemberRole("member"),
@@ -156,6 +157,7 @@ describe(SEARCH_MEMORY_TOOL_NAME, () => {
           status: "active" as const,
           pinned: true,
           workspaceId: MATTER_ID,
+          sourceDataWorkspaceIds: [],
           content: "Client prefers\nOSCOLA\u0000 citations.",
           updatedAt,
         },
@@ -166,6 +168,7 @@ describe(SEARCH_MEMORY_TOOL_NAME, () => {
           status: "suggested" as const,
           pinned: false,
           workspaceId: null,
+          sourceDataWorkspaceIds: [],
           content: "Unapproved draft should never surface.",
           updatedAt,
         },
@@ -194,6 +197,32 @@ describe(SEARCH_MEMORY_TOOL_NAME, () => {
     });
   });
 
+  test("counts the matters its hits were drawn from as read", async () => {
+    const refRegistry = createChatRefRegistry();
+    let callIndex = 0;
+    const safeDb = asTestRaw<SafeDb>(async () => {
+      callIndex += 1;
+      return callIndex === 1
+        ? Result.ok({ enabled: true, inAnswers: true })
+        : Result.ok([
+            {
+              id: toSafeId<"aiMemory">("mem_1"),
+              scope: "user" as const,
+              kind: "preference" as const,
+              status: "active" as const,
+              pinned: false,
+              workspaceId: null,
+              sourceDataWorkspaceIds: [MATTER_ID],
+              content: "Use OSCOLA for the lease.",
+              updatedAt: new Date("2026-12-14T12:00:00.000Z"),
+            },
+          ]);
+    });
+
+    await searchMemory({ query: "OSCOLA" }, { refRegistry, safeDb });
+    expect(refRegistry.getReadWorkspaceIds()).toEqual([MATTER_ID]);
+  });
+
   test("shortens long text without leaving half a link", async () => {
     let callIndex = 0;
     const safeDb = asTestRaw<SafeDb>(async () => {
@@ -208,6 +237,7 @@ describe(SEARCH_MEMORY_TOOL_NAME, () => {
               status: "active" as const,
               pinned: false,
               workspaceId: null,
+              sourceDataWorkspaceIds: [],
               content: `${"a".repeat(980)} [matter](/workspaces/${MATTER_ID}) tail`,
               updatedAt: new Date("2026-12-14T12:00:00.000Z"),
             },

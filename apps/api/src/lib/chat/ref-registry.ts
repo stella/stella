@@ -567,6 +567,11 @@ export type ChatRefRegistry = {
    * excluded until one of those uses them too.
    */
   getObservedWorkspaceIds: () => SafeId<"workspace">[];
+  /**
+   * Counts matters as read whose content the model gets with no ref to it:
+   * memories, in the prompt or in a tool's answer.
+   */
+  readMatters: (workspaceIds: readonly SafeId<"workspace">[]) => void;
   /** The run's reads are counted from here: see `getReadWorkspaceIds`. */
   startReads: () => void;
   /**
@@ -1375,6 +1380,16 @@ export const createChatRefRegistry = (
     bindingOf: toRefBinding,
     refFor,
     getObservedWorkspaceIds: () => workspaceIdsOf("observed"),
+    readMatters: (workspaceIds) => {
+      for (const workspaceId of workspaceIds) {
+        getOrCreateRef({
+          key: workspaceId,
+          purpose: REF_MINT_PURPOSE.register,
+          state: matterState,
+          target: workspaceId,
+        });
+      }
+    },
     startReads: () => {
       matterState.read.clear();
       entityState.read.clear();

@@ -30,6 +30,7 @@ import {
   MEMORY_CHAT_READABLE_STATUSES,
   MEMORY_CURRENT_STATUSES,
   MEMORY_TEXT_STANDING,
+  memoryMatterIdsOf,
 } from "@/api/lib/memory/memory-read-scope";
 import {
   memoryWriteRefusalChatMessage,
@@ -370,6 +371,7 @@ const handleSearchMemory: TypedMcpToolHandler<
           status: aiMemories.status,
           pinned: aiMemories.pinned,
           workspaceId: aiMemories.workspaceId,
+          sourceDataWorkspaceIds: aiMemories.sourceDataWorkspaceIds,
           content: aiMemories.content,
           updatedAt: aiMemories.updatedAt,
           createdAtCursor: createdCursor.cursorValue.as("created_at_cursor"),
@@ -395,6 +397,9 @@ const handleSearchMemory: TypedMcpToolHandler<
 
   const page = rows.value.slice(0, limit);
   const last = rows.value.length > limit ? page.at(-1) : undefined;
+  if (chat.value.type === "chat") {
+    chat.value.readMatters(page.flatMap(memoryMatterIdsOf));
+  }
   return toolDataResult({
     query,
     nextCursor: last === undefined ? null : encodeSearchMemoryCursor(last),
