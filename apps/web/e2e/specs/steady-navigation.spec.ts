@@ -97,7 +97,12 @@ const record = async (page: Page) => {
       shifts: [],
       tops: {},
     };
-    const previousPage = document.querySelector("main")?.textContent;
+    // React can keep the previous main mounted but hidden during the swap.
+    const visibleMain = () =>
+      Array.from(document.querySelectorAll("main")).find((element) =>
+        element.checkVisibility({ visibilityProperty: true }),
+      );
+    const previousPage = visibleMain()?.textContent;
     globalThis.__steadyNavigation = steady;
     let arrival: "awaited" | "underway" | "over" = "awaited";
     const keep = (entries: PerformanceEntryList) => {
@@ -143,8 +148,13 @@ const record = async (page: Page) => {
     const look = () => {
       // What the frame before this one moved, before this one is judged.
       keep(observer.takeRecords());
+      const main = visibleMain();
+      if (main === undefined) {
+        requestAnimationFrame(look);
+        return;
+      }
       if (arrival === "awaited") {
-        if (document.querySelector("main")?.textContent === previousPage) {
+        if (main.textContent === previousPage) {
           requestAnimationFrame(look);
           return;
         }
@@ -154,7 +164,7 @@ const record = async (page: Page) => {
       }
       steady.frames += 1;
       const seen = new Set<string>();
-      for (const heading of document.querySelectorAll("main :is(h1, h2, h3)")) {
+      for (const heading of main.querySelectorAll("h1, h2, h3")) {
         // How many a list has arrives with the list: the heading it joins is
         // the same one.
         const text = heading.textContent.trim().replace(/[\s\d.,]+$/u, "");
@@ -164,7 +174,7 @@ const record = async (page: Page) => {
         }
       }
       for (const slot of slots) {
-        const element = document.querySelector(`main [data-slot="${slot}"]`);
+        const element = main.querySelector(`[data-slot="${slot}"]`);
         if (element !== null) {
           stand(slot, element);
         }
@@ -356,8 +366,9 @@ const expectSteadyArrival = async (
 ) => {
   const answer = await answerSharedLists(page);
   await gotoWithBusyRetry(page, from, 30_000);
-  const main = page.locator(LOADED_MAIN);
-  await expect(main).toBeVisible({
+  const main = page.locator("main:visible");
+  const loaded = main.and(page.locator(LOADED_MAIN));
+  await expect(loaded).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await waitForHydratedPage(page);
@@ -377,13 +388,13 @@ const expectSteadyArrival = async (
   await pushRouterPath(page, to);
   // The router keeps the previous page for a moment. Every reply is held
   // back, so what takes its place is the placeholder.
-  await expect(page.locator("main")).not.toHaveText(previousPage ?? "");
-  await waitForStableGeometry(page, page.locator("main"));
+  await expect(main).not.toHaveText(previousPage ?? "");
+  await waitForStableGeometry(page, main);
   await page.waitForFunction(
     (frames) => (globalThis.__steadyNavigation?.frames ?? 0) >= frames,
     HELD_FRAMES,
   );
-  await waitForStableGeometry(page, page.locator("main"));
+  await waitForStableGeometry(page, main);
   const takeHeld = () => (order === "newest" ? held.pop() : held.shift());
   // What a reply leads the page to ask for next is held and released too.
   const releaseHeld = async () => {
@@ -410,8 +421,8 @@ const expectSteadyArrival = async (
   // One held since that last look would otherwise never be answered.
   isHolding = false;
   await releaseHeld();
-  await expect(page.locator(LOADED_MAIN)).toBeVisible();
-  await waitForStableGeometry(page, page.locator("main"));
+  await expect(loaded).toBeVisible();
+  await waitForStableGeometry(page, main);
 
   const { shifts, tops } =
     (await page.evaluate(() => globalThis.__steadyNavigation)) ??
