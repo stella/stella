@@ -7321,11 +7321,11 @@ jobs:
   # (the Windows dry run also compiles the ARM64 build), and clippy analyzes the active `cfg` for its host — so these two
   # runners cover the `#[cfg(target_os = "macos")]` / `"windows"`
   # code that ships, with no need for the Linux webkit2gtk system
-  # libraries a Linux clippy run would require. macOS runs every test.
-  # Windows builds them all and runs the ones about files and folders,
-  # its own primitives and the signers; each step's name says which it
-  # does. tauri-build links the application manifest into the test
-  # programs, without which they do not start on Windows.
+  # libraries a Linux clippy run would require.
+  # The workspace's tests run on macOS and on Windows; tests for one system's
+  # own code run only there. The signers run once more against a real keychain
+  # or certificate store. tauri-build links the application manifest into the
+  # test programs, without which they do not start on Windows.
   # Both are standard GitHub-hosted runners, free for public repositories.
   desktop-rust-tests:
     name: Desktop Rust Tests (${{ matrix.os }})
@@ -7348,9 +7348,13 @@ jobs:
           - os: macos
             runner: macos-15
             target: aarch64-apple-darwin
+            test_features: allocation-tests,dev-runner-stand-in
+            passed_tests_floor: 2300
           - os: windows
             runner: windows-latest
             target: x86_64-pc-windows-msvc
+            test_features: allocation-tests
+            passed_tests_floor: 2300
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     permissions:
@@ -7423,31 +7427,30 @@ jobs:
         shell: bash
         run: cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml -p stella-desktop-macos --example native_activity_capture --target ${{ matrix.target }} --frozen ${{ matrix.os == 'macos' && '-- --verify-ax-denial' || '' }}
 
-      - name: Test
-        if: matrix.os == 'macos'
-        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests,dev-runner-stand-in --target ${{ matrix.target }} --frozen
+      # The runner stand-in exists on Unix only.
+      # The floor catches a filter or a build that runs nothing; it is not a count
+      # to keep up to date. pipefail keeps cargo's own exit code.
+      # A build without the cache and the tests take up to 12 minutes. The limit
+      # leaves the steps around this one their time within the job's.
+      - name: Run the desktop tests
+        id: desktop-tests
+        timeout-minutes: 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features "${{ matrix.test_features }}" --target ${{ matrix.target }} --frozen 2>&1 | tee "$RUNNER_TEMP/desktop-tests.log"
+          bash scripts/ci/require-passed-tests.sh "$RUNNER_TEMP/desktop-tests.log" "${{ matrix.passed_tests_floor }}"
+
+      # Also after the limit above or the job's own, which leave no result line.
+      - name: Name the desktop tests without a result
+        if: always() && (steps.desktop-tests.outcome == 'failure' || steps.desktop-tests.outcome == 'cancelled')
+        shell: bash
+        run: bash scripts/ci/name-unfinished-tests.sh "$RUNNER_TEMP/desktop-tests.log"
 
       # These list the identities in the keychain of the Mac they run on.
       - name: Test signer against the keychain
         if: matrix.os == 'macos'
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -p stella-desktop-macos-signing --target ${{ matrix.target }} --frozen -- --include-ignored
-
-      - name: Build every desktop test without running it
-        if: matrix.os == 'windows'
-        shell: pwsh
-        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests --target ${{ matrix.target }} --frozen --no-run
-
-      - name: Run the tests of files and folders
-        if: matrix.os == 'windows'
-        timeout-minutes: 10
-        shell: bash
-        run: bash scripts/ci/test-windows-desktop-paths.sh ${{ matrix.target }}
-
-      - name: Run the tests of Windows primitives
-        if: matrix.os == 'windows'
-        timeout-minutes: 15
-        shell: bash
-        run: bash scripts/ci/test-windows-primitives.sh ${{ matrix.target }}
 
       # The signer's tests run against throwaway certificates in the runner's
       # own current-user store, one per case the listing must keep or leave

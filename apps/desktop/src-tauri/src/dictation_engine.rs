@@ -4918,8 +4918,86 @@ mod tests {
     );
   }
 
+  /// A Bluetooth microphone that delivered `data`, as a recording hears it.
+  fn bluetooth_tape(data: &[f32]) -> Tape {
+    let mut tape = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "BT Mic".into(),
+        id: "bt-mic".into(),
+        bluetooth: true,
+        built_in: false,
+      })),
+      ..Tape::default()
+    };
+    tape.begin_format(Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    });
+    tape.observe(data, &AtomicBool::new(false));
+    tape.samples.extend_from_slice(data);
+    tape
+  }
+
   #[test]
-  fn bluetooth_start_cue_waits_for_audio_keeps_samples_and_respects_state() {
+  fn each_system_times_the_start_cue_its_own_way() {
+    let expected = match std::env::consts::OS {
+      "macos" => CueTiming::AfterFirstAudio,
+      _ => CueTiming::AtHold,
+    };
+    assert_eq!(CUE_TIMING, expected);
+  }
+
+  #[test]
+  fn bluetooth_start_cue_plays_when_this_system_times_it() {
+    match CUE_TIMING {
+      CueTiming::AfterFirstAudio => bluetooth_start_cue_waits_for_audio(),
+      CueTiming::AtHold => bluetooth_start_cue_plays_at_the_hold(),
+    }
+  }
+
+  fn bluetooth_start_cue_plays_at_the_hold() {
+    let go = |opening, event, tape: &Tape, keying| {
+      let at = BLUETOOTH_FIRST_AUDIO_CAP;
+      opening_from_tape(opening, event, tape, 16_000 * 60, keying, at, CUE_TIMING)
+    };
+    let quiet = [0.00005_f32, -0.00005].repeat(800);
+    // Before any audio, in near-silence and with sound: at the hold, no
+    // sooner, and with nothing to log.
+    for data in [&[][..], &quiet, &[0.1, -0.1]] {
+      let tape = bluetooth_tape(data);
+      assert_eq!(
+        go(Opening::Pressed, TICK, &tape, Keying::Held),
+        (Opening::Pressed, None)
+      );
+      assert_eq!(
+        go(Opening::Pressed, HOLD, &tape, Keying::Held),
+        (Opening::Begun, None)
+      );
+      // Nothing waits for the microphone's level, so nothing measures it.
+      assert!(!tape.audible && tape.silence_dbfs.is_none());
+    }
+    assert_eq!(
+      start_action(Opening::Pressed, Opening::Begun, Keying::Held, false, false),
+      StartAction::SoundAndMedia
+    );
+    // It stays begun through a pause and a lost microphone: no second cue.
+    let mut lost = bluetooth_tape(&quiet);
+    lost.lost = true;
+    for keying in [Keying::Pausing, Keying::Paused, Keying::Locked] {
+      assert_eq!(
+        go(Opening::Begun, TICK, &lost, keying),
+        (Opening::Begun, None)
+      );
+      assert_eq!(
+        start_action(Opening::Begun, Opening::Begun, keying, false, true),
+        StartAction::None
+      );
+    }
+  }
+
+  /// Keeps every sample and respects the key's state while it waits.
+  fn bluetooth_start_cue_waits_for_audio() {
     let chunk = |dbfs: f32| -> Vec<f32> {
       let a = 10.0_f32.powf(dbfs / 20.0);
       (0..1_600)
@@ -5060,7 +5138,61 @@ mod tests {
   }
 
   #[test]
-  fn queued_pause_in_tick_retires_bluetooth_start_cue_and_resume_does_not_play_late() {
+  fn queued_pause_in_tick_never_plays_the_bluetooth_start_cue_late() {
+    match CUE_TIMING {
+      CueTiming::AfterFirstAudio => queued_pause_retires_a_waiting_start_cue(),
+      CueTiming::AtHold => queued_pause_leaves_a_played_start_cue(),
+    }
+  }
+
+  fn queued_pause_leaves_a_played_start_cue() {
+    let tape: Shared = Arc::new(Mutex::new(bluetooth_tape(&[0.1, -0.1])));
+    let mut keying = Keying::Resuming;
+    let mut pending = Some(PauseRequest::Pause);
+    // The cue played at the hold.
+    let mut opening = Opening::Begun;
+    let mut bluetooth_start = None;
+    let mut tick = |keying: &mut Keying, tape_paused| {
+      let (signal, _preview) = advance_pause_and_opening(
+        keying,
+        &mut pending,
+        tape_paused,
+        &mut opening,
+        &mut bluetooth_start,
+        &tape,
+        CUE_TIMING,
+      );
+      assert_eq!((opening, bluetooth_start), (Opening::Begun, None));
+      let after = opening_from_tape(
+        opening,
+        TICK,
+        &lock(&tape),
+        16_000 * 60,
+        *keying,
+        BLUETOOTH_FIRST_AUDIO_CAP,
+        CUE_TIMING,
+      );
+      assert_eq!(after, (Opening::Begun, None));
+      assert_eq!(
+        start_action(opening, after.0, *keying, false, true),
+        StartAction::None
+      );
+      signal
+    };
+    assert!(matches!(
+      tick(&mut keying, false),
+      Some(CaptureSignal::Pause)
+    ));
+    assert_eq!(keying, Keying::Pausing);
+    assert!(tick(&mut keying, true).is_none());
+    assert_eq!(keying, Keying::Paused);
+    keying = Keying::Resuming;
+    assert!(tick(&mut keying, false).is_none());
+    assert_eq!(keying, Keying::Locked);
+  }
+
+  /// A late first audio after the resume plays no start cue either.
+  fn queued_pause_retires_a_waiting_start_cue() {
     let chunk = |dbfs: f32| -> Vec<f32> {
       let a = 10.0_f32.powf(dbfs / 20.0);
       (0..1_600)
@@ -5173,7 +5305,62 @@ mod tests {
   }
 
   #[test]
-  fn cloud_failed_while_bluetooth_start_waits_skips_stop_sound_and_logs_once() {
+  fn cloud_failed_at_a_bluetooth_start_plays_the_stop_sound_only_after_the_start_sound()
+  {
+    match CUE_TIMING {
+      CueTiming::AfterFirstAudio => cloud_failed_while_the_start_cue_waits(),
+      CueTiming::AtHold => cloud_failed_after_the_start_cue_played(),
+    }
+  }
+
+  fn cloud_failed_after_the_start_cue_played() {
+    let cue_seen = std::cell::Cell::new(None);
+    // Near-silence, so a system that waits for audio would still be waiting.
+    let tape = bluetooth_tape(&[0.00005, -0.00005]);
+    let (opening, _) = opening_from_tape(
+      Opening::Pressed,
+      HOLD,
+      &tape,
+      16_000 * 60,
+      Keying::Locked,
+      millis(800),
+      CUE_TIMING,
+    );
+    let start = start_action(Opening::Pressed, opening, Keying::Locked, false, false);
+    let taken = stop_recording_for_finish(
+      (opening, tape),
+      Ending::CloudFailed,
+      Keying::Locked,
+      start == StartAction::SoundAndMedia,
+      StopRecordingHooks {
+        set_phase: |_| {},
+        release_trace: |_: &mut (Opening, Tape)| {},
+        release_preview: || {},
+        run_tail: |_: &mut (Opening, Tape)| {
+          panic!("CloudFailed must not run the key-release tail");
+        },
+        close_recorder: |(opening, tape): (Opening, Tape)| {
+          bluetooth_ended_from_tape(opening, &tape, CUE_TIMING)
+        },
+        restore_media: |_: &mut Option<BluetoothStart>| {},
+        play_stop: |cue| cue_seen.set(Some(cue)),
+      },
+    );
+    assert_eq!(cue_seen.get(), Some(Cue::Stop));
+    assert_eq!(taken, None);
+    let logged = Line::Hold {
+      duration: millis(800),
+      audio: millis(800),
+      stretches: 0,
+      globe_key: None,
+      bluetooth_start: taken,
+    }
+    .to_string();
+    assert!(!logged.contains("connection="), "{logged}");
+  }
+
+  /// No stop sound without a start sound, and one logged summary.
+  fn cloud_failed_while_the_start_cue_waits() {
     let a = 10.0_f32.powf(-86.0 / 20.0);
     let inj: Vec<f32> = (0..1_600)
       .map(|i| if i % 2 == 0 { a } else { -a })
