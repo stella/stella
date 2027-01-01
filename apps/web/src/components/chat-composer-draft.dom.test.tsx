@@ -1225,6 +1225,147 @@ test("the credential warning of an ordinary message holds for the text it was sh
   expect(sent.at(0)).toContain("and more");
 });
 
+const mountConfirmable = async () => {
+  const mounted = await mount(firstThread);
+  const { controller, ui } = mounted;
+  const sent: string[] = [];
+  let heldBack = 0;
+  const submitNow = async () =>
+    await controller().submit(({ html }) => {
+      sent.push(html);
+      return CHAT_SEND_SENT;
+    });
+  const anyway = () =>
+    ui.queryAllByRole("button", { name: messages.chat.credentialSendAction });
+  const press = async () => {
+    await act(async () => {
+      fireEvent.click(anyway().at(-1) ?? panic("Expected the action"));
+    });
+  };
+  // A page can hold a confirmed send back to ask something first, and sends
+  // the same words itself once that is answered.
+  const confirmHeldBack = async () => {
+    act(() =>
+      controller().setSubmitHandler(async () => {
+        heldBack += 1;
+        await Promise.resolve();
+      }),
+    );
+    type(controller(), SECRET_PROMPT);
+    await act(submitNow);
+    await waitFor(() => expect(anyway().length).toBe(1));
+    await press();
+    expect(heldBack).toBe(1);
+    expect(sent).toEqual([]);
+  };
+  return { ...mounted, anyway, confirmHeldBack, press, sent, submitNow };
+};
+
+test("a confirmed send that was held back goes out once, and the same words later are warned about again", async () => {
+  const { confirmHeldBack, controller, sent, submitNow } =
+    await mountConfirmable();
+  await confirmHeldBack();
+  await act(submitNow);
+  expect(sent.length).toBe(1);
+
+  type(controller(), SECRET_PROMPT);
+  await act(submitNow);
+  expect(sent.length).toBe(1);
+});
+
+type Confirmable = Awaited<ReturnType<typeof mountConfirmable>>;
+const noteFile = () => new File(["one"], "one.txt", { type: "text/plain" });
+
+test.each<{
+  before?: (mounted: Confirmable) => void;
+  change: (mounted: Confirmable) => void;
+  name: string;
+}>([
+  {
+    change: ({ controller }) => type(controller(), " and more"),
+    name: "its text changes",
+  },
+  {
+    change: ({ controller }) => {
+      type(controller(), " and more");
+      undoIn(controller());
+    },
+    name: "its text changes and is changed back",
+  },
+  {
+    change: ({ ui }) => dropFile(ui.getByRole("textbox"), noteFile()),
+    name: "a file is added",
+  },
+  {
+    before: ({ ui }) => dropFile(ui.getByRole("textbox"), noteFile()),
+    change: ({ controller }) => {
+      const [file] = controller().attachments;
+      act(() => controller().removeFile((file ?? panic("Expected a file")).id));
+    },
+    name: "a file is removed",
+  },
+  {
+    change: ({ switchTo }) => {
+      switchTo(secondThread);
+      switchTo(firstThread);
+    },
+    name: "another chat was opened in between",
+  },
+])("a confirmation ends once $name", async ({ before, change }) => {
+  const mounted = await mountConfirmable();
+  before?.(mounted);
+  await mounted.confirmHeldBack();
+  change(mounted);
+  await act(async () => {
+    await mounted.submitNow();
+  });
+  expect(mounted.sent).toEqual([]);
+});
+
+test("a confirmation ends once the file of a refused message comes back", async () => {
+  const mounted = await mountConfirmable();
+  const { controller, ui } = mounted;
+  dropFile(ui.getByRole("textbox"), noteFile());
+  const { result, finished } = beginPendingSend(controller());
+  expect(controller().attachments.length).toBe(0);
+  await mounted.confirmHeldBack();
+
+  await act(async () => {
+    result.resolve(CHAT_SEND_KEPT);
+    await finished;
+  });
+  expect(controller().attachments.length).toBe(1);
+  await act(async () => {
+    await mounted.submitNow();
+  });
+  expect(mounted.sent).toEqual([]);
+});
+
+test("the credential warning stays while the composer is locked and unlocked", async () => {
+  const { controller, ui } = await mount(firstThread);
+  const sent: string[] = [];
+  const submitNow = async () =>
+    await controller().submit(({ html }) => {
+      sent.push(html);
+      return CHAT_SEND_SENT;
+    });
+  const anyway = () =>
+    ui.queryAllByRole("button", { name: messages.chat.credentialSendAction });
+  act(() => controller().setSubmitHandler(submitNow));
+  type(controller(), SECRET_PROMPT);
+  await act(submitNow);
+  await waitFor(() => expect(anyway().length).toBe(1));
+  const [shown] = anyway();
+  act(() => {
+    controller().setEditable(false);
+    controller().setEditable(true);
+  });
+  await act(async () => {
+    fireEvent.click(shown ?? panic("Expected the warning's action"));
+  });
+  await waitFor(() => expect(sent.length).toBe(1));
+});
+
 test.each([
   { name: "an empty chat", second: "" },
   { name: "a chat with a draft", second: "Words of the second chat" },

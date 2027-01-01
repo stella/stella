@@ -37,9 +37,9 @@ export const ChatUndoRedo = UndoRedo.extend({
 });
 
 /**
- * Forget every undo and redo step: one editor serves many chats, and each
- * chat keeps its own history. The document, the selection and the state of
- * the other plugins stay.
+ * Forget every undo and redo step: one editor serves many chats, and undo
+ * starts over in each chat. The document, the selection and the state of the
+ * other plugins stay.
  */
 export const startUndoHistory = (editor: Editor): void => {
   const undoPlugins = undoPluginsByEditor.get(editor) ?? [];

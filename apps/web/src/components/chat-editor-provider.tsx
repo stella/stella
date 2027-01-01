@@ -987,6 +987,13 @@ export const useChatEditor = ({
   } | null>(null);
   // The open warning before an ordinary message, which ends with its text.
   const endSendWarningRef = useRef<(() => void) | null>(null);
+  // The warning and its confirmation hold for one message as it stands: its
+  // text, its files and its chat.
+  const endSendWarning = useCallback(() => {
+    endSendWarningRef.current?.();
+    endSendWarningRef.current = null;
+    confirmedCredentialSendRef.current = null;
+  }, []);
   const activePluginKeysRef = useRef<(string | PluginKey)[]>([]);
   const editorRef = useRef<Editor | null>(null);
   // Every `doc` object this editor's own `onUpdate` persists to the draft
@@ -1328,6 +1335,7 @@ export const useChatEditor = ({
       debouncedPersistEditorDraft.cancel();
       const acceptedFiles = [...attachmentsRef.current, ...files];
       attachmentsRef.current = acceptedFiles;
+      endSendWarning();
       const doc = targetEditor.getJSON();
       getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);
       setDraft(
@@ -1437,12 +1445,12 @@ export const useChatEditor = ({
         nextEditor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
     },
     onUpdate: ({ editor: nextEditor, transaction, appendedTransactions }) => {
-      endSendWarningRef.current?.();
-      endSendWarningRef.current = null;
-      handleEditorUpdate({
-        nextEditor,
-        transactions: [transaction, ...appendedTransactions],
-      });
+      const transactions = [transaction, ...appendedTransactions];
+      // `setEditable` emits `update` too, and leaves the text as it was.
+      if (transactions.some(({ docChanged }) => docChanged)) {
+        endSendWarning();
+      }
+      handleEditorUpdate({ nextEditor, transactions });
     },
   });
 
@@ -1786,6 +1794,7 @@ export const useChatEditor = ({
       current: { attachments: attachmentsRef.current, doc: editor.getJSON() },
     });
     attachmentsRef.current = recovered.attachments;
+    endSendWarning();
     applyDraftDocToEditor(editor, recovered.doc);
     pastedTextAttachmentsRef.current =
       editor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
@@ -1855,9 +1864,7 @@ export const useChatEditor = ({
   // above, so the stored draft has the last keys and takes the prompt.
   useLayoutSyncEffect(
     () => () => {
-      endSendWarningRef.current?.();
-      endSendWarningRef.current = null;
-      confirmedCredentialSendRef.current = null;
+      endSendWarning();
       endHeldPromptRef.current?.();
       endHeldPromptRef.current = null;
       const superseded = supersededRef.current;
@@ -1871,7 +1878,7 @@ export const useChatEditor = ({
         restoreUnsentDraftIntoThread(superseded.by, late);
       }
     },
-    [clearDraft, restoreUnsentDraftIntoThread, threadKey],
+    [clearDraft, endSendWarning, restoreUnsentDraftIntoThread, threadKey],
   );
 
   const updateAttachments = useCallback(
@@ -1881,6 +1888,7 @@ export const useChatEditor = ({
       }
 
       useChatDraftStore.getState().noticesByThreadKey[threadKey]?.dismiss();
+      endSendWarning();
       const previousPastedAttachments = attachmentsRef.current.filter(
         (attachment) => attachment.type === "pasted_text",
       );
@@ -1918,7 +1926,7 @@ export const useChatEditor = ({
         markDraftStarted();
       }
     },
-    [editor, markDraftStarted, setDraft, threadKey],
+    [editor, endSendWarning, markDraftStarted, setDraft, threadKey],
   );
 
   const addFiles = useCallback(
