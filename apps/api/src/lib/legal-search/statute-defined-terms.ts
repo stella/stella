@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { headingPathsByAnchor } from "@stll/legal-ast";
+import { lawHeadingPathsByAnchor } from "@stll/legal-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { lawBlockText, trimTextWithGaps } from "@stll/legal-ast/text-gap";
 import type { GapInText } from "@stll/legal-ast/text-gap";
@@ -445,11 +445,11 @@ type BuildContext = {
   functionWords: ReadonlySet<string>;
   headingOf: readonly number[];
   headingIndexByAnchor: ReadonlyMap<string, number>;
-  paths: ReturnType<typeof headingPathsByAnchor>;
+  paths: ReturnType<typeof lawHeadingPathsByAnchor>;
 };
 
 const headingPathOf = (
-  paths: ReturnType<typeof headingPathsByAnchor>,
+  paths: ReturnType<typeof lawHeadingPathsByAnchor>,
   anchor: string,
 ) => paths.get(anchor) ?? panic("Every AST anchor has a heading path");
 
@@ -554,7 +554,7 @@ const buildIndex = (
   const functionWords =
     functionWordsFor(language) ??
     panic("Every definition language has function words");
-  const paths = headingPathsByAnchor(blocks);
+  const paths = lawHeadingPathsByAnchor(blocks);
   const headingIndexByAnchor = new Map<string, number>();
   const headingOf: number[] = [];
   const units: Unit[] = [];

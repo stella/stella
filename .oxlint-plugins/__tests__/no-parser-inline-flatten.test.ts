@@ -1,5 +1,12 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import * as documentAst from "../../packages/legal-ast/src/document-ast.ts";
+import type { Block } from "../../packages/legal-ast/src/document-ast.ts";
+import * as inline from "../../packages/legal-ast/src/inline.ts";
+import type { Inline } from "../../packages/legal-ast/src/inline.ts";
+import * as textGap from "../../packages/legal-ast/src/text-gap.ts";
+import { RAW_PROJECTIONS } from "../no-parser-inline-flatten.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 test("parser text projections cannot read inline leaves instead of the owner", async () => {
@@ -83,7 +90,7 @@ test("delivery distinguishes namespace projections from local methods and text l
         'import * as inline from "@stll/legal-ast/inline";',
         "const raw = ast.plainTextOf(nodes);",
         'const project = inline["flattenInlineText"];',
-        "const text = ast.blockText(block);",
+        "const text = ast.storedBlockText(block);",
         "const local = (ast) => ast.plainTextOf(nodes);",
         "logger.info({ length: block.plainText.length });",
         "const trimmed = block.plainText.trim();",
@@ -91,4 +98,48 @@ test("delivery distinguishes namespace projections from local methods and text l
       { ruleOptions: { delivery: true } },
     ),
   ).toEqual([3, 4, 5, 8]);
+});
+
+test("the rule names every text-gap helper that reads a block as stored", () => {
+  const inlines: Inline[] = [
+    { type: "text", text: "10" },
+    { type: "superscript", children: [{ type: "text", text: "18" }] },
+  ];
+  const stored = documentAst.plainTextOf(inlines);
+  const block: Block = {
+    id: "b1",
+    anchorId: "b1",
+    type: "paragraph",
+    inlines,
+    plainText: stored,
+  };
+  expect(textGap.lawBlockText(block).text).not.toContain(stored);
+
+  const storedReaders = Object.entries(textGap).flatMap(([name, helper]) => {
+    if (typeof helper !== "function") {
+      return [];
+    }
+    return [block, [block]].some((argument) => {
+      // A helper that takes something other than a block may refuse it.
+      const read = Result.try((): unknown =>
+        Reflect.apply(helper, undefined, [argument]),
+      );
+      return Result.isOk(read) && JSON.stringify([read.value]).includes(stored);
+    })
+      ? [name]
+      : [];
+  });
+  expect(storedReaders).not.toEqual([]);
+  expect(storedReaders.filter((name) => !RAW_PROJECTIONS.has(name))).toEqual(
+    [],
+  );
+});
+
+test("every name in the rule is a legal-ast export", () => {
+  const exported = new Set(
+    [documentAst, inline, textGap].flatMap((module) => Object.keys(module)),
+  );
+  expect([...RAW_PROJECTIONS].filter((name) => !exported.has(name))).toEqual(
+    [],
+  );
 });

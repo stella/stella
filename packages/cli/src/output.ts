@@ -723,9 +723,13 @@ const writeStatuteWarnings = (writers: Writers, items: readonly unknown[]) => {
   // A table takes its columns from the first hit and can truncate a warning.
   for (const item of items) {
     const warning = asString(fieldOf(item, "inlineScriptWarning"));
-    const eli = asString(fieldOf(item, "eli"));
-    if (warning !== null && eli !== null) {
-      writers.stderr(`${eli}: ${warning}\n`);
+    if (warning !== null) {
+      // A provision's history names the act once; its items carry documentId.
+      const source =
+        asString(fieldOf(item, "eli")) ?? asString(fieldOf(item, "documentId"));
+      writers.stderr(
+        source === null ? `${warning}\n` : `${source}: ${warning}\n`,
+      );
     }
   }
 };

@@ -252,7 +252,10 @@ test.each([
     const [item] = outlineFromHeadings([heading, paragraph]);
     expect(item?.label).toBe(`§ 1 ${OBJECT_SIGN}`);
 
-    const { headings, paths } = readerBreadcrumbPaths([heading, paragraph]);
+    const { headings, paths } = readerBreadcrumbPaths(
+      [heading, paragraph],
+      "law",
+    );
     expect(headings.at(0)?.title).toBe(`§ 1 ${OBJECT_SIGN}`);
     expect(paths.get(paragraph.anchorId)?.at(0)?.title).toBe(
       `§ 1 ${OBJECT_SIGN}`,

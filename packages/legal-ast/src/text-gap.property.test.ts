@@ -32,11 +32,11 @@ import {
 import type { Inline, TextGap } from "./inline.js";
 import {
   blockGaps,
-  blockText,
   holdsTextGap,
   inlinesOfTextWithGaps,
   joinTextsWithGaps,
   placeGaps,
+  storedBlockText,
   textGapInline,
   textWithGapMarkers,
   trimTextWithGaps,
@@ -189,7 +189,7 @@ const occurrences = (text: string, part: string): number =>
 
 const servedDocument = ({ blocks }: DocumentAst) =>
   joinTextsWithGaps(
-    blocks.map((block) => trimTextWithGaps(blockText(block))),
+    blocks.map((block) => trimTextWithGaps(storedBlockText(block))),
     "\n",
   );
 
@@ -200,7 +200,7 @@ describe("gaps in a document's text", () => {
       fc.property(documentArb, ({ blocks }) => {
         for (const run of blocks.flatMap(runsOf)) {
           const marked = textWithGapMarkers(
-            blockText({
+            storedBlockText({
               id: "p",
               anchorId: "p",
               type: "paragraph",
@@ -254,7 +254,7 @@ describe("gaps in a document's text", () => {
       "a text sent without its structure draws the same gaps",
       fc.property(documentArb, ({ blocks }) => {
         for (const block of blocks) {
-          const sent = blockText(block);
+          const sent = storedBlockText(block);
           const drawn = inlinesOfTextWithGaps(sent);
           expect(drawn.every(isInline)).toBe(true);
           expect(plainTextOf(drawn)).toBe(sent.text);
@@ -340,7 +340,7 @@ describe("a gap a reader does not know", () => {
       ],
       plainText: "Fees are",
     };
-    expect(textWithGapMarkers(blockText(block), () => MARKER)).toBe(
+    expect(textWithGapMarkers(storedBlockText(block), () => MARKER)).toBe(
       `Fees are${MARKER}`,
     );
   });
@@ -358,7 +358,7 @@ describe("a gap a reader does not know", () => {
       ],
       plainText: `Fees are ${OBJECT_SIGN} and more`,
     };
-    const placed = blockText(block);
+    const placed = storedBlockText(block);
     const marked = textWithGapMarkers(placed, ({ kind }) => `[${kind}]`);
     expect(marked).not.toContain(OBJECT_SIGN);
     expect(marked).toBe("Fees are [other] and more[other]");

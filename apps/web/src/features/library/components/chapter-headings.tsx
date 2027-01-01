@@ -25,7 +25,7 @@ export const ChapterHeadings = ({
 }) => {
   const [active, setActive] = useState<string | null>(null);
   const outline = useRef<HTMLUListElement>(null);
-  const { headings } = readerBreadcrumbPaths(blocks);
+  const { headings } = readerBreadcrumbPaths(blocks, "library");
   useExternalSyncEffect(() => {
     const list = outline.current;
     if (!list) {

@@ -53,6 +53,7 @@ import {
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { wholeSections } from "@/api/tests/helpers/whole-prompt";
 import { scriptAct } from "@/api/tests/inline-script-act";
@@ -280,10 +281,15 @@ test("the reads below are all the public law routes", () => {
 test.each(Object.entries(ROUTE_READS))(
   "%s answers without the mark",
   async (_route, read) => {
-    const answer = await read();
+    const logs = installRecordingLogger();
+    const answer = await read().finally(logs.restore);
     for (const part of Array.isArray(answer) ? answer : [answer]) {
       expect(isHttpStatusResponse(part)).toBe(false);
     }
+    // The shelf and the facets answer a failed read with a 200: the shelf says
+    // so in its answer, and both log it.
+    expect(answer).not.toHaveProperty("unavailableReason");
+    expect(logs.at("WARN")).toEqual([]);
     expect(JSON.stringify(answer)).not.toContain("inlineScript");
   },
 );

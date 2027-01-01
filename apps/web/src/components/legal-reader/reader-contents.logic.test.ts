@@ -73,7 +73,7 @@ const contentsOf = ({
 }) =>
   readerContents({
     anchorOrder: blocks.map(({ anchorId }) => anchorId),
-    headings: readerBreadcrumbPaths(blocks),
+    headings: readerBreadcrumbPaths(blocks, "decision"),
     analysis: sections === undefined ? undefined : analysisOutline(sections),
   });
 
@@ -302,7 +302,7 @@ describe("reader contents", () => {
     await assertProperty(
       "reader contents gives a section the trail of the heading it is in, and marks a model's trail",
       fc.property(documentArbitrary, ({ blocks, sections }) => {
-        const headings = readerBreadcrumbPaths(blocks);
+        const headings = readerBreadcrumbPaths(blocks, "decision");
         const outline = analysisOutline(sections);
         const { rows, trails } = contentsOf({ blocks, sections });
         expect([...trails.keys()].toSorted()).toEqual(

@@ -227,7 +227,8 @@ export const readLegislationShelfHandler = async (
     unavailableReason: "read_failed",
   };
 
-  const excludedSourceIds = await readNonRedistributableLegislationSourceIds();
+  const excludedSourceIds =
+    await readNonRedistributableLegislationSourceIds(legislationDb);
   if (Result.isError(excludedSourceIds)) {
     logger.warn("legislation.shelf.unavailable", {
       "error.type": errorTag(excludedSourceIds.error),

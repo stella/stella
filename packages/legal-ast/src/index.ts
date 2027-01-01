@@ -104,5 +104,8 @@ export type {
   StatuteStatus,
   StatuteTable,
 } from "./statute-ast.js";
-export { headingPathsByAnchor } from "./heading-path.js";
+export {
+  headingPathsByAnchor,
+  lawHeadingPathsByAnchor,
+} from "./heading-path.js";
 export type { HeadingPathEntry } from "./heading-path.js";
