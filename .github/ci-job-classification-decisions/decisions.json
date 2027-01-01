@@ -923,6 +923,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/release-staging-lease.yml/release": {
+    "kind": "support",
+    "qualifier": "Hands back the staging power leases of a finished proof; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/release-tag.yml/retry-staging-proof": {
     "kind": "support",
     "qualifier": "Reruns a staging proof once after a readiness gap; no publication, tag creation, or deployment."

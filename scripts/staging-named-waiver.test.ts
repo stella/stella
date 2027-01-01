@@ -149,6 +149,7 @@ const expression = (value: boolean | string | undefined, waived: boolean) => {
   });
   return v.parse(v.boolean(), result);
 };
+const LEASE_RECORD_STEP = "Record the staging leases of this attempt";
 const assertScope = (candidate = workflow) => {
   for (const [jobName, job] of Object.entries(candidate.jobs)) {
     for (const step of job.steps ?? []) {
@@ -163,6 +164,20 @@ const assertScope = (candidate = workflow) => {
         );
         expect(step.if).toContain("github.token != ''");
         expect(step.if).not.toContain("corpus_search_waived");
+        expect(step["continue-on-error"]).toBe(true);
+        continue;
+      }
+      // Keeps a list of run ids for release-staging-lease.yml and checks
+      // nothing, so a failed upload says nothing about the candidate.
+      if (step.name === LEASE_RECORD_STEP) {
+        expect(["staging-wake", "promote-staging"]).toContain(jobName);
+        expect(step.uses, LEASE_RECORD_STEP).toStartWith(
+          "actions/upload-artifact@",
+        );
+        expect(step.run).toBeUndefined();
+        expect(step.with?.["path"]).toBe(
+          `\${{ runner.temp }}/staging-lease-runs`,
+        );
         expect(step["continue-on-error"]).toBe(true);
         continue;
       }
@@ -428,6 +443,12 @@ test("waiver scope, required reason and manual-only boundary mutations are rejec
   expect(() => assertScope(widened)).toThrow(
     "Run staging web smoke cannot inherit the corpus waiver",
   );
+  const smokeAsRecord = structuredClone(workflow);
+  const leaseRecord = findStep(LEASE_RECORD_STEP, smokeAsRecord);
+  const smoke = findStep("Run staging web smoke", smokeAsRecord);
+  delete leaseRecord.uses;
+  leaseRecord.run = smoke.run ?? panic("Missing web smoke command");
+  expect(() => assertScope(smokeAsRecord)).toThrow(LEASE_RECORD_STEP);
   const optional = parse(
     source
       .replace(

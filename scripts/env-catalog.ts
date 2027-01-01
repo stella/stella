@@ -1886,6 +1886,10 @@ export const TOOLING_ENV_KEYS = new Set([
   // readiness, for the hours the promotion asks.
   "STAGING_LEASE_ONLY",
   "STAGING_LEASE_HOURS",
+  // The finished proof run and attempt whose staging leases are handed back
+  // (scripts/staging-lease-release.sh).
+  "PROOF_RUN",
+  "PROOF_ATTEMPT",
   // A staging promotion waits for the other owner kind (scripts/staging-owner.sh).
   "STAGING_OWNER_MODE",
   "STAGING_OWNER_ATTEMPTS",

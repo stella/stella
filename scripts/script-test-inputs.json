@@ -643,6 +643,7 @@
     "scripts/stage-web-runtime.test.ts": ["**"],
     "scripts/staging-corpus-preflight.test.ts": ["**"],
     "scripts/staging-ecs-readiness.test.ts": ["**"],
+    "scripts/staging-lease-release.test.ts": ["**"],
     "scripts/staging-mcp-credentials.test.ts": ["**"],
     "scripts/staging-named-waiver.test.ts": ["**"],
     "scripts/staging-owner.test.ts": ["**"],
