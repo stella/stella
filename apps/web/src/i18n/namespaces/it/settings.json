@@ -512,7 +512,7 @@
       "dangerZone": "Zona pericolosa",
       "datesAndNumbers": "Date e numeri",
       "deleteAccount": "Elimina account",
-      "deleteAccountConfirmDescription": "<b>Verranno eliminati:</b> le tue chat e i relativi file, i tuoi file nelle chat dei colleghi, le note e le skill private, la tua memoria personale in stella e le modifiche ai documenti che gli altri non vedono ancora. I colleghi perderanno le chat che condividi con loro.",
+      "deleteAccountConfirmDescription": "<b>Verranno eliminati:</b> le tue chat e i relativi file, i tuoi file nelle chat dei colleghi, le note private e le skill private, la tua memoria personale in stella e le modifiche ai documenti che gli altri non vedono ancora. I colleghi perderanno le chat che condividi con loro.",
       "deleteAccountConfirmationPhrase": "L’eliminazione è irreversibile",
       "deleteAccountKeptInMatters": "<b>Resteranno:</b> documenti, attività e registrazioni del tempo nelle pratiche.",
       "deleteAccountOtpDescription": "Abbiamo inviato un codice di verifica a 6 cifre alla tua email. Inseriscilo qui sotto per confermare l’eliminazione.",
