@@ -776,10 +776,8 @@ function WorkspaceInspectorSidePanel({
         open={sheetOpen}
       >
         <SheetPopup
-          className={cn(
-            "h-dvh w-full max-w-none md:hidden",
-            sheetCameWithPage && "transition-none",
-          )}
+          className="h-dvh w-full max-w-none md:hidden"
+          entrance={sheetCameWithPage ? "none" : "motion"}
           {...(sheetCameWithPage && { initialFocus: false })}
           showCloseButton={false}
           side="inline-end"
