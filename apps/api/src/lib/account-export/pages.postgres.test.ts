@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { Buffer } from "node:buffer";
 
 import { compareCodeUnit } from "@stll/collation";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -655,7 +656,9 @@ describe.skipIf(!enabled)("account export personal data", () => {
               await countLeftOutChatContent({ ...options, scopedDatabase }),
             openObject: async () => panic("The fixture has no personal files"),
             publish: async ({ bytes }) => {
-              published.push(new Uint8Array(await bytes.arrayBuffer()));
+              published.push(
+                Buffer.concat(await Array.fromAsync(bytes.chunks())),
+              );
             },
           } satisfies AccountExportArchiveDeps;
           await buildAccountExportArchive({
