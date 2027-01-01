@@ -49,7 +49,7 @@ const PUBLIC_CACHE_HEADERS: ReadonlyMap<ApiRouteKey, string> = new Map([
   ["GET /v1/case/judges/:judgeId/portrait", "public, max-age=86400"],
   [
     "GET /v1/law/statutes/:documentId/provisions/:anchor/preview",
-    "public, max-age=3600, stale-while-revalidate=86400",
+    "public, max-age=300",
   ],
   ["GET /v1/public/knowledge/template-packs", "public, max-age=300"],
   ["GET /v1/public/knowledge/template-packs/:packId", "public, max-age=300"],

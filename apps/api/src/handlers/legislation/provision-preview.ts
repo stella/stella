@@ -53,7 +53,9 @@ const config = {
     ),
     404: legalNotFoundResponseSchema,
   },
-  cache: { kind: "public", maxAge: 3600, swr: 86_400 },
+  // A copy a browser keeps cannot be recalled, and the wording on record can
+  // change: keep it briefly, and never reuse it once stale.
+  cache: { kind: "public", maxAge: 300 },
   // Not a capability: a cacheable browser citation-preview read gated
   // by the public-law route hook, neither of
   // which the generic invoke path can honor. Agents read provision text
