@@ -263,6 +263,7 @@ struct RecordingHost {
   calls: Mutex<Vec<String>>,
   sinks: Mutex<HashMap<String, RunSink>>,
   refusing: AtomicBool,
+  disk_full: AtomicBool,
 }
 
 impl RecordingHost {
@@ -289,6 +290,13 @@ impl RecordingHost {
 }
 
 impl HarnessHost for RecordingHost {
+  fn check_storage(&self) -> Result<(), RejectReason> {
+    if self.disk_full.load(Ordering::SeqCst) {
+      return Err(RejectReason::AtCapacity);
+    }
+    Ok(())
+  }
+
   fn sidecar_version(&self) -> String {
     "1.2.3".to_owned()
   }
@@ -575,6 +583,78 @@ fn completion_start(run_id: &str) -> Value {
     "outputSchema": {"type": "object"},
     "policy": {"network": "closed", "fs": "none"},
   })
+}
+
+#[tokio::test]
+async fn disk_pressure_refuses_only_new_runs_and_preserves_journal_decisions() {
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  let mut setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  let completion = Uuid::new_v4().to_string();
+  let starts = [
+    run_start(RUN, "2026-10-28T13:00:00.000Z"),
+    completion_start(&completion),
+  ];
+  host.disk_full.store(true, Ordering::SeqCst);
+  for start in &starts {
+    connection.send(start.clone()).await;
+    assert_eq!(
+      connection.receive().await,
+      json!({"type": "run.rejected", "runId": start["runId"], "reason": "at_capacity"})
+    );
+  }
+  assert!(host.calls().is_empty());
+  runner.stop().await;
+
+  host.disk_full.store(false, Ordering::SeqCst);
+  setup.journal = Arc::new(SharedJournal::default());
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  assert_eq!(connection.hello().await["activeRuns"], json!([]));
+  connection.welcome(&[]).await;
+  for start in starts {
+    connection.send(start).await;
+    assert_eq!(connection.receive().await["reason"], "at_capacity");
+  }
+  let fresh = Uuid::new_v4().to_string();
+  for full in [false, true] {
+    host.disk_full.store(full, Ordering::SeqCst);
+    connection.send(completion_start(&fresh)).await;
+    assert_eq!(
+      connection.receive().await,
+      json!({"type": "run.accepted", "runId": fresh})
+    );
+  }
+  assert_eq!(host.calls(), vec![format!("completion {fresh}")]);
+  runner.stop().await;
+}
+
+#[tokio::test]
+async fn disk_pressure_still_answers_when_the_journal_cannot_store_the_refusal() {
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  host.disk_full.store(true, Ordering::SeqCst);
+  let setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  // A file in place of the account directory makes the write fail even as root.
+  crate::local_store::create_private_dir(&setup.journal_dir).unwrap();
+  crate::local_store::write_private_atomic(&setup.journal_dir.join(ACCOUNT), b"")
+    .unwrap();
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  connection.send(completion_start(RUN)).await;
+  assert_eq!(
+    connection.receive().await,
+    json!({"type": "run.rejected", "runId": RUN, "reason": "at_capacity"})
+  );
+  assert!(setup.journal.get(RUN).is_none());
+  assert!(host.calls().is_empty());
+  runner.stop().await;
 }
 
 #[tokio::test]

@@ -47,6 +47,7 @@ use serde_json::json;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use uuid::Uuid;
 
+use super::disk_pressure::DiskPressure;
 use super::harness::{
   EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports,
   JournaledRun, NotForwarded, RunOutput, RunSink, ServedAccount,
@@ -284,6 +285,7 @@ struct Shared {
   dictation: Mutex<DictationSlot>,
   changes: watch::Sender<u64>,
   refresh: Notify,
+  disk: DiskPressure,
   runs: Mutex<HashMap<String, HostRun>>,
   /// Probes whose harness process may need a grant, by request id.
   probes: Mutex<HashMap<String, ProcessGrant>>,
@@ -402,6 +404,7 @@ impl SidecarHarnessHost {
         dictation: Mutex::default(),
         changes: watch::channel(0).0,
         refresh: Notify::new(),
+        disk: DiskPressure::default(),
         runs: Mutex::new(HashMap::new()),
         probes: Mutex::new(HashMap::new()),
         grants: Mutex::new(HashMap::new()),
@@ -1204,32 +1207,39 @@ async fn refresh_reports(shared: Arc<Shared>, sidecar: HarnessSidecar) {
     for &harness in Harness::ALL {
       recheck |= probe(&shared, &sidecar, harness).await.cache == Probed::KeptReady;
     }
-    let held = Arc::clone(&shared);
-    let removal = tokio::task::spawn_blocking(move || {
-      run_folders::remove_idle(
-        &held.settings.workspaces,
-        SystemTime::now(),
-        &held.folders,
-      );
-    });
-    if removal.await.is_err() {
-      tracing::warn!(target: LOG_TARGET, "removing idle run folders stopped early");
-    }
-    if sidecar.is_idle_and_alone().await == Ok(true) {
-      shared
-        .harnesses
-        .prune_unused(shared.settings.workspaces.clone())
-        .await;
-    }
     let wait = if recheck {
       FAILED_PROBE_RECHECK.min(shared.settings.probe_interval)
     } else {
       shared.settings.probe_interval
     };
-    tokio::select! {
-      () = tokio::time::sleep(wait) => {}
-      () = shared.refresh.notified() => {}
-      () = sidecar.stopping() => return,
+    // Serialize early sweeps with regular maintenance without triggering
+    // extra harness probes or postponing the next report.
+    let next = tokio::time::sleep(wait);
+    tokio::pin!(next);
+    loop {
+      let held = Arc::clone(&shared);
+      let removal = tokio::task::spawn_blocking(move || {
+        run_folders::remove_idle(
+          &held.settings.workspaces,
+          SystemTime::now(),
+          &held.folders,
+        );
+      });
+      if removal.await.is_err() {
+        tracing::warn!(target: LOG_TARGET, "removing idle run folders stopped early");
+      }
+      if sidecar.is_idle_and_alone().await == Ok(true) {
+        shared
+          .harnesses
+          .prune_unused(shared.settings.workspaces.clone())
+          .await;
+      }
+      tokio::select! {
+        () = &mut next => break,
+        () = shared.refresh.notified() => break,
+        () = shared.disk.cleanup.notified() => {}
+        () = sidecar.stopping() => return,
+      }
     }
   }
 }
@@ -1439,6 +1449,10 @@ impl SidecarHarnessHost {
 }
 
 impl HarnessHost for SidecarHarnessHost {
+  fn check_storage(&self) -> Result<(), RejectReason> {
+    self.shared.disk.check(&self.shared.settings.workspaces)
+  }
+
   fn sidecar_version(&self) -> String {
     self.shared.settings.sidecar.sidecar_version.clone()
   }

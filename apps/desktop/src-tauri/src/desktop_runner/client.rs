@@ -864,73 +864,54 @@ impl Runner {
     message: ServerMessage,
   ) -> Result<(), ()> {
     match message {
-      // Journaled like a chat run; it holds no MCP token to refresh.
-      ServerMessage::RunStart(RunStartCommand::Completion(start)) => {
-        let run_id = start.run_id.clone();
-        let decision = match self.journal.get(&run_id) {
-          // Answered before (maybe before a restart): answer the same again.
-          Some(record) => record.decision,
-          None => {
-            self
-              .journal
-              .insert(run_id.clone(), Decision::Accepted, now_ms())
-              .map_err(log_journal_error)?;
-            let sink = RunSink::new(run_id.clone(), Arc::clone(&self.journal));
-            let decision = match self.host.start_completion(*start, sink) {
-              Ok(()) => Decision::Accepted,
-              Err(reason) => Decision::Rejected { reason },
-            };
-            if decision != Decision::Accepted {
+      ServerMessage::RunStart(command) => {
+        let run_id = match &command {
+          RunStartCommand::Completion(start) => start.run_id.clone(),
+          RunStartCommand::Chat(start) => start.run_id.clone(),
+        };
+        let decision = if let Some(record) = self.journal.get(&run_id) {
+          // A replay keeps its original answer even if capacity changed.
+          record.decision
+        } else if let Err(reason) = self.host.check_storage() {
+          let refusal = Decision::Rejected { reason };
+          // Even a full journal must not prevent the refusal reaching the API.
+          if let Err(error) = self.journal.insert(run_id.clone(), refusal, now_ms()) {
+            log_journal_error(error);
+          }
+          refusal
+        } else {
+          // Hold the run before the host starts so its first output finds it.
+          self
+            .journal
+            .insert(run_id.clone(), Decision::Accepted, now_ms())
+            .map_err(log_journal_error)?;
+          let sink = RunSink::new(run_id.clone(), Arc::clone(&self.journal));
+          let started = match command {
+            RunStartCommand::Completion(start) => {
+              self.host.start_completion(*start, sink)
+            }
+            RunStartCommand::Chat(start) => {
+              let expires_at = parse_instant(&start.mcp.expires_at);
+              let result = self.host.start(*start, sink);
+              if let (Ok(()), Some(expires_at)) = (&result, expires_at) {
+                self.tokens.insert(run_id.clone(), expires_at);
+              }
+              result
+            }
+          };
+          match started {
+            Ok(()) => Decision::Accepted,
+            Err(reason) => {
+              let refusal = Decision::Rejected { reason };
               self
                 .journal
                 .update(&run_id, |record| {
-                  record.decision = decision;
+                  record.decision = refusal;
                   (Change::Store, ())
                 })
                 .map_err(log_journal_error)?;
+              refusal
             }
-            decision
-          }
-        };
-        let answer = match decision {
-          Decision::Accepted => DesktopMessage::RunAccepted(RunRef { run_id }),
-          Decision::Rejected { reason } => {
-            DesktopMessage::RunRejected(RunRejected { run_id, reason })
-          }
-        };
-        send(socket, &answer).await
-      }
-      ServerMessage::RunStart(RunStartCommand::Chat(start)) => {
-        let run_id = start.run_id.clone();
-        let decision = match self.journal.get(&run_id) {
-          // Answered before (maybe before a restart): answer the same again.
-          Some(record) => record.decision,
-          None => {
-            let expires_at = parse_instant(&start.mcp.expires_at);
-            // Held as accepted before the host starts, so its first output
-            // finds the run in the journal.
-            self
-              .journal
-              .insert(run_id.clone(), Decision::Accepted, now_ms())
-              .map_err(log_journal_error)?;
-            let sink = RunSink::new(run_id.clone(), Arc::clone(&self.journal));
-            let decision = match self.host.start(*start, sink) {
-              Ok(()) => Decision::Accepted,
-              Err(reason) => Decision::Rejected { reason },
-            };
-            if decision != Decision::Accepted {
-              self
-                .journal
-                .update(&run_id, |record| {
-                  record.decision = decision;
-                  (Change::Store, ())
-                })
-                .map_err(log_journal_error)?;
-            }
-            if let (Decision::Accepted, Some(expires_at)) = (decision, expires_at) {
-              self.tokens.insert(run_id.clone(), expires_at);
-            }
-            decision
           }
         };
         let answer = match decision {
