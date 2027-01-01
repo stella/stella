@@ -138,7 +138,7 @@ test(
 
 test(
   "an inspector PDF edit, undo and redo save versions while the tab stays open",
-  { tag: CORE_WORKFLOW.editPdf },
+  { tag: CORE_WORKFLOW.editInspectorPdf },
   async ({ page, request }) => {
     const matter = await createTestWorkspace(
       request,
