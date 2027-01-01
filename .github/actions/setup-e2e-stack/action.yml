@@ -129,16 +129,22 @@ runs:
       shell: bash
       run: docker logout
 
-    # Images are pulled, so nothing below needs a certificate to be valid today.
-    - name: Move the clock
-      if: steps.stack.outcome == 'success'
-      shell: bash
-      run: bash scripts/ci/move-clock.sh forward
-
     - name: Prepare API runtime sources
       if: steps.stack.outcome == 'success'
       shell: bash
       run: bun --filter @stll/api generate:capability-runtime
+
+    # Downloads need certificates that are valid today; the later step finds the files.
+    - name: Fetch the text recognition models
+      if: steps.stack.outcome == 'success' && env.CLOCK_DAYS != '0' && contains(inputs.journey-services, 'ocr')
+      shell: bash
+      run: bash .github/actions/setup-e2e-stack/journey-services.sh prepare ocr
+
+    # Images and models are here, so nothing below needs a certificate to be valid today.
+    - name: Move the clock
+      if: steps.stack.outcome == 'success'
+      shell: bash
+      run: bash scripts/ci/move-clock.sh forward
 
     - name: Run database migrations
       if: steps.stack.outcome == 'success'
