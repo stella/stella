@@ -19,7 +19,7 @@ import {
 
 // The neighbor is the upper row: an open cell and its card cover what is below.
 const NEIGHBOR_FILE = "Addendum One.docx";
-const OPENED_FILE = "Master Supply Agreement.docx";
+const OPENED_FILE = "Master Delivery Contract.docx";
 const COLUMN_NAME = "Notice period";
 // The stand-in ends every answer with a reading of its own.
 const GENERATED_ANSWER =
