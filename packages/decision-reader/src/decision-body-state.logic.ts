@@ -89,6 +89,19 @@ export const MISSING_BODY_REASON = DECISION_BODY_UNAVAILABLE_REASON;
 export type MissingBodyReason =
   (typeof MISSING_BODY_REASON)[keyof typeof MISSING_BODY_REASON];
 
+/**
+ * The reason a client reads out of a served answer. The API and its clients
+ * roll out separately, so an answer may state a reason this build does not
+ * know: it reads as a text that cannot be read right now, which asking again
+ * can fix.
+ */
+export const servedBodyUnavailableReason = (
+  served: DecisionBodyUnavailableReason | null,
+): MissingBodyReason | null =>
+  served === null || Object.hasOwn(MISSING_BODY_REASON, served)
+    ? served
+    : MISSING_BODY_REASON.readFailed;
+
 /** The read's own account of the document, as the decision endpoint ships it. */
 export type DecisionDocumentState = {
   documentPending: boolean;

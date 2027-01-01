@@ -16,6 +16,7 @@ export const KNOWLEDGE_FIXTURE_TOOL_SLUG = tool.slug;
 export const KNOWLEDGE_FIXTURE_SKILL_ID = "00000000-0000-4000-8000-00000000000a";
 const toolDetail = {
   displayName: tool.displayName,
+  documentAnswer: "complete",
   entry: tool,
   markdown: null,
 } satisfies NonNullable<Awaited<ReturnType<typeof loadPublicToolDetail>>>;

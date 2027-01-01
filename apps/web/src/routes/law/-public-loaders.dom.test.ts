@@ -76,7 +76,13 @@ const client = new QueryClient({
 });
 afterEach(() => client.clear());
 
-const serve = (latestAnswer: typeof latest = latest) =>
+const serve = ({
+  latestAnswer = latest,
+  shelfAnswer = shelf,
+}: {
+  latestAnswer?: typeof latest;
+  shelfAnswer?: typeof shelf & { unavailableReason?: string };
+} = {}) =>
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -85,7 +91,7 @@ const serve = (latestAnswer: typeof latest = latest) =>
           return Response.json(latestAnswer);
         }
         if (pathname.endsWith("/statutes/shelf")) {
-          return Response.json(shelf);
+          return Response.json(shelfAnswer);
         }
         if (pathname.endsWith("/decisions")) {
           return Response.json(listing);
@@ -133,6 +139,30 @@ test("the public home loads decisions and legislation into the selected country'
   }
 });
 
+test("a home whose legislation could not be read is stated as degraded, and the next visit reads it", async () => {
+  const visit = async () =>
+    await invoke(home.options.loader, {
+      cause: "enter",
+      context: { queryClient: client },
+      deps: await selectedCountry(home.options.validateSearch),
+    });
+  const unread = serve({
+    shelfAnswer: { ...shelf, unavailableReason: "read_failed" },
+  });
+  try {
+    expect(await visit()).toMatchObject({ documentAnswer: "degraded" });
+  } finally {
+    unread.mockRestore();
+  }
+  // No act opens in the window: an empty shelf that was read is complete.
+  const reads = serve();
+  try {
+    expect(await visit()).toMatchObject({ documentAnswer: "complete" });
+  } finally {
+    reads.mockRestore();
+  }
+});
+
 test("a home without its decisions is stated as degraded, and the next visit reads them", async () => {
   const visit = async () =>
     await invoke(home.options.loader, {
@@ -140,7 +170,7 @@ test("a home without its decisions is stated as degraded, and the next visit rea
       context: { queryClient: client },
       deps: await selectedCountry(home.options.validateSearch),
     });
-  const unread = serve({ ...latest, courts: [] });
+  const unread = serve({ latestAnswer: { ...latest, courts: [] } });
   try {
     expect(await visit()).toEqual({
       decisions: [],

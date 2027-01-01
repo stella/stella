@@ -304,6 +304,7 @@ export function LawHomePage() {
         ];
   const hasShelfFailed =
     shelfView.type === "error" ||
+    shelf?.unavailableReason !== undefined ||
     (shelfView.type === "items" && shelfView.refetchError !== undefined);
   const hasNoSignals =
     shelfView.type === "empty" ||

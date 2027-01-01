@@ -11,6 +11,7 @@ import { servedDecisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { DecisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { CaseLawScopedFilters } from "@stll/api-contract/case-law-filter-scope";
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
+import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import {
   type DecisionListSort,
   DEFAULT_CASE_LAW_SEARCH_FACETS,
@@ -21,6 +22,7 @@ import {
   searchPageEnd,
   type SearchSort,
 } from "@stll/api-contract/search";
+import { servedBodyUnavailableReason } from "@stll/decision-reader/decision-body-state.logic";
 import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
 import type { DocumentWindowKind } from "@stll/legal-ast/document-window";
 
@@ -844,10 +846,25 @@ export const caseLawQueryExpansionOptions = ({
     { type: "no-live-refresh" },
   );
 
-/** A served decision, its AI permission read through the contract. */
-const servedDecision = <T extends { aiUse: DecisionAiUse }>(decision: T) => ({
+/**
+ * A served decision, its AI permission and the reason it lacks a body read
+ * through the contract, as another release's API may state either.
+ */
+const servedDecision = <
+  T extends {
+    aiUse: DecisionAiUse;
+    bodyUnavailableReason?: DecisionBodyUnavailableReason | null | undefined;
+  },
+>(
+  decision: T,
+) => ({
   ...decision,
   aiUse: servedDecisionAiUse(decision.aiUse),
+  ...(decision.bodyUnavailableReason !== undefined && {
+    bodyUnavailableReason: servedBodyUnavailableReason(
+      decision.bodyUnavailableReason,
+    ),
+  }),
 });
 
 /** One decision by id, whole or its head (see `decisionPageOptions`). */

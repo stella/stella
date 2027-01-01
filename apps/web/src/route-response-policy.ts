@@ -52,7 +52,10 @@ export const CACHE_CLASS_POLICIES = {
   "private-no-store": { indexable: false, sharedCache: "never" },
   "public-anonymous": { indexable: false, sharedCache: "origin-policy" },
   "public-indexable": { indexable: true, sharedCache: "anonymous-document" },
-  "public-degraded": { indexable: false, sharedCache: "waiting-requests" },
+  // Indexable by decision, as the public page it stands for: its head still
+  // names the page, and `noindex` would drop a known page from a search index
+  // for a failure that passes.
+  "public-degraded": { indexable: true, sharedCache: "waiting-requests" },
 } as const satisfies Record<
   CacheClass,
   { indexable: boolean; sharedCache: SharedCachePolicy }
@@ -334,7 +337,7 @@ export const PUBLIC_PAGE_ANSWER_SOURCES = {
   "/knowledge/templates/catalogue": "browser-read",
   "/knowledge/templates/catalogue/": "browser-read",
   "/knowledge/templates/catalogue/$packId/$templateId": "status",
-  "/knowledge/tools/$entry": "status",
+  "/knowledge/tools/$entry": "loader-data",
   "/knowledge/tools/catalogue": "browser-read",
   "/knowledge/tools/contribute": "browser-read",
 } as const satisfies Record<PublicPagePath, DegradedAnswerSource>;

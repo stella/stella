@@ -77,10 +77,14 @@ test("every public page says how it answers a failed read, and one drawn without
     "/law/",
     "/law/$country/cases/$court/$slug",
     "/law/$country/cases/$court/$language/$slug",
+    "/knowledge/tools/$entry",
   ]);
   for (const fullPath of statedInLoaderData) {
-    // A country whose pages are public: its subtree is open to crawlers.
-    const pathname = fullPath.replace("$country", "cze").replace(/\/$/u, "");
+    // A country and a tool whose pages are public, so open to crawlers.
+    const pathname = fullPath
+      .replace("$country", "cze")
+      .replace("$entry", "contract-review-anthropic")
+      .replace(/\/$/u, "");
     const classOf = (loaderData: unknown) =>
       documentResponsePolicyHeaders({
         match: { fullPath, pathname, status: "success", ssr: true, loaderData },
@@ -101,7 +105,7 @@ test("every public page says how it answers a failed read, and one drawn without
   }
 });
 
-test("a degraded public document is stored by nobody and not indexed", () => {
+test("a degraded public document is stored by nobody and keeps its page's indexing", () => {
   const policyOf = (viewer: { isAnonymous: boolean; setsCookie: boolean }) =>
     responseCachePolicy({
       cacheClass: "public-degraded",
@@ -110,7 +114,7 @@ test("a degraded public document is stored by nobody and not indexed", () => {
       routeCacheControl: "public, max-age=300",
       ...viewer,
     });
-  const unstored = { shared: false, vary: null, indexable: false };
+  const unstored = { shared: false, vary: null, indexable: true };
   expect(policyOf({ isAnonymous: true, setsCookie: false })).toEqual({
     ...unstored,
     cacheControl: DEGRADED_DOCUMENT_CACHE_CONTROL,
@@ -135,7 +139,13 @@ test("published catalogue documents require indexing permission", () => {
     ] as const) {
       expect(
         documentResponsePolicyHeaders({
-          match: { fullPath, pathname, status: "success", ssr: true },
+          match: {
+            fullPath,
+            pathname,
+            status: "success",
+            ssr: true,
+            loaderData: { documentAnswer: DOCUMENT_ANSWER.complete },
+          },
           crawl: { ...crawl, publicKnowledgeCrawlAllowed },
         })[SSR_CACHE_CLASS_HEADER],
       ).toBe(
@@ -180,7 +190,13 @@ test("an organization's Knowledge pages stay private beside their public catalog
     expect(ROUTE_CACHE_CLASSES[fullPath]).toBe(expected);
     expect(
       documentResponsePolicyHeaders({
-        match: { fullPath, pathname, status: "success", ssr: true },
+        match: {
+          fullPath,
+          pathname,
+          status: "success",
+          ssr: true,
+          loaderData: { documentAnswer: DOCUMENT_ANSWER.complete },
+        },
         crawl,
       })[SSR_CACHE_CLASS_HEADER],
     ).toBe(expected);

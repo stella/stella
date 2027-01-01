@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as fc from "fast-check";
+import * as v from "valibot";
 
 import {
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
@@ -27,6 +28,7 @@ import {
   readStatuteByEliHandler,
   resolveStatuteWorkVersion,
 } from "@/api/handlers/legislation/by-eli";
+import { legislationShelfSuccessResponseSchema } from "@/api/handlers/legislation/catalog-response";
 import {
   buildLegislationFacetsQuery,
   LEGISLATION_FACET_STALE_AFTER_MS,
@@ -744,6 +746,20 @@ describe("legislation shelf", () => {
       shelfDb,
     );
     expect("recentlyInForce" in rejected).toBe(false);
+  });
+
+  test("a shelf that could not be read says so beside its empty lists", async () => {
+    const unread = await readLegislationShelfHandler(
+      { country: "CZE" },
+      async () => await Promise.reject(new TypeError("shelf store is down")),
+    );
+    // The route answers through this schema, which drops a field it lacks.
+    expect(v.parse(legislationShelfSuccessResponseSchema, unread)).toEqual({
+      country: "CZE",
+      recentlyInForce: [],
+      enteringIntoForce: [],
+      unavailableReason: "read_failed",
+    });
   });
 
   test("the shelf reads the jurisdiction in its corpus form", async () => {

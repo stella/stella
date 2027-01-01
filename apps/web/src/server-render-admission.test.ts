@@ -1127,7 +1127,7 @@ describe("one render for a burst of identical anonymous documents", () => {
       expect(status).toBe(200);
       expect(text).toBe(PAGE_HTML);
       expect(headers.get("Cache-Control")).toBe("no-store");
-      expect(headers.get("X-Robots-Tag")).toBe("noindex");
+      expect(headers.get("X-Robots-Tag")).toBeNull();
       expect(headers.get(SSR_CACHE_CLASS_HEADER)).toBeNull();
     }
     expect(singleFlight.state().tailDocuments).toBe(0);
@@ -1591,6 +1591,47 @@ describe("one render for a burst of identical anonymous documents", () => {
     expect(pages).toHaveLength(1);
     await settleEverything(burst);
   });
+
+  test.each(["public-indexable", "public-degraded"])(
+    "a %s page cut off by the deadline mid-body never reaches its waiters as a whole page",
+    async (cacheClass) => {
+      const { serverFetch, settleEverything, singleFlight } = setup({
+        flights: sharing(),
+        page: {
+          status: 200,
+          headers: { [SSR_CACHE_CLASS_HEADER]: cacheClass },
+        },
+      });
+      jest.useFakeTimers();
+      const burst = Array.from(
+        { length: 3 },
+        async () => await serverFetch(anonymousDocument(STATUTE)),
+      );
+      await flush();
+      let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+      pages[0]?.finish(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            body = controller;
+            controller.enqueue(new TextEncoder().encode("<html><body>"));
+          },
+        }),
+      );
+      await flush();
+      jest.advanceTimersByTime(SSR_LIFETIME_MS);
+      await flush();
+      // React ends a render the deadline stopped as if it were complete.
+      body?.close();
+      await flush();
+      const [, ...waiters] = await Promise.all(burst);
+      for (const response of waiters) {
+        expectRefused(response);
+      }
+      expect(pages).toHaveLength(1);
+      expect(singleFlight.state().tailDocuments).toBe(0);
+      await settleEverything(burst);
+    },
+  );
 
   test("a leader the admission refuses refuses its waiters at once, and none renders", async () => {
     const { admission, clock, serverFetch, settleEverything } = setup({

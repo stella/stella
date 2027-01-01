@@ -69,6 +69,7 @@ export const Route = createFileRoute("/knowledge/tools_/$entry")({
       case "catalogue":
         return {
           displayName: page.detail.displayName,
+          documentAnswer: page.detail.documentAnswer,
           entry: page.detail.entry,
           markdown: page.detail.markdown,
         };
