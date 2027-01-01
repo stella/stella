@@ -251,11 +251,17 @@ const openSidePdf = async ({ refuses = false } = {}) => {
             asked.resolve();
             await loaded.promise;
           },
+          validateSearch: ({ field }) => ({ field: String(field) }),
           component: () => (
             <>
               <InspectorFileOpenLifecycle
                 entityId={file.entityId}
-                fieldId={file.id}
+                fieldId={
+                  router.useSearch({
+                    strict: false,
+                    select: ({ field }) => field,
+                  }) ?? file.id
+                }
                 fileLabel={file.label}
                 mimeType={file.mimeType}
                 pdfFileId={file.pdfFileId}
@@ -363,7 +369,10 @@ test.each([
       await view.findByTestId("document");
       await act(async () => await nextMacrotask());
       const { tabs } = useInspectorTabsStore.getState();
-      expect(tabs).toMatchObject([{ id: file.id }]);
+      expect(tabs.map(({ id }) => id)).toEqual([
+        file.id,
+        ...(receipt === null ? [] : [receipt.fieldId]),
+      ]);
       expect(tabs.at(0)).not.toMatchObject({ metadataLane: "expanded" });
       expect(useInlinePdfTabs.getState()[file.id]?.dirty).toBe(true);
     } finally {

@@ -240,7 +240,13 @@ const upsertFileTab = (
     (candidate.id === tab.id ||
       (candidate.entityId === tab.entityId &&
         !isFileFieldPinned(candidate.id)));
-  const matchIndex = state.tabs.findIndex(isReplaced);
+  // The file's own tab goes before another version of it: updating that one
+  // instead would drop the viewer that holds the file's edits.
+  const ownIndex = state.tabs.findIndex(
+    (candidate) => candidate.type === "pdf" && candidate.id === tab.id,
+  );
+  const matchIndex =
+    ownIndex === -1 ? state.tabs.findIndex(isReplaced) : ownIndex;
   if (matchIndex === -1) {
     return {
       tabs: [...state.tabs, { type: "pdf", renderId: createUuid(), ...tab }],
