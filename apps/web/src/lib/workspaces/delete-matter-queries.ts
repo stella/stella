@@ -14,6 +14,7 @@ import {
   workspacesOptions,
   workspacesRouteOptions,
 } from "@/lib/workspaces/queries";
+import { isQueryInUse } from "@/lib/workspaces/queries-in-use";
 import type { WorkspaceNavigationCaller } from "@/lib/workspaces/queries.logic";
 
 const AUTH_QUERY_HASHES: ReadonlySet<string> = new Set(
@@ -268,7 +269,8 @@ const dropKeptAnswers = (
  * Search, mentions and lists read across matters under keys that name none, so
  * no list of queries is kept here. An answer nobody is looking at goes unless
  * it is declared to belong to another matter: it is only a cache, and a new
- * query is covered without being registered. An answer on screen that names the
+ * query is covered without being registered. One that work under way still
+ * needs stays, unless it tells of the matter. An answer on screen that names the
  * matter is emptied and read again, so its view loads instead of showing the
  * old one; the matter list only loses the matter meanwhile. The others stay, so
  * the reader's open work is left alone. A view of the matter itself is refused
@@ -312,7 +314,12 @@ export const dropEndedMatterAnswers = (
         takeOut(queryClient, query, workspaceId);
         restarted.add(query);
       }
-    } else if (mentions || !belongsToAnotherMatter(query, workspaceId)) {
+    } else if (
+      mentions ||
+      readsTheMatter(query, workspaceId) ||
+      (!belongsToAnotherMatter(query, workspaceId) &&
+        !isQueryInUse(queryClient, query))
+    ) {
       if (mentions) {
         // A view that moved on to another key may still hold this query.
         empty(query);

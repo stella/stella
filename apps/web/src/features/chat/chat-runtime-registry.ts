@@ -41,6 +41,7 @@ import { emitDevCanaryError } from "@/lib/dev-canary";
 import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { declareQueriesInUse } from "@/lib/workspaces/queries-in-use";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import { isClassifiedRunError } from "./chat-provider-diagnostic";
@@ -790,6 +791,17 @@ const installChatRuntimeCleanup = (queryClient: QueryClient): void => {
     return;
   }
   chatRuntimeCleanupInstalledClients.add(queryClient);
+  declareQueriesInUse(queryClient, ({ queryKey }) => {
+    if (!isChatThreadQueryKey(queryKey)) {
+      return false;
+    }
+    const queryKeyString = JSON.stringify(queryKey);
+    return [...chatRuntimeRegistry.values()].some(
+      (entry) =>
+        entry.queryKeyString === queryKeyString &&
+        hasInFlightChatRuntimeWork(entry.runtime),
+    );
+  });
 
   queryClient.getQueryCache().subscribe((event) => {
     if (
