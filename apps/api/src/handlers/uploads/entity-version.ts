@@ -248,7 +248,12 @@ export const finalizeEntityVersion = async function* ({
   declaredMime,
   declaredSize,
   declaredSha256Hex,
-  purposeData: { entityId, expectedPropertyId, expectedCurrentVersionId },
+  purposeData: {
+    entityId,
+    expectedPropertyId,
+    expectedCurrentVersionId,
+    importSource,
+  },
   scanned,
   scanWarnings,
   uploadId,
@@ -341,7 +346,7 @@ export const finalizeEntityVersion = async function* ({
         encryption,
         sizeBytes: declaredSize,
         sha256Hex: declaredSha256Hex,
-        source: UPLOAD_DOCUMENT_SOURCE,
+        source: importSource ?? UPLOAD_DOCUMENT_SOURCE,
         writePolicy: {
           type: "replace-current-file-from-version",
           uploaded: true,

@@ -1363,6 +1363,8 @@ export type PendingUploadPurposeData =
       /** Captured at presign. A reservation from before version pinning must be restarted. */
       expectedCurrentVersionId?: SafeId<"entityVersion">;
       entityId: SafeId<"entity">;
+      /** Set when the upload imports a version from another system. */
+      importSource?: ImportDocumentSource;
       /**
        * Final object id reserved by trusted server-side writers. Persisting it
        * before S3 publication lets the bounded reconciler derive and remove a

@@ -54,6 +54,7 @@ const entityVersionPresignBodySchema = v.object({
   expectedPropertyId: v.optional(resourceIdSchema("property")),
   expectedCurrentVersionId: v.optional(resourceIdSchema("entityVersion")),
   entityId: resourceIdSchema("entity"),
+  importOrigin: v.optional(importOriginSchema),
   ...documentUploadFileFields,
 });
 
@@ -71,6 +72,23 @@ const presignBodySchema = v.union([
 
 type PresignBody = v.InferOutput<typeof presignBodySchema>;
 
+/** Absent for a direct upload, so the stored purpose data omits the key. */
+const importSourceData = ({
+  importOrigin,
+  sha256Hex,
+}: Pick<
+  v.InferOutput<typeof entityCreatePresignBodySchema>,
+  "importOrigin" | "sha256Hex"
+>) =>
+  importOrigin === undefined
+    ? {}
+    : {
+        importSource: importDocumentSource({
+          origin: importOrigin,
+          contentHash: sha256Hex,
+        }),
+      };
+
 const toPurposeData = (
   purposeBody: Exclude<PresignBody, { purpose: "entity_version" }>,
 ): PresignPurposeData => {
@@ -79,14 +97,7 @@ const toPurposeData = (
       type: "entity_create",
       propertyId: purposeBody.propertyId,
       parentId: purposeBody.parentId ?? null,
-      ...(purposeBody.importOrigin === undefined
-        ? {}
-        : {
-            importSource: importDocumentSource({
-              origin: purposeBody.importOrigin,
-              contentHash: purposeBody.sha256Hex,
-            }),
-          }),
+      ...importSourceData(purposeBody),
     };
     return purposeData;
   }
@@ -104,7 +115,8 @@ const config = {
     "size in bytes, and sha256Hex (lowercase hex SHA-256 of the exact " +
     "bytes). purpose is entity_create (with propertyId, optional parentId, " +
     "and optional importOrigin to keep an imported file's source, id, " +
-    "original dates and author) to add a new document, entity_version (with entityId) to add a version " +
+    "original dates and author) to add a new document, entity_version (with " +
+    "entityId and the same optional importOrigin) to add a version " +
     "to an existing one, or agent_skill (with scope team or private) for a " +
     "skill pack. Returns uploadId, url, expiresAt, and headers. Step 2: PUT " +
     "the bytes to url with those headers verbatim -- the URL is signed " +
@@ -178,6 +190,7 @@ const presignUpload = createSafeHandler(
         entityId: purposeBody.entityId,
         expectedPropertyId: purposeBody.expectedPropertyId,
         expectedCurrentVersionId: validation.value,
+        ...importSourceData(purposeBody),
       };
     } else {
       purposeData = toPurposeData(purposeBody);
