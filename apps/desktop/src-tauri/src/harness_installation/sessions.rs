@@ -176,9 +176,7 @@ pub(super) fn sweep(inner: &Inner, folders: &Path, now: SystemTime) {
         }
         match harness {
           ManagedHarness::ClaudeCode => {
-            slot
-              .sessions
-              .enter(home.join("projects"), Layout::Projects)
+            slot.sessions.enter(home.join("projects"), Layout::Projects)
           }
           ManagedHarness::Codex => {
             slot.sessions.enter(home.join("sessions"), Layout::Years)
