@@ -129,17 +129,19 @@ export const useDocxEditorHostStore = create<
   },
 }));
 
-const finishRelease = async (hostKey: string, entry: DocxEditorHostEntry) => {
-  const actions = entry.hostActionsRef.current;
+const finishRelease = async (
+  hostKey: string,
+  entry: DocxEditorHostEntry,
   // A slot released before the lazy editor loaded has no session to finish.
-  const result = await Result.tryPromise(async () =>
-    actions ? await actions.leave() : true,
-  );
+  leave = entry.hostActionsRef.current?.leave ?? (() => true),
+): Promise<boolean> => {
+  const result = await Result.tryPromise(async () => await leave());
+  const saved = Result.isOk(result) && result.value;
   useDocxEditorHostStore.setState((state) => {
     const registry = finishDocxEditorRelease(state.registry, {
       hostKey,
       entry,
-      saved: Result.isOk(result) && result.value,
+      saved,
     });
     if (state.registry === registry) {
       return state;
@@ -153,6 +155,7 @@ const finishRelease = async (hostKey: string, entry: DocxEditorHostEntry) => {
       scope: { type: "handler", handlerId: "docx-editor-host.finish-release" },
     });
   }
+  return saved;
 };
 
 /**
@@ -189,31 +192,31 @@ export const requestDocxEditorLeave = ({
   );
 };
 
-/** Whether the document was closed: the host finishes it by itself, and nobody
- *  has an editor left to go back to. */
-export const isDocxEditorReleased = (
-  document: Omit<DocxEditorDocument, "propertyId">,
-): boolean => {
-  const entry =
-    useDocxEditorHostStore.getState().registry[docxEditorHostKey(document)];
-  return entry !== undefined && entry.releasedAt !== null;
-};
+/** Whether the document was closed and its finish failed: the person was told,
+ *  and has no editor left to go back to. */
+export const isDocxEditorReleaseFailed = (hostKey: string): boolean =>
+  useDocxEditorHostStore.getState().registry[hostKey]?.releasedAt === "failed";
 
-export const retryDocxEditorRelease = async (hostKey: string) => {
+/** Finishes a closed document now, once more after a failure: its time running
+ *  out then finds nothing left. An open one only takes the given way out. */
+export const finishDocxEditorNow = async (
+  hostKey: string,
+  leave?: () => Promise<boolean>,
+): Promise<boolean> => {
   const { registry } = useDocxEditorHostStore.getState();
   const entry = registry[hostKey];
-  if (entry?.releasedAt !== "failed") {
-    return;
+  if (!entry || entry.releasedAt === null || entry.releasedAt === "finishing") {
+    return (await leave?.()) ?? false;
   }
-  const retry = { ...entry, releasedAt: "finishing" } as const;
+  const closed = { ...entry, releasedAt: "finishing" } as const;
   useDocxEditorHostStore.setState({
-    registry: { ...registry, [hostKey]: retry },
+    registry: { ...registry, [hostKey]: closed },
   });
-  await finishRelease(hostKey, retry);
+  return await finishRelease(hostKey, closed, leave);
 };
 
 export const finishReleasedDocxEditors = async (now: number) => {
-  const pending: Promise<void>[] = [];
+  const pending: Promise<boolean>[] = [];
   const before = useDocxEditorHostStore.getState().registry;
   const registry = sweepDocxEditorRegistry(before, {
     graceMs: DOCX_EDITOR_RELEASE_GRACE_MS,

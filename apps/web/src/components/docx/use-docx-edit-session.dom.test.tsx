@@ -28,7 +28,7 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
-import type { LeaveRisk } from "@/hooks/open-work";
+import type { LeaveAnswer, LeaveRisk } from "@/hooks/open-work";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
@@ -92,7 +92,7 @@ const { stellaToast } = await import("@stll/ui/toast");
 const {
   finishReleasedDocxEditors,
   requestDocxEditorLeave,
-  retryDocxEditorRelease,
+  finishDocxEditorNow,
   useDocxEditorHostStore,
 } = await import("./docx-editor-host-store");
 const { useDocxBrowserEditorActions } =
@@ -1345,6 +1345,30 @@ test("closing the document finishes its session only when it holds nothing unsav
   expect(typedInto.server.finalizedRequests).toHaveLength(0);
 });
 
+/** Changes the session and gives every question the same answer. */
+const changeSession = async (
+  kind: Parameters<typeof settleBeforeSessionChange>[1],
+  answer: LeaveAnswer = "stay",
+) => {
+  const asked: (LeaveRisk | null)[] = [];
+  const unmount = registerOpenWorkQuestion({
+    ask: async ({ readRisk }) => {
+      asked.push(readRisk());
+      return await Promise.resolve(answer);
+    },
+    showWait: () => () => undefined,
+  });
+  const change = async () => await Promise.resolve("changed");
+  try {
+    const outcome = await act(
+      async () => await settleBeforeSessionChange(change, kind),
+    );
+    return { asked, outcome };
+  } finally {
+    unmount();
+  }
+};
+
 describe("going on to another page from a document in the side panel", () => {
   const goTo = async ({ router }: LateEditor["server"], to: string) => {
     await act(async () => await router.navigate({ to }));
@@ -1521,28 +1545,6 @@ describe("going on to another page from a document in the side panel", () => {
     expect(outcome).toEqual({ type: "ran", result: "changed" });
   });
 
-  /** Changes the session and answers every question with "stay". */
-  const changeSession = async (
-    kind: Parameters<typeof settleBeforeSessionChange>[1],
-  ) => {
-    const asked: (LeaveRisk | null)[] = [];
-    const unmount = registerOpenWorkQuestion({
-      ask: async ({ readRisk }) => {
-        asked.push(readRisk());
-        return await Promise.resolve("stay" as const);
-      },
-      showWait: () => () => undefined,
-    });
-    const change = async () => await Promise.resolve("changed");
-    try {
-      const outcome = await act(
-        async () => await settleBeforeSessionChange(change, kind),
-      );
-      return { asked, outcome };
-    } finally {
-      unmount();
-    }
-  };
   describe("a stored edit the server no longer holds open", () => {
     const ENDED_EDITS = [
       {
@@ -2396,14 +2398,128 @@ describe("a document whose finish is still on its way when the page lets go of i
     expect(hosted()).toBeUndefined();
   });
 
-  test("a closed document holds no move, and is finished once", async () => {
-    const { finish, goToLaw, server } = await closeStoredEdit();
+  /** Goes on without waiting for the page to arrive. */
+  const setOffToLaw = async ({ router }: LateEditor["server"]) =>
+    await act(async () => ({ arrived: router.navigate({ to: LAW_PATH }) }));
+  /** Lets the time run out in which a slot may take the document back. */
+  const runOut = async () =>
+    await act(async () => {
+      const ended = finishReleasedDocxEditors(Number.MAX_SAFE_INTEGER);
+      await Promise.resolve();
+      return { ended };
+    });
+
+  test("going on from a closed document waits for its finish, and the time running out sends no other", async () => {
+    const { server } = await closeStoredEdit();
+    const finalize = server.holdFinalizeAnswer();
+    const { arrived } = await setOffToLaw(server);
+    await act(async () => await finalize.sent());
+    expect(history.location.pathname).toBe(MATTER_PATH);
+
+    const { ended } = await runOut();
+    await act(async () => {
+      finalize.answer();
+      await Promise.all([arrived, ended]);
+    });
+    expect(history.location.pathname).toBe(LAW_PATH);
+    await runOut();
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(hosted()).toBeUndefined();
+  });
+
+  test("going on just after the time ran out waits for the finish that began then", async () => {
+    const { server } = await closeStoredEdit();
+    const finalize = server.holdFinalizeAnswer();
+    const { ended } = await runOut();
+    await act(async () => await finalize.sent());
+    const { arrived } = await setOffToLaw(server);
+    expect(history.location.pathname).toBe(MATTER_PATH);
+
+    await act(async () => {
+      finalize.answer();
+      await Promise.all([arrived, ended]);
+    });
+    expect(history.location.pathname).toBe(LAW_PATH);
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(hosted()).toBeUndefined();
+  });
+
+  test("stays as today: a closed document opened again in time is not finished", async () => {
+    const { finish, goToLaw, server, session } = await closeStoredEdit();
+    showInPanel(server);
+    await finish();
+    expect(server.finalizedRequests).toHaveLength(0);
+    expect(hosted()?.releasedAt).toBeNull();
+    expect(session().state.status).toBe("editing");
+
     await goToLaw();
     expect(history.location.pathname).toBe(LAW_PATH);
-    expect(server.finalizedRequests).toHaveLength(0);
-    await finish();
     expect(server.finalizedRequests).toHaveLength(1);
   });
+
+  const failFinish = ({ finalizeFailures }: LateEditor["server"]) => {
+    finalizeFailures.push(...Array.from({ length: 6 }, serverError));
+  };
+  const watchErrors = () => {
+    const addToast = jest.spyOn(stellaToast, "add");
+    return () =>
+      addToast.mock.calls.filter(([toast]) => toast.type === "error");
+  };
+
+  test.each([
+    { name: "fails", refuse: failFinish },
+    {
+      name: "meets a newer version",
+      refuse: ({ finalizeFailures }: LateEditor["server"]) => {
+        finalizeFailures.push(
+          Response.json(
+            { code: "desktop_edit_session_base_changed", message: "Newer." },
+            { status: 409 },
+          ),
+        );
+      },
+    },
+  ])(
+    "going on from a closed document whose finish $name says so once, and then the way is free",
+    async ({ refuse }) => {
+      const { finish, goToLaw, server } = await closeStoredEdit();
+      const errors = watchErrors();
+      refuse(server);
+      await goToLaw();
+      expect(history.location.pathname).toBe(MATTER_PATH);
+      expect(hosted()?.releasedAt).toBe("failed");
+      const sent = server.finalizedRequests.length;
+      expect(sent).toBeGreaterThan(0);
+
+      await finish();
+      expect(server.finalizedRequests).toHaveLength(sent);
+      expect(errors()).toHaveLength(1);
+
+      await goToLaw();
+      expect(history.location.pathname).toBe(LAW_PATH);
+      expect(server.finalizedRequests).toHaveLength(sent);
+    },
+  );
+
+  test.each([
+    { code: "desktop_edit_session_token_expired", status: 401 },
+    { code: "desktop_edit_session_taken_over", status: 409 },
+  ])(
+    "a closed document whose edit is the server's now lets the person go ($code)",
+    async ({ code, status }) => {
+      const { goToLaw, server } = await closeStoredEdit();
+      const errors = watchErrors();
+      server.finalizeFailures.push(
+        Response.json({ code, message: "The edit has ended." }, { status }),
+      );
+      await goToLaw();
+      expect(history.location.pathname).toBe(LAW_PATH);
+      expect(server.finalizedRequests).toHaveLength(1);
+      expect(server.checkpoints).toHaveLength(1);
+      expect(server.copies).toHaveLength(0);
+      expect(errors()).toEqual([]);
+    },
+  );
 
   test("a closed document whose finish was refused holds no move", async () => {
     const { finish, goToLaw, server } = await closeStoredEdit();
@@ -2441,15 +2557,80 @@ describe("a document whose finish is still on its way when the page lets go of i
     expect(history.location.pathname).toBe(LAW_PATH);
   });
 
-  test("a closed document does not hold the session change", async () => {
-    const { server } = await closeStoredEdit();
-    const change = mock(async () => await Promise.resolve("changed"));
-    const outcome = await act(
-      async () => await settleBeforeSessionChange(change, "sign-out"),
-    );
-    expect(outcome).toEqual({ type: "ran", result: "changed" });
-    expect(server.finalizedRequests).toHaveLength(0);
-  });
+  test.each([{ kind: "sign-out" }, { kind: "organization" }] as const)(
+    "a closed document is finished before the session changes ($kind)",
+    async ({ kind }) => {
+      const { finish, server } = await closeStoredEdit();
+      const { asked, outcome } = await changeSession(kind);
+      expect(asked).toEqual([]);
+      expect(outcome).toEqual({ type: "ran", result: "changed" });
+      expect(server.finalizedRequests).toHaveLength(1);
+      await finish();
+      expect(server.finalizedRequests).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    { when: "then", runsOutFirst: false },
+    { when: "before", runsOutFirst: true },
+  ])(
+    "a closed document whose finish failed $when is one question before the session changes",
+    async ({ runsOutFirst }) => {
+      const { finish, server } = await closeStoredEdit();
+      failFinish(server);
+      if (runsOutFirst) {
+        await finish();
+        expect(hosted()?.releasedAt).toBe("failed");
+        failFinish(server);
+      }
+      const stayed = await changeSession("sign-out");
+      expect(stayed.asked).toHaveLength(1);
+      expect(stayed.outcome.type).not.toBe("ran");
+
+      failFinish(server);
+      const left = await changeSession("sign-out", "leave");
+      expect(left.asked).toHaveLength(1);
+      expect(left.outcome).toEqual({ type: "ran", result: "changed" });
+    },
+  );
+
+  test.each([
+    { way: "its X", isSheetPutAway: false },
+    { way: "a phone's sheet put away", isSheetPutAway: true },
+  ])(
+    "words no save has reached keep the page, however often the person goes on ($way)",
+    async ({ isSheetPutAway }) => {
+      const { server, session, type } = await openLateEditor();
+      showInPanel(server);
+      type(LATE);
+      server.checkpointAnswers.push(
+        ...Array.from({ length: 30 }, () => new TypeError("connection reset")),
+      );
+      if (isSheetPutAway) {
+        releasePanel();
+      } else {
+        const proceed = mock(() => undefined);
+        await act(async () =>
+          requestDocxEditorLeave({ document: DOCUMENT, proceed }),
+        );
+        await waitFor(() =>
+          expect(server.autosaveStatuses.at(-1)).toBe("failed"),
+        );
+        expect(proceed).not.toHaveBeenCalled();
+      }
+      const goOnInVain = async () => {
+        await act(async () => await server.router.navigate({ to: LAW_PATH }));
+        expect(history.location.pathname).toBe(MATTER_PATH);
+        expect(hasUnsavedWork()).toBe(true);
+        expect(asksBeforeClosing()).toBe(true);
+      };
+      await goOnInVain();
+      await goOnInVain();
+      await goOnInVain();
+      expect(session().state.status).toBe("editing");
+      expect(server.finalizedRequests).toHaveLength(0);
+    },
+  );
 
   test("text typed after a refused finish still holds the way on", async () => {
     const { finish, goToLaw, server, type } = await closeStoredEdit();
@@ -2583,7 +2764,7 @@ describe("a document whose finish is still on its way when the page lets go of i
 
     // The document is open again, and "Try again" takes what was typed since.
     type(LATE);
-    await act(async () => await retryDocxEditorRelease(HOST_KEY));
+    await act(async () => await finishDocxEditorNow(HOST_KEY));
     expect(hosted()).toBeUndefined();
     expect(server.onClose).toHaveBeenCalledTimes(1);
     expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);

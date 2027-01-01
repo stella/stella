@@ -29,8 +29,8 @@ import { detached } from "@/lib/detached";
 
 import { useDocxDocumentStatusStore } from "./docx-document-status-store";
 import {
+  finishDocxEditorNow,
   nextDocxEditorSlotSequence,
-  retryDocxEditorRelease,
   selectDocxEditorClaim,
   selectDocxEditorHostKeys,
   selectDocxEditorSlotElement,
@@ -125,10 +125,7 @@ export const DocxEditorHost = ({
           <Button
             size="sm"
             onClick={() =>
-              detached(
-                retryDocxEditorRelease(failedKey),
-                "docx-editor-host.retry",
-              )
+              detached(finishDocxEditorNow(failedKey), "docx-editor-host.retry")
             }
           >
             {t("common.retry")}

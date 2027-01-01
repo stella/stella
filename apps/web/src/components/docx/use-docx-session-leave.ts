@@ -17,7 +17,11 @@ import { downloadFile } from "@/lib/utils";
 import { leavesAppFrame } from "@/routes/-route-pending-view";
 
 import { getDocxLeaveAction } from "./docx-browser-editor.logic";
-import { isDocxEditorReleased } from "./docx-editor-host-store";
+import {
+  finishDocxEditorNow,
+  isDocxEditorReleaseFailed,
+} from "./docx-editor-host-store";
+import { docxEditorHostKey } from "./docx-editor-host.logic";
 import { writeDocumentCopy } from "./editor-snapshot";
 import type { FolioCollaborationRoom } from "./folio-collaboration-lifecycle";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
@@ -133,7 +137,18 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     return await answer;
   };
   const handleFinalize = async () => await leave("close");
-  const goOn = async () => await leave("go on");
+  const hostKey = docxEditorHostKey({
+    workspaceId,
+    entityId,
+    fileFieldId: fieldId,
+  });
+  const goOn = async () =>
+    await finishDocxEditorNow(hostKey, async () => await leave("go on"));
+  /** Only stored text is left, and the person knows its finish failed. */
+  const isToldOfStoredText = () =>
+    unpublishableRoom === null &&
+    !editSession.record.holdsUnsavedWork() &&
+    isDocxEditorReleaseFailed(hostKey);
 
   // The panes hand the editor around within the app's frame. A page with a
   // frame of its own takes the editor down, and unsent text with it.
@@ -153,14 +168,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
       ? {
           isDirtyNow: editSession.record.holdsUnsavedWork,
           // Stored text becomes the document's version only with the finish.
-          isUnfinished: () =>
-            canFinish() &&
-            editSession.holdsUnfinishedEdit() &&
-            !isDocxEditorReleased({
-              workspaceId,
-              entityId,
-              fileFieldId: fieldId,
-            }),
+          isUnfinished: () => canFinish() && editSession.holdsUnfinishedEdit(),
           onSessionChange: {
             type: "save",
             save: goOn,
@@ -171,7 +179,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     shouldBlockNavigation: async () =>
       hasUnsentText && unpublishableRoom === null
         ? (await askOnce()) === "stay"
-        : !(await goOn()),
+        : !isToldOfStoredText() && !(await goOn()),
   });
 
   const saveCopy = async () => {
