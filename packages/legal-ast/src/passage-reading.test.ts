@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { readerAnchorPiecesOf } from "./case-law-reader";
 import { type Block, plainTextOf, tableCellPieceId } from "./document-ast";
 import type { Inline } from "./inline";
 import {
@@ -11,6 +12,7 @@ import {
   readingSpanOf,
   renderedSpanOf,
 } from "./passage-reading";
+import { placeReaderMarks, readerTextQuoteContext } from "./reader-text-quote";
 
 const text = (value: string): Inline => ({ type: "text", text: value });
 const raised = (value: string): Inline => ({
@@ -103,6 +105,37 @@ describe("a marked passage as the text reads", () => {
     });
     const read = createPassageReader([table], "law");
     expect(read(markOn(anchorId, "1025", "1025"))).toBe("10^25");
+  });
+
+  test("a saved mark keeps its place in a statute with raised powers", () => {
+    const statute = paragraph("par_1", [
+      text("Under 10"),
+      raised("-"),
+      raised("3"),
+      text(" per m"),
+      raised("-"),
+      raised("1(3e)"),
+      text(" and the words behind it."),
+    ]);
+    const shown = "Under 10-3 per m-1(3e) and the words behind it.";
+    expect(statute.plainText).toBe(shown);
+    const saved = ["m-1(3e)", "the words behind it"].map((quote) => {
+      const mark = markOn("par_1", shown, quote);
+      return { ...mark, ...readerTextQuoteContext(shown, mark), id: quote };
+    });
+
+    const { placed, orphaned } = placeReaderMarks(
+      saved,
+      readerAnchorPiecesOf(statute),
+    );
+    expect(orphaned).toEqual([]);
+    expect(placed).toEqual(saved);
+
+    const readPassage = createPassageReader([statute], "law");
+    expect(placed.map(readPassage)).toEqual([
+      "m^-1(3e)",
+      "the words behind it",
+    ]);
   });
 
   test("words that are not at the position stay as they were saved", () => {
