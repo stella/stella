@@ -651,14 +651,24 @@ const wordEvidence = (
     : "none";
 };
 
+/** One word's capitals: none, all, or the first alone. */
+const ONE_WORD_CASE = /^(?:\p{Lu}?\p{Ll}+|\p{Lu}+)$/u;
+
 /**
- * Whether two or three letters can be one word (`má`, `že`, `trh`): a word
- * has a vowel or a syllabic `r` or `l`, and the first points of a list
- * (`a b`, `a b c`) spell none.
+ * Whether a run of two or three letters can be one word (`má`, `že`, `trh`):
+ * a word has a vowel or a syllabic `r` or `l` and the capitals of one word
+ * (`Č R v` has not), and the first points of a list (`a b`, `a b c`) spell
+ * none.
  */
-const spellsShortWord = (word: string): boolean => {
+const spellsShortWord = (tokens: readonly Token[], run: Run): boolean => {
+  const printed = tokens
+    .slice(run.start, run.start + run.letters)
+    .map(({ text }) => text.replaceAll(MARKS_RE, ""))
+    .join("");
+  const word = printed.toLowerCase();
   const letters = normalizeUnicode(word, "NFD").replaceAll(/\p{M}/gu, "");
   return (
+    ONE_WORD_CASE.test(normalizeUnicode(printed, "NFC")) &&
     (VOWEL.test(letters) || SYLLABIC.test(letters)) &&
     word !== "ab" &&
     !isRisingPoints(word)
@@ -842,7 +852,7 @@ const spacedRunsOf = (
       }
     } else if (
       tokens[run.end]?.gap === LETTER_GAP &&
-      !spellsShortWord(lettersOf(tokens, run).join(""))
+      !spellsShortWord(tokens, run)
     ) {
       // A neighbouring spaced word cannot supply the missing boundary
       // between an arbitrary short run and the prose that follows.
@@ -858,7 +868,7 @@ const spacedRunsOf = (
   // A retained word keeps its own join whatever stands beside it. What it
   // lends a short run is only what a word can take: letters that spell one.
   const besideRetained = (run: Run): boolean =>
-    spellsShortWord(lettersOf(tokens, run).join("")) &&
+    spellsShortWord(tokens, run) &&
     (inSpacedPhrase(run, tokens, retainedTokens) ||
       (isWideGap(tokens[run.end]?.gap) && retainedTokens.has(run.end)) ||
       (isWideGap(tokens[run.start]?.gap) && retainedTokens.has(run.start - 1)));
@@ -880,7 +890,7 @@ const spacedRunsOf = (
         // words away (`m á  voči žalovanému  n á r o k`).
         (strongRuns.size + retained.length > 0 &&
           isShortRunOfSpacedText(tokens, run) &&
-          spellsShortWord(lettersOf(tokens, run).join(""))) ||
+          spellsShortWord(tokens, run)) ||
         (options.setApart === true && isSetApartRun(tokens, run))),
   );
   const selected = includeNeighbours({

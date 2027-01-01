@@ -543,6 +543,15 @@ test.each([
 );
 
 test.each([
+  ["N E J V Y Š Š Í  S O U D  Č R v Brně", "NEJVYŠŠÍ SOUD Č R v Brně"],
+  ["soud Z A M Í T Á  A i B návrh", "soud ZAMÍTÁ A i B návrh"],
+  ["rozhodnutí v I  S E N Á T U text", "rozhodnutí v I SENÁTU text"],
+  ["S E N T E N Ç A\nA e B requerem", "SENTENÇA\nA e B requerem"],
+])("capitals no one word has keep the letters apart in %s", (printed, read) => {
+  expect(collapseSpacedLetters(printed)).toBe(read);
+});
+
+test.each([
   "Strany  a b  spolu uzavreli v Nitre  z m l u v u  dnes",
   "Podľa  č l  spolu uzavreli v Nitre  z m l u v u  dnes",
   "Osoby  A B  spolu uzavreli v Nitre  z m l u v u  dnes",
