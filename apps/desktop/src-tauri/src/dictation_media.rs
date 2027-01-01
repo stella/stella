@@ -737,8 +737,6 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
-  use std::sync::mpsc;
-
   use super::*;
 
   #[test]
@@ -818,26 +816,18 @@ mod tests {
   }
 
   #[test]
-  fn quitting_during_a_change_puts_it_back_and_allows_no_other() {
+  fn quitting_waits_for_a_change_puts_it_back_and_allows_no_other() {
     let changes = Changes::new();
     let order = Mutex::new(Vec::new());
-    let (began, has_begun) = mpsc::channel();
-    let (quits, quit_called) = mpsc::channel();
-    let (changing, log) = (&changes, &order);
-    thread::scope(|scope| {
-      scope.spawn(move || {
-        changing.change(|| {
-          // The app was not quitting when this was checked; now it does.
-          began.send(()).unwrap();
-          quit_called.recv().unwrap();
-          // Time for a quit that does not wait to restore too early.
-          thread::sleep(Duration::from_millis(50));
-          log.lock().unwrap().push("lowered");
-        });
-      });
-      has_begun.recv().unwrap();
-      quits.send(()).unwrap();
-      changes.quit(|| order.lock().unwrap().push("put back"));
+    changes.change(|| {
+      // Held for the whole change, so a quit that takes it has waited.
+      assert!(changes.quitting.try_lock().is_err());
+      order.lock().unwrap().push("lowered");
+    });
+    changes.quit(|| {
+      // Set only under the lock: the quit took it before it restores.
+      assert!(*changes.quitting.try_lock().unwrap());
+      order.lock().unwrap().push("put back");
     });
     changes.change(|| order.lock().unwrap().push("lowered after quitting"));
     assert_eq!(order.into_inner().unwrap(), ["lowered", "put back"]);
