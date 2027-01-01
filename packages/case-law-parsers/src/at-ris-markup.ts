@@ -158,7 +158,15 @@ export type RisReading = {
   unknownElements: string[];
   /** Borderless layout tables read as paragraphs instead of TableBlocks. */
   layoutTables: number;
+  zeroHeightRows: ZeroHeightRows;
 };
+
+/**
+ * Rows the publisher prints with no height. A word processor ends a table with
+ * one to set the column widths: `blank` counts those, which are no row of the
+ * table, and `printed` the ones that carry text or a picture, which stay.
+ */
+export type ZeroHeightRows = { blank: number; printed: number };
 
 const attr = (element: Element, name: string): string | undefined => {
   const value = element.attribs[name];
@@ -169,6 +177,7 @@ type Reader = {
   unknown: Set<string>;
   embeddedFiles: RisEmbeddedFile[];
   layoutTables: number;
+  zeroHeightRows: ZeroHeightRows;
 };
 
 /**
@@ -502,6 +511,30 @@ const collectTableRows = (element: Element): Element[] => {
   return rows;
 };
 
+const hasZeroHeight = (row: Element): boolean =>
+  attr(row, "height")?.trim() === "0";
+
+const printsNothing = (row: Element, reader: Reader): boolean =>
+  nonSpaceChars(
+    plainTextOf(
+      readInlineNodes(row.children, { ...reader, embeddedFiles: [] }),
+    ),
+  ) === "";
+
+/** The table's rows, without those that only set the column widths. */
+const collectPrintedRows = (table: Element, reader: Reader): Element[] =>
+  collectTableRows(table).filter((row) => {
+    if (!hasZeroHeight(row)) {
+      return true;
+    }
+    if (printsNothing(row, reader)) {
+      reader.zeroHeightRows.blank += 1;
+      return false;
+    }
+    reader.zeroHeightRows.printed += 1;
+    return true;
+  });
+
 const parsePositiveSpan = (raw: string | undefined): number | undefined => {
   if (raw === undefined) {
     return undefined;
@@ -640,6 +673,7 @@ const collectLeadingCaptionsAndCheckTable = (
 
 const readDataTable = (
   table: Element,
+  rowEls: readonly Element[],
   reader: Reader,
 ):
   | {
@@ -652,7 +686,6 @@ const readDataTable = (
   if (hasLooseContent) {
     return undefined;
   }
-  const rowEls = collectTableRows(table);
   if (!hasVisibleTableBorder(table, rowEls)) {
     return undefined;
   }
@@ -812,9 +845,12 @@ const readRisBlocks = (
       case "table": {
         flushRun();
         const savedEmbeddedCount = reader.embeddedFiles.length;
-        const tableResult = readDataTable(node, reader);
+        const rowEls = collectPrintedRows(node, reader);
+        const savedZeroHeightRows = { ...reader.zeroHeightRows };
+        const tableResult = readDataTable(node, rowEls, reader);
         if (tableResult === undefined) {
           reader.embeddedFiles.length = savedEmbeddedCount;
+          reader.zeroHeightRows = savedZeroHeightRows;
           reader.layoutTables += 1;
           readRisBlocks(node.children, reader, items, {
             listDepth,
@@ -899,6 +935,7 @@ export const readRisContent = (content: Element): RisReading => {
     unknown: new Set(),
     embeddedFiles: [],
     layoutTables: 0,
+    zeroHeightRows: { blank: 0, printed: 0 },
   };
   const items: RisItem[] = [];
   readRisBlocks(content.children, reader, items);
@@ -907,6 +944,7 @@ export const readRisContent = (content: Element): RisReading => {
     embeddedFiles: reader.embeddedFiles,
     unknownElements: [...reader.unknown],
     layoutTables: reader.layoutTables,
+    zeroHeightRows: reader.zeroHeightRows,
   };
 };
 

@@ -1,12 +1,15 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import type {
   Block,
   DocumentAst,
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 
 import {
   caseLawNoteCallProjectionChanges,
@@ -15,6 +18,8 @@ import {
   formatHeadingPath,
   LEGISLATION_PASSAGE_TEXT_MAX_BYTES,
 } from "@/api/lib/corpus-index/chunking";
+
+const parseRisDecisionXml = guardParser(uncheckedParseRisDecisionXml);
 
 afterEach(() => {
   mock.restore();
@@ -324,6 +329,73 @@ describe("chunkLegislationDocument preserves and bounds legislation", () => {
     expect(chunks.length).toBeGreaterThan(8);
     expectLegislationBudget(texts);
   });
+});
+
+describe("a printed table row of blank cells", () => {
+  const row = (...cells: string[]) =>
+    `<tr>${cells
+      .map(
+        (cell) =>
+          `<td style="border:solid windowtext 0.5pt"><absatz typ="tabtext" ct="text">${cell}</absatz></td>`,
+      )
+      .join("")}</tr>`;
+  const BLANK = row("<nbsp/>", "<nbsp/>");
+  const HEAD = row("Land", "Zahl");
+  const DATA = row("Kroatien", "460");
+  const readings = (...rows: string[]) => {
+    const { documentAst, fulltext, sections } = parseRisDecisionXml({
+      caseNumber: "1 A 1/20",
+      court: "Gericht",
+      decisionDate: undefined,
+      decisionType: undefined,
+      ecli: undefined,
+      sourceUrl: undefined,
+      sourceDocumentId: "test",
+      xml: `<risdok><nutzdaten><abschnitt><ueberschrift>Entscheidungsgründe</ueberschrift><absatz ct="text">Davor steht ein Satz.</absatz><table>${rows.join("")}</table><absatz ct="text">Danach steht ein Satz.</absatz></abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+    const printed = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .join("\n");
+    return {
+      table: documentAst.blocks.flatMap((block) =>
+        block.type === "table" ? [block.rows.length] : [],
+      ),
+      blocks: documentAst.blocks.map(({ anchorId, type }) => [type, anchorId]),
+      sections: sectionsFromAst(documentAst.blocks).map((section) => ({
+        ...section,
+        text: printed(section.text),
+      })),
+      fields: Object.entries(sections).map(([name, text]) => [
+        name,
+        printed(text),
+      ]),
+      passages: chunkDocument({ ast: documentAst, fallbackText: "" }).map(
+        ({ anchorId, text }) => [anchorId, printed(text)],
+      ),
+      sentences: Array.from(
+        new Intl.Segmenter("und", { granularity: "sentence" }).segment(
+          fulltext,
+        ),
+        ({ segment }) => segment.trim(),
+      ).filter((sentence) => sentence !== ""),
+    };
+  };
+
+  test.each([
+    ["first", [BLANK, HEAD, DATA]],
+    ["between two rows", [HEAD, BLANK, DATA]],
+    ["last", [HEAD, DATA, BLANK]],
+  ])(
+    "stays in the table and adds no paragraph, sentence or section: %s",
+    (_place, rows) => {
+      const plain = readings(HEAD, DATA);
+      expect(plain.passages).toHaveLength(1);
+      expect(plain.sentences).toHaveLength(5);
+      expect(readings(...rows)).toEqual({ ...plain, table: [3] });
+    },
+  );
 });
 
 describe("chunkDocument preserves the document", () => {

@@ -13,6 +13,7 @@ import {
   risBlocksTextFidelity,
   type RisEmbeddedFile,
   type RisItem,
+  type ZeroHeightRows,
 } from "@stll/case-law-parsers/at-ris-markup";
 import { ParseXmlError } from "@stll/case-law-parsers/parse-xml-error";
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -81,6 +82,8 @@ export type ParseRisDecisionOutput = {
   unnamedMarginNumbers: UnnamedMarginNumbers | undefined;
   /** Borderless layout tables read as paragraphs instead of TableBlocks. */
   layoutTables: number;
+  /** Rows printed with no height: left out when blank, kept when not. */
+  zeroHeightRows: Readonly<ZeroHeightRows>;
   fulltext: string;
   sections: RisDocumentSections;
 };
@@ -411,7 +414,6 @@ type MarginNumberingResult = {
   readonly blocks: Block[];
   readonly unnamed: UnnamedMarginNumbers | undefined;
   readonly strippedPrefixes: ReadonlyMap<number, string>;
-  readonly stripSections: boolean;
 };
 
 /**
@@ -429,13 +431,11 @@ const applyMarginNumbering = ({
   let prefixRe: RegExp;
   let formatPrefix: (num: number) => string;
   let refusePrefix = false;
-  let stripSections: boolean;
 
   if (xmlCandidates.length > 0) {
     candidates = [...xmlCandidates];
     prefixRe = LEADING_MARGIN_NUMBER_RE;
     formatPrefix = String;
-    stripSections = true;
   } else {
     candidates = [];
     let substantiveUnnumberedBeforeFirst = 0;
@@ -463,7 +463,6 @@ const applyMarginNumbering = ({
     prefixRe = LEADING_BRACKET_MARGIN_RE;
     formatPrefix = (num) => `[${String(num)}]`;
     refusePrefix = substantiveUnnumberedBeforeFirst > 0;
-    stripSections = false;
   }
 
   if (candidates.length === 0) {
@@ -471,7 +470,6 @@ const applyMarginNumbering = ({
       blocks: [...blocks],
       unnamed: undefined,
       strippedPrefixes: new Map(),
-      stripSections,
     };
   }
 
@@ -501,7 +499,6 @@ const applyMarginNumbering = ({
       blocks: [...blocks],
       unnamed,
       strippedPrefixes: new Map(),
-      stripSections,
     };
   }
 
@@ -526,7 +523,7 @@ const applyMarginNumbering = ({
       plainText: plainTextOf(inlines),
     };
   });
-  return { blocks: numbered, unnamed, strippedPrefixes, stripSections };
+  return { blocks: numbered, unnamed, strippedPrefixes };
 };
 
 const SPRUCH_HEADING_RE = /^spruch\b/iu;
@@ -590,26 +587,15 @@ const buildTableBlock = (
   blockIndex: number,
   rawRows: readonly (readonly TableCell[])[],
   role?: "holding",
-): TableBlock => {
-  const rows = rawRows.map((row) => [...row]);
-  const plainText = rows
-    .map((row) =>
-      row
-        .map((cell) => cell.plainText)
-        .filter(Boolean)
-        .join(" | "),
-    )
-    .filter(Boolean)
-    .join("\n");
-  return {
-    id: `b${blockIndex}`,
-    anchorId: `t-${blockIndex}`,
-    type: "table",
-    ...(role === undefined ? {} : { role }),
-    rows,
-    plainText,
-  };
-};
+): TableBlock => ({
+  id: `b${blockIndex}`,
+  anchorId: `t-${blockIndex}`,
+  type: "table",
+  ...(role === undefined ? {} : { role }),
+  rows: rawRows.map((row) => [...row]),
+  // Written by the projection of the finished document.
+  plainText: "",
+});
 
 const appendSectionText = (
   sections: Map<string, string[]>,
@@ -641,8 +627,7 @@ export const parseRisDecisionXml = (
     );
   }
 
-  const { items, embeddedFiles, unknownElements, layoutTables } =
-    readRisContent(content);
+  const { items, ...readingFacts } = readRisContent(content);
   if (items.length === 0) {
     return parseFailure("no-text");
   }
@@ -780,7 +765,6 @@ export const parseRisDecisionXml = (
     blocks: finalBlocks,
     unnamed: unnamedMarginNumbers,
     strippedPrefixes,
-    stripSections,
   } = applyMarginNumbering({
     blocks,
     xmlCandidates,
@@ -794,29 +778,26 @@ export const parseRisDecisionXml = (
 
   // The full text and the sections are made of the block texts ingestion
   // stores, so a raised or lowered sign reads the same in all of them.
-  const projected = (printed: Block[]): DocumentAst =>
-    withProjectedPlainText({
-      version: 1,
-      source: {
-        system: "ris.bka.gv.at",
-        documentId: input.sourceDocumentId,
-        webUrl: input.sourceUrl ?? "",
-        printUrl: "",
-      },
-      metadata: {
-        caseNumber: input.caseNumber,
-        ecli: input.ecli ?? null,
-        court: input.court,
-        decisionDate: input.decisionDate ?? null,
-        decisionType: input.decisionType ?? null,
-        keywords: [],
-        statutes: [],
-      },
-      blocks: printed,
-    });
-  const documentAst = projected(finalBlocks);
-  const sectionBlocks = stripSections ? documentAst : projected(blocks);
-  for (const [index, block] of sectionBlocks.blocks.entries()) {
+  const documentAst: DocumentAst = withProjectedPlainText({
+    version: 1,
+    source: {
+      system: "ris.bka.gv.at",
+      documentId: input.sourceDocumentId,
+      webUrl: input.sourceUrl ?? "",
+      printUrl: "",
+    },
+    metadata: {
+      caseNumber: input.caseNumber,
+      ecli: input.ecli ?? null,
+      court: input.court,
+      decisionDate: input.decisionDate ?? null,
+      decisionType: input.decisionType ?? null,
+      keywords: [],
+      statutes: [],
+    },
+    blocks: finalBlocks,
+  });
+  for (const [index, block] of documentAst.blocks.entries()) {
     appendSectionText(sections, blockContentTypes[index], block.plainText);
   }
 
@@ -829,10 +810,8 @@ export const parseRisDecisionXml = (
         printed.join("\n\n"),
       ]),
     ),
-    unknownElements,
-    embeddedFiles,
+    ...readingFacts,
     unnamedMarginNumbers,
-    layoutTables,
     textFidelity,
   });
 };

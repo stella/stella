@@ -7,6 +7,7 @@ import {
   headMatterPrecedesBody,
   withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
 import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
@@ -2226,9 +2227,9 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       const parsed = parseBody(
         `<absatz ct="text">Vortext.</absatz>${printed}<absatz ct="text">Schluss.</absatz>`,
       );
-      const stored = withProjectedPlainText(parsed.documentAst)
-        .blocks.map(({ plainText }) => plainText)
-        .join("\n\n");
+      const { blocks } = parsed.documentAst;
+      const stored = blocks.map(({ plainText }) => plainText).join("\n\n");
+      expect(blocks).toEqual(withProjectedPlainText(parsed.documentAst).blocks);
       expect(parsed.textFidelity).toBeUndefined();
       expect(parsed.fulltext).toBe(stored);
       expect(parsed.sections["text"]).toBe(stored);
@@ -2243,5 +2244,108 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         }
       },
     );
+
+    it.each([
+      ["tab", (n: number, text: string) => `${n}<tab/>${text}`],
+      ["bracket", (n: number, text: string) => `[${n}] ${text}`],
+    ] as const)(
+      "the sections leave out a %s margin number the blocks store apart",
+      (_kind, line) => {
+        const printed = ["Die Fläche misst 10<super>2</super> m.", "Zwei."];
+        const parsed = parseBody(
+          `<ueberschrift>Entscheidungsgründe</ueberschrift>${printed
+            .map(
+              (text, index) =>
+                `<absatz ct="text">${line(index + 1, text)}</absatz>`,
+            )
+            .join("")}`,
+        );
+        const numbered = parsed.documentAst.blocks.filter(
+          (block) => block.type === "paragraph",
+        );
+        expect(numbered.map(({ number }) => number)).toEqual([1, 2]);
+        const text = "Die Fläche misst 10^2 m.\n\nZwei.";
+        expect(parsed.sections["text"]).toBe(text);
+        expect(parsed.fulltext).toBe(`Entscheidungsgründe\n\n${text}`);
+      },
+    );
+  });
+
+  describe("rows that only set the column widths", () => {
+    const border = 'style="border:solid windowtext 0.5pt"';
+    const row = (...cells: string[]) =>
+      `<tr>${cells
+        .map(
+          (cell) =>
+            `<td ${border}><absatz typ="tabtext" ct="text">${cell}</absatz></td>`,
+        )
+        .join("")}</tr>`;
+    const widths = (first = "", height = "0") =>
+      `<tr height="${height}"><td width="98" style="border:none;">${first}</td><td width="257" style="border:none;" /></tr>`;
+    const table = (...rows: string[]) => `<table>${rows.join("")}</table>`;
+    const tableRows = (body: string) => {
+      const parsed = parseBody(body);
+      return {
+        parsed,
+        rows: parsed.documentAst.blocks.flatMap((block) =>
+          block.type === "table"
+            ? block.rows.map((cells) => cells.map(({ plainText }) => plainText))
+            : [],
+        ),
+      };
+    };
+    const DATA = [row("Land", "Zahl"), row("Kroatien", "460")];
+    const READ = [
+      ["Land", "Zahl"],
+      ["Kroatien", "460"],
+    ];
+
+    it("is no row of the table", () => {
+      const { parsed, rows } = tableRows(table(...DATA, widths()));
+      expect(rows).toEqual(READ);
+      expect(parsed.fulltext).toBe("Land\tZahl\nKroatien\t460");
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, printed: 0 });
+    });
+
+    it.each([
+      ["a word", "Summe", "Summe"],
+      ["a number", '<absatz ct="text">7</absatz>', "7"],
+      ["a character element", "<gdash/>", "-"],
+      [
+        "a picture",
+        "<binary><src>/a.png</src></binary>",
+        IMAGE_PLACEHOLDER.text,
+      ],
+    ])("stays and is counted when it carries %s", (_what, first, text) => {
+      const { parsed, rows } = tableRows(table(...DATA, widths(first)));
+      expect(rows).toEqual([...READ, [text, ""]]);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, printed: 1 });
+      expect(parsed.textFidelity).toBeUndefined();
+    });
+
+    it("goes by its height, never by its empty cells", () => {
+      const blank = row("<nbsp/>", "<nbsp/>");
+      const { parsed, rows } = tableRows(
+        table(blank, ...DATA, widths("", "20")),
+      );
+      expect(rows).toEqual([["", ""], ...READ, ["", ""]]);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, printed: 0 });
+    });
+
+    it("does not make a table of one printed row", () => {
+      const { parsed, rows } = tableRows(table(row("A", "B"), widths()));
+      expect(rows).toEqual([]);
+      expect(parsed.fulltext).toBe("A\n\nB");
+      expect(parsed.layoutTables).toBe(1);
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, printed: 0 });
+    });
+
+    it("is counted once in a table inside a layout table", () => {
+      const inner = table(...DATA, widths());
+      const { parsed } = tableRows(
+        `<table><tr><td>${inner}</td><td ${border}><absatz ct="text">X</absatz></td></tr></table>`,
+      );
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, printed: 0 });
+    });
   });
 });
