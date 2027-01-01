@@ -70,3 +70,67 @@ pub fn set_output_volume(id: &str, volume: f32) -> bool {
   }
   .is_ok()
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Endpoints with coarse steps answer with the nearest one.
+  const STEP: f32 = 0.05;
+
+  /// Puts the volume back when the test ends, a failed one too.
+  struct PutBack<'a> {
+    id: &'a str,
+    volume: f32,
+  }
+
+  impl Drop for PutBack<'_> {
+    fn drop(&mut self) {
+      let _: bool = set_output_volume(self.id, self.volume);
+    }
+  }
+
+  fn assert_volume(id: &str, expected: f32) {
+    let read = output_volume(id).expect("the output answers with its volume");
+    assert!(
+      (read - expected).abs() <= STEP,
+      "read {read}, expected {expected}"
+    );
+  }
+
+  /// Run by hand on a PC with speakers or headphones, from
+  /// `apps/desktop/src-tauri`:
+  /// `cargo test -p stella-desktop-macos the_default_output_is_lowered -- --ignored`
+  #[test]
+  #[ignore = "needs a sound output, which CI machines do not have"]
+  fn the_default_output_is_lowered_and_put_back() {
+    let id = default_output_device_id().expect("this test needs a sound output");
+    let before = output_volume(&id).expect("the output answers with its volume");
+    assert!(
+      before > 2.0 * STEP,
+      "turn the volume up first, it is at {before}"
+    );
+    let put_back = PutBack {
+      id: &id,
+      volume: before,
+    };
+    let lowered = before * 0.3;
+    assert!(set_output_volume(&id, lowered));
+    assert_volume(&id, lowered);
+    assert!(output_volume(&id).is_some_and(|read| read < before));
+    drop(put_back);
+    assert_volume(&id, before);
+  }
+
+  #[test]
+  fn asking_for_the_default_output_does_not_panic() {
+    let _: Option<String> = default_output_device_id();
+  }
+
+  #[test]
+  fn an_unknown_output_has_no_volume() {
+    let id = "stella-no-such-output";
+    assert_eq!(output_volume(id), None);
+    assert!(!set_output_volume(id, 0.5));
+  }
+}
