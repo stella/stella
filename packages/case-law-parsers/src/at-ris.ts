@@ -82,7 +82,7 @@ export type ParseRisDecisionOutput = {
   unnamedMarginNumbers: UnnamedMarginNumbers | undefined;
   /** Borderless layout tables read as paragraphs instead of TableBlocks. */
   layoutTables: number;
-  /** Rows printed with no height: left out when blank, kept when not. */
+  /** Rows printed with no height: only a blank last one is left out. */
   zeroHeightRows: Readonly<ZeroHeightRows>;
   fulltext: string;
   sections: RisDocumentSections;

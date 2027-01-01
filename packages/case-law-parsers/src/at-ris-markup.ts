@@ -164,9 +164,11 @@ export type RisReading = {
 /**
  * Rows the publisher prints with no height. A word processor ends a table with
  * one to set the column widths: `blank` counts those, which are no row of the
- * table, and `printed` the ones that carry text or a picture, which stay.
+ * table. The others stay: `kept` counts the blank ones above the last row, so
+ * a cell that runs through one shifts no column, and `printed` the ones that
+ * carry text or a picture.
  */
-export type ZeroHeightRows = { blank: number; printed: number };
+export type ZeroHeightRows = { blank: number; kept: number; printed: number };
 
 const attr = (element: Element, name: string): string | undefined => {
   const value = element.attribs[name];
@@ -523,16 +525,20 @@ const printsNothing = (row: Element, reader: Reader): boolean =>
 
 /** The table's rows, without those that only set the column widths. */
 const collectPrintedRows = (table: Element, reader: Reader): Element[] =>
-  collectTableRows(table).filter((row) => {
+  collectTableRows(table).filter((row, index, rows) => {
     if (!hasZeroHeight(row)) {
       return true;
     }
-    if (printsNothing(row, reader)) {
-      reader.zeroHeightRows.blank += 1;
-      return false;
+    if (!printsNothing(row, reader)) {
+      reader.zeroHeightRows.printed += 1;
+      return true;
     }
-    reader.zeroHeightRows.printed += 1;
-    return true;
+    if (index < rows.length - 1) {
+      reader.zeroHeightRows.kept += 1;
+      return true;
+    }
+    reader.zeroHeightRows.blank += 1;
+    return false;
   });
 
 const parsePositiveSpan = (raw: string | undefined): number | undefined => {
@@ -935,7 +941,7 @@ export const readRisContent = (content: Element): RisReading => {
     unknown: new Set(),
     embeddedFiles: [],
     layoutTables: 0,
-    zeroHeightRows: { blank: 0, printed: 0 },
+    zeroHeightRows: { blank: 0, kept: 0, printed: 0 },
   };
   const items: RisItem[] = [];
   readRisBlocks(content.children, reader, items);

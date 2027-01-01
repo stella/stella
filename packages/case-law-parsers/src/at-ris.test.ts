@@ -2304,7 +2304,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       const { parsed, rows } = tableRows(table(...DATA, widths()));
       expect(rows).toEqual(READ);
       expect(parsed.fulltext).toBe("Land\tZahl\nKroatien\t460");
-      expect(parsed.zeroHeightRows).toEqual({ blank: 1, printed: 0 });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
     });
 
     it.each([
@@ -2319,7 +2319,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     ])("stays and is counted when it carries %s", (_what, first, text) => {
       const { parsed, rows } = tableRows(table(...DATA, widths(first)));
       expect(rows).toEqual([...READ, [text, ""]]);
-      expect(parsed.zeroHeightRows).toEqual({ blank: 0, printed: 1 });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, kept: 0, printed: 1 });
       expect(parsed.textFidelity).toBeUndefined();
     });
 
@@ -2329,7 +2329,29 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         table(blank, ...DATA, widths("", "20")),
       );
       expect(rows).toEqual([["", ""], ...READ, ["", ""]]);
-      expect(parsed.zeroHeightRows).toEqual({ blank: 0, printed: 0 });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 0, kept: 0, printed: 0 });
+    });
+
+    it("stays in the middle, so a cell that runs through it shifts no column", () => {
+      const through = `<tr><td rowspan="3" ${border}><absatz typ="tabtext" ct="text">Land</absatz></td><td ${border}><absatz typ="tabtext" ct="text">Zahl</absatz></td></tr>`;
+      const middle = `<tr height="0"><td width="257" style="border:none;" /></tr>`;
+      const { parsed, rows } = tableRows(
+        table(through, middle, row("460"), row("Italien", "84"), widths()),
+      );
+      expect(rows).toEqual([
+        ["Land", "Zahl"],
+        [""],
+        ["460"],
+        ["Italien", "84"],
+      ]);
+      const block = parsed.documentAst.blocks.find(
+        ({ type }) => type === "table",
+      );
+      expect(block).toMatchObject({
+        rows: [[{ rowSpan: 3 }, {}], [{}], [{}], [{}, {}]],
+      });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 1, printed: 0 });
+      expect(parsed.textFidelity).toBeUndefined();
     });
 
     it("does not make a table of one printed row", () => {
@@ -2337,7 +2359,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       expect(rows).toEqual([]);
       expect(parsed.fulltext).toBe("A\n\nB");
       expect(parsed.layoutTables).toBe(1);
-      expect(parsed.zeroHeightRows).toEqual({ blank: 1, printed: 0 });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
     });
 
     it("is counted once in a table inside a layout table", () => {
@@ -2345,7 +2367,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       const { parsed } = tableRows(
         `<table><tr><td>${inner}</td><td ${border}><absatz ct="text">X</absatz></td></tr></table>`,
       );
-      expect(parsed.zeroHeightRows).toEqual({ blank: 1, printed: 0 });
+      expect(parsed.zeroHeightRows).toEqual({ blank: 1, kept: 0, printed: 0 });
     });
   });
 });
