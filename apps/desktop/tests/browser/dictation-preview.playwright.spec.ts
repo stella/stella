@@ -1407,6 +1407,42 @@ test("stays empty and quiet while mounted idle ahead of a dictation", async ({
   }
 });
 
+const SHORT_DEVICE = "AirPods Pro 3";
+const LONG_DEVICE =
+  "Conference Room USB Audio Interface with Beamforming Microphone Array";
+const WARNING_CASES: readonly {
+  noSoundDevice: string;
+  finishKey?: string;
+  switchFailure?: "microphone";
+  expectKeycap: boolean;
+}[] = [
+  { noSoundDevice: SHORT_DEVICE, expectKeycap: false },
+  { noSoundDevice: LONG_DEVICE, expectKeycap: false },
+  { noSoundDevice: LONG_DEVICE, finishKey: "fn", expectKeycap: true },
+  {
+    noSoundDevice: LONG_DEVICE,
+    finishKey: "fn",
+    switchFailure: "microphone",
+    expectKeycap: true,
+  },
+  {
+    noSoundDevice: LONG_DEVICE,
+    finishKey: "Strg+Alt+Leertaste",
+    expectKeycap: false,
+  },
+  {
+    noSoundDevice: LONG_DEVICE,
+    finishKey: "Ctrl+Alt+Szóköz",
+    switchFailure: "microphone",
+    expectKeycap: false,
+  },
+  {
+    noSoundDevice: LONG_DEVICE,
+    finishKey: "Jobb oldali Ctrl",
+    expectKeycap: false,
+  },
+];
+
 for (const language of [
   "ar",
   "cs",
@@ -1418,18 +1454,19 @@ for (const language of [
   "pl",
   "sk",
 ] as const) {
-  test(`the no-sound sentence stays clear of locked controls at 380 px (${language})`, async ({
-    page,
-  }) => {
-    const shortDevice = "AirPods Pro 3";
-    const longDevice =
-      "Conference Room USB Audio Interface with Beamforming Microphone Array";
-    for (const noSoundDevice of [shortDevice, longDevice]) {
-      await page.mouse.move(1, 1);
+  for (const [
+    index,
+    { noSoundDevice, finishKey, switchFailure, expectKeycap },
+  ] of WARNING_CASES.entries()) {
+    test(`the no-sound sentence stays clear of locked controls at 380 px (${language}, ${index + 1}: ${finishKey ?? "no key"}${switchFailure ? ", failed switch" : ""})`, async ({
+      page,
+    }) => {
       const lockedSilent = {
         ...silentHold,
         stage: "locked",
         noSoundDevice,
+        ...(finishKey !== undefined ? { finishKey } : {}),
+        ...(switchFailure !== undefined ? { switchFailure } : {}),
       } as const satisfies Snapshot;
       await openPanel(page, "dark", lockedSilent, language);
       const bar = page.locator('[data-slot="dictation-capsule"]');
@@ -1438,6 +1475,9 @@ for (const language of [
       const buttons = bar.locator('[data-slot="dictation-buttons"]');
       await expect(noSound).toBeVisible();
       await expect(buttons).toBeHidden();
+      await expect(
+        bar.locator('[data-slot="dictation-finish-key"]'),
+      ).toHaveCount(expectKeycap ? 1 : 0);
 
       const measure = async () =>
         await bar.evaluate((capsule) => {
@@ -1496,6 +1536,14 @@ for (const language of [
               capsule
                 .querySelector('[data-action="finish"]')
                 ?.getBoundingClientRect().right ?? 0,
+            keyLeft:
+              capsule
+                .querySelector('[data-slot="dictation-finish-key"]')
+                ?.getBoundingClientRect().left ?? null,
+            keyRight:
+              capsule
+                .querySelector('[data-slot="dictation-finish-key"]')
+                ?.getBoundingClientRect().right ?? null,
             capsuleLeft: capsule.getBoundingClientRect().left,
           };
         });
@@ -1528,13 +1576,11 @@ for (const language of [
       expect(hovered).not.toBeNull();
       expect(hovered!.chooserWidth).toBeGreaterThanOrEqual(48);
       if (language === "ar") {
-        expect(hovered!.controlsLeft).toBeGreaterThanOrEqual(
-          hovered!.finishRight - 0.5,
-        );
+        const rightEdge = hovered!.keyRight ?? hovered!.finishRight;
+        expect(hovered!.controlsLeft).toBeGreaterThanOrEqual(rightEdge - 0.5);
       } else {
-        expect(hovered!.controlsRight).toBeLessThanOrEqual(
-          hovered!.finishLeft + 0.5,
-        );
+        const leftEdge = hovered!.keyLeft ?? hovered!.finishLeft;
+        expect(hovered!.controlsRight).toBeLessThanOrEqual(leftEdge + 0.5);
       }
       // Hovering moves neither the bar nor Finish.
       for (const edge of [
@@ -1559,6 +1605,167 @@ for (const language of [
       await expect(page.locator("#microphone-menu")).toBeVisible();
       await expect(bar.locator('[data-action="finish"]')).toBeVisible();
       expect((await measure())?.finishLeft).toBe(rest!.finishLeft);
-    }
-  });
+    });
+  }
 }
+
+test("hands-free bar keeps the finish keycap directly before Finish from the first moment", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", { ...floating, finishKey: "fn" });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  const key = bar.locator('[data-slot="dictation-finish-key"] kbd');
+  const finish = bar.locator('[data-action="finish"]');
+
+  await expect(key).toHaveText("fn");
+  await expect(page.locator('[data-slot="dictation-speech"]')).toHaveCount(0);
+
+  const atStart = {
+    bar: await bar.boundingBox(),
+    finish: await finish.boundingBox(),
+    key: await key.boundingBox(),
+  };
+  expect(atStart.key!.x + atStart.key!.width).toBeLessThanOrEqual(
+    atStart.finish!.x + 0.5,
+  );
+
+  // Hovering reveals pause and discard while keeping the keycap visible and Finish put.
+  await bar.hover();
+  await expect(bar.locator('[data-slot="dictation-buttons"]')).toBeVisible();
+  await expect(key).toBeVisible();
+  expect(await finish.boundingBox()).toEqual(atStart.finish);
+  expect(await bar.boundingBox()).toEqual(atStart.bar);
+  await page.mouse.move(1, 1);
+
+  // Adding text keeps the bar geometry and finish keycap unchanged.
+  await answer(page, {
+    ...floating,
+    finishKey: "fn",
+    text: "Please send the updated draft.",
+  });
+  await expect(page.locator('[data-slot="dictation-speech"]')).toBeVisible();
+  expect(await finish.boundingBox()).toEqual(atStart.finish);
+  expect(await key.boundingBox()).toEqual(atStart.key);
+
+  // A multi-key shortcut grows the bar, stays on one line, and keeps Finish at the right end.
+  await answer(page, {
+    ...floating,
+    finishKey: "⌃ ⌥ Space",
+    text: "Please send the updated draft.",
+  });
+  await expect(key).toHaveText("⌃ ⌥ Space");
+  const longStart = {
+    bar: await bar.boundingBox(),
+    finish: await finish.boundingBox(),
+    key: await key.boundingBox(),
+  };
+  expect(longStart.bar!.width).toBeGreaterThan(atStart.bar!.width);
+  expect(longStart.bar!.x + longStart.bar!.width).toBeLessThanOrEqual(
+    PANEL.width,
+  );
+  expect(longStart.key!.height).toBeLessThanOrEqual(26);
+  expect(longStart.key!.x + longStart.key!.width).toBeLessThanOrEqual(
+    longStart.finish!.x + 0.5,
+  );
+  await bar.hover();
+  expect(await finish.boundingBox()).toEqual(longStart.finish);
+  await page.mouse.move(1, 1);
+
+  // Held dictation shows no finish keycap in the bar.
+  await answer(page, { ...floating, stage: "listening", finishKey: "fn" });
+  await expect(bar.locator('[data-slot="dictation-finish-key"]')).toHaveCount(
+    0,
+  );
+  await expect(finish).toHaveCount(0);
+
+  // Clean-up keeps Esc Skip in the card and shows no finish keycap in the bar.
+  await answer(page, {
+    ...floating,
+    stage: "cleaningUp",
+    text: "Please send the updated draft.",
+    skipKey: "taken",
+  });
+  await expect(bar.locator('[data-slot="dictation-finish-key"]')).toHaveCount(
+    0,
+  );
+  await expect(finish).toHaveCount(0);
+  await expect(page.locator('[data-slot="dictation-status"] kbd')).toHaveText(
+    "Esc",
+  );
+});
+
+test("hands-free finish keycap sits before Finish in Arabic RTL", async ({
+  page,
+}) => {
+  await openPanel(
+    page,
+    "dark",
+    {
+      ...floating,
+      finishKey: "⌘ الأيمن",
+      text: "Ahoj.",
+    },
+    "ar",
+  );
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  const key = bar.locator('[data-slot="dictation-finish-key"] kbd');
+  const finish = bar.locator('[data-action="finish"]');
+  await expect(bar).toHaveCSS("direction", "rtl");
+  await expect(key).toHaveText("⌘ الأيمن");
+  const keyBox = await key.boundingBox();
+  const finishBox = await finish.boundingBox();
+  // In RTL, the keycap sits to the right of Finish (directly before it in reading order).
+  expect(keyBox!.x).toBeGreaterThanOrEqual(
+    finishBox!.x + finishBox!.width - 0.5,
+  );
+});
+
+test("longest finish keycaps fit at 380 px with pause and discard on hover, and return after a warning clears", async ({
+  page,
+}) => {
+  for (const finishKey of ["Strg+Alt+Leertaste", "Ctrl+Alt+Medzerník"]) {
+    await openPanel(page, "dark", {
+      ...floating,
+      finishKey,
+      noSoundDevice: "AirPods Pro 3",
+    });
+    const bar = page.locator('[data-slot="dictation-capsule"]');
+    const key = bar.locator('[data-slot="dictation-finish-key"] kbd');
+    const finish = bar.locator('[data-action="finish"]');
+    // Hidden while the microphone warning shows.
+    await expect(bar.locator('[data-slot="dictation-no-sound"]')).toBeVisible();
+    await listening(page);
+    await expect(key).toHaveCount(0);
+
+    // Reappears once the warning is gone, with pause and discard clear at 380 px.
+    await answer(page, { ...floating, finishKey });
+    await expect(key).toHaveText(finishKey);
+    const restBar = await bar.boundingBox();
+    const restFinish = await finish.boundingBox();
+    expect(restBar!.x + restBar!.width).toBeLessThanOrEqual(PANEL.width + 0.5);
+
+    await bar.hover();
+    const pause = bar.locator('[data-action="pause"]');
+    const discard = bar.locator('[data-action="discard"]');
+    await expect(pause).toBeVisible();
+    await expect(discard).toBeVisible();
+    const [pauseBox, discardBox, keyBox, hoverFinish, hoverBar] =
+      await Promise.all([
+        pause.boundingBox(),
+        discard.boundingBox(),
+        key.boundingBox(),
+        finish.boundingBox(),
+        bar.boundingBox(),
+      ]);
+    expect(hoverBar).toEqual(restBar);
+    expect(hoverFinish).toEqual(restFinish);
+    expect(pauseBox!.x + pauseBox!.width).toBeLessThanOrEqual(
+      discardBox!.x + 0.5,
+    );
+    expect(discardBox!.x + discardBox!.width).toBeLessThanOrEqual(
+      keyBox!.x + 0.5,
+    );
+    expect(keyBox!.x + keyBox!.width).toBeLessThanOrEqual(hoverFinish!.x + 0.5);
+    await page.mouse.move(1, 1);
+  }
+});
