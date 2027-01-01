@@ -179,8 +179,7 @@ type RecentSpeechProps = {
 
 const QUIET_READING = {
   quiet: true,
-  dim: true,
-  at: () => 0,
+  bars: (columns: number) => Array.from({ length: columns }, () => 0),
 };
 
 const buildPaintOptions = (

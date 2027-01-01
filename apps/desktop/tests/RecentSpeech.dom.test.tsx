@@ -312,12 +312,14 @@ test("toggling reduced motion while listening keeps the speech history", () => {
     expect(intervalSpy).toHaveBeenCalledTimes(1);
     step();
 
-    const leftmostCenter = cells.at(2);
-    const rightmostCenter = cells.at(-3);
-    expect((leftmostCenter?.rect[2] ?? 0) > 2.5).toBe(true);
-    expect(
-      (leftmostCenter?.rect[2] ?? 0) > (rightmostCenter?.rect[2] ?? 0),
-    ).toBe(true);
+    // 34 columns of five rows over 2.4 s: half a second back the speech is
+    // still there, the newest column is silent.
+    const spokenCenter = cells.at(25 * 5 + 2);
+    const newestCenter = cells.at(-3);
+    expect((spokenCenter?.rect[2] ?? 0) > 2.5).toBe(true);
+    expect((spokenCenter?.rect[2] ?? 0) > (newestCenter?.rect[2] ?? 0)).toBe(
+      true,
+    );
     unmount();
   } finally {
     intervalSpy.mockRestore();
