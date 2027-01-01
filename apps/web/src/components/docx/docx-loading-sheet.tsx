@@ -1,21 +1,22 @@
 import type { CSSProperties } from "react";
 
 import {
-  DOCX_EDITOR_FIT_PAGE_WIDTH_CSS,
-  DOCX_PAGE_HEIGHT,
+  DOCX_PAGE_TOP_SPACE,
   DOCX_PAGE_WIDTH,
+  DOCX_PENDING_PAGE_ASPECT_RATIO,
+  docxPageWidthCss,
 } from "@/components/docx/docx-page.logic";
 
 /**
  * The scroll surface the sheet's page sits in, as the editor's viewport is:
  * the page centred with no side padding (the fit leaves the room beside it)
- * and the viewport's top padding above it.
+ * and no taller than a page is.
  */
-export const DOCX_LOADING_SURFACE_CLASS =
-  "folio-docx-preview flex min-h-0 flex-1 justify-center overflow-auto py-6";
+const DOCX_LOADING_SURFACE_CLASS =
+  "folio-docx-preview flex min-h-0 flex-1 items-start justify-center overflow-auto";
 
 /** The placeholder page, sized by its caller. */
-export const DocxLoadingPage = ({ style }: { style: CSSProperties }) => (
+const DocxLoadingPage = ({ style }: { style: CSSProperties }) => (
   <div
     className="shrink-0"
     style={{
@@ -37,21 +38,39 @@ export const DocxLoadingPage = ({ style }: { style: CSSProperties }) => (
   </div>
 );
 
+type DocxLoadingSheetProps = {
+  /** The reader's zoom nudge, added to the fit. */
+  scaleOffset?: number | undefined;
+  /** The page's zoom where the view already measured one; fitted otherwise. */
+  zoom?: number | undefined;
+};
+
 /**
- * The loading sheet as a view drawn before the app can measure draws it:
- * the same surface and page, with the page fitted by CSS to the width the
- * editor's fit would give it, so the sheet that replaces it keeps the page's
- * box.
+ * What stands in for a document until it is drawn, in every view that shows
+ * one. CSS fits the page to the width the editor's fit would give it, so the
+ * sheet is the right size in its first frame, which a measurement only is in
+ * its second, and the document that replaces it keeps the page's box.
  */
-export const DocxLoadingSheetPending = () => (
-  <div className="@container flex min-h-0 flex-1 flex-col">
-    <div aria-hidden="true" className={DOCX_LOADING_SURFACE_CLASS}>
-      <DocxLoadingPage
-        style={{
-          aspectRatio: `${String(DOCX_PAGE_WIDTH)} / ${String(DOCX_PAGE_HEIGHT)}`,
-          width: DOCX_EDITOR_FIT_PAGE_WIDTH_CSS,
-        }}
-      />
+export const DocxLoadingSheet = ({
+  scaleOffset = 0,
+  zoom,
+}: DocxLoadingSheetProps) => {
+  const width =
+    zoom === undefined
+      ? docxPageWidthCss(scaleOffset)
+      : `${String(DOCX_PAGE_WIDTH * zoom)}px`;
+  return (
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      <div aria-hidden="true" className={DOCX_LOADING_SURFACE_CLASS}>
+        <DocxLoadingPage
+          style={{
+            aspectRatio: DOCX_PENDING_PAGE_ASPECT_RATIO,
+            // The room above the page zooms with it, as the editor's does.
+            marginTop: `calc(${width} * ${String(DOCX_PAGE_TOP_SPACE / DOCX_PAGE_WIDTH)})`,
+            width,
+          }}
+        />
+      </div>
     </div>
-  </div>
-);
+  );
+};

@@ -9,7 +9,7 @@ import { framePart } from "@/components/frame-part";
 
 import "@stll/folio-react/editor.css";
 
-import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import type { StyleSetEditorSettings } from "@/features/style-sets/style-set-editor-types";
 import {
   type StyleSetPreviewContent,
@@ -23,7 +23,7 @@ const DocxEditor = framePart(
     return { default: module.DocxEditor };
   },
   "inline",
-  () => <DocxLoadingShell />,
+  () => <DocxLoadingSheet />,
 );
 
 const PREVIEW_DEBOUNCE_MS = 250;
@@ -75,7 +75,7 @@ export const StyleSetPreview = ({
       </div>
     );
   } else if (preview.data === undefined) {
-    previewResult = <DocxLoadingShell />;
+    previewResult = <DocxLoadingSheet />;
   } else {
     previewResult = (
       <DocxEditor
@@ -85,7 +85,7 @@ export const StyleSetPreview = ({
         documentBuffer={preview.data}
         enableWheelZoom={false}
         initialZoom="fit-width"
-        loadingIndicator={<DocxLoadingShell />}
+        loadingIndicator={<DocxLoadingSheet />}
         mode="viewing"
         preserveDocumentWhileLoading
         readOnly
