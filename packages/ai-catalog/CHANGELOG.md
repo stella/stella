@@ -1,5 +1,11 @@
 # @stll/ai-catalog
 
+## 0.33.0
+
+### Minor Changes
+
+- [#13815](https://github.com/stella/stella/pull/13815) [`ba7cc9c`](https://github.com/stella/stella/commit/ba7cc9c401cd15fdb37d23d50c493b479067c93c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh generated benchmark ratings.
+
 ## 0.32.0
 
 ### Minor Changes
