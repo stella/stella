@@ -486,6 +486,32 @@ describe("renderResult (S4)", () => {
     expect(err.join("")).toBe(`CZ/2026/2: ${inlineScriptWarning}\n`);
   });
 
+  test("each wording in a provision's history keeps its warning in a table", () => {
+    const inlineScriptWarning =
+      "powers and indices may be missing in this text; check the official text";
+    const plan = buildRenderPlan({
+      payload: {
+        eli: "CZ/2026/1",
+        anchor: "par_5a",
+        items: [
+          { documentId: "wording-1", text: "10 Bq", inlineScriptWarning },
+          { documentId: "wording-2", text: null },
+          { documentId: "wording-3", text: "20 Bq", inlineScriptWarning },
+        ],
+        nextCursor: null,
+      },
+      textPath: undefined,
+      itemsKey: "items",
+      singleReadActive: false,
+      columns: undefined,
+    });
+    const { err, writers } = capture();
+    renderResult({ plan, format: "table", writers, allActive: false });
+    expect(err.join("")).toBe(
+      `wording-1: ${inlineScriptWarning}\nwording-3: ${inlineScriptWarning}\n`,
+    );
+  });
+
   test.each(["json", "jsonl", "table"] as const)(
     "a statute warning stays outside the quoted text in %s",
     (format) => {

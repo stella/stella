@@ -2,4 +2,4 @@
 "@stll/cli": patch
 ---
 
-Statute reads include `inlineScriptWarning` for wordings stored before the loader recorded powers and indices. Plain text output sends the warning to stderr so copied quotations stay intact.
+Statute text reads include `inlineScriptWarning`, a note that powers and indices may be missing; plain text and table output send it to stderr so copied quotations stay intact.

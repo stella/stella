@@ -3,8 +3,10 @@ import { not } from "drizzle-orm";
 
 import { legislationSources } from "@/api/db/schema";
 import { redistributableLegislationSource } from "@/api/lib/legal-search/legislation-redistribution";
-import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
-import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
+import type {
+  LegislationReadDb,
+  LegislationReadTransaction,
+} from "@/api/lib/legislation-public-read-db";
 import {
   definePublicLawSharedQuery,
   PUBLIC_LAW_SHARED_QUERY,
@@ -36,12 +38,12 @@ export const readNonRedistributableLegislationSourceIdsQuery =
     },
   );
 
-export const readNonRedistributableLegislationSourceIds = async () =>
+export const readNonRedistributableLegislationSourceIds = async (
+  legislationDb: LegislationReadDb,
+) =>
   await Result.tryPromise({
     try: async () =>
-      await legislationPublicReadDb(
-        readNonRedistributableLegislationSourceIdsQuery,
-      ),
+      await legislationDb(readNonRedistributableLegislationSourceIdsQuery),
     catch: (cause) =>
       new NonRedistributableLegislationSourcesError({
         message:

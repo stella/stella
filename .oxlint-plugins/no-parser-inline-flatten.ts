@@ -18,9 +18,10 @@ import {
   resolveImportedExpressionForEnforcement,
 } from "./utils.ts";
 
-const RAW_PROJECTIONS = new Set([
+/** legal-ast exports whose text may run a raised number into its neighbour. */
+export const RAW_PROJECTIONS: ReadonlySet<string> = new Set([
   "plainTextOf",
-  "blockText",
+  "storedBlockText",
   "flattenInlineText",
 ]);
 
