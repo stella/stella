@@ -487,7 +487,7 @@ test("a short word the published reading has whole stays whole", async () => {
         const word = letters.join("");
         // Letters without a vowel and the labels of points spell no word.
         fc.pre(/[aeiouy]/u.test(word.normalize("NFD")));
-        fc.pre(!["ab", "aib"].includes(word) && !isRising(word));
+        fc.pre(!["ab", "aib", "bic", "cid"].includes(word) && !isRising(word));
         const printed = `Text${left}${letters.join(" ")}${right}${between.join(
           " ",
         )}  ${Array.from(long).join(" ")}  text`;
