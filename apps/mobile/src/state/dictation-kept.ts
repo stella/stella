@@ -150,8 +150,9 @@ export const keptDictationSchema = v.object({
       type: v.literal("waiting"),
       pieces: v.array(pieceSchema),
       refused: v.boolean(),
-      // Kept before the reason was: no reason of its own.
-      refusedFor: v.optional(v.nullable(v.picklist(KEPT_REFUSALS)), null),
+      // Kept before the reason was, or by a build with more of them: no
+      // reason of its own, so the recording is still shown.
+      refusedFor: v.fallback(v.nullable(v.picklist(KEPT_REFUSALS)), null),
     }),
     v.object({
       type: v.literal("recovered"),
