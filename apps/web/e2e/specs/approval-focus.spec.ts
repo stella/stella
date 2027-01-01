@@ -18,6 +18,11 @@ import { setPresentationPrefs } from "../helpers/presentation-prefs";
 import { contractJson, respond } from "../helpers/route-mock";
 import { expect, test as base } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
+import {
+  createTestWorkspace,
+  deleteTestWorkspace,
+  type TestWorkspace,
+} from "../helpers/workspace";
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 
@@ -26,6 +31,8 @@ type ApprovalFixtures = {
   chatIds: Set<string>;
   /** Without it, an "always" left by another run answers the question. */
   asksFirst: undefined;
+  /** Its own matter: a chat that names a matter goes out of reach with it. */
+  matter: TestWorkspace;
   /** Its own document for each test: a question left waiting in the chat
    *  would queue the next test's message. */
   world: DockedChatWorld;
@@ -65,6 +72,15 @@ const test = base.extend<ApprovalFixtures>({
     },
     { auto: true },
   ],
+  matter: async ({ page, request }, runFixture, testInfo) => {
+    const matter = await createTestWorkspace(request, "waiting-question");
+    try {
+      await runFixture(matter);
+    } finally {
+      await leaveAfterSuccess(page, testInfo);
+      await deleteTestWorkspace(request, matter.id);
+    }
+  },
   // Its own document for each test: a question left waiting in the chat would
   // queue the next test's message.
   world: async ({ page, request }, runFixture, testInfo) => {
@@ -1115,14 +1131,14 @@ for (const key of ["Space", "Enter"] as const) {
 }
 
 test("full page: the next question gives its card the focus once the first one is answered, and a repeated key answers nothing", async ({
-  chatIds,
+  matter,
   page,
 }) => {
-  const chat = await CHATS["full page"].open(page);
+  await page.goto(`/chat/workspaces/${matter.id}/new`, { waitUntil: "commit" });
+  const chat = page.getByRole("main");
   await askIn(chat, MOCK_CHAT_PROMPT.twoQuestions);
   const card = waitingCard(chat);
   await expect(card).toBeVisible(ready);
-  chatIds.add(await CHATS["full page"].ownChatId(page));
   const answer = chat.getByPlaceholder("Your answer");
   await answer.fill("Buyer");
   const first = await card.getAttribute("data-awaits-reader");
