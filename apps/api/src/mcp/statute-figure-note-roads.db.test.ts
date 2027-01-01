@@ -218,6 +218,27 @@ const PLACED = [
     fulltext: null,
   },
   {
+    name: "a table of its provision",
+    number: "209",
+    plainText: POWER,
+    blocks: [
+      heading("par_2", "§ 2"),
+      {
+        type: "table",
+        id: "tab_1",
+        anchorId: "tab_1",
+        plainText: `Cesium 137\t${POWER}`,
+        rows: [
+          ["Cesium 137", POWER].map((words) => ({
+            inlines: [text(words)],
+            plainText: words,
+          })),
+        ],
+      },
+    ],
+    fulltext: null,
+  },
+  {
     name: "no provision at all",
     number: "208",
     plainText: "Hodnotu stanoví úřad.",
@@ -862,6 +883,23 @@ describe("a mark on an act", () => {
     expect(notesIn(await marksOf(plain))).toEqual([GENERAL]);
     await markedEarlier(plain, "nejvýše 106 Bq");
     expect(notesIn(await marksOf(plain))).toEqual([STRONG]);
+  });
+
+  test("in a table cell, its whole provision decides", async () => {
+    const act = placedIn("a table of its provision");
+    const made = await markOn(act, {
+      anchor: "tab_1",
+      quote: "Cesium 137",
+    });
+    expect(JSON.stringify(made)).toContain("table:tab_1:0:0");
+    expect(notesIn(made)).toEqual([STRONG]);
+    expect(notesIn(await marksOf(act))).toEqual([STRONG]);
+    const marks = (await sections(act))
+      // No room for the act's own words, only for the marks.
+      .map((part, index) => part.fit(index === 0 ? 0 : 5000))
+      .join("\n\n");
+    expect(marks).toContain("Cesium 137");
+    expect(marks.split(noteFor({ power: true }, null))).toHaveLength(2);
   });
 
   test("an act without marks gets no note beside its empty list", async () => {

@@ -6,6 +6,7 @@
  *
  * The forms are heuristics, measured on passages of Czech and Slovak acts.
  */
+import { readerAnchorInlinesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { lawBlockText } from "@stll/legal-ast/text-gap";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -102,11 +103,19 @@ const TEN_IN_PARTS =
 /**
  * Each number in one spelling: `3 000` and `3.000` as `3000`, and a ten beside
  * one or two digits as `106` or `10-3`, whatever parts them (`10^{6}`, `10 6`).
+ * What angle brackets hold is read by itself: it may be a placeholder.
  */
-const numbersIn = (text: string): Set<string> =>
-  new Set(
-    normalizeUnicode(text, "NFKC")
-      .replaceAll(INVISIBLE, "")
+const numbersIn = (text: string): Set<string> => {
+  const words = normalizeUnicode(text, "NFKC");
+  return new Set(
+    [
+      words.replaceAll(INVISIBLE, ""),
+      ...[...words.matchAll(INVISIBLE)].map(([hidden]) =>
+        hidden.replaceAll(/[<>\p{Cf}]/gu, ""),
+      ),
+    ]
+      // A bar keeps two numbers two.
+      .join("|")
       // `3.106` may be a product, so it is no thousands group.
       .replaceAll(/(?<=\d)(?: |\.(?!10[1-9]))(?=\d{3}(?!\d))/gu, "")
       .replaceAll(
@@ -117,6 +126,7 @@ const numbersIn = (text: string): Set<string> =>
       .replaceAll(/(?<=\d) ?e ?(?=[+-]?\d)/giu, "e")
       .match(/10-\d+|\d+(?:[.,]\d+)?(?:e[+-]?\d+)?/gu),
   );
+};
 
 /** `106`, `10-3`, `3.106`: what a power on the line looks like. */
 const TEN_AND_MORE = /(?:^|[.,])10(?:-\d+|(?!00?$)\d{1,2})$/u;
@@ -181,13 +191,19 @@ export const splitAtHeadings = (blocks: readonly Block[]): Block[][] => {
   return units;
 };
 
+/** Each anchor a place in `block` can have: its own, and in a table a cell's. */
+const anchorsOf = (block: Block): string[] => [
+  block.anchorId,
+  ...readerAnchorInlinesOf(block).map(({ anchorId }) => anchorId),
+];
+
 /** The provisions of an act that hold any of `anchors`, each whole. */
 export const provisionsHolding = (
   blocks: readonly Block[],
   anchors: ReadonlySet<string>,
 ): Block[][] =>
   splitAtHeadings(blocks).filter((unit) =>
-    unit.some(({ anchorId }) => anchors.has(anchorId)),
+    unit.some((block) => anchorsOf(block).some((id) => anchors.has(id))),
   );
 
 /** A stretch of an act's text that answers for a power on the line. */
@@ -301,7 +317,7 @@ export const powerInMarks = ({
   country,
   marks,
 }: PowerInMarksOptions): boolean => {
-  const held = new Set<string>(blocks.map(({ anchorId }) => anchorId));
+  const held = new Set<string>(blocks.flatMap(anchorsOf));
   const isPlaced = (anchorId: string | null): anchorId is string =>
     anchorId !== null && held.has(anchorId);
   const marked = new Set(

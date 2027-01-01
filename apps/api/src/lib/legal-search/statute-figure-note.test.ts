@@ -136,6 +136,19 @@ const heading = (anchorId: string, text: string): Block => ({
   inlines: [{ type: "text", text }],
 });
 
+const table = (id: string, cells: readonly string[]): Block => ({
+  type: "table",
+  id,
+  anchorId: id,
+  plainText: cells.join("\t"),
+  rows: [
+    cells.map((words) => ({
+      inlines: [{ type: "text", text: words }],
+      plainText: words,
+    })),
+  ],
+});
+
 const reads = (...provisions: (string | readonly Block[])[]) =>
   powerOnLine({ country: "CZE", provisions });
 
@@ -213,6 +226,26 @@ describe("a number a wording with a power does not clearly state", () => {
     ).toBe(false);
   });
 
+  test.each([
+    "Uveď <limit 106 Bq>.",
+    "Uveď <limit 3 000 000 Bq>.",
+    "Limit je <nově 10<sup>6</sup> Bq>.",
+    "Uveď <limit\u200b 106 Bq> do 15 dnů.",
+  ])("angle brackets hide no number: %s", (next) => {
+    const now = "Nejvýše 3 × 106 Bq do 30 dnů.";
+    expect(bringsDoubtfulNumber(now, { next, previous })).toBe(true);
+    expect(
+      bringsDoubtfulNumber(now, { next: `${next} A dost.`, previous: next }),
+    ).toBe(false);
+  });
+
+  test("markup and a clear number in angle brackets are not refused", () => {
+    const now = "Nejvýše 3 × 106 Bq do 30 dnů.";
+    for (const next of ["Do <b>30</b> dnů.", "Uveď <lhůta 30 dnů>."]) {
+      expect(bringsDoubtfulNumber(now, { next, previous })).toBe(false);
+    }
+  });
+
   /** Each way a reader still takes a ten and a six for one figure. */
   const between = fc.oneof(
     fc
@@ -287,10 +320,18 @@ describe("marks on an act", () => {
     heading("par_2", "§ 2"),
     paragraph("par_2-odst_1", "Začátek."),
     paragraph("par_2-odst_2", "Hodnota 3 × 106 Bq."),
+    heading("par_3", "§ 3"),
+    table("tab_1", ["Cesium 137", "Nejvýše 3 × 106 Bq"]),
+    heading("par_4", "§ 4"),
+    table("tab_2", ["Lhůta", "30 dnů"]),
   ];
 
   test.each([
     { anchorId: "par_1-odst_1", quote: "Nic", power: false },
+    // A reader marks a cell, which has an anchor of its own.
+    { anchorId: "table:tab_1:0:0", quote: "Cesium 137", power: true },
+    { anchorId: "table:tab_1:0:1", quote: "Nejvýše", power: true },
+    { anchorId: "table:tab_2:0:0", quote: "Lhůta", power: false },
     // The figure stands in the next paragraph of the provision.
     { anchorId: "par_2-odst_1", quote: "Začátek", power: true },
     // A block these do not hold, as in a text without structure.
