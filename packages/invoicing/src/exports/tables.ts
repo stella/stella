@@ -4,7 +4,6 @@ import {
   tryToExactMinorUnits,
 } from "@stll/money";
 
-import { advanceDeductionTotals } from "../advance-deduction";
 import {
   invoicePaymentAmounts,
   invoicePaymentEvidence,
@@ -12,6 +11,7 @@ import {
   paidAmountOf,
   signedInvoicePayment,
 } from "../invoice-payment-amounts";
+import { issuedAmounts } from "./issued-amounts";
 import {
   amountText,
   countryCodeOf,
@@ -222,14 +222,15 @@ const LABELS = {
 
 // A paid advance can span several VAT bands. Name it once, count each
 // band and keep these amounts off the individual matters' work lines.
-const advanceCells = ({ advanceDeductions, currency }: InvoiceExportRecord) => {
+const advanceCells = (record: InvoiceExportRecord) => {
+  const { advanceDeductions, currency } = record;
   const references = new Set(
     advanceDeductions.map(
       ({ advanceNumber, advanceIssueDate }) =>
         `${advanceNumber} (${advanceIssueDate})`,
     ),
   );
-  const totals = advanceDeductionTotals(advanceDeductions);
+  const totals = issuedAmounts(record, "advanceDeductions");
   return [
     textCell([...references].join(", ")),
     amountCell(totals.netAmountMinor, currency),

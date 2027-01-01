@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { invalidInput, type InvoicingResult } from "../errors";
 import { centsFromBigInt, lineVatMinor } from "../invoice-document";
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
+import { issuedAmountsByRate } from "./issued-amounts";
 import {
   amountText,
   checkXmlInvoices,
@@ -57,32 +58,6 @@ const party = (subject: InvoiceParty): string =>
         ])
       : "",
   ]);
-
-type IsdocAmounts = {
-  netAmountMinor: number;
-  vatAmountMinor: number;
-  grossAmountMinor: number;
-};
-
-type IsdocBand = {
-  vatRateBps: number;
-  /** What the lines charge in the band. */
-  full: IsdocAmounts;
-  /** What deducted tax advances already taxed in the band. */
-  claimed: IsdocAmounts;
-};
-
-const emptyAmounts = (): IsdocAmounts => ({
-  netAmountMinor: 0,
-  vatAmountMinor: 0,
-  grossAmountMinor: 0,
-});
-
-const addAmounts = (target: IsdocAmounts, amounts: IsdocAmounts) => {
-  target.netAmountMinor += amounts.netAmountMinor;
-  target.vatAmountMinor += amounts.vatAmountMinor;
-  target.grossAmountMinor += amounts.grossAmountMinor;
-};
 
 const paymentMeans = (record: InvoiceExportRecord) => {
   const request = record.paymentInstruction;
@@ -180,69 +155,42 @@ const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
     ]);
     lines.push(invoiceLine);
   }
-  // One subtotal per rate the lines are charged at, so a reverse-charge or
-  // exempt line sits in the 0 % band its line states, not its stored rate.
-  const bands = new Map<number, IsdocBand>();
-  const bandOf = (rate: number): IsdocBand => {
-    const band = bands.get(rate) ?? {
-      vatRateBps: rate,
-      full: emptyAmounts(),
-      claimed: emptyAmounts(),
-    };
-    bands.set(rate, band);
-    return band;
-  };
-  for (const line of record.lines) {
-    addAmounts(bandOf(effectiveVatRateBps(line)).full, line);
-  }
-  // A deducted advance that stated domestic VAT was taxed when its payment
-  // was received, so its base and tax are already claimed in its band and
-  // this document taxes the difference (CZ § 37a odst. 1 zákona
-  // č. 235/2004 Sb.). An advance without domestic VAT was a plain deposit:
-  // its gross is a paid deposit taken off the payable amount.
-  let paidDepositsMinor = 0;
-  for (const deduction of record.advanceDeductions) {
-    if (deduction.vatTreatment === "domestic_vat") {
-      addAmounts(bandOf(deduction.vatRateBps).claimed, deduction);
-    } else {
-      paidDepositsMinor += deduction.grossAmountMinor;
-    }
-  }
-  const subtotals = [...bands.values()].map(({ vatRateBps, full, claimed }) =>
-    el("TaxSubTotal", [
-      mandatoryText("TaxableAmount", amount(full.netAmountMinor)),
-      mandatoryText("TaxAmount", amount(full.vatAmountMinor)),
-      mandatoryText("TaxInclusiveAmount", amount(full.grossAmountMinor)),
-      mandatoryText(
-        "AlreadyClaimedTaxableAmount",
-        amount(claimed.netAmountMinor),
-      ),
-      mandatoryText("AlreadyClaimedTaxAmount", amount(claimed.vatAmountMinor)),
-      mandatoryText(
-        "AlreadyClaimedTaxInclusiveAmount",
-        amount(claimed.grossAmountMinor),
-      ),
-      mandatoryText(
-        "DifferenceTaxableAmount",
-        amount(full.netAmountMinor - claimed.netAmountMinor),
-      ),
-      mandatoryText(
-        "DifferenceTaxAmount",
-        amount(full.vatAmountMinor - claimed.vatAmountMinor),
-      ),
-      mandatoryText(
-        "DifferenceTaxInclusiveAmount",
-        amount(full.grossAmountMinor - claimed.grossAmountMinor),
-      ),
-      el("TaxCategory", mandatoryText("Percent", vatPercentText(vatRateBps))),
-    ]),
+  const amounts = issuedAmountsByRate(record);
+  const subtotals = Array.from(
+    amounts.bands,
+    ([vatRateBps, { full, claimed }]) =>
+      el("TaxSubTotal", [
+        mandatoryText("TaxableAmount", amount(full.netAmountMinor)),
+        mandatoryText("TaxAmount", amount(full.vatAmountMinor)),
+        mandatoryText("TaxInclusiveAmount", amount(full.grossAmountMinor)),
+        mandatoryText(
+          "AlreadyClaimedTaxableAmount",
+          amount(claimed.netAmountMinor),
+        ),
+        mandatoryText(
+          "AlreadyClaimedTaxAmount",
+          amount(claimed.vatAmountMinor),
+        ),
+        mandatoryText(
+          "AlreadyClaimedTaxInclusiveAmount",
+          amount(claimed.grossAmountMinor),
+        ),
+        mandatoryText(
+          "DifferenceTaxableAmount",
+          amount(full.netAmountMinor - claimed.netAmountMinor),
+        ),
+        mandatoryText(
+          "DifferenceTaxAmount",
+          amount(full.vatAmountMinor - claimed.vatAmountMinor),
+        ),
+        mandatoryText(
+          "DifferenceTaxInclusiveAmount",
+          amount(full.grossAmountMinor - claimed.grossAmountMinor),
+        ),
+        el("TaxCategory", mandatoryText("Percent", vatPercentText(vatRateBps))),
+      ]),
   );
-  const full = emptyAmounts();
-  const claimed = emptyAmounts();
-  for (const band of bands.values()) {
-    addAmounts(full, band.full);
-    addAmounts(claimed, band.claimed);
-  }
+  const { full, claimed, paidDepositsMinor } = amounts;
   const totals = record.totals;
   const body = [
     mandatoryText("DocumentType", DOCUMENT_TYPE[record.documentType]),
