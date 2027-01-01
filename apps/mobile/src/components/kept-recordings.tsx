@@ -51,7 +51,7 @@ export const KeptRecordings = ({
   shownId: string | undefined;
 }) => {
   const title = useKeptTitle(recordings);
-  const playback = useRecordingPlayback();
+  const playback = useRecordingPlayback(recordings);
   const [picked, setPicked] = useState<string>();
   const openId = recordings.some(({ id }) => id === picked) ? picked : shownId;
   return (

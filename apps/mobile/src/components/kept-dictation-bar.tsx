@@ -116,7 +116,7 @@ const WaitingRow = ({
   const title = useKeptTitle(all);
   const reason = useKeptReason(recording);
   const stamp = useKeptStamp(recording);
-  const playback = useRecordingPlayback();
+  const playback = useRecordingPlayback(all);
   const way = useWayOn(recording);
   const tryAgain = () => {
     playback.stop();

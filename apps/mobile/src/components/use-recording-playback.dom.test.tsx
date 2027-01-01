@@ -35,16 +35,22 @@ const recordingOf = (id: string, uris: readonly string[]): Played => ({
 });
 
 const playback = createRef<Playback>();
-const Player = ({ ref }: { ref: Ref<Playback> }) => {
-  const player = useRecordingPlayback();
+const Player = ({
+  recordings,
+  ref,
+}: {
+  recordings: readonly Played[];
+  ref: Ref<Playback>;
+}) => {
+  const player = useRecordingPlayback(recordings);
   useImperativeHandle(ref, () => player);
   return null;
 };
 const host = document.createElement("div");
 let root = createRoot(host);
-const show = () => {
+const show = (...recordings: readonly Played[]) => {
   act(() => {
-    root.render(<Player ref={playback} />);
+    root.render(<Player recordings={recordings} ref={playback} />);
   });
 };
 const close = () => {
@@ -52,6 +58,13 @@ const close = () => {
     root.unmount();
   });
   root = createRoot(host);
+};
+const pieceEnds = () => {
+  act(() => {
+    for (const listener of device.playerListeners) {
+      listener({ didJustFinish: true });
+    }
+  });
 };
 const files = () => device.played.filter((entry) => entry !== "pause");
 
@@ -80,7 +93,7 @@ test.each([
     await mode.promise;
   };
   const recording = recordingOf("a", ["a-0", "a-1"]);
-  show();
+  show(recording);
   await act(async () => {
     const starting = playback.current?.toggle(recording);
     end();
@@ -97,7 +110,7 @@ test("of two started at once the later one plays", async () => {
     await waits.shift();
   };
   const [a, b] = [recordingOf("a", ["a-0"]), recordingOf("b", ["b-0"])];
-  show();
+  show(a, b);
   await act(async () => {
     const earlier = playback.current?.toggle(a);
     await playback.current?.toggle(b);
@@ -105,4 +118,27 @@ test("of two started at once the later one plays", async () => {
     await earlier;
   });
   expect(files()).toEqual(["b-0"]);
+});
+
+test("a piece transcribed meanwhile is passed over", async () => {
+  const recording = recordingOf("a", ["a-0", "a-1", "a-2"]);
+  show(recording);
+  await act(async () => {
+    await playback.current?.toggle(recording);
+  });
+  // Its second piece came to text, and its recording was deleted.
+  show(recordingOf("a", ["a-0", "a-2"]));
+  pieceEnds();
+  expect(files()).toEqual(["a-0", "a-2"]);
+});
+
+test("nothing more plays of a recording that is gone", async () => {
+  const recording = recordingOf("a", ["a-0", "a-1"]);
+  show(recording);
+  await act(async () => {
+    await playback.current?.toggle(recording);
+  });
+  show();
+  pieceEnds();
+  expect(files()).toEqual(["a-0"]);
 });

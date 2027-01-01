@@ -8,7 +8,11 @@ import {
 } from "expo-audio";
 import { useFocusEffect } from "expo-router";
 
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatest,
+  useLatestCallback,
+} from "@stll/ui/effects";
 
 import type { WaitingRecording } from "@/components/use-dictation";
 
@@ -23,18 +27,23 @@ export const stopRecordingPlayback = () => {
 /**
  * Plays one kept recording at a time, its pieces one after another, so a
  * person hears what would be lost before they discard it. It falls silent
- * as the person leaves the screen or starts to dictate.
+ * as the person leaves the screen or starts to dictate. `recordings` are the
+ * ones there are now: a piece transcribed meanwhile is gone, and passed over.
  */
-export const useRecordingPlayback = () => {
+export const useRecordingPlayback = (
+  recordings: readonly WaitingRecording[],
+) => {
   const player = useAudioPlayer(null);
   const { playing } = useAudioPlayerStatus(player);
   const [id, setId] = useState<string>();
   const upcoming = useRef<readonly string[]>([]);
+  const present = useLatest(recordings);
   // The newest wish to play; stopping takes back one still on its way.
   const wish = useRef(0);
 
   const playNext = () => {
-    const [next, ...later] = upcoming.current;
+    const there = new Set(present.current.flatMap(({ uris }) => uris));
+    const [next, ...later] = upcoming.current.filter((uri) => there.has(uri));
     upcoming.current = later;
     if (next === undefined) {
       setId(undefined);
