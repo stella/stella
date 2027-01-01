@@ -1386,8 +1386,8 @@ test("the same day chosen again after a lost reply keeps the chosen work", async
         }),
       );
     });
-    // By its full date: the calendar can also show the 12th of the next month.
-    const date = Temporal.Now.plainDateISO().with({ day: 12 }).toString();
+    // By its full date: the calendar can also show the 12th of the next month. It opens on today in the organization's time zone.
+    const date = Temporal.Now.plainDateISO("UTC").with({ day: 12 }).toString();
     const cells = await screen.findAllByRole("gridcell");
     const day =
       cells.find((cell) => cell.dataset["date"] === date) ??
