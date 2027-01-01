@@ -79,6 +79,31 @@ type FloatingDictationBarProps = {
   }) => void;
 };
 
+const capsuleAnnouncement = (
+  stage: PreviewSnapshot["stage"],
+  paused: boolean,
+  awaitingSound: boolean,
+) => {
+  if (stage !== "listening" && stage !== "locked") {
+    return null;
+  }
+  if (paused) {
+    return "dictation.preview.paused" as const;
+  }
+  return awaitingSound ? null : STAGE_LABELS[stage];
+};
+
+const isCapsuleMuted = ({
+  paused,
+  awaitingSound,
+  noSoundDevice,
+  stage,
+}: PreviewSnapshot) =>
+  paused ||
+  awaitingSound ||
+  noSoundDevice !== null ||
+  (stage !== "listening" && stage !== "locked");
+
 export const FloatingDictationBar = ({
   snapshot,
   loudnessRef,
@@ -88,14 +113,23 @@ export const FloatingDictationBar = ({
   drag,
   microphones,
 }: FloatingDictationBarProps) => {
-  const { id, stage, icon, noSoundDevice, paused, menuOpen, switchFailure } =
-    snapshot;
+  const {
+    id,
+    stage,
+    icon,
+    noSoundDevice,
+    awaitingSound,
+    paused,
+    menuOpen,
+    switchFailure,
+  } = snapshot;
   const t = useTranslations();
   const previous = useRef<{ x: number; y: number } | null>(null);
   const interactive = stage === "locked" && id !== null;
   const controls = interactive && !menuOpen;
   const listening = stage === "listening" || stage === "locked";
   const warning = noSoundDevice !== null && !paused && id !== null && listening;
+  const announcement = capsuleAnnouncement(stage, paused, awaitingSound);
   // Once the native window ignores clicks, the webview may never receive
   // pointerleave. Suppress stale CSS hover until the pointer comes back.
   const [outside, setOutside] = useState(false);
@@ -233,11 +267,9 @@ export const FloatingDictationBar = ({
               <ClipboardSourceIcon iconDataUrl={icon} kind="app" size="card" />
             )}
           </span>
-          {listening ? (
-            <span className="sr-only">
-              {paused ? t("dictation.preview.paused") : t(STAGE_LABELS[stage])}
-            </span>
-          ) : null}
+          {announcement === null ? null : (
+            <span className="sr-only">{t(announcement)}</span>
+          )}
           {/* Pause and discard take the place of the dots, or of the warning,
               so the bar keeps its width and Finish never moves away from the
               pointer. */}
@@ -246,7 +278,7 @@ export const FloatingDictationBar = ({
               {warning && interactive ? null : (
                 <DotScope
                   variant="capsule"
-                  muted={paused || noSoundDevice !== null || !listening}
+                  muted={isCapsuleMuted(snapshot)}
                   loudnessRef={loudnessRef}
                 />
               )}

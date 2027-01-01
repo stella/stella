@@ -36,6 +36,7 @@ type Snapshot = {
   activeChoice?: string;
   icon?: string;
   noSoundDevice?: string;
+  awaitingSound?: boolean;
   stage: PreviewStage;
   text: string;
   anchor: "top" | "bottom";
@@ -62,6 +63,7 @@ const answered = (snapshot: Snapshot) => ({
   icon: null,
   id: null,
   noSoundDevice: null,
+  awaitingSound: false,
   cloudWaiting: false,
   cancel: "hidden",
   skipKey: "notTaken",
@@ -1768,4 +1770,126 @@ test("longest finish keycaps fit at 380 px with pause and discard on hover, and 
     expect(keyBox!.x + keyBox!.width).toBeLessThanOrEqual(hoverFinish!.x + 0.5);
     await page.mouse.move(1, 1);
   }
+});
+
+/** Counts distinct vertical pixel bands with non-transparent ink in a canvas. */
+const paintedCanvasBands = async (page: Page, selector: string) =>
+  await page.evaluate((sel) => {
+    const canvas = document.querySelector<HTMLCanvasElement>(sel);
+    if (!canvas || canvas.width === 0 || canvas.height === 0) {
+      return 0;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return 0;
+    }
+    const { data, width, height } = ctx.getImageData(
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    let bands = 0;
+    let inBand = false;
+    for (let y = 0; y < height; y++) {
+      let rowHasInk = false;
+      for (let x = 0; x < width; x++) {
+        if ((data[(y * width + x) * 4 + 3] ?? 0) > 0) {
+          rowHasInk = true;
+          break;
+        }
+      }
+      if (rowHasInk && !inBand) {
+        bands++;
+        inBand = true;
+      } else if (!rowHasInk) {
+        inBand = false;
+      }
+    }
+    return bands;
+  }, selector);
+
+test("floating bar shows calm single row without listening text until first real sound", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    floating: true,
+    id: 41,
+    stage: "locked",
+    finishKey: "fn",
+    awaitingSound: true,
+    text: "",
+    anchor: "top",
+  });
+  const capsule = page.locator('[data-slot="dictation-capsule"]');
+  const wave = page.locator('canvas[data-slot="dictation-wave"]');
+  const key = capsule.locator('[data-slot="dictation-finish-key"] kbd');
+  await expect(capsule).toBeVisible();
+  await expect(key).toHaveText("fn");
+  await expect(wave).toHaveAttribute("data-muted", "true");
+  await expect(capsule.locator(".sr-only")).toHaveCount(0);
+  await expect
+    .poll(
+      async () =>
+        await paintedCanvasBands(page, 'canvas[data-slot="dictation-wave"]'),
+    )
+    .toBe(1);
+
+  await answer(page, {
+    floating: true,
+    id: 41,
+    stage: "locked",
+    finishKey: "fn",
+    awaitingSound: false,
+    text: "",
+    anchor: "top",
+  });
+  await emitTauriEvent(page, "dictation-preview-level", { loudness: -18 });
+  await expect(key).toHaveText("fn");
+  await expect(wave).toHaveAttribute("data-muted", "false");
+  await expect(capsule.locator(".sr-only")).toHaveText("Listening hands-free…");
+  await expect
+    .poll(
+      async () =>
+        await paintedCanvasBands(page, 'canvas[data-slot="dictation-wave"]'),
+    )
+    .toBeGreaterThan(1);
+});
+
+test("status-icon card shows calm single row without listening text until first real sound", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    floating: false,
+    id: 42,
+    stage: "locked",
+    awaitingSound: true,
+    finishKey: "fn",
+    text: "",
+    anchor: "top",
+  });
+  const bubble = card(page);
+  const canvas = page.locator("section canvas");
+  await expect(bubble).toBeVisible();
+  await expect(canvas).toHaveAttribute("data-muted", "true");
+  await expect(bubble).not.toContainText("Listening");
+  await expect
+    .poll(async () => await paintedCanvasBands(page, "section canvas"))
+    .toBe(1);
+
+  await answer(page, {
+    floating: false,
+    id: 42,
+    stage: "locked",
+    awaitingSound: false,
+    finishKey: "fn",
+    text: "",
+    anchor: "top",
+  });
+  await emitTauriEvent(page, "dictation-preview-level", { loudness: -18 });
+  await expect(canvas).toHaveAttribute("data-muted", "false");
+  await expect(bubble).toContainText("Listening hands-free…");
+  await expect
+    .poll(async () => await paintedCanvasBands(page, "section canvas"))
+    .toBeGreaterThan(1);
 });
