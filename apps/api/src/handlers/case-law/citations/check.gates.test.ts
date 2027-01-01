@@ -39,7 +39,7 @@ test("an unset deployment flag leaves the citation check off", () => {
   expect(v.parse(featureFlagSchema, undefined)).toBe(false);
 });
 
-test("the check route runs the deployment gate, then the organization grant, before anything else", () => {
+test("the check route runs the deployment gate, then its budget, then the organization grant", () => {
   const entry = caseLawRoute.find(
     (route) =>
       route.method === "POST" && route.path.endsWith("/case/citations/check"),
@@ -48,11 +48,12 @@ test("the check route runs the deployment gate, then the organization grant, bef
     .map(classifyRouteGate)
     .filter((gate) => gate.kind !== "other");
   // The deployment gate answers like an absent route while the flag is off,
-  // so nothing after it, the grant lookup included, runs.
+  // so nothing after it, the grant lookup included, runs. The budget stands
+  // before the grant, which looks up the session.
   expect(gates.slice(0, 3)).toEqual([
     { kind: "deployment-feature", flag: "FEATURE_CITATION_CHECK" },
-    { kind: "feature-access", featureId: CITATION_CHECK_FEATURE_ID },
     { kind: "budget" },
+    { kind: "feature-access", featureId: CITATION_CHECK_FEATURE_ID },
   ]);
 });
 
