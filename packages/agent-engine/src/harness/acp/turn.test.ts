@@ -2374,7 +2374,8 @@ describe("AcpTurnSession child sessions", () => {
 });
 
 describe("ACP JSON-RPC error classification and auth status notifications", () => {
-  const runRejectedPrompt = async (code: number, message: string) => {
+  const rpcTurn = (type: "fresh" | "resumed") => {
+    const broken = jest.fn();
     const { client } = createFakeClient();
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
@@ -2384,11 +2385,57 @@ describe("ACP JSON-RPC error classification and auth status notifications", () =
       policy: { approvals: "auto", network: "open", fs: "workspace" },
       workspaceDir: "/tmp/chat",
       unreadablePaths: [],
+      onBrokenSession: broken,
       onPromptError: () => undefined,
     });
     session.attach(client);
-    session.begin("sess-rpc-err", { type: "fresh" });
+    session.begin("sess-rpc-err", { type });
     const turn = session.turn();
+    return { session, turn, broken };
+  };
+
+  test.each([
+    { code: ACP_ERROR.invalidParams, lost: "session_not_saved" },
+    { code: ACP_ERROR.authRequired, lost: null },
+  ])(
+    "a resumed method lookup respects the RPC status $code",
+    async ({ code, lost }) => {
+      const { session, turn, broken } = rpcTurn("resumed");
+      session.prompted(
+        Promise.resolve(
+          Result.err(
+            new AcpRequestError({
+              reason: "rejected",
+              code,
+              message: "Failed to resolve authentication method",
+            }),
+          ),
+        ),
+      );
+      expect((await collectEvents(turn)).at(-1)?.type).toBe("turn.failed");
+      expect(turn.sessionLost()).toBe(lost);
+      expect(broken).toHaveBeenCalledTimes(lost === null ? 0 : 1);
+    },
+  );
+
+  test("a split fallback notice fails an otherwise clean end_turn", async () => {
+    const { session, turn } = rpcTurn("resumed");
+    for (const text of ["Maximum iterations ", "reached."]) {
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: "sess-rpc-err",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text },
+        },
+      });
+    }
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    expect((await collectEvents(turn)).at(-1)?.type).toBe("turn.failed");
+    expect(turn.sessionLost()).toBe("session_not_saved");
+  });
+
+  const runRejectedPrompt = async (code: number, message: string) => {
+    const { session, turn } = rpcTurn("fresh");
     const collected = collectEvents(turn);
     session.prompted(
       Promise.resolve(

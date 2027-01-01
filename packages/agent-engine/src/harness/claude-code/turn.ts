@@ -459,6 +459,7 @@ type SuccessfulResult = {
   usage: HarnessUsage | null;
   /** `undefined` when the result carried no structured answer. */
   structuredOutput: unknown;
+  result: string | undefined;
 };
 
 /** Two parts of one turn's usage; the context is the later part's. */
@@ -1636,7 +1637,7 @@ export class ClaudeCodeTurnSession {
   }
 
   /** End the turn on a successful result, with its structured answer if asked. */
-  private complete({ usage, structuredOutput }: SuccessfulResult) {
+  private complete({ usage, structuredOutput, result }: SuccessfulResult) {
     if (this.structuredAnswer) {
       if (structuredOutput === undefined) {
         // The CLI can report success for a reply that stopped before its
@@ -1663,11 +1664,14 @@ export class ClaudeCodeTurnSession {
         text,
       });
     }
-    this.emit({
-      type: "turn.completed",
-      usage,
-      boundary: this.lastAssistantEntry,
-    });
+    this.lifecycle.complete(
+      {
+        type: "turn.completed",
+        usage,
+        boundary: this.lastAssistantEntry,
+      },
+      result,
+    );
   }
 
   private result(parsed: ClaudeResultMessage | null) {
@@ -1707,6 +1711,7 @@ export class ClaudeCodeTurnSession {
           type: "deciding",
           usage,
           structuredOutput: parsed.structured_output,
+          result: parsed.result,
         };
         this.heldTimer = setTimeout(() => {
           this.heldTimer = null;
@@ -1714,7 +1719,11 @@ export class ClaudeCodeTurnSession {
         }, this.lifecycle.gracePeriodMs);
         return;
       }
-      this.complete({ usage, structuredOutput: parsed.structured_output });
+      this.complete({
+        usage,
+        structuredOutput: parsed.structured_output,
+        result: parsed.result,
+      });
       return;
     }
     this.emit({

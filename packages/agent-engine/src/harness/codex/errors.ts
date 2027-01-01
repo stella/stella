@@ -5,6 +5,7 @@ import { maxOf } from "@stll/collections";
 import type { Temporal } from "@stll/time";
 
 import type { HarnessFailure, HarnessSessionLoss } from "../events";
+import { INVALID_HISTORY_CODE } from "../session-recovery";
 import type { CodexRateLimits, CodexTurnError } from "./protocol";
 
 /**
@@ -256,10 +257,9 @@ const ServiceErrorEnvelopeSchema = v.strictObject({
 
 /**
  * Codex's error text in words a member can act on: a deleted run folder, an
- * unreachable ChatGPT workspace lookup, or the message inside the provider's
- * JSON error. Any other text is returned as it is.
+ * unreachable ChatGPT workspace lookup, or the original text.
  */
-export const readableCodexMessage = (message: string): string => {
+const plainCodexMessage = (message: string): string => {
   if (CONFIG_LOAD_FAILURE.test(message)) {
     return "Codex cannot read its configuration because the run's folder was deleted or replaced after Codex started. Check that the folder exists, then send the message again.";
   }
@@ -267,21 +267,32 @@ export const readableCodexMessage = (message: string): string => {
   if (WORKSPACE_ROUTING_UNAVAILABLE.has(trimmed)) {
     return `Codex cannot reach chatgpt.com to look up your ChatGPT workspace. Check your network connection and any proxy, VPN or firewall that blocks chatgpt.com, then try again. (${trimmed})`;
   }
-  const envelope = v.safeParse(ServiceErrorEnvelopeSchema, parsedJson(trimmed));
-  return envelope.success ? envelope.output.error.message : message;
+  return message;
 };
+
+const serviceError = (text: string) => {
+  const envelope = v.safeParse(ServiceErrorEnvelopeSchema, parsedJson(text));
+  return envelope.success ? envelope.output : null;
+};
+
+export const readableCodexMessage = (message: string): string =>
+  serviceError(message)?.error.message ?? plainCodexMessage(message);
 
 export const classifyTurnFailure = ({
   error,
   rateLimits,
   now,
 }: ClassifyTurnFailureOptions): HarnessFailure => {
-  const message = readableCodexMessage(
-    error?.message ?? "The harness turn failed.",
-  );
+  const raw = error?.message ?? "The harness turn failed.";
+  const service = serviceError(raw);
+  const message = service?.error.message ?? plainCodexMessage(raw);
   const info = error?.codexErrorInfo ?? null;
   const code = errorCode(info);
-  if (isAuthFailure(error)) {
+  if (
+    isAuthFailure(error) ||
+    service?.status === HTTP_UNAUTHORIZED ||
+    service?.error.type === "authentication_error"
+  ) {
     return { type: "auth_required", message };
   }
   if (code === USAGE_LIMIT_EXCEEDED) {
@@ -310,6 +321,12 @@ export const classifyTurnFailure = ({
         "Codex could not verify this session's encrypted conversation history. Send another message to continue in a fresh session with the visible conversation history.",
       code: INVALID_ENCRYPTED_CONTENT,
     };
+  }
+  if (
+    service?.error.code === INVALID_HISTORY_CODE &&
+    service.error.type === "invalid_request_error"
+  ) {
+    return { type: "provider_error", message, code: INVALID_HISTORY_CODE };
   }
   return { type: "provider_error", message, code };
 };
