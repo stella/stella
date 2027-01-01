@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
@@ -1385,7 +1386,12 @@ test("the same day chosen again after a lost reply keeps the chosen work", async
         }),
       );
     });
-    const day = await screen.findByRole("gridcell", { name: /12/u });
+    // By its full date: the calendar can also show the 12th of the next month. It opens on today in the organization's time zone.
+    const date = Temporal.Now.plainDateISO("UTC").with({ day: 12 }).toString();
+    const cells = await screen.findAllByRole("gridcell");
+    const day =
+      cells.find((cell) => cell.dataset["date"] === date) ??
+      panic(`The calendar shows no ${date}`);
     await act(async () => {
       fireEvent.click(day);
     });
