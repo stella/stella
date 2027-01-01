@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import grant from "@/api/handlers/desktop-registry/grant";
+import { createReadLinkOptions } from "@/api/handlers/desktop-registry/read-link-options";
 import request, {
   createDesktopRegistryRequestEndpoint,
   desktopRequestAuthorization,
@@ -55,6 +56,31 @@ test("registering desktop routes preserves the grant authorization contract", ()
   expect(
     hasMemberPermission(sessionMemberRole("owner"), grant.config.permissions),
   ).toBe(true);
+});
+
+test("a new link takes the default key unless the operator names the other", async () => {
+  const answer = async (table: typeof desktopRegistryRoute) => {
+    await using server = serveForTest(
+      createHttpApp({ routes: table, middleware: [] }),
+    );
+    const response = await server.fetch(
+      new Request("http://localhost/desktop-registry/link-options"),
+    );
+    expect(response.status).toBe(200);
+    const body: unknown = await response.json();
+    return body;
+  };
+  expect(await answer(desktopRegistryRoute)).toEqual({
+    keyAlgorithm: "ML-DSA-65",
+  });
+  expect(
+    await answer(
+      routes(
+        { "/link-options": { GET: createReadLinkOptions("ES256") } },
+        { prefix: DESKTOP_REGISTRY_ROUTE_PREFIX },
+      ),
+    ),
+  ).toEqual({ keyAlgorithm: "ES256" });
 });
 
 describe("the desktop request body union", () => {

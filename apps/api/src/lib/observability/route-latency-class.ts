@@ -248,6 +248,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/data-exports/:exportId": "crud",
   "GET /v1/desktop-edit-sessions/:sessionId/events": "stream",
   "GET /v1/desktop-edit-sessions/:sessionId/status": "crud",
+  "GET /v1/desktop-registry/link-options": "crud",
   "GET /v1/desktop/billing-drafts/settings": "crud",
   "GET /v1/desktop/calendar-events": "crud",
   "GET /v1/desktop/day-entries": "crud",

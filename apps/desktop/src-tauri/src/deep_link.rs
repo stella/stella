@@ -663,6 +663,7 @@ impl crate::handoff::ConnectionHost for DesktopConnectionHost<'_> {
       crate::account::LinkIntent::Connect,
     )
     .await
+    .map_err(|error| error.to_string())
   }
 
   fn open(
@@ -766,6 +767,8 @@ async fn confirm_and_trust_self_host(
 pub(crate) enum ConnectionConfirmation<'a> {
   HandoffError(&'a crate::handoff::Failure),
   AccountMismatch(&'a crate::handoff::AccountMismatch),
+  /// The account link failed for the reason given.
+  LinkFailed(&'a str),
   /// A document handoff waits for the account link.
   HandoffConnect(crate::handoff::Target),
   SelfHost {
@@ -842,6 +845,14 @@ pub(crate) async fn show_connection_confirmation(
       format!(
         "mode=handoff&message={}&action=&detail=",
         percent_encode(&mismatch.message()),
+      ),
+      "dialog.handoffWindowTitle",
+    ),
+    ConnectionConfirmation::LinkFailed(reason) => (
+      format!(
+        "mode=handoff&message={}&action=&detail={}",
+        percent_encode(crate::i18n::t("dialog.linkFailed")),
+        percent_encode(reason),
       ),
       "dialog.handoffWindowTitle",
     ),

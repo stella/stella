@@ -343,6 +343,12 @@
       }
     },
     {
+      "id": "GET /v1/desktop-registry/link-options",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "GET /v1/desktop/feature-access",
       "reason": {
         "type": "awaits-read-scenario"
