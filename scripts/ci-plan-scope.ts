@@ -946,6 +946,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/ci-store-save.ts",
   "scripts/ci/desktop-license-audit.sh",
   "scripts/ci/install-signing-test-certs.ps1",
+  "scripts/ci/name-unfinished-tests.sh",
   "scripts/ci/remove-signing-test-certs.ps1",
   "scripts/ci/require-passed-tests.sh",
   "scripts/ci/smoke-desktop-transport.sh",

@@ -1270,6 +1270,7 @@
       "Install signing test certificates",
       "Install the Vulkan SDK",
       "License audit",
+      "Name the desktop tests without a result",
       "Remove signing test certificates",
       "Restore Rust dependencies and build artifacts",
       "Retry checkout",

@@ -7430,12 +7430,22 @@ jobs:
       # The runner stand-in exists on Unix only.
       # The floor catches a filter or a build that runs nothing; it is not a count
       # to keep up to date. pipefail keeps cargo's own exit code.
+      # A build without the cache and the tests take up to 12 minutes. The limit
+      # leaves the steps around this one their time within the job's.
       - name: Run the desktop tests
+        id: desktop-tests
+        timeout-minutes: 18
         shell: bash
         run: |
           set -euo pipefail
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features "${{ matrix.test_features }}" --target ${{ matrix.target }} --frozen 2>&1 | tee "$RUNNER_TEMP/desktop-tests.log"
           bash scripts/ci/require-passed-tests.sh "$RUNNER_TEMP/desktop-tests.log" "${{ matrix.passed_tests_floor }}"
+
+      # Also after the limit above or the job's own, which leave no result line.
+      - name: Name the desktop tests without a result
+        if: always() && (steps.desktop-tests.outcome == 'failure' || steps.desktop-tests.outcome == 'cancelled')
+        shell: bash
+        run: bash scripts/ci/name-unfinished-tests.sh "$RUNNER_TEMP/desktop-tests.log"
 
       # These list the identities in the keychain of the Mac they run on.
       - name: Test signer against the keychain

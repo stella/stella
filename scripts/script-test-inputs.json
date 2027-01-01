@@ -265,6 +265,9 @@
     "scripts/ci/check-powershell-scripts.test.ts": [
       "scripts/guard-rollouts/**"
     ],
+    "scripts/ci/name-unfinished-tests.test.ts": [
+      "scripts/ci/name-unfinished-tests.sh"
+    ],
     "scripts/cla-workflow.test.ts": ["**"],
     "scripts/cli-contract-derived.test.ts": ["**"],
     "scripts/cli-page-end.test.ts": ["**"],
