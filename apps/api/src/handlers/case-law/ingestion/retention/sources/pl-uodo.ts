@@ -1,4 +1,3 @@
-import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
  * Retention projection for the data-protection authority's portal.
@@ -14,6 +13,9 @@ import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
  * Court rulings and records stored without a body carry the listing alone:
  * the portal files no text for them.
  */
+import { decodeHTMLStrict } from "entities";
+
+import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, isCDATA, isTag, isText } from "@stll/html/nodes";
@@ -31,7 +33,9 @@ const BODY_PART = "body-xml";
 /** Elements whose whole text the portal prints as one string. */
 const PRINTED_ELEMENTS = new Set(["xName", "xTitle", "xText"]);
 
-const collapse = (text: string): string => text.replace(/\s+/gu, " ").trim();
+/** One string as printed: the portal leaves some references escaped twice. */
+const printed = (text: string): string =>
+  decodeHTMLStrict(text).replace(/\s+/gu, " ").trim();
 
 /**
  * Every printed string under the root, in order. A text node outside the
@@ -42,7 +46,7 @@ const printedStrings = ($: cheerio.CheerioAPI, root: AnyNode): string[] => {
   const strings: string[] = [];
   const visit = (node: AnyNode): void => {
     if (isText(node)) {
-      strings.push(collapse(node.data));
+      strings.push(printed(node.data));
       return;
     }
     if (isCDATA(node)) {
@@ -55,7 +59,7 @@ const printedStrings = ($: cheerio.CheerioAPI, root: AnyNode): string[] => {
       return;
     }
     if (PRINTED_ELEMENTS.has(node.tagName)) {
-      strings.push(collapse($(node).text()));
+      strings.push(printed($(node).text()));
       return;
     }
     for (const child of node.children) {

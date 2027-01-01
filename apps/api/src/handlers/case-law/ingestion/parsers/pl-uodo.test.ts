@@ -406,6 +406,22 @@ describe("a gloss reference that names no gloss", () => {
   });
 });
 
+test("a character the source escapes twice reads as the character", () => {
+  const xml = `<xPart><xName>Decyzja</xName><xBlock><xUnit><xText>Spółka A &amp;amp; B, <xCx>&amp;lt;regulamin pracy&amp;gt;</xCx> i 1 &lt; 2</xText></xUnit></xBlock></xPart>`;
+  const { fulltext } = parsePlUodoDecisionXml({
+    xml,
+    documentId: "urn:ndoc:gov:pl:uodo:test",
+    caseNumber: "test",
+    court: "Prezes Urzędu Ochrony Danych Osobowych",
+    decisionDate: undefined,
+    decisionType: "decyzja",
+    sourceUrl: undefined,
+  }).unwrap();
+  const printed = "Spółka A & B, <regulamin pracy> i 1 < 2";
+  expect(fulltext).toContain(printed);
+  expect(plUodoSourceTexts(xml)).toEqual(["Decyzja", printed]);
+});
+
 test("a payload that is not the portal's decision XML is an error, not an empty decision", () => {
   const parsed = parsePlUodoDecisionXml({
     xml: "<html><body>Nie znaleziono</body></html>",
