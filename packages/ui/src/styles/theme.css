@@ -962,6 +962,32 @@
 }
 
 /*
+ * How far a faded scroller goes on past each edge (`scroll-edge-fade.ts`).
+ * Only the scroller itself reads them: inherited, one change would restyle
+ * everything inside it.
+ */
+@property --scroll-fade-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/*
  * The same bar, always drawn while the content overflows, also where the
  * system hides idle scrollbars: Chromium and Safari draw a bar styled only by
  * these pseudo-elements all the time, and the standard properties, which
