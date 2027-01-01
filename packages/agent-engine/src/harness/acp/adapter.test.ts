@@ -15,6 +15,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,7 @@ import {
 } from "@stll/concurrency/remove-folder";
 import type { Fetcher } from "@stll/fetch";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { Temporal } from "@stll/time";
 
 import {
   AGY_CLI_VERSION,
@@ -58,7 +60,11 @@ import {
 import { ANTIGRAVITY_CLI } from "./antigravity";
 import { CHAT_ANSWERS_MAX, ChatAnswers } from "./chat-answers";
 import type { AcpAgentDefinition } from "./definition";
-import { isSessionBroken, markSessionBroken } from "./state-dir";
+import {
+  isSessionBroken,
+  markSessionBroken,
+  sweepProbeDirs,
+} from "./state-dir";
 
 // timeout: each test starts a Bun process for the stand-in agent and waits
 // on its exit, which a loaded CI runner can take seconds to schedule.
@@ -391,6 +397,65 @@ describe("ACP adapter over a stdio agent", () => {
       });
     },
   );
+
+  test("a folder that stays is swept by later probes and named once", async () => {
+    const errors: unknown[] = [];
+    const swept: string[] = [];
+    const error = new FolderNotRemovedError({
+      message: "held",
+      code: "EBUSY",
+      cause: null,
+    });
+    const { adapter, configDir } = harnessFor(
+      "probe",
+      {},
+      {
+        adapterOptions: {
+          removeFolder: async (folder, options) => {
+            if (options?.limitMs !== 0) {
+              return await removeFolder(folder, options);
+            }
+            swept.push(folder);
+            return Result.err(error);
+          },
+          onBackgroundError: (...reported) => {
+            errors.push(reported);
+          },
+        },
+      },
+    );
+    const old = mkdtempSync(path.join(configDir, "probe-"));
+    utimesSync(old, 0, 0);
+    for (const probes of [1, 2, 3]) {
+      // Sequential: each probe is a later one.
+      expect(Result.isOk(await adapter.probe())).toBe(true);
+      await waitForExternalState({
+        description: "the sweep tried the old folder",
+        read: () => swept.length === probes,
+      });
+    }
+    expect(swept).toEqual([old, old, old]);
+    expect(errors).toEqual([[error, "acp-agent.probe"]]);
+  });
+
+  test("no sweep takes a probe's folder before its session is discarded", async () => {
+    const swept: unknown[] = [];
+    const { adapter, configDir } = harnessFor("probe", {
+      discardSession: ({ cwd }) => {
+        // As after a day's sleep, with the agent gone.
+        utimesSync(cwd, 0, 0);
+        swept.push(
+          sweepProbeDirs({
+            configDir,
+            nowMs: Temporal.Now.instant().epochMilliseconds,
+            remove: async (dir) => panic(`swept ${dir}`),
+          }),
+        );
+      },
+    });
+    expect(Result.isOk(await adapter.probe())).toBe(true);
+    expect(await Promise.all(swept)).toEqual([[]]);
+  });
 
   test("a probe's session is discarded before its folder is removed", async () => {
     const steps: string[] = [];

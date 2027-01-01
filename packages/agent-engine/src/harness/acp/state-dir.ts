@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -25,15 +26,13 @@ import type { HarnessProbe } from "../adapter";
 
 /**
  * What the ACP adapter keeps in an agent's stella-owned state directory
- * besides the agent's own files: each process's temporary directory and the
- * last probe's answer.
+ * besides the agent's own files: each process's temporary directory, each
+ * probe's folder and the last probe's answer.
  */
 
 const TEMP_FOLDER = "stella-tmp";
-/** A temporary directory left this long is no process's any more. */
-const TEMP_LEFTOVER_MS = Temporal.Duration.from({ hours: 24 }).total(
-  "milliseconds",
-);
+/** A folder left this long is no process's any more. */
+const LEFTOVER_MS = Temporal.Duration.from({ hours: 24 }).total("milliseconds");
 
 /** The variables that point a process at its temporary directory. */
 export const tempEnvironment = (
@@ -54,16 +53,20 @@ const OwnerSchema = v.object({
   pid: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
 });
 
-/** Name the process a temporary directory belongs to, for `sweepTempDirs`. */
-export const recordTempDirOwner = (dir: string, pid: number): boolean =>
+const writeOwner = (dir: string, pid: number) => {
+  writeFileSync(path.join(dir, OWNER_FILE), JSON.stringify({ pid }));
+};
+
+/** Name the process a folder belongs to, for the sweeps. */
+export const recordDirOwner = (dir: string, pid: number): boolean =>
   Result.isOk(
     Result.try(() => {
-      writeFileSync(path.join(dir, OWNER_FILE), JSON.stringify({ pid }));
+      writeOwner(dir, pid);
     }),
   );
 
-/** Whether the process a temporary directory names still runs. */
-const ownerRuns = (dir: string): boolean => {
+/** The process a folder names: `unknown` when it names none. */
+const ownerOf = (dir: string): "running" | "gone" | "unknown" => {
   const text = Result.try(() =>
     readFileSync(path.join(dir, OWNER_FILE), "utf-8"),
   );
@@ -75,51 +78,107 @@ const ownerRuns = (dir: string): boolean => {
       ? v.safeParse(OwnerSchema, json.value)
       : null;
   if (owner?.success !== true) {
-    return false;
+    return "unknown";
   }
   const { pid } = owner.output;
   // Signal 0 only asks whether the process exists.
-  return Result.isOk(Result.try(() => process.kill(pid, 0)));
+  return Result.isOk(Result.try(() => process.kill(pid, 0)))
+    ? "running"
+    : "gone";
 };
 
-type SweepTempDirsOptions = {
+const PROBE_PREFIX = "probe-";
+/** `mkdtemp` adds six letters or digits to the prefix. */
+const PROBE_NAME = /^probe-[A-Za-z0-9]{6}$/u;
+
+/**
+ * A new folder for one probe's session. It names this process, not the agent:
+ * the probe still needs it once the agent has exited.
+ */
+export const makeProbeDir = (configDir: string) =>
+  Result.try(() => {
+    mkdirSync(configDir, { recursive: true });
+    const dir = mkdtempSync(path.join(configDir, PROBE_PREFIX));
+    writeOwner(dir, process.pid);
+    return dir;
+  });
+
+/**
+ * Whether an old folder is a probe's that ended. It stands among the agent's
+ * own, one of which may have such a name: only a folder that names its
+ * process, or holds nothing at all, is taken for a probe's.
+ */
+const isEndedProbe = (name: string, dir: string): boolean => {
+  if (!PROBE_NAME.test(name)) {
+    return false;
+  }
+  const owner = ownerOf(dir);
+  return owner === "unknown"
+    ? Result.try(() => readdirSync(dir).length === 0).unwrapOr(false)
+    : owner === "gone";
+};
+
+type SweepOptions = {
   configDir: string;
   nowMs: number;
   /** Tests stand in for the disk. */
-  remove?: typeof removeFolder;
+  remove?: typeof removeFolder | undefined;
 };
 
+type FolderLeft = { dir: string; error: FolderNotRemovedError };
+
 /**
- * Remove temporary directories a process left behind (a crash, a kill):
- * old ones whose process no longer runs. Each is tried once, as the next
- * probe sweeps again; the answer is what stayed.
+ * Remove the folders of `root` a process left behind (a crash, a kill): old
+ * ones `isEnded` allows, never what a link leads to. Each is tried once, as
+ * the next probe sweeps again; the answer is what stayed.
  */
-export const sweepTempDirs = async ({
-  configDir,
-  nowMs,
-  remove = removeFolder,
-}: SweepTempDirsOptions): Promise<FolderNotRemovedError[]> => {
-  const left: FolderNotRemovedError[] = [];
-  const root = path.join(configDir, TEMP_FOLDER);
+const sweep = async (
+  root: string,
+  isEnded: (name: string, dir: string) => boolean,
+  { nowMs, remove = removeFolder }: SweepOptions,
+): Promise<FolderLeft[]> => {
+  const left: FolderLeft[] = [];
   const entries = Result.try(() => readdirSync(root));
   if (Result.isError(entries)) {
     return left;
   }
   for (const entry of entries.value) {
     const dir = path.join(root, entry);
-    const stat = Result.try(() => statSync(dir));
+    const stat = Result.try(() => lstatSync(dir));
     if (
       Result.isOk(stat) &&
-      nowMs - stat.value.mtimeMs > TEMP_LEFTOVER_MS &&
-      !ownerRuns(dir)
+      stat.value.isDirectory() &&
+      nowMs - stat.value.mtimeMs > LEFTOVER_MS &&
+      isEnded(entry, dir)
     ) {
       const removed = await remove(dir, { limitMs: 0 });
       if (Result.isError(removed)) {
-        left.push(removed.error);
+        left.push({ dir, error: removed.error });
       }
     }
   }
   return left;
+};
+
+export const sweepTempDirs = async (options: SweepOptions) =>
+  await sweep(
+    path.join(options.configDir, TEMP_FOLDER),
+    (_name, dir) => ownerOf(dir) !== "running",
+    options,
+  );
+
+export const sweepProbeDirs = async (options: SweepOptions) =>
+  await sweep(options.configDir, isEndedProbe, options);
+
+const named = new Set<string>();
+
+/** Whether this process names a folder that stays for the first time. */
+export const isFirstNaming = (dir: string): boolean => {
+  if (named.has(dir)) {
+    return false;
+  }
+  named.add(dir);
+  return true;
 };
 
 const PROBE_FILE = "stella-probe.json";
