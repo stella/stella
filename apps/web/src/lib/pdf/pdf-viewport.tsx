@@ -313,6 +313,19 @@ const PDFViewerContent = ({
     <ScrollArea
       className={className}
       data-pdf-viewport=""
+      onMouseDownCapture={({ currentTarget, button }) => {
+        // Chromium retains :focus-visible on a second click in the same
+        // scroller. Let the mouse down focus it again in pointer mode.
+        const active = currentTarget.ownerDocument.activeElement;
+        if (
+          button === 0 &&
+          active instanceof HTMLElement &&
+          active.parentElement === currentTarget &&
+          active.matches('[data-slot="scroll-area-viewport"]:focus-visible')
+        ) {
+          active.blur();
+        }
+      }}
       scrollbarClassName="z-[60]"
       viewportRef={wheelZoomRef}
     >

@@ -99,6 +99,27 @@ test.describe("selected words of a PDF", () => {
     workspace = null;
   });
 
+  test("switch between keyboard and pointer focus in the same viewport", async ({
+    page,
+    request,
+  }) => {
+    await openLease({ matter: created(workspace), page, request });
+    const viewport = page.locator(
+      '[data-pdf-viewport] > [data-slot="scroll-area-viewport"]',
+    );
+    const focusVisible = () =>
+      viewport.evaluate((node) => node.matches(":focus-visible"));
+    const gutter = { position: { x: 10, y: 100 } };
+    await viewport.click(gutter);
+    await page.keyboard.press("ArrowDown");
+    expect(await focusVisible()).toBe(true);
+    await viewport.click(gutter);
+    await expect(viewport).toBeFocused();
+    expect(await focusVisible()).toBe(false);
+    await page.keyboard.press("ArrowUp");
+    expect(await focusVisible()).toBe(true);
+  });
+
   test("stay selected when the page is drawn at another size", async ({
     page,
     request,
