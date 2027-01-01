@@ -40,6 +40,7 @@
     "@stll/api-contract": "workspace:*",
     "@stll/brand": "workspace:*",
     "@stll/clipboard": "workspace:*",
+    "@stll/docx-authoring": "workspace:*",
     "@stll/folio-react": "catalog:",
     "@stll/locales": "workspace:*",
     "@stll/portable-path": "workspace:*",
@@ -67,6 +68,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@playwright/test": "^1.66.1",
+    "@stll/docx-core": "catalog:",
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/text-normalize": "workspace:*",

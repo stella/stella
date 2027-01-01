@@ -3,6 +3,7 @@ import { type ChangeEvent, useRef, useState } from "react";
 
 import { IntlProvider } from "use-intl";
 
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { DocxEditor } from "@stll/folio-react";
 import { getFolioMessages } from "@stll/folio-react/messages";
 import { Button } from "@stll/ui/button";
@@ -38,8 +39,11 @@ const FOLIO_MESSAGES = getFolioMessages("en");
  */
 export const DocxEditorTool = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // The last file picked: a slower earlier one must not replace it.
+  const latestLoad = useRef(0);
   const [source, setSource] = useState<EditorSource>({ kind: "loading" });
   const [error, setError] = useState<string | null>(null);
+  const [openedLoadId, setOpenedLoadId] = useState<number | null>(null);
 
   useMountEffect(() => {
     let cancelled = false;
@@ -49,8 +53,20 @@ export const DocxEditorTool = () => {
           signal: AbortSignal.timeout(10_000),
         });
         const buffer = await response.arrayBuffer();
+        const editable = await canEditDocxShapes(buffer);
         if (!cancelled) {
-          setSource({ kind: "doc", buffer, name: SAMPLE_DOCX_NAME, loadId: 0 });
+          // A file opened in the meantime stays.
+          setSource((current) =>
+            current.kind === "loading"
+              ? {
+                  kind: "doc",
+                  buffer,
+                  editable,
+                  name: SAMPLE_DOCX_NAME,
+                  loadId: 0,
+                }
+              : current,
+          );
         }
       } catch {
         if (!cancelled) {
@@ -75,18 +91,28 @@ export const DocxEditorTool = () => {
       return;
     }
 
+    latestLoad.current += 1;
+    const loadId = latestLoad.current;
     try {
       const buffer = await file.arrayBuffer();
-      setSource((current) => ({
+      const editable = await canEditDocxShapes(buffer);
+      if (latestLoad.current !== loadId) {
+        return;
+      }
+      setSource({
         kind: "doc",
         buffer,
+        editable,
         name: file.name,
         // Fresh identity per load so `DocxEditor` remounts cleanly and folio
         // treats it as a genuine external load, not an edited round-trip.
-        loadId: (current.kind === "doc" ? current.loadId : 0) + 1,
-      }));
+        loadId,
+      });
       setError(null);
     } catch {
+      if (latestLoad.current !== loadId) {
+        return;
+      }
       // Never throw to the browser (no alert/confirm); surface inline and keep
       // the document currently on screen.
       setError("That file couldn't be opened. Please choose a valid .docx.");
@@ -142,6 +168,17 @@ export const DocxEditorTool = () => {
           >
             Your file stays in your browser.
           </span>
+          {source.kind === "doc" &&
+          !source.editable &&
+          openedLoadId === source.loadId ? (
+            <span
+              className="text-xs"
+              role="status"
+              style={{ color: "var(--foreground)" }}
+            >
+              This Word document can only be opened for reading.
+            </span>
+          ) : null}
           {error ? (
             <span
               className="text-xs"
@@ -153,7 +190,7 @@ export const DocxEditorTool = () => {
           ) : null}
         </div>
         <div className="min-h-0 flex-1">
-          <EditorSurface source={source} />
+          <EditorSurface source={source} onOpened={setOpenedLoadId} />
         </div>
       </div>
     </IntlProvider>
@@ -162,13 +199,20 @@ export const DocxEditorTool = () => {
 
 type EditorSource =
   | { kind: "loading" }
-  | { kind: "doc"; buffer: ArrayBuffer; name: string; loadId: number };
+  | {
+      kind: "doc";
+      buffer: ArrayBuffer;
+      editable: boolean;
+      name: string;
+      loadId: number;
+    };
 
 type EditorSurfaceProps = {
   source: EditorSource;
+  onOpened: (loadId: number) => void;
 };
 
-const EditorSurface = ({ source }: EditorSurfaceProps) => {
+const EditorSurface = ({ source, onOpened }: EditorSurfaceProps) => {
   if (source.kind === "loading") {
     return (
       <div
@@ -186,6 +230,8 @@ const EditorSurface = ({ source }: EditorSurfaceProps) => {
       key={`doc-${source.loadId}`}
       className="folio-docx-preview h-full"
       documentBuffer={source.buffer}
+      readOnly={!source.editable}
+      onCompatibilityChange={() => onOpened(source.loadId)}
       accessibleName={source.name}
       // Fit each opened document to the workbench width so it never overflows
       // and clips on the right; folio re-fits on resize.
