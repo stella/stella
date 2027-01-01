@@ -1,7 +1,7 @@
-//! What dictation does to other sound while it records: nothing (the
-//! default), lower the output volume, or pause what plays (on a Mac, Music
-//! and Spotify; on Windows, every player in the system media controls), so
-//! it does not end up in the transcript. Optionally
+//! What dictation does to other sound while it records: nothing, lower the
+//! output volume (the default), or pause what plays (on a Mac, Music and
+//! Spotify; on Windows, every player in the system media controls), so it
+//! does not end up in the transcript. Unless the speaker turns that off,
 //! only while sound plays through speakers: a microphone does not hear
 //! headphones.
 //!
@@ -66,13 +66,17 @@ impl WhileDictating {
       &[Self::Nothing, Self::Lower]
     };
 
-  /// The stored preference; anything unknown or not offered here is
-  /// nothing.
+  /// The stored preference. Until the speaker chooses, other sound is
+  /// lowered, which asks for no permission; a stored choice that is unknown
+  /// or not offered here is nothing.
   pub fn parse(stored: Option<&str>) -> Self {
+    let Some(stored) = stored else {
+      return Self::Lower;
+    };
     Self::OFFERED
       .iter()
       .copied()
-      .find(|choice| Some(choice.stored()) == stored)
+      .find(|choice| choice.stored() == stored)
       .unwrap_or(Self::Nothing)
   }
 
@@ -563,7 +567,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn the_choice_reads_back_and_defaults_to_nothing() {
+  fn the_choice_reads_back_and_defaults_to_lower() {
     for choice in WhileDictating::OFFERED {
       assert_eq!(WhileDictating::parse(Some(choice.stored())), *choice);
       assert_eq!(
@@ -571,7 +575,7 @@ mod tests {
         serde_json::json!(choice.stored())
       );
     }
-    assert_eq!(WhileDictating::parse(None), WhileDictating::Nothing);
+    assert_eq!(WhileDictating::parse(None), WhileDictating::Lower);
     assert_eq!(WhileDictating::parse(Some("mute")), WhileDictating::Nothing);
     assert_eq!(
       WhileDictating::parse(Some("pause")),
