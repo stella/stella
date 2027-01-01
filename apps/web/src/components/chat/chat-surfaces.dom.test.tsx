@@ -1225,6 +1225,88 @@ test("an uncertain Ask in chat leaves the composer's own draft alone", async () 
   );
 });
 
+/** How the server meets a prompt a button sends, and the message before it. */
+const PROMPT_SENDS = [
+  { meeting: "it is taken", another: null, own: "taken" },
+  { meeting: "it is refused", another: null, own: "refused" },
+  {
+    meeting: "another message is being sent, and taken",
+    another: "taken",
+    own: "taken",
+  },
+  {
+    meeting: "another message is being sent, and refused",
+    another: "refused",
+    own: "taken",
+  },
+] as const;
+const PASSAGE_PROMPT_SURFACES = COMMAND_SURFACES.filter(
+  ({ surface }) => surface !== "the chat page",
+);
+
+test.each(
+  PASSAGE_PROMPT_SURFACES.flatMap((surface) =>
+    PROMPT_SENDS.map((send) => ({ ...surface, ...send })),
+  ),
+)(
+  "$surface keeps the words and the file in its box when a button sends a prompt and $meeting",
+  async ({ element, another, own }) => {
+    const answer = (meeting: "taken" | "refused") =>
+      meeting === "taken"
+        ? answered()
+        : Response.json({ message: "Not allowed" }, { status: 403 });
+    const first = Promise.withResolvers<Response>();
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      answerTurn: async () =>
+        await (another !== null && turns.length === 1
+          ? first.promise
+          : Promise.resolve(answer(own))),
+    });
+    await openSurface(element);
+    if (another !== null) {
+      await write(QUESTION);
+      await pressWhenEnabled(() =>
+        testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+      await testing.waitFor(() => expect(turns).toHaveLength(1));
+    }
+    await write("My own words");
+    await attachLease();
+
+    queueChatSend(threadRef, `<p>${NEXT_QUESTION}</p>`);
+    if (another !== null) {
+      first.resolve(answer(another));
+    }
+    await testing.waitFor(() =>
+      expect(JSON.stringify([...turns, ...queuedMessages])).toContain(
+        NEXT_QUESTION,
+      ),
+    );
+    await testing.waitFor(() =>
+      expect(queuedChatSendStatus(threadRef)).toBe(
+        own === "refused" ? "refused" : undefined,
+      ),
+    );
+
+    const sent = [...turns, ...queuedMessages].map((message) =>
+      JSON.stringify(message),
+    );
+    const prompt = sent.find((message) => message.includes(NEXT_QUESTION));
+    expect(prompt).not.toContain("My own words");
+    expect(prompt).not.toContain("lease.txt");
+    const draft = useChatDraftStore
+      .getState()
+      .getDraft(getChatThreadKey(threadRef));
+    expect(draft?.attachments).toHaveLength(1);
+    const box = testing.screen
+      .getAllByRole("textbox")
+      .find((textbox) => "editor" in textbox);
+    expect(box?.textContent).toContain("My own words");
+    expect(testing.screen.getAllByText("lease.txt").length).toBeGreaterThan(0);
+  },
+);
+
 test.each(PANELS)(
   "a draft notice follows the tab that submitted it ($panel panel)",
   async ({ panel }) => {

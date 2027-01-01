@@ -10,7 +10,7 @@ import {
 import type React from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { generateJSON } from "@tiptap/core";
+import { generateJSON, getHTMLFromFragment } from "@tiptap/core";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { closeHistory } from "@tiptap/pm/history";
 import type {
@@ -95,6 +95,7 @@ import { chatDraftHasModelContent } from "@/features/chat/lib/chat-message-model
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { normalizeOptionalArray } from "@/lib/arrays";
 import {
   areDraftDocsEqual,
   createChatDraftState,
@@ -103,6 +104,7 @@ import {
   hasTypedChatDraft,
   isEmptyChatDraftDoc,
   nextDraftForEditorUpdate,
+  registerComposerFlush,
   shouldApplyStoredDraftToEditor,
   useChatDraftStore,
   useHasUnsentChatDraft,
@@ -384,7 +386,6 @@ const recoverUnsentDraft = ({
 
 type ActiveChatEditorHandle = {
   appendParagraph: (text: string) => void;
-  flushDraft: () => void;
   focus: () => void;
   insertMention: (mention: ChatMentionOption) => void;
   insertPastedText: (attrs: PastedTextAttrs) => void;
@@ -425,13 +426,22 @@ export type ChatEditorController = {
   placeholder: string;
   removeFile: (id: string) => void;
   expandPastedText: (id: string) => void;
+  /** Add a prompt in paragraphs of its own, after what the composer holds. */
+  addContent: (content: ComposerSource) => void;
   /**
-   * Replace the prompt. The composer parses its own inline Markdown and has
-   * no HTML path, so the input is minted by `composerText` (prose, verbatim)
-   * or one of the Markdown constructors beside it.
+   * Replace the prompt, for a surface that rewrites or clears the member's own
+   * words because they asked for that; any other button adds (`addContent`)
+   * or sends beside them (`sendPrompt`). The composer parses its own inline
+   * Markdown and has no HTML path, so the input is minted by `composerText`
+   * (prose, verbatim) or one of the Markdown constructors beside it.
    */
   setContent: (content: ComposerSource) => void;
+  /** Put a suggestion in: after what the member wrote, or in the place of the
+   *  one picked before it. */
   selectPrompt: (prompt: PromptSuggestion) => void;
+  /** Send a prompt a button brings, beside the draft: the composer keeps its
+   *  words and files. A prompt that was not sent goes in front of them. */
+  sendPrompt: (prompt: ComposerSource, send: ChatSend) => Promise<void>;
   setEditable: (editable: boolean) => void;
   setSubmitHandler: (handler: ChatComposerSubmitHandler | null) => void;
   /**
@@ -639,15 +649,6 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
     [],
   );
 
-  const hasCurrentDraft = useCallback(() => {
-    for (const editors of getOrCreateMap(mountedEditorsRef).values()) {
-      for (const editor of editors) {
-        editor.flushDraft();
-      }
-    }
-    return hasTypedChatDraft();
-  }, []);
-
   const registerActiveEditor = useCallback(
     (handle: ActiveChatEditorHandle) =>
       mountEditor(getOrCreateMap(mountedEditorsRef), handle.threadKey, handle),
@@ -804,7 +805,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
   return (
     <ChatEditorManagerContext value={contextValue}>
       <ChatEditorExtensionVersionContext value={extensionVersion}>
-        <UnsentChatDraftGuard isOwnWork={hasCurrentDraft} />
+        <UnsentChatDraftGuard />
         {children}
       </ChatEditorExtensionVersionContext>
     </ChatEditorManagerContext>
@@ -839,14 +840,13 @@ export const useOptionalChatEditorManager =
 // Drafts live in memory for every thread, including threads whose composer is
 // not mounted, so the provider that owns their lifecycle reports them; a
 // separate component keeps the flip from re-rendering the provider.
-const UnsentChatDraftGuard = ({ isOwnWork }: { isOwnWork: () => boolean }) => {
+const UnsentChatDraftGuard = () => {
   const isDirty = useHasUnsentChatDraft();
   useUnsavedWork({
     surface: "chat-draft",
     guard: "unload",
     isDirty,
-    // Store pending edits first, even when checking before an automatic reload.
-    isOwnWork,
+    isOwnWork: hasTypedChatDraft,
     isLostOnClose: hasFileInChatDraft,
   });
   return null;
@@ -1637,32 +1637,64 @@ export const useChatEditor = ({
     [editor],
   );
 
+  const addContent = useCallback(
+    (content: ComposerSource) => {
+      if (!isUsableEditor(editor)) {
+        return;
+      }
+      if (editor.isEmpty) {
+        setContent(content);
+        return;
+      }
+      editor.commands.insertContentAt(
+        editor.state.doc.content.size,
+        normalizeOptionalArray(createChatComposerDocument(content).content),
+      );
+    },
+    [editor, setContent],
+  );
+
+  // The suggestion that stands alone in the composer, as it was put there.
+  // Another one takes its place; anything the person wrote stays.
+  const untouchedSuggestionRef = useRef<JSONContent | null>(null);
   const selectPrompt = useLatestCallback((prompt: PromptSuggestion) => {
     if (!isUsableEditor(editor)) {
       return;
     }
     editor.view.dispatch(closeHistory(editor.state.tr));
+    const standsAlone =
+      editor.isEmpty ||
+      (untouchedSuggestionRef.current !== null &&
+        areDraftDocsEqual(editor.getJSON(), untouchedSuggestionRef.current));
     switch (prompt.type) {
-      case "question":
-        setContent(composerStoredMarkdown(prompt.body));
+      case "question": {
+        const question = composerStoredMarkdown(prompt.body);
+        if (standsAlone) {
+          setContent(question);
+        } else {
+          addContent(question);
+        }
         break;
-      case "skill":
-        editor.commands.setContent({
-          type: "doc",
-          content: [
-            {
-              type: "paragraph",
-              content: pastedTextChipContent(
-                slashItemChipAttrs({ kind: "skill", skill: prompt.skill }),
-              ),
-            },
-          ],
-        });
+      }
+      case "skill": {
+        const chip = slashItemChipAttrs({ kind: "skill", skill: prompt.skill });
+        if (standsAlone) {
+          editor.commands.setContent({
+            type: "doc",
+            content: [
+              { type: "paragraph", content: pastedTextChipContent(chip) },
+            ],
+          });
+        } else {
+          insertPastedTextChip(editor, chip);
+        }
         break;
+      }
       default:
         prompt satisfies never;
         panic("Unhandled prompt suggestion");
     }
+    untouchedSuggestionRef.current = standsAlone ? editor.getJSON() : null;
     editor.view.dispatch(closeHistory(editor.state.tr));
     focusEditorAtEnd(editor);
   });
@@ -1738,7 +1770,6 @@ export const useChatEditor = ({
     () =>
       registerActiveEditor({
         appendParagraph,
-        flushDraft: debouncedPersistEditorDraft.flush,
         focus,
         insertMention,
         insertPastedText,
@@ -1748,7 +1779,6 @@ export const useChatEditor = ({
       }),
     [
       appendParagraph,
-      debouncedPersistEditorDraft,
       focus,
       insertMention,
       insertPastedText,
@@ -1757,6 +1787,11 @@ export const useChatEditor = ({
       restoreUnsentDraft,
       threadKey,
     ],
+  );
+
+  useLayoutSyncEffect(
+    () => registerComposerFlush(threadKey, debouncedPersistEditorDraft.flush),
+    [debouncedPersistEditorDraft, threadKey],
   );
 
   const updateAttachments = useCallback(
@@ -1874,6 +1909,7 @@ export const useChatEditor = ({
         targetEditor
           .chain()
           .focus()
+          .setTextSelection(targetEditor.state.selection.to)
           .insertContent(decisionPassageContent(passage))
           .run();
         targetEditor.commands.setTextSelection(targetEditor.state.selection.to);
@@ -1927,6 +1963,26 @@ export const useChatEditor = ({
     });
   }, [addFiles]);
 
+  /** Sends `submitted`; what was not sent goes back into the composer. */
+  const deliver = useCallback(
+    async (submitted: UnsentDraft, html: string, send: ChatSend) => {
+      let outcome: ChatSendOutcome;
+      try {
+        outcome = await send({ files: submitted.attachments, html });
+      } catch (error) {
+        restoreUnsentDraftIntoThread(threadKey, submitted);
+        throw error;
+      }
+      if (outcome.kind === "kept") {
+        restoreUnsentDraftIntoThread(
+          outcome.restoreThreadKey ?? threadKey,
+          submitted,
+        );
+      }
+    },
+    [restoreUnsentDraftIntoThread, threadKey],
+  );
+
   const submit = useCallback(
     async (send: ChatSend, action?: ChatMemberSendAction) => {
       if (!isUsableEditor(editor)) {
@@ -1977,31 +2033,45 @@ export const useChatEditor = ({
         .run();
       draftStartedThreadKeyRef.current = null;
 
-      const submitted = { attachments: files, doc };
-
-      let outcome: ChatSendOutcome;
-      try {
-        outcome = await send({ files, html });
-      } catch (error) {
-        restoreUnsentDraftIntoThread(threadKey, submitted);
-        throw error;
-      }
-      if (outcome.kind === "kept") {
-        restoreUnsentDraftIntoThread(
-          outcome.restoreThreadKey ?? threadKey,
-          submitted,
-        );
-      }
+      await deliver({ attachments: files, doc }, html, send);
     },
     [
       clearDraft,
       debouncedPersistEditorDraft,
+      deliver,
       editor,
       queryClient,
-      restoreUnsentDraftIntoThread,
       threadKey,
       warnCredentialSend,
     ],
+  );
+
+  const sendPrompt = useCallback(
+    async (prompt: ComposerSource, send: ChatSend) => {
+      if (!isUsableEditor(editor)) {
+        return;
+      }
+      const doc = createChatComposerDocument(prompt);
+      const { content } = editor.schema.nodeFromJSON(doc);
+      const html = getHTMLFromFragment(content, editor.schema);
+      const sendNow = async () =>
+        await deliver({ attachments: [], doc }, html, send);
+      if (
+        containsCredentialCandidate(
+          content.textBetween(0, content.size, "\n", "\n"),
+        )
+      ) {
+        warnCredentialSend(() => {
+          detached(
+            sendNow(),
+            "chat-editor-provider.credential-send-prompt-anyway",
+          );
+        });
+        return;
+      }
+      await sendNow();
+    },
+    [deliver, editor, warnCredentialSend],
   );
 
   const canSubmit = !isEmpty || attachments.length > 0;
@@ -2019,6 +2089,7 @@ export const useChatEditor = ({
   // re-render the composer with it.
   return useMemo(
     () => ({
+      addContent,
       attachments,
       blur,
       canSubmit,
@@ -2033,6 +2104,7 @@ export const useChatEditor = ({
       placeholder: resolvedPlaceholder,
       removeFile,
       selectPrompt,
+      sendPrompt,
       setContent,
       setEditable,
       setSubmitHandler,
@@ -2040,6 +2112,7 @@ export const useChatEditor = ({
       threadKey,
     }),
     [
+      addContent,
       attachments,
       blur,
       canSubmit,
@@ -2053,6 +2126,7 @@ export const useChatEditor = ({
       resolvedPlaceholder,
       removeFile,
       selectPrompt,
+      sendPrompt,
       setContent,
       setEditable,
       setSubmitHandler,

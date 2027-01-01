@@ -1683,8 +1683,8 @@ const OpenFileChatOverlay = ({
   // A draft handed over from another surface (a review finding's "Ask in
   // chat", a passage selected in the document): it lands in this file's
   // composer, opens the thread, and is acknowledged so a later mount does not
-  // replay it. It replaces whatever was unsent there, as every handoff into a
-  // document's chat does.
+  // replay it. What is unsent there stays: a draft is added to it, and a
+  // prompt to send goes beside it.
   const pendingFileChatDraft = useInspectorCommandStore(
     (state) => state.pendingFileChatDraft,
   );
@@ -1749,15 +1749,16 @@ const OpenFileChatOverlay = ({
         break;
       }
       case "prose": {
-        editorController.setContent(handoff.markdown);
         switch (handoff.delivery) {
           case FILE_CHAT_DRAFT_DELIVERY.draft: {
+            editorController.addContent(handoff.markdown);
             editorController.focus();
             break;
           }
           case FILE_CHAT_DRAFT_DELIVERY.send: {
             detached(
-              editorController.submit(
+              editorController.sendPrompt(
+                handoff.markdown,
                 async ({ files, html }) =>
                   await handlePromptSubmit({
                     destination: THREAD_MESSAGE,
@@ -2229,25 +2230,27 @@ const OpenFileChatOverlay = ({
                     CHAT_MEMBER_SEND_ACTION.send,
                   );
                   composer.openDesktopForSend(destination.intent);
-                  editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
-                    editorController.submit(async (draft) => {
-                      const runTarget = await sendGate.ensureAvailable();
-                      if (runTarget === null) {
-                        return CHAT_SEND_KEPT;
-                      }
-                      const message = await buildChatRequestMessage(draft);
-                      if (message.isErr()) {
-                        notifyUserError(
-                          message.error,
-                          t("chat.sendErrorMessageEmpty"),
-                        );
-                        return CHAT_SEND_KEPT;
-                      }
-                      return await sendMessage(message.value, destination, {
-                        body: { runTarget },
-                      });
-                    }),
+                    editorController.sendPrompt(
+                      composerStoredMarkdown(prompt),
+                      async (draft) => {
+                        const runTarget = await sendGate.ensureAvailable();
+                        if (runTarget === null) {
+                          return CHAT_SEND_KEPT;
+                        }
+                        const message = await buildChatRequestMessage(draft);
+                        if (message.isErr()) {
+                          notifyUserError(
+                            message.error,
+                            t("chat.sendErrorMessageEmpty"),
+                          );
+                          return CHAT_SEND_KEPT;
+                        }
+                        return await sendMessage(message.value, destination, {
+                          body: { runTarget },
+                        });
+                      },
+                    ),
                     "file-chat-overlay.submit",
                   );
                 },

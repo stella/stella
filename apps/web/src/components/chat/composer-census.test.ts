@@ -53,7 +53,7 @@ const composerShells = [
 const sendEntryPatterns = {
   chatInputSurface: /<ChatInputSurface(?=[\s/>])/gu,
   composerWiring: /\buseChatComposerWiring\(/gu,
-  controllerSubmit: /\b\w*[Cc]ontroller(?:\(\))?\.submit\(/gu,
+  controllerSubmit: /\b\w*[Cc]ontroller(?:\(\))?\.(?:submit|sendPrompt)\(/gu,
   promptBar: /<PromptBar(?=[\s/>])/gu,
 };
 const sendEntryPoints = {
@@ -131,7 +131,22 @@ const followupSurfaces = `components/ai-suggestions/file-chat-overlay.tsx
 components/inspector/chat-tab-panel.tsx
 routes/_protected.chat/-components/chat-thread.page.tsx`;
 
+// The only surfaces that replace what the composer holds, beside clearing a
+// command: the member asked for their own words to be rewritten, or dictation
+// writes them (into an empty composer). Any other button adds or sends beside.
+const composerRewrites = `components/chat/chat-dictation-audio.ts
+components/chat/chat-prompt-improve-button.tsx`;
+
 describe("chat composer census", () => {
+  test("only a rewrite of the member's own words replaces them", () => {
+    const replacing = sourceModules.filter((file) =>
+      /[Cc]ontroller(?:\(\))?\s*\.setContent\((?!\s*composerText\(""\))/u.test(
+        sourceOf(file),
+      ),
+    );
+    expect(replacing.toSorted().join("\n")).toBe(composerRewrites);
+  });
+
   test("pins every chat editor module", () => {
     const discovered = sourceModules.filter((file) => {
       const source = sourceOf(file);
