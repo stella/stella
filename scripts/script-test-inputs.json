@@ -543,7 +543,8 @@
       "oxlint.config.ts",
       "packages/**",
       "scripts/**",
-      "stll-toolchain.json"
+      "stll-toolchain.json",
+      "stylelint.config.mjs"
     ],
     "scripts/pull-base-images.test.sh": ["**"],
     "scripts/query-perf-scope.test.ts": ["**"],
