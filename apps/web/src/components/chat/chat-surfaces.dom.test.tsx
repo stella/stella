@@ -1449,6 +1449,65 @@ test.each(COMMAND_SURFACES)(
   },
 );
 
+test("a follow-up held by the credential warning is not sent once the document beside it cannot be read", async () => {
+  const followUp = `Explain sk-${"a".repeat(32)}`;
+  serve({
+    thread: { type: "stored", usedAnonymization: false },
+    answerTurn: async () => await Promise.resolve(answered()),
+    followUps: [followUp],
+  });
+  let isReadable = true;
+  const readable = new WeakSet<object>();
+  const EditedChat = ({ editorRef }: BesideDocument) => {
+    const [readableRef] = useState(() => ({
+      get current() {
+        const live = editorRef.current;
+        if (live !== null && !readable.has(live)) {
+          readable.add(live);
+          const read = live.createAIEditSnapshot.bind(live);
+          live.createAIEditSnapshot = () => (isReadable ? read() : null);
+        }
+        return live;
+      },
+    }));
+    return (
+      <FileChatBeside
+        editorRef={readableRef}
+        view={null}
+        viewRef={{ current: null }}
+      />
+    );
+  };
+  await openSurface(() => (
+    <DockedChatStackProvider>
+      <DocumentWithChat Chat={EditedChat} />
+    </DockedChatStackProvider>
+  ));
+  await testing.waitFor(() => {
+    const reopen = reopenButton();
+    if (reopen !== null) {
+      testing.fireEvent.click(reopen);
+    }
+    expect(testing.screen.queryAllByText(followUp).length).toBe(1);
+  });
+  const anyway = () =>
+    testing.screen.queryAllByRole("button", {
+      name: messages.chat.credentialSendAction,
+    });
+  await testing.waitFor(() => {
+    if (anyway().length === 0) {
+      testing.fireEvent.click(testing.screen.getByText(followUp));
+    }
+    expect(anyway().length).toBe(1);
+  });
+
+  isReadable = false;
+  testing.fireEvent.click(anyway().at(0) ?? panic("Expected the action"));
+  // Not sent: the prompt waits in the box.
+  await testing.waitFor(() => expect(boxText()).toBe(followUp));
+  expect(sentMessages()).toEqual([]);
+});
+
 test("Explain on a PDF sends the passage alone, beside the words and the file in the box", async () => {
   serve({
     thread: { type: "stored", usedAnonymization: false },

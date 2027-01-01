@@ -1,5 +1,6 @@
+import { UndoRedo } from "@tiptap/extensions";
 import { closeHistory } from "@tiptap/pm/history";
-import type { Transaction } from "@tiptap/pm/state";
+import type { Plugin, Transaction } from "@tiptap/pm/state";
 import type { Editor, JSONContent } from "@tiptap/react";
 
 /**
@@ -22,6 +23,37 @@ export const asOwnUndoStep = (editor: Editor, change: () => void): void => {
   editor.view.dispatch(closeHistory(editor.state.tr));
   change();
   editor.view.dispatch(closeHistory(editor.state.tr));
+};
+
+const undoPluginsByEditor = new WeakMap<object, readonly Plugin[]>();
+
+/** Undo and redo of a chat composer, which can start over per chat. */
+export const ChatUndoRedo = UndoRedo.extend({
+  addProseMirrorPlugins() {
+    const plugins = this.parent?.();
+    if (plugins === undefined) {
+      return [];
+    }
+    undoPluginsByEditor.set(this.editor, plugins);
+    return plugins;
+  },
+});
+
+/**
+ * Forget every undo and redo step: one editor serves many chats, and undo
+ * starts over in each chat. The document, the selection and the state of the
+ * other plugins stay.
+ */
+export const startUndoHistory = (editor: Editor): void => {
+  const undoPlugins = undoPluginsByEditor.get(editor);
+  if (undoPlugins === undefined) {
+    return;
+  }
+  const { plugins } = editor.state;
+  const without = editor.state.reconfigure({
+    plugins: plugins.filter((plugin) => !undoPlugins.includes(plugin)),
+  });
+  editor.view.updateState(without.reconfigure({ plugins: [...plugins] }));
 };
 
 /** Apply a stored draft doc to the editor, tagged as an echo. */

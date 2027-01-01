@@ -11,7 +11,7 @@ import type React from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { generateJSON, getHTMLFromFragment } from "@tiptap/core";
-import { Placeholder, UndoRedo } from "@tiptap/extensions";
+import { Placeholder } from "@tiptap/extensions";
 import { closeHistory } from "@tiptap/pm/history";
 import type {
   EditorState,
@@ -56,6 +56,8 @@ import {
   applyDraftDocToEditor,
   asOwnUndoStep,
   CHAT_DRAFT_ECHO_META,
+  ChatUndoRedo,
+  startUndoHistory,
   updateCarriesDraftEcho,
 } from "@/components/chat-editor-echo";
 import {
@@ -978,7 +980,20 @@ export const useChatEditor = ({
   // oxlint-disable-next-line react/refs -- latest-ref mirror: the imperative editor's Placeholder plugin reads placeholderRef.current out-of-render, so it must hold this render's value
   placeholderRef.current = { label, text: resolvedPlaceholder };
   const submitHandlerRef = useRef<ChatComposerSubmitHandler | null>(null);
-  const confirmedCredentialSendRef = useRef(false);
+  // The message "Send anyway" was pressed for: that text in that thread.
+  const confirmedCredentialSendRef = useRef<{
+    html: string;
+    threadKey: string;
+  } | null>(null);
+  // The open warning before an ordinary message, which ends with its text.
+  const endSendWarningRef = useRef<(() => void) | null>(null);
+  // The warning and its confirmation hold for one message as it stands: its
+  // text, its files and its chat.
+  const endSendWarning = useCallback(() => {
+    endSendWarningRef.current?.();
+    endSendWarningRef.current = null;
+    confirmedCredentialSendRef.current = null;
+  }, []);
   const activePluginKeysRef = useRef<(string | PluginKey)[]>([]);
   const editorRef = useRef<Editor | null>(null);
   // Every `doc` object this editor's own `onUpdate` persists to the draft
@@ -1320,6 +1335,7 @@ export const useChatEditor = ({
       debouncedPersistEditorDraft.cancel();
       const acceptedFiles = [...attachmentsRef.current, ...files];
       attachmentsRef.current = acceptedFiles;
+      endSendWarning();
       const doc = targetEditor.getJSON();
       getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);
       setDraft(
@@ -1355,7 +1371,7 @@ export const useChatEditor = ({
     Placeholder.configure({
       placeholder: () => placeholderRef.current.text,
     }),
-    UndoRedo,
+    ChatUndoRedo,
     ChatPastedTextAttachments,
     // Decorates nothing until a chat surface's anonymization layer
     // stores pairs via `setChatAnonDecorationPairs`. Installed here
@@ -1429,10 +1445,12 @@ export const useChatEditor = ({
         nextEditor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
     },
     onUpdate: ({ editor: nextEditor, transaction, appendedTransactions }) => {
-      handleEditorUpdate({
-        nextEditor,
-        transactions: [transaction, ...appendedTransactions],
-      });
+      const transactions = [transaction, ...appendedTransactions];
+      // `setEditable` emits `update` too, and leaves the text as it was.
+      if (transactions.some(({ docChanged }) => docChanged)) {
+        endSendWarning();
+      }
+      handleEditorUpdate({ nextEditor, transactions });
     },
   });
 
@@ -1588,6 +1606,7 @@ export const useChatEditor = ({
       getOrCreateWeakSet(editorAuthoredDocsRef).add(storedDoc);
     }
     if (areDraftDocsEqual(editor.getJSON(), storedDoc)) {
+      startUndoHistory(editor);
       return;
     }
     const hadFocus = editor.view.hasFocus();
@@ -1603,6 +1622,7 @@ export const useChatEditor = ({
     });
     pastedTextAttachmentsRef.current =
       editor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
+    startUndoHistory(editor);
     if (hadFocus) {
       focusEditorAtEnd(editor);
     }
@@ -1763,6 +1783,7 @@ export const useChatEditor = ({
       current: { attachments: attachmentsRef.current, doc: editor.getJSON() },
     });
     attachmentsRef.current = recovered.attachments;
+    endSendWarning();
     applyDraftDocToEditor(editor, recovered.doc);
     pastedTextAttachmentsRef.current =
       editor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
@@ -1832,6 +1853,7 @@ export const useChatEditor = ({
   // above, so the stored draft has the last keys and takes the prompt.
   useLayoutSyncEffect(
     () => () => {
+      endSendWarning();
       endHeldPromptRef.current?.();
       endHeldPromptRef.current = null;
       const superseded = supersededRef.current;
@@ -1845,7 +1867,7 @@ export const useChatEditor = ({
         restoreUnsentDraftIntoThread(superseded.by, late);
       }
     },
-    [clearDraft, restoreUnsentDraftIntoThread, threadKey],
+    [clearDraft, endSendWarning, restoreUnsentDraftIntoThread, threadKey],
   );
 
   const updateAttachments = useCallback(
@@ -1855,6 +1877,7 @@ export const useChatEditor = ({
       }
 
       useChatDraftStore.getState().noticesByThreadKey[threadKey]?.dismiss();
+      endSendWarning();
       const previousPastedAttachments = attachmentsRef.current.filter(
         (attachment) => attachment.type === "pasted_text",
       );
@@ -1892,7 +1915,7 @@ export const useChatEditor = ({
         markDraftStarted();
       }
     },
-    [editor, markDraftStarted, setDraft, threadKey],
+    [editor, endSendWarning, markDraftStarted, setDraft, threadKey],
   );
 
   const addFiles = useCallback(
@@ -2061,13 +2084,16 @@ export const useChatEditor = ({
       const doc = editor.getJSON();
       const files = attachmentsRef.current;
 
+      const confirmed = confirmedCredentialSendRef.current;
+      confirmedCredentialSendRef.current = null;
       if (
-        !confirmedCredentialSendRef.current &&
+        (confirmed?.threadKey !== threadKey || confirmed.html !== html) &&
         containsCredentialCandidate(editor.getText())
       ) {
-        warnCredentialSend({
+        endSendWarningRef.current?.();
+        endSendWarningRef.current = warnCredentialSend({
           sendAnyway: () => {
-            confirmedCredentialSendRef.current = true;
+            confirmedCredentialSendRef.current = { html, threadKey };
             detached(
               submitHandlerRef.current?.(
                 action ?? CHAT_MEMBER_SEND_ACTION.send,
@@ -2078,7 +2104,6 @@ export const useChatEditor = ({
         });
         return;
       }
-      confirmedCredentialSendRef.current = false;
 
       // Nothing a model reads (spaces, a lone line break): the draft stays
       // in the composer and nothing is sent.
@@ -2093,7 +2118,14 @@ export const useChatEditor = ({
       clearComposer();
       await deliver({ attachments: files, doc }, html, send);
     },
-    [clearComposer, deliver, editor, queryClient, warnCredentialSend],
+    [
+      clearComposer,
+      deliver,
+      editor,
+      queryClient,
+      threadKey,
+      warnCredentialSend,
+    ],
   );
 
   const sendPrompt = useCallback(
