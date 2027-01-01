@@ -665,7 +665,7 @@ test("the version is still written when the editor closes before the save lands"
   const session = await server.opened();
   const held = server.holdFinalizeAnswer();
 
-  let finishing: Promise<boolean> = Promise.resolve(false);
+  let finishing: ReturnType<EditSession["finalize"]> = Promise.resolve(false);
   act(() => {
     finishing = session().finalize();
   });
@@ -911,7 +911,7 @@ test.each(["retry", "discard"])(
       await act(async () => {
         await session().saveCheckpoint(new ArrayBuffer(17), []);
       });
-      let saving = Promise.resolve(false);
+      let saving: ReturnType<EditSession["finalize"]> = Promise.resolve(false);
       act(() => {
         saving = session().finalize();
       });
@@ -936,7 +936,7 @@ for (const discard of [false, true]) {
       await session().saveCheckpoint(new ArrayBuffer(17), []);
       await session().saveCheckpoint(bytes.buffer, []);
     });
-    let finishing = Promise.resolve(false);
+    let finishing: ReturnType<EditSession["finalize"]> = Promise.resolve(false);
     act(() => {
       finishing = session().finalize();
     });
@@ -1264,6 +1264,44 @@ test("a finish whose reply is lost is asked for once more", async () => {
   await waitFor(() => expect(server.pushes).toHaveLength(1));
 });
 
+/** A draft the server had stored, opened again. */
+const STORED_DRAFT = {
+  resumedFromCheckpoint: true,
+  read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
+};
+
+/** An edit that ended and left no version: every save and finish says so. */
+const endWithoutVersion = ({
+  checkpointAnswers,
+  finalizeFailures,
+}: Pick<
+  ReturnType<typeof mount>,
+  "checkpointAnswers" | "finalizeFailures"
+>) => {
+  const refusals = () =>
+    Array.from({ length: 6 }, () =>
+      Response.json(
+        { code: "desktop_edit_session_ended", message: "The edit has ended." },
+        { status: 404 },
+      ),
+    );
+  checkpointAnswers.push(...refusals());
+  finalizeFailures.push(...refusals());
+};
+
+/** The text of each copy the server was asked to keep, in order. */
+const copiedTexts = async ({
+  copies,
+}: Pick<ReturnType<typeof mount>, "copies">) =>
+  await Promise.all(
+    copies.map(async (request) => {
+      const file = (await request.clone().formData()).get("file");
+      return file instanceof File
+        ? await file.text()
+        : panic("The copy carries no file");
+    }),
+  );
+
 /** An open document whose editor never tells of a change: every test ends before that. */
 const openLateEditor = async (download?: Parameters<typeof mount>[1]) => {
   const { editor, setOnPage, type } = createTypingEditor();
@@ -1590,12 +1628,7 @@ describe("going on to another page from a document in the side panel", () => {
       text: "typed here" | "reopened" = "typed here",
     ) => {
       const opened = await openLateEditor(
-        text === "reopened"
-          ? {
-              resumedFromCheckpoint: true,
-              read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
-            }
-          : undefined,
+        text === "reopened" ? STORED_DRAFT : undefined,
       );
       const { server, type } = opened;
       if (text === "typed here") {
@@ -1690,6 +1723,38 @@ describe("going on to another page from a document in the side panel", () => {
         expect(asked).toEqual([]);
         expect(outcome).toEqual({ type: "ran", result: "changed" });
         expect(notices()).toEqual([messages.folio.unsavedCopyKeptTitle]);
+      });
+
+      test("finishing it where it stands keeps one copy, however often it is pressed", async () => {
+        const { notices, server } = await openEnded(
+          ENDED_WITHOUT_VERSION,
+          "reopened",
+        );
+        const finish = async () =>
+          await act(async () => await server.hostActionsRef.current?.leave());
+        expect(await finish()).toBe(true);
+        expect(await finish()).toBe(true);
+
+        expect(await copiedTexts(server)).toEqual([LATE]);
+        expect(notices()).toEqual([messages.folio.unsavedCopyKeptTitle]);
+      });
+
+      test("stays as today: finishing it where it stands keeps no copy while the server still has the edit", async () => {
+        const { notices, server, session } = await openEnded(
+          {
+            code: "desktop_edit_session_token_expired",
+            status: 401,
+            finishAnswered: false,
+          },
+          "reopened",
+        );
+        await act(async () => {
+          expect(await server.hostActionsRef.current?.leave()).toBe(false);
+        });
+
+        expect(server.copies).toHaveLength(0);
+        expect(notices()).toHaveLength(1);
+        expect(session().state.status).toBe("editing");
       });
 
       test("stays as today: goes on without a copy when the edit has a version", async () => {
@@ -2441,13 +2506,21 @@ describe("a document whose finish is still on its way when the page lets go of i
   };
 
   /** A stored edit whose tab was closed with its X, before its finish. */
-  const closeStoredEdit = async () => {
-    const opened = await openLateEditor();
+  const closeStoredEdit = async (
+    text: "typed here" | "reopened" = "typed here",
+  ) => {
+    const opened = await openLateEditor(
+      text === "reopened" ? STORED_DRAFT : undefined,
+    );
     const { server, type } = opened;
     showInPanel(server);
-    type(LATE);
-    await act(async () => switchToAnotherTab());
-    await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("synced"));
+    if (text === "typed here") {
+      type(LATE);
+      await act(async () => switchToAnotherTab());
+      await waitFor(() =>
+        expect(server.autosaveStatuses.at(-1)).toBe("synced"),
+      );
+    }
     let due: number | undefined;
     await act(async () =>
       requestDocxEditorLeave({
@@ -2604,6 +2677,89 @@ describe("a document whose finish is still on its way when the page lets go of i
       expect(errors()).toEqual([]);
     },
   );
+
+  describe("a closed document whose edit ended without a version", () => {
+    const watchNotices = () => {
+      const addToast = jest.spyOn(stellaToast, "add");
+      return () =>
+        addToast.mock.calls.map(([{ title }]) =>
+          typeof title === "string" ? title : "not a plain text",
+        );
+    };
+
+    test.each([{ text: "typed here" }, { text: "reopened" }] as const)(
+      "keeps one copy, says so and is gone ($text)",
+      async ({ text }) => {
+        const { finish, goToLaw, server } = await closeStoredEdit(text);
+        const notices = watchNotices();
+        endWithoutVersion(server);
+        await finish();
+        expect(await copiedTexts(server)).toEqual([LATE]);
+        expect(notices()).toEqual([messages.folio.unsavedCopyKeptTitle]);
+        expect(hosted()).toBeUndefined();
+
+        await goToLaw();
+        expect(history.location.pathname).toBe(LAW_PATH);
+        expect(server.copies).toHaveLength(1);
+      },
+    );
+
+    test("keeps the copy of a last save that came just before the end", async () => {
+      const { server, type } = await openLateEditor();
+      showInPanel(server);
+      type(LATE);
+      const notices = watchNotices();
+      server.checkpointAnswers.push(confirmed("renewed"));
+      endWithoutVersion(server);
+      await act(async () => {
+        expect(await server.hostActionsRef.current?.leave()).toBe(true);
+      });
+      expect(await copiedTexts(server)).toEqual([LATE]);
+      expect(notices()).toEqual([messages.folio.unsavedCopyKeptTitle]);
+    });
+
+    test.each([
+      { way: "a link" },
+      { way: "sign-out" },
+      { way: "Try again" },
+    ] as const)(
+      "keeps the copy with the next step when it could not be stored at first ($way)",
+      async ({ way }) => {
+        const { finish, goToLaw, server } = await closeStoredEdit("reopened");
+        const notices = watchNotices();
+        endWithoutVersion(server);
+        server.copyAnswers.push(new TypeError("Failed to fetch"));
+        await finish();
+        expect(hosted()?.releasedAt).toBe("failed");
+        expect(notices()).toEqual([messages.folio.unsavedCopyNotKeptTitle]);
+
+        switch (way) {
+          case "a link":
+            await goToLaw();
+            expect(history.location.pathname).toBe(LAW_PATH);
+            break;
+          case "sign-out": {
+            const { asked, outcome } = await changeSession("sign-out");
+            expect(asked).toEqual([]);
+            expect(outcome).toEqual({ type: "ran", result: "changed" });
+            break;
+          }
+          case "Try again":
+            await act(async () => await finishDocxEditorNow(HOST_KEY));
+            break;
+          default:
+            way satisfies never;
+            panic("Unhandled way");
+        }
+        expect(await copiedTexts(server)).toEqual([LATE, LATE]);
+        expect(notices()).toEqual([
+          messages.folio.unsavedCopyNotKeptTitle,
+          messages.folio.unsavedCopyKeptTitle,
+        ]);
+        expect(hosted()).toBeUndefined();
+      },
+    );
+  });
 
   test("a closed document whose finish was refused holds no move", async () => {
     const { finish, goToLaw, server } = await closeStoredEdit();

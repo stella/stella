@@ -253,10 +253,6 @@ export const useDocxSessionFinish = ({
       if (outcome === "finished") {
         hasSessionChangesRef.current = false;
       }
-      if (outcome === "ended") {
-        // No version has the stored text, whoever typed it and when.
-        hasSessionChangesRef.current = true;
-      }
       return outcome === "ended"
         ? outcome
         : outcome === "finished" || outcome === "left to the server";
@@ -379,8 +375,16 @@ export const useDocxSessionFinish = ({
           return left === true;
         }, decisions);
       const left = await finishBy(way);
-      // Nobody makes a version of that text any more: a save keeps the copy.
-      return edit.hasEnded ? await finishBy("close") : left;
+      if (!edit.hasEnded) {
+        return left;
+      }
+      // No version has the stored text, whoever typed it and when, and nobody
+      // makes one any more: a save keeps the copy.
+      hasSessionChangesRef.current = true;
+      // A last save may have readied its text for a version that never comes.
+      finalizedBufferRef.current = null;
+      optimisticPreviewRef.current = null;
+      return await finishBy("close");
     },
   };
 };
@@ -392,7 +396,7 @@ type UseUnwrittenLeaveOptions = Pick<
   "fieldId" | "hasSessionChangesRef" | "setAutosaveStatus"
 > &
   Pick<UseDocxSessionFinishOptions["editSession"], "explainBlockedSave"> & {
-    commit: () => Promise<boolean>;
+    commit: () => Promise<boolean | "ended">;
   };
 
 /** Leaving a document that was not stored: what the person can do differs. */
@@ -430,7 +434,7 @@ const useUnwrittenLeave = ({
           return false;
         }
         if (text.end === null) {
-          if (!(await commit())) {
+          if ((await commit()) !== true) {
             // Locking during finalization resets the status. The copy still holds the changes.
             setAutosaveStatus("kept");
             return false;
