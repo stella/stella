@@ -70,12 +70,19 @@ impl DiskPressure {
     let low = (total / 20).min(2048 * MIB);
     let critical = (total / 100).min(512 * MIB);
     if available <= low {
-      let mut last = self
-        .last_cleanup
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-      if last.is_none_or(|at| now.saturating_duration_since(at) >= CLEANUP_INTERVAL) {
-        *last = Some(now);
+      let should_notify = {
+        let mut last = self
+          .last_cleanup
+          .lock()
+          .unwrap_or_else(PoisonError::into_inner);
+        if last.is_none_or(|at| now.saturating_duration_since(at) >= CLEANUP_INTERVAL) {
+          *last = Some(now);
+          true
+        } else {
+          false
+        }
+      };
+      if should_notify {
         self.cleanup.notify_one();
       }
     }
@@ -100,7 +107,8 @@ mod tests {
     {
       for available in [0, critical, critical + 1, low, low + 1, total] {
         let disk = DiskPressure::default();
-        let result = disk.check_with(Path::new(FOLDERS), Instant::now(), |path| {
+        let base = Instant::now(); // kit-allow: monotonic base instant for injected clock
+        let result = disk.check_with(Path::new(FOLDERS), base, |path| {
           assert_eq!(path, Path::new(FOLDERS));
           Ok(Space { available, total })
         });
@@ -123,7 +131,7 @@ mod tests {
   #[test]
   fn cleanup_cools_down_but_admission_tracks_every_reading() {
     let disk = DiskPressure::default();
-    let now = Instant::now();
+    let now = Instant::now(); // kit-allow: monotonic base instant for injected clock
     for (seconds, available, admitted, cleanup) in [
       (0, 4, true, true),
       (1, 0, false, false),
@@ -150,7 +158,8 @@ mod tests {
   fn only_a_missing_run_root_uses_the_data_directory() {
     let disk = DiskPressure::default();
     let folders = Path::new(FOLDERS);
-    let result = disk.check_with(folders, Instant::now(), |path| {
+    let base = Instant::now(); // kit-allow: monotonic base instant for injected clock
+    let result = disk.check_with(folders, base, |path| {
       if path == folders {
         return Err(io::ErrorKind::NotFound.into());
       }
