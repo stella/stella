@@ -16,5 +16,11 @@
     "parserVersion": 4,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "br-tjdft",
+    "parserVersion": 5,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
   }
 ]

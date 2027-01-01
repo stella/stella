@@ -110,7 +110,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.AT_VWGH]: 17,
 
-  [ADAPTER_KEYS.BR_TJDFT]: 4,
+  [ADAPTER_KEYS.BR_TJDFT]: 5,
 
   [ADAPTER_KEYS.BR_TST]: 3,
 
@@ -132,17 +132,17 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.ES_TC_BOE]: 2,
 
-  [ADAPTER_KEYS.EU_ECJ]: 42,
+  [ADAPTER_KEYS.EU_ECJ]: 43,
 
-  [ADAPTER_KEYS.HU_BHGY]: 41,
+  [ADAPTER_KEYS.HU_BHGY]: 42,
 
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: 3,
 
-  [ADAPTER_KEYS.PL_COURTS]: 45,
+  [ADAPTER_KEYS.PL_COURTS]: 46,
 
   [ADAPTER_KEYS.PL_KIO]: 38,
 
-  [ADAPTER_KEYS.PL_KIS]: 55,
+  [ADAPTER_KEYS.PL_KIS]: 56,
 
   [ADAPTER_KEYS.PL_NCOURT]: 42,
 
@@ -152,13 +152,13 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.PL_TK]: 16,
 
-  [ADAPTER_KEYS.PL_UODO]: 25,
+  [ADAPTER_KEYS.PL_UODO]: 26,
 
   [ADAPTER_KEYS.PL_UOKIK]: 55,
 
-  [ADAPTER_KEYS.SK_COURTS]: 48,
+  [ADAPTER_KEYS.SK_COURTS]: 49,
 
-  [ADAPTER_KEYS.SK_US]: 33,
+  [ADAPTER_KEYS.SK_US]: 34,
 
   [ADAPTER_KEYS.UK_FCL]: 9,
 } as const satisfies Record<AdapterKey, number>;
@@ -270,7 +270,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.AT_VWGH]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_VWGH], scope: {"type":"all","reason":"Verify RIS detail XML identity and document kind against the listing before attaching text; archive fetched parts on refusal."} },
 
-  [ADAPTER_KEYS.BR_TJDFT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TJDFT], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."} },
+  [ADAPTER_KEYS.BR_TJDFT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TJDFT], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."} },
 
   [ADAPTER_KEYS.BR_TST]: { version: PARSER_VERSIONS[ADAPTER_KEYS.BR_TST], scope: {"type":"all","reason":"Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
@@ -292,17 +292,17 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.ES_TC_BOE]: { version: PARSER_VERSIONS[ADAPTER_KEYS.ES_TC_BOE], scope: {"type":"all","reason":"Support abbreviated and bare-number titles and robots-withheld BOE listings."} },
 
-  [ADAPTER_KEYS.EU_ECJ]: { version: PARSER_VERSIONS[ADAPTER_KEYS.EU_ECJ], scope: {"type":"all","reason":"Require word evidence before single letters print as one word, so party initials and lettered points stay apart. The raised version marks newly read decisions and does not repair stored text; stored decisions do not index which passages use this spacing."} },
+  [ADAPTER_KEYS.EU_ECJ]: { version: PARSER_VERSIONS[ADAPTER_KEYS.EU_ECJ], scope: {"type":"all","reason":"Require word evidence before single letters print as one word, so party initials and lettered points stay apart. The raised version marks newly read decisions and does not repair stored text; stored decisions do not index which passages use this spacing. A short word spaced beside other spaced words is read as one word."} },
 
-  [ADAPTER_KEYS.HU_BHGY]: { version: PARSER_VERSIONS[ADAPTER_KEYS.HU_BHGY], scope: {"type":"all","reason":"Require word evidence for uniformly spaced letters in projected block text. Stored decisions do not index which passages use this spacing."} },
+  [ADAPTER_KEYS.HU_BHGY]: { version: PARSER_VERSIONS[ADAPTER_KEYS.HU_BHGY], scope: {"type":"all","reason":"Require word evidence for uniformly spaced letters in projected block text. Stored decisions do not index which passages use this spacing. A short word spaced beside other spaced words is read as one word."} },
 
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: { version: PARSER_VERSIONS[ADAPTER_KEYS.IT_CONSTITUTIONAL], scope: {"type":"all","reason":"Read Italian constitutional decisions and their separately identified headnotes from annual XML archives."} },
 
-  [ADAPTER_KEYS.PL_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_COURTS], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."} },
+  [ADAPTER_KEYS.PL_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_COURTS], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."} },
 
   [ADAPTER_KEYS.PL_KIO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIO], scope: {"type":"all","reason":"A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."} },
 
-  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."} },
+  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."} },
 
   [ADAPTER_KEYS.PL_NCOURT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_NCOURT], scope: {"type":"all","reason":"Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
@@ -312,13 +312,13 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.PL_TK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_TK], scope: {"type":"all","reason":"Read the publisher-marked operative formula as a heading and standalone recorded votes as closing text. Only the Tribunal source needs replay."} },
 
-  [ADAPTER_KEYS.PL_UODO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_UODO], scope: {"type":"all","reason":"Require word evidence before single letters print as one word, so party initials and lettered points stay apart. The raised version marks newly read decisions and does not repair stored text; stored decisions do not index which passages use this spacing."} },
+  [ADAPTER_KEYS.PL_UODO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_UODO], scope: {"type":"all","reason":"Require word evidence before single letters print as one word, so party initials and lettered points stay apart. The raised version marks newly read decisions and does not repair stored text; stored decisions do not index which passages use this spacing. A short word spaced beside other spaced words is read as one word."} },
 
   [ADAPTER_KEYS.PL_UOKIK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_UOKIK], scope: {"type":"all","reason":"Darkline 1.9.17 changes PDF text extraction, including displayed soft hyphens. Stored decisions do not identify pages that use these glyphs."} },
 
-  [ADAPTER_KEYS.SK_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.SK_COURTS], scope: {"type":"all","reason":"Read wide gaps between letter-spaced words before normalizing PDF whitespace. Stored decisions do not index which pages use this spacing."} },
+  [ADAPTER_KEYS.SK_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.SK_COURTS], scope: {"type":"all","reason":"Read wide gaps between letter-spaced words before normalizing PDF whitespace. Stored decisions do not index which pages use this spacing. A short word spaced beside other spaced words is read as one word."} },
 
-  [ADAPTER_KEYS.SK_US]: { version: PARSER_VERSIONS[ADAPTER_KEYS.SK_US], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."} },
+  [ADAPTER_KEYS.SK_US]: { version: PARSER_VERSIONS[ADAPTER_KEYS.SK_US], scope: {"type":"all","reason":"Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."} },
 
   [ADAPTER_KEYS.UK_FCL]: { version: PARSER_VERSIONS[ADAPTER_KEYS.UK_FCL], scope: {"type":"all","reason":"Keep LegalDocML authorialNote footnotes attached to their host paragraphs with superscript note links and typed footnote blocks instead of splitting host paragraphs; AST blocks have no separate feature storage."} },
 } as const satisfies ParserVersionScopes<typeof PARSER_VERSIONS>;

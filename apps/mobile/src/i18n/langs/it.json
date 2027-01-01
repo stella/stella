@@ -663,14 +663,16 @@
   },
   "devicePrivacy": {
     "appLock": "Blocca con biometria o codice di accesso",
-    "appLockHint": "Richiede l’autenticazione al ritorno in stella dopo aver lasciato l’app.",
+    "appLockHint": "Quando torni in stella.",
+    "lockWith": "{method, select, face {Richiedi Face ID} touch {Richiedi Touch ID} passcode {Richiedi il codice} fingerprint {Richiedi l’impronta digitale} other {Richiedi il blocco schermo}}",
     "lockedHint": "Autenticati per continuare.",
     "lockedTitle": "stella è bloccata",
     "privacyBlur": "Sfoca nel selettore app",
     "privacyBlurHint": "Nasconde le tue pratiche e chat nelle anteprime del multitasking.",
     "sectionTitle": "Privacy del dispositivo",
     "unlock": "Sblocca",
-    "unlockReason": "Sblocca stella per continuare."
+    "unlockReason": "Sblocca stella per continuare.",
+    "verifyWith": "{method, select, face {Verifica la tua identità con Face ID.} touch {Verifica la tua identità con Touch ID.} passcode {Verifica la tua identità con il codice.} fingerprint {Verifica la tua identità con l’impronta digitale.} other {Verifica la tua identità con il blocco schermo.}}"
   },
   "document": {
     "appearance": {

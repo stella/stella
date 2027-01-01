@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_KIS",
   "key": "pl-kis",
-  "parserVersion": 55,
+  "parserVersion": 56,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."
+    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."
   }
 }

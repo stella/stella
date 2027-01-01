@@ -663,14 +663,16 @@
   },
   "devicePrivacy": {
     "appLock": "Zárolás biometriával vagy kóddal",
-    "appLockHint": "Hitelesítést kér, amikor elhagyás után visszatér a stella alkalmazásba.",
+    "appLockHint": "Amikor visszatér a stella alkalmazásba.",
+    "lockWith": "{method, select, face {Face ID kérése} touch {Touch ID kérése} passcode {Jelkód kérése} fingerprint {Ujjlenyomat kérése} other {Képernyőzár kérése}}",
     "lockedHint": "A folytatáshoz hitelesítse magát.",
     "lockedTitle": "A stella zárolva van",
     "privacyBlur": "Elmosás az alkalmazásváltóban",
     "privacyBlurHint": "Elrejti az ügyeit és csevegéseit a többfeladatos előnézetekben.",
     "sectionTitle": "Eszköz adatvédelme",
     "unlock": "Feloldás",
-    "unlockReason": "A folytatáshoz oldja fel a stella alkalmazást."
+    "unlockReason": "A folytatáshoz oldja fel a stella alkalmazást.",
+    "verifyWith": "{method, select, face {Igazolja személyazonosságát Face ID-val.} touch {Igazolja személyazonosságát Touch ID-val.} passcode {Igazolja személyazonosságát jelkóddal.} fingerprint {Igazolja személyazonosságát ujjlenyomattal.} other {Igazolja személyazonosságát a telefon képernyőzárával.}}"
   },
   "document": {
     "appearance": {

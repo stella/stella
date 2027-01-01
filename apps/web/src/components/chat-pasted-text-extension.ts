@@ -68,7 +68,8 @@ type InsertPastedTextChipOptions = {
 /**
  * Insert a pasted-text chip and trail it with a space, so the cursor
  * lands on a normal text run after the atom node — matching how
- * users expect to keep typing after a paste or skill insert.
+ * users expect to keep typing after a paste or skill insert. Words
+ * selected in the composer stay: the chip lands behind them.
  *
  * After insertion we explicitly drop a `TextSelection` at the end of
  * the inserted content. Without it ProseMirror keeps a NodeSelection
@@ -84,7 +85,10 @@ export const insertPastedTextChip = (
   const chain = editor.chain().focus();
   const ran = replaceRange
     ? chain.insertContentAt(replaceRange, content).run()
-    : chain.insertContent(content).run();
+    : chain
+        .setTextSelection(editor.state.selection.to)
+        .insertContent(content)
+        .run();
   editor.commands.setTextSelection(editor.state.selection.to);
   return ran;
 };

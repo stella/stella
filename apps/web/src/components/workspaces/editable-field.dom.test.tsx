@@ -356,6 +356,23 @@ test("selecting a second tag before the first save settles keeps both selections
   }
 });
 
+test("an open choice starts over when its column takes another type", () => {
+  const { cell, client } = setup();
+  const options = [{ value: "Lease", color: "gray" as const }];
+  const column = (type: "single-select" | "multi-select") =>
+    ({
+      ...property,
+      name: "Kind",
+      content: { version: 1, type, fallback: null, options },
+    }) satisfies WorkspaceProperty;
+  const ui = render(cell("table", column("single-select"), undefined));
+  fireEvent.click(ui.getByRole("button"));
+  expect(ui.queryByText("—")).toBeNull();
+  ui.rerender(cell("table", column("multi-select"), undefined));
+  expect(ui.queryByText("—")).not.toBeNull();
+  client.clear();
+});
+
 test("a saved edit refreshes the edited item and the lists, not other open items", async () => {
   const { cell, client, first, writes, entityId } = setup();
   const otherEntityId = Bun.randomUUIDv7();

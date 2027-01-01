@@ -2,6 +2,7 @@ package app.stll.deviceprivacy
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
@@ -29,6 +30,10 @@ class DevicePrivacyModule : Module() {
 
       Function("canAuthenticate") {
         canAuthenticateDevice()
+      }
+
+      Function("lockMethod") {
+        if (hasFingerprintOnly()) "fingerprint" else "screen"
       }
 
       AsyncFunction("authenticate") { reason: String, promise: Promise ->
@@ -80,6 +85,20 @@ class DevicePrivacyModule : Module() {
         applySecureFlag(enabled)
       }
     }
+
+  // The prompt accepts any enrolled biometric. Name a fingerprint only when
+  // it is the only reported biometric hardware and authentication is available.
+  private fun hasFingerprintOnly(): Boolean {
+    val context = appContext.reactContext
+    if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+    val features = context.packageManager
+    val manager = context.getSystemService(BiometricManager::class.java)
+    return features.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) &&
+      !features.hasSystemFeature(PackageManager.FEATURE_FACE) &&
+      !features.hasSystemFeature(PackageManager.FEATURE_IRIS) &&
+      manager?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+      BiometricManager.BIOMETRIC_SUCCESS
+  }
 
   private fun isBlurEnabled(): Boolean {
     val context = appContext.reactContext ?: return false

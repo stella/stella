@@ -50,13 +50,13 @@ describe("collapseSpacedLetters", () => {
   );
 
   test("leaves a cascade of increasing tracking widths intact", () => {
-    // Each joined group exposes a new minimum width. The final split
-    // word prevents a whitespace squeeze from hiding the cascade.
+    // Each joined group exposes a new minimum width. The final letters,
+    // no words of their own, keep a whitespace squeeze from hiding it.
     const groups = Array.from({ length: 32 }, (_, index) => {
       const gap = " ".repeat(index + 2);
       return gap + ["a", "b", "c", "d"].join(gap);
     });
-    const printed = `${groups.join("").trim()} Text b u  d e text`;
+    const printed = `${groups.join("").trim()} Text a b  s r text`;
     expect(collapseSpacedLetters(printed)).toBe(printed);
   });
 
@@ -433,9 +433,9 @@ test.each([
   "UZNESENIE",
   "môže",
   "zato",
-])("retains %s without lending evidence to its neighbour", (word) => {
+])("reads %s and the short word spaced before it", (word) => {
   const text = `Súd  s a dnes ${Array.from(word).join(" ")} ďalej`;
-  expect(collapseSpacedLetters(text)).toBe(`Súd s a dnes ${word} ďalej`);
+  expect(collapseSpacedLetters(text)).toBe(`Súd sa dnes ${word} ďalej`);
 });
 
 test.each([
@@ -514,4 +514,70 @@ test.each(["Od ů v o d n ě n í", "o d ů v o d n ě ní"])(
 
 test("joins a word beside a short word that is no part of it", () => {
   expect(collapseSpacedLetters("Od p r á v a")).toBe("Od práva");
+});
+
+test.each([
+  [
+    "Žalobca  m á  voči žalovanému  n á r o k  na plnú",
+    "Žalobca má voči žalovanému nárok na plnú",
+  ],
+  [
+    "Žalobca  m á voči žalovanému  n á r o k  na plnú",
+    "Žalobca má voči žalovanému nárok na plnú",
+  ],
+  ["j e    v i n n á   ,   ž e", "je vinná , že"],
+  [
+    "Text  t r h  tejto veci  r o z h o d o l  dnes",
+    "Text trh tejto veci rozhodol dnes",
+  ],
+  // The long word has a wide gap on one side only.
+  ["N Ã O  P R O V I M E N T O . u m", "NÃO PROVIMENTO. um"],
+  ["na Z A M Í T Á   t í m,", "na ZAMÍTÁ tím,"],
+  ["žalovanému O D M Í T Á  C o", "žalovanému ODMÍTÁ Co"],
+])(
+  "a short word spaced in a text that spaces a longer one joins: %s",
+  (printed, read) => {
+    expect(collapseSpacedLetters(printed)).toBe(read);
+    expect(collapsePrintedSpacing(printed)).toBe(read);
+  },
+);
+
+test.each([
+  [
+    "Sąd o d d a l a żądania z punktów a i b",
+    "Sąd oddala żądania z punktów a i b",
+  ],
+  ["Z A M Í T Á  b i c výroku", "ZAMÍTÁ b i c výroku"],
+  ["B E S C H L U S S  d i e Klage", "BESCHLUSS die Klage"],
+])("two points keep apart from their conjunction in %s", (printed, read) => {
+  expect(collapseSpacedLetters(printed)).toBe(read);
+});
+
+test.each([
+  ["B E S C H L U S S\nD A ß der Kläger", "BESCHLUSS\nDAß der Kläger"],
+  ["D E C I S Ã O  S r ª Maria", "DECISÃO Srª Maria"],
+])(
+  "a letter of both cases or of none stays in its word in %s",
+  (printed, read) => {
+    expect(collapseSpacedLetters(printed)).toBe(read);
+  },
+);
+
+test.each([
+  ["N E J V Y Š Š Í  S O U D  Č R v Brně", "NEJVYŠŠÍ SOUD Č R v Brně"],
+  ["soud Z A M Í T Á  A i B návrh", "soud ZAMÍTÁ A i B návrh"],
+  ["rozhodnutí v I  S E N Á T U text", "rozhodnutí v I SENÁTU text"],
+  ["S E N T E N Ç A\nA e B requerem", "SENTENÇA\nA e B requerem"],
+])("capitals no one word has keep the letters apart in %s", (printed, read) => {
+  expect(collapseSpacedLetters(printed)).toBe(read);
+});
+
+test.each([
+  "Strany  a b  spolu uzavreli v Nitre  z m l u v u  dnes",
+  "Podľa  č l  spolu uzavreli v Nitre  z m l u v u  dnes",
+  "Osoby  A B  spolu uzavreli v Nitre  z m l u v u  dnes",
+  "Uvádza  a v  tejto platnej a účinnej  z m l u v e  dnes",
+])("letters that spell no short word stay apart: %s", (printed) => {
+  const [, letters = ""] = printed.split("  ");
+  expect(collapseSpacedLetters(printed)).toContain(` ${letters} `);
 });

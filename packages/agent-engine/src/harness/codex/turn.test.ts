@@ -608,7 +608,7 @@ test("a continuation refused after the member interrupts leaves the turn interru
   expect(events.at(-1)).toEqual({ type: "turn.interrupted" });
 });
 
-describe("permissions that widen while no native turn is known", () => {
+describe("Codex turn settlement and permission changes", () => {
   const AT_CAPACITY = {
     message: "Selected model is at capacity.",
     codexErrorInfo: "serverOverloaded",
@@ -663,6 +663,18 @@ describe("permissions that widen while no native turn is known", () => {
   const never = async () => {
     await Promise.withResolvers<undefined>().promise;
   };
+
+  test("a canned answer cannot complete or retain the thread", async () => {
+    const { session, begin, says, completes, events } = sessionWaiting(never);
+    begin();
+    says("Context window is full.");
+    completes("completed");
+    expect((await events()).at(-1)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "provider_error" },
+    });
+    expect(session.turn().sessionLost()).toBe("session_not_saved");
+  });
 
   test("an exit heard before the turn began still leaves what it did", async () => {
     const { session, begin, says, events } = sessionWaiting(never);

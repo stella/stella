@@ -5,9 +5,13 @@
 //! `clippy.toml` so every new top-level store or cache under app data must
 //! declare an explicit [`StoragePolicy`] here.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use crate::config::APP_DATA_DIR_NAME;
+
+const RUN_RETENTION_DAYS: u32 = 30;
+pub(crate) const RUN_RETENTION: Duration =
+  Duration::from_secs(RUN_RETENTION_DAYS as u64 * 24 * 60 * 60);
 
 /// How a top-level entry under `<app data>` is bounded on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,9 +29,9 @@ pub(crate) enum StoragePolicy {
   VersionedSingleActive,
   /// Directory whose entries expire after an inactivity TTL.
   IdleTtl { days: u32 },
-  /// External-CLI home containing durable session/auth state plus an
-  /// allowlisted scratch sweep for disposable temp directories.
-  AllowlistedScratchSweep,
+  /// Durable CLI configuration and credentials. Only recognized session
+  /// files and disposable scratch entries expire.
+  AllowlistedHomeSweep { session_days: u32 },
   /// Retired legacy directory removed once older holders have drained.
   Retired,
 }
@@ -116,12 +120,16 @@ impl AppDataRoot {
       },
       Self::AgentHolder | Self::Harness => StoragePolicy::VersionedSingleActive,
       Self::AgentPackageCacheRetired => StoragePolicy::Retired,
-      Self::AgentRuns => StoragePolicy::IdleTtl { days: 30 },
+      Self::AgentRuns => StoragePolicy::IdleTtl {
+        days: RUN_RETENTION_DAYS,
+      },
       Self::ClipboardHistory => StoragePolicy::BoundedByCountAndBytes {
         max_bytes: (16 + 256 + 512) * 1024 * 1024,
       },
       Self::Dictation => StoragePolicy::VersionedSingleActive,
-      Self::HarnessHome => StoragePolicy::AllowlistedScratchSweep,
+      Self::HarnessHome => StoragePolicy::AllowlistedHomeSweep {
+        session_days: RUN_RETENTION_DAYS,
+      },
       Self::Logs => StoragePolicy::BoundedByCountAndBytes {
         max_bytes: 4 * 1024 * 1024,
       },

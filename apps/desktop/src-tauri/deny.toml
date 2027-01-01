@@ -15,6 +15,10 @@ ignore = [
   "RUSTSEC-2026-0370",
   "RUSTSEC-2026-0371",
   "RUSTSEC-2026-0372",
+  # ammonia before 4.2.9. Only its filter_style_properties option is affected,
+  # and the app does not use it: the clipboard checks style attributes itself.
+  # Review by 2027-01-06; remove with the update to 4.2.9.
+  "RUSTSEC-2026-0756",
 ]
 
 [licenses]

@@ -4,7 +4,7 @@ import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { flexRender, useTable } from "@tanstack/react-table";
+import { useTable } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
@@ -18,6 +18,7 @@ import {
   toTableEntities,
 } from "@/components/workspaces/entity-utils";
 import { useSyncJustificationChunks } from "@/components/workspaces/hooks/use-sync-justifications";
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import { FindHighlightScope } from "@/components/workspaces/table/find-highlight";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
@@ -223,7 +224,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
             .filter((cell) => TASK_DETAILS.includes(cell.column.id))
             .map((cell) => (
               <span className="text-muted-foreground text-xs" key={cell.id}>
-                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                {drawColumnPart(cell.column.columnDef.cell, cell.getContext())}
               </span>
             ))
         }

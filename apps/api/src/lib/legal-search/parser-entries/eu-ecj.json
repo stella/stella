@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "EU_ECJ",
   "key": "eu-ecj",
-  "parserVersion": 42,
+  "parserVersion": 43,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Require word evidence before single letters print as one word, so party initials and lettered points stay apart. The raised version marks newly read decisions and does not repair stored text; stored decisions do not index which passages use this spacing."
+    "reason": "Require word evidence before single letters print as one word, so party initials and lettered points stay apart. The raised version marks newly read decisions and does not repair stored text; stored decisions do not index which passages use this spacing. A short word spaced beside other spaced words is read as one word."
   }
 }

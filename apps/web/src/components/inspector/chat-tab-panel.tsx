@@ -877,38 +877,39 @@ const LoadedChatTabPanel = ({
                       analyticsSurface: "inspector-chat",
                       messageId: lastMessageId,
                       onSelect: (prompt) => {
-                        editorController.setContent(
-                          composerStoredMarkdown(prompt),
-                        );
                         detached(
-                          editorController.submit(async (draft) => {
-                            const destination = sendDestinationOf(
-                              CHAT_MEMBER_SEND_ACTION.send,
-                            );
-                            composerModels.openDesktopForSend(
-                              destination.intent,
-                            );
-                            const runTarget = await sendGate.ensureAvailable();
-                            if (runTarget === null) {
-                              return CHAT_SEND_KEPT;
-                            }
-                            const message =
-                              await buildChatRequestMessage(draft);
-                            if (message.isErr()) {
-                              notifyUserError(
-                                message.error,
-                                t("chat.sendErrorMessageEmpty"),
+                          editorController.sendPrompt(
+                            composerStoredMarkdown(prompt),
+                            async (draft) => {
+                              const destination = sendDestinationOf(
+                                CHAT_MEMBER_SEND_ACTION.send,
                               );
-                              return CHAT_SEND_KEPT;
-                            }
-                            return await sendMessage(
-                              message.value,
-                              destination,
-                              {
-                                body: { runTarget },
-                              },
-                            );
-                          }),
+                              composerModels.openDesktopForSend(
+                                destination.intent,
+                              );
+                              const runTarget =
+                                await sendGate.ensureAvailable();
+                              if (runTarget === null) {
+                                return CHAT_SEND_KEPT;
+                              }
+                              const message =
+                                await buildChatRequestMessage(draft);
+                              if (message.isErr()) {
+                                notifyUserError(
+                                  message.error,
+                                  t("chat.sendErrorMessageEmpty"),
+                                );
+                                return CHAT_SEND_KEPT;
+                              }
+                              return await sendMessage(
+                                message.value,
+                                destination,
+                                {
+                                  body: { runTarget },
+                                },
+                              );
+                            },
+                          ),
                           "chat-tab-panel.submit",
                         );
                       },

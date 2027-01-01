@@ -185,6 +185,42 @@ describe("Codex turn failures", () => {
     });
   });
 
+  test.each([
+    {
+      status: 400,
+      type: "invalid_request_error",
+      expected: {
+        type: "provider_error",
+        code: "invalid_conversation_history",
+      },
+    },
+    {
+      status: 401,
+      type: "authentication_error",
+      expected: { type: "auth_required" },
+    },
+  ])(
+    "retains the provider status and history code when unwrapping $status",
+    ({ status, type, expected }) => {
+      const message = JSON.stringify({
+        type: "error",
+        status,
+        error: {
+          type,
+          message: "Request rejected.",
+          code: "invalid_conversation_history",
+        },
+      });
+      expect(
+        classifyTurnFailure({
+          error: { message, codexErrorInfo: "other" },
+          rateLimits: null,
+          now: NOW,
+        }),
+      ).toMatchObject(expected);
+    },
+  );
+
   test("text that only looks like a JSON error stays as it is", () => {
     for (const message of [
       JSON.stringify({

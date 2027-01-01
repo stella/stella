@@ -663,14 +663,16 @@
   },
   "devicePrivacy": {
     "appLock": "القفل بالقياسات الحيوية أو رمز المرور",
-    "appLockHint": "يطلب المصادقة عند العودة إلى stella بعد مغادرة التطبيق.",
+    "appLockHint": "عند العودة إلى تطبيق stella.",
+    "lockWith": "{method, select, face {طلب Face ID} touch {طلب Touch ID} passcode {طلب رمز الدخول} fingerprint {طلب بصمة الإصبع} other {طلب قفل الشاشة}}",
     "lockedHint": "قم بالمصادقة للمتابعة.",
     "lockedTitle": "stella مقفل",
     "privacyBlur": "التمويه في مبدّل التطبيقات",
     "privacyBlurHint": "يخفي ملفاتك القانونية ودردشاتك في معاينات تعدد المهام.",
     "sectionTitle": "خصوصية الجهاز",
     "unlock": "فتح القفل",
-    "unlockReason": "افتح قفل stella للمتابعة."
+    "unlockReason": "افتح قفل stella للمتابعة.",
+    "verifyWith": "{method, select, face {أكّد هويتك باستخدام Face ID.} touch {أكّد هويتك باستخدام Touch ID.} passcode {أكّد هويتك باستخدام رمز الدخول.} fingerprint {أكّد هويتك باستخدام بصمة الإصبع.} other {أكّد هويتك باستخدام قفل شاشة الهاتف.}}"
   },
   "document": {
     "appearance": {

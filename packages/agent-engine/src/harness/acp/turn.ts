@@ -59,7 +59,7 @@ import {
   settlesWithin,
 } from "../turn-lifecycle";
 import type { AcpAnswer, AcpClient, AcpHandlers } from "./client";
-import type { AcpAgentDefinition } from "./definition";
+import type { AcpAgentDefinition, AcpErrorClassification } from "./definition";
 import {
   ACP_AGENT_NOTIFICATIONS,
   ACP_AGENT_REQUESTS,
@@ -804,6 +804,9 @@ export class AcpTurnSession {
       gracePeriodMs: options.gracePeriodMs,
       detached: options.detached,
       name: "acp-turn",
+      ...(options.onBrokenSession === undefined
+        ? {}
+        : { onSessionLost: options.onBrokenSession }),
     });
   }
 
@@ -828,10 +831,7 @@ export class AcpTurnSession {
         !this.lifecycle.ended &&
         !this.lifecycle.interrupting
       ) {
-        if (classified.brokenSession) {
-          this.options.onBrokenSession?.();
-        }
-        this.fail(classified.failure);
+        this.failClassified(classified);
         this.lifecycle.exited(exit);
         return;
       }
@@ -2355,10 +2355,7 @@ export class AcpTurnSession {
     // background work runs, after the prompt's answer was already clean.
     const classified = this.classifyStderr(null, null);
     if (classified !== null) {
-      if (classified.brokenSession) {
-        this.options.onBrokenSession?.();
-      }
-      this.fail(classified.failure);
+      this.failClassified(classified);
       return;
     }
     this.clearBackgroundSettle();
@@ -2393,6 +2390,13 @@ export class AcpTurnSession {
     });
   }
 
+  private failClassified({ failure, brokenSession }: AcpErrorClassification) {
+    if (brokenSession) {
+      this.lifecycle.loseSession();
+    }
+    this.fail(failure);
+  }
+
   private fail(failure: HarnessFailure) {
     this.clearBackgroundSettle();
     this.heldForBackground = false;
@@ -2424,10 +2428,7 @@ export class AcpTurnSession {
       this.options.onPromptError(error.message);
       const classified = this.classifyStderr(error.message, null);
       if (classified !== null) {
-        if (classified.brokenSession) {
-          this.options.onBrokenSession?.();
-        }
-        this.fail(classified.failure);
+        this.failClassified(classified);
         return;
       }
       this.fail(
@@ -2457,10 +2458,7 @@ export class AcpTurnSession {
     }
     const classifiedStop = this.classifyStderr(null, stopReason);
     if (classifiedStop !== null) {
-      if (classifiedStop.brokenSession) {
-        this.options.onBrokenSession?.();
-      }
-      this.fail(classifiedStop.failure);
+      this.failClassified(classifiedStop);
       return;
     }
     if (stop.type === "failed") {

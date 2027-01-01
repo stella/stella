@@ -663,14 +663,16 @@
   },
   "devicePrivacy": {
     "appLock": "Bloquear com biometria ou senha",
-    "appLockHint": "Exige autenticação ao voltar para stella depois de sair do app.",
+    "appLockHint": "Ao voltar para stella.",
+    "lockWith": "{method, select, face {Exigir Face ID} touch {Exigir Touch ID} passcode {Exigir o código} fingerprint {Exigir a impressão digital} other {Exigir o bloqueio de tela}}",
     "lockedHint": "Autentique-se para continuar.",
     "lockedTitle": "stella está bloqueado",
     "privacyBlur": "Desfocar no seletor de apps",
     "privacyBlurHint": "Oculta seus casos e chats nas prévias multitarefa.",
     "sectionTitle": "Privacidade do dispositivo",
     "unlock": "Desbloquear",
-    "unlockReason": "Desbloqueie stella para continuar."
+    "unlockReason": "Desbloqueie stella para continuar.",
+    "verifyWith": "{method, select, face {Confirme sua identidade com Face ID.} touch {Confirme sua identidade com Touch ID.} passcode {Confirme sua identidade com o código.} fingerprint {Confirme sua identidade com a impressão digital.} other {Confirme sua identidade com o bloqueio de tela.}}"
   },
   "document": {
     "appearance": {

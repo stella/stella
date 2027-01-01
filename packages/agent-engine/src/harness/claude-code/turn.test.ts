@@ -204,6 +204,17 @@ const eventsOf = async (
   return events;
 };
 
+test("a successful result carrying only an iteration notice fails the turn", async () => {
+  const events = await eventsOf([], {
+    ...SUCCESS,
+    result: "Iteration limit reached.",
+  });
+  expect(events.at(-1)).toMatchObject({
+    type: "turn.failed",
+    failure: { type: "provider_error" },
+  });
+});
+
 describe("a Claude Code subagent's messages", () => {
   test("a subagent's message of any shape adds steps of the subagent or unsupported ones, never its text, and the turn completes", async () => {
     await assertProperty(

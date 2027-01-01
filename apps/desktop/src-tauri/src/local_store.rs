@@ -463,6 +463,40 @@ pub fn rename_private(source: &Path, destination: &Path) -> std::io::Result<()> 
   platform::Parent::at(source)?.rename_to(&platform::Parent::at(destination)?)
 }
 
+/// A resumable listing. Only names escape the opened directory. Re-pin the
+/// parent on use, since the path may have changed between passes.
+pub(crate) type PrivateEntries =
+  Box<dyn Iterator<Item = std::io::Result<std::ffi::OsString>> + Send>;
+
+pub(crate) fn private_entries(path: &Path) -> std::io::Result<PrivateEntries> {
+  platform::entries(path)
+}
+
+/// Never removes a directory recursively, even if a writer arrived since
+/// the listing. The same pinned parent serves the age check and removal.
+pub(crate) fn remove_expired(
+  path: &Path,
+  cutoff: std::time::SystemTime,
+  kind: EntryKind,
+) -> std::io::Result<()> {
+  let parent = platform::Parent::at(path)?;
+  let metadata = parent.metadata_no_follow()?;
+  let matches = match kind {
+    EntryKind::File => metadata.is_file(),
+    EntryKind::EmptyDirectory => metadata.is_dir(),
+  };
+  if matches && metadata.modified()? <= cutoff {
+    parent.unlink(kind)?;
+  }
+  Ok(())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum EntryKind {
+  File,
+  EmptyDirectory,
+}
+
 pub fn remove_private(path: &Path) -> std::io::Result<()> {
   platform::Parent::at(path)?.remove()
 }

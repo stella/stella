@@ -154,7 +154,8 @@ export const buildEntityMentionOption = ({
  * space. The single insertion path for every mention source (a mention
  * sent to a thread via `useChatEditor`'s `insertMention`, and the composer
  * (+) menu's Context list and "@" shortcut) so chips stay byte-identical
- * regardless of how they were picked.
+ * regardless of how they were picked. It lands behind words selected in the
+ * composer, never in their place.
  */
 export const insertChatMention = (
   editor: Editor,
@@ -163,6 +164,7 @@ export const insertChatMention = (
   editor
     .chain()
     .focus()
+    .setTextSelection(editor.state.selection.to)
     .insertContent({
       type: "mention",
       attrs: toChatMentionNodeAttrs(mention),

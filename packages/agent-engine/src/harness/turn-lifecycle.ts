@@ -10,7 +10,16 @@ import {
 } from "./adapter";
 import { type Clock, startAwakeTimer, wallClock } from "./awake-timer";
 import { createEventQueue } from "./event-queue";
-import type { HarnessEvent } from "./events";
+import {
+  type HarnessEvent,
+  type HarnessSessionLoss,
+  sessionHoldsHistory,
+} from "./events";
+import {
+  FALLBACK_FAILURE,
+  isFallbackNotice,
+  rejectsSession,
+} from "./session-recovery";
 
 /** Fire-and-forget work whose rejection goes to the caller's error sink. */
 export type Detached = (
@@ -124,6 +133,10 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   private message: { id: string; text: string } | null = null;
   /** The messages that ended: a message ends once, with the words it showed. */
   private readonly endedMessages = new Set<string>();
+  private holdsHistory = false;
+  private lost: HarnessSessionLoss | null = null;
+  private soleNotice = false;
+  private readonly onSessionLost: (() => void) | undefined;
   /** How the terminal event left the process: kept, or ended (`null`). */
   private settled: Promise<HarnessLiveSession | null> | null = null;
   /** A kept process was handed to `release`'s caller. */
@@ -153,6 +166,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     clock?: Clock;
     /** What the harness runs in the background; nothing when unset. */
     background?: HarnessTurnBackground<TClient>;
+    onSessionLost?: () => void;
   }) {
     this.gracePeriodMs = options.gracePeriodMs;
     this.retryStallMs = options.retryStallMs ?? RETRY_STALL_MS;
@@ -162,6 +176,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     this.detached = options.detached;
     this.shutdownContext = `${options.name}.shutdown`;
     this.background = options.background ?? null;
+    this.onSessionLost = options.onSessionLost;
   }
 
   /** The harness process, once it is attached. */
@@ -221,9 +236,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       interrupt: async () => session.interrupt(),
       release: async () => this.release(),
       dispose: async () => this.dispose(),
-      // Only a harness that says it lost a session reports one, through the
-      // turn its adapter wraps around this one.
-      sessionLost: () => null,
+      sessionLost: () => this.lost,
     };
   }
 
@@ -276,6 +289,26 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     }
   }
 
+  loseSession() {
+    if (this.lost === null && !this.hasEnded) {
+      this.lost = "session_not_saved";
+      this.onSessionLost?.();
+    }
+  }
+
+  /** Some CLIs return the reply only in the terminal result. */
+  complete(
+    event: Extract<HarnessEvent, { type: "turn.completed" }>,
+    result?: string,
+  ) {
+    if (result !== undefined && result !== "" && this.message === null) {
+      this.soleNotice =
+        (this.endedMessages.size === 0 || this.soleNotice) &&
+        isFallbackNotice(result);
+    }
+    this.emit(event);
+  }
+
   emit(event: HarnessEvent) {
     if (this.hasEnded) {
       return;
@@ -292,6 +325,28 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
         ) {
           this.endMessage();
         }
+        return;
+      }
+    }
+    if (event.type === "session.started") {
+      this.holdsHistory = sessionHoldsHistory(event.continuation);
+    }
+    if (
+      event.type === "turn.failed" &&
+      this.holdsHistory &&
+      rejectsSession(event.failure)
+    ) {
+      this.loseSession();
+    }
+    if (event.type === "turn.completed" && !this.isInterrupting) {
+      const fallback =
+        this.message === null
+          ? this.soleNotice
+          : this.endedMessages.size === 0 &&
+            isFallbackNotice(this.message.text);
+      if (fallback) {
+        this.loseSession();
+        this.emit({ type: "turn.failed", failure: FALLBACK_FAILURE });
         return;
       }
     }
@@ -342,6 +397,10 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       this.message = { id, text: (this.message?.text ?? "") + event.delta };
       return;
     }
+    this.soleNotice =
+      this.endedMessages.size === 0 &&
+      isFallbackNotice(event.text) &&
+      (this.message === null || event.text.startsWith(this.message.text));
     this.message = null;
     this.endedMessages.add(id);
   }

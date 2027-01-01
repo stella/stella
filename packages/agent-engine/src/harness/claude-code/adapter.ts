@@ -1572,7 +1572,7 @@ const processTurn = (
       }
     },
     // The CLI may say so after the turn's last result, or as it exits.
-    sessionLost: () => cli.sessionLost,
+    sessionLost: () => turn.sessionLost() ?? cli.sessionLost,
   };
 };
 

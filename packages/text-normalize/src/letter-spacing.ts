@@ -1,3 +1,6 @@
+// parser-output-unchanged: Recorded outputs keep their text where a short word spaced beside other spaced words is joined, for sources keeping their versions.
+// parser-output-unchanged: [case-law-citations] The recorded citation stream is the same with short spaced words joined.
+// parser-output-unchanged: [case-law-reviews] The recorded review stream is the same with short spaced words joined.
 // parser-output-unchanged: Recorded outputs retain identical letter spacing for sources keeping their versions.
 // parser-output-unchanged: [case-law-citations] Replay preserves the derived citation stream across the spacing changes.
 // parser-output-unchanged: [case-law-reviews] Replay preserves the derived review stream across the spacing changes.
@@ -26,9 +29,9 @@
  *
  * - Four letters qualify a run for inspection. Regular words of five or
  *   more letters keep their join unless they spell a phrase. A retained run
- *   cannot lend evidence to a short one or inherit it from a neighbour.
+ *   cannot inherit evidence from a neighbour.
  * - A shorter run (`s e`) is a spaced word beside one, across wide gaps, or
- *   when a reflexive particle is set apart from a spaced verb elsewhere,
+ *   when its letters can spell a word and the text spaces a longer one,
  *   unless it is a row of words a sentence writes (`i o`, `a v`): the
  *   one-letter words are conjunctions and prepositions, and a preposition
  *   takes an object, so it never stands before another one-letter word
@@ -649,6 +652,40 @@ const wordEvidence = (
 };
 
 /**
+ * One word's capitals: none, all, or the first alone. A letter without case
+ * (`Srª`) fits each, and `ß` stands among capitals as well (`DAß`).
+ */
+const ONE_WORD_CASE = /^(?:\p{Lu}?[\p{Ll}\p{Lo}]+|[\p{Lu}\p{Lo}ß]+)$/u;
+
+/**
+ * Two points and their conjunction (`z punktów a i b`). `die` and `fig` have
+ * the same shape and are words.
+ */
+const JOINED_POINTS: ReadonlySet<string> = new Set(["aib", "bic", "cid"]);
+
+/**
+ * Whether a run of two or three letters can be one word (`má`, `že`, `trh`):
+ * a word has a vowel or a syllabic `r` or `l` and the capitals of one word
+ * (`Č R v` has not), and the first points of a list (`a b`, `a b c`) spell
+ * none.
+ */
+const spellsShortWord = (tokens: readonly Token[], run: Run): boolean => {
+  const printed = tokens
+    .slice(run.start, run.start + run.letters)
+    .map(({ text }) => text.replaceAll(MARKS_RE, ""))
+    .join("");
+  const word = printed.toLowerCase();
+  const letters = normalizeUnicode(word, "NFD").replaceAll(/\p{M}/gu, "");
+  return (
+    ONE_WORD_CASE.test(normalizeUnicode(printed, "NFC")) &&
+    (VOWEL.test(letters) || SYLLABIC.test(letters)) &&
+    word !== "ab" &&
+    !JOINED_POINTS.has(printed) &&
+    !isRisingPoints(word)
+  );
+};
+
+/**
  * Most words a short run may sit from a long spaced word, every gap between
  * them wide: `s e   mu   v r a c í` is one spaced phrase.
  */
@@ -825,7 +862,7 @@ const spacedRunsOf = (
       }
     } else if (
       tokens[run.end]?.gap === LETTER_GAP &&
-      !/^(?:se|sa|nie|je|sú|že)$/u.test(lettersOf(tokens, run).join(""))
+      !spellsShortWord(tokens, run)
     ) {
       // A neighbouring spaced word cannot supply the missing boundary
       // between an arbitrary short run and the prose that follows.
@@ -835,12 +872,23 @@ const spacedRunsOf = (
   const strongTokens = new Set(
     [...strongRuns].flatMap((run) => [run.start, run.end - 1]),
   );
+  const retainedTokens = new Set(
+    retained.flatMap((run) => [run.start, run.end - 1]),
+  );
+  // A retained word keeps its own join whatever stands beside it. What it
+  // lends a short run is only what a word can take: letters that spell one.
+  const besideRetained = (run: Run): boolean =>
+    spellsShortWord(tokens, run) &&
+    (inSpacedPhrase(run, tokens, retainedTokens) ||
+      (isWideGap(tokens[run.end]?.gap) && retainedTokens.has(run.end)) ||
+      (isWideGap(tokens[run.start]?.gap) && retainedTokens.has(run.start - 1)));
   const spaced = candidates.map(
     (run) =>
       !ordinaryRuns.has(run) &&
       (strongRuns.has(run) ||
         options.emphasis === true ||
         inSpacedPhrase(run, tokens, strongTokens) ||
+        besideRetained(run) ||
         // A digraph can interrupt tracking. Retain the short ending
         // only after a tracked stem and the printed digraph itself.
         (tokens[run.start - 1]?.text === "ch" &&
@@ -848,11 +896,11 @@ const spacedRunsOf = (
           tokens[run.start]?.gap === LETTER_GAP &&
           strongTokens.has(run.start - 2) &&
           isShortRunOfSpacedText(tokens, run)) ||
-        // Reflexive particles can precede their spaced verb by a clause.
-        (strongRuns.size > 0 &&
-          !run.marked &&
-          isWideGap(tokens[run.start]?.gap) &&
-          /^s[ae]$/u.test(lettersOf(tokens, run).join(""))) ||
+        // A text that spaces one word can space a short one any number of
+        // words away (`m á  voči žalovanému  n á r o k`).
+        (strongRuns.size + retained.length > 0 &&
+          isShortRunOfSpacedText(tokens, run) &&
+          spellsShortWord(tokens, run)) ||
         (options.setApart === true && isSetApartRun(tokens, run))),
   );
   const selected = includeNeighbours({

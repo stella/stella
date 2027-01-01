@@ -663,14 +663,16 @@
   },
   "devicePrivacy": {
     "appLock": "Lock with biometrics or passcode",
-    "appLockHint": "Requires authentication when returning to stella after leaving the app.",
+    "appLockHint": "When you return to stella.",
+    "lockWith": "{method, select, face {Require Face ID} touch {Require Touch ID} passcode {Require passcode} fingerprint {Require fingerprint} other {Require screen lock}}",
     "lockedHint": "Authenticate to continue.",
     "lockedTitle": "stella is locked",
     "privacyBlur": "Blur in App Switcher",
     "privacyBlurHint": "Hides your matters and chats in multitasking previews.",
     "sectionTitle": "Device privacy",
     "unlock": "Unlock",
-    "unlockReason": "Unlock stella to continue."
+    "unlockReason": "Unlock stella to continue.",
+    "verifyWith": "{method, select, face {Verify with Face ID.} touch {Verify with Touch ID.} passcode {Verify with passcode.} fingerprint {Verify with fingerprint.} other {Verify with your phone’s screen lock.}}"
   },
   "document": {
     "appearance": {

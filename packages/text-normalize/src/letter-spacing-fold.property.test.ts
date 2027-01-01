@@ -89,6 +89,29 @@ const noisyLine = fc
   .array(fc.oneof(letter, noiseCharacter), { maxLength: 40 })
   .map((parts) => parts.join(""));
 
+/**
+ * The width that sets letters apart at a gap: one space, or the narrowest gap
+ * of a stretch of four letters and more that has no single space in it.
+ */
+const trackingAt = (gaps: readonly number[], index: number): number => {
+  const before = gaps.slice(0, index).lastIndexOf(1) + 1;
+  const after = gaps.indexOf(1, index);
+  const stretch = gaps.slice(before, after === -1 ? undefined : after);
+  return stretch.length >= 3 ? Math.min(...stretch) : 1;
+};
+
+const printedPairs = (pairs: readonly (readonly [string, string])[]): string =>
+  `${pairs.map(([char, gap]) => char + gap).join("")}x`;
+
+/** After how many letters the text has a space. */
+const boundariesOf = (text: string): Set<number> =>
+  new Set(
+    Array.from(
+      text.matchAll(/ +/gu),
+      ({ index }) => nonSpace(text.slice(0, index)).length,
+    ),
+  );
+
 describe("collapseSpacedLetters (properties)", () => {
   /**
    * Round trip: letter-space a sentence, collapse it, get the sentence
@@ -195,29 +218,56 @@ describe("collapseSpacedLetters (properties)", () => {
       ),
   );
 
+  test("words tracked at two spaces keep the three between them", async () => {
+    await assertProperty(
+      "words tracked at two spaces keep the three between them",
+      fc.property(
+        fc.array(fc.constantFrom(...WHOLE_WORDS), {
+          minLength: 2,
+          maxLength: 5,
+        }),
+        (line) => {
+          const long = line.filter((word) => Array.from(word).length >= 4);
+          fc.pre(long.length >= 2);
+          const printed = long
+            .map((word) => Array.from(word).join("  "))
+            .join("   ");
+          expect(collapseSpacedLetters(printed)).toBe(long.join(" "));
+        },
+      ),
+    );
+  });
+
   test("folding never erases a wide boundary between letters", async () => {
+    const line = (...gaps: string[]) =>
+      fc.array(fc.tuple(letter, fc.constantFrom(...gaps)), {
+        minLength: 3,
+        maxLength: 35,
+      });
     await assertProperty(
       "folding never erases a wide boundary between letters",
       fc.property(
-        fc.array(fc.tuple(letter, fc.constantFrom(" ", "  ", "   ")), {
-          minLength: 3,
-          maxLength: 35,
-        }),
-        (pairs) => {
-          const input = `${pairs.map(([char, gap]) => char + gap).join("")}x`;
+        line(" ", "  ", "   "),
+        // With three widths a joined pair can leave an even wider stretch for
+        // the next pass, so the whole fold is checked over two.
+        fc.oneof(line(" ", "  "), line(" ", "   ")),
+        (mixed, tracked) => {
+          const onePass = printedPairs(mixed);
+          const passed = boundariesOf(collapseLetterSpacing(onePass));
+          for (const [i, [, gap]] of mixed.entries()) {
+            if (gap.length > 1) {
+              expect(passed.has(i + 1)).toBe(true);
+            }
+          }
+
+          const input = printedPairs(tracked);
           const once = collapseSpacedLetters(input);
           expect(collapseSpacedLetters(once)).toBe(once);
-
-          const tracking = Math.min(...pairs.map(([, gap]) => gap.length));
-          const boundaries = new Set(
-            Array.from(
-              once.matchAll(/ +/gu),
-              ({ index }) => nonSpace(once.slice(0, index)).length,
-            ),
-          );
-          for (const [i, [, gap]] of pairs.entries()) {
-            if (gap.length > tracking) {
-              expect(boundaries.has(i + 1)).toBe(true);
+          const gaps = tracked.map(([, gap]) => gap.length);
+          const kept = boundariesOf(once);
+          for (const [i, gap] of gaps.entries()) {
+            if (gap > trackingAt(gaps, i)) {
+              expect(kept.has(i + 1)).toBe(true);
             }
           }
         },
@@ -372,7 +422,7 @@ test("single lower-case words in prose retain the published join", async () => {
         expect(collapseSpacedLetters(printed)).toBe(publishedSpacing(printed));
         expect(
           collapseSpacedLetters(`Text  s a dnes ${letters.join(" ")} text`),
-        ).toBe(`Text s a dnes ${word} text`);
+        ).toBe(`Text sa dnes ${word} text`);
       },
     ),
   );
@@ -413,5 +463,37 @@ test("the published reading is the rule pages were stored with", async () => {
       );
     }),
     { numRuns: 1000, seed: propertySeed() },
+  );
+});
+
+/** The points of a list in order (`abc`, `bdf`), which spell no word. */
+const isRising = (word: string): boolean =>
+  /^[a-h]{3}$/u.test(word) &&
+  Array.from(word).every((point, index) => point > (word[index - 1] ?? ""));
+
+test("a short word the published reading has whole stays whole", async () => {
+  const gap = fc.constantFrom(" ", "  ", "   ");
+  await assertProperty(
+    "a short word the published reading has whole stays whole",
+    fc.property(
+      fc.array(letter, { minLength: 2, maxLength: 3 }),
+      fc.constantFrom(...WHOLE_WORDS),
+      fc.array(fc.constantFrom("voči", "žalovanému", "mu", "dnes"), {
+        maxLength: 5,
+      }),
+      gap,
+      gap,
+      (letters, long, between, left, right) => {
+        const word = letters.join("");
+        // Letters without a vowel and the labels of points spell no word.
+        fc.pre(/[aeiouy]/u.test(word.normalize("NFD")));
+        fc.pre(!["ab", "aib", "bic", "cid"].includes(word) && !isRising(word));
+        const printed = `Text${left}${letters.join(" ")}${right}${between.join(
+          " ",
+        )}  ${Array.from(long).join(" ")}  text`;
+        fc.pre(words(publishedSpacing(printed)).includes(word));
+        expect(words(collapseSpacedLetters(printed))).toContain(word);
+      },
+    ),
   );
 });

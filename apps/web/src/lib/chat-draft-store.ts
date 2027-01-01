@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/react";
+import { panic } from "better-result";
 import { create } from "zustand";
 
 import type {
@@ -18,7 +19,7 @@ import {
   chatDraftTextContent,
 } from "@/components/chat/chat-draft-text";
 import type { DraftNotice } from "@/features/chat/draft-notice";
-import { normalizeOptionalArray } from "@/lib/arrays";
+import { normalizeOptionalArray, optionalReadonlyArray } from "@/lib/arrays";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 
@@ -66,10 +67,15 @@ type ChatDraftStore = {
   draftPlaceByThreadKey: Record<string, ChatDraftPlace>;
   holdDraftPlace: (threadKey: string, place: ChatDraftPlace) => void;
   dropDraftPlace: (threadKey: string) => void;
-  /** What the app put into a composer by itself. */
-  filledTextByThreadKey: Record<string, string>;
-  /** Writes a draft the person has not typed; it replaces what was unsent. */
-  fillDraft: (threadKey: string, doc: JSONContent) => void;
+  /** The composers on screen, which hold their latest keystrokes for a moment
+   *  before their thread's draft has them. Across every chat editor provider:
+   *  a law reader's floating composer has a provider of its own. */
+  mountedComposers: readonly { flush: () => void; threadKey: string }[];
+  /** The texts the app put into a composer by itself. */
+  filledTextsByThreadKey: Record<string, readonly string[]>;
+  /** Adds the passage a button brings, after what the person typed or
+   *  attached: nothing a button brings replaces theirs. */
+  addPassage: (threadKey: string, passage: DraftPassage) => void;
   getDraft: (threadKey: string) => ChatDraftState | null;
   /** Adds text as its own paragraph, or fills the draft when it is empty,
    *  so it never runs into words already there. */
@@ -81,6 +87,37 @@ type ChatDraftStore = {
   ) => void;
   insertMention: (threadKey: string, mention: ChatMentionOption) => void;
   setDraft: (threadKey: string, draft: ChatDraftState) => void;
+};
+
+/** A question stands in paragraphs of its own; chips continue the line. */
+type DraftPassage = {
+  type: "paragraphs" | "inline";
+  content: readonly JSONContent[];
+};
+
+/** Have `flush` hand over a composer's keystrokes before its thread's draft is
+ *  read or added to. Returns the unregistration. */
+export const registerComposerFlush = (
+  threadKey: string,
+  flush: () => void,
+): (() => void) => {
+  const composer = { flush, threadKey };
+  useChatDraftStore.setState(({ mountedComposers }) => ({
+    mountedComposers: [...mountedComposers, composer],
+  }));
+  return () => {
+    useChatDraftStore.setState(({ mountedComposers }) => ({
+      mountedComposers: mountedComposers.filter((other) => other !== composer),
+    }));
+  };
+};
+
+const flushComposers = (threadKey?: string): void => {
+  for (const composer of useChatDraftStore.getState().mountedComposers) {
+    if (threadKey === undefined || composer.threadKey === threadKey) {
+      composer.flush();
+    }
+  }
 };
 
 export const createEmptyChatDraftDoc = (): JSONContent => ({
@@ -140,17 +177,42 @@ const isEmptyParagraph = (node: JSONContent | undefined): boolean =>
   node?.type === "paragraph" &&
   normalizeOptionalArray(node.content).length === 0;
 
-/** The text as the draft's own paragraph; an empty draft becomes just it. */
+/** An empty draft becomes just the paragraphs. */
+const appendParagraphsToDraftDoc = (
+  doc: JSONContent,
+  paragraphs: readonly JSONContent[],
+): JSONContent => {
+  const content = normalizeOptionalArray(doc.content);
+  return {
+    ...doc,
+    content: content.every(isEmptyParagraph)
+      ? [...paragraphs]
+      : [...content, ...paragraphs],
+  };
+};
+
+/** The text as the draft's own paragraph. */
 export const appendParagraphToDraftDoc = (
   doc: JSONContent,
   text: string,
+): JSONContent =>
+  appendParagraphsToDraftDoc(doc, [
+    { type: "paragraph", content: chatDraftTextContent(text) },
+  ]);
+
+const appendPassageToDraftDoc = (
+  doc: JSONContent,
+  passage: DraftPassage,
 ): JSONContent => {
-  const content = normalizeOptionalArray(doc.content);
-  const paragraph = { type: "paragraph", content: chatDraftTextContent(text) };
-  if (content.every(isEmptyParagraph)) {
-    return { ...doc, content: [paragraph] };
+  switch (passage.type) {
+    case "paragraphs":
+      return appendParagraphsToDraftDoc(doc, passage.content);
+    case "inline":
+      return appendInlineContentToDraftDoc(doc, passage.content);
+    default:
+      passage.type satisfies never;
+      return panic("Unhandled draft passage");
   }
-  return { ...doc, content: [...content, paragraph] };
 };
 
 const mentionContent = (mention: ChatMentionOption): JSONContent[] => [
@@ -266,59 +328,38 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     set((state) => {
       const { [threadKey]: _removed, ...draftsByThreadKey } =
         state.draftsByThreadKey;
-      const { [threadKey]: _filled, ...filledTextByThreadKey } =
-        state.filledTextByThreadKey;
+      const { [threadKey]: _filled, ...filledTextsByThreadKey } =
+        state.filledTextsByThreadKey;
 
       const { [threadKey]: _notice, ...noticesByThreadKey } =
         state.noticesByThreadKey;
-      return { draftsByThreadKey, filledTextByThreadKey, noticesByThreadKey };
+      return { draftsByThreadKey, filledTextsByThreadKey, noticesByThreadKey };
     }),
   appendParagraph: (threadKey, text) =>
-    set((state) => {
-      const currentDraft =
-        state.draftsByThreadKey[threadKey] ?? createChatDraftState();
-
-      return {
-        draftsByThreadKey: {
-          ...state.draftsByThreadKey,
-          [threadKey]: {
-            ...currentDraft,
-            doc: appendParagraphToDraftDoc(currentDraft.doc, text),
-            updatedAt: Temporal.Now.instant().epochMilliseconds,
-          },
-        },
-      };
-    }),
+    addToDraft(threadKey, (doc) => appendParagraphToDraftDoc(doc, text)),
   draftsByThreadKey: {},
-  filledTextByThreadKey: {},
-  fillDraft: (threadKey, doc) =>
+  filledTextsByThreadKey: {},
+  mountedComposers: [],
+  addPassage: (threadKey, passage) => {
+    addToDraft(threadKey, (doc) => appendPassageToDraftDoc(doc, passage));
+    const text = chatDraftDocPlainText(
+      appendPassageToDraftDoc(createEmptyChatDraftDoc(), passage),
+    );
     set((state) => ({
-      draftsByThreadKey: {
-        ...state.draftsByThreadKey,
-        [threadKey]: createChatDraftState({ doc }),
+      filledTextsByThreadKey: {
+        ...state.filledTextsByThreadKey,
+        [threadKey]: [
+          ...optionalReadonlyArray(
+            ownEntry(state.filledTextsByThreadKey, threadKey),
+          ),
+          text,
+        ],
       },
-      filledTextByThreadKey: {
-        ...state.filledTextByThreadKey,
-        [threadKey]: chatDraftDocPlainText(doc),
-      },
-    })),
+    }));
+  },
   getDraft: (threadKey) => get().draftsByThreadKey[threadKey] ?? null,
   insertInlineContent: (threadKey, content) =>
-    set((state) => {
-      const currentDraft =
-        state.draftsByThreadKey[threadKey] ?? createChatDraftState();
-
-      return {
-        draftsByThreadKey: {
-          ...state.draftsByThreadKey,
-          [threadKey]: {
-            ...currentDraft,
-            doc: appendInlineContentToDraftDoc(currentDraft.doc, content),
-            updatedAt: Temporal.Now.instant().epochMilliseconds,
-          },
-        },
-      };
-    }),
+    addToDraft(threadKey, (doc) => appendInlineContentToDraftDoc(doc, content)),
   insertMention: (threadKey, mention) =>
     get().insertInlineContent(threadKey, mentionContent(mention)),
   setDraft: (threadKey, draft) =>
@@ -379,6 +420,27 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     }),
 }));
 
+/** The thread's draft with the keystrokes its composers still hold: what any
+ *  change to a draft from outside its composer starts from. */
+export const readWholeChatDraft = (
+  threadKey: string,
+): ChatDraftState | null => {
+  flushComposers(threadKey);
+  return useChatDraftStore.getState().getDraft(threadKey);
+};
+
+const addToDraft = (
+  threadKey: string,
+  addTo: (doc: JSONContent) => JSONContent,
+): void => {
+  const currentDraft = readWholeChatDraft(threadKey) ?? createChatDraftState();
+  useChatDraftStore.getState().setDraft(threadKey, {
+    ...currentDraft,
+    doc: addTo(currentDraft.doc),
+    updatedAt: Temporal.Now.instant().epochMilliseconds,
+  });
+};
+
 export const readDraftMatters = (
   threadKey: string,
 ): readonly string[] | undefined =>
@@ -437,10 +499,18 @@ export const hasFileInChatDraft = (): boolean =>
 /** Whether any unsent draft holds words of the person's own: not only chips,
  *  files or what the app filled in. */
 export const hasTypedChatDraft = (): boolean => {
-  const { draftsByThreadKey, filledTextByThreadKey } =
+  flushComposers();
+  const { draftsByThreadKey, filledTextsByThreadKey } =
     useChatDraftStore.getState();
   return Object.entries(draftsByThreadKey).some(([threadKey, { doc }]) => {
-    const text = chatDraftDocPlainText(doc);
-    return text !== "" && text !== ownEntry(filledTextByThreadKey, threadKey);
+    // The longest first: one passage can be a part of another.
+    const filled = optionalReadonlyArray(
+      ownEntry(filledTextsByThreadKey, threadKey),
+    ).toSorted((left, right) => right.length - left.length);
+    let text = chatDraftDocPlainText(doc);
+    for (const passage of filled) {
+      text = text.replace(passage, "");
+    }
+    return text.trim() !== "";
   });
 };

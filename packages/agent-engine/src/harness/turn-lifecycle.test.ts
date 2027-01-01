@@ -47,7 +47,7 @@ const lifecycleWith = (
       events.push(event);
     }
   })();
-  return { lifecycle, events, done };
+  return { lifecycle, events, done, turn };
 };
 
 afterEach(() => {
@@ -453,5 +453,123 @@ describe("a harness that goes silent", () => {
       started,
       { type: "turn.completed", usage: null, boundary: null },
     ]);
+  });
+});
+
+describe("native session recovery", () => {
+  const started = (type: "fresh" | "resumed" | "forked" = "resumed") => {
+    const run = lifecycleWith(30_000);
+    run.lifecycle.emit({
+      type: "session.started",
+      sessionId: harnessSessionId("native"),
+      continuation: { type },
+    });
+    return run;
+  };
+
+  test.each([
+    "messages.12: all messages must have non-empty content except for the optional final assistant message",
+    "messages[3].content must not be empty",
+    "Invalid conversation history: missing tool result",
+    '{"error":{"code":"invalid_conversation_history","message":"The request was refused."}}',
+    "invalid_conversation_history",
+    "Failed to resolve authentication method",
+    'API Error: 400 {"error":{"type":"invalid_request_error","message":"messages.7.content: must not be empty"}}',
+  ])("drops a resumed session after %s", async (message) => {
+    const { lifecycle, turn, done, events } = started();
+    const failure = { type: "provider_error", code: "other", message } as const;
+    lifecycle.emit({ type: "turn.failed", failure });
+    await done;
+    await turn.release();
+    expect(events.at(-1)).toEqual({ type: "turn.failed", failure });
+    expect(turn.sessionLost()).toBe("session_not_saved");
+  });
+
+  test.each([
+    "tool.input must not be empty",
+    "Tool failed: messages[3].content must not be empty",
+    "messages.3.name must not be empty",
+    "Failed to resolve authentication method: 401 Unauthorized",
+    "Failed to resolve authentication method: access token expired",
+    "Missing API key",
+    "The provider mentioned invalid_conversation_history",
+    '{"error":{"code":"another_code","message":"It says invalid conversation history"}}',
+  ])("keeps a resumable session after %s", async (message) => {
+    const { lifecycle, turn, done } = started();
+    lifecycle.emit({
+      type: "turn.failed",
+      failure: { type: "provider_error", code: "other", message },
+    });
+    await done;
+    expect(turn.sessionLost()).toBeNull();
+  });
+
+  test("a fresh session has no cached authentication method to discard", async () => {
+    const { lifecycle, turn, done } = started("fresh");
+    lifecycle.emit({
+      type: "turn.failed",
+      failure: {
+        type: "provider_error",
+        code: "other",
+        message: "Failed to resolve authentication method",
+      },
+    });
+    await done;
+    expect(turn.sessionLost()).toBeNull();
+  });
+
+  test("a short restatement cannot replace a real streamed reply with a failure", async () => {
+    const { lifecycle, turn, done, events } = started();
+    lifecycle.emit({
+      type: "text.delta",
+      messageId: "m",
+      delta: "The CLI said: Context window is full.",
+    });
+    lifecycle.emit({
+      type: "text.completed",
+      messageId: "m",
+      text: "Context window is full.",
+    });
+    lifecycle.emit({ type: "turn.completed", boundary: null, usage: null });
+    await done;
+    expect(events.at(-1)?.type).toBe("turn.completed");
+    expect(turn.sessionLost()).toBeNull();
+  });
+
+  test("a stop takes precedence over a partially streamed notice", async () => {
+    const { lifecycle, turn, done, events } = started();
+    lifecycle.emit({
+      type: "text.delta",
+      messageId: "m",
+      delta: "Context window is full.",
+    });
+    lifecycle.emit({ type: "turn.interrupted" });
+    await done;
+    expect(events.at(-1)?.type).toBe("turn.interrupted");
+    expect(turn.sessionLost()).toBeNull();
+  });
+
+  test.each(
+    [
+      ["Context window is full.", " Try compacting the request."],
+      ["The CLI reported ", "Iteration limit reached."],
+      ["“Context window is full.”"],
+      ["Invalid conversation history"],
+      ["Failed to resolve authentication method"],
+      [`Context window is full. ${"A longer explanation. ".repeat(20)}`],
+    ].map((messages) => ({ messages })),
+  )("keeps real replies with $messages", async ({ messages }) => {
+    const { lifecycle, turn, done, events } = started();
+    for (const [index, text] of messages.entries()) {
+      lifecycle.emit({
+        type: "text.completed",
+        messageId: String(index),
+        text,
+      });
+    }
+    lifecycle.emit({ type: "turn.completed", boundary: null, usage: null });
+    await done;
+    expect(events.at(-1)?.type).toBe("turn.completed");
+    expect(turn.sessionLost()).toBeNull();
   });
 });

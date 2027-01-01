@@ -663,14 +663,16 @@
   },
   "devicePrivacy": {
     "appLock": "Lukusta biomeetria või pääsukoodiga",
-    "appLockHint": "Nõuab autentimist, kui naasete rakendusse stella pärast sellest lahkumist.",
+    "appLockHint": "Kui naasete rakendusse stella.",
+    "lockWith": "{method, select, face {Nõua Face ID-d} touch {Nõua Touch ID-d} passcode {Nõua pääsukoodi} fingerprint {Nõua sõrmejälge} other {Nõua ekraanilukku}}",
     "lockedHint": "Jätkamiseks autentige end.",
     "lockedTitle": "stella on lukustatud",
     "privacyBlur": "Hägusta rakenduste vahetajas",
     "privacyBlurHint": "Peidab teie toimikud ja vestlused multitegumtöö eelvaadetes.",
     "sectionTitle": "Seadme privaatsus",
     "unlock": "Ava lukustus",
-    "unlockReason": "Jätkamiseks avage rakendus stella."
+    "unlockReason": "Jätkamiseks avage rakendus stella.",
+    "verifyWith": "{method, select, face {Kinnitage oma isik Face ID-ga.} touch {Kinnitage oma isik Touch ID-ga.} passcode {Kinnitage oma isik pääsukoodiga.} fingerprint {Kinnitage oma isik sõrmejäljega.} other {Kinnitage oma isik telefoni ekraanilukuga.}}"
   },
   "document": {
     "appearance": {

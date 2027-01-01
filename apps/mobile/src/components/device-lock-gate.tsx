@@ -11,6 +11,7 @@ import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
 import { FlutedBrandBackdrop } from "@/components/fluted-brand-backdrop";
+import { useDeviceLockWords } from "@/components/use-device-lock-words";
 import { useSignOut } from "@/components/use-sign-out";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
@@ -45,6 +46,7 @@ type GateState = {
  */
 export const DeviceLockGate = () => {
   const t = useTranslations("devicePrivacy");
+  const lock = useDeviceLockWords();
   const settingsT = useTranslations("settings");
   const locale = useLocale();
   const { state } = useSession();
@@ -72,7 +74,7 @@ export const DeviceLockGate = () => {
       return;
     }
     setUnlocking(true);
-    const ok = await authenticateDevice(t("unlockReason"));
+    const ok = await authenticateDevice(lock.reason());
     setUnlocking(false);
     if (ok) {
       setGate({ signInId, status: "unlocked" });
@@ -199,7 +201,7 @@ export const DeviceLockGate = () => {
               {title.display}
             </Text>
             <Text className="text-center" variant="caption">
-              {t("lockedHint")}
+              {lock.hint}
             </Text>
           </View>
           <View className="w-full max-w-xs gap-3">

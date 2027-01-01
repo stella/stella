@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "BR_TJDFT",
   "key": "br-tjdft",
-  "parserVersion": 4,
+  "parserVersion": 5,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."
+    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography. A short word spaced beside other spaced words is read as one word."
   }
 }
