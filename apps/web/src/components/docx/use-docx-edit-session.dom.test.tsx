@@ -28,6 +28,8 @@ import { sha256Hex } from "@stll/sha256/browser";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
+import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
 import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
@@ -43,6 +45,7 @@ import {
   createTypingEditor,
 } from "./editor-snapshot.test-fixtures";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
+import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { isStorageFull } from "./use-edit-session.logic";
 
 registerDomEnvironment({
@@ -57,6 +60,7 @@ const { QueryClient, QueryClientProvider } =
 const {
   createBrowserHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterContextProvider,
 } = await import("@tanstack/react-router");
@@ -98,21 +102,49 @@ const {
 const { acceptedDirectly } =
   await import("./docx-draft-suggestions.test-fixtures");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
-const { useDocxEditSession, useDocxSessionFinish } =
-  await import("./use-docx-session-finish");
+const { useDocxEditSession } = await import("./use-docx-session-finish");
+const { useDocxSessionLeave } = await import("./use-docx-session-leave");
 const { useDocxUnlockTransition } =
   await import("./use-docx-unlock-transition");
 const { activeDraft } = await import("./use-edit-session.logic");
 const { createCopiedEditor } = await import("./unsaved-copy.test-fixtures");
 const { useEndedSession } = await import("./use-ended-session");
 
+/** The page's history, which asks before the tab closes. */
+const history = createBrowserHistory();
+const MATTER_PATH = "/workspaces/matter-fixture";
+const CONTACTS_PATH = "/contacts";
+/** A page with a frame of its own, which takes the side panel down. */
+const LAW_PATH = "/law";
+
+const createAppRouter = () => {
+  const rootRoute = createRootRoute();
+  const page = (path: string, appFrame: AppFrameScope) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path,
+      staticData: { appFrame },
+    });
+  return createRouter({
+    history,
+    routeTree: rootRoute.addChildren([
+      page(MATTER_PATH, APP_FRAME_SCOPE.member),
+      page(CONTACTS_PATH, APP_FRAME_SCOPE.member),
+      page(LAW_PATH, APP_FRAME_SCOPE.shell),
+      page(`${LAW_PATH}/statutes`, APP_FRAME_SCOPE.shell),
+    ]),
+  });
+};
+
+/** Where the document is open. */
+let shownOn: DocxEditorSurface = "inspector";
 afterEach(async () => {
   await act(async () => cleanup());
   globalThis.fetch = originalFetch;
   useReviewStore.setState({ sessions: {} });
+  shownOn = "inspector";
+  history.replace(MATTER_PATH);
 });
-/** The page's history, which asks before the tab closes. */
-const history = createBrowserHistory();
 afterAll(async () => {
   history.destroy();
   await unregisterDomEnvironment();
@@ -136,7 +168,10 @@ type EditSession = ReturnType<typeof useDocxEditSession> &
     ReturnType<typeof useDocxCheckpointAutosave>,
     "flushPendingChanges" | "handleChange" | "isClosing"
   > &
-  ReturnType<typeof useDocxSessionFinish>;
+  Pick<
+    ReturnType<typeof useDocxSessionLeave>,
+    "handleFinalize" | "leaveWithCopy"
+  >;
 
 /** The document's editor, which hands out its handle as the real one does. */
 const DocumentEditor = ({
@@ -160,6 +195,7 @@ const Editor = ({
   onSaved,
   sessionRef,
   setAutosaveStatus,
+  surface,
 }: {
   editor: SnapshotEditor | null;
   hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
@@ -168,6 +204,7 @@ const Editor = ({
   onSaved: ((fieldId: string) => void) | undefined;
   sessionRef: Ref<EditSession>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
+  surface: DocxEditorSurface;
 }) => {
   const editorRef = useRef<SnapshotEditor | null>(null);
   const sharepoint = useSharepointPushAfterPublish({
@@ -243,13 +280,19 @@ const Editor = ({
     setAutosaveStatus,
     timingSurface: "inspector",
   });
-  const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
+  const { handleFinalize, leaveWithCopy } = useDocxSessionLeave({
     finishAfterCheckpoints,
     collaboration: {
+      canEditCollaboratively: false,
       cancelCollaboration: () => undefined,
+      collaborationState: { status: "connecting", room: null },
+      hasUnsentText: false,
       isCollaborativeEditing: false,
       publishCollaborationVersion: async () => panic("Unexpected publication"),
+      requestCollaboration: () => panic("Unexpected collaboration request"),
     },
+    copySource: { buffer: undefined, shapesAllowed: undefined },
+    surface,
     editSession,
     editorRef,
     entityId: ENTITY_ID,
@@ -474,7 +517,7 @@ const mount = (
   });
   queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const onClose = mock(() => {});
-  const router = createRouter({ history, routeTree: createRootRoute() });
+  const router = createAppRouter();
   const leave = mock(async () => false);
   const sessionRef: { current: EditSession | null } = { current: null };
   const hostActionsRef: { current: DocxBrowserEditorActions | null } = {
@@ -504,6 +547,7 @@ const mount = (
                 setAutosaveStatus={(status) => {
                   autosaveStatuses.push(status);
                 }}
+                surface={shownOn}
               />
             </RouterContextProvider>
           </FormattingProvider>
@@ -557,6 +601,7 @@ const mount = (
     onClose,
     page,
     queryClient,
+    router,
     opened,
     holdFinalizeAnswer,
   };
@@ -1284,6 +1329,104 @@ test("closing the document finishes its session only when it holds nothing unsav
   typedInto.server.page.unmount();
   await settled(typedInto.server);
   expect(typedInto.server.finalizedRequests).toHaveLength(0);
+});
+
+describe("going on to another page from a document in the side panel", () => {
+  const goTo = async ({ router }: LateEditor["server"], to: string) => {
+    await act(async () => await router.navigate({ to }));
+  };
+  /** Goes on without waiting for the page to arrive. */
+  const setOff = async ({ router }: LateEditor["server"], to: string) =>
+    await act(async () => ({ arrived: router.navigate({ to }) }));
+
+  test("stores what was just typed before a page with a frame of its own", async () => {
+    const { sentTexts, server, type } = await openLateEditor();
+    type(LATE);
+    await goTo(server, LAW_PATH);
+
+    expect(await sentTexts()).toEqual([LATE]);
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(history.location.pathname).toBe(LAW_PATH);
+    expect(hasUnsavedWork()).toBe(false);
+  });
+
+  test("waits there until the version is saved", async () => {
+    const { server, type } = await openLateEditor();
+    const finalize = server.holdFinalizeAnswer();
+    type(LATE);
+    const { arrived } = await setOff(server, LAW_PATH);
+    await act(async () => await finalize.sent());
+    expect(history.location.pathname).toBe(MATTER_PATH);
+
+    await act(async () => {
+      finalize.answer();
+      await arrived;
+    });
+    expect(history.location.pathname).toBe(LAW_PATH);
+  });
+
+  test("waits for the same save when the person goes on twice", async () => {
+    const { server, type } = await openLateEditor();
+    const finalize = server.holdFinalizeAnswer();
+    type(LATE);
+    const first = await setOff(server, LAW_PATH);
+    await act(async () => await finalize.sent());
+    const second = await setOff(server, `${LAW_PATH}/statutes`);
+    expect(history.location.pathname).toBe(MATTER_PATH);
+
+    await act(async () => {
+      finalize.answer();
+      await Promise.all([first.arrived, second.arrived]);
+    });
+    expect(history.location.pathname).toBe(`${LAW_PATH}/statutes`);
+    expect(server.finalizedRequests).toHaveLength(1);
+  });
+
+  test("stays and says so when the text cannot be stored", async () => {
+    const { server, session, type } = await openLateEditor();
+    type(LATE);
+    server.checkpointAnswers.push(
+      ...Array.from({ length: 6 }, () => new TypeError("connection reset")),
+    );
+    await goTo(server, LAW_PATH);
+
+    expect(history.location.pathname).toBe(MATTER_PATH);
+    expect(server.finalizedRequests).toHaveLength(0);
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(session().state.status).toBe("editing");
+    expect(hasUnsavedWork()).toBe(true);
+  });
+
+  test("goes at once when nothing was typed", async () => {
+    const { server } = await openLateEditor();
+    await goTo(server, LAW_PATH);
+
+    expect(history.location.pathname).toBe(LAW_PATH);
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  });
+
+  test("sends nothing for a page that keeps the panel", async () => {
+    const { server, session, type } = await openLateEditor();
+    type(LATE);
+    await goTo(server, CONTACTS_PATH);
+
+    expect(history.location.pathname).toBe(CONTACTS_PATH);
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+    expect(session().state.status).toBe("editing");
+  });
+
+  test("leaves a document on its own page to that page", async () => {
+    shownOn = "fullView";
+    const { server, type } = await openLateEditor();
+    type(LATE);
+    await goTo(server, LAW_PATH);
+
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  });
 });
 
 test("hiding the page checkpoints typing the editor has not told of", async () => {

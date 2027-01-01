@@ -167,12 +167,12 @@ type UnsavedWorkGuard =
   // Blocks in-app navigation when `shouldBlockNavigation` resolves true;
   // the caller settles the work itself, with no resolver dialog. It is not told
   // the destination, because navigations that overlap share its answer.
-  | {
+  | ({
       guard: "decide-navigation";
       leavesWork?: LeavesWork;
       onSessionChange: SettleForSession;
       shouldBlockNavigation: SettleWork;
-    };
+    } & LateReports);
 
 type UseUnsavedWorkOptions = UnsavedWorkGuard & {
   surface: UnsavedWorkSurface;
@@ -215,11 +215,12 @@ export const useLeaveQuestion = () => {
 /**
  * Navigations that overlap share one settlement and its answer. Refusing the
  * later one instead would roll the browser's history back under the first.
+ * Work saved on the way is no longer unsaved, and its settlement still runs.
  */
 const createSharedSettlement = () => {
   let inFlight: Promise<boolean> | undefined;
 
-  return (settleWork: SettleWork): SettleWork => {
+  return (settleWork: SettleWork, isUnsaved: ReadDirty): SettleWork => {
     const settle = async () => {
       try {
         return await settleWork();
@@ -228,24 +229,19 @@ const createSharedSettlement = () => {
       }
     };
     return async () => {
+      if (inFlight === undefined && !isUnsaved()) {
+        return false;
+      }
       inFlight ??= settle();
       return await inFlight;
     };
   };
 };
 
-/** The editor's own late reports, for the guards that take them. */
-const lateReportsOf = (
-  options: UseUnsavedWorkOptions,
-): ReadDirty | undefined =>
-  options.guard === "unload" || options.guard === "confirm-navigation"
-    ? options.isDirtyNow
-    : undefined;
-
 type ShouldBlockForOptions = {
   isDirtyNow: ReadDirty;
   options: UseUnsavedWorkOptions;
-  shareSettlement: (settleWork: SettleWork) => SettleWork;
+  shareSettlement: ReturnType<typeof createSharedSettlement>;
 };
 
 const shouldBlockFor = ({
@@ -264,8 +260,11 @@ const shouldBlockFor = ({
         (shouldBlockNavigation?.() ?? true);
     }
     case "decide-navigation": {
-      const { leavesWork } = options;
-      const settle = shareSettlement(options.shouldBlockNavigation);
+      const { isDirty, leavesWork } = options;
+      const settle = shareSettlement(
+        options.shouldBlockNavigation,
+        () => isDirty || isDirtyNow(),
+      );
       return async (move) =>
         leavesWork?.(move) === false ? false : await settle();
     }
@@ -364,10 +363,10 @@ export const useUnsavedWork = (
     return registerUnsavedWork();
   }, [isDirty]);
 
-  const reportsLate = lateReportsOf(options) !== undefined;
+  const reportsLate = options.isDirtyNow !== undefined;
   const [readLateReport] = useState(createLateReportReader);
   const isDirtyNow = useLatestCallback(() =>
-    readLateReport(lateReportsOf(options)),
+    readLateReport(options.isDirtyNow),
   );
   useExternalSyncEffect(() => {
     if (!reportsLate) {

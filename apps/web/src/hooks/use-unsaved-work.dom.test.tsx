@@ -107,6 +107,59 @@ test("a navigation after a blocked one settles the work again", async () => {
   expect(history.location.pathname).toBe("/first");
 });
 
+test("an edit the editor has not reported yet is settled on the way out, and one way out waits for another", async () => {
+  let edited = false;
+  const settled = Promise.withResolvers<boolean>();
+  const settle = mock(async () => {
+    edited = false;
+    return await settled.promise;
+  });
+  const Editor = () => {
+    useUnsavedWork({
+      surface: "docx-edit-session",
+      guard: "decide-navigation",
+      isDirty: false,
+      isDirtyNow: () => edited,
+      leavesWork: ({ next }) => next.pathname !== "/editor",
+      onSessionChange: { type: "covered" },
+      shouldBlockNavigation: settle,
+    });
+    return null;
+  };
+  const history = await renderAt(Editor);
+  edited = true;
+  await act(async () => history.push("/editor?line=2"));
+  expect(history.location.href).toBe("/editor?line=2");
+  expect(settle).not.toHaveBeenCalled();
+
+  await act(async () => history.push("/first"));
+  await act(async () => history.push("/second"));
+  expect(history.location.pathname).toBe("/editor");
+
+  await act(async () => settled.resolve(false));
+  expect(history.location.pathname).toBe("/second");
+  expect(settle).toHaveBeenCalledTimes(1);
+});
+
+test("an editor with nothing to settle is left at once", async () => {
+  const settle = mock(async () => true);
+  const Editor = () => {
+    useUnsavedWork({
+      surface: "docx-edit-session",
+      guard: "decide-navigation",
+      isDirty: false,
+      isDirtyNow: () => false,
+      onSessionChange: { type: "covered" },
+      shouldBlockNavigation: settle,
+    });
+    return null;
+  };
+  const history = await renderAt(Editor);
+  await act(async () => history.push("/first"));
+  expect(history.location.pathname).toBe("/first");
+  expect(settle).not.toHaveBeenCalled();
+});
+
 const STAY = "Stay";
 const LEAVE = "Leave";
 const isAsked = () => screen.queryByRole("button") !== null;
