@@ -3,8 +3,9 @@ name: Release staging lease
 # A release proof leases staging for longer than it usually needs. Once the
 # proof is over, this hands back the leases that attempt took, and only those:
 # staging stays on while anybody else holds one. It is a separate workflow so
-# that waiting for it never delays what follows the proof. Every failure here
-# is a warning, because the leases still end at their expiry.
+# that waiting for it never delays what follows the proof. A lease that could
+# not be handed back fails this run, which is no part of the proof, and is
+# reported by scheduled-run-alerts.yml; the lease still ends at its expiry.
 on:
   workflow_run:
     workflows: [Deploy main to staging]

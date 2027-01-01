@@ -12,16 +12,21 @@ set -euo pipefail
 case "$*" in
   *"/dispatches"*)
     echo "$GH_TOKEN $*" >> "$FAKE_ROOT/log"
-    [[ "$FAKE_DISPATCH" == ok ]] ;;
-  *"/artifacts"*) printf '%s' "$FAKE_ARTIFACTS" ;;
+    [[ "$*" != *"inputs[run_id]=$FAKE_FAIL" ]] ;;
+  *"/artifacts"*)
+    [[ "$FAKE_FAIL" != artifacts ]] || exit 1
+    printf '%s' "$FAKE_ARTIFACTS" ;;
   "run download"*)
     while (($#)); do
       case "$1" in --name) name="$2" ;; --dir) dir="$2" ;; esac
       shift
     done
+    [[ "$FAKE_FAIL" != "$name" ]] || exit 1
     mkdir -p "$dir"
     cp "$FAKE_ROOT/$name" "$dir/staging-lease-runs" ;;
-  api*) echo "$FAKE_ATTEMPT" ;;
+  api*)
+    [[ "$FAKE_FAIL" != attempt ]] || exit 1
+    echo "$FAKE_ATTEMPT" ;;
   *) echo "unexpected request: $*" >&2; exit 99 ;;
 esac
 `;
@@ -45,11 +50,12 @@ const ALL = "staging-lease-runs-wake-1\nstaging-lease-runs-proof-1";
 const release = async ({
   artifacts = ALL,
   attempt = "1",
-  dispatch = "ok",
+  fail = "nothing",
 }: {
   artifacts?: string;
   attempt?: string;
-  dispatch?: string;
+  /** The one request that fails: attempt, artifacts, a record or a run id. */
+  fail?: string;
 }) => {
   const log = path.join(root, "log");
   await writeFile(log, "");
@@ -59,7 +65,7 @@ const release = async ({
       FAKE_ROOT: root,
       FAKE_ARTIFACTS: artifacts,
       FAKE_ATTEMPT: attempt,
-      FAKE_DISPATCH: dispatch,
+      FAKE_FAIL: fail,
       GH_RETRY_SCRIPT: path.join(root, "gh-retry.sh"),
       GH_TOKEN: "repo-token",
       STAGING_POWER_TOKEN: "power-token",
@@ -105,13 +111,33 @@ describe("staging lease release", () => {
     expect(requests).toEqual([]);
   });
 
-  test("a failed release is a warning", async () => {
-    const { status, output } = await release({ dispatch: "fail" });
-    expect(status).toBe(0);
+  test("a failed release fails the run after the other leases were released", async () => {
+    const { status, output, requests } = await release({ fail: "11" });
+    expect(status).toBe(1);
+    expect(output).toContain("::error::Releasing the staging lease of run 11");
+    expect(requests).toHaveLength(3);
     expect(output).toContain(
-      "::warning::Releasing the staging lease of run 11",
+      "Requested the release of the staging lease of run 13",
     );
   });
+
+  test("an unreadable record fails the run after the readable one was released", async () => {
+    const { status, requests } = await release({
+      fail: "staging-lease-runs-wake-1",
+    });
+    expect(status).toBe(1);
+    expect(requests).toHaveLength(2);
+  });
+
+  test.each(["attempt", "artifacts"])(
+    "a failed read of the %s fails the run and releases nothing",
+    async (fail) => {
+      const { status, output, requests } = await release({ fail });
+      expect(status).toBe(1);
+      expect(output).toContain("end at their expiry");
+      expect(requests).toEqual([]);
+    },
+  );
 
   test("both lease-taking jobs record their runs per attempt", async () => {
     const proof = await readFile(
