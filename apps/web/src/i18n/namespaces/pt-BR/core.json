@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Login com SSO obrigatório",
       "throughAnother": "Para abrir outra organização, entre por meio dela."
     },
+    "stepReady": "A página que você queria abrir está pronta.",
     "twoFactor": {
       "pageNotice": "Seu escritório pede uma segunda etapa ao entrar.",
       "setUp": "Configurar autenticação em dois fatores",

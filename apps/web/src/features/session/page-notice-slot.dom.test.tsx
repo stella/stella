@@ -22,6 +22,7 @@ const KINDS = {
   held: "Another organization is open",
   sso: "Sign in through your organization",
   twoFactor: "Set up the second step",
+  step: "No connection",
 } as const satisfies Record<NoticeKind, string>;
 
 const CASES = Object.entries(KINDS).flatMap(([kind, title]) => [

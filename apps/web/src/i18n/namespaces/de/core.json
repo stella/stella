@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "SSO-Anmeldung erforderlich",
       "throughAnother": "Um eine andere Organisation zu öffnen, melden Sie sich über diese an."
     },
+    "stepReady": "Die Seite, die Sie öffnen wollten, ist bereit.",
     "twoFactor": {
       "pageNotice": "Ihre Kanzlei verlangt einen zweiten Schritt bei der Anmeldung.",
       "setUp": "Zwei-Faktor-Authentifizierung einrichten",

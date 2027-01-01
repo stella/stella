@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Wymagane logowanie SSO",
       "throughAnother": "Aby otworzyć inną organizację, zaloguj się za jej pośrednictwem."
     },
+    "stepReady": "Strona, którą chcesz otworzyć, jest gotowa.",
     "twoFactor": {
       "pageNotice": "Twoja organizacja wymaga drugiego kroku przy logowaniu.",
       "setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",

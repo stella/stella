@@ -12,6 +12,7 @@ import {
   markAuthBootstrapQueryOwner,
 } from "@/lib/account/auth-query-owner";
 import { stashDesktopAccountLink } from "@/lib/account/desktop-account-link-stash";
+import { waitForAnswer } from "@/lib/account/step-wait";
 import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
@@ -41,6 +42,19 @@ type ProtectedRouteArgs = {
   context: { queryClient: QueryClient };
   location: { hash: string; pathname: string; searchStr: string };
 };
+
+type ProtectedStepArgs = ProtectedRouteArgs & {
+  abortController: AbortController;
+  /** "stay" for a member who is inside already; a preload has its own. */
+  cause: "enter" | "preload" | "stay";
+};
+
+/** A member who moves on inside keeps the open page until the checks answer. */
+export const guardProtectedStep = async (args: ProtectedStepArgs) =>
+  await waitForAnswer(
+    async () => await loadProtectedContext(args),
+    args.cause === "stay" ? args.abortController.signal : undefined,
+  );
 
 /**
  * `_protected`'s `beforeLoad`: sends a visitor without a session to sign in,

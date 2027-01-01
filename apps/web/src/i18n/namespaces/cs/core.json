@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Vyžadováno přihlášení přes SSO",
       "throughAnother": "Pokud chcete otevřít jinou organizaci, přihlaste se přes ni."
     },
+    "stepReady": "Stránka, kterou chcete otevřít, je připravená.",
     "twoFactor": {
       "pageNotice": "Vaše organizace vyžaduje při přihlášení ještě jeden krok.",
       "setUp": "Nastavit dvoufaktorové ověřování",

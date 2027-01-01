@@ -169,6 +169,7 @@ export function getRouter() {
     const keepPage = async () => {
       const check = await import("@/lib/account/page-leave-check");
       check.keepPageOnceSignedOut(router.history, queryClient);
+      check.askAgainAfterWait(router, queryClient);
     };
     detached(keepPage(), "router.keep-page");
     endPageHoldOnNavigation(router);

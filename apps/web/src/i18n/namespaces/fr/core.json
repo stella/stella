@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Connexion SSO requise",
       "throughAnother": "Pour ouvrir une autre organisation, connectez-vous via celle-ci."
     },
+    "stepReady": "La page que vous vouliez ouvrir est prête.",
     "twoFactor": {
       "pageNotice": "Votre cabinet demande une deuxième étape de connexion.",
       "setUp": "Configurer l'authentification à deux facteurs",

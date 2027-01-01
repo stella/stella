@@ -1154,6 +1154,7 @@
       "signInRequiredTitle": "Se requiere inicio de sesión con SSO",
       "throughAnother": "Para abrir otra organización, inicia sesión a través de ella."
     },
+    "stepReady": "La página que querías abrir está lista.",
     "twoFactor": {
       "pageNotice": "Tu despacho pide un segundo paso al iniciar sesión.",
       "setUp": "Configurar la autenticación en dos pasos",

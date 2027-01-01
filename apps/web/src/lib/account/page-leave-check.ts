@@ -1,11 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { RouterHistory } from "@tanstack/react-router";
+import type {
+  HistoryLocation,
+  ParsedLocation,
+  RouterHistory,
+} from "@tanstack/react-router";
 import { Result } from "better-result";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { Temporal } from "@stll/time";
 
 import { isWorkHeld } from "@/hooks/open-work-flag";
+import { connectOpenPage } from "@/lib/account/held-step";
 import {
   isDocumentEnding,
   isPageHeld,
@@ -89,6 +94,67 @@ export const keepPageOnceSignedOut = (
       asking ??= isMemberGone();
       // The last of several moves counts.
       return (await asking) || move !== lastMove;
+    },
+  });
+};
+
+const pageOf = ({ pathname, searchStr }: ParsedLocation) =>
+  `${pathname}${searchStr}`;
+
+const inHistory = (location: ParsedLocation): HistoryLocation => ({
+  hash: location.hash === "" ? "" : `#${location.hash}`,
+  href: location.href,
+  pathname: location.pathname,
+  search: location.searchStr,
+  state: location.state,
+});
+
+/** A guard's answer: true keeps the page. The router types it as `any`. */
+type PageGuard = {
+  blockerFn: (step: {
+    action: "PUSH";
+    currentLocation: HistoryLocation;
+    nextLocation: HistoryLocation;
+  }) => Promise<boolean> | boolean;
+};
+
+/** What of the router tells where a step leads, and from where. */
+type StepRouter = {
+  history: { _getBlockers: () => readonly PageGuard[] };
+  latestLocation: ParsedLocation;
+  state: { resolvedLocation?: ParsedLocation | undefined };
+};
+
+/** Lets a step that waited ask the page again before it takes it away: the
+ *  router itself asks only as the step begins. */
+export const askAgainAfterWait = (
+  router: StepRouter,
+  queryClient: QueryClient,
+): void => {
+  connectOpenPage({
+    // Also when only the search changes: an editor may live in a part of the
+    // page that the search opens. The editors' own guards then decide.
+    isLeft: () =>
+      router.state.resolvedLocation === undefined ||
+      pageOf(router.state.resolvedLocation) !== pageOf(router.latestLocation),
+    holdsWork: () => isWorkHeld(queryClient),
+    askToLeave: async () => {
+      const shown = router.state.resolvedLocation;
+      if (shown === undefined) {
+        return true;
+      }
+      const nextLocation = inHistory(router.latestLocation);
+      for (const { blockerFn } of router.history._getBlockers()) {
+        const isKept = await blockerFn({
+          action: "PUSH",
+          currentLocation: inHistory(shown),
+          nextLocation,
+        });
+        if (isKept) {
+          return false;
+        }
+      }
+      return true;
     },
   });
 };

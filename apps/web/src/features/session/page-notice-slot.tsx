@@ -8,9 +8,14 @@ import {
   useDialogNoticePlace,
   useDialogNoticeTarget,
 } from "@stll/ui/dialog-context";
+import { useMountEffect } from "@stll/ui/effects";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
-import { type PageNotice, pageNotices } from "@/lib/account/page-notices";
+import {
+  offerNoticePlace,
+  type PageNotice,
+  pageNotices,
+} from "@/lib/account/page-notices";
 
 import { NoticeContent } from "./page-notice-content";
 
@@ -20,8 +25,10 @@ export const PageNoticeSlot = ({
 }: {
   children?: ReactElement | undefined;
 }) => {
-  const { expired, held, sso, twoFactor, heldBusy } = useStore(pageNotices);
-  const notice = expired ?? held ?? sso ?? twoFactor;
+  useMountEffect(offerNoticePlace);
+  const { expired, held, sso, step, twoFactor, heldBusy } =
+    useStore(pageNotices);
+  const notice = expired ?? held ?? sso ?? step ?? twoFactor;
   if (!notice) {
     return children ?? null;
   }
