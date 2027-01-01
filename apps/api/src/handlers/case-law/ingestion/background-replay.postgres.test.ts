@@ -20,6 +20,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -909,6 +910,10 @@ if (!databaseUrl || !enabled) {
         .update(caseLawDecisions)
         .set({ sourceRawS3Key: legacyKey })
         .where(eq(caseLawDecisions.id, id));
+      const logged: object[] = [];
+      const onPreview = (_decisionId: string, record: object) => {
+        logged.push(record);
+      };
       const fake = startReplayFixtureStorage();
       try {
         await withSlots({
@@ -917,13 +922,23 @@ if (!databaseUrl || !enabled) {
               fixture: state,
               slot,
               maxRows: 1,
-              canonical: canonicalReplay(),
+              canonical: { ...canonicalReplay(), onPreview },
             });
             expect(first).toMatchObject({
               attempted: 1,
               applied: 0,
               errors: 1,
             });
+            // The legacy key names no digest, so the write says it read a
+            // payload nothing could compare.
+            const unnamedPayloadsLogged = {
+              event: "case_law.replay.unnamed_payloads",
+              sourceId: state.source.id,
+              decisionId: id,
+              targetParserVersion: 2,
+              unnamedPayloads: { packed: 0, other: 1 },
+            };
+            expect(logged).toEqual([unnamedPayloadsLogged]);
             expect(
               (
                 await db
@@ -961,7 +976,7 @@ if (!databaseUrl || !enabled) {
                 fixture: state,
                 slot,
                 maxRows: 1,
-                canonical: canonicalReplay(),
+                canonical: { ...canonicalReplay(), onPreview },
               }),
             ).toMatchObject({
               attempted: 1,
@@ -969,6 +984,8 @@ if (!databaseUrl || !enabled) {
               applied: 0,
               blocked: 0,
             });
+            // The canonical key names its payload: nothing to add.
+            expect(logged).toEqual([unnamedPayloadsLogged]);
             expect(
               (
                 await db
@@ -1130,6 +1147,7 @@ if (!databaseUrl || !enabled) {
         const rawKey =
           before.find(({ id }) => id === refusedId)?.sourceRawS3Key ??
           panic("Expected the fixture's raw key");
+        const mismatch = `${rawKey} holds bytes of SHA-256 ${sha256Hex("<html>stored fixture")}, not the ones its key names`;
         const fake = startReplayFixtureStorage();
         try {
           await withSlots({
@@ -1155,7 +1173,7 @@ if (!databaseUrl || !enabled) {
                   outcomes: expect.objectContaining({
                     [REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH]: 1,
                   }),
-                  payloadMismatches: [expect.stringContaining(rawKey)],
+                  payloadMismatches: [mismatch],
                 }),
               ]);
               expect(await decisions()).toEqual(before);
@@ -1186,9 +1204,7 @@ if (!databaseUrl || !enabled) {
                   {
                     decisionId: refusedId,
                     reason: "raw-fidelity-lost",
-                    detail: expect.stringContaining(
-                      `${REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH}: ${rawKey}`,
-                    ),
+                    detail: `${REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH}: ${mismatch}`,
                   },
                 ]);
               }

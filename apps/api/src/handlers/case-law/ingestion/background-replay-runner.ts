@@ -33,7 +33,10 @@ import {
 import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 
 import { getAdapter } from "./adapters/adapter-registry";
-import type { BackgroundReplayDependencies } from "./background-replay";
+import type {
+  BackgroundReplayBatch,
+  BackgroundReplayDependencies,
+} from "./background-replay";
 import type { createBackgroundReplayStore } from "./background-replay-store";
 import {
   guardRetainedFailureEvidenceCorpusDb,
@@ -89,7 +92,7 @@ type BackgroundReplayRunnerOptions = {
  */
 const readEachObjectOnce = (read: StoredRawResultReader) => {
   const seen = new Map<string, Awaited<ReturnType<StoredRawResultReader>>>();
-  const readOnce: StoredRawResultReader = async (key) => {
+  const readStoredRawOnce: StoredRawResultReader = async (key) => {
     const cached = seen.get(key);
     if (cached !== undefined) {
       return cached;
@@ -100,7 +103,7 @@ const readEachObjectOnce = (read: StoredRawResultReader) => {
     }
     return result;
   };
-  return { read: readOnce, release: () => seen.clear() };
+  return { readStoredRawOnce, release: () => seen.clear() };
 };
 
 const readBackgroundStoredRaw = async (
@@ -174,6 +177,30 @@ const payloadChecksOf = ({ problems, unnamedPayloads }: ReplayRunReport) => ({
     outcome === REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH ? [detail] : [],
   ),
 });
+
+type ReportedWriteOptions = Pick<BackgroundReplayRunnerOptions, "log"> & {
+  batch: BackgroundReplayBatch;
+  report: ReplayRunReport;
+};
+
+/** A write's report; the log says how many payloads it could not compare. */
+const reportedWrite = ({
+  log,
+  batch,
+  report,
+}: ReportedWriteOptions): ReplayRunReport => {
+  const { unnamedPayloads } = report;
+  if (Object.values(unnamedPayloads).some((count) => count > 0)) {
+    log({
+      event: "case_law.replay.unnamed_payloads",
+      sourceId: batch.source.id,
+      decisionId: batch.decisionId,
+      targetParserVersion: batch.targetParserVersion,
+      unnamedPayloads,
+    });
+  }
+  return report;
+};
 
 // The runner always forwards its own (possibly absent) signal.
 type ForwardedReplaySignal = {
@@ -476,7 +503,7 @@ export const createBackgroundReplayRunner = ({
         decisionId: row.id,
         generation: row.rawKey,
       });
-      const objects = readEachObjectOnce(
+      const { readStoredRawOnce, release } = readEachObjectOnce(
         readStoredRaw === undefined
           ? async (key) => await readBackgroundStoredRaw(owner, key, signal)
           : storedRawResultReader(readStoredRaw),
@@ -496,7 +523,7 @@ export const createBackgroundReplayRunner = ({
           scope: { type: "decision", decisionId: batch.decisionId } as const,
           bound: { type: "at-most", limit: 1 } as const,
           pageSize: 1,
-          readStoredRawResult: objects.read,
+          readStoredRawResult: readStoredRawOnce,
           expectedRawS3Key,
           rejectionPolicy: REPLAY_REJECTION_POLICY.REPORT,
           // Only a source in dry-run reads the preview's parts back: the
@@ -555,10 +582,10 @@ export const createBackgroundReplayRunner = ({
         if (replayed.type !== "ran") {
           return panic("Reserved replay decision could not be applied");
         }
-        return replayed.report;
+        return reportedWrite({ log, batch, report: replayed.report });
       } finally {
         // Thrown, aborted or returned: the row's bytes go with its call.
-        objects.release();
+        release();
       }
     },
     replayFailureEvidence: createRetainedEvidenceReplay({

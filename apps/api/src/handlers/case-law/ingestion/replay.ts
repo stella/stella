@@ -1797,12 +1797,14 @@ const emptyRejectionCounts = (): Record<StoredRawReparseRejection, number> => ({
 
 /**
  * Whether a run left work an operator has to see to: it halted, held a row
- * for its citations or until a complete observation, left a row standing
- * unwritten, or did not visit a decision it was named. A row taken down
- * before its write is finished.
+ * for its citations or until a complete observation, refused a stored payload
+ * that is not the one its key names, left a row standing unwritten, or did
+ * not visit a decision it was named. A row taken down before its write is
+ * finished.
  */
 export const replayLeftWork = (report: ReplayRunReport): boolean =>
   report.haltReason !== null ||
+  report.outcomes[REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH] > 0 ||
   report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] > 0 ||
   report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE] > 0 ||
   report.unwritten[REPLAY_UNWRITTEN.STANDING] > 0 ||
