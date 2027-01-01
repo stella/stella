@@ -17,6 +17,7 @@ import {
   ruleOptions,
   scopeMatches,
 } from "../../scripts/oxlint-config-scopes.ts";
+import { expectEquivalentFix } from "./fixer-runtime.ts";
 import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 const plugin = "prefer-bun-native";
@@ -483,4 +484,19 @@ test("Docker provider enrollment follows its required Unix fetch transport owner
   for (const call of calls) {
     expect(hasRequiredUnixSocket(fetchOptionsObject(call))).toBe(true);
   }
+});
+
+test("emitted Buffer methods preserve padding, alphabet and producer evaluation", async () => {
+  await expectEquivalentFix("no-buffer-string-encoding", {
+    source: [
+      "let reads = 0;",
+      "function read() { reads++; return [251, 255]; }",
+      'const hex = Buffer.from(read()).toString("hex");',
+      'const base64 = Buffer.from(read()).toString("base64");',
+      'const url = Buffer.from(read()).toString("base64url");',
+      "export default { hex, base64, url, reads };",
+    ].join("\n"),
+    expected: { hex: "fbff", base64: "+/8=", url: "-_8", reads: 3 },
+    options: { plugin },
+  });
 });

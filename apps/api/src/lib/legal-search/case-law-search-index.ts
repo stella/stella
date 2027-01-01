@@ -589,7 +589,6 @@ export const backfillSearchIndex = async (
         .limit(staleLimit);
 
     const updated = staleCandidates(
-      // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column-to-column comparison evaluated in Postgres; no JS Date is bound
       gt(publishedCaseLawDecisions.updatedAt, caseLawSearchDocuments.updatedAt),
     );
     const missingPreview = staleCandidates(

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { expectEquivalentFix } from "./fixer-runtime.ts";
 import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 test("rejects prefix chain unions for identifiers instance roots and nested branches", async () => {
@@ -75,4 +76,29 @@ test("keeps unsafe assertion and intervening-comment rewrites unchanged", async 
       await runSingleRule("no-awaited-builder-union", source, { fix: true }),
     ).toEqual({ lines: [2], source });
   }
+});
+
+test("branchwise awaits preserve branch selection, thenable observations and rejection", async () => {
+  await expectEquivalentFix("no-awaited-builder-union", {
+    source: [
+      "async function run(lock, paged, reject) {",
+      "  const log = [];",
+      "  const query = {",
+      "    limit(n) { log.push(n); return this; },",
+      "    then(ok, fail) { log.push('then'); reject ? fail('refused') : ok('rows'); },",
+      "  };",
+      "  try {",
+      "    const rows = await (lock ? (paged ? query.limit(1) : query) : query);",
+      "    log.push(rows);",
+      "  } catch (reason) { log.push(reason); }",
+      "  return log;",
+      "}",
+      "export default await Promise.all([run(true, true, false), run(false, true, false), run(true, false, true)]);",
+    ].join("\n"),
+    expected: [
+      [1, "then", "rows"],
+      ["then", "rows"],
+      ["then", "refused"],
+    ],
+  });
 });

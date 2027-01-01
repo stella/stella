@@ -420,6 +420,7 @@
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/legislation-window-readers.test.ts": ["**"],
     "scripts/lint-astro-templates.test.ts": ["**"],
+    "scripts/lint-quality.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
     "scripts/load-verdict-tables.test.ts": ["**"],
     "scripts/local-readiness-curl.test.ts": ["**"],

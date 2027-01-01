@@ -258,7 +258,6 @@ export const useInspectorFind = ({
     highlightRegistry()?.delete(activeHighlightName);
   }, [activeHighlightName, allHighlightName]);
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const closeFind = useCallback(() => {
     clearFind();
     setFindState(FIND_CLOSED);

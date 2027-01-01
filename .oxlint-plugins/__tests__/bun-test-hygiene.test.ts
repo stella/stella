@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import path from "node:path";
 
 import config from "../../oxlint.config.ts";
-import { lintSingleRule } from "./lint-single-rule.ts";
+import { lintRuleAcrossFiles, lintSingleRule } from "./lint-single-rule.ts";
 
 const plugin = "bun-test-hygiene";
 const rule = "require-module-mock-reset";
@@ -302,11 +302,34 @@ test("reports screen bound from Testing Library by import or dynamic import", as
         'const { screen: other } = await import("@testing-library/dom");',
         'const { render: r } = await import("@testing-library/react");',
         'const { screen: unrelated } = await import("./local");',
+        'import type { screen as ScreenType } from "@testing-library/react";',
         "void [render, screen, other, r, unrelated];",
       ].join("\n"),
       { plugin },
     ),
   ).toEqual([1, 2]);
+});
+
+test("resolves Testing Library screen through namespace bindings and aliases", async () => {
+  expect(
+    await lintSingleRule(
+      "no-global-testing-library-screen",
+      [
+        'import * as rtl from "@testing-library/react";',
+        "const library = rtl;",
+        'rtl.screen.getByRole("button");',
+        'library["screen"].getByText("name");',
+        "const {screen: bound} = library;",
+        "function local(rtl) { return rtl.screen; }",
+        'const dynamic = await import("@testing-library/dom");',
+        "dynamic.screen;",
+        "rtl.render(null).screen;",
+        'let query; ({screen: query} = await import("@testing-library/react"));',
+        'const screen = "render"; const {[screen]: render} = rtl;',
+      ].join("\n"),
+      { plugin },
+    ),
+  ).toEqual([3, 4, 5, 8, 10]);
 });
 
 test("accepts queries through the render result and a screen bound elsewhere", async () => {
@@ -413,4 +436,19 @@ test("every security suite is linted with the strict no-disabled-tests rule", as
         !Bun.deepEquals(optionsOf(file), needsPostgres(file) ? gated : strict),
     ),
   ).toEqual([]);
+});
+
+test("titles belong to one file when a visitor is reused", async () => {
+  const title = 'test("same title", () => {});';
+  const single = `import { test } from "bun:test";\n${title}`;
+  expect(
+    await lintRuleAcrossFiles(
+      "no-identical-title",
+      {
+        "a.test.ts": single,
+        "b.test.ts": `${single}\n${title}`,
+      },
+      { plugin },
+    ),
+  ).toEqual({ "a.test.ts": [], "b.test.ts": [3] });
 });

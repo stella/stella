@@ -275,7 +275,6 @@ export const useTemplateStudioSlashMenu = ({
     slashClauseDataView.type === "items"
       ? slashClauseDataView.items
       : undefined;
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const slashClauses: SlashClause[] = useMemo(
     () =>
       slashClauseData && "items" in slashClauseData
@@ -384,7 +383,6 @@ export const useTemplateStudioSlashMenu = ({
     }
   };
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const dismissSlash = useCallback(() => {
     const view = editorViewRef.current;
     if (view && getTemplateSlashMenu(view.state).active) {

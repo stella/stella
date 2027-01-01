@@ -54,6 +54,7 @@ export type LintMode = "check" | "fix" | "config-only";
 export type LintOptions = {
   /** Defaults to `main`. */
   config?: LintConfig;
+  configPath?: string;
   /** Defaults to `check` for the main config and `config-only` otherwise. */
   mode?: LintMode;
   /** `false` drops the type-aware rules and the type check. */
@@ -66,6 +67,7 @@ export type LintOptions = {
 export const lintCommand = (
   {
     config = "main",
+    configPath = LINT_CONFIGS[config],
     mode = config === "main" ? "check" : "config-only",
     typeAware = true,
     typeCheck = true,
@@ -75,7 +77,7 @@ export const lintCommand = (
   const runsTypeAware = mode !== "config-only" && typeAware;
   return [
     ...LINTER.command,
-    ...LINTER.config(LINT_CONFIGS[config]),
+    ...LINTER.config(configPath),
     ...(mode === "check" ? [LINTER.unusedDirectives] : []),
     ...(runsTypeAware ? [LINTER.typeAware] : []),
     ...(runsTypeAware && mode === "check" && typeCheck

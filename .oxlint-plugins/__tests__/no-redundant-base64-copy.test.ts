@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { expectEquivalentFix, runFixerModule } from "./fixer-runtime.ts";
 import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 const rule = "no-redundant-base64-copy";
@@ -107,6 +108,8 @@ test("reports existing byte bindings without rewriting their method dispatch", a
     'function b(bytes: Buffer) { return Buffer.from(bytes).toString("base64"); }',
     "const bytes = new Uint8Array(32);",
     "Buffer.from(bytes).toBase64();",
+    'const custom = Object.assign(Uint8Array.of(255), { toBase64: () => "custom" });',
+    "export default [custom.toBase64(), a(custom)];",
   ].join("\n");
 
   const result = await runSingleRule(rule, source, {
@@ -116,6 +119,7 @@ test("reports existing byte bindings without rewriting their method dispatch", a
 
   expect(result.source).toBe(source);
   expect(result.lines).toEqual([1, 2, 4]);
+  expect(await runFixerModule(result.source)).toEqual(["custom", "/w=="]);
 });
 
 test("preserves comments inside the copied expression", async () => {
@@ -128,4 +132,20 @@ test("preserves comments inside the copied expression", async () => {
 
   expect(result.source).toBe(source);
   expect(result.lines).toEqual([1]);
+});
+
+test("the emitted encoders read only the selected byte window once per call", async () => {
+  await expectEquivalentFix(rule, {
+    source: [
+      "const data = Uint8Array.of(17, 0, 251, 255, 18);",
+      "let reads = 0;",
+      "function read() { reads++; return data.buffer; }",
+      'const hex = Buffer.from(new Uint8Array(read(), 1, 3)).toString("hex");',
+      'const base64 = Buffer.from(new Uint8Array(read(), 1, 3)).toString("base64");',
+      "const empty = Buffer.from(new Uint8Array).toHex();",
+      "export default { hex, base64, empty, reads };",
+    ].join("\n"),
+    expected: { hex: "00fbff", base64: "APv/", empty: "", reads: 2 },
+    options: { sourcePath },
+  });
 });

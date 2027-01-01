@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -14,6 +15,7 @@ const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 type OxlintJsonNode = {
   readonly code?: unknown;
   readonly labels?: unknown;
+  readonly message?: unknown;
   readonly span?: unknown;
   readonly line?: unknown;
   readonly diagnostics?: unknown;
@@ -480,23 +482,77 @@ const lintShared = (
   return { outcome };
 };
 
+const isolatedLines = (run: LintRun, code: string) => {
+  const { stdout, stderr, exitCode } = run;
+  const output = ["stdout:", stdout, "stderr:", stderr].join("\n");
+  const report = Result.try((): unknown => JSON.parse(stdout));
+  if (Result.isError(report)) {
+    return panic(`oxlint did not produce valid JSON:\n${output}`);
+  }
+  const diagnostics = isRecord(report.value)
+    ? report.value.diagnostics
+    : undefined;
+  if (!isUnknownArray(diagnostics)) {
+    return panic(`oxlint reported no diagnostics array:\n${output}`);
+  }
+  if (
+    !isRecord(report.value) ||
+    report.value.number_of_files !== 1 ||
+    report.value.number_of_rules !== 1
+  ) {
+    return panic(
+      `oxlint must execute exactly one file and one rule:\n${output}`,
+    );
+  }
+  if (exitCode !== 0 && exitCode !== 1) {
+    return panic(`oxlint failed with exit ${exitCode}:\n${output}`);
+  }
+  if (
+    diagnostics.some(
+      (diagnostic) => isRecord(diagnostic) && diagnostic.code === undefined,
+    )
+  ) {
+    return panic(`oxlint reported a parser or configuration error:\n${output}`);
+  }
+  const lines = diagnostics
+    .map((diagnostic) => reportedLine(diagnostic, code))
+    .filter((line): line is number => line !== null)
+    .toSorted((left, right) => left - right);
+  if (lines.length !== diagnostics.length) {
+    return panic(
+      `oxlint reported diagnostics outside the requested rule:\n${output}`,
+    );
+  }
+  if (exitCode === 1 && lines.length === 0) {
+    return panic(
+      `oxlint failed without reporting the requested rule:\n${output}`,
+    );
+  }
+  return lines;
+};
+
 const recordCoverage = (
   ruleId: string,
   lines: readonly number[],
-  fixed = false,
+  mode: "check" | "fixed" | "unchanged" = "check",
 ) => {
   const { OXLINT_RULE_COVERAGE_PATH: coveragePath } = process.env;
-  if (coveragePath !== undefined) {
-    appendFileSync(
-      coveragePath,
-      `${JSON.stringify({ ruleId, outcome: lines.length === 0 ? "clean" : "report" })}\n`,
-    );
-    if (fixed) {
-      appendFileSync(
-        coveragePath,
-        `${JSON.stringify({ ruleId, outcome: "fix" })}\n`,
-      );
-    }
+  if (coveragePath === undefined) {
+    return;
+  }
+  const record = (outcome: string) =>
+    appendFileSync(coveragePath, `${JSON.stringify({ ruleId, outcome })}\n`);
+  if (mode === "check") {
+    record(lines.length === 0 ? "clean" : "report");
+    return;
+  }
+  if (mode === "fixed") {
+    record("fix");
+  }
+  // An unchanged second pass can still report ambiguous sites in a mixed file.
+  if (lines.length > 0) {
+    record("report");
+    record("refused");
   }
 };
 
@@ -596,7 +652,20 @@ export const runSingleRule = async (
     const lintCase = await prepare();
     if (alone) {
       return {
-        alone: await withLintSlot(code, async () => lintAlone(lintCase, code)),
+        alone: await withLintSlot(code, async () => {
+          const first = await lintAlone(lintCase, code);
+          if (fix && first.source !== source) {
+            // The first pass may retain diagnostics resolved indirectly by a
+            // sibling edit (for example adding htmlFor also names an input).
+            isolatedLines(first, code);
+            const second = await lintAlone(lintCase, code);
+            if (first.source !== second.source) {
+              return panic(`Autofix did not reach a fixed point for ${code}`);
+            }
+            return second;
+          }
+          return first;
+        }),
       };
     }
     if (preparedConfig === undefined) {
@@ -621,57 +690,11 @@ export const runSingleRule = async (
     recordCoverage(`${plugin}/${ruleName}`, lines);
     return { lines, source: linted };
   }
-  const { stdout, stderr, exitCode } = lintResult.value.alone;
-  const output = ["stdout:", stdout, "stderr:", stderr].join("\n");
-  const report = Result.try((): unknown => JSON.parse(stdout));
-  if (Result.isError(report)) {
-    return panic(`oxlint did not produce valid JSON:\n${output}`);
-  }
-  const diagnostics = isRecord(report.value)
-    ? report.value.diagnostics
-    : undefined;
-  if (!isUnknownArray(diagnostics)) {
-    return panic(`oxlint reported no diagnostics array:\n${output}`);
-  }
-  if (
-    !isRecord(report.value) ||
-    report.value.number_of_files !== 1 ||
-    report.value.number_of_rules !== 1
-  ) {
-    return panic(
-      `oxlint must execute exactly one file and one rule:\n${output}`,
-    );
-  }
-  if (exitCode !== 0 && exitCode !== 1) {
-    return panic(`oxlint failed with exit ${exitCode}:\n${output}`);
-  }
-  if (
-    diagnostics.some(
-      (diagnostic) => isRecord(diagnostic) && diagnostic.code === undefined,
-    )
-  ) {
-    return panic(`oxlint reported a parser or configuration error:\n${output}`);
-  }
-  const lines = diagnostics
-    .map((diagnostic) => reportedLine(diagnostic, `${plugin}(${ruleName})`))
-    .filter((line): line is number => line !== null)
-    .toSorted((left, right) => left - right);
-  if (lines.length !== diagnostics.length) {
-    return panic(
-      `oxlint reported diagnostics outside the requested rule:\n${output}`,
-    );
-  }
-  if (exitCode === 1 && lines.length === 0) {
-    return panic(
-      `oxlint failed without reporting the requested rule:\n${output}`,
-    );
-  }
-  recordCoverage(
-    `${plugin}/${ruleName}`,
-    lines,
-    fix && lintResult.value.alone.source !== source,
-  );
-  return { lines, source: lintResult.value.alone.source };
+  const run = lintResult.value.alone;
+  const lines = isolatedLines(run, code);
+  const fixMode = run.source !== source ? "fixed" : "unchanged";
+  recordCoverage(`${plugin}/${ruleName}`, lines, fix ? fixMode : "check");
+  return { lines, source: run.source };
 };
 
 export const lintSingleRule = async (
@@ -679,6 +702,78 @@ export const lintSingleRule = async (
   source: string,
   options: LintSingleRuleOptions = {},
 ): Promise<number[]> => (await runSingleRule(ruleName, source, options)).lines;
+
+// A replacement runner has independent state, even in a repeated Bun test process.
+const isolationByRunner = new WeakMap<LintRunner, Set<string>>();
+
+type FileOutcome = {
+  lines: number[];
+  diagnostics: string[];
+  fixed?: string;
+};
+
+type AcrossFileReport = LintRun & {
+  names: string[];
+  fix: boolean;
+  directory: string;
+  code: string;
+};
+const acrossFileOutcomes = ({
+  stdout,
+  exitCode,
+  names,
+  fix,
+  directory,
+  code,
+}: AcrossFileReport) => {
+  const report = Result.try((): unknown => JSON.parse(stdout));
+  if (
+    Result.isError(report) ||
+    !isRecord(report.value) ||
+    !isUnknownArray(report.value.diagnostics) ||
+    report.value.number_of_files !== names.length ||
+    (exitCode !== 0 && exitCode !== 1)
+  ) {
+    return panic(`oxlint must lint every file once:\n${stdout}`);
+  }
+  const outcomes = new Map<string, FileOutcome>();
+  for (const name of names) {
+    outcomes.set(name, {
+      lines: [],
+      diagnostics: [],
+      ...(fix
+        ? { fixed: readFileSync(path.join(directory, name), "utf-8") }
+        : {}),
+    });
+  }
+  for (const diagnostic of report.value.diagnostics) {
+    const line = reportedLine(diagnostic, code);
+    if (
+      !isRecord(diagnostic) ||
+      typeof diagnostic.filename !== "string" ||
+      typeof diagnostic.message !== "string" ||
+      line === null
+    ) {
+      return panic(`oxlint reported an unexpected diagnostic:\n${stdout}`);
+    }
+    const filename = path.isAbsolute(diagnostic.filename)
+      ? repoRelativePath(directory, diagnostic.filename)
+      : diagnostic.filename;
+    const outcome = outcomes.get(filename);
+    if (!outcome) {
+      return panic(`oxlint reported an unexpected file:\n${stdout}`);
+    }
+    outcome.lines.push(line);
+    outcome.diagnostics.push(
+      JSON.stringify([diagnostic.message, diagnostic.labels]),
+    );
+  }
+  for (const outcome of outcomes.values()) {
+    outcome.lines.sort((a, b) => a - b);
+    outcome.diagnostics.sort();
+  }
+  return outcomes;
+};
 
 /**
  * The lines one rule reports in each of several files linted by ONE oxlint
@@ -693,9 +788,10 @@ export const lintRuleAcrossFiles = async (
     ruleOptions,
     ruleOptionsForRoot,
     overrides,
+    fix = false,
   }: Pick<
     LintSingleRuleOptions,
-    "plugin" | "ruleOptions" | "ruleOptionsForRoot" | "overrides"
+    "plugin" | "ruleOptions" | "ruleOptionsForRoot" | "overrides" | "fix"
   > = {},
 ): Promise<Record<string, number[]>> => {
   const directory = await mkdtemp(path.join(tmpdir(), `stella-${ruleName}-`));
@@ -719,62 +815,114 @@ export const lintRuleAcrossFiles = async (
         overrides,
       })}\n`,
     );
-    for (const name of names) {
-      await Bun.write(path.join(directory, name), files[name] ?? "");
-    }
-    const { stdout, exitCode } = await withOxlintSlot(
-      async () =>
-        spawnLint(
+    const code = `${plugin}(${ruleName})`;
+    const runner = lintRunner(code);
+    const run = async (targets: string[]) => {
+      const result = await withLintSlot(code, async () =>
+        runner(
           [
             "-c",
             configPath,
             "-f",
             "json",
-            // One worker walks every file, so state a rule keeps between files
-            // is visible instead of split across threads.
             "--threads=1",
-            ...names,
+            ...(fix ? ["--fix"] : []),
+            ...targets,
           ],
           directory,
         ),
-      `${plugin}(${ruleName})`,
+      );
+      return acrossFileOutcomes({
+        ...result,
+        names: targets,
+        fix,
+        directory,
+        code,
+      });
+    };
+    const sourceAt = (name: string) =>
+      files[name] ?? panic(`Missing source for ${name}`);
+    const write = async (payloads: string[]) => {
+      for (const [index, name] of names.entries()) {
+        const payload = payloads[index] ?? panic(`Missing payload for ${name}`);
+        await Bun.write(path.join(directory, name), sourceAt(payload));
+      }
+    };
+    await write(names);
+    const combined = await run(names);
+    const key = `${code}:${fix ? "fix" : "check"}`;
+    const checkedIsolation = isolationByRunner.get(runner) ?? new Set<string>();
+    if (names.length > 1 && !checkedIsolation.has(key)) {
+      checkedIsolation.add(key);
+      isolationByRunner.set(runner, checkedIsolation);
+      // The CLI can sort its argv. Swap the actual programs in anonymous
+      // slots, preserving real paths for fixtures with imports or overrides.
+      const suffix = names.at(0)?.slice(1);
+      const interchangeable =
+        overrides === undefined &&
+        configuredRuleOptions === undefined &&
+        names.every(
+          (name) =>
+            /^[a-z]\.(?:test\.)?[jt]sx?$/u.test(name) &&
+            name.slice(1) === suffix &&
+            !/["'`]\.{1,2}\//u.test(sourceAt(name)),
+        );
+      if (interchangeable) {
+        const reversed = names.toReversed();
+        await write(reversed);
+        const permuted = await run(names);
+        for (const [index, name] of names.entries()) {
+          const original = reversed[index];
+          if (
+            original === undefined ||
+            !isDeepStrictEqual(combined.get(original), permuted.get(name))
+          ) {
+            return panic(`File order changed ${code} results in ${name}`);
+          }
+        }
+      }
+      if (interchangeable || fix) {
+        await write(names);
+      }
+      // Preserve every sibling on disk while checking at most two targets.
+      const dirty = names.find((name) => {
+        const outcome = combined.get(name);
+        return (
+          outcome &&
+          (outcome.lines.length > 0 || (fix && outcome.fixed !== files[name]))
+        );
+      });
+      const clean = names.findLast((name) => {
+        const outcome = combined.get(name);
+        return (
+          outcome?.lines.length === 0 && (!fix || outcome.fixed === files[name])
+        );
+      });
+      const probes = dirty && clean ? [dirty, clean] : names.slice(0, 2);
+      for (const name of probes) {
+        const alone = await run([name]);
+        if (!isDeepStrictEqual(combined.get(name), alone.get(name))) {
+          return panic(`Shared visitors changed ${code} results in ${name}`);
+        }
+        if (fix) {
+          await Bun.write(path.join(directory, name), sourceAt(name));
+        }
+      }
+    }
+    return Object.fromEntries(
+      [...combined].map(([name, { lines }]) => [name, lines] as const),
     );
-    return { stdout, exitCode };
   });
   await rm(directory, { force: true, recursive: true });
   if (Result.isError(lintResult)) {
     return panic(`oxlint run failed: ${lintResult.error.message}`);
   }
-  const { stdout, exitCode } = lintResult.value;
-  const report = Result.try((): unknown => JSON.parse(stdout));
-  if (
-    Result.isError(report) ||
-    !isRecord(report.value) ||
-    !isUnknownArray(report.value.diagnostics) ||
-    report.value.number_of_files !== names.length ||
-    (exitCode !== 0 && exitCode !== 1)
-  ) {
-    return panic(`oxlint must lint every file once:\n${stdout}`);
-  }
-  const linesByFile: Record<string, number[]> = Object.fromEntries(
-    names.map((name) => [name, []]),
-  );
-  for (const diagnostic of report.value.diagnostics) {
-    const line = reportedLine(diagnostic, `${plugin}(${ruleName})`);
-    const filename =
-      isRecord(diagnostic) && typeof diagnostic.filename === "string"
-        ? path.isAbsolute(diagnostic.filename)
-          ? repoRelativePath(directory, diagnostic.filename)
-          : diagnostic.filename
-        : undefined;
-    const lines = filename === undefined ? undefined : linesByFile[filename];
-    if (line === null || lines === undefined) {
-      return panic(`oxlint reported an unexpected diagnostic:\n${stdout}`);
+  const linesByFile = lintResult.value;
+  // An isolation run alone does not establish a fixer's second-pass contract.
+  if (!fix) {
+    for (const lines of Object.values(linesByFile)) {
+      recordCoverage(`${plugin}/${ruleName}`, lines);
     }
-    lines.push(line);
-  }
-  for (const lines of Object.values(linesByFile)) {
-    recordCoverage(`${plugin}/${ruleName}`, lines);
   }
   return linesByFile;
 };

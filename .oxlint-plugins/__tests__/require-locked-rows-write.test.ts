@@ -17,6 +17,9 @@ const lint = async (body: string) =>
     `async function run(tx, ids, id, w) {\n${body}\n}`,
   );
 
+const repeated = (predicate: string) =>
+  `await tx.select().from(t).where(${predicate}).for("update"); await tx.delete(t).where(${predicate});`;
+
 describe("require-locked-rows-write", () => {
   test("reports a write that repeats a filtered lock's WHERE", async () => {
     expect(
@@ -78,6 +81,60 @@ await tx.update(t).set({ a: 1 }).from(sql\`(VALUES \${sql.join(rows.map((r) => s
     ).toEqual([]);
   });
 
+  test("closes cyclic aliases per lock without carrying a different table's seed", async () => {
+    expect(
+      await lint(`${filteredLock}
+const other = await tx.select().from(u).where(eq(u.status, STATUS.SUBMITTED)).for("update");
+let first = rows;
+let second = first;
+first = second;
+const KEPT = [];
+second.forEach(({ id: key }) => KEPT.push(key));
+const parts = [open];
+parts.push(inArray(t.id, KEPT));
+await tx.delete(t).where(and(...parts));
+await tx.delete(u).where(and(eq(u.status, STATUS.SUBMITTED), inArray(u.id, KEPT)));`),
+    ).toEqual([15]);
+  });
+
+  test("does not share row provenance across callback parameters, type names or shadows", async () => {
+    expect(
+      await lint(`type Doc = { id: string };
+const input: Doc[] = getInput();
+const rows: Doc[] = await tx.select().from(t).where(eq(t.status, "open")).for("update");
+rows.map(row => log(row.id));
+const CANDIDATES = input.map(row => row.id);
+await tx.delete(t).where(and(eq(t.status, "open"), inArray(t.id, CANDIDATES)));
+const TYPED = (getOther() as Doc[]).map(item => item.id);
+await tx.delete(t).where(and(eq(t.status, "open"), inArray(t.id, TYPED)));
+{
+  const rows = input;
+  const OTHER = rows.map(row => row.id);
+  await tx.delete(t).where(and(eq(t.status, "open"), inArray(t.id, OTHER)));
+}
+const SELECTED = rows.map(row => row.id);
+await tx.delete(t).where(and(eq(t.status, "open"), inArray(t.id, SELECTED)));`),
+    ).toEqual([7, 9, 13]);
+  });
+
+  test("only expands the predicate visible at the write", async () => {
+    expect(
+      await lint(`${filteredLock}
+{ const filter = eq(t.kind, kind); await tx.delete(t).where(filter); }
+{ const filter = open; await tx.delete(t).where(filter); }`),
+    ).toEqual([7]);
+  });
+
+  test("resolves table aliases at each use and stops following recursive key helpers", async () => {
+    expect(
+      await lint(`const alias = t;
+const byKey = () => byKey();
+await tx.select().from(alias).where(byKey()).for("update");
+{ const alias = u; await tx.delete(alias).where(byKey()); }
+await tx.delete(t).where(byKey());`),
+    ).toEqual([6]);
+  });
+
   test("reads a listed table's own primary key as its row identity", async () => {
     expect(
       await lint(`const owned = await tx.select().from(workObligations).where(and(eq(workObligations.ownerUserId, id), inArray(workObligations.status, OPEN))).for("update");
@@ -96,6 +153,57 @@ await tx.delete(t).where(and(where, eq(t.status, "draft")));
 const [row] = await tx.select().from(t).where(and(eq(t.id, id), eq(t.status, "open"))).for("update");
 await tx.update(t).set({ x: 1 }).where(eq(t.id, id));`),
     ).toEqual([]);
+  });
+
+  test("classifies local predicate helpers using their call-site arguments", async () => {
+    expect(
+      await lint(
+        [
+          "const byStatus = status => eq(t.status, status);",
+          "const byStatuses = statuses => inArray(t.status, statuses);",
+          "const scoped = (org, state) => and(eq(t.orgId, org), byStatus(state));",
+          "const byKey = (org, key) => and(eq(t.orgId, org), eq(t.id, key));",
+          "const byOwner = ({ ownerId }) => eq(t.ownerId, ownerId);",
+          repeated('byStatus("open")'),
+          repeated("byStatus(STATUS.OPEN)"),
+          repeated('scoped(w, "open" as const)'),
+          repeated('byStatuses(["open", "pending"])'),
+          repeated("byStatuses(OPEN_STATUSES)"),
+          repeated("byKey(w, id)"),
+          repeated("byKey(FIXED_ORG_ID, id)"),
+          repeated("byOwner(target)"),
+        ].join("\n"),
+      ),
+    ).toEqual([7, 8, 9, 10, 11]);
+  });
+
+  test("resolves list elements, spreads and parameter defaults through predicate helpers", async () => {
+    expect(
+      await lint(
+        [
+          "const byStatuses = states => inArray(t.status, [...states]);",
+          "const byStatus = state => inArray(t.status, [state]);",
+          'const DEFAULT_OWNER_ID = "owner-123";',
+          "const byOwner = (owner = DEFAULT_OWNER_ID) => eq(t.ownerId, owner);",
+          'const byDefault = (state = "open") => eq(t.status, state);',
+          "const forwarded = (first, second = first) => byStatuses([second]);",
+          repeated('byStatuses(["open"])'),
+          repeated('byStatus("open")'),
+          repeated('byStatuses([...["open"]])'),
+          repeated("byDefault()"),
+          repeated("byDefault(undefined)"),
+          repeated('forwarded("open")'),
+          repeated("byOwner()"),
+          repeated("byOwner(DEFAULT_OWNER_ID)"),
+          repeated("byOwner(id)"),
+          repeated("byStatuses(ids)"),
+          repeated("byStatus(id)"),
+          repeated("forwarded(id)"),
+          "const cyclic = (states = [...states]) => inArray(t.status, states);",
+          repeated("cyclic()"),
+        ].join("\n"),
+      ),
+    ).toEqual([8, 9, 10, 11, 12, 13, 21]);
   });
 
   test("reports a key write whose lock filtered on state", async () => {

@@ -565,7 +565,6 @@ const useTranscribeSnapshot = ({
   const [snapshot, setSnapshot] = useState<TranscribeSnapshot | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const handleLoaded = useLatestCallback(onLoaded);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const loadSnapshot = useCallback(() => {
     let disposed = false;
     const load = async () => {
@@ -853,7 +852,6 @@ const useShownModel = ({
 }) => {
   const [model, setModel] = useState<ModelState>(MODEL_LOADING);
   const announce = useLatestCallback(onModel);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const loadModel = useCallback(() => {
     let disposed = false;
     const load = async () => {

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { expectEquivalentFix, runFixerModule } from "./fixer-runtime.ts";
 import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 const DECLARATIONS = `declare const values: number[];
@@ -213,6 +214,9 @@ test("uncertain receivers and observable push results stay for review", async ()
     "const list = []; list.push(...values);",
     "const list = []; const length = list.push(...values);",
     "const Math = custom; Math.max(...values);",
+    "const maxOf = custom; Math.max(...values);",
+    "const minOf = custom; Math.min(...values);",
+    "const pushEach = custom; const list = [1]; list.push(...values);",
     "const list = []; list.push(.../* keep */ values);",
     "const list = []; list?.push(...values);",
   ]) {
@@ -282,3 +286,66 @@ test("serialized callbacks keep their diagnostic without acquiring module import
     });
   }
 });
+
+test("an existing loop binding keeps the standalone append diagnostic", async () => {
+  const source =
+    "const appendedItem = 1; const target = [appendedItem]; target.push(...values);";
+  expect(await fixSource(source, "scripts/example.ts")).toEqual({
+    source,
+    lines: [1],
+  });
+});
+
+test("retains the observable return value of push", async () => {
+  const source = [
+    "const target = [0];",
+    "const values = Array.of(1, 2);",
+    "const length = target.push(...values);",
+    "export default { length, target };",
+  ].join("\n");
+  const result = await fixSource(source, "scripts/example.ts");
+  expect(result).toEqual({ source, lines: [3] });
+  expect(await runFixerModule(result.source)).toEqual({
+    length: 3,
+    target: [0, 1, 2],
+  });
+});
+
+test.each(["apps/api/src/example.ts", "scripts/example.ts"])(
+  "emitted appends finish reading the target before writing to it in %s",
+  async (sourcePath) => {
+    await expectEquivalentFix("no-spread-into-call", {
+      source: [
+        'import { Buffer } from "node:buffer";',
+        "const target = [1, 2];",
+        "function* sizes() { yield target.length; yield target.length; }",
+        "target.push(...sizes());",
+        "export default target;",
+      ].join("\n"),
+      expected: [1, 2, 2, 2],
+      options: { sourcePath },
+    });
+  },
+);
+
+test.each(["min", "max"])(
+  "emitted %s preserves empty inputs, signed zero and NaN",
+  async (method) => {
+    await expectEquivalentFix("no-spread-into-call", {
+      source: [
+        'import { Buffer } from "node:buffer";',
+        "const results = [];",
+        "for (const values of [[], [0, -0], [1, NaN, 2], [-3, 5, 1]]) {",
+        `  const value = Math.${method}(...values);`,
+        "  results.push(Object.is(value, -0) ? '-0' : String(value));",
+        "}",
+        "export default results;",
+      ].join("\n"),
+      expected:
+        method === "min"
+          ? ["Infinity", "-0", "NaN", "-3"]
+          : ["-Infinity", "0", "NaN", "5"],
+      options: { sourcePath: "apps/api/src/example.ts" },
+    });
+  },
+);

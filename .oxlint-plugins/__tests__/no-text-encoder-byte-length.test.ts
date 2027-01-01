@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { runSingleRule } from "./lint-single-rule.ts";
+import { expectEquivalentFix, runFixerModule } from "./fixer-runtime.ts";
+import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 const rule = "no-text-encoder-byte-length";
 const sourcePath = "apps/api/src/lib/chat/run-log.ts";
@@ -23,6 +24,9 @@ describe("no-text-encoder-byte-length", () => {
       "export const d = Buffer.byteLength(label);",
     ].join("\n");
 
+    expect(await lintSingleRule(rule, source, { sourcePath })).toEqual([
+      1, 2, 3, 5,
+    ]);
     const fixed = await runSingleRule(rule, source, { sourcePath, fix: true });
     expect(fixed.source).toBe(expected);
     expect(fixed.lines).toEqual([]);
@@ -47,6 +51,23 @@ describe("no-text-encoder-byte-length", () => {
     expect(result.lines).toEqual([1, 2, 3]);
   });
 
+  test("never rewrites optional or reassigned values or introduces a shadowed Buffer", async () => {
+    const source = [
+      "const measure = (value?: string) => new TextEncoder().encode(value).byteLength;",
+      'let text: string | undefined = "initial";',
+      "text = undefined;",
+      "const length = new TextEncoder().encode(text).byteLength;",
+      'const local = (Buffer: string) => new TextEncoder().encode("ok").byteLength;',
+      'export default [measure(), length, local("shadow")];',
+    ].join("\n");
+    const refused = await runSingleRule(rule, source, {
+      sourcePath,
+      fix: true,
+    });
+    expect(refused).toEqual({ source, lines: [1, 4, 5] });
+    expect(await runFixerModule(refused.source)).toEqual([0, 0, 2]);
+  });
+
   test("ignores preferred, empty, reused, and shadowed patterns", async () => {
     const source = [
       "export const a = (text: string) => Buffer.byteLength(text);",
@@ -66,19 +87,22 @@ describe("no-text-encoder-byte-length", () => {
     expect(result.lines).toEqual([]);
   });
 
-  test("Buffer.byteLength matches TextEncoder().encode(s).byteLength across UTF-8 edge cases", () => {
-    const encoder = new TextEncoder();
-    const cases = [
-      "",
-      "ascii",
-      "Příliš žluťoučký kůň úpěl ďábelské ódy",
-      "😀🎉👨‍👩‍👧‍👦",
-      "lone-\uD800-high",
-      "lone-\uDC00-low",
-      "\u0000\u007F\u0080\u07FF\u0800\uFFFF",
-    ];
-    for (const input of cases) {
-      expect(Buffer.byteLength(input)).toBe(encoder.encode(input).byteLength);
-    }
+  test("the emitted byte-length expression preserves the UTF-8 corpus and evaluates once", async () => {
+    await expectEquivalentFix(rule, {
+      source: [
+        'const cases = ["", "ascii", "Příliš žluťoučký kůň úpěl ďábelské ódy", "😀🎉👨‍👩‍👧‍👦", "lone-\\uD800-high", "lone-\\uDC00-low", "\\u0000\\u007F\\u0080\\u07FF\\u0800\\uFFFF"];',
+        "for (let i = 0; i <= 0xffff; i++) cases.push(String.fromCharCode(i));",
+        "for (let i = 0; i < 1024; i++) cases.push(String.fromCharCode(0xd800 + i, 0xdfff - i));",
+        "let reads = 0;",
+        "function read(text: string) { reads++; return text; }",
+        "const encoder = new TextEncoder();",
+        "const mismatches = cases.filter(value =>",
+        `  new TextEncoder().encode(\`\${read(value)}\`).byteLength !== encoder.encode(value).byteLength`,
+        ");",
+        "export default { mismatches, reads };",
+      ].join("\n"),
+      expected: { mismatches: [], reads: 65_536 + 1024 + 7 },
+      options: { sourcePath },
+    });
   });
 });

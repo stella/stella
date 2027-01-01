@@ -94,7 +94,6 @@ export const useDocxEditOpening = ({
     return opened;
   });
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const abandonUnsafeEditAttempt = useCallback(() => {
     // Editing is blocked because Folio can't safely rewrite this DOCX. The
     // block is surfaced quietly on the composer's edit-mode control (a "View
@@ -103,7 +102,6 @@ export const useDocxEditOpening = ({
     onClose();
   }, [onClose]);
 
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const requestEditMode = useCallback(async (): Promise<DocxEditModeResult> => {
     if (access.type !== "closed") {
       return await waitUntilEditable();

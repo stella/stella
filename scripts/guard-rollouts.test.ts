@@ -24,6 +24,7 @@ import {
 } from "./guard-rollout-policy.ts";
 import {
   changedLineNumbers,
+  createChangedLineReader,
   guardEnforcesFile,
   guardEnforcesLine as productionGuardEnforcesLine,
 } from "./guard-rollouts.ts";
@@ -284,6 +285,73 @@ const withRolloutRepo = (run: (root: string) => void) => {
     rmSync(root, { recursive: true, force: true });
   }
 };
+
+test("sparse and batched reads preserve literal paths, changed lines and deletion-only files", () => {
+  withRolloutRepo((root) => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, maxBuffer: 2 ** 20 });
+    git("init", "--quiet");
+    const write = (file: string, text: string) =>
+      writeFileSync(path.join(root, file), text);
+    const clean = Array.from({ length: 10 }, (_, index) => `clean-${index}.ts`);
+    for (const file of [
+      ...clean,
+      "odd [a].ts",
+      "odd a.ts",
+      "line\nbreak.ts",
+      "lost.ts",
+    ]) {
+      write(file, "one\ntwo\n");
+    }
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Rollout fixture",
+      "-c",
+      "user.email=rollout@example.test",
+      "commit",
+      "-qm",
+      "base",
+    );
+    write("odd [a].ts", "one\ntwo\nthree\n");
+    write("odd a.ts", "zero\none\ntwo\n");
+    write("line\nbreak.ts", "one\nsecond\n");
+    write("lost.ts", "one\n");
+    write("new.ts", "first\nsecond\n");
+    git("add", "new.ts");
+    write("untracked.ts", "new\n");
+    const expected = new Map([
+      ["odd [a].ts", new Set([3])],
+      ["odd a.ts", new Set([1])],
+      ["line\nbreak.ts", new Set([2])],
+      ["lost.ts", new Set<number>()],
+      ["new.ts", new Set([1, 2])],
+      ["untracked.ts", new Set([Number.POSITIVE_INFINITY])],
+    ]);
+    for (const files of [
+      [...expected.keys(), ...clean],
+      [...clean, ...expected.keys()],
+    ]) {
+      const read = createChangedLineReader({ root, baseRef: "HEAD" });
+      for (const file of files) {
+        expect(read(file)).toEqual(expected.get(file));
+        expect(read(file)).toBe(read(file));
+      }
+    }
+    const blob = git("rev-parse", "HEAD:lost.ts").toString().trim();
+    execFileSync("git", ["update-index", "--index-info"], {
+      maxBuffer: 2 ** 20,
+      cwd: root,
+      input: `100644 ${blob} 2\tconflict.ts\n100644 ${blob} 3\tconflict.ts\n`,
+    });
+    const read = createChangedLineReader({ root, baseRef: "HEAD" });
+    for (const file of clean) {
+      expect(read(file)).toBeUndefined();
+    }
+    expect(read("odd [a].ts")).toEqual(new Set([3]));
+    expect(() => read("conflict.ts")).toThrow("Unmerged paths: conflict.ts");
+  });
+});
 
 const loadRollouts = (root: string) =>
   spawnSync(

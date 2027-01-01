@@ -1,7 +1,7 @@
 // Manual memoization in files the React Compiler compiles.
 //
-// The compiler caches values and callbacks itself, so `useMemo` and
-// `useCallback` in a compiled function are dead weight, and a memo directive
+// The compiler caches values and callbacks itself. Explicit memoization
+// is redundant unless another consumer requires a stable identity. A directive
 // either forces a cache scope the compiler withheld or skips the function.
 // The rule is enabled only for files with no compiler bailout: a function the
 // compiler skips keeps its manual memoization, and `scripts/rc-bailouts.ts`
@@ -16,14 +16,18 @@
 // Accepted:
 //   const open = rows.filter(isOpen);                 the compiler caches it
 //   const save = useLatestCallback(() => persist());  one identity across renders
+//   const send = useCallback(...); useExternalSyncEffect(..., [send]);
+//   const focus = useCallback(...); useImperativeHandle(..., ..., [focus]);
 //   useMemo(...) where `useMemo` is a local function, not React's
-import type { Plugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import {
-  isImportedFrom,
+  directValueImport,
+  isIdentifierReference,
   memberPropertyName,
   NAMESPACE_IMPORT,
   resolveImport,
+  TRANSPARENT_WRAPPERS,
   unwrapExpression,
 } from "./utils.ts";
 
@@ -35,7 +39,15 @@ const MEMO_DIRECTIVES: ReadonlySet<string> = new Set([
   "use no memo",
   "use no forget",
 ]);
-const REACT_MODULES = ["react"];
+const SYNC_EFFECTS = new Set(["useExternalSyncEffect", "useLayoutSyncEffect"]);
+
+const outsideWrappers = (node: ESTree.Node) => {
+  let current = node;
+  while (current.parent && TRANSPARENT_WRAPPERS.has(current.parent.type)) {
+    current = current.parent;
+  }
+  return current;
+};
 
 export default {
   meta: { name: "no-manual-memo" },
@@ -45,7 +57,7 @@ export default {
         type: "suggestion",
         messages: {
           memoHook:
-            "Drop {{name}}: the React Compiler memoizes this file. Write the plain value or function; use useLatestCallback only where a handler must keep one identity across renders. Keep the memo only where an effect dependency must stay stable, a library needs the value's identity, or it is the hook call that keeps a hook compiled, and say which in the suppression reason.",
+            "Drop {{name}}: the React Compiler memoizes this file. Write the plain value or function; use useLatestCallback only where a handler must keep one identity across renders. A direct dependency of a sync effect or imperative handle may keep its memo. For a library identity contract or a hook that needs the call to stay compiled, explain the requirement in the suppression reason.",
           memoDirective:
             'Drop "use memo": restructure so the compiler caches this on its own, for example move plain uses of a value before the hook call that splits its scope, or inline the helper.',
           optOutDirective:
@@ -57,25 +69,83 @@ export default {
           const expression = unwrapExpression(callee);
           if (expression?.type === "MemberExpression") {
             const name = memberPropertyName(expression);
+            if (name === null || !MEMO_HOOKS.has(name)) {
+              return null;
+            }
             const base = resolveImport(context, expression.object);
-            return name !== null &&
-              MEMO_HOOKS.has(name) &&
-              base?.moduleId === "react" &&
+            return base?.moduleId === "react" &&
               (base.imported === NAMESPACE_IMPORT ||
                 base.imported === "default")
               ? name
               : null;
           }
+          if (!isIdentifierReference(expression)) {
+            return null;
+          }
           const resolved = resolveImport(context, expression);
-          return resolved !== null &&
-            isImportedFrom({
-              context,
-              node: expression,
-              modules: REACT_MODULES,
-              names: MEMO_HOOKS,
-            })
+          return resolved?.moduleId === "react" &&
+            MEMO_HOOKS.has(resolved.imported)
             ? resolved.imported
             : null;
+        };
+        const directHook = (callee: ESTree.Expression) => {
+          const expression = unwrapExpression(callee);
+          if (expression?.type !== "MemberExpression") {
+            return directValueImport(context, expression);
+          }
+          const base = directValueImport(
+            context,
+            unwrapExpression(expression.object),
+          );
+          if (
+            base === null ||
+            (base.imported !== NAMESPACE_IMPORT &&
+              !(base.source === "react" && base.imported === "default"))
+          ) {
+            return null;
+          }
+          const imported = memberPropertyName(expression);
+          return imported === null ? null : { source: base.source, imported };
+        };
+        // exhaustive-deps cannot see the compiler's cache. Only the exact
+        // binding listed directly by an effect or imperative handle qualifies.
+        const isIdentityDependency = (node: ESTree.CallExpression): boolean => {
+          const initializer = outsideWrappers(node);
+          const declaration = initializer.parent;
+          if (
+            declaration?.type !== "VariableDeclarator" ||
+            declaration.init !== initializer ||
+            declaration.id.type !== "Identifier" ||
+            declaration.parent.type !== "VariableDeclaration" ||
+            declaration.parent.kind !== "const"
+          ) {
+            return false;
+          }
+          const variable = context.sourceCode
+            .getDeclaredVariables(declaration)
+            .at(0);
+          return (
+            variable?.references.some(({ identifier }) => {
+              const array = outsideWrappers(identifier).parent;
+              if (array?.type !== "ArrayExpression") {
+                return false;
+              }
+              const deps = outsideWrappers(array);
+              const call = deps.parent;
+              if (call?.type !== "CallExpression") {
+                return false;
+              }
+              const hook = directHook(call.callee);
+              return (
+                (hook?.source === "@stll/ui/effects" &&
+                  SYNC_EFFECTS.has(hook.imported) &&
+                  call.arguments.at(1) === deps) ||
+                (hook?.source === "react" &&
+                  hook.imported === "useImperativeHandle" &&
+                  call.arguments.at(2) === deps)
+              );
+            }) ?? false
+          );
         };
         return {
           ExpressionStatement(node) {
@@ -98,7 +168,7 @@ export default {
           },
           CallExpression(node) {
             const name = memoHookName(node.callee);
-            if (name !== null) {
+            if (name !== null && !isIdentityDependency(node)) {
               context.report({
                 node: node.callee,
                 messageId: "memoHook",

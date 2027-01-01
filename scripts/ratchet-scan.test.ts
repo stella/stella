@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { suppressionTrends } from "./lint-suppressions";
 import {
   assessMeasurements,
   openSourceTree,
@@ -830,4 +831,56 @@ test("reusing a prior scan preserves outbound transport results and invalidates 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("groups actual directives by package, rule and normalized reason across file moves", () => {
+  const directive =
+    "// oxlint-disable-next-line a/x, b/y -- same reason\nrun();";
+  const base = new Map([
+    ["apps/web/old.ts", directive],
+    ["scripts/gone.ts", "/* oxlint-disable */"],
+  ]);
+  const head = new Map([
+    ["apps/web/new.ts", directive],
+    ["apps/web/extra.ts", directive.replace("same reason", "same  reason")],
+    [
+      "packages/ui/other.ts",
+      "// oxlint-disable-next-line a/x -- another reason\nrun();",
+    ],
+    ["scripts/literal.ts", `const value = ${JSON.stringify(directive)};`],
+  ]);
+  expect(suppressionTrends({ base, head })).toEqual([
+    {
+      workspace: "apps/web",
+      rule: "a/x",
+      reason: "same reason",
+      base: 1,
+      head: 2,
+      delta: 1,
+    },
+    {
+      workspace: "apps/web",
+      rule: "b/y",
+      reason: "same reason",
+      base: 1,
+      head: 2,
+      delta: 1,
+    },
+    {
+      workspace: "packages/ui",
+      rule: "a/x",
+      reason: "another reason",
+      base: 0,
+      head: 1,
+      delta: 1,
+    },
+    {
+      workspace: "scripts",
+      rule: "*",
+      reason: "",
+      base: 1,
+      head: 0,
+      delta: -1,
+    },
+  ]);
 });

@@ -1,14 +1,19 @@
-import type { Plugin } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
   everyNode,
   isAstNode,
   isIdentifier,
+  isIdentifierReference,
   memberPropertyName,
   resolveImportedExpressionForEnforcement,
+  resolveVariable,
   type ScopeContext,
+  someNode,
+  stableInitializer,
   staticStringValue,
+  unwrapExpression,
 } from "./utils.ts";
 
 /**
@@ -107,7 +112,7 @@ type LockSite = {
   owner: AstNode;
   table: string;
   where: AstNode | null;
-  bindings: Set<string>;
+  bindings: Set<Variable>;
   /** Taken by `lockRowsForWrite`, whose `where(...)` is the only filter. */
   helper: boolean;
 };
@@ -162,39 +167,24 @@ const chainArgument = (calls: AstNode[], method: string) => {
   return call ? firstArgument(call) : null;
 };
 
-const programOf = (node: AstNode) => {
-  let current: AstNode | null = node;
-  while (current && current.type !== "Program") {
-    current = parentOf(current);
+const initializerOf = (context: ScopeContext, node: unknown) => {
+  if (!isIdentifierReference(node)) {
+    return null;
   }
-  return current;
-};
-
-// `const t = timeEntries` and `const t = schema.timeEntries` aliases in a file.
-const tableAliases = new WeakMap<AstNode, Map<string, AstNode>>();
-const aliasesIn = (program: AstNode) => {
-  const known = tableAliases.get(program);
-  if (known) {
-    return known;
-  }
-  const aliases = new Map<string, AstNode>();
-  for (const node of everyNode(program)) {
-    if (
-      node.type === "VariableDeclarator" &&
-      isIdentifier(node.id) &&
-      isAstNode(node.init) &&
-      (node.init.type === "Identifier" || node.init.type === "MemberExpression")
-    ) {
-      aliases.set(node.id.name, node.init);
-    }
-  }
-  tableAliases.set(program, aliases);
-  return aliases;
+  const variable = resolveVariable(context, node);
+  const declaration = variable?.defs.at(0)?.node;
+  return variable && isAstNode(declaration) && isIdentifier(declaration.id)
+    ? stableInitializer(variable)
+    : null;
 };
 
 // The table a handle names, by its schema export: `timeEntries`,
 // `schema.timeEntries` and a local alias of either all name `timeEntries`.
-const tableName = (node: AstNode | null, depth = 0): string | null => {
+const tableName = (
+  context: ScopeContext,
+  node: AstNode | null,
+  depth = 0,
+): string | null => {
   if (!node || depth > MAX_EXPANSION_DEPTH) {
     return null;
   }
@@ -204,17 +194,19 @@ const tableName = (node: AstNode | null, depth = 0): string | null => {
   if (!isIdentifier(node)) {
     return null;
   }
-  const program = programOf(node);
-  const alias = program ? aliasesIn(program).get(node.name) : undefined;
-  return alias ? tableName(alias, depth + 1) : node.name;
+  const alias = initializerOf(context, node);
+  return alias &&
+    (alias.type === "Identifier" || alias.type === "MemberExpression")
+    ? tableName(context, alias, depth + 1)
+    : node.name;
 };
 
 // `table.column` for a table handle named `table`.
-const columnOf = (node: unknown, table: string) =>
+const columnOf = (context: ScopeContext, node: unknown, table: string) =>
   isAstNode(node) &&
   node.type === "MemberExpression" &&
   isAstNode(node.object) &&
-  tableName(node.object) === table
+  tableName(context, node.object) === table
     ? memberPropertyName(node)
     : null;
 
@@ -265,7 +257,7 @@ const chainRoot = (call: AstNode) => {
 // whole transaction; a write after it runs in another one.
 const receivesHandle = (fn: AstNode, handle: string | null) =>
   handle !== null &&
-  identifierNames(Array.isArray(fn.params) ? fn.params : []).includes(handle);
+  someNode(fn.params, (node) => valueIdentifier(node) === handle);
 
 // The function that owns the lock result, and the expression whose value
 // carries the locked rows inside it.
@@ -296,39 +288,52 @@ const lockOwner = (lock: AstNode) => {
 
 // Identifiers that name a value, not a property: `rows` in `rows.id` and in
 // `{ ids: rows }`, never `id` or `ids`.
-const identifierNames = (roots: unknown) =>
-  everyNode(roots).flatMap((node) => {
-    if (node.type !== "Identifier" || typeof node.name !== "string") {
-      return [];
-    }
-    const parent = parentOf(node);
-    const propertyName =
-      (parent?.type === "MemberExpression" &&
-        parent.property === node &&
-        parent.computed !== true) ||
-      (parent?.type === "Property" &&
-        parent.key === node &&
-        parent.computed !== true &&
-        parent.shorthand !== true);
-    return propertyName ? [] : [node.name];
-  });
-
-const readsAny = (root: unknown, names: ReadonlySet<string>) =>
-  identifierNames(root).some((name) => names.has(name));
-
-const addPatternNames = (pattern: unknown, names: Set<string>) => {
-  const before = names.size;
-  for (const name of identifierNames(pattern)) {
-    names.add(name);
+const valueIdentifier = (node: AstNode) => {
+  if (node.type !== "Identifier" || typeof node.name !== "string") {
+    return null;
   }
-  return names.size > before;
+  const parent = parentOf(node);
+  if (parent?.type.startsWith("TS") && parent.expression !== node) {
+    return null;
+  }
+  const propertyName =
+    (parent?.type === "MemberExpression" &&
+      parent.property === node &&
+      parent.computed !== true) ||
+    (parent?.type === "Property" &&
+      parent.key === node &&
+      parent.computed !== true &&
+      parent.shorthand !== true);
+  return propertyName ? null : node.name;
 };
+
+// Type names and unrelated bindings with the same spelling cannot carry rows.
+const bindingOf = (context: ScopeContext, node: unknown) =>
+  isIdentifierReference(node) &&
+  isAstNode(node) &&
+  valueIdentifier(node) !== null
+    ? resolveVariable(context, node)
+    : null;
+
+const bindingsIn = (context: ScopeContext, roots: unknown) =>
+  everyNode(roots)
+    .map((node) => bindingOf(context, node))
+    .filter((variable) => variable !== null);
+
+const readsAny = (
+  context: ScopeContext,
+  root: unknown,
+  bindings: ReadonlySet<Variable>,
+) =>
+  someNode(root, (node) => {
+    const variable = bindingOf(context, node);
+    return variable !== null && bindings.has(variable);
+  });
 
 // Bindings that receive the lock result: `const rows = await lock`,
 // `const [row] = await lock`, `const row = (await lock).at(0)`,
 // `const [row] = ready ? await lock : []`, `rows = await lock`.
-const lockBindings = (carrier: AstNode) => {
-  const names = new Set<string>();
+const lockBindings = (context: ScopeContext, carrier: AstNode) => {
   let current = carrier;
   let parent = parentOf(current);
   while (
@@ -340,89 +345,110 @@ const lockBindings = (carrier: AstNode) => {
     current = parent;
     parent = parentOf(current);
   }
-  if (parent?.type === "VariableDeclarator") {
-    addPatternNames(parent.id, names);
-  } else if (parent?.type === "AssignmentExpression") {
-    addPatternNames(parent.left, names);
-  }
-  return names;
+  const pattern =
+    parent?.type === "VariableDeclarator"
+      ? parent.id
+      : parent?.type === "AssignmentExpression"
+        ? parent.left
+        : null;
+  return new Set(bindingsIn(context, pattern));
 };
 
-// Close `bindings` over what `scope` computes from them:
-// `const ids = rows.map((row) => row.id)`, `ids.push(row.id)`,
-// `for (const row of rows)` and `rows.map((row) => ...)` parameters.
-const deriveBindings = (scope: AstNode, seed: ReadonlySet<string>) => {
-  const bindings = new Set(seed);
-  const nodes = everyNode(scope);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const node of nodes) {
-      if (node.type === "VariableDeclarator" && readsAny(node.init, bindings)) {
-        grew = addPatternNames(node.id, bindings) || grew;
-      } else if (
-        node.type === "AssignmentExpression" &&
-        readsAny(node.right, bindings)
-      ) {
-        grew = addPatternNames(node.left, bindings) || grew;
-      } else if (
-        node.type === "ForOfStatement" &&
-        readsAny(node.right, bindings)
-      ) {
-        grew = addPatternNames(node.left, bindings) || grew;
-      } else if (
-        node.type === "CallExpression" &&
-        isAstNode(node.callee) &&
-        node.callee.type === "MemberExpression"
-      ) {
-        const receiver = node.callee.object;
-        if (
-          isIdentifier(receiver) &&
-          COLLECTING_METHODS.has(memberPropertyName(node.callee) ?? "") &&
-          readsAny(node.arguments, bindings)
-        ) {
-          grew = addPatternNames(receiver, bindings) || grew;
+// A lock owner can contain several writes. Index local predicates and the
+// direction values flow once, then start each write at its own preceding locks.
+type ScopeIndex = {
+  context: ScopeContext;
+  values: Map<Variable, AstNode[]>;
+  dependents: Map<Variable, Set<Variable>>;
+};
+const indexScope = (context: ScopeContext, scope: AstNode) => {
+  const values = new Map<Variable, AstNode[]>();
+  const dependents = new Map<Variable, Set<Variable>>();
+  const collect = (target: AstNode, value: AstNode) => {
+    const name = bindingOf(context, target);
+    if (!name) {
+      return;
+    }
+    const list = values.get(name);
+    if (list) {
+      list.push(value);
+    } else {
+      values.set(name, [value]);
+    }
+  };
+  const connect = (source: unknown, pattern: unknown) => {
+    const targets = bindingsIn(context, pattern);
+    if (targets.length === 0) {
+      return;
+    }
+    for (const name of bindingsIn(context, source)) {
+      let next = dependents.get(name);
+      if (!next) {
+        next = new Set<Variable>();
+        dependents.set(name, next);
+      }
+      for (const target of targets) {
+        next.add(target);
+      }
+    }
+  };
+  for (const node of everyNode(scope)) {
+    if (node.type === "VariableDeclarator") {
+      if (isIdentifier(node.id) && isAstNode(node.init)) {
+        collect(node.id, node.init);
+      }
+      connect(node.init, node.id);
+    } else if (
+      node.type === "AssignmentExpression" ||
+      node.type === "ForOfStatement"
+    ) {
+      connect(node.right, node.left);
+    } else if (
+      node.type === "CallExpression" &&
+      isAstNode(node.callee) &&
+      node.callee.type === "MemberExpression"
+    ) {
+      const receiver = node.callee.object;
+      const collects =
+        isIdentifier(receiver) &&
+        COLLECTING_METHODS.has(memberPropertyName(node.callee) ?? "");
+      if (collects) {
+        connect(node.arguments, receiver);
+      }
+      for (const argument of argumentsOf(node)) {
+        if (!isAstNode(argument)) {
+          continue;
         }
-        if (readsAny(receiver, bindings)) {
-          for (const argument of argumentsOf(node)) {
-            if (isAstNode(argument) && FUNCTION_TYPES.has(argument.type)) {
-              grew = addPatternNames(argument.params, bindings) || grew;
-            }
-          }
+        if (collects) {
+          collect(receiver, argument);
+        }
+        if (FUNCTION_TYPES.has(argument.type)) {
+          connect(receiver, argument.params);
         }
       }
+    }
+  }
+  return { context, values, dependents };
+};
+
+const deriveBindings = (
+  { dependents }: ScopeIndex,
+  seed: ReadonlySet<Variable>,
+) => {
+  const bindings = new Set(seed);
+  // Set iteration visits newly added names once, even for cyclic assignments.
+  for (const name of bindings) {
+    for (const next of dependents.get(name) ?? []) {
+      bindings.add(next);
     }
   }
   return bindings;
 };
 
-// What a local name holds: its declarator's initializer and anything pushed
-// into it (`const conditions = [a]; conditions.push(b)`).
-const localValues = (scope: AstNode, name: string) =>
-  everyNode(scope).flatMap((node): AstNode[] => {
-    if (
-      node.type === "VariableDeclarator" &&
-      isIdentifier(node.id, name) &&
-      isAstNode(node.init)
-    ) {
-      return [node.init];
-    }
-    if (
-      node.type === "CallExpression" &&
-      isAstNode(node.callee) &&
-      node.callee.type === "MemberExpression" &&
-      isIdentifier(node.callee.object, name) &&
-      COLLECTING_METHODS.has(memberPropertyName(node.callee) ?? "")
-    ) {
-      return argumentsOf(node).filter(isAstNode);
-    }
-    return [];
-  });
-
 // The top-level conjuncts of a predicate, following `and(...)`, spreads and
 // local predicate variables.
 const conjunctsOf = (
-  scope: AstNode,
+  scope: ScopeIndex,
   node: AstNode | null,
   depth = 0,
 ): AstNode[] => {
@@ -446,7 +472,8 @@ const conjunctsOf = (
       .flatMap((element) => conjunctsOf(scope, element, depth + 1));
   }
   if (isIdentifier(node)) {
-    const values = localValues(scope, node.name);
+    const binding = bindingOf(scope.context, node);
+    const values = binding ? (scope.values.get(binding) ?? []) : [];
     return values.length === 0
       ? [node]
       : values.flatMap((value) => conjunctsOf(scope, value, depth + 1));
@@ -459,8 +486,11 @@ const conjunctsOf = (
 // the value.
 const idPin = (
   node: AstNode,
-  table: string,
-  text: (node: AstNode) => string,
+  {
+    context,
+    table,
+    text,
+  }: { context: ScopeContext; table: string; text: (node: AstNode) => string },
 ) => {
   if (
     node.type !== "CallExpression" ||
@@ -470,8 +500,8 @@ const idPin = (
     return null;
   }
   const [column, value] = argumentsOf(node);
-  return columnOf(column, table) === (PRIMARY_KEY_COLUMNS.get(table) ?? "id") &&
-    isAstNode(value)
+  return columnOf(context, column, table) ===
+    (PRIMARY_KEY_COLUMNS.get(table) ?? "id") && isAstNode(value)
     ? {
         operator: node.callee.name,
         value,
@@ -508,55 +538,28 @@ const isKeyValue = (value: unknown): boolean => {
 
 // A list of keys (`ids`, `[...ids]`); a constant list (`OPEN_STATUSES`) is a
 // set of states.
-const isKeyList = (value: unknown): boolean => {
+const isKeyList = (
+  input: unknown,
+  actual = unwrapExpression,
+  ancestors: readonly AstNode[] = [],
+): boolean => {
+  const value = actual(input);
   if (isIdentifier(value)) {
     return !CONSTANT_NAME.test(value.name);
   }
-  if (isAstNode(value) && value.type === "ArrayExpression") {
+  if (value?.type === "ArrayExpression") {
+    // Following defaults can return to the same array through a spread.
+    if (ancestors.includes(value)) {
+      return false;
+    }
     const elements = Array.isArray(value.elements) ? value.elements : [];
     return elements.every((element) =>
       isAstNode(element) && element.type === "SpreadElement"
-        ? isKeyList(element.argument)
-        : isKeyValue(element),
+        ? isKeyList(element.argument, actual, [...ancestors, value])
+        : isKeyValue(actual(element)),
     );
   }
   return isKeyValue(value);
-};
-
-// The expression-bodied arrow a module-level `const name = (...) => expr`
-// declares in the file of `node`.
-const expressionHelper = (node: AstNode, name: string) => {
-  let program: AstNode | null = node;
-  while (program && program.type !== "Program") {
-    program = parentOf(program);
-  }
-  const body = program && Array.isArray(program.body) ? program.body : [];
-  for (const statement of body) {
-    const declaration =
-      isAstNode(statement) && statement.type === "ExportNamedDeclaration"
-        ? statement.declaration
-        : statement;
-    if (
-      !isAstNode(declaration) ||
-      declaration.type !== "VariableDeclaration" ||
-      !Array.isArray(declaration.declarations)
-    ) {
-      continue;
-    }
-    for (const declarator of declaration.declarations) {
-      if (
-        isAstNode(declarator) &&
-        isIdentifier(declarator.id, name) &&
-        isAstNode(declarator.init) &&
-        declarator.init.type === "ArrowFunctionExpression" &&
-        isAstNode(declarator.init.body) &&
-        declarator.init.body.type !== "BlockStatement"
-      ) {
-        return declarator.init;
-      }
-    }
-  }
-  return null;
 };
 
 // `...items.map((item) => and(...))` stands for each mapped predicate.
@@ -577,19 +580,38 @@ const mappedOperand = (operand: AstNode, arrayInput: boolean): AstNode => {
     : operand;
 };
 
+const usesParameterDefault = (
+  context: ScopeContext,
+  argument: AstNode | null,
+) =>
+  argument === null ||
+  (isIdentifier(argument, "undefined") &&
+    !bindingOf(context, argument)?.defs.length);
+
 // A predicate that names rows by identity, never by state: `eq(table.col,
 // key)`, `inArray(table.col, keys)`, and `and` / `or` of those. Every existing
 // row it names stays locked whatever happens to its state, so no other row can
 // move into it after the lock.
 const isKeyShaped = (
   {
-    context,
     scope,
     table,
-  }: { context: ScopeContext; scope: AstNode; table: string },
+    ancestors = [],
+    parameters,
+  }: {
+    scope: ScopeIndex;
+    table: string;
+    ancestors?: readonly AstNode[];
+    parameters?: ReadonlyMap<Variable, AstNode> | undefined;
+  },
   node: AstNode,
 ): boolean => {
-  if (node.type !== "CallExpression" || !isIdentifier(node.callee)) {
+  const { context } = scope;
+  if (
+    node.type !== "CallExpression" ||
+    !isIdentifier(node.callee) ||
+    ancestors.includes(node)
+  ) {
     return false;
   }
   const operator = node.callee.name;
@@ -605,33 +627,81 @@ const isKeyShaped = (
       operands.length > 0 &&
       operands.every((operand) =>
         conjunctsOf(scope, operand).every((part) =>
-          isKeyShaped({ context, scope, table }, part),
+          isKeyShaped(
+            { scope, table, ancestors: [...ancestors, node], parameters },
+            part,
+          ),
         ),
       )
     );
   }
+  // A helper's formal parameter may stand for a literal state or a list of
+  // states. Carry the actual value through nested helpers by binding identity.
+  const actual = (input: unknown, bindings = parameters) => {
+    const value = unwrapExpression(input);
+    if (!bindings) {
+      return value;
+    }
+    const formal = bindingOf(context, value);
+    return formal ? (bindings.get(formal) ?? value) : value;
+  };
   if (!ID_PINS.has(operator)) {
-    // A same-file key helper: `const logKey = (org, run) => and(eq(...), ...)`.
-    const helper = expressionHelper(node, operator);
-    return (
-      helper !== null &&
-      isAstNode(helper.body) &&
-      isKeyShaped({ context, scope: helper, table }, helper.body)
+    const helper = initializerOf(context, node.callee);
+    if (
+      helper?.type !== "ArrowFunctionExpression" ||
+      !Array.isArray(helper.params) ||
+      !isAstNode(helper.body) ||
+      helper.body.type === "BlockStatement"
+    ) {
+      return false;
+    }
+    const supplied = new Map(parameters);
+    const args = argumentsOf(node);
+    for (const [index, param] of helper.params.entries()) {
+      const defaulted = isAstNode(param) && param.type === "AssignmentPattern";
+      const passed = actual(args.at(index));
+      // A default can refer to an earlier parameter in this same call.
+      const arg =
+        defaulted && usesParameterDefault(context, passed)
+          ? actual(param.right, supplied)
+          : passed;
+      if (!arg || arg.type === "SpreadElement") {
+        return false;
+      }
+      const parameter = bindingOf(context, defaulted ? param.left : param);
+      if (parameter) {
+        supplied.set(parameter, arg);
+      } else if (!isIdentifier(arg) && arg.type !== "MemberExpression") {
+        // Destructured owners can name a row. A constructed object may carry
+        // literal state in any of its fields.
+        return false;
+      }
+    }
+    return isKeyShaped(
+      {
+        scope: indexScope(context, helper),
+        table,
+        ancestors: [...ancestors, node],
+        parameters: supplied,
+      },
+      helper.body,
     );
   }
-  const [column, value] = argumentsOf(node);
+  const [column, operand] = argumentsOf(node);
   return (
-    columnOf(column, table) !== null &&
-    (operator === "inArray" ? isKeyList(value) : isKeyValue(value))
+    columnOf(context, column, table) !== null &&
+    (operator === "inArray"
+      ? isKeyList(operand, actual)
+      : isKeyValue(actual(operand)))
   );
 };
 
-const writeSite = (call: AstNode): WriteSite | null => {
+const writeSite = (context: ScopeContext, call: AstNode): WriteSite | null => {
   const method = calledMethod(call);
   if (method !== "update" && method !== "delete") {
     return null;
   }
-  const table = tableName(firstArgument(call));
+  const table = tableName(context, firstArgument(call));
   if (!table) {
     return null;
   }
@@ -663,7 +733,10 @@ const writeSite = (call: AstNode): WriteSite | null => {
 
 // `lockRowsForWrite({ table: t, query })` locks rows of `t`; its result is
 // the lock result.
-const ownerLockSite = (node: AstNode): LockSite | null => {
+const ownerLockSite = (
+  context: ScopeContext,
+  node: AstNode,
+): LockSite | null => {
   if (!isIdentifier(node.callee)) {
     return null;
   }
@@ -684,7 +757,10 @@ const ownerLockSite = (node: AstNode): LockSite | null => {
   );
   const table =
     fixedTable ??
-    tableName(isAstNode(tableProperty?.value) ? tableProperty.value : null);
+    tableName(
+      context,
+      isAstNode(tableProperty?.value) ? tableProperty.value : null,
+    );
   if (!table) {
     return null;
   }
@@ -712,19 +788,19 @@ const ownerLockSite = (node: AstNode): LockSite | null => {
         owner,
         table,
         where,
-        bindings: lockBindings(carrier),
+        bindings: lockBindings(context, carrier),
         helper: true,
       }
     : null;
 };
 
-const lockSite = (node: AstNode): LockSite | null => {
+const lockSite = (context: ScopeContext, node: AstNode): LockSite | null => {
   const strength = staticStringValue(argumentsOf(node).at(0));
   if (strength === null || !WRITE_LOCKS.has(strength)) {
     return null;
   }
   const calls = chainCalls(node);
-  const table = tableName(chainArgument(calls, "from"));
+  const table = tableName(context, chainArgument(calls, "from"));
   if (!table) {
     return null;
   }
@@ -735,7 +811,7 @@ const lockSite = (node: AstNode): LockSite | null => {
         owner,
         table,
         where: chainArgument(calls, "where"),
-        bindings: lockBindings(carrier),
+        bindings: lockBindings(context, carrier),
         helper: false,
       }
     : null;
@@ -743,19 +819,20 @@ const lockSite = (node: AstNode): LockSite | null => {
 
 // `locked.where(...)` on a binding of the helper's result, or the destructured
 // `where(...)` of `const { where } = await lockRowsForWrite(...)`.
-const isLockedWhere = (where: AstNode | null, names: ReadonlySet<string>) => {
+const isLockedWhere = (
+  context: ScopeContext,
+  where: AstNode | null,
+  bindings: ReadonlySet<Variable>,
+) => {
   if (where?.type !== "CallExpression" || !isAstNode(where.callee)) {
     return false;
   }
   const callee = where.callee;
-  if (isIdentifier(callee)) {
-    return names.has(callee.name);
-  }
-  return (
-    calledMethod(where) === "where" &&
-    isIdentifier(callee.object) &&
-    names.has(callee.object.name)
+  const target = bindingOf(
+    context,
+    calledMethod(where) === "where" ? callee.object : callee,
   );
+  return target !== null && bindings.has(target);
 };
 
 export default {
@@ -772,6 +849,16 @@ export default {
       createOnce(context) {
         const locks: LockSite[] = [];
         const writes: WriteSite[] = [];
+        const indexes = new Map<AstNode, ScopeIndex>();
+        const scopeFor = (owner: AstNode) => {
+          const known = indexes.get(owner);
+          if (known) {
+            return known;
+          }
+          const index = indexScope(context, owner);
+          indexes.set(owner, index);
+          return index;
+        };
         const text = (node: AstNode) =>
           context.sourceCode.text.slice(node.range[0], node.range[1]);
         // The write re-applies the lock's own filter: every top-level
@@ -787,7 +874,7 @@ export default {
               (member) =>
                 member.type === "MemberExpression" &&
                 isAstNode(member.object) &&
-                columnOf(member, table) !== null,
+                columnOf(context, member, table) !== null,
             )
             .flatMap((member) =>
               isAstNode(member.object) ? [member.object.range] : [],
@@ -803,24 +890,26 @@ export default {
           return normalized(source);
         };
         const repeatsFilter = (write: WriteSite, lock: LockSite) => {
-          const lockConjuncts = conjunctsOf(lock.owner, lock.where);
+          const scope = scopeFor(lock.owner);
+          const lockConjuncts = conjunctsOf(scope, lock.where);
           if (lockConjuncts.length === 0) {
             return false;
           }
           // Anywhere in the write's WHERE, so `or(<locked ids>, <filter>)`
           // repeats it too.
           const writeFilters = new Set(
-            conjunctsOf(lock.owner, write.where)
+            conjunctsOf(scope, write.where)
               .flatMap((node) => everyNode(node))
-              .flatMap((node) =>
+              .flatMap((node) => {
                 // A lock result names the lock, not a filter of the write.
-                isIdentifier(node) &&
-                !locks.some(({ bindings }) => bindings.has(node.name))
-                  ? conjunctsOf(lock.owner, node).flatMap((value) =>
+                const binding = bindingOf(context, node);
+                return binding &&
+                  !locks.some(({ bindings }) => bindings.has(binding))
+                  ? conjunctsOf(scope, node).flatMap((value) =>
                       everyNode(value),
                     )
-                  : [node],
-              )
+                  : [node];
+              })
               .map((node) => filterText(node, write.table)),
           );
           return lockConjuncts.every((node) =>
@@ -828,8 +917,8 @@ export default {
           );
         };
         const pinned = (write: WriteSite, preceding: LockSite[]) => {
-          const scope = preceding.at(0)?.owner;
-          if (!scope) {
+          const owner = preceding.at(0)?.owner;
+          if (!owner) {
             return true;
           }
           // After the helper, the write's whole WHERE is `locked.where(...)`:
@@ -837,12 +926,12 @@ export default {
           const helperLocks = preceding.filter(({ helper }) => helper);
           if (
             helperLocks.some((lock) =>
-              isLockedWhere(write.where, lock.bindings),
+              isLockedWhere(context, write.where, lock.bindings),
             )
           ) {
             return true;
           }
-          const seed = new Set<string>();
+          const seed = new Set<Variable>();
           for (const lock of preceding) {
             for (const name of lock.bindings) {
               seed.add(name);
@@ -861,25 +950,26 @@ export default {
                   contains(lock.owner, earlier.node),
               )
             ) {
-              for (const name of lockBindings(earlier.outer)) {
+              for (const name of lockBindings(context, earlier.outer)) {
                 seed.add(name);
               }
             }
           }
+          const scope = scopeFor(owner);
           const derived = deriveBindings(scope, seed);
           // Only top-level AND conjuncts narrow the write; anything under
           // `or`, `not` or `notInArray` can widen it.
           const conjuncts = conjunctsOf(scope, write.where);
           const pins = conjuncts.flatMap(
-            (node) => idPin(node, write.table, text) ?? [],
+            (node) => idPin(node, { context, table: write.table, text }) ?? [],
           );
           // `eq` / `inArray(table.id, <from the locked rows>)`.
-          if (pins.some(({ value }) => readsAny(value, derived))) {
+          if (pins.some(({ value }) => readsAny(context, value, derived))) {
             return true;
           }
           // `UPDATE ... FROM (<locked rows>) WHERE table.id = source.id`.
           if (
-            readsAny(write.from, derived) &&
+            readsAny(context, write.from, derived) &&
             pins.some(({ operator }) => operator === "eq")
           ) {
             return true;
@@ -888,9 +978,10 @@ export default {
             conjuncts.map((node) => normalized(text(node))),
           );
           return preceding.some((lock) => {
-            const lockConjuncts = conjunctsOf(lock.owner, lock.where);
+            const lockScope = scopeFor(lock.owner);
+            const lockConjuncts = conjunctsOf(lockScope, lock.where);
             const lockPins = lockConjuncts.flatMap(
-              (node) => idPin(node, lock.table, text) ?? [],
+              (node) => idPin(node, { context, table: lock.table, text }) ?? [],
             );
             // A key-shaped lock holds every existing row it names, so a write
             // that keeps all of its conjuncts reaches only locked rows,
@@ -899,10 +990,8 @@ export default {
               lockConjuncts.length > 0 &&
               lockConjuncts.every(
                 (node) =>
-                  isKeyShaped(
-                    { context, scope: lock.owner, table: lock.table },
-                    node,
-                  ) && writeConjuncts.has(normalized(text(node))),
+                  isKeyShaped({ scope: lockScope, table: lock.table }, node) &&
+                  writeConjuncts.has(normalized(text(node))),
               );
             // One row by primary key: the lock read exactly that row.
             const keepsRowKey = lockPins.some(
@@ -927,24 +1016,25 @@ export default {
           before() {
             locks.length = 0;
             writes.length = 0;
+            indexes.clear();
           },
           CallExpression(node) {
             if (!isAstNode(node)) {
               return;
             }
             if (calledMethod(node) === "for") {
-              const lock = lockSite(node);
+              const lock = lockSite(context, node);
               if (lock) {
                 locks.push(lock);
               }
               return;
             }
-            const ownerLock = ownerLockSite(node);
+            const ownerLock = ownerLockSite(context, node);
             if (ownerLock) {
               locks.push(ownerLock);
               return;
             }
-            const write = writeSite(node);
+            const write = writeSite(context, node);
             if (write) {
               writes.push(write);
             }

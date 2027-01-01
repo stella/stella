@@ -948,7 +948,6 @@ const ClauseHeader = ({
   };
 
   // Offer a version snapshot for edits made since the last publication.
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const handleBack = useCallback(() => {
     if (reviewStatus !== "resolved") {
       setLeaveDialog("review");

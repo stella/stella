@@ -2,16 +2,41 @@ import { describe, expect, test } from "bun:test";
 
 import {
   canonicalModuleId,
+  everyNode,
   getCalleeName,
   getPropertyName,
   isMemberAccess,
   isTestFile,
   memberPropertyName,
   moduleMatches,
+  someNode,
   staticStringValue,
 } from "../utils.ts";
 
 const IMPORTER = "apps/api/src/lib/entities/query-entities.ts";
+
+test("subtree search stops at a match, ignores parents and visits shared children once", () => {
+  let reads = 0;
+  const leaf = { type: "Identifier", range: [2, 3] };
+  const branch = {
+    type: "ReturnStatement",
+    range: [1, 4],
+    parent: { type: "BlockStatement", range: [0, 5] },
+    get argument() {
+      reads += 1;
+      return leaf;
+    },
+  };
+  expect(someNode([branch], (node) => node === branch)).toBe(true);
+  expect(reads).toBe(0);
+  expect(everyNode([branch, branch]).map((node) => node.type)).toEqual([
+    branch.type,
+    leaf.type,
+  ]);
+  expect(someNode(branch, (node) => node.type === "BlockStatement")).toBe(
+    false,
+  );
+});
 
 describe("canonicalModuleId", () => {
   test("resolves relative specifiers against the importing file", () => {
