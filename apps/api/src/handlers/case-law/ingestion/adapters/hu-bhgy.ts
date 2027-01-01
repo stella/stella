@@ -1,3 +1,4 @@
+// parser-output-unchanged: [hu-bhgy] DOCX reads route through the bounded parser brake and propagate brake refusals; parsed decision output is unchanged.
 // parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [hu-bhgy] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.

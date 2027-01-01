@@ -70,6 +70,7 @@ import {
 import type { PdfRun } from "@stll/case-law-parsers/pdf-bands";
 import { isRtf, readRtf } from "@stll/case-law-parsers/rtf-reader";
 import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
+// parser-output-unchanged: [cz-uohs] DOCX reads route through the bounded parser brake and propagate brake refusals; parsed decision output is unchanged.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [cz-uohs] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: [cz-uohs] the reconciliation compares a record's listed documents with those its row states; no decision it builds changes.
