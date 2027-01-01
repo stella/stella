@@ -108,12 +108,36 @@ beforeAll(async () => {
       country: "CZE",
       language: "cs",
       contentHash: "b".repeat(64),
+      metadata: { inlineScriptVersion: 1, other: "private" },
       astS3Key: "legislation/cze/2013/90/ast.zst",
       documentAst: DOCUMENT_AST,
       textS3Key: "legislation/cze/2013/90/text.zst",
       fulltext: FULLTEXT,
     },
   ]);
+});
+
+test("provision reads carry the script version of each wording without its open metadata", async () => {
+  const versions = await readLegislationProvisionVersions({
+    documentIds: [STORED_ID, MIRRORED_ID],
+    legislationDb: async (fn) =>
+      await db.transaction(
+        async (tx) => await fn(asTestRaw<LegislationReadTransaction>(tx)),
+      ),
+    surface: "search",
+  });
+  expect(versions).toHaveLength(2);
+  expect(versions.find(({ id }) => id === STORED_ID)).toHaveProperty(
+    "inlineScriptVersion",
+    null,
+  );
+  expect(versions.find(({ id }) => id === MIRRORED_ID)).toHaveProperty(
+    "inlineScriptVersion",
+    1,
+  );
+  for (const version of versions) {
+    expect(version).not.toHaveProperty("metadata");
+  }
 });
 
 afterAll(async () => {

@@ -346,6 +346,7 @@ describe("trigger definitions", () => {
       "legislation_documents_projection_epoch_monotonic",
       // This fence must observe the identity mode derived above.
       "legislation_documents_publisher_writer_guard",
+      "legislation_inline_script_version",
     ]);
   });
 });

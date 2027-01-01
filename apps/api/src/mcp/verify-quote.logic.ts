@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
-import { normalizeNumericIndices } from "@stll/text-normalize";
+import { cutsQuoteNumber } from "@stll/legal-ast/quote-locate";
+import { quotedIndicesWithOffsets } from "@stll/text-normalize";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -36,21 +37,18 @@ const normalizeChunk = (raw: string): string => {
  * index after a digit reads as the served text delimits it: "505⁹" is "505^9".
  */
 export const normalizeQuote = (source: string) => {
+  const { text, original } = quotedIndicesWithOffsets(source);
   const characters: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
-  for (const match of source.matchAll(
-    /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|(?<=\p{Nd})(?<index>[⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?![⁰¹²³⁴⁵⁶⁷⁸⁹\p{Nd}])|./gsu,
+  for (const match of text.matchAll(
+    /č\.\s*j\.|(?<=\p{L})-[ \t]*\r?\n[ \t]*(?=\p{L})|\u00ad|\s+|[„“”«»]|[‚‘’]|[‐‑‒–—−]|./gsu,
   )) {
     const raw = match[0];
-    const { index: raisedIndex } = match.groups ?? {};
-    const value =
-      raisedIndex === undefined
-        ? normalizeChunk(raw)
-        : normalizeNumericIndices(`0${raw}`).slice(1);
+    const value = normalizeChunk(raw);
     const docketSpacing = /^č\.\s*j\.$/u.test(raw);
     if (value === " " && characters.at(-1) === " ") {
-      ends[ends.length - 1] = match.index + raw.length;
+      ends[ends.length - 1] = original(match.index + raw.length - 1) + 1;
       continue;
     }
     for (let index = 0; index < value.length; index += 1) {
@@ -59,9 +57,15 @@ export const normalizeQuote = (source: string) => {
         docketSpacing && index >= 3 ? raw.indexOf("j") + index - 3 : index;
       const localEnd =
         docketSpacing && index === 2 ? raw.indexOf("j") : local + 1;
-      starts.push(match.index + (value === raw || docketSpacing ? local : 0));
+      starts.push(
+        original(match.index + (value === raw || docketSpacing ? local : 0)),
+      );
       ends.push(
-        match.index + (value === raw || docketSpacing ? localEnd : raw.length),
+        original(
+          match.index +
+            (value === raw || docketSpacing ? localEnd : raw.length) -
+            1,
+        ) + 1,
       );
     }
   }
@@ -82,10 +86,11 @@ export const rawQuoteSegments = (text: string) =>
 const quoteSegments = (text: string) =>
   rawQuoteSegments(text).map((segment) => normalizeQuote(segment).text.trim());
 
+// A raised sign was one token before normalization inserted the caret.
 const tokensOf = (text: string) =>
   [
     ...text.matchAll(
-      /[\p{L}\p{N}\p{M}]+(?:(?<=\p{Nd})\^\p{Nd}[\p{L}\p{N}\p{M}]*)?|[^\s]/gu,
+      /[\p{L}\p{N}\p{M}]+(?:(?<=\p{Nd})\^\p{Nd}[\p{L}\p{N}\p{M}]*)?|(?<=\p{Nd})\^[+-](?=\p{Nd})|[^\s]/gu,
     ),
   ].map((match) => ({
     text: match[0],
@@ -110,26 +115,19 @@ export const quoteInputWithinBudget = (text: string) => {
 
 type Span = { start: number; end: number };
 
-// A neighbour may be a surrogate pair, beside the caret that ties a raised
-// index to its number: "505^9" is one word, not "505".
-const NEIGHBOUR_UNITS = 3;
+// A neighbouring letter may be a surrogate pair.
+const NEIGHBOUR_UNITS = 2;
 const ENDS_IN_WORD = /[\p{L}\p{N}\p{M}]$/u;
 const STARTS_IN_WORD = /^[\p{L}\p{N}\p{M}]/u;
 const ENDS_IN_NUMBER = /\p{Nd}$/u;
 const STARTS_IN_NUMBER = /^\p{Nd}/u;
-const ENDS_IN_OPEN_INDEX = /\p{Nd}\^$/u;
-const STARTS_IN_INDEX = /^\^\p{Nd}/u;
-
-/** Whether the border between `left` and `right` lies inside one word. */
-const cutsWord = (left: string, right: string) =>
-  (ENDS_IN_WORD.test(left) && STARTS_IN_WORD.test(right)) ||
-  (ENDS_IN_NUMBER.test(left) && STARTS_IN_INDEX.test(right)) ||
-  (ENDS_IN_OPEN_INDEX.test(left) && STARTS_IN_NUMBER.test(right));
 
 const isWordEdge = (text: string, border: number) =>
-  !cutsWord(
-    text.slice(Math.max(0, border - NEIGHBOUR_UNITS), border),
-    text.slice(border, border + NEIGHBOUR_UNITS),
+  !cutsQuoteNumber(text, border) &&
+  !(
+    ENDS_IN_WORD.test(
+      text.slice(Math.max(0, border - NEIGHBOUR_UNITS), border),
+    ) && STARTS_IN_WORD.test(text.slice(border, border + NEIGHBOUR_UNITS))
   );
 
 /**

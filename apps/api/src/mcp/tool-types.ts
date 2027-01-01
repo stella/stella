@@ -17,6 +17,7 @@ import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import type { InlineScriptReading } from "@/api/lib/legal-search/legislation-inline-script";
 import type {
   COMPAT_DECISION_TEXT_STATES,
   COMPAT_SEARCH_OUTPUT_SCHEMA,
@@ -414,6 +415,7 @@ export type McpCompatFetchSubject =
     }
   | {
       kind: "statute";
+      inlineScriptVersion?: InlineScriptReading["inlineScriptVersion"];
       documentStatus: LegislationDocumentStatus;
       wordingCheck: v.InferOutput<typeof wordingCheckSchema>;
       /** Where the whole text lacks words; the window states its own. */

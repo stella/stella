@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 import { headingPathsByAnchor } from "@stll/legal-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { blockText, trimTextWithGaps } from "@stll/legal-ast/text-gap";
+import { lawBlockText, trimTextWithGaps } from "@stll/legal-ast/text-gap";
 import type { GapInText } from "@stll/legal-ast/text-gap";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import {
@@ -491,7 +491,7 @@ const definitionsOf = (context: BuildContext): DefinitionCandidate[] => {
       leadIn = null;
       continue;
     }
-    const { gaps, text } = trimTextWithGaps(blockText(block));
+    const { gaps, text } = trimTextWithGaps(lawBlockText(block));
     const candidates = [
       ...hereinafterTerms(text, gaps, grammar),
       ...meansTerms(text, grammar, functionWords),
@@ -594,12 +594,12 @@ const buildIndex = (
       const index = headingOf.length;
       closeUnit();
       heading = index;
-      pending = { blockIndex: index, texts: [block.plainText] };
+      pending = { blockIndex: index, texts: [lawBlockText(block).text] };
       if (!headingIndexByAnchor.has(block.anchorId)) {
         headingIndexByAnchor.set(block.anchorId, index);
       }
     } else {
-      pending?.texts.push(block.plainText);
+      pending?.texts.push(lawBlockText(block).text);
     }
     headingOf.push(heading);
   }
@@ -827,9 +827,9 @@ export const statuteTermFields = ({
       definition.blockIndex >= end ||
       ownKeys.has(definition.key) ||
       !text.includes(
-        (
-          blocks[definition.blockIndex] ?? panic("A definition left the act")
-        ).plainText.trim(),
+        lawBlockText(
+          blocks[definition.blockIndex] ?? panic("A definition left the act"),
+        ).text.trim(),
       )
     ) {
       continue;

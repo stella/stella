@@ -381,6 +381,48 @@ describe("reader marks in the prompt", () => {
     expect(formatted).not.toContain("[stella: text missing here");
   });
 
+  test("a marked power is quoted as the act prints it, and as saved where its block is gone", () => {
+    const power = [
+      { type: "text" as const, text: "Under 10" },
+      {
+        type: "superscript" as const,
+        children: [{ type: "text" as const, text: "25" }],
+      },
+      { type: "text" as const, text: " Bq per s" },
+      {
+        type: "superscript" as const,
+        children: [{ type: "text" as const, text: "-1" }],
+      },
+    ];
+    const marks = {
+      rows: [
+        {
+          ...highlight,
+          blockAnchorId: "p-1",
+          endOffset: 21,
+          id: "annotation-power",
+          quote: "1025 Bq per s-1",
+          quotePrefix: "Under ",
+          quoteSuffix: "",
+          startOffset: 6,
+        },
+      ],
+      total: 1,
+    };
+    const block = { ...paragraph("p-1", ""), inlines: power };
+    expect(formatAnnotationsForPrompt(marks, [block], "act")).toContain(
+      "\n10^25 Bq per s^-1\n",
+    );
+    expect(formatAnnotationsForPrompt(marks, [block], "decision")).toContain(
+      "\n10^25 Bq per s-1\n",
+    );
+    for (const blocks of [null, [paragraph("p-1", "Repealed.")]]) {
+      expect(formatAnnotationsForPrompt(marks, blocks, "act")).toContain(
+        "\n1025 Bq per s-1\n",
+      );
+    }
+  });
+
   test("a separate summary outside the prompt does not compete with its body line", () => {
     const formatted = formatAnnotationsForPrompt(
       {
@@ -567,6 +609,24 @@ describe("active statute prompt", () => {
         maxChars,
       }),
     });
+
+  test("a legacy act warns about powers and indices independently of the words shown", () => {
+    const input = {
+      ...ACT,
+      fulltext: "Activity in becquerels",
+      selection: selectStatuteProvisions({
+        annotatedAnchorIds: [],
+        blocks: [],
+        maxChars: 5000,
+      }),
+    };
+    const warning =
+      "powers and indices may be missing in this text; check the official text";
+    expect(buildActiveStatutePrompt(input)).toContain(warning);
+    expect(
+      buildActiveStatutePrompt({ ...input, inlineScriptVersion: 1 }),
+    ).not.toContain(warning);
+  });
 
   test("names the act, its identifier and which wording is open", () => {
     const prompt = promptFor({

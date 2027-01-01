@@ -1,8 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import * as fc from "fast-check";
+import * as v from "valibot";
+
+import { assertProperty } from "@stll/property-testing";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
+  documentAstSchema,
+  omitDerivablePlainText,
   parseDocumentAst,
   plainTextOf,
+  projectBlockText,
   projectPlainText,
 } from "./document-ast";
 import {
@@ -122,6 +130,64 @@ describe("text axis", () => {
     expect(
       plainTextOf([SAMPLES.superscript, SAMPLES.subscript, SAMPLES.underline]),
     ).toBe("32not");
+  });
+
+  test("only a declared note separates from a digit through both readers", () => {
+    const inlines: Inline[] = [
+      { type: "text", text: "2026" },
+      {
+        type: "superscript",
+        role: "note-mark",
+        children: [{ type: "text", text: "3" }],
+      },
+      { type: "text", text: ") (10" },
+      { type: "superscript", children: [{ type: "text", text: "6" }] },
+      { type: "text", text: ")" },
+    ];
+    const ast = v.parse(documentAstSchema, {
+      ...parseDocumentAst({ version: 1, blocks: [] }),
+      version: 1,
+      blocks: [
+        {
+          id: "p1",
+          anchorId: "p-1",
+          type: "paragraph",
+          inlines,
+          plainText: projectPlainText(inlines),
+        },
+      ],
+    });
+    const block = parseDocumentAst(omitDerivablePlainText(ast))?.blocks.at(0);
+    expect(block?.type === "paragraph" && block.inlines).toEqual(inlines);
+    expect(block?.type === "paragraph" && block.plainText).toBe(
+      "2026 3) (10^6)",
+    );
+    expect(plainTextOf(inlines)).toBe("20263) (106)");
+  });
+
+  test("a note with its own punctuation respects existing separation", () => {
+    const note = {
+      type: "superscript",
+      role: "note-mark",
+      children: [{ type: "text", text: "3)" }],
+    } satisfies Inline;
+    const raised = {
+      type: "superscript",
+      children: [{ type: "bold", children: [note] }],
+    } satisfies Inline;
+    expect(
+      projectPlainText(
+        [{ type: "text", text: "2026" }, raised],
+        undefined,
+        "law",
+      ),
+    ).toBe("2026 3)");
+    for (const text of ["2026", "2026 "]) {
+      expect(projectPlainText([{ type: "text", text }, note])).toBe("2026 3)");
+    }
+    expect(projectPlainText([{ type: "text", text: "day" }, note])).toBe(
+      "day3)",
+    );
   });
 
   test("numeric superscripts keep their boundary in searchable text", () => {
@@ -379,4 +445,322 @@ describe("citation target and pin", () => {
       }),
     ).toEqual({ canonical: true, persisted: true });
   });
+});
+
+test.each([
+  ["18", "3a", "18^3a"],
+  ["353", "(1)", "353^(1)"],
+  ["10", "x−1", "10^x−1"],
+  ["5.2.1.0", "2,6", "5.2.1.0^2,6"],
+  ["SO4", "2+", "SO4^2+"],
+  ["1", "er", "1er"],
+  ["6", "th", "6th"],
+  ["30", "o", "30°"],
+  ["2.", "o", "2.º"],
+  ["2.", "a", "2.ª"],
+  ["m", "3", "m3"],
+])("law projection of %s with raised %s", (base, text, expected) => {
+  const inlines: Inline[] = [
+    { type: "text", text: base },
+    { type: "superscript", children: [{ type: "text", text }] },
+  ];
+  expect(projectPlainText(inlines, undefined, "law")).toBe(expected);
+  expect(flattenInlineText(inlines, "rendered")).toBe(base + text);
+  if (base === "18" || base === "353") {
+    expect(projectPlainText(inlines)).toBe(base + text);
+  }
+});
+
+test("signed powers have one search spelling", () => {
+  for (const sign of "+-‐‑‒–—―−﹣－⁻⁺") {
+    const expected = sign === "+" || sign === "⁺" ? "10^+2" : "10^-2";
+    const nodes: Inline[] = [
+      { type: "text", text: "10" },
+      { type: "superscript", children: [{ type: "text", text: `${sign}2` }] },
+    ];
+    expect(projectPlainText(nodes)).toBe(expected);
+    expect(projectPlainText(nodes, undefined, "law")).toBe(expected);
+    expect(flattenInlineText(nodes, "rendered")).toBe(`10${sign}2`);
+  }
+});
+
+test("inline/scripts preserve numeric boundaries and rendered offsets", async () => {
+  await assertProperty(
+    "inline/scripts preserve numeric boundaries and rendered offsets",
+    fc.property(fc.nat(), fc.nat(), (base, index) => {
+      for (const sample of EVERY_KIND) {
+        const children: Inline[] = [{ type: "text", text: String(index) }];
+        const content =
+          hasInlineChildren(sample) &&
+          sample.type !== "superscript" &&
+          sample.type !== "subscript"
+            ? [{ ...sample, children }]
+            : children;
+        for (const script of [SAMPLES.superscript, SAMPLES.subscript]) {
+          const nodes: Inline[] = [
+            sample,
+            { type: "text", text: ` ${base}` },
+            { ...script, children: content },
+          ];
+          const suffix =
+            String(base) + (script.type === "superscript" ? "^" : "_") + index;
+          expect(
+            projectPlainText(nodes, undefined, "law").endsWith(suffix),
+          ).toBe(true);
+          if (script.type === "superscript") {
+            expect(projectPlainText(nodes).endsWith(suffix)).toBe(true);
+          }
+          expect(flattenInlineText(nodes, "rendered")).toBe(
+            `${flattenInlineText([sample], "rendered")} ${base}${index}`,
+          );
+        }
+      }
+    }),
+  );
+});
+
+/** The forms EU acts print, with a note mark beside each. */
+const EU_SCRIPT_FORMS = [
+  // 32013R0284 EN, 32025R1926 CS and SK, 32013R0284 SK, 32017R0654 EN and DE.
+  { base: "7 × 10", text: "– 6", law: "7 × 10^-6", search: "7 × 10^-6" },
+  {
+    base: "méně než 9 × 10",
+    text: "–\u00A06",
+    law: "méně než 9 × 10^-6",
+    search: "méně než 9 × 10^-6",
+  },
+  { base: "Vp = 10", text: "- 5", law: "Vp = 10^-5", search: "Vp = 10^-5" },
+  { base: "10", text: "− 6", law: "10^-6", search: "10^-6" },
+  { base: "100 min", text: "– 1", law: "100 min^-1", search: "100 min– 1" },
+  { base: "Tag", text: "–\u00A01", law: "Tag^-1", search: "Tag–\u00A01" },
+  // 32023R0996 EN, CS, SK and DE; 32026R0331.
+  { base: "10^-7 K", text: "–1", law: "10^-7 K^-1", search: "10^-7 K–1" },
+  { base: "2,0 MJkg", text: "-1", law: "2,0 MJkg^-1", search: "2,0 MJkg-1" },
+  { base: "(m · s)", text: "-2", law: "(m · s)^-2", search: "(m · s)-2" },
+  // 32017R0654 EN, CS, SK and DE.
+  {
+    base: "(%speed/90)",
+    text: "3,5",
+    law: "(%speed/90)^3,5",
+    search: "(%speed/90)3,5",
+  },
+  {
+    base: "( % otáček/90)",
+    text: "3.5",
+    law: "( % otáček/90)^3.5",
+    search: "( % otáček/90)3.5",
+  },
+  // 32023R0996 EN, CS, SK and DE: a decimal is never part of a unit.
+  { base: "103V", text: "2,65", law: "103V^2,65", search: "103V2,65" },
+  // 32013L0035; 32015R1861 prints a space before its symbol.
+  { base: "f", text: "1,05", law: "f^1,05", search: "f1,05" },
+  { base: "103 V", text: "2,65", law: "103 V^2,65", search: "103 V2,65" },
+  // 32020R0354 and 32016R1628.
+  { base: "BW", text: "0,75", law: "BW^0,75", search: "BW0,75" },
+  { base: "CO", text: "0.784", law: "CO^0.784", search: "CO0.784" },
+] as const;
+
+const superscript = (text: string): Inline => ({
+  type: "superscript",
+  children: [{ type: "text", text }],
+});
+
+test.each(EU_SCRIPT_FORMS)(
+  "$base with raised $text is read as a power of its base",
+  ({ base, law, search, text }) => {
+    const note: Inline = {
+      type: "superscript",
+      role: "note-mark",
+      children: [{ type: "text", text: "(1)" }],
+    };
+    const nodes: Inline[] = [{ type: "text", text: base }, superscript(text)];
+    const noted: Inline[] = [...nodes, note, { type: "text", text: "; and" }];
+    expect(flattenInlineText(nodes, "law")).toBe(law);
+    expect(flattenInlineText(nodes)).toBe(search);
+    expect(flattenInlineText(noted, "law")).toBe(`${law} (1); and`);
+    expect(flattenInlineText(noted)).toBe(`${search} (1); and`);
+    expect(flattenInlineText(noted, "rendered")).toBe(`${base}${text}(1); and`);
+  },
+);
+
+test("a unit, a formula sign and a possible note keep their plain spelling", () => {
+  for (const [base, text] of [
+    ["500 m", "3"],
+    ["20 m", "2"],
+    ["km", "2"],
+    ["m/s", "2"],
+    ["the operator (see below)", "2"],
+    ["the operator", "1"],
+  ] as const) {
+    const nodes: Inline[] = [{ type: "text", text: base }, superscript(text)];
+    expect(flattenInlineText(nodes, "law")).toBe(base + text);
+    expect(flattenInlineText(nodes)).toBe(base + text);
+  }
+  const lowered: Inline[] = [
+    { type: "text", text: "CO" },
+    { type: "subscript", children: [{ type: "text", text: "2" }] },
+  ];
+  expect(flattenInlineText(lowered, "law")).toBe("CO2");
+  for (const base of ["(see below)", "the operator"]) {
+    const noted: Inline[] = [
+      { type: "text", text: base },
+      {
+        type: "superscript",
+        role: "note-mark",
+        children: [{ type: "text", text: "1,2" }],
+      },
+    ];
+    expect(flattenInlineText(noted, "law")).toBe(`${base}1,2`);
+  }
+});
+
+test("a raised sign without its number never takes the next word's number", () => {
+  const nodes: Inline[] = [
+    { type: "text", text: "NO" },
+    { type: "subscript", children: [{ type: "text", text: "3" }] },
+    superscript("–"),
+    { type: "text", text: " 6 mg/l" },
+  ];
+  expect(flattenInlineText(nodes, "law")).toBe("NO3^– 6 mg/l");
+});
+
+test("inline/script numbers stay apart from their base at exact offsets", async () => {
+  await assertProperty(
+    "inline/script numbers stay apart from their base at exact offsets",
+    fc.property(
+      fc.array(
+        fc.record({
+          base: fc.constantFrom("10", "min", "(a/90)", "s ", "§ 5", "10⁹ ", ""),
+          sign: fc.constantFrom("", "-", "– ", "−\u00A0", "+ ", "⁻"),
+          number: fc.constantFrom("1", "6", "25", "3,5", "2.65"),
+          padding: fc.constantFrom("", " "),
+          type: fc.constantFrom("superscript", "subscript"),
+          note: fc.boolean(),
+        }),
+        { minLength: 1, maxLength: 4 },
+      ),
+      (runs) => {
+        const nodes = runs.flatMap(
+          ({ base, note, number, padding, sign, type }): Inline[] => [
+            { type: "text", text: `; ${base}` },
+            {
+              type,
+              children: [{ type: "text", text: `${padding}${sign}${number}` }],
+            },
+            ...(note
+              ? [
+                  {
+                    type: "superscript",
+                    role: "note-mark",
+                    children: [{ type: "text", text: "7)" }],
+                  } satisfies Inline,
+                ]
+              : []),
+          ],
+        );
+        const rendered = flattenInlineText(nodes, "rendered");
+        const digit = /\p{Nd}/u;
+        for (const projection of ["law", "search"] as const) {
+          const offsets: number[] = [];
+          const text = flattenInlineText(nodes, projection, offsets);
+          expect(text).toBe(flattenInlineText(nodes, projection));
+          const at = (index: number) =>
+            offsets.length === 0 ? index : (offsets[index] ?? -1);
+          expect([0, text.length]).toContain(offsets.length);
+          let previous = 0;
+          for (let index = 0; index < text.length; index += 1) {
+            // Every digit is the printed digit, and the map never runs back.
+            if (digit.test(text.charAt(index))) {
+              expect(normalizeUnicode(rendered.charAt(at(index)), "NFKC")).toBe(
+                text.charAt(index),
+              );
+            }
+            expect(at(index)).toBeGreaterThanOrEqual(previous);
+            previous = at(index);
+          }
+        }
+        let start = 0;
+        const projected = flattenInlineText(nodes, "law");
+        for (const { base, number, sign, type } of runs) {
+          const signed = sign.trim().replaceAll(/[–−⁻]/gu, "-");
+          if (type === "superscript" && signed && /[\d\p{L})] ?$/u.test(base)) {
+            expect(projected.slice(start)).toContain(`^${signed}${number}`);
+          }
+          // Raised or lowered, no digit of the number touches one of the base.
+          if (digit.test(base.trim().slice(-1))) {
+            expect(projected.slice(start)).not.toContain(
+              `${base.trim()}${sign}${number}`,
+            );
+          }
+          start = projected.indexOf(";", start) + 1;
+        }
+      },
+    ),
+  );
+});
+
+test("two numbers raised after a word or a plain bracket stay as they are printed", () => {
+  // 32022R1104 SK calls its notes "2,6" without a mark in the structure.
+  for (const [base, text] of [
+    ["mastných kyselín", "2,6"],
+    ["(see below)", "1,2"],
+    ["podle § 5 zákona", "1.2"],
+  ] as const) {
+    const nodes: Inline[] = [{ type: "text", text: base }, superscript(text)];
+    expect(flattenInlineText(nodes, "law")).toBe(base + text);
+    expect(flattenInlineText(nodes, "search")).toBe(base + text);
+  }
+});
+
+test("a raised link to a note is a call in law text, never a power", () => {
+  const call: Inline = {
+    type: "link",
+    href: "#note-E0002",
+    children: [superscript("(2)")],
+  };
+  const raisedLink: Inline = {
+    type: "superscript",
+    children: [
+      {
+        type: "link",
+        href: "https://example.test/act#note-2",
+        children: [{ type: "text", text: "2" }],
+      },
+    ],
+  };
+  const elsewhere: Inline = {
+    type: "link",
+    href: "#art_2",
+    children: [superscript("2")],
+  };
+  for (const [node, law, search] of [
+    [call, "Nr. 1782/2003 (2)", "Nr. 1782/2003(2)"],
+    [raisedLink, "Nr. 1782/2003 2", "Nr. 1782/2003^2"],
+    [elsewhere, "Nr. 1782/2003^2", "Nr. 1782/2003^2"],
+  ] as const) {
+    const nodes: Inline[] = [{ type: "text", text: "Nr. 1782/2003" }, node];
+    expect(flattenInlineText(nodes, "law")).toBe(law);
+    expect(flattenInlineText(nodes, "search")).toBe(search);
+  }
+});
+
+test("law text keeps the spacing its block was stored with around a power", () => {
+  const inlines: Inline[] = [
+    { type: "text", text: "Súd j e p o v i n n ý merať 10" },
+    { type: "superscript", children: [{ type: "text", text: "25" }] },
+    { type: "text", text: " Bq." },
+  ];
+  const readings = (["published", "word-evidence"] as const).map((reading) =>
+    projectBlockText(
+      { inlines, plainText: projectPlainText(inlines, reading) },
+      "law",
+    ),
+  );
+  expect(readings).toEqual([
+    "Súd jepovinný merať 10^25 Bq.",
+    "Súd j e p o v i n n ý merať 10^25 Bq.",
+  ]);
+  expect(
+    projectBlockText({ inlines, plainText: "An older reading." }, "law"),
+  ).toBe("Súd jepovinný merať 10^25 Bq.");
 });

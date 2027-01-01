@@ -46,7 +46,10 @@ import {
   typedLegislationClassification,
 } from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
-import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+import type {
+  LegislationDocumentInput,
+  LegislationInlineScripts,
+} from "@/api/lib/legal-search/legislation-ingestion-types";
 import { writeUnreservedCorpusDocument } from "@/api/lib/legal-search/unreserved-corpus-write";
 import type { UnreservedCorpusWrite } from "@/api/lib/legal-search/unreserved-corpus-write";
 
@@ -308,7 +311,10 @@ export class LegislationRevision {
   readonly #contentHash: string;
   readonly #amendmentObservation: LegislationAmendmentObservation;
 
-  static create(input: LegislationDocumentInput) {
+  static create(
+    input: LegislationDocumentInput,
+    inlineScripts?: LegislationInlineScripts,
+  ) {
     const country = input.country.trim().toUpperCase();
     if (input.claimCutoff !== undefined && !allowsClaimCutoff(country)) {
       return Result.err(
@@ -318,10 +324,15 @@ export class LegislationRevision {
         }),
       );
     }
-    return Result.ok(new LegislationRevision({ ...input, country }));
+    return Result.ok(
+      new LegislationRevision({ ...input, country }, inlineScripts),
+    );
   }
 
-  private constructor(input: LegislationDocumentInput) {
+  private constructor(
+    input: LegislationDocumentInput,
+    inlineScripts?: LegislationInlineScripts,
+  ) {
     const observed = input.amendments;
     const amendments =
       observed === undefined
@@ -349,6 +360,15 @@ export class LegislationRevision {
           : undefined,
       ),
     );
+    if (this.#input.metadata?.inlineScriptVersion !== undefined) {
+      panic("The legislation writer owns the inline script version");
+    }
+    if (inlineScripts !== undefined && this.carriesDocument) {
+      this.#input.metadata = {
+        ...this.#input.metadata,
+        inlineScriptVersion: inlineScripts.version,
+      };
+    }
     this.#contentHash = corpusContentHash({
       text: this.#input.fulltext ?? null,
       sections: this.#input.sections ?? null,

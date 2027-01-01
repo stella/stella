@@ -460,6 +460,58 @@ describe("renderResult (S4)", () => {
     expect(err.join("")).toBe("");
   });
 
+  test("a later statute search hit keeps its full warning even when the first row has none", () => {
+    const inlineScriptWarning =
+      "powers and indices may be missing in this text; check the official text";
+    const results = [
+      { eli: "CZ/2026/1", snippet: "Čl. 183a" },
+      { eli: "CZ/2026/2", snippet: "Čl. 183a", inlineScriptWarning },
+    ];
+    const plan = buildRenderPlan({
+      payload: { results, nextCursor: null },
+      textPath: undefined,
+      itemsKey: "results",
+      singleReadActive: false,
+      columns: undefined,
+    });
+    const { out, err, writers } = capture();
+    renderResult({
+      plan,
+      format: "table",
+      writers,
+      allActive: false,
+      width: 60,
+    });
+    expect(out.join("")).toContain("Čl. 183a");
+    expect(err.join("")).toBe(`CZ/2026/2: ${inlineScriptWarning}\n`);
+  });
+
+  test.each(["json", "jsonl", "table"] as const)(
+    "a statute warning stays outside the quoted text in %s",
+    (format) => {
+      const statute = {
+        text: "10 Bq",
+        inlineScriptWarning:
+          "powers and indices may be missing in this text; check the official text",
+      };
+      const plan = buildRenderPlan({
+        payload: { statute, nextCursor: null },
+        textPath: "statute.text",
+        itemsKey: undefined,
+        singleReadActive: false,
+        columns: undefined,
+      });
+      const { out, err, writers } = capture();
+      renderResult({ plan, format, writers, allActive: false });
+      if (format === "table") {
+        expect(out.join("")).toBe("10 Bq\n");
+        expect(err.join("")).toContain(statute.inlineScriptWarning);
+      } else {
+        expect(JSON.parse(out.join(""))).toEqual(statute);
+      }
+    },
+  );
+
   test("windowed-text prints raw text", () => {
     const { out, writers } = capture();
     renderResult({

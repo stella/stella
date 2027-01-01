@@ -124,6 +124,7 @@ export const readPublicLegislationHandler = async (
         // permissions, so a reader that only renders the text ignores this
         // while an agent read withholds the text when it is false.
         allowsDerivedAi: derivedAiLegislationSource,
+        inlineScriptVersion: legislationDocuments.inlineScriptVersion,
       })
       .from(legislationDocuments)
       .innerJoin(
@@ -185,10 +186,12 @@ export const readPublicLegislationHandler = async (
     documentAst: pgAst,
     fulltext: pgText,
     citationCaseCount,
+    inlineScriptVersion,
     ...stored
   } = document;
   const rest = {
     ...stored,
+    ...(surface === "search" ? { inlineScriptVersion } : {}),
     citedBy: statuteCitedBy(stored.country, citationCaseCount),
   };
 

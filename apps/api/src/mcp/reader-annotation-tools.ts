@@ -25,12 +25,14 @@ import {
   READER_DOCUMENT_TARGET_TYPES,
 } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
+import { createPassageReader } from "@stll/legal-ast/passage-reading";
 import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 import { blockGaps, blocksHoldTextGap } from "@stll/legal-ast/text-gap";
 import { createSha256 } from "@stll/sha256/bun";
 
 import {
   type AnnotationTextRead,
+  READER_TARGET_PROJECTION,
   resolveAnnotationTarget,
 } from "@/api/handlers/legal-reader/annotations/document-blocks";
 import { locatePassages } from "@/api/handlers/legal-reader/annotations/locate.logic";
@@ -261,7 +263,11 @@ type ListedMark = v.InferInput<
 
 type ListedPassage = ListedMark["passages"][number];
 
-const NO_PIECES: AnnotationTextRead = { type: "pieces", pieces: [] };
+const NO_PIECES: AnnotationTextRead = {
+  type: "pieces",
+  pieces: [],
+  blocks: [],
+};
 
 type ListedMarks = { annotations: readonly ListedMark[] };
 
@@ -365,6 +371,12 @@ const handleListTool: TypedMcpToolHandler<
     return unreadableTarget(target_id);
   }
   const locate = createReaderTextQuoteLocator(pieces.value.pieces);
+  // The stored quote is the mark's anchor on the rendered letters; the agent
+  // gets the words as the document text it reads spells them.
+  const readPassage = createPassageReader(
+    pieces.value.blocks,
+    READER_TARGET_PROJECTION[target_type],
+  );
   const passageOf = (
     row: (typeof listed.value.items)[number],
   ): ListedPassage => {
@@ -374,7 +386,7 @@ const handleListTool: TypedMcpToolHandler<
         return {
           placement: "placed",
           anchor: placement.blockAnchorId,
-          quote: row.quote,
+          quote: readPassage({ ...placement, quote: row.quote }),
         };
       case "orphaned":
         return {
@@ -592,6 +604,7 @@ const handleCreateTool: TypedMcpToolHandler<
     blocks.map((block) => [block.anchorId, block]),
   );
   const documentHasGaps = blocksHoldTextGap(blocks);
+  const projection = READER_TARGET_PROJECTION[target_type];
   const located = locatePassages(
     blocks,
     passages.map((given) => {
@@ -607,6 +620,7 @@ const handleCreateTool: TypedMcpToolHandler<
       const quote = hasKnownGap ? storedExcerpt(given.quote) : given.quote;
       return anchor === undefined ? { quote } : { anchor, quote };
     }),
+    projection,
   );
   if (located.status === "rejected") {
     return structuredErrorResult({
@@ -675,12 +689,13 @@ const handleCreateTool: TypedMcpToolHandler<
     );
   }
 
+  const readPassage = createPassageReader(blocks, projection);
   return toolDataResult(
     projectionPayload(CREATE_READER_ANNOTATION_PROJECTION, {
       annotationId: created.value.id,
       passages: located.spans.map((span) => ({
         anchor: span.blockAnchorId,
-        quote: span.quote,
+        quote: readPassage(span),
       })),
     }),
   );

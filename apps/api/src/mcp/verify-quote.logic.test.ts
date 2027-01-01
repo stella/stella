@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { locateQuote } from "@stll/legal-ast/quote-locate";
 import { assertProperty } from "@stll/property-testing";
 
 import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
@@ -431,6 +432,62 @@ test("exact quotations preserve every gap between served letters", async () => {
   );
 });
 
+test("signed indices verify across typography at the original offsets", () => {
+  for (const index of ["10⁻²", "10^−2", "10^―2", "10^﹣2", "10^－2"]) {
+    const prefix = "📄 ";
+    const result = run(`${prefix}${index} Bq`, "10^-2");
+    expect(result.status).toBe("exact");
+    if (result.status === "exact") {
+      expect(result.segments.at(0)?.occurrences.at(0)).toMatchObject({
+        start: prefix.length,
+        end: prefix.length + index.length,
+        text: index,
+      });
+    }
+    expect(run(index, "10^2").verified).toBe(false);
+    expect(run(index, "10^+2").verified).toBe(false);
+    expect(run(index, "10-2").verified).toBe(false);
+  }
+  expect(run("10^+2", "10⁺²").verified).toBe(true);
+});
+
+test("quotes cannot split signed powers", async () => {
+  await assertProperty(
+    "quotes cannot split signed powers",
+    fc.property(
+      fc.nat(),
+      fc.constantFrom("-", "+"),
+      fc.nat(),
+      (base, sign, index) => {
+        const prefix = `Limit je ${base}`;
+        const raised = String(index).replace(/\d/gu, (digit) =>
+          "⁰¹²³⁴⁵⁶⁷⁸⁹".charAt(Number(digit)),
+        );
+        const caret = `^${sign}${index}`;
+        for (const exponent of [
+          caret,
+          `${sign === "-" ? "⁻" : "⁺"}${raised}`,
+        ]) {
+          const text = `${prefix}${exponent} Bq.`;
+          for (const cut of [
+            prefix,
+            `${prefix}${exponent.slice(0, -1)}`,
+            `${exponent.slice(1)} Bq.`,
+          ]) {
+            expect(run(text, cut).verified).toBe(false);
+            expect(locateQuote(text, cut)).toBeNull();
+          }
+          expect(run(text, prefix + caret).verified).toBe(true);
+          expect(locateQuote(text, prefix + caret)).toEqual({
+            start: 0,
+            end: prefix.length + exponent.length,
+          });
+        }
+      },
+    ),
+  );
+});
+
 test("quote positions follow the served reading of each stored block", () => {
   const printed = "Strany A a B s právom konať.";
   const joined = "Strany AaBs právom konať.";
@@ -487,4 +544,53 @@ test("word boundary excerpts survive arbitrary blanks", async () => {
       },
     ),
   );
+});
+
+test("signed powers keep the three-token quotation budget", () => {
+  for (const power of ["10⁻²", "10^-2", "10⁺²", "10^+2"]) {
+    const limit = LIMITS.caseLawQuoteMaxTokens;
+    const quote =
+      (power + " ").repeat(Math.floor(limit / 3)) + "Bq ".repeat(limit % 3);
+    expect(quoteInputWithinBudget(quote)).toBe(true);
+    expect(quoteInputWithinBudget(`${quote}.`)).toBe(false);
+  }
+});
+
+test("a power is verified with a space after its sign", () => {
+  for (const [stored, quotes] of [
+    ["7 × 10^-6 m2/sec", ["10^-6", "10^- 6", "10^–\u00A06", "10^- 6 m2/sec"]],
+    ["100 min^-1 below", ["min^-1", "min^–1"]],
+    ["(m · s)^-2 and", ["(m · s)^-2"]],
+    ["(%speed/90)^3,5;", ["(%speed/90)^3,5;"]],
+  ] as const) {
+    for (const quote of quotes) {
+      const result = run(stored, quote);
+      expect({ quote, status: result.status }).toEqual({
+        quote,
+        status: "exact",
+      });
+      if (result.status !== "exact") {
+        return;
+      }
+      const at = result.segments.at(0)?.occurrences.at(0);
+      expect(normalizeQuote(stored.slice(at?.start, at?.end)).text).toBe(
+        normalizeQuote(quote).text,
+      );
+    }
+  }
+  for (const quote of ["10-6", "10- 6", "106", "10^6", "7 × 10", "6 m2/sec"]) {
+    expect(run("7 × 10^-6 m2/sec", quote).verified).toBe(false);
+  }
+  // The no-break space keeps the raw text from matching: the fold decides.
+  expect(run("NO3^- 6\u00A0mg", "6 mg").verified).toBe(true);
+});
+
+test("a power is not verified where the decision prints none", () => {
+  for (const [text, quote] of [
+    ["výše (1 + r)-1 celkem", "(1 + r)^-1"],
+    ["podle přílohy A-1 zákona", "přílohy A^-1 zákona"],
+    ["podle písm. a) 3,5 % ceny", "písm. a) ^3,5 % ceny"],
+  ] as const) {
+    expect(run(text, quote).verified).toBe(false);
+  }
 });

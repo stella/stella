@@ -348,7 +348,11 @@ const buildContext = ({
           readBlocks: async () =>
             await Promise.resolve({ type: "no-blocks" as const }),
           readTextPieces: async () =>
-            await Promise.resolve({ type: "pieces" as const, pieces: [] }),
+            await Promise.resolve({
+              type: "pieces" as const,
+              pieces: [],
+              blocks: [],
+            }),
           resolveHeldAnchors: async () => await Promise.resolve(new Map()),
         }),
     },

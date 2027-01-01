@@ -18,8 +18,8 @@ import {
 } from "@stll/legal-ast/provision-wording";
 import type { AnchorOnDay } from "@stll/legal-ast/provision-wording";
 import {
-  blockText,
   gapFields,
+  lawBlockText,
   textWithGapEllipsis,
 } from "@stll/legal-ast/text-gap";
 import type { GapInText } from "@stll/legal-ast/text-gap";
@@ -60,7 +60,7 @@ export const previewVersionColumns = {
 const previewText = (
   block: Block,
 ): { text: string; gaps?: readonly GapInText[] | undefined } => {
-  const { gaps, text } = blockText(block);
+  const { gaps, text } = lawBlockText(block);
   return gaps.length === 0
     ? { text }
     : { text, gaps: gaps.map((gap) => ({ ...gapFields(gap), at: gap.at })) };
@@ -147,7 +147,7 @@ export const buildProvisionPreview = ({
         : chain.map((heading) => ({
             anchorId: heading.anchorId,
             level: heading.level,
-            text: textWithGapEllipsis(blockText(heading)),
+            text: textWithGapEllipsis(lawBlockText(heading)),
           })),
     heading:
       own === null

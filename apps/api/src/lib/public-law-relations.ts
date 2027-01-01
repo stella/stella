@@ -1001,6 +1001,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   legislation_documents: {
     ...LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION.legislation_documents,
+    inline_script_version: "required",
     ...LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     id: "required",
     source_id: "required",

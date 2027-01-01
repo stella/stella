@@ -1,14 +1,19 @@
 import { readDecisionTextMetadata } from "@stll/case-law-ingestion-core/decision-text";
 import { decisionBodyTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
 import { hasReadableAst } from "@stll/legal-ast/document-ast";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 import { resolveDecisionBodyPayload } from "@/api/lib/case-law/decision-body-payload";
 import { readerTextFields } from "@/api/lib/case-law/reader-text-fields";
 
 type DecisionAnnotationTextPieces =
-  | { type: "pieces"; pieces: readonly ReaderTextPiece[] }
+  | {
+      type: "pieces";
+      pieces: readonly ReaderTextPiece[];
+      /** The document's own blocks; plain text and fields hold no script. */
+      blocks: readonly Block[];
+    }
   | { type: "unreadable" };
 
 /**
@@ -43,5 +48,9 @@ export const decisionAnnotationTextPieces = async ({
   });
   return projection.content.type === "absent"
     ? { type: "unreadable" }
-    : { type: "pieces", pieces: decisionBodyTextPieces(projection) };
+    : {
+        type: "pieces",
+        pieces: decisionBodyTextPieces(projection),
+        blocks: projection.visibleBlocks,
+      };
 };

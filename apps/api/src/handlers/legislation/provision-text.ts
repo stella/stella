@@ -25,9 +25,9 @@ import { unfiledAnchor } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   blockGaps,
-  blockText,
   concernsWholeAct,
   joinTextsWithGaps,
+  lawBlockText,
   trimTextWithGaps,
 } from "@stll/legal-ast/text-gap";
 import type { PlacedGap, TextWithGaps } from "@stll/legal-ast/text-gap";
@@ -134,7 +134,7 @@ export type ProvisionReading = {
 const joinedText = (blocks: readonly Block[]): TextWithGaps<PlacedGap> =>
   joinTextsWithGaps(
     blocks
-      .map((block) => trimTextWithGaps(blockText(block)))
+      .map((block) => trimTextWithGaps(lawBlockText(block)))
       .filter(({ gaps, text }) => text.length > 0 || gaps.length > 0),
     "\n",
   );
@@ -233,7 +233,7 @@ const readSettled = (
   const { owned, provision } = subdivision;
   const governingUnits = governingWording(statute, target);
   const governingAll = governingUnits.flatMap(({ block, position }) => {
-    const body = trimTextWithGaps(blockText(block));
+    const body = trimTextWithGaps(lawBlockText(block));
     return body.text === "" && body.gaps.length === 0
       ? []
       : [{ anchor: block.anchorId, position, body, block }];

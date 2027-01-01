@@ -11786,6 +11786,8 @@
         "column:public.legislation_documents.id:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.legislation_documents.indexed_hash:SELECT:EFFECTIVE",
         "column:public.legislation_documents.indexed_hash:SELECT:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.legislation_documents.inline_script_version:SELECT:EFFECTIVE",
+        "column:public.legislation_documents.inline_script_version:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.legislation_documents.language:SELECT:EFFECTIVE",
         "column:public.legislation_documents.language:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.legislation_documents.payload_revision:SELECT:EFFECTIVE",

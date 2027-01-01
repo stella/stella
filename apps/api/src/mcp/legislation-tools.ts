@@ -91,6 +91,7 @@ import {
   undeterminedWordingMiss,
   wordingCheck,
 } from "@/api/lib/legal-search/legal-answer-basis";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import {
   readVersionBlocks,
@@ -816,6 +817,7 @@ const searchLegislationWork = async (
           sourceUrl: hit.sourceUrl,
         }),
         country: hit.country,
+        ...inlineScriptWarning(hit),
         documentId: hit.documentId,
         documentType: hit.documentType,
         effectiveDate: hit.effectiveDate,
@@ -940,6 +942,7 @@ const statuteMetadataFields = (
     sourceUrl: document.sourceUrl,
   }),
   country: document.country,
+  ...(document.allowsDerivedAi ? inlineScriptWarning(document) : {}),
   documentId: document.id,
   documentType: document.documentType,
   effectiveDate: document.effectiveDate,
@@ -1159,6 +1162,7 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   }
 
   const storedText = toPlainCorpusText({
+    projection: "law",
     blocks: hasReadableAst(document.documentAst)
       ? document.documentAst.blocks
       : null,
@@ -1607,6 +1611,7 @@ const provisionItemResult = ({
             read.wording === null ? undefined : day,
           ),
           ...served,
+          ...inlineScriptWarning(version),
           ...(firstWindow && reading.governingTruncated
             ? { governingTextTruncated: true as const }
             : {}),
@@ -2068,6 +2073,7 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
           type: "item" as const,
           item: {
             ...version,
+            ...inlineScriptWarning(wording),
             ...servedProvisionWindow({
               firstWindow: textCursor === undefined,
               reading: {

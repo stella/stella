@@ -11,6 +11,8 @@ import {
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
+import type { Block } from "@stll/legal-ast/document-ast";
+import type { PassageProjection } from "@stll/legal-ast/passage-reading";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 import {
@@ -74,8 +76,19 @@ type AnnotationTarget = {
  * blocks lack and a reparse moved; anything else is left out.
  */
 export type AnnotationTextRead =
-  | { type: "pieces"; pieces: readonly ReaderTextPiece[] }
+  | {
+      type: "pieces";
+      pieces: readonly ReaderTextPiece[];
+      /** The blocks behind the pieces, to read a placed passage in. */
+      blocks: readonly Block[];
+    }
   | { type: "unreadable" };
+
+/** The projection an agent reads each document's text in. */
+export const READER_TARGET_PROJECTION = {
+  decision: "search",
+  statute: "law",
+} as const satisfies Record<ReaderDocumentTargetType, PassageProjection>;
 
 type AnnotationTargetAccess =
   | { status: "not_found" }
@@ -333,9 +346,10 @@ const resolveStatute = async (
           return {
             type: "pieces",
             pieces: structure.blocks.flatMap(readerAnchorPiecesOf),
+            blocks: structure.blocks,
           };
         case "no-blocks":
-          return { type: "pieces", pieces: [] };
+          return { type: "pieces", pieces: [], blocks: [] };
         case "unreadable":
           return structure;
         default:

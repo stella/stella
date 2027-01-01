@@ -191,6 +191,10 @@
       "types": "./src/passage-locate.ts",
       "import": "./src/passage-locate.ts"
     },
+    "./passage-reading": {
+      "types": "./src/passage-reading.ts",
+      "import": "./src/passage-reading.ts"
+    },
     "./provision-numbering": {
       "types": "./src/provision-numbering.ts",
       "import": "./src/provision-numbering.ts"

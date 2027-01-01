@@ -23,6 +23,7 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
+import { INLINE_SCRIPT_VERSION } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { withPublicCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -109,6 +110,7 @@ export const searchLegislationSuccessResponseSchema = v.object({
       ),
       sourceUrl: nullableBoundedString(textBytes.sourceUrl),
       headline: nullableBoundedString(textBytes.headline),
+      inlineScriptVersion: v.optional(v.literal(INLINE_SCRIPT_VERSION)),
       score: v.number(),
     }),
   ),

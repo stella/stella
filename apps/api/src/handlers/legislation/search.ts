@@ -2143,6 +2143,50 @@ const answerLegislationSearch = async (
   });
 };
 
+const attachExcerptScriptVersions = async (
+  items: LegislationHit[],
+  legislationDb: LegislationReadDb,
+  projection: SearchLegislationRequest["projection"],
+) => {
+  // Both search backends can rank many more versions than they show.
+  // Read the mark only for the final page's displayed excerpts.
+  const excerptIds = legalSearchReads(projection).excerpts
+    ? items.flatMap((hit) =>
+        hit.headline ? [toSafeId<"legislationDocument">(hit.documentId)] : [],
+      )
+    : [];
+  if (excerptIds.length > 0) {
+    const versions = await legislationDb(
+      async (tx) =>
+        await tx
+          .select({
+            id: legislationDocuments.id,
+            version: legislationDocuments.inlineScriptVersion,
+          })
+          .from(legislationDocuments)
+          .innerJoin(
+            legislationSources,
+            eq(legislationSources.id, legislationDocuments.sourceId),
+          )
+          .where(
+            allOf([
+              inArray(legislationDocuments.id, excerptIds),
+              publishedLegislationDocumentFor("search"),
+            ]),
+          ),
+    );
+    const byId = new Map(
+      versions.map(({ id, version }) => [String(id), version]),
+    );
+    for (const hit of items) {
+      const version = byId.get(hit.documentId);
+      if (version) {
+        hit.inlineScriptVersion = version;
+      }
+    }
+  }
+};
+
 const runSearchLegislation = async (
   body: SearchLegislationRequest,
   legislationDb: LegislationReadDb,
@@ -2320,6 +2364,7 @@ const runSearchLegislation = async (
         )
       : await pgSearch(body, parsedCursor, legislationDb, dependencies);
 
+    await attachExcerptScriptVersions(items, legislationDb, body.projection);
     stageAccumulator.settle();
     const serializationTiming = beginStage("response_serialization");
     const response: v.InferOutput<

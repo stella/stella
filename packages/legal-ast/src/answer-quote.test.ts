@@ -219,3 +219,20 @@ test("an answer locates a quotation of the stored reading", () => {
     paragraph: 1,
   });
 });
+
+test("a signed power in a quoted paragraph uses its projected spelling", () => {
+  const prefix = "The measured activity was 10";
+  const block = paragraph("p-1", 1, `${prefix}−2 Bq.`);
+  expect(
+    locateQuoteInBlocks(`${prefix}^-2 Bq.`, [
+      {
+        ...block,
+        inlines: [
+          { type: "text", text: prefix },
+          { type: "superscript", children: [{ type: "text", text: "−2" }] },
+          { type: "text", text: " Bq." },
+        ],
+      },
+    ]),
+  ).toEqual({ anchorId: "p-1", paragraph: 1 });
+});

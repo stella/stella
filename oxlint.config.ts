@@ -8786,6 +8786,21 @@ const config = {
     },
     {
       files: [
+        "apps/api/src/mcp/{statute-*,legislation-*,decision-*,case-law-*}.ts",
+        "apps/api/src/lib/legal-search/{statute-*,legislation-provision-preview}.ts",
+        "apps/api/src/handlers/legislation/provision-text.ts",
+        "apps/api/src/handlers/chat/active-statute-selection.logic.ts",
+      ],
+      excludeFiles: ["apps/api/src/**/*.test.ts"],
+      rules: {
+        "no-parser-inline-flatten/no-parser-inline-flatten": [
+          "error",
+          { delivery: true },
+        ],
+      },
+    },
+    {
+      files: [
         "apps/api/src/handlers/case-law/ingestion/parsers/**/*.ts",
         ".oxlint-plugins/__fixtures__/no-unanchored-footnotes.fixture.ts",
       ],

@@ -256,6 +256,7 @@ beforeAll(
         language: "cs",
         versionValidFrom: seed.validFrom,
         versionValidTo: seed.validTo,
+        metadata: seed.id === codeFuture.id ? { inlineScriptVersion: 1 } : {},
         contentHash: `hash-${String(index)}`,
       })),
     );
@@ -927,6 +928,7 @@ describe("the Postgres search path", () => {
     }
     expect(current.items).toEqual([]);
     expect(future.items).toHaveLength(1);
+    expect(future.items.at(0)?.inlineScriptVersion).toBe(1);
     expect(future.items.at(0)).toMatchObject({
       documentId: String(codeFuture.id),
       headline: expect.stringContaining("<mark>1830a</mark>"),

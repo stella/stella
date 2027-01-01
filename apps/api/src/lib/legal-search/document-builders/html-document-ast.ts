@@ -254,6 +254,7 @@ const findFootnotes = (
 
 const noteMarkInline = (mark: string): Inline => ({
   type: "superscript",
+  role: "note-mark",
   children: [{ type: "text", text: mark }],
 });
 

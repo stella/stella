@@ -1395,20 +1395,24 @@ export {
  * contributes nothing rather than a blank paragraph.
  */
 export const toPlainCorpusText = ({
+  projection = "read",
   blocks,
   fulltext,
 }: {
+  projection?: "read" | "law";
   blocks: readonly (ServedTextBlock & CorpusPlainTextBlock)[] | null;
   fulltext: string | null;
 }): string | null => {
   if (typeof fulltext === "string" && fulltext.length > 0) {
-    return blocks === null ? fulltext : projectCorpusFulltext(blocks, fulltext);
+    return blocks === null
+      ? fulltext
+      : projectCorpusFulltext(blocks, fulltext, projection);
   }
   if (blocks === null) {
     return null;
   }
 
-  const textOf = corpusBlockTextProjection(blocks);
+  const textOf = corpusBlockTextProjection(blocks, projection);
   return blocks
     .flatMap((block, index) => {
       const plainText = textOf(block);

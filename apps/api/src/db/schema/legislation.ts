@@ -25,6 +25,7 @@ import {
   LEGISLATION_AMENDMENT_EFFECTIVE_TYPES,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type {
+  INLINE_SCRIPT_VERSION,
   LegislationAmendmentChannelObservation,
   LegislationAmendmentChannelSnapshot,
   LegislationAmendmentResolvedEffect,
@@ -328,6 +329,10 @@ export const legislationDocuments = p.pgTable(
     sourceUrl: p.varchar("source_url", { length: 2048 }),
     documentUrl: p.varchar("document_url", { length: 2048 }),
     metadata: jsonb().$type<Record<string, unknown>>().default({}),
+    /** Trigger-maintained numeric mark from metadata. NULL means unknown. */
+    inlineScriptVersion: p
+      .smallint("inline_script_version")
+      .$type<typeof INLINE_SCRIPT_VERSION>(),
     /** Last accepted observation, including unchanged observations. */
     sourceObservationOrder: p
       .bigint("source_observation_order", { mode: "bigint" })

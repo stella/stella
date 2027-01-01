@@ -12,6 +12,7 @@ import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
+import type { InlineScriptReading } from "@/api/lib/legal-search/legislation-inline-script";
 import {
   derivedAiLegislationSource,
   publishedLegislationDocumentFor,
@@ -28,7 +29,7 @@ import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
  * (see `versionAstColumns`), so a batch read never pulls whole statutes out
  * of Postgres when the canonical payloads live in the object store.
  */
-export type LegislationProvisionVersion = {
+export type LegislationProvisionVersion = InlineScriptReading & {
   id: SafeId<"legislationDocument">;
   eli: string;
   country: string;
@@ -86,6 +87,7 @@ export const readLegislationProvisionVersions = async ({
           documentStatus: legislationDocumentStatusToday,
           ...legislationExpressionLabelColumns,
           allowsDerivedAi: derivedAiLegislationSource,
+          inlineScriptVersion: legislationDocuments.inlineScriptVersion,
         })
         .from(legislationDocuments)
         .innerJoin(

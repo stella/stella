@@ -1,5 +1,6 @@
 import {
   parseProvisionDesignation,
+  provisionHeadingLine,
   statuteOutlineFromHeadings,
 } from "@stll/decision-reader/reader-outline";
 import { withInferredCzechSignatureRoles } from "@stll/legal-ast/czech-document-roles";
@@ -122,7 +123,9 @@ export const provisionByBlockAnchor = (
   let current: string | null = null;
   for (const block of blocks) {
     if (block.type === "heading") {
-      const designation = parseProvisionDesignation(block.plainText, numbering);
+      const line = provisionHeadingLine(block);
+      const designation =
+        line === null ? null : parseProvisionDesignation(line.text, numbering);
       if (designation !== null) {
         current = `${designation.marker} ${designation.number}`.trim();
       }

@@ -1268,11 +1268,26 @@ describe("windowed text (S4)", () => {
   });
 
   test("--all concatenates the nested windows of a statute read", async () => {
+    const inlineScriptWarning =
+      "powers and indices may be missing in this text; check the official text";
     const server = startMockServer((_body, index) => ({
       toolPayload:
         index === 0
-          ? { nextCursor: "w2", statute: { text: "FIRST ", truncated: true } }
-          : { nextCursor: null, statute: { text: "SECOND", truncated: false } },
+          ? {
+              nextCursor: "w2",
+              statute: {
+                inlineScriptWarning,
+                text: "§ 5a\n222Rn\t10^6\t10^",
+                truncated: true,
+              },
+            }
+          : {
+              nextCursor: null,
+              statute: {
+                text: "-6\nCO2 Art. 18^3a note1) 2026 3)",
+                truncated: false,
+              },
+            },
     }));
     const result = await runCli({
       args: ["legislation", "read", "--eli", "/eli/cz/sb/2012/89", "--all"],
@@ -1281,7 +1296,10 @@ describe("windowed text (S4)", () => {
     });
     await server.stop();
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.trim()).toBe("FIRST SECOND");
+    expect(result.stdout.trim()).toBe(
+      "§ 5a\n222Rn\t10^6\t10^-6\nCO2 Art. 18^3a note1) 2026 3)",
+    );
+    expect(result.stderr).toContain(inlineScriptWarning);
     expect(server.requests).toHaveLength(2);
     expect(server.requests.at(1)?.params.arguments).toMatchObject({
       cursor: "w2",

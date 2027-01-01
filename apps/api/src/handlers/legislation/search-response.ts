@@ -58,6 +58,9 @@ export const projectLegislationSearchHit = (
 ): LegislationSearchHit => ({
   wordingCheck: wordingDate(hit, asOf),
   ...searchClaimFields(hit),
+  ...(hit.inlineScriptVersion
+    ? { inlineScriptVersion: hit.inlineScriptVersion }
+    : {}),
   match: hit.match,
   documentId: truncateTextBytes(hit.documentId, textBytes.documentId),
   eli: truncateTextBytes(hit.eli, textBytes.eli),
@@ -104,6 +107,7 @@ const emptyHit = {
   versionValidTo: "",
   sourceUrl: "",
   headline: "",
+  inlineScriptVersion: 1,
   // A finite JSON number occupies at most 25 ASCII bytes, including sign,
   // decimal point and exponent. Reserve its full width below.
   score: 0,

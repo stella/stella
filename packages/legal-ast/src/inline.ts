@@ -1,3 +1,5 @@
+// parser-output-unchanged: signed indices leave recorded decision fixtures unchanged and the law projection is opt-in.
+// parser-output-unchanged: [case-law-citations] fixture citation text and offsets retain their rendered axis.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 import * as v from "valibot";
 
@@ -35,7 +37,10 @@ import * as v from "valibot";
 // parser-output-unchanged: Citation tuples state their existing one-item minimum for schema publication; accepted values are identical.
 // parser-output-unchanged: Legislation citations are a new inline variant that no decision parser writes; existing citations validate as before.
 import { pushEach } from "@stll/collections";
-import { normalizeNumericIndices } from "@stll/text-normalize";
+import {
+  normalizeNumericIndices,
+  numericIndicesWithOffsets,
+} from "@stll/text-normalize";
 
 import {
   decisionIdentifierSchema,
@@ -113,7 +118,14 @@ export type InlineText = {
 export type InlineBold = { type: "bold"; children: Inline[] };
 export type InlineItalic = { type: "italic"; children: Inline[] };
 export type InlineUnderline = { type: "underline"; children: Inline[] };
-export type InlineSuperscript = { type: "superscript"; children: Inline[] };
+// parser-output-unchanged: existing parsers emit no declared note marks.
+// parser-output-unchanged: [case-law-citations] unmarked superscripts keep their text and offsets.
+const superscriptRole = v.optional(v.literal("note-mark"));
+export type InlineSuperscript = {
+  type: "superscript";
+  role?: v.InferOutput<typeof superscriptRole>;
+  children: Inline[];
+};
 export type InlineSubscript = { type: "subscript"; children: Inline[] };
 export type InlineLink = { type: "link"; href: string; children: Inline[] };
 export type InlineLineBreak = { type: "line-break" };
@@ -444,7 +456,11 @@ const inlineBranches = (children: v.GenericSchema<Inline[]>) =>
     v.object({ type: v.literal("bold"), children }),
     v.object({ type: v.literal("italic"), children }),
     v.object({ type: v.literal("underline"), children }),
-    v.object({ type: v.literal("superscript"), children }),
+    v.object({
+      type: v.literal("superscript"),
+      role: superscriptRole,
+      children,
+    }),
     v.object({ type: v.literal("subscript"), children }),
     v.object({
       type: v.literal("link"),
@@ -485,22 +501,111 @@ export const isInlineArray = (val: unknown): val is Inline[] =>
 export const isInline = (val: unknown): val is Inline =>
   v.is(inlineSchema, val);
 
+// A publisher can wrap a recognized call in another raised, styled run.
+// A sibling makes the outer run a separate expression.
+const isNoteMark = (inline: Inline): boolean => {
+  if (inline.type === "superscript" && inline.role === "note-mark") {
+    return true;
+  }
+  if (!hasInlineChildren(inline) || inline.children.length !== 1) {
+    return false;
+  }
+  const child = inline.children.at(0);
+  return child !== undefined && isNoteMark(child);
+};
+
+const WHOLE_NUMBER = /^(?:[+⁺\p{Dash}]\s*)?\p{Nd}+$/u;
+const DECIMAL = /^\p{Nd}+[.,]\p{Nd}+$/u;
+/** A sign, the spaces some publishers print after it, and its number. */
+const SIGNED_NUMBER = /^([+⁺\p{Dash}])(\s*)(\p{Nd}+(?:[.,]\p{Nd}+)?)$/u;
+
+/** A decimal below one: no note has the number 0. */
+const FRACTION = /^0[.,]/u;
+/** The text before a raised number that its base is looked for in. */
+const BASE_LENGTH = 120;
+
+const endOf = (parts: readonly string[]): string => {
+  let end = "";
+  for (let index = parts.length - 1; index >= 0; index--) {
+    end = (parts[index] ?? "") + end;
+    if (end.length >= BASE_LENGTH) {
+      break;
+    }
+  }
+  return end.slice(-BASE_LENGTH);
+};
+
+/** Ends in a one-letter symbol, or in a word or a bracket holding a digit. */
+const endsInNumericBase = (parts: readonly string[]): boolean => {
+  const base = endOf(parts).replace(/\s$/u, "");
+  const held = /\p{Pe}$/u.test(base)
+    ? base
+        .split(/\p{Ps}/u)
+        .slice(1)
+        .at(-1)
+    : base.split(/[^\p{L}\p{M}\p{Nd}]/u).at(-1);
+  return held !== undefined && (/\p{Nd}/u.test(held) || /^\p{L}$/u.test(held));
+};
+
+/**
+ * Whether a number raised after a letter or a bracket is a power. "m2" is how
+ * a unit is written, and a whole number after a bracket may call a note. A
+ * sign makes it a power. "2,6" after a word calls two notes; it is a power of
+ * a symbol or of a base that holds a number.
+ */
+const isPowerOfWord = (before: readonly string[], value: string): boolean =>
+  SIGNED_NUMBER.test(value) ||
+  (DECIMAL.test(value) && (FRACTION.test(value) || endsInNumericBase(before)));
+
+/** Where a delimiter was put, and how many spaces its number's sign lost. */
+type ScriptDelimiter = { at: number; spacesAfterSign: number };
+
+/** A link to a note of the same document calls it, whatever wraps it. */
+const isNoteLink = (inline: Inline): boolean =>
+  inline.type === "link" && /#note-[^#]*$/u.test(inline.href);
+
+const holdsNoteLink = (inline: Inline): boolean =>
+  isNoteLink(inline) ||
+  (hasInlineChildren(inline) &&
+    inline.children.length === 1 &&
+    inline.children.every(holdsNoteLink));
+
 /** The rendered axis keeps offsets; search text marks numeric superscripts. */
 export const flattenInlineText = (
   inlines: readonly Inline[],
-  projection: "search" | "rendered" | "validation" = "search",
+  projection: "law" | "search" | "rendered" | "validation" = "search",
+  renderedOffsets?: number[],
 ): string => {
+  const searchable = projection === "search" || projection === "law";
   const parts: string[] = [];
   let precedingCharacter = "";
   let adjacentNumericSuperscript = false;
-  const appendText = (text: string): void => {
-    parts.push(text);
-    if (projection !== "search") {
+  // Only a comparison needs each projected character's rendered position.
+  const positions: number[] = [];
+  let renderedLength = 0;
+  let delimiters = 0;
+  const appendText = (text: string, script?: ScriptDelimiter): void => {
+    if (text.length === 0) {
       return;
     }
-    if (text.length > 0) {
-      adjacentNumericSuperscript = false;
+    if (renderedOffsets !== undefined) {
+      const spaces = script?.spacesAfterSign ?? 0;
+      for (let index = 0; index < text.length; index += 1) {
+        let position = index;
+        if (script !== undefined && index > script.at) {
+          // The delimiter points at its glyph; the sign follows it.
+          position += (index > script.at + 1 ? spaces : 0) - 1;
+        }
+        positions.push(renderedLength + position);
+      }
+      renderedLength += text.length + (script === undefined ? 0 : spaces - 1);
+      delimiters += script === undefined ? 0 : 1;
     }
+    parts.push(text);
+    if (!searchable) {
+      return;
+    }
+    adjacentNumericSuperscript = false;
     for (let index = text.length - 1; index >= 0; index--) {
       const character = text.charAt(index);
       if (/[ \t\r\f]/u.test(character)) {
@@ -510,7 +615,51 @@ export const flattenInlineText = (
       return;
     }
   };
-  const walk = (nodes: readonly Inline[]): void => {
+  const appendScript = (text: string, raised: boolean) => {
+    const value = text.trim();
+    const at = text.indexOf(value);
+
+    const law = projection === "law";
+    const signed = SIGNED_NUMBER.exec(value);
+    const numeric = WHOLE_NUMBER.test(value);
+    let glyph = value;
+    let delimited = false;
+    if (
+      law &&
+      raised &&
+      precedingCharacter === "." &&
+      /^[oa]$/u.test(value) &&
+      /\d\.$/u.test(parts.slice(-2).join("").trimEnd())
+    ) {
+      glyph = value === "o" ? "º" : "ª";
+    } else if (/\p{Nd}/u.test(precedingCharacter) && value.length > 0) {
+      if (law && raised && value === "o") {
+        glyph = "°";
+      } else {
+        delimited =
+          (numeric || law) &&
+          !(raised && adjacentNumericSuperscript && numeric) &&
+          !(raised && /^(?:er|re|e|ème|st|nd|rd|th|º|ª|°)$/iu.test(value));
+      }
+    } else if (law && raised) {
+      delimited =
+        /[\p{L}\p{M}\p{Pe}]/u.test(precedingCharacter) &&
+        isPowerOfWord(parts, value);
+    }
+    const before = text.slice(0, at);
+    const after = text.slice(at + value.length);
+    if (delimited) {
+      const [, sign = "", spaces = "", number = value] = signed ?? [];
+      appendText(`${before}${raised ? "^" : "_"}${sign}${number}${after}`, {
+        at,
+        spacesAfterSign: spaces.length,
+      });
+    } else {
+      appendText(before + glyph + after);
+    }
+    adjacentNumericSuperscript = raised && numeric;
+  };
+  const walk = (nodes: readonly Inline[], callsNote = false): void => {
     for (const inline of nodes) {
       if (inline.type === "text") {
         appendText(inline.text);
@@ -523,29 +672,46 @@ export const flattenInlineText = (
       if (inline.type === "page-anchor") {
         continue;
       }
-      if (inline.type === "superscript" && projection === "search") {
+      if (
+        (inline.type === "superscript" && searchable) ||
+        (inline.type === "subscript" && projection === "law")
+      ) {
         const text = flattenInlineText(inline.children, "rendered");
-        const numeric = /^(\s*)(\d+)(\s*)$/u.exec(text);
-        // Numeric indices stay distinct from concatenated numbers across
-        // emphasis wrappers. Adjacent superscripts form one index even when
-        // formatting wrappers split its digits. A unit exponent after a
-        // letter is not an index.
-        const projected =
-          /\d/u.test(precedingCharacter) &&
-          numeric !== null &&
-          !adjacentNumericSuperscript
-            ? text.replace(/^(\s*)(\d+)(\s*)$/u, "$1^$2$3")
-            : text;
-        appendText(projected);
-        adjacentNumericSuperscript = numeric !== null;
+        if (
+          inline.type === "superscript" &&
+          (isNoteMark(inline) ||
+            (projection === "law" && (callsNote || holdsNoteLink(inline))))
+        ) {
+          if (/\p{Nd}$/u.test(parts.at(-1) ?? "") && /^\S/u.test(text)) {
+            appendText(" ", { at: 0, spacesAfterSign: 0 });
+          }
+          appendText(text);
+          continue;
+        }
+        appendScript(text, inline.type === "superscript");
         continue;
       }
-      walk(inline.children);
+      walk(inline.children, callsNote || isNoteLink(inline));
     }
   };
   walk(inlines);
   const text = parts.join("");
-  return projection === "search" ? normalizeNumericIndices(text) : text;
+  if (!searchable) {
+    return text;
+  }
+  if (renderedOffsets === undefined) {
+    return normalizeNumericIndices(text);
+  }
+  // Unicode folding inserts carets on the already projected axis. Translate
+  // those first, then the AST delimiters. A delimiter points at its glyph.
+  const normalized = numericIndicesWithOffsets(text);
+  if (delimiters > 0 || normalized.text.length !== text.length) {
+    for (let index = 0; index < normalized.text.length; index += 1) {
+      const projected = normalized.original(index);
+      renderedOffsets.push(positions[projected] ?? projected);
+    }
+  }
+  return normalized.text;
 };
 
 /**
@@ -609,6 +775,7 @@ const persistedInlineSchema: v.GenericSchema<unknown, DegradedInline> = v.union(
       }),
       v.object({
         type: v.literal("superscript"),
+        role: superscriptRole,
         children: v.lazy(() => persistedInlineArraySchema),
       }),
       v.object({

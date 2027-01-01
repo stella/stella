@@ -1,4 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
+import { deepEquals } from "bun";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -18,6 +19,7 @@ import {
 import {
   PUBLISHER_REQUEST,
   type SliceCoverage,
+  type StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { Temporal } from "@stll/time";
 
@@ -100,15 +102,22 @@ import {
   typedLegislationClassification,
 } from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
+import { INLINE_SCRIPT_VERSION } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type {
   LegislationDocumentInput,
+  LegislationInlineScripts,
   LegislationSourceAdapter,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import {
+  matchesStoredReading,
+  readLegislationOriginal,
+} from "@/api/lib/legal-search/legislation-version-blocks";
 import { recoverVersionChanges } from "@/api/lib/legal-search/legislation-version-changes-recovery";
 import { syncLegislationWorkIdentifiersTx } from "@/api/lib/legal-search/legislation-work-identifiers";
 import { syncLegislationWorkNamesTx } from "@/api/lib/legal-search/legislation-work-names";
 import {
   RAW_SOURCE_FAMILY,
+  rawSourcePayloadKey,
   writeRawSourcePayload,
 } from "@/api/lib/legal-search/raw-source-storage";
 import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
@@ -138,6 +147,12 @@ export type { LegislationCorpusDependencies } from "@/api/handlers/legislation/r
 
 /** What storing one legislation document produced. */
 export type ProcessLegislationResult =
+  | {
+      type: "text-held-for-reread";
+      id: SafeId<"legislationDocument">;
+      amendmentObservation: LegislationAmendmentObservation;
+    }
+  | { type: "publisher-wording-unproven" }
   | {
       type: "stored";
       id: SafeId<"legislationDocument">;
@@ -661,6 +676,11 @@ const countryRefreshFailure = failureSink({
   expected: [],
 });
 
+const originalReadFailure = failureSink({
+  event: "legislation.ingestion.original_read_failed",
+  expected: [],
+});
+
 const uploadReclaimFailure = failureSink({
   event: "legislation.ingestion.upload_reclaim_failed",
   expected: [],
@@ -979,17 +999,90 @@ const writeVersionRowTx = async (tx: Transaction, write: VersionRowWrite) => {
     .where(eq(legislationDocuments.id, write.id));
 };
 
+/** Never bind the new parse, its marker or its hash to the old document. */
+const refreshHeldListingTx = async (
+  tx: Transaction,
+  id: SafeId<"legislationDocument">,
+  {
+    fulltext: _text,
+    sections: _sections,
+    documentAst: _ast,
+    textS3Key: _textKey,
+    normalizedS3Key: _sectionsKey,
+    astS3Key: _astKey,
+    contentHash: _hash,
+    sourceRawS3Key: original,
+    sourceRawContentType: _media,
+    metadata: { inlineScriptVersion: _version, ...metadata },
+    sourceObservationOrder,
+    sourceHash,
+    ...fields
+  }: CompleteVersion,
+) => {
+  const listing = { ...fields, metadata };
+  const doc = legislationDocuments;
+  const [stored] = await tx
+    .select({
+      sourceId: doc.sourceId,
+      eli: doc.eli,
+      slug: doc.slug,
+      title: doc.title,
+      country: doc.country,
+      language: doc.language,
+      documentType: doc.documentType,
+      status: doc.status,
+      claimCutoff: doc.claimCutoff,
+      effectiveDate: doc.effectiveDate,
+      versionValidFrom: doc.versionValidFrom,
+      versionValidTo: doc.versionValidTo,
+      wordingPublication: doc.wordingPublication,
+      bindingStatus: doc.bindingStatus,
+      sourceUrl: doc.sourceUrl,
+      documentUrl: doc.documentUrl,
+      metadata: doc.metadata,
+      expressionKind: doc.expressionKind,
+      windowDisposition: doc.windowDisposition,
+      windowDispositionBasis: doc.windowDispositionBasis,
+      publisherExpressionId: doc.publisherExpressionId,
+    } satisfies Record<keyof typeof listing, unknown>)
+    .from(doc)
+    .where(eq(doc.id, id));
+  if (stored?.metadata?.["inlineScriptVersion"] === INLINE_SCRIPT_VERSION) {
+    listing.metadata = {
+      ...metadata,
+      inlineScriptVersion: INLINE_SCRIPT_VERSION,
+    };
+  }
+  if (deepEquals(stored, listing)) {
+    // Even an identical listing must fence delayed uploads.
+    await confirmLegislationObservationTx(tx, {
+      documentId: id,
+      order: sourceObservationOrder,
+    });
+    return;
+  }
+  await writeVersionRowTx(tx, {
+    type: "update",
+    id,
+    values: {
+      ...listing,
+      sourceObservationOrder,
+      sourceHash: keptSourceHash(original, sourceHash),
+    },
+  });
+};
+
 type WriteDecidedVersionOptions = {
   id: SafeId<"legislationDocument">;
   /** The version as stated; its stored close comes from `windows`. */
   stated: CompleteVersion;
   windows: ClosedWorkWindows;
-  insert: boolean;
+  operation: "insert" | "update" | "hold";
 };
 
 const writeDecidedVersionTx = async (
   tx: Transaction,
-  { id, stated, windows, insert }: WriteDecidedVersionOptions,
+  { id, stated, windows, operation }: WriteDecidedVersionOptions,
 ) => {
   const values =
     windows.own === null
@@ -1003,11 +1096,11 @@ const writeDecidedVersionTx = async (
           }),
           metadata: withSuccessorClose(stated.metadata, windows.own),
         };
-  await writeVersionRowTx(tx, {
-    type: insert ? "insert" : "update",
-    id,
-    values,
-  });
+  if (operation === "hold") {
+    await refreshHeldListingTx(tx, id, values);
+  } else {
+    await writeVersionRowTx(tx, { type: operation, id, values });
+  }
   await syncLegislationWorkNamesTx(tx, [
     {
       id,
@@ -1177,13 +1270,176 @@ const versionAddressTx = async (
     : { country, slug: address.slug };
 };
 
+/** Only original publisher data can distinguish an amended wording from a
+ * different interpretation of the same words. A changed envelope alone is
+ * inconclusive, since listings and binding order can vary between visits. */
+const comparePublisherWording = async ({
+  scopedDb,
+  input,
+  revision,
+  stored,
+  inlineScripts,
+  readSourceRaw,
+}: {
+  input: LegislationDocumentInput;
+  revision: LegislationRevision;
+  stored: StoredVersion | undefined;
+  scopedDb: ScopedDb;
+  inlineScripts: LegislationInlineScripts | undefined;
+  readSourceRaw: StoredRawResultReader | undefined;
+}): Promise<"ordinary" | "publish" | "hold" | "unproven"> => {
+  if (!revision.carriesDocument || input.origin === "stored-raw-replay") {
+    return "ordinary";
+  }
+  if (!stored?.holdsDocument) {
+    return "publish";
+  }
+  const { sourceRaw, sourceId } = input;
+  const key = stored.sourceRawS3Key;
+  // Equality of the captured bytes is evidence for every writer, including
+  // loaders that cannot yet certify a script-aware reading.
+  const identicalOriginal =
+    sourceRaw !== undefined &&
+    key !== null &&
+    rawSourcePayloadKey({
+      owner: { family: RAW_SOURCE_FAMILY.LEGISLATION, sourceId },
+      data: sourceRaw,
+    }) === key;
+  if (
+    !identicalOriginal &&
+    (inlineScripts === undefined ||
+      stored.metadata?.["inlineScriptVersion"] === inlineScripts.version)
+  ) {
+    return "publish";
+  }
+  if (
+    stored.sourceHash === revision.sourceHash(stored) ||
+    stored.contentHash === revision.contentHash
+  ) {
+    return "publish";
+  }
+  const sameReading = await matchesStoredReading({
+    scopedDb,
+    id: stored.id,
+    fulltext: input.fulltext ?? null,
+    ast: input.ast ?? null,
+  });
+  if (sameReading) {
+    return "publish";
+  }
+  if (identicalOriginal || inlineScripts === undefined) {
+    return "hold";
+  }
+  if (sourceRaw === undefined || key === null) {
+    return "unproven";
+  }
+  const original = await readLegislationOriginal({
+    sourceId,
+    key,
+    read: readSourceRaw,
+  });
+  if (original.type === "read-failed") {
+    observeFailure(original.error, {
+      sink: originalReadFailure,
+      ctx: { source: sourceId, stage: "read-original" },
+    });
+    return "unproven";
+  }
+  if (original.type === "unproven") {
+    return "unproven";
+  }
+  const before = inlineScripts.publisherWording(original.data);
+  const after = inlineScripts.publisherWording(sourceRaw);
+  if (!before || !after) {
+    return "unproven";
+  }
+  return before === after ? "hold" : "publish";
+};
+
+const sameWordingEvidence = (
+  before: StoredVersion | undefined,
+  locked: StoredVersion | undefined,
+) =>
+  before?.id === locked?.id &&
+  before?.holdsDocument === locked?.holdsDocument &&
+  before?.sourceHash === locked?.sourceHash &&
+  before?.sourceRawS3Key === locked?.sourceRawS3Key &&
+  before?.metadata?.["inlineScriptVersion"] ===
+    locked?.metadata?.["inlineScriptVersion"];
+
 type CommitLegislationVersionOptions = {
+  compared: StoredVersion | undefined;
+  reading: "ordinary" | "publish" | "hold";
   documentId: SafeId<"legislationDocument">;
   order: bigint;
   stated: LegislationExpressionClassification;
   sourceRaw: StoredSourceRaw;
   projection: LegislationRevisionProjection;
   scopedDb: ScopedDb;
+};
+
+const publishVersionTx = async (
+  tx: Transaction,
+  {
+    input,
+    revision,
+    row,
+    sourceRaw,
+    decided,
+    windows,
+    documentId,
+    order,
+    pointers,
+    reading,
+    sourceHash,
+  }: Pick<
+    CommitLegislationVersionOptions,
+    "sourceRaw" | "reading" | "documentId" | "order"
+  > & {
+    input: LegislationRevision["input"];
+    revision: LegislationRevision;
+    row: StoredVersion | undefined;
+    decided: LegislationExpressionClassification;
+    windows: ClosedWorkWindows;
+    pointers: LegislationRevisionProjection["pointers"];
+    sourceHash: string;
+  },
+) => {
+  const publisherId = input.expression?.publisherId;
+  const standardWrite = row === undefined ? "insert" : "update";
+  const revisionValues = revision.values(
+    input.sourceRaw === undefined && row !== undefined ? row : sourceRaw,
+    decided,
+  );
+  const metadata = withStoredCountryDisagreement(
+    input.documentAbsence === undefined
+      ? { ...revisionValues.metadata }
+      : withEmptyVisit(revisionValues.metadata, {
+          observedAt: Temporal.Now.instant().toString(),
+          reason: input.documentAbsence.reason,
+          observation: sourceHash,
+          ...NO_VISIT_SOURCE_RAW,
+        }),
+    row,
+  );
+  const { country, slug } = await versionAddressTx(tx, input, row);
+  const decidedValues = {
+    ...revisionValues,
+    metadata,
+    country,
+    slug,
+    ...decided,
+    ...pointers,
+    publisherExpressionId: publisherId ?? row?.publisherExpressionId ?? null,
+    sourceObservationOrder: order,
+    sourceHash,
+  };
+  await writeDecidedVersionTx(tx, {
+    id: documentId,
+    stated: decidedValues,
+    windows,
+    operation: reading === "hold" ? "hold" : standardWrite,
+  });
 };
 
 /**
@@ -1203,6 +1459,8 @@ type CommitLegislationVersionOptions = {
  * would lift it.
  */
 const commitLegislationVersion = async ({
+  compared,
+  reading,
   documentId,
   order,
   stated,
@@ -1272,6 +1530,11 @@ const commitLegislationVersion = async ({
     if (row !== undefined && row.id !== documentId) {
       return { type: "rebind", id: row.id, row } as const;
     }
+    // The comparison happened before object writes, outside the transaction.
+    // Retry if a concurrent writer replaced either side of its evidence.
+    if (reading !== "ordinary" && !sameWordingEvidence(compared, row)) {
+      return { type: "moved", id: documentId, row } as const;
+    }
     const lost = await lostAddressTx(tx, {
       kept,
       uploaded,
@@ -1308,6 +1571,7 @@ const commitLegislationVersion = async ({
     }
     const sourceHash = revision.sourceHash(decided);
     if (
+      reading !== "hold" &&
       row?.sourceHash === sourceHash &&
       canSkipStoredVersion(row, decided) &&
       samePointers(row, pointers) &&
@@ -1326,43 +1590,23 @@ const commitLegislationVersion = async ({
         windows: windows.outcome(null),
       } as const;
     }
-    const revisionValues = revision.values(
-      input.sourceRaw === undefined && row !== undefined ? row : sourceRaw,
-      decided,
-    );
-    const metadata = withStoredCountryDisagreement(
-      input.documentAbsence === undefined
-        ? { ...revisionValues.metadata }
-        : withEmptyVisit(revisionValues.metadata, {
-            observedAt: Temporal.Now.instant().toString(),
-            reason: input.documentAbsence.reason,
-            observation: sourceHash,
-            ...NO_VISIT_SOURCE_RAW,
-          }),
+    await publishVersionTx(tx, {
+      input,
+      revision,
       row,
-    );
-    const { country, slug } = await versionAddressTx(tx, input, row);
-    const decidedValues = {
-      ...revisionValues,
-      metadata,
-      country,
-      slug,
-      ...decided,
-      ...pointers,
-      publisherExpressionId: publisherId ?? row?.publisherExpressionId ?? null,
-      sourceObservationOrder: order,
-      sourceHash,
-    };
-    await writeDecidedVersionTx(tx, {
-      id: documentId,
-      stated: decidedValues,
+      sourceRaw,
+      decided,
       windows,
-      insert: row === undefined,
+      documentId,
+      order,
+      pointers,
+      reading,
+      sourceHash,
     });
     await syncLegislationWorkIdentifiersTx(tx, input);
     await synchronizeProjectionTx(tx, projectionLock, documentId);
     return {
-      type: "published",
+      type: reading === "hold" ? "text-held-for-reread" : "published",
       id: documentId,
       inserted: row === undefined,
       classification: decided,
@@ -1478,6 +1722,8 @@ const findStoredVersionTx = async (
 };
 
 type ProcessLegislationDocumentOptions = {
+  readSourceRaw?: StoredRawResultReader | undefined;
+  inlineScripts?: LegislationInlineScripts | undefined;
   corpus?: LegislationCorpusDependencies | undefined;
   /** Test seam; production writes through the object-storage client. */
   writeSourceRaw?: WriteRawSourcePayload | undefined;
@@ -1619,6 +1865,37 @@ const assertTextGapsServed = (
   }
 };
 
+const confirmCountry = async (
+  scopedDb: ScopedDb,
+  {
+    revision,
+    revisionInput,
+  }: {
+    revision: LegislationRevision;
+    revisionInput: LegislationRevision["input"];
+  },
+  found: StoredVersion | undefined,
+) => {
+  if (found !== undefined && countryDiffers(found, revisionInput)) {
+    const refusal = await scopedDb(async (tx) => {
+      await declareWriterContract(tx);
+      await withAggregateLock({
+        aggregate: "legislationAmendmentWork",
+        id: revisionInput,
+        tx,
+      });
+      const row = await lockVersionRowsTx(
+        tx,
+        await findStoredVersionTx(tx, revision),
+        [],
+      );
+      return await observeStoredCountryTx(tx, row, revisionInput);
+    });
+    return refusal;
+  }
+  return undefined;
+};
+
 /**
  * Store + upsert one legislation document. Deduplicates by a source hash
  * over the corpus payload plus all persisted metadata: an unchanged
@@ -1638,6 +1915,8 @@ export const processLegislationDocument = async (
       write: writeCorpus,
     } = legislationCorpusDependencies(),
     writeSourceRaw = writeRawSourcePayload,
+    readSourceRaw,
+    inlineScripts,
     observation,
     textGaps,
   }: ProcessLegislationDocumentOptions & {
@@ -1659,7 +1938,7 @@ export const processLegislationDocument = async (
   ) {
     panic("Legislation work aliases require a publisher-identity source");
   }
-  const admitted = LegislationRevision.create(input);
+  const admitted = LegislationRevision.create(input, inlineScripts);
   if (Result.isError(admitted)) {
     return { type: "cutoff-refused", error: admitted.error };
   }
@@ -1680,46 +1959,45 @@ export const processLegislationDocument = async (
   const found = await scopedDb(
     async (tx) => await findStoredVersionTx(tx, revision),
   );
-  if (found !== undefined && countryDiffers(found, revisionInput)) {
-    const refusal = await scopedDb(async (tx) => {
-      await declareWriterContract(tx);
-      await withAggregateLock({
-        aggregate: "legislationAmendmentWork",
-        id: revisionInput,
-        tx,
-      });
-      const row = await lockVersionRowsTx(
-        tx,
-        await findStoredVersionTx(tx, revision),
-        [],
-      );
-      return await observeStoredCountryTx(tx, row, revisionInput);
+  const refusal = await confirmCountry(
+    scopedDb,
+    { revision, revisionInput },
+    found,
+  );
+  if (refusal !== undefined) {
+    return refusal;
+  }
+  const publish = async (existing: typeof found) => {
+    const reading = await comparePublisherWording({
+      scopedDb,
+      revision,
+      input: revisionInput,
+      stored: existing,
+      inlineScripts,
+      readSourceRaw,
     });
-    if (refusal !== undefined) {
-      return refusal;
+    if (reading === "unproven") {
+      return { type: "publisher-wording-unproven" } as const;
     }
-  }
-  const raw = await storeSourceRaw({
-    input: revisionInput,
-    // An empty visit's original stands beside the document's, in the note.
-    existing: keepsStoredDocument(found, revision)
-      ? (readEmptyVisit(found?.metadata ?? null) ?? undefined)
-      : found,
-    writeSourceRaw,
-  });
-  if (raw.status === "write-failed") {
-    return { type: "source-raw-write-failed" };
-  }
-
-  const publish = async (
-    existing: typeof found,
-    sourceRaw: StoredSourceRaw,
-  ) => {
+    const raw =
+      reading === "hold" && existing !== undefined
+        ? { status: "stored" as const, value: existing }
+        : await storeSourceRaw({
+            input: revisionInput,
+            // An empty visit's original stands beside the document's, in the note.
+            existing: keepsStoredDocument(existing, revision)
+              ? (readEmptyVisit(existing?.metadata ?? null) ?? undefined)
+              : existing,
+            writeSourceRaw,
+          });
+    if (raw.status === "write-failed") {
+      return { type: "source-raw-write-failed" } as const;
+    }
     const documentId = existing?.id ?? createSafeId<"legislationDocument">();
     const classification = storedClassification(revision, stated, existing);
     const stored = existing === undefined ? null : storedCorpusWrite(existing);
     const uploaded =
-      corpusMode === "off"
+      reading === "hold" || corpusMode === "off"
         ? Result.ok({
             type: "projected" as const,
             projection: revision.withoutCorpusWrite(classification),
@@ -1756,7 +2034,9 @@ export const processLegislationDocument = async (
       documentId,
       order: observation.order,
       stated,
-      sourceRaw,
+      sourceRaw: raw.value,
+      compared: existing,
+      reading,
       projection,
       scopedDb,
     });
@@ -1774,27 +2054,13 @@ export const processLegislationDocument = async (
     return written;
   };
 
-  const publishAgain = async (first: Awaited<ReturnType<typeof publish>>) => {
-    // A concurrent first insert owns the expression: publish once more as it.
-    if (first.type === "rebind") {
-      return await publish(first.row, raw.value);
-    }
-    if (first.type !== "moved") {
-      return first;
-    }
-    const reread = await storeSourceRaw({
-      input: revisionInput,
-      existing: first.row,
-      writeSourceRaw,
-    });
-    return reread.status === "write-failed"
-      ? ({ type: "source-raw-write-failed" } as const)
-      : await publish(first.row, reread.value);
-  };
-
-  const first = await publish(found, raw.value);
-  const written = await publishAgain(first);
+  const first = await publish(found);
+  const written =
+    first.type === "rebind" || first.type === "moved"
+      ? await publish(first.row)
+      : first;
   switch (written.type) {
+    case "publisher-wording-unproven":
     case "corpus-write-failed":
     case "country-refresh-refused":
     case "source-raw-write-failed":
@@ -1809,13 +2075,14 @@ export const processLegislationDocument = async (
         : panic(
             "Legislation expression changed identity twice during publication",
           );
+    case "text-held-for-reread":
     case "published":
     case "skipped":
       reportWorkWindows({
         input: revisionInput,
         documentId: written.id,
         classification:
-          written.type === "published" ? written.classification : null,
+          written.type === "skipped" ? null : written.classification,
         defects: written.windows.defects,
       });
       break;
@@ -1829,6 +2096,9 @@ export const processLegislationDocument = async (
     works: [revisionInput],
     around: [written.id, ...written.windows.closed],
   });
+  if (written.type === "text-held-for-reread") {
+    return { type: written.type, id: written.id, amendmentObservation };
+  }
   return {
     type: "stored",
     id: written.id,
@@ -1857,6 +2127,7 @@ export type RunLegislationIngestionOptions =
 export type RunLegislationIngestionResult = {
   inserted: number;
   skipped: number;
+  textHeldForReread: number;
   /**
    * URL fields nulled at the outbound boundary, across every document of
    * every page. Fields, not documents: the document is still stored, since a
@@ -1890,9 +2161,12 @@ export const runLegislationIngestion = async ({
   maxPages,
   corpus,
   writeSourceRaw,
+  readSourceRaw,
+  inlineScripts = adapter.inlineScripts,
 }: RunLegislationIngestionOptions): Promise<RunLegislationIngestionResult> => {
   let cursor = source.syncCursor;
   let inserted = 0;
+  let textHeldForReread = 0;
   let skipped = 0;
   let urlsRefused = 0;
   let countryRefreshRefused = 0;
@@ -1992,8 +2266,20 @@ export const runLegislationIngestion = async ({
       const result = await processLegislationDocument(
         checked.document,
         scopedDb,
-        { corpus, writeSourceRaw, observation },
+        { corpus, writeSourceRaw, readSourceRaw, inlineScripts, observation },
       );
+      if (result.type === "text-held-for-reread") {
+        textHeldForReread += 1;
+        continue;
+      }
+      if (result.type === "publisher-wording-unproven") {
+        logger.error("legislation.ingestion.publisher_wording_unproven", {
+          sourceId: source.id,
+          eli: document.eli,
+        });
+        uploadFailed = true;
+        continue;
+      }
       if (result.type === "cutoff-refused") {
         observeFailure(result.error, {
           sink: cutoffFailure,
@@ -2072,6 +2358,7 @@ export const runLegislationIngestion = async ({
   return {
     inserted,
     skipped,
+    textHeldForReread,
     urlsRefused,
     countryRefreshRefused,
     coverage,

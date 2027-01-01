@@ -17,19 +17,21 @@ export const foldQuotedText = (text: string) => foldQuoteText(text, "collapse");
 
 export type FoldedQuotedText = ReturnType<typeof foldQuotedText>;
 
-const ENDS_IN_NUMBER = /\p{Nd}\^?$/u;
-const NUMBER_GOES_ON = /^\^?\p{Nd}/u;
-const STARTS_IN_NUMBER = /^\^?\p{Nd}/u;
-const NUMBER_CAME_BEFORE = /\p{Nd}\^?$/u;
-// A caret and a digit that may be a surrogate pair.
-const NUMBER_UNITS = 3;
+// A decimal digit and a dash can each occupy two UTF-16 units, plus the caret.
+const NUMBER_UNITS = 5;
 
-/** Whether `[at, end)` cuts a number, or a number from its raised index. */
-const cutsNumber = (text: string, at: number, end: number): boolean =>
-  (ENDS_IN_NUMBER.test(text.slice(Math.max(at, end - NUMBER_UNITS), end)) &&
-    NUMBER_GOES_ON.test(text.slice(end, end + NUMBER_UNITS))) ||
-  (STARTS_IN_NUMBER.test(text.slice(at, Math.min(end, at + NUMBER_UNITS))) &&
-    NUMBER_CAME_BEFORE.test(text.slice(Math.max(0, at - NUMBER_UNITS), at)));
+/** Check both folded and literal quotes, including cuts on either side of a sign. */
+export const cutsQuoteNumber = (text: string, border: number): boolean => {
+  const left = text.slice(Math.max(0, border - NUMBER_UNITS), border);
+  const right = text.slice(border, border + NUMBER_UNITS);
+  return (
+    (/\p{Nd}$/u.test(left) && /^(?:\^[\p{Dash}+⁺]?)?\p{Nd}/u.test(right)) ||
+    (/\p{Nd}\^$/u.test(left) && /^[\p{Dash}+⁺]?\p{Nd}/u.test(right)) ||
+    (/\p{Nd}\^[\p{Dash}+⁺]$/u.test(left) && /^\p{Nd}/u.test(right)) ||
+    (/\p{Nd}$/u.test(left) && /^[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(right)) ||
+    (/\p{Nd}[⁻⁺]$/u.test(left) && /^[⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(right))
+  );
+};
 
 /** The first occurrence of `needle` from `from` that cuts no number, or -1. */
 const indexOfWholeNumbers = (
@@ -38,7 +40,10 @@ const indexOfWholeNumbers = (
   from: number,
 ): number => {
   let at = text.indexOf(needle, from);
-  while (at !== -1 && cutsNumber(text, at, at + needle.length)) {
+  while (
+    at !== -1 &&
+    (cutsQuoteNumber(text, at) || cutsQuoteNumber(text, at + needle.length))
+  ) {
     at = text.indexOf(needle, at + 1);
   }
   return at;

@@ -116,6 +116,7 @@ const HARMLESS: Readonly<
     [OPAQUE]: ["id", "metadata.workspaceId", "nextCursor"],
     [PAGES]: ["metadata.missingText"],
     [PUBLIC_LAW]: ["url", "source_url", "reference.caseNumber"],
+    [FIXED_SENTENCE]: ["metadata.inlineScriptWarning"],
   },
   search_across_matters: {
     [OPAQUE]: ["nextCursor"],

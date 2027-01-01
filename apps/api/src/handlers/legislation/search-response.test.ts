@@ -8,6 +8,7 @@ import {
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
+import { lawBlockText } from "@stll/legal-ast/text-gap";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -18,6 +19,8 @@ import { searchLegislationSuccessResponseSchema } from "@/api/handlers/legislati
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { LIMITS } from "@/api/lib/limits";
 import { escapeSearchHtml } from "@/api/lib/search/highlight";
+import { toPlainTextSnippet } from "@/api/mcp/tool-utils";
+import { scriptAct } from "@/api/tests/inline-script-act";
 
 const unicode = fc
   .array(
@@ -245,4 +248,17 @@ test("valid stored identifiers and URLs survive projection unchanged", () => {
       versionValidTo: null,
     }).wordingCheck,
   ).toBe("date_unchecked");
+});
+
+test("statute search snippets retain powers across highlights and plain export", () => {
+  const text = scriptAct.blocks
+    .map((block) => lawBlockText(block).text)
+    .join("\n");
+  const headline = escapeSearchHtml(text).replace(
+    "222Rn",
+    "<mark>222Rn</mark>",
+  );
+  const hit = projectLegislationSearchHit(hitWithText("§ 5a", headline));
+  expect(hit.headline).toContain("10^6\t<mark>222Rn</mark>\t10^-6\t10^2,6");
+  expect(toPlainTextSnippet(hit.headline)).toBe(text);
 });

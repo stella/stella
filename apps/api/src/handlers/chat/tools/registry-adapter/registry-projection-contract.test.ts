@@ -383,6 +383,7 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
               await Promise.resolve({
                 type: "pieces" as const,
                 pieces: ANNOTATION_BLOCKS.flatMap(readerAnchorPiecesOf),
+                blocks: ANNOTATION_BLOCKS,
               }),
             resolveHeldAnchors: async () => await Promise.resolve(new Map()),
           }),
