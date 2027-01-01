@@ -1,0 +1,247 @@
+import type { ComponentProps } from "react";
+
+import { plugin } from "bun";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  registerDomEnvironment,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
+
+import type { HeldDictations } from "@/state/kept-dictations";
+import { device } from "@/test-support/device-modules";
+
+const copied: string[] = [];
+device.copy = async (text) => {
+  copied.push(text);
+  await Promise.resolve();
+};
+device.session = {
+  serverUrl: "https://stella.example.com",
+  issuer: "https://stella.example.com/api/auth",
+  clientId: "client-1",
+  tokenEndpoint: "https://stella.example.com/api/auth/oauth2/token",
+  resource: "https://stella.example.com/v1",
+  signInId: "sign-in-1",
+  refreshToken: "refresh-1",
+  userId: "user-1",
+};
+
+// The phone's bundler picks the native file behind these names too.
+plugin({
+  name: "native-text-parts",
+  setup: (build) => {
+    build.onResolve(
+      {
+        filter: /^@stll\/ui\/(?:button|document-mark|loader|sheet|textarea)$/u,
+      },
+      ({ path }) => ({
+        path: fileURLToPath(
+          new URL(
+            `../../../../packages/ui/src/components/${path.slice("@stll/ui/".length)}.native.tsx`,
+            import.meta.url,
+          ),
+        ),
+      }),
+    );
+  },
+});
+
+registerDomEnvironment({ url: "http://localhost:3000/" });
+
+// Before the app's modules: the restored sign-in keeps the fetch it finds.
+const previousFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  async () => await Promise.resolve(new Response(null, { status: 503 })),
+  { preconnect: () => undefined },
+);
+
+const { act, Suspense, useState } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { IntlProvider } = await import("use-intl");
+const { useMountEffect } = await import("@stll/ui/effects");
+const { SessionProvider, useSession } =
+  await import("@/connection/session-provider");
+const { KeptDictationsProvider, useKeptDictations } =
+  await import("@/components/kept-dictations");
+const { DictationText } = await import("@/components/dictation-text");
+const { default: messages } = await import("@/i18n/langs/en.json");
+
+type EditorProps = ComponentProps<
+  NonNullable<ComponentProps<typeof DictationText>["Editor"]>
+>;
+
+/**
+ * Stands in for the editor in its web view: it asks for the text as it
+ * opens and owns it from then on, as the real one does.
+ */
+const WebView = (props: EditorProps) => {
+  const [starts, setStarts] = useState(0);
+  return (
+    <>
+      <Engine key={`${starts}-${props.revision}`} {...props} />
+      <button
+        onClick={() => {
+          setStarts(starts + 1);
+        }}
+        type="button"
+      >
+        restart
+      </button>
+    </>
+  );
+};
+const Engine = ({ onChange, readMarkdown }: EditorProps) => {
+  const [text, setText] = useState("");
+  useMountEffect(() => {
+    void readMarkdown().then(setText);
+  });
+  return (
+    <>
+      <output>{text}</output>
+      <button
+        onClick={() => {
+          setText(`${text}!`);
+          void onChange(`${text}!`);
+        }}
+        type="button"
+      >
+        type
+      </button>
+    </>
+  );
+};
+
+/** The screen, and how many dictations signing out would say it deletes. */
+const Screen = () => {
+  const { state } = useSession();
+  const kept = useKeptDictations();
+  const [held, setHeld] = useState<HeldDictations>();
+  return state.status === "signed-in" ? (
+    <>
+      <DictationText
+        Editor={WebView}
+        initial={{ raw: "it is clean", text: "It is clean." }}
+        source={state.source}
+      />
+      <button
+        onClick={() => {
+          void kept?.held().then(setHeld);
+        }}
+        type="button"
+      >
+        count
+      </button>
+      <data value={held} />
+    </>
+  ) : null;
+};
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const host = document.createElement("div");
+document.body.append(host);
+let root = createRoot(host);
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  root = createRoot(host);
+  copied.length = 0;
+  device.os = "ios";
+  device.share = "shared";
+});
+afterAll(async () => {
+  globalThis.fetch = previousFetch;
+  await unregisterDomEnvironment();
+});
+
+const open = async () => {
+  await act(async () => {
+    root.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <Suspense>
+          <SessionProvider>
+            <KeptDictationsProvider>
+              <Screen />
+            </KeptDictationsProvider>
+          </SessionProvider>
+        </Suspense>
+      </IntlProvider>,
+    );
+  });
+};
+const press = async (label: string) => {
+  await act(async () => {
+    [...host.querySelectorAll("button")]
+      .find(
+        (button) =>
+          button.textContent === label ||
+          button.getAttribute("aria-label") === label,
+      )
+      ?.click();
+  });
+};
+const shown = () => host.querySelector("output")?.textContent;
+const counted = async () => {
+  await press("count");
+  return host.querySelector("data")?.getAttribute("value");
+};
+const t = messages.quickDictation;
+
+test("corrections stand after a look at the transcript", async () => {
+  await open();
+  await press("type");
+  await press(t.transcript);
+  expect(host.querySelector("output")?.closest("[hidden]")).not.toBeNull();
+  await press(t.cleaned);
+  expect(host.querySelector("output")?.closest("[hidden]")).toBeNull();
+  expect(shown()).toBe("It is clean.!");
+  await press(t.copy);
+  expect(copied).toEqual(["It is clean.!"]);
+  await press("type");
+  await press(t.copy);
+  expect(copied.at(-1)).toBe("It is clean.!!");
+});
+
+test("corrections stand after the system restarts the web view", async () => {
+  await open();
+  await press("type");
+  await press("restart");
+  expect(shown()).toBe("It is clean.!");
+  await press("type");
+  await press(t.copy);
+  expect(copied).toEqual(["It is clean.!!"]);
+});
+
+test("until it is copied, leaving asks and signing out counts it", async () => {
+  await open();
+  expect(await counted()).toBe("1");
+  expect(device.leaves).not.toBeNull();
+  await press(t.copy);
+  expect(await counted()).toBe("0");
+  expect(device.leaves).toBeNull();
+  await press("type");
+  expect(await counted()).toBe("1");
+  expect(device.leaves).not.toBeNull();
+});
+
+test.each([
+  { os: "ios", share: "shared", left: "0" },
+  { os: "ios", share: "dismissed", left: "1" },
+  // Android says "shared" either way.
+  { os: "android", share: "dismissed", left: "1" },
+  { os: "android", share: "shared", left: "1" },
+] as const)(
+  "on $os a share that was $share leaves $left to lose",
+  async ({ os, share, left }) => {
+    device.os = os;
+    device.share = share;
+    await open();
+    await press(messages.tabs.more);
+    await press(messages.link.share);
+    expect(await counted()).toBe(left);
+    expect(device.leaves === null).toBe(left === "0");
+  },
+);

@@ -15,7 +15,7 @@ import {
   DICTATION_TOTAL_MAX_MS,
   joinChunks,
 } from "@/state/dictation-chunks";
-import { refusalOf, retriesByItself } from "@/state/dictation-kept";
+import { keptAfter } from "@/state/dictation-kept";
 import type { KeptRefusal } from "@/state/dictation-kept";
 import { chosenModelId } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
@@ -211,7 +211,6 @@ export const transcribeQuickDictation = async ({
   );
   const failures = texts.flatMap((text) => (text.isErr() ? [text.error] : []));
   if (failures.length > 0) {
-    const refused = !failures.some(retriesByItself);
     return {
       type: "failed",
       signedOut: failures.some(({ _tag }) => _tag === "SignedOutError"),
@@ -220,11 +219,7 @@ export const transcribeQuickDictation = async ({
           ? { type: "text", text: text.value }
           : { type: "audio", index },
       ),
-      refused,
-      refusedFor:
-        refused && failures.some((failure) => refusalOf(failure) === "model")
-          ? "model"
-          : null,
+      ...keptAfter(failures),
     };
   }
   const joined = joinChunks(texts.map((text) => text.unwrapOr("")));

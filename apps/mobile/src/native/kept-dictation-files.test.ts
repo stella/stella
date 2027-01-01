@@ -104,7 +104,7 @@ const describedFor = (id: string, userId: string) =>
   });
 const onPhone = () => new MemoryDirectory(ROOT).list().map(({ name }) => name);
 const listed = async () =>
-  (await listKeptDictations()).unwrap().map(({ id }) => id);
+  (await listKeptDictations()).unwrap().kept.map(({ id }) => id);
 
 beforeEach(() => {
   content.clear();
@@ -126,6 +126,15 @@ test("those that name no account go too, a newer build's by its account", async 
   keep("newer-theirs", JSON.stringify({ ...newer, userId: "them" }));
   await forgetKeptDictations("signed-out", session("me"));
   expect(onPhone()).toEqual(["newer-theirs"]);
+});
+
+test("those it cannot read are counted, as signing out deletes them too", async () => {
+  keep("mine", describedFor("mine", "me"));
+  keep("without", undefined);
+  keep("broken", "{");
+  const { kept, unread } = (await listKeptDictations()).unwrap();
+  expect(kept.map(({ id }) => id)).toEqual(["mine"]);
+  expect(unread).toBe(2);
 });
 
 test("one that cannot be read now stays, and goes before it could show", async () => {

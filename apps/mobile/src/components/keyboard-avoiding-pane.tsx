@@ -107,6 +107,27 @@ export const KeyboardAvoidingPane = ({ children }: React.PropsWithChildren) => {
   );
 };
 
+/** Whether the keyboard is up, or on its way: what only takes its room can go. */
+export const useKeyboardShown = (): boolean => {
+  const [shown, setShown] = useState(() => Keyboard.isVisible());
+  useMountEffect(() => {
+    const subscriptions = [
+      Keyboard.addListener(KEYBOARD_EVENTS.shows, () => {
+        setShown(true);
+      }),
+      Keyboard.addListener(KEYBOARD_EVENTS.hides, () => {
+        setShown(false);
+      }),
+    ];
+    return () => {
+      for (const subscription of subscriptions) {
+        subscription.remove();
+      }
+    };
+  });
+  return shown;
+};
+
 /** How the keyboard moves into place, which the screen's bottom follows. */
 type KeyboardMotion = Pick<KeyboardEvent, "duration" | "easing">;
 

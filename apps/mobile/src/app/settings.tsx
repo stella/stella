@@ -36,6 +36,7 @@ import {
   SettingsNote,
   SettingsTitle,
 } from "@/components/settings-card";
+import { useSignOut } from "@/components/use-sign-out";
 import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
 import type { StoredSession } from "@/connection/session";
@@ -70,9 +71,8 @@ const SettingsScreen = () => {
   const router = useRouter();
   const background = useSettingsBackground();
   const currentUser = useCurrentUser();
-  const { signOut, state } = useSession();
-  const [pending, startTransition] = useTransition();
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const { state } = useSession();
+  const { failed: signOutFailed, leave, leaving } = useSignOut();
   const [accountOpen, setAccountOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const session =
@@ -159,13 +159,10 @@ const SettingsScreen = () => {
           <SettingsCard>
             <Button
               className="active:bg-muted min-h-[54px] w-full items-center justify-center rounded-none border-0 px-4"
-              disabled={pending}
-              loading={pending}
+              disabled={leaving}
+              loading={leaving}
               onPress={() => {
-                startTransition(async () => {
-                  const outcome = await signOut();
-                  setSignOutFailed(outcome.isErr());
-                });
+                leave();
               }}
               variant="destructive-ghost"
             >

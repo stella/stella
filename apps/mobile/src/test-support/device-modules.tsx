@@ -1,9 +1,11 @@
-import { useImperativeHandle } from "react";
+import { useImperativeHandle, useRef } from "react";
 import type { ReactNode, Ref } from "react";
 
 import { plugin } from "bun";
 import { mock } from "bun:test";
 import { fileURLToPath } from "node:url";
+
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import type { StoredSession } from "@/connection/session";
 import type { OpenAuthSession } from "@/connection/sign-in";
@@ -24,10 +26,16 @@ export const device: {
   readonly appStateListeners: Set<(state: string) => void>;
   /** Writes the clipboard; null in a build that cannot, decided at import. */
   copy: ((text: string) => Promise<void>) | null;
+  /** What a screen that holds on to something does as the person leaves it; null when it lets them. */
+  leaves: ((removal: { repeat: () => void }) => void) | null;
   /** What the person does on the server's sign-in page; closes it by default. */
   openAuthSession: OpenAuthSession;
   /** What the person's event stream answers. */
   openEventStream: () => Promise<Response>;
+  /** The platform the app runs on. */
+  os: "ios" | "android";
+  /** How the person leaves the share sheet; only iOS tells the app. */
+  share: "shared" | "dismissed";
   /** The sign-in the device kept, if any. */
   session: StoredSession | null;
   /** How tall any view says it is; the screen is 800 points tall. */
@@ -36,8 +44,11 @@ export const device: {
   announced: [],
   appStateListeners: new Set(),
   copy: null,
+  leaves: null,
   openAuthSession: async () => await Promise.resolve({ type: "cancel" }),
   openEventStream: async () => await unused(),
+  os: "ios",
+  share: "shared",
   session: null,
   viewHeight: 400,
 };
@@ -101,26 +112,65 @@ type Measure = (
 const Measured = ({
   children,
   ref,
+  style,
 }: {
   children?: ReactNode;
   ref?: Ref<{ measure: Measure }>;
+  style?: { opacity?: number };
 }) => {
   useImperativeHandle(ref, () => ({
     measure: (told) => {
       told(0, 0, 400, device.viewHeight);
     },
   }));
-  return <div>{children}</div>;
+  return <div hidden={style?.opacity === 0}>{children}</div>;
+};
+
+/** As on iOS: nothing once it is closed, and then it says that it has gone. */
+const Modal = ({
+  children,
+  onDismiss,
+  visible,
+}: {
+  children?: ReactNode;
+  onDismiss?: () => void;
+  visible?: boolean;
+}) => {
+  const wasVisible = useRef(visible);
+  useExternalSyncEffect(() => {
+    if (wasVisible.current === true && visible !== true) {
+      onDismiss?.();
+    }
+    wasVisible.current = visible;
+  }, [onDismiss, visible]);
+  return visible === true ? <div>{children}</div> : null;
 };
 
 void mock.module("react-native", () => ({
+  ActivityIndicator: Nothing,
   AccessibilityInfo: {
     announceForAccessibilityWithOptions: (announcement: string) => {
       device.announced.push(announcement);
     },
   },
-  ActionSheetIOS: {},
-  Alert: {},
+  // Asked, the person here goes through with it.
+  ActionSheetIOS: {
+    showActionSheetWithOptions: (
+      { destructiveButtonIndex = 0 }: { destructiveButtonIndex?: number },
+      pick: (index: number) => void,
+    ) => {
+      pick(destructiveButtonIndex);
+    },
+  },
+  Alert: {
+    alert: (
+      _title: string,
+      _message: string | undefined,
+      buttons: readonly { style?: string; onPress?: () => void }[] = [],
+    ) => {
+      buttons.find(({ style }) => style === "destructive")?.onPress?.();
+    },
+  },
   Animated: { Value: Object, View: Shown },
   AppState: {
     addEventListener: (_type: string, listener: (state: string) => void) => {
@@ -132,18 +182,37 @@ void mock.module("react-native", () => ({
   FlatList: Nothing,
   I18nManager: { isRTL: false },
   Image: Nothing,
+  Keyboard: {
+    addListener: () => ({ remove: () => undefined }),
+    isVisible: () => false,
+  },
+  KeyboardAvoidingView: Shown,
+  LayoutAnimation: {},
   Linking: {},
+  Modal,
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Platform: {
-    OS: "ios",
-    select: (values: Record<string, unknown>) => values["ios"],
+    get OS() {
+      return device.os;
+    },
+    select: (values: Record<string, unknown>) => values[device.os],
   },
   Pressable: Pressed,
   RefreshControl: Nothing,
   ScrollView: Shown,
-  Share: {},
+  Share: {
+    sharedAction: "sharedAction",
+    share: async () =>
+      await Promise.resolve({
+        action:
+          device.os === "android" || device.share === "shared"
+            ? "sharedAction"
+            : "dismissedAction",
+      }),
+  },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Text: Worded,
+  TextInput: Nothing,
   View: Measured,
   useColorScheme: () => "light",
   useWindowDimensions: () => ({ fontScale: 1, height: 800, width: 400 }),
@@ -188,6 +257,15 @@ void mock.module("expo-audio", () => ({
   IOSOutputFormat: {},
   requestRecordingPermissionsAsync: unused,
   setAudioModeAsync: unused,
+  createAudioPlayer: () => ({
+    addListener: () => ({ remove: () => undefined }),
+    remove: () => undefined,
+  }),
+  useAudioPlayer: () => ({
+    addListener: () => ({ remove: () => undefined }),
+    pause: () => undefined,
+  }),
+  useAudioPlayerStatus: () => ({ playing: false }),
   useAudioRecorder: () => ({}),
   useAudioRecorderState: () => ({ isRecording: false }),
 }));
@@ -251,7 +329,19 @@ void mock.module("expo-router", () => ({
   DarkTheme: { colors: {} },
   DefaultTheme: { colors: {} },
   Stack: { Screen: Nothing },
+  useFocusEffect: (onFocus: () => (() => void) | undefined) => {
+    useExternalSyncEffect(onFocus, [onFocus]);
+  },
   useGlobalSearchParams: () => ({}),
+  useNavigation: () => ({ isFocused: () => true }),
+  usePreventRemove: (
+    prevented: boolean,
+    asks: (removal: { repeat: () => void }) => void,
+  ) => {
+    useExternalSyncEffect(() => {
+      device.leaves = prevented ? asks : null;
+    }, [prevented, asks]);
+  },
   useRouter: () => ({}),
   useSegments: () => [],
 }));

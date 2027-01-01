@@ -8,5 +8,10 @@ import type { ReactNode } from "react";
 export type SheetContract = {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * Called with `false` once the sheet is gone from the screen: the moment
+   * to open what a choice in it leads to, as two cannot move at once.
+   */
+  onOpenChangeComplete?: (open: boolean) => void;
   children?: ReactNode;
 };
