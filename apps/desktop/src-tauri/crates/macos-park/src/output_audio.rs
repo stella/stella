@@ -11,8 +11,9 @@ use core_foundation::{
 };
 
 use crate::microphone::{
-  AudioObjectGetPropertyData, AudioObjectPropertyAddress, AudioTransport, ELEMENT_MAIN,
-  SYSTEM_OBJECT, address, device_for_uid, four_char_code, transport,
+  AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize,
+  AudioObjectPropertyAddress, AudioTransport, ELEMENT_MAIN, SYSTEM_OBJECT, address,
+  device_for_uid, four_char_code, transport,
 };
 
 const DEFAULT_OUTPUT_DEVICE: u32 = four_char_code(b"dOut");
@@ -23,6 +24,14 @@ const HEADPHONES_SOURCE: u32 = four_char_code(b"hdpn");
 /// The volume the menu bar control sets, across all channels.
 const VIRTUAL_MAIN_VOLUME: u32 = four_char_code(b"vmvc");
 const SCOPE_OUTPUT: u32 = four_char_code(b"outp");
+const SCOPE_INPUT: u32 = four_char_code(b"inpt");
+const DEVICE_STREAMS: u32 = four_char_code(b"stm#");
+const STREAM_TERMINAL_TYPE: u32 = four_char_code(b"term");
+/// What an output stream ends in when it is worn or held to the ear:
+/// CoreAudio's headphones, then USB's headphones, handset and headset.
+const EAR_TERMINALS: [u32; 4] = [four_char_code(b"hdph"), 0x0302, 0x0401, 0x0402];
+/// More streams than this on one device are not read.
+const MAX_STREAMS: usize = 64;
 
 #[link(name = "CoreAudio", kind = "framework")]
 unsafe extern "C" {
@@ -85,16 +94,86 @@ pub fn default_output_device_id() -> Option<String> {
 }
 
 /// Whether the device with UID `id` plays into the listener's ears rather
-/// than the room: Bluetooth (most of which are headphones or headsets), or
-/// a built-in output on its headphone jack. `None` while it is not
+/// than the room: Bluetooth (most of which are headphones or headsets), a
+/// built-in output on its headphone jack, or another device that says it is
+/// worn or has a microphone, as a USB headset does. `None` while it is not
 /// connected.
 pub fn output_plays_on_headphones(id: &str) -> Option<bool> {
   let device = device_for_uid(id)?;
   Some(match transport(device)? {
     AudioTransport::Bluetooth => true,
     AudioTransport::BuiltIn => read_u32(device, DATA_SOURCE) == Some(HEADPHONES_SOURCE),
-    AudioTransport::Other => false,
+    AudioTransport::Other => plays_on_headset(
+      streams(device, SCOPE_OUTPUT)
+        .into_iter()
+        .filter_map(terminal_type),
+      !streams(device, SCOPE_INPUT).is_empty(),
+    ),
   })
+}
+
+/// Whether a device that is neither built in nor Bluetooth is a headset.
+/// Many USB headsets call their output a speaker, so a microphone on the
+/// same device counts too.
+fn plays_on_headset(
+  mut output_terminals: impl Iterator<Item = u32>,
+  has_microphone: bool,
+) -> bool {
+  has_microphone || output_terminals.any(|terminal| EAR_TERMINALS.contains(&terminal))
+}
+
+/// The CoreAudio objects of a device's streams in `scope`.
+fn streams(device: u32, scope: u32) -> Vec<u32> {
+  let address = AudioObjectPropertyAddress {
+    selector: DEVICE_STREAMS,
+    scope,
+    element: ELEMENT_MAIN,
+  };
+  let mut size = 0u32;
+  // SAFETY: only the property's size is asked for, written to a u32.
+  let status = unsafe {
+    AudioObjectGetPropertyDataSize(device, &address, 0, ptr::null(), &mut size)
+  };
+  let count = (size as usize / size_of::<u32>()).min(MAX_STREAMS);
+  if status != 0 || count == 0 {
+    return Vec::new();
+  }
+  let mut streams = vec![0u32; count];
+  let mut size = (count * size_of::<u32>()) as u32;
+  // SAFETY: the property is an array of AudioObjectIDs, and `size` is what
+  // `streams` holds, so no more than that is written.
+  let status = unsafe {
+    AudioObjectGetPropertyData(
+      device,
+      &address,
+      0,
+      ptr::null(),
+      &mut size,
+      streams.as_mut_ptr().cast(),
+    )
+  };
+  if status != 0 {
+    return Vec::new();
+  }
+  streams.truncate(size as usize / size_of::<u32>());
+  streams
+}
+
+fn terminal_type(stream: u32) -> Option<u32> {
+  let mut terminal = 0u32;
+  let mut size = size_of::<u32>() as u32;
+  // SAFETY: the property is a UInt32 and `terminal` is a writable u32.
+  let status = unsafe {
+    AudioObjectGetPropertyData(
+      stream,
+      &address(STREAM_TERMINAL_TYPE),
+      0,
+      ptr::null(),
+      &mut size,
+      (&raw mut terminal).cast(),
+    )
+  };
+  (status == 0).then_some(terminal)
 }
 
 /// The volume of the device with UID `id`, from 0 to 1; `None` for a
@@ -167,6 +246,17 @@ mod tests {
     assert!(!set_output_volume(id, 0.5));
   }
 
+  #[test]
+  fn a_headset_is_told_from_a_speaker() {
+    const USB_SPEAKER: u32 = 0x0301;
+    const USB_HEADSET: u32 = 0x0402;
+    assert!(plays_on_headset([USB_HEADSET].into_iter(), false));
+    // Its output says speaker, but it has a microphone.
+    assert!(plays_on_headset([USB_SPEAKER].into_iter(), true));
+    assert!(!plays_on_headset([USB_SPEAKER].into_iter(), false));
+    assert!(!plays_on_headset([].into_iter(), false));
+  }
+
   /// The selectors above are written by hand; this proves the default
   /// output lookup against the running system wherever it has one, without
   /// changing anything.
@@ -176,6 +266,8 @@ mod tests {
       return;
     };
     assert!(output_plays_on_headphones(&id).is_some());
+    let device = device_for_uid(&id).unwrap();
+    assert!(!streams(device, SCOPE_OUTPUT).is_empty());
     if let Some(volume) = output_volume(&id) {
       assert!((0.0..=1.0).contains(&volume));
     }
