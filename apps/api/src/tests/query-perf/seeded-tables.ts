@@ -5,6 +5,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { vacuumWithIndexCleanup } from "@/api/tests/query-plans/visibility";
 
 import { QUERY_PERF_FULL_SAMPLE_ROWS } from "./settings";
 
@@ -180,16 +181,32 @@ const unsettledRelations = async (
   return rows.map(({ name }) => name);
 };
 
-/** The session whose snapshot is the oldest, which VACUUM has to respect. */
-const oldestSnapshotHolder = async (database: GatedTestDb) =>
+/**
+ * What can hold VACUUM back from a table of this database: the session with
+ * the oldest transaction or snapshot, and the oldest prepared transaction and
+ * replication slot. Sessions of other databases hold back shared tables only;
+ * one without a database, such as a WAL sender, holds back every table.
+ */
+const oldestHolders = async (database: GatedTestDb) =>
   JSON.stringify(
     executedRows(
-      await database.execute(sql`SELECT pid, datname, backend_type, state,
-          application_name, backend_xmin::text AS backend_xmin
-        FROM pg_stat_activity
-        WHERE backend_xmin IS NOT NULL AND pid <> pg_backend_pid()
-        ORDER BY age(backend_xmin) DESC
-        LIMIT 1`),
+      await database.execute(sql`(SELECT 'session' AS kind,
+            concat_ws(' ', pid, datname, backend_type, state, application_name) AS holder,
+            backend_xid::text AS xid, backend_xmin::text AS xmin
+          FROM pg_stat_activity
+          WHERE (backend_xid IS NOT NULL OR backend_xmin IS NOT NULL)
+            AND pid <> pg_backend_pid()
+            AND (datname = current_database() OR datname IS NULL)
+          ORDER BY greatest(age(backend_xid), age(backend_xmin)) DESC
+          LIMIT 1)
+        UNION ALL
+        (SELECT 'prepared transaction', gid, transaction::text, NULL
+          FROM pg_prepared_xacts WHERE database = current_database()
+          ORDER BY age(transaction) DESC LIMIT 1)
+        UNION ALL
+        (SELECT 'replication slot', slot_name::text, NULL, xmin::text
+          FROM pg_replication_slots WHERE xmin IS NOT NULL
+          ORDER BY age(xmin) DESC LIMIT 1)`),
     ),
   );
 
@@ -206,20 +223,20 @@ const settleVisibility = async (
   let unsettled = await unsettledRelations(database, names);
   while (unsettled.length > 0) {
     // db-await-in-loop: read while the relations are unsettled, so a holder still shows.
-    const holder = await oldestSnapshotHolder(database);
+    const holder = await oldestHolders(database);
     process.stdout.write(
       `${JSON.stringify({ event: "query_perf_unsettled", relations: unsettled, holder })}\n`,
     );
     if (performance.now() - startedAt > SETTLE_LIMIT_MS) {
       panic(
-        `Pages stay not all-visible after VACUUM in ${unsettled.join(", ")}; oldest snapshot: ${holder}`,
+        `Pages stay not all-visible after VACUUM in ${unsettled.join(", ")}; may be held back by: ${holder}`,
       );
     }
     // db-await-in-loop: waits for the open transaction, then vacuums again.
     await Bun.sleep(SETTLE_PAUSE_MS);
     for (const name of unsettled) {
       // db-await-in-loop: PostgreSQL requires one relation per VACUUM statement.
-      await database.execute(sql`VACUUM ${sql.identifier(name)}`);
+      await database.execute(vacuumWithIndexCleanup(name, { analyze: false }));
     }
     // db-await-in-loop: the relations the next attempt still has to vacuum.
     unsettled = await unsettledRelations(database, names);
@@ -238,7 +255,7 @@ export const vacuumDeletedRows = async (
   const names = tables.map(getTableName);
   for (const name of names) {
     // db-await-in-loop: PostgreSQL requires one relation per VACUUM statement.
-    await database.execute(sql`VACUUM ${sql.identifier(name)}`);
+    await database.execute(vacuumWithIndexCleanup(name, { analyze: false }));
   }
   await settleVisibility(database, names);
 };
@@ -263,7 +280,7 @@ export const withSeededTableMaintenance = async <T>(
     await database.execute(autovacuumOff(relation));
     if (relation.populated && (await hasRows(database, relation.name))) {
       await database.execute(
-        sql`VACUUM (ANALYZE) ${sql.identifier(relation.name)}`,
+        vacuumWithIndexCleanup(relation.name, { analyze: true }),
       );
     }
   }

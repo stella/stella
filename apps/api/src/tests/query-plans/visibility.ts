@@ -39,6 +39,17 @@ const readPageCounts = async (
 };
 
 /**
+ * A VACUUM that can leave every page all-visible. By default VACUUM skips the
+ * indexes while fewer than 2 % of a table's pages hold dead rows; their
+ * pointers then stay, and however often it runs, those pages are never marked.
+ */
+export const vacuumWithIndexCleanup = (
+  table: string,
+  { analyze }: { analyze: boolean },
+): SQL =>
+  sql`VACUUM (INDEX_CLEANUP ON${analyze ? sql`, ANALYZE` : sql``}) ${sql.identifier(table)}`;
+
+/**
  * Vacuums `table` until every page is all-visible, the precondition for an
  * index-only scan to report zero heap fetches.
  *
@@ -54,15 +65,20 @@ export const vacuumUntilAllVisible = async ({
   timeoutMs = DEFAULT_TIMEOUT_MS,
 }: VisibilityOptions): Promise<void> => {
   const deadline = performance.now() + timeoutMs;
+  // VACUUM marks a page only once the commit of its rows is flushed, which a
+  // server with synchronous_commit off leaves to its WAL writer.
+  await db.execute(
+    sql`SELECT pg_logical_emit_message(false, 'flush', '', true)`,
+  );
   for (;;) {
-    await db.execute(sql`VACUUM (ANALYZE) ${sql.identifier(table)}`);
+    await db.execute(vacuumWithIndexCleanup(table, { analyze: true }));
     const counts = await readPageCounts(db, table);
     if (counts.allVisible === counts.pages) {
       return;
     }
     if (performance.now() >= deadline) {
       return panic(
-        `Visibility precondition: ${table} has ${counts.allVisible} of ${counts.pages} pages all-visible after ${timeoutMs} ms; an open snapshot in this database holds back VACUUM`,
+        `Visibility precondition: ${table} has ${counts.allVisible} of ${counts.pages} pages all-visible after ${timeoutMs} ms; an open or prepared transaction in this database, or a replication slot, may hold back VACUUM`,
       );
     }
     await Bun.sleep(RETRY_INTERVAL_MS);

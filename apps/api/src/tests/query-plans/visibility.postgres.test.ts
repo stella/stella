@@ -11,7 +11,7 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 describe.skipIf(!enabled)("vacuumUntilAllVisible (postgres)", () => {
   // timeout: a held snapshot, a 1 s refusal and the retry after its release.
-  test("an open snapshot defers all-visible pages until it ends", async () => {
+  test("only an open snapshot defers all-visible pages, not a few deleted rows", async () => {
     const databaseUrl =
       process.env["DATABASE_URL"] ?? panic("DATABASE_URL is required");
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -55,6 +55,16 @@ describe.skipIf(!enabled)("vacuumUntilAllVisible (postgres)", () => {
           release.resolve(undefined);
           await holding;
         }
+        await vacuumUntilAllVisible({ db, table: "visibility_rows" });
+
+        // Two pages of a large table, too few for VACUUM's own index cleanup.
+        await db.execute(
+          sql`INSERT INTO visibility_rows SELECT generate_series(10001, 100000)`,
+        );
+        await vacuumUntilAllVisible({ db, table: "visibility_rows" });
+        await db.execute(
+          sql`DELETE FROM visibility_rows WHERE n IN (1, 50000)`,
+        );
         await vacuumUntilAllVisible({ db, table: "visibility_rows" });
       } finally {
         await db.execute(sql`SET search_path TO public`);
