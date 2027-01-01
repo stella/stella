@@ -1,6 +1,7 @@
 import { matchError, Result } from "better-result";
 import * as v from "valibot";
 
+import { toSafeDbError } from "@/api/db/safe-db";
 import { propertyContentSchema } from "@/api/db/schema-validators";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { aiHandlerError } from "@/api/lib/ai-error";
@@ -273,19 +274,30 @@ const previewProperty = createSafeHandler(
       properties: [batchProperty],
     };
 
+    const reading = yield* Result.await(
+      budget.read(
+        async () =>
+          await Result.tryPromise({
+            try: async () =>
+              await readBatch({
+                organizationId: session.activeOrganizationId,
+                workspaceId,
+                entityVersionId: currentVersionId,
+                scopedDb,
+                batch,
+              }),
+            catch: toSafeDbError,
+          }),
+      ),
+    );
+
     const generateFn = getBatchGenerator();
 
     const generateResult = await generateFn({
       admission: configuredModelAdmission({ modelAdmission }),
       abortSignal: budget.signal,
       batch,
-      reading: await readBatch({
-        organizationId: session.activeOrganizationId,
-        workspaceId,
-        entityVersionId: currentVersionId,
-        scopedDb,
-        batch,
-      }),
+      reading,
       entityVersionId: currentVersionId,
       organizationId: session.activeOrganizationId,
       workspaceId,
