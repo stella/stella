@@ -1265,9 +1265,14 @@ test("a finish whose reply is lost is asked for once more", async () => {
 });
 
 /** An open document whose editor never tells of a change: every test ends before that. */
-const openLateEditor = async () => {
+const openLateEditor = async (download?: Parameters<typeof mount>[1]) => {
   const { editor, setOnPage, type } = createTypingEditor();
-  const server = mount(FINALIZED, undefined, editor);
+  if (download?.resumedFromCheckpoint) {
+    // What the server stored is on screen, and nobody has typed since.
+    type(LATE);
+    await editor.save();
+  }
+  const server = mount(FINALIZED, download, editor);
   const session = await server.opened();
   return {
     server,
@@ -1580,14 +1585,26 @@ describe("going on to another page from a document in the side panel", () => {
     };
     afterEach(() => jest.restoreAllMocks());
 
-    const openEnded = async ({ code, status, finishAnswered }: EndedEdit) => {
-      const opened = await openLateEditor();
-      const { server, type } = opened;
-      type(LATE);
-      await act(async () => switchToAnotherTab());
-      await waitFor(() =>
-        expect(server.autosaveStatuses.at(-1)).toBe("synced"),
+    const openEnded = async (
+      { code, status, finishAnswered }: EndedEdit,
+      text: "typed here" | "reopened" = "typed here",
+    ) => {
+      const opened = await openLateEditor(
+        text === "reopened"
+          ? {
+              resumedFromCheckpoint: true,
+              read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
+            }
+          : undefined,
       );
+      const { server, type } = opened;
+      if (text === "typed here") {
+        type(LATE);
+        await act(async () => switchToAnotherTab());
+        await waitFor(() =>
+          expect(server.autosaveStatuses.at(-1)).toBe("synced"),
+        );
+      }
       const refusals = () =>
         Array.from({ length: 6 }, () =>
           Response.json({ code, message: "The edit has ended." }, { status }),
@@ -1620,6 +1637,73 @@ describe("going on to another page from a document in the side panel", () => {
       expect(server.copies).toHaveLength(1);
       expect(notices()).toHaveLength(1);
       expect(history.location.pathname).toBe(LAW_PATH);
+    });
+
+    describe("opened again with nothing typed since", () => {
+      test("keeps a copy of the stored text and goes on", async () => {
+        const { notices, server } = await openEnded(
+          ENDED_WITHOUT_VERSION,
+          "reopened",
+        );
+        await goTo(server, LAW_PATH);
+        await settled(server);
+
+        expect(server.copies).toHaveLength(1);
+        const file = (await server.copies.at(0)?.formData())?.get("file");
+        if (!(file instanceof File)) {
+          panic("Missing copy");
+        }
+        expect(await file.text()).toBe(LATE);
+        expect(notices()).toEqual([messages.folio.unsavedCopyKeptTitle]);
+        expect(history.location.pathname).toBe(LAW_PATH);
+      });
+
+      test("keeps the copy the second time when the first could not be stored", async () => {
+        const { notices, server } = await openEnded(
+          ENDED_WITHOUT_VERSION,
+          "reopened",
+        );
+        server.copyAnswers.push(new TypeError("Failed to fetch"));
+        await goTo(server, LAW_PATH);
+        expect(history.location.pathname).toBe(MATTER_PATH);
+        expect(notices()).toEqual([messages.folio.unsavedCopyNotKeptTitle]);
+
+        await goTo(server, LAW_PATH);
+        await settled(server);
+        expect(server.copies).toHaveLength(2);
+        expect(notices()).toEqual([
+          messages.folio.unsavedCopyNotKeptTitle,
+          messages.folio.unsavedCopyKeptTitle,
+        ]);
+        expect(history.location.pathname).toBe(LAW_PATH);
+      });
+
+      test("keeps a copy and lets the session change", async () => {
+        const { notices, server } = await openEnded(
+          ENDED_WITHOUT_VERSION,
+          "reopened",
+        );
+        const { asked, outcome } = await changeSession("sign-out");
+        await settled(server);
+
+        expect(server.copies).toHaveLength(1);
+        expect(asked).toEqual([]);
+        expect(outcome).toEqual({ type: "ran", result: "changed" });
+        expect(notices()).toEqual([messages.folio.unsavedCopyKeptTitle]);
+      });
+
+      test("stays as today: goes on without a copy when the edit has a version", async () => {
+        const { notices, server } = await openEnded(
+          { ...ENDED_WITHOUT_VERSION, finishAnswered: true },
+          "reopened",
+        );
+        await goTo(server, LAW_PATH);
+        await settled(server);
+
+        expect(server.copies).toHaveLength(0);
+        expect(notices()).toEqual([]);
+        expect(history.location.pathname).toBe(LAW_PATH);
+      });
     });
 
     test("keeps a copy of words typed since the last confirmed save", async () => {

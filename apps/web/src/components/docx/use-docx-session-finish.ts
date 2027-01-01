@@ -247,9 +247,15 @@ export const useDocxSessionFinish = ({
     // Stored text needs no other save: a refused one would keep a copy of what
     // the server has.
     if (way === "go on" && editSession.holdsStoredEdit()) {
+      // An earlier, refused finish may have left other text here.
+      finalizedBufferRef.current = null;
       const outcome = await commitWith(editSession.finalizeStored);
       if (outcome === "finished") {
         hasSessionChangesRef.current = false;
+      }
+      if (outcome === "ended") {
+        // No version has the stored text, whoever typed it and when.
+        hasSessionChangesRef.current = true;
       }
       return outcome === "ended"
         ? outcome
