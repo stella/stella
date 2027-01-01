@@ -494,27 +494,37 @@ test("Send current version uses the PDF published for this request", async () =>
     versionId: "published-version",
   };
   const published: string[] = [];
-  renderHook(() => {
-    const publication = usePdfPublication({
-      source,
-      onSaved: (saved) => {
-        published.push(saved.versionId);
-      },
-    });
-    usePendingPdf({
-      publication,
-      dirty: true,
-      savedFieldId: { current: source.fieldId },
-      flush: async () => {
-        publication.receive(await Promise.resolve(receipt));
-        return true;
-      },
-    });
-  });
+
   const server = mount(linkOf(VIEWER), {
     currentFileName: source.fileName,
     currentVersionId: source.versionId,
   });
+  renderHook(
+    () => {
+      const publication = usePdfPublication({
+        source,
+        onSaved: (saved) => {
+          published.push(saved.versionId);
+        },
+      });
+      usePendingPdf({
+        publication,
+        dirty: true,
+        savedFieldId: { current: source.fieldId },
+        flush: async () => {
+          publication.receive(await Promise.resolve(receipt));
+          return true;
+        },
+      });
+    },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={server.queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    },
+  );
   fireEvent.click(await screen.findByRole("button", { name: link.send }));
   await waitFor(() => expect(server.writes).toHaveLength(1));
   expect(server.writes.at(0)?.body).toEqual({ versionId: receipt.versionId });

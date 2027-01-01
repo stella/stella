@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type {
@@ -113,6 +114,7 @@ export const PdfSelectionToolbar = ({
   rootRef,
 }: PdfSelectionToolbarProps) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const locale = useMessageLocale();
   const passagePrompts = usePassagePrompts();
   // The viewer's document, learned once mounted.
@@ -270,13 +272,17 @@ export const PdfSelectionToolbar = ({
   // The document's chat already carries the document, so the draft only has
   // to say which words are at issue and where they sit.
   const prepareHandoff = async (handoff: FileChatHandoff) =>
-    await withPublishedPdf({ fieldId: citedDocument.fileFieldId }, (saved) => {
-      useInspectorCommandStore.getState().requestFileChatDraft({
-        fileFieldId: saved?.fieldId ?? citedDocument.fileFieldId,
-        handoff,
-      });
-      clearSelection();
-    });
+    await withPublishedPdf(
+      queryClient,
+      { fieldId: citedDocument.fileFieldId },
+      (saved) => {
+        useInspectorCommandStore.getState().requestFileChatDraft({
+          fileFieldId: saved?.fieldId ?? citedDocument.fileFieldId,
+          handoff,
+        });
+        clearSelection();
+      },
+    );
   const handToChat = (handoff: FileChatHandoff) =>
     detached(prepareHandoff(handoff), "pdf.selection-chat");
 

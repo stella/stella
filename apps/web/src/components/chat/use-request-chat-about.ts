@@ -1,5 +1,7 @@
 import { useReducer, useRef } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
+
 import { useMountEffect } from "@stll/ui/effects";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
@@ -166,6 +168,7 @@ export const useSidePanelChat = () => {
  * global chat.
  */
 export const useRequestChatAbout = (workspaceId?: string) => {
+  const queryClient = useQueryClient();
   const openChatInInspector = useOpenChatInInspector();
 
   const prepare = async (mentions: ChatMentionOption[]) => {
@@ -176,7 +179,7 @@ export const useRequestChatAbout = (workspaceId?: string) => {
       const results = await Promise.all(
         entities.map(
           async (mention) =>
-            await publishPendingPdf({
+            await publishPendingPdf(queryClient, {
               workspaceId: mention.matterId,
               entityId: mention.resource.id,
             }),

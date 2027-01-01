@@ -871,6 +871,7 @@ const OpenFileChatOverlay = ({
       return await send();
     }
     const result = await withPublishedPdf(
+      queryClient,
       { fieldId: shown },
       async (receipt) => {
         if (!receipt) {

@@ -228,8 +228,12 @@ const SharepointLinkSection = ({
   );
   useQueryViewError(conflicts, "SharepointLinkStatus:conflicts");
   const sending = useSharepointPushAfterPublish({ workspaceId, entityId });
+  const queryClient = useQueryClient();
   const sendCurrent = async () => {
-    const saved = await publishPendingPdf({ workspaceId, entityId });
+    const saved = await publishPendingPdf(queryClient, {
+      workspaceId,
+      entityId,
+    });
     if (saved !== null) {
       sending.sendCurrentVersion(
         saved?.versionId ??

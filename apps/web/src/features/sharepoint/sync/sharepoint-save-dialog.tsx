@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -183,6 +184,7 @@ export const SharepointSaveDialog = ({
   const analytics = useAnalytics();
   const startWait = useSharepointWriteWait();
   const submit = useSharepointSaveSubmit(workspaceId);
+  const queryClient = useQueryClient();
   const notifyUnconfirmed = useUnconfirmedWriteNotice();
   const [refusedName, setRefusedName] = useState<RefusedName | null>(null);
   const [accessWarning, setAccessWarning] = useState<AccessWarningState>({
@@ -196,7 +198,7 @@ export const SharepointSaveDialog = ({
       confirmAccessWarning,
       ...document
     }: SaveVariables) => {
-      if ((await publishPendingPdf(document)) === null) {
+      if ((await publishPendingPdf(queryClient, document)) === null) {
         return null;
       }
       return await postSharepointLink({

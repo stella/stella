@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+
 import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 
 import { getTranslator } from "@/i18n/i18n-store";
@@ -16,17 +18,18 @@ type PendingPdf = {
   } | null>;
 };
 
-const pending = new Set<PendingPdf>();
+const byClient = new WeakMap<QueryClient, Set<PendingPdf>>();
 
 type Target = { fieldId: string } | { workspaceId: string; entityId: string };
 
 // Keep the originating composer mounted until it has bound the saved field.
 // Both the route and the inspector replace their viewer on publication.
 export const withPublishedPdf = async <T>(
+  client: QueryClient,
   target: Target,
   consume: (receipt: InlinePdfReceipt | undefined) => T | Promise<T>,
 ): Promise<T | null> => {
-  const matches = [...pending].filter((editor) =>
+  const matches = [...(byClient.get(client) ?? [])].filter((editor) =>
     "fieldId" in target
       ? editor.fieldId() === target.fieldId ||
         editor.source.fieldId === target.fieldId
@@ -55,8 +58,8 @@ export const withPublishedPdf = async <T>(
   }
 };
 
-export const publishPendingPdf = async (target: Target) =>
-  await withPublishedPdf(target, (receipt) => receipt);
+export const publishPendingPdf = async (client: QueryClient, target: Target) =>
+  await withPublishedPdf(client, target, (receipt) => receipt);
 
 export const usePdfPublication = ({
   source,
@@ -118,6 +121,7 @@ export const usePendingPdf = ({
   flush: () => Promise<boolean>;
   savedFieldId: { current: string };
 }) => {
+  const client = useQueryClient();
   const publish = useLatestCallback(
     async () => await publication.acquire(flush),
   );
@@ -127,9 +131,11 @@ export const usePendingPdf = ({
       return undefined;
     }
     const entry = { source, fieldId: () => savedFieldId.current, publish };
+    const pending = byClient.get(client) ?? new Set<PendingPdf>();
     pending.add(entry);
+    byClient.set(client, pending);
     return () => {
       pending.delete(entry);
     };
-  }, [dirty, publish, savedFieldId, source]);
+  }, [client, dirty, publish, savedFieldId, source]);
 };

@@ -221,7 +221,10 @@ const LoadedChatTabPanel = ({
     if (!document?.fieldId || document.workspaceId !== tabWorkspaceId) {
       return true;
     }
-    return (await publishPendingPdf({ fieldId: document.fieldId })) !== null;
+    return (
+      (await publishPendingPdf(queryClient, { fieldId: document.fieldId })) !==
+      null
+    );
   };
   const userContext = useChatUserContext();
   // useLatestCallback so the chat transport's `getUserContext` is a

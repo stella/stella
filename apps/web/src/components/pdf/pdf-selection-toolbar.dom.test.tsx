@@ -109,10 +109,11 @@ afterAll(async () => {
  */
 const mountViewer = (
   chat: (typeof PDF_SELECTION_CHAT)[keyof typeof PDF_SELECTION_CHAT],
+  client = new QueryClient(),
 ) => {
   const rootRef = createRef<HTMLDivElement>();
   const view = render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ActionCapabilitiesProvider
           value={resolveActionCapabilities({
@@ -276,24 +277,32 @@ test("Ask in chat hands the passage to the newly published PDF field", async () 
     versionId: "published-version",
   };
   const published: string[] = [];
-  renderHook(() => {
-    const publication = usePdfPublication({
-      source,
-      onSaved: (saved) => {
-        published.push(saved.fieldId);
-      },
-    });
-    usePendingPdf({
-      publication,
-      dirty: true,
-      savedFieldId: { current: source.fieldId },
-      flush: async () => {
-        publication.receive(await Promise.resolve(receipt));
-        return true;
-      },
-    });
-  });
-  const view = mountViewer(PDF_SELECTION_CHAT.fileChat);
+  const client = new QueryClient();
+  renderHook(
+    () => {
+      const publication = usePdfPublication({
+        source,
+        onSaved: (saved) => {
+          published.push(saved.fieldId);
+        },
+      });
+      usePendingPdf({
+        publication,
+        dirty: true,
+        savedFieldId: { current: source.fieldId },
+        flush: async () => {
+          publication.receive(await Promise.resolve(receipt));
+          return true;
+        },
+      });
+    },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const view = mountViewer(PDF_SELECTION_CHAT.fileChat, client);
   await select(textNode(view, LINE_ONE), textNode(view, LINE_TWO));
   fireEvent.click(await view.findByRole("button", { name: "Show options" }));
   fireEvent.click(await view.findByRole("menuitem", { name: "Ask in chat" }));
