@@ -6,32 +6,16 @@
     "runnerImage": "ubuntu24:20261129.29.1"
   },
   "runs": {
-    "52044563463": {
-      "commit": "f7bd2b38f10618c33ec6f5dd430090b82ffdcd54",
-      "measuredAt": "2026-12-27T04:03:25.769Z"
-    },
-    "52145452589": {
-      "commit": "a011611a27da8ed477ffdf99dfc43d26d0345e4e",
-      "measuredAt": "2026-12-27T17:57:39.384Z"
-    },
-    "52434926067": {
-      "commit": "91c40a8c3461c607fc802db3b907ebcb37c61d72",
-      "measuredAt": "2026-12-29T03:43:44.038Z"
-    },
-    "52663248026": {
-      "commit": "0c487045595403b8bd51cc53bab2fd47b186881f",
-      "measuredAt": "2026-12-30T03:11:44.616Z"
-    },
-    "52886682432": {
-      "commit": "4ff769ef3951aa50182abf74de1521efa4ba1f79",
-      "measuredAt": "2026-12-31T03:17:24.505Z"
-    },
     "52951484479": {
       "commit": "60b40c9b7f408d85dfc7fdbe8824fe3d4831cf8d",
       "measuredAt": "2026-12-31T12:25:39.294Z"
+    },
+    "53076080025": {
+      "commit": "eb084dde5ddba3883f196bf45b8c5923e83ab7e2",
+      "measuredAt": "2027-01-01T02:43:40.896Z"
     }
   },
-  "baselineMb": 234,
+  "baselineMb": 243,
   "files": {
     "evals/lib/avt-verification-score.test.ts": {
       "peakMb": 231,
@@ -169,13 +153,13 @@
       "window": "7ccf82f3c26a"
     },
     "evals/lib/playbook-builder-scenarios.test.ts": {
-      "peakMb": 387,
-      "baselineMb": 231,
+      "peakMb": 386,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "bd7f91fc5609"
+      "window": "5f4449c14603"
     },
     "evals/lib/playbook-builder-score.test.ts": {
       "peakMb": 231,
@@ -2274,14 +2258,23 @@
       },
       "window": "bd41b7699559"
     },
-    "src/db/entity-feature-coverage.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+    "src/db/entity-feature-coverage.db.test.ts": {
+      "peakMb": 805,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "24543aa546e3"
+      "window": "0596369e51b3"
+    },
+    "src/db/entity-feature-coverage.test.ts": {
+      "peakMb": 243,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "bfcd5ea759cd"
     },
     "src/db/entity-feature-gate-maintenance.postgres.test.ts": {
       "peakMb": 231,
@@ -2293,13 +2286,13 @@
       "window": "544144366fec"
     },
     "src/db/entity-feature-gate-metadata.test.ts": {
-      "peakMb": 268,
-      "baselineMb": 234,
+      "peakMb": 251,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "211443806bea"
+      "window": "c4e1bc32c2a1"
     },
     "src/db/entity-feature-gate-migrations.test.ts": {
       "peakMb": 231,
@@ -3733,13 +3726,13 @@
       "window": "6f1466345278"
     },
     "src/dev/register-mock-ai.test.ts": {
-      "peakMb": 369,
-      "baselineMb": 231,
+      "peakMb": 504,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "804261334f0e"
+      "window": "554459d55d6d"
     },
     "src/env-base-schema.test.ts": {
       "peakMb": 231,
@@ -4055,6 +4048,15 @@
         "job": "measure-3"
       },
       "window": "c486bb126c27"
+    },
+    "src/handlers/bilingual-translations/prepare.db.test.ts": {
+      "peakMb": 1033,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "b25e473da1a4"
     },
     "src/handlers/billing-codes/delete.test.ts": {
       "peakMb": 1017,
@@ -4606,13 +4608,13 @@
       "window": "6d1a9a8d92e4"
     },
     "src/handlers/case-law/decisions/citation-passages.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "a3f732bd5e40"
+      "window": "60765f006422"
     },
     "src/handlers/case-law/decisions/citation-stats.postgres.test.ts": {
       "peakMb": 234,
@@ -4993,13 +4995,13 @@
       "window": "fbd6b723a778"
     },
     "src/handlers/case-law/decisions/public-ast-plain-text.test.ts": {
-      "peakMb": 533,
-      "baselineMb": 234,
+      "peakMb": 522,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "c7d54dab171c"
+      "window": "38c5be06b5b7"
     },
     "src/handlers/case-law/decisions/public-subject.db.test.ts": {
       "peakMb": 1001,
@@ -5146,13 +5148,13 @@
       "window": "fdc6086cbcba"
     },
     "src/handlers/case-law/decisions/search-hydration.db.test.ts": {
-      "peakMb": 797,
-      "baselineMb": 231,
+      "peakMb": 795,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "4b80543afaaa:793/230"
+      "window": "9b3110d4cc7f"
     },
     "src/handlers/case-law/decisions/search-identity-role.test.ts": {
       "peakMb": 234,
@@ -5173,13 +5175,13 @@
       "window": "22ef2c263019:770/229"
     },
     "src/handlers/case-law/decisions/search-interpretation.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "b0e8578858de"
+      "window": "7bb514d70bda"
     },
     "src/handlers/case-law/decisions/search-lazy-admission.db.test.ts": {
       "peakMb": 789,
@@ -5245,22 +5247,22 @@
       "window": "be999c132255"
     },
     "src/handlers/case-law/decisions/search-ranked.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "eaa8d48b78fb"
+      "window": "843dfbdd964e"
     },
     "src/handlers/case-law/decisions/search-refine-query.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "6e1ac54f2225"
+      "window": "6b0959159a1b"
     },
     "src/handlers/case-law/decisions/search-relaxed.test.ts": {
       "peakMb": 234,
@@ -5623,13 +5625,13 @@
       "window": "e7addd757bfe"
     },
     "src/handlers/case-law/ingestion/adapters/checked-publisher-page-census.test.ts": {
-      "peakMb": 791,
-      "baselineMb": 231,
+      "peakMb": 885,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "22ad2b603fee"
+      "window": "95740c649637"
     },
     "src/handlers/case-law/ingestion/adapters/coe-echr-parser.test.ts": {
       "peakMb": 231,
@@ -5704,13 +5706,13 @@
       "window": "ce5c88d8505d"
     },
     "src/handlers/case-law/ingestion/adapters/court-pdf-refusal.test.ts": {
-      "peakMb": 301,
-      "baselineMb": 231,
+      "peakMb": 445,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "031ac70c6bbc"
+      "window": "56edbc1418fa"
     },
     "src/handlers/case-law/ingestion/adapters/courtlistener/conformance-fixture.test.ts": {
       "peakMb": 231,
@@ -5857,13 +5859,13 @@
       "window": "4bcf569a881c"
     },
     "src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.test.ts": {
-      "peakMb": 334,
-      "baselineMb": 234,
+      "peakMb": 346,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "20346ffc8100"
+      "window": "f63194069800"
     },
     "src/handlers/case-law/ingestion/adapters/cz-ns.test.ts": {
       "peakMb": 231,
@@ -5902,13 +5904,13 @@
       "window": "0c524aa28608"
     },
     "src/handlers/case-law/ingestion/adapters/cz-nss.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "c00948ea25b0"
+      "window": "ec2b9b4f6219"
     },
     "src/handlers/case-law/ingestion/adapters/cz-regional.test.ts": {
       "peakMb": 234,
@@ -6208,22 +6210,22 @@
       "window": "71e27367745a"
     },
     "src/handlers/case-law/ingestion/adapters/pl-courts.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "ab702bdd2c03"
+      "window": "2ab7e7a3b6a7"
     },
     "src/handlers/case-law/ingestion/adapters/pl-decision-roles.test.ts": {
-      "peakMb": 258,
-      "baselineMb": 231,
+      "peakMb": 260,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "e389ccf9e43d"
+      "window": "6c791c5804b3"
     },
     "src/handlers/case-law/ingestion/adapters/pl-kio-document-text.test.ts": {
       "peakMb": 231,
@@ -6262,13 +6264,13 @@
       "window": "bd68999178df"
     },
     "src/handlers/case-law/ingestion/adapters/pl-ncourt.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "0fb039c0f965"
+      "window": "cde9cba26373"
     },
     "src/handlers/case-law/ingestion/adapters/pl-nsa.test.ts": {
       "peakMb": 231,
@@ -6702,6 +6704,15 @@
       },
       "window": "ab282f9b4fa2:877/229"
     },
+    "src/handlers/case-law/ingestion/adapters/stored-metadata-replay.test.ts": {
+      "peakMb": 640,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "94b32fec35e0"
+    },
     "src/handlers/case-law/ingestion/adapters/typed-absence.test.ts": {
       "peakMb": 512,
       "baselineMb": 231,
@@ -6757,13 +6768,13 @@
       "window": "77419ba293f1"
     },
     "src/handlers/case-law/ingestion/background-replay.postgres.test.ts": {
-      "peakMb": 250,
-      "baselineMb": 231,
+      "peakMb": 252,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "3ecd49860d67:247/230"
+      "window": "326ef4fa24ef"
     },
     "src/handlers/case-law/ingestion/background-replay.test.ts": {
       "peakMb": 231,
@@ -7036,13 +7047,13 @@
       "window": "5d60dcca78e5"
     },
     "src/handlers/case-law/ingestion/collection-document-parts.db.test.ts": {
-      "peakMb": 817,
-      "baselineMb": 231,
+      "peakMb": 815,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "5a1d30f847ec"
+      "window": "41862426dac8"
     },
     "src/handlers/case-law/ingestion/corpus-stage-fences.postgres.test.ts": {
       "peakMb": 234,
@@ -7504,13 +7515,13 @@
       "window": "e49f8106292b"
     },
     "src/handlers/case-law/ingestion/parsers/eu-ecj.test.ts": {
-      "peakMb": 379,
-      "baselineMb": 234,
+      "peakMb": 368,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "a100654e568c"
+      "window": "b5b49d4b5721"
     },
     "src/handlers/case-law/ingestion/parsers/parity.test.ts": {
       "peakMb": 414,
@@ -7522,13 +7533,13 @@
       "window": "3eb410ba5dbf"
     },
     "src/handlers/case-law/ingestion/parsers/pl-courts.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "26b045c141c7"
+      "window": "f1cb58c338f8"
     },
     "src/handlers/case-law/ingestion/parsers/pl-kis.test.ts": {
       "peakMb": 292,
@@ -7558,13 +7569,13 @@
       "window": "1849e0171827:245/229"
     },
     "src/handlers/case-law/ingestion/parsers/pl-uodo.test.ts": {
-      "peakMb": 489,
-      "baselineMb": 234,
+      "peakMb": 488,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "a1a58c969c2c"
+      "window": "1bf706439659"
     },
     "src/handlers/case-law/ingestion/parsers/pl-uokik.test.ts": {
       "peakMb": 343,
@@ -7738,13 +7749,13 @@
       "window": "f94842741f1e"
     },
     "src/handlers/case-law/ingestion/pipeline-unread-items.db.test.ts": {
-      "peakMb": 1855,
-      "baselineMb": 231,
+      "peakMb": 1891,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "b205142cceb3"
+      "window": "ee7c7cd2eac0"
     },
     "src/handlers/case-law/ingestion/pipeline.db.test.ts": {
       "peakMb": 234,
@@ -8089,13 +8100,13 @@
       "window": "dfd7e8a95b10"
     },
     "src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts": {
-      "peakMb": 1376,
-      "baselineMb": 231,
+      "peakMb": 1373,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "9df3558a2f34"
+      "window": "5d370501f9d4"
     },
     "src/handlers/case-law/ingestion/reconciliation-internal-failures.test.ts": {
       "peakMb": 234,
@@ -8251,13 +8262,13 @@
       "window": "d53e2a4f8806"
     },
     "src/handlers/case-law/ingestion/replay-failure.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "13c4a8244a80"
+      "window": "cafb45ec47ae"
     },
     "src/handlers/case-law/ingestion/replay-lease-wait.test.ts": {
       "peakMb": 234,
@@ -8323,13 +8334,13 @@
       "window": "447b20d552b9"
     },
     "src/handlers/case-law/ingestion/replay.db.test.ts": {
-      "peakMb": 828,
-      "baselineMb": 231,
+      "peakMb": 1098,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "c50727e41198:835/230"
+      "window": "bc66757e2397"
     },
     "src/handlers/case-law/ingestion/retention/all-readers-text-retention.test.ts": {
       "peakMb": 513,
@@ -8692,13 +8703,13 @@
       "window": "fa956719bec1"
     },
     "src/handlers/case-law/ingestion/slice-listing.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "4b8c2825826f"
+      "window": "c32cbae2c197"
     },
     "src/handlers/case-law/ingestion/source-config-object.db.test.ts": {
       "peakMb": 765,
@@ -9736,13 +9747,13 @@
       "window": "df6fcc3289e0"
     },
     "src/handlers/chat/chat-prompt.test.ts": {
-      "peakMb": 505,
-      "baselineMb": 231,
+      "peakMb": 512,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "d546e5dac480"
+      "window": "8d9cc48f5873"
     },
     "src/handlers/chat/chat-refs-shown.test.ts": {
       "peakMb": 234,
@@ -9754,13 +9765,13 @@
       "window": "aadf4edf3534"
     },
     "src/handlers/chat/chat-revision-context.test.ts": {
-      "peakMb": 499,
-      "baselineMb": 231,
+      "peakMb": 512,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "79206ff6a2ef"
+      "window": "0c84eb82ae88"
     },
     "src/handlers/chat/chat-run-pings.integration.test.ts": {
       "peakMb": 1062,
@@ -9869,6 +9880,15 @@
         "job": "measure-1"
       },
       "window": "84533e48e9ef"
+    },
+    "src/handlers/chat/chat-stays-with-document.postgres.test.ts": {
+      "peakMb": 527,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "96794a8826fa"
     },
     "src/handlers/chat/chat-subagent-parts.integration.test.ts": {
       "peakMb": 902,
@@ -11032,13 +11052,13 @@
       "window": "240e0e1aa871"
     },
     "src/handlers/chat/prompt-sections.test.ts": {
-      "peakMb": 769,
-      "baselineMb": 231,
+      "peakMb": 694,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "4c17095c7180"
+      "window": "a842796dc990"
     },
     "src/handlers/chat/provider-history.test.ts": {
       "peakMb": 234,
@@ -11428,13 +11448,13 @@
       "window": "9344256a2e65"
     },
     "src/handlers/chat/send-message-skill-refs.integration.test.ts": {
-      "peakMb": 1105,
-      "baselineMb": 231,
+      "peakMb": 1106,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "a8e492f59d81"
+      "window": "b08632515bb5"
     },
     "src/handlers/chat/send-message-thread.test.ts": {
       "peakMb": 976,
@@ -11509,13 +11529,13 @@
       "window": "59c8168bd21d"
     },
     "src/handlers/chat/skill-availability/list.db.test.ts": {
-      "peakMb": 1440,
-      "baselineMb": 231,
+      "peakMb": 1489,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "20a351c4cba1:1454/229"
+      "window": "ab6077a99882"
     },
     "src/handlers/chat/skill-availability/query-count.db.test.ts": {
       "peakMb": 1180,
@@ -11527,13 +11547,13 @@
       "window": "eea4dcaea429:1168/229"
     },
     "src/handlers/chat/skill-availability/send-parity.integration.test.ts": {
-      "peakMb": 1474,
-      "baselineMb": 234,
+      "peakMb": 1433,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "37d64e7833e5:1419/229"
+      "window": "bed11f09a202"
     },
     "src/handlers/chat/skill-builder-library.db.test.ts": {
       "peakMb": 1157,
@@ -11581,13 +11601,22 @@
       "window": "ba82c2c19016"
     },
     "src/handlers/chat/step-answers.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "cafeedabfdcc"
+      "window": "6585a021c4f7"
+    },
+    "src/handlers/chat/step-cut-off.integration.test.ts": {
+      "peakMb": 1258,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "939762e16ad5"
     },
     "src/handlers/chat/stored-parts-send-mode.integration.test.ts": {
       "peakMb": 1511,
@@ -11617,13 +11646,13 @@
       "window": "16b194fb620b"
     },
     "src/handlers/chat/stream-chat-model-ingress.test.ts": {
-      "peakMb": 503,
-      "baselineMb": 231,
+      "peakMb": 516,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "2ee45343a3a4"
+      "window": "bbda26a45420"
     },
     "src/handlers/chat/stream-chat.property.test.ts": {
       "peakMb": 509,
@@ -11815,13 +11844,13 @@
       "window": "b8fcdab804c1"
     },
     "src/handlers/chat/thread-shares/cowork-send.integration.test.ts": {
-      "peakMb": 1600,
-      "baselineMb": 231,
+      "peakMb": 1692,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "1bd4167d400f"
+      "window": "64ab48cf942d"
     },
     "src/handlers/chat/thread-shares/ended-share.integration.test.ts": {
       "peakMb": 1166,
@@ -12040,22 +12069,22 @@
       "window": "a8fa1ff90aec"
     },
     "src/handlers/chat/tools/auto-apply-suggest-changes-tools.integration.test.ts": {
-      "peakMb": 1074,
-      "baselineMb": 234,
+      "peakMb": 1078,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "1037b4c24df0:1067/229"
+      "window": "5a3b5f0ffbb9"
     },
     "src/handlers/chat/tools/auto-apply-suggest-changes-tools.test.ts": {
-      "peakMb": 448,
-      "baselineMb": 231,
+      "peakMb": 454,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "299227a355e2"
+      "window": "6d5400271b4b"
     },
     "src/handlers/chat/tools/browser-control-tool.test.ts": {
       "peakMb": 231,
@@ -12148,13 +12177,13 @@
       "window": "e13dcf6e2932"
     },
     "src/handlers/chat/tools/chat-validation-tools.test.ts": {
-      "peakMb": 631,
-      "baselineMb": 234,
+      "peakMb": 637,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "9c24665f9560:628/229"
+      "window": "decab2e43de7"
     },
     "src/handlers/chat/tools/connector-tools.test.ts": {
       "peakMb": 1047,
@@ -12184,13 +12213,13 @@
       "window": "7b4437c71f43"
     },
     "src/handlers/chat/tools/counterparty-check-tools.test.ts": {
-      "peakMb": 494,
-      "baselineMb": 231,
+      "peakMb": 492,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "64d333be2229"
+      "window": "47bf2effd9e9"
     },
     "src/handlers/chat/tools/court-proceeding-tools.test.ts": {
       "peakMb": 231,
@@ -12220,12 +12249,13 @@
       "window": "ed80361ac3c1:614/229"
     },
     "src/handlers/chat/tools/execute/chat-legal-verification-reads.test.ts": {
-      "peakMb": 1304,
-      "baselineMb": 233,
+      "peakMb": 590,
+      "baselineMb": 243,
       "source": {
-        "runId": "52044563463",
-        "job": "measure-3"
-      }
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "bf1f6663421a"
     },
     "src/handlers/chat/tools/execute/chat-script-read-boundary.test.ts": {
       "peakMb": 234,
@@ -12651,13 +12681,13 @@
       "window": "101596c3fb0a"
     },
     "src/handlers/chat/tools/skill-tool-availability.test.ts": {
-      "peakMb": 517,
-      "baselineMb": 231,
+      "peakMb": 516,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "9e7c05fabab8"
+      "window": "51ab2ab799b0"
     },
     "src/handlers/chat/tools/source-scope.test.ts": {
       "peakMb": 494,
@@ -13623,13 +13653,13 @@
       "window": "9d8e0c7ad91d"
     },
     "src/handlers/desktop-registry/redeem-link.test.ts": {
-      "peakMb": 363,
-      "baselineMb": 231,
+      "peakMb": 361,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "5942a1562048"
+      "window": "6c5baf86475f"
     },
     "src/handlers/desktop-registry/routes.test.ts": {
       "peakMb": 378,
@@ -14073,13 +14103,13 @@
       "window": "9114d9de9336"
     },
     "src/handlers/documents/compare-rejection.test.ts": {
-      "peakMb": 414,
-      "baselineMb": 231,
+      "peakMb": 406,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "15db9e0fb49c:414/230"
+      "window": "896f055e8d69"
     },
     "src/handlers/documents/compare-unresolved-changes.integration.test.ts": {
       "peakMb": 1030,
@@ -14226,13 +14256,13 @@
       "window": "06558b04f9b5"
     },
     "src/handlers/entities/copy-columns.db.test.ts": {
-      "peakMb": 1045,
-      "baselineMb": 230,
+      "peakMb": 1081,
+      "baselineMb": 243,
       "source": {
-        "runId": "52663248026",
+        "runId": "53076080025",
         "job": "measure-outdated"
       },
-      "window": "74c83081cf6a"
+      "window": "501400aee68b"
     },
     "src/handlers/entities/copy-commit.db.test.ts": {
       "peakMb": 1029,
@@ -14370,13 +14400,13 @@
       "window": "c0c6739e6f98"
     },
     "src/handlers/entities/document-matter-callers.postgres.test.ts": {
-      "peakMb": 489,
-      "baselineMb": 231,
+      "peakMb": 516,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "83493d6b36fb:488/229"
+      "window": "d32b116d0321"
     },
     "src/handlers/entities/document-matter-scope.postgres.test.ts": {
       "peakMb": 363,
@@ -14386,6 +14416,15 @@
         "job": "measure-2"
       },
       "window": "2a3896be79a4:360/229"
+    },
+    "src/handlers/entities/docx-edit-check.postgres.test.ts": {
+      "peakMb": 370,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "af4e8c3dcb25"
     },
     "src/handlers/entities/duplicate-concurrency.postgres.test.ts": {
       "peakMb": 358,
@@ -14487,13 +14526,13 @@
       "window": "5460fc2ca6c7"
     },
     "src/handlers/entities/list-organizer.test.ts": {
-      "peakMb": 1039,
-      "baselineMb": 231,
+      "peakMb": 1047,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "ddf4a7e9850e"
+      "window": "47eef1601adc"
     },
     "src/handlers/entities/matter-search-marks.db.test.ts": {
       "peakMb": 1264,
@@ -14532,13 +14571,13 @@
       "window": "b552d8a1cb42:1119/229"
     },
     "src/handlers/entities/open-desktop-edit-session.test.ts": {
-      "peakMb": 1128,
-      "baselineMb": 231,
+      "peakMb": 1042,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "1c828904a663"
+      "window": "fe5893b2bbcd"
     },
     "src/handlers/entities/pdf-signing-preview.integration.test.ts": {
       "peakMb": 1023,
@@ -15009,13 +15048,13 @@
       "window": "19e55e2939e5"
     },
     "src/handlers/files/update-document-properties.postgres.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "fab4180f5965"
+      "window": "2f6071e694cc"
     },
     "src/handlers/folio-collab/service-credentials.test.ts": {
       "peakMb": 231,
@@ -15594,13 +15633,13 @@
       "window": "c9a2d61dc87e"
     },
     "src/handlers/legislation/applicability.db.test.ts": {
-      "peakMb": 1111,
-      "baselineMb": 231,
+      "peakMb": 1114,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "108dd83f3aca"
+      "window": "cc50da586147"
     },
     "src/handlers/legislation/boe-error.test.ts": {
       "peakMb": 234,
@@ -15620,6 +15659,15 @@
       },
       "window": "671594e1e58e"
     },
+    "src/handlers/legislation/claim-cutoff-legal-day.db.test.ts": {
+      "peakMb": 808,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "a4066ec16780"
+    },
     "src/handlers/legislation/corpus-routes.test.ts": {
       "peakMb": 378,
       "baselineMb": 231,
@@ -15630,13 +15678,13 @@
       "window": "e6cc06e89b97"
     },
     "src/handlers/legislation/ingestion-expression-identity.db.test.ts": {
-      "peakMb": 1305,
-      "baselineMb": 234,
+      "peakMb": 1314,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "e658fea4efdf"
+      "window": "90e08e6b819a"
     },
     "src/handlers/legislation/ingestion-projection.db.test.ts": {
       "peakMb": 807,
@@ -15756,13 +15804,13 @@
       "window": "9497e4742b5f"
     },
     "src/handlers/legislation/provision-text.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "eb3bf47f962a"
+      "window": "2db97757d211"
     },
     "src/handlers/legislation/provision-wording-change.test.ts": {
       "peakMb": 234,
@@ -15828,13 +15876,13 @@
       "window": "ef0eeee0f7ba"
     },
     "src/handlers/legislation/revision.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "471f38106a21"
+      "window": "59a273248f1a"
     },
     "src/handlers/legislation/search-collapse.db.test.ts": {
       "peakMb": 1096,
@@ -15882,13 +15930,13 @@
       "window": "84adc00968dd"
     },
     "src/handlers/legislation/search-index.db.test.ts": {
-      "peakMb": 1091,
-      "baselineMb": 231,
+      "peakMb": 1096,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "8f8a778dbd88"
+      "window": "60aa4d3aa2b1"
     },
     "src/handlers/legislation/search-pin-eligibility.db.test.ts": {
       "peakMb": 1032,
@@ -15900,13 +15948,13 @@
       "window": "45afa29318f6"
     },
     "src/handlers/legislation/search-plan.test.ts": {
-      "peakMb": 382,
-      "baselineMb": 234,
+      "peakMb": 411,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "4a65b6b6195b"
+      "window": "54bfbf0f8aed"
     },
     "src/handlers/legislation/search-relaxed-read.db.test.ts": {
       "peakMb": 1285,
@@ -15972,13 +16020,13 @@
       "window": "7fb3e3604a69"
     },
     "src/handlers/legislation/status-today.db.test.ts": {
-      "peakMb": 1048,
-      "baselineMb": 231,
+      "peakMb": 1040,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "e65342a6a68f"
+      "window": "1928f0b893f3"
     },
     "src/handlers/legislation/statute-recall.contract.test.ts": {
       "peakMb": 383,
@@ -16035,13 +16083,13 @@
       "window": "30a468e4dbc5"
     },
     "src/handlers/legislation/version-windows.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "5a88c18f2a8c"
+      "window": "6c4e09ce172e"
     },
     "src/handlers/legislation/withdrawal-plan.db.test.ts": {
       "peakMb": 1196,
@@ -17323,12 +17371,12 @@
     },
     "src/handlers/playbooks/run.test.ts": {
       "peakMb": 391,
-      "baselineMb": 231,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "e9ebdc7fdcd7"
+      "window": "51de5787260b"
     },
     "src/handlers/playbooks/verdict-tool-schema.test.ts": {
       "peakMb": 234,
@@ -17375,6 +17423,24 @@
       },
       "window": "3a681e0c1952:1148/230"
     },
+    "src/handlers/properties/option-in-use.db.test.ts": {
+      "peakMb": 1209,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "3df3618859b2"
+    },
+    "src/handlers/properties/option-in-use.postgres.test.ts": {
+      "peakMb": 360,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "6003dfda6b08"
+    },
     "src/handlers/properties/update-by-id.test.ts": {
       "peakMb": 1044,
       "baselineMb": 231,
@@ -17385,13 +17451,13 @@
       "window": "bfef71bc0aad"
     },
     "src/handlers/public-knowledge/import-boundary.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "62b06c8b9bd6"
+      "window": "3bd9221143dc"
     },
     "src/handlers/public-knowledge/routes.test.ts": {
       "peakMb": 427,
@@ -19069,12 +19135,12 @@
     },
     "src/handlers/uploads/presigned-upload.integration.test.ts": {
       "peakMb": 1594,
-      "baselineMb": 231,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "f5add2939f6b:1571/230"
+      "window": "86ce19d4dbd7"
     },
     "src/handlers/uploads/upload-file-size.schema.test.ts": {
       "peakMb": 378,
@@ -20067,13 +20133,22 @@
       "window": "30819e1e7145"
     },
     "src/lib/account-export/archive.test.ts": {
-      "peakMb": 402,
-      "baselineMb": 231,
+      "peakMb": 400,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "5ea46cea1fa7"
+      "window": "0ea46ba4ec8b"
+    },
+    "src/lib/account-export/chat-content.postgres.test.ts": {
+      "peakMb": 391,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "901497fa7eb7"
     },
     "src/lib/account-export/organization-audit-deletion.db.test.ts": {
       "peakMb": 1087,
@@ -20085,13 +20160,13 @@
       "window": "ec0cb3b4e028"
     },
     "src/lib/account-export/pages.postgres.test.ts": {
-      "peakMb": 381,
-      "baselineMb": 234,
+      "peakMb": 380,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "d0957827ee7a:380/229"
+      "window": "c66607ad7d9e"
     },
     "src/lib/account-export/queue.test.ts": {
       "peakMb": 831,
@@ -20454,12 +20529,13 @@
       "window": "6c92d1181a99"
     },
     "src/lib/agent-skills/law-suggestions.postgres.test.ts": {
-      "peakMb": 529,
-      "baselineMb": 218,
+      "peakMb": 538,
+      "baselineMb": 243,
       "source": {
-        "runId": "52145452589",
+        "runId": "53076080025",
         "job": "measure-outdated"
-      }
+      },
+      "window": "866e4299daab"
     },
     "src/lib/agent-skills/moved-link-filter.test.ts": {
       "peakMb": 234,
@@ -22820,31 +22896,31 @@
       "window": "efabbbe238d9"
     },
     "src/lib/business-registries/desktop/proof.postgres.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "e635f8b742d1"
+      "window": "dd735ed7fabd"
     },
     "src/lib/business-registries/desktop/proof.test.ts": {
-      "peakMb": 357,
-      "baselineMb": 231,
+      "peakMb": 358,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "90c52f0d4189"
+      "window": "5be04224a6b5"
     },
     "src/lib/business-registries/desktop/renewal.postgres.test.ts": {
-      "peakMb": 357,
-      "baselineMb": 234,
+      "peakMb": 358,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "31ffac13adf4"
+      "window": "55a184ad411b"
     },
     "src/lib/business-registries/desktop/revocation.db.test.ts": {
       "peakMb": 762,
@@ -23360,13 +23436,13 @@
       "window": "857f1074f520"
     },
     "src/lib/case-law/corpus-plain-text.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "07cf60f9e035"
+      "window": "8d239a07d164"
     },
     "src/lib/case-law/corpus-slice-transfer.postgres.test.ts": {
       "peakMb": 231,
@@ -23450,13 +23526,13 @@
       "window": "43e1569a40bb"
     },
     "src/lib/case-law/courtlistener-twin-dockets.test.ts": {
-      "peakMb": 711,
-      "baselineMb": 229,
+      "peakMb": 679,
+      "baselineMb": 243,
       "source": {
-        "runId": "52886682432",
+        "runId": "53076080025",
         "job": "measure-outdated"
       },
-      "window": "295fadbce2b5"
+      "window": "ae9427fe9c1c"
     },
     "src/lib/case-law/courtlistener-twins.test.ts": {
       "peakMb": 234,
@@ -24413,13 +24489,13 @@
       "window": "f5a928827459"
     },
     "src/lib/case-law/reread-gate.test.ts": {
-      "peakMb": 274,
-      "baselineMb": 231,
+      "peakMb": 253,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "34df8cae3717"
+      "window": "378ff69570f1"
     },
     "src/lib/case-law/reread-seam.postgres.test.ts": {
       "peakMb": 231,
@@ -25781,13 +25857,13 @@
       "window": "8a7402950504"
     },
     "src/lib/db/aggregate-lock.postgres.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "06999339c5ab"
+      "window": "82233fcc2f43"
     },
     "src/lib/db/aggregate-lock.test.ts": {
       "peakMb": 231,
@@ -25943,12 +26019,13 @@
       "window": "1717f89be243"
     },
     "src/lib/db/ebs-signal-reader.test.ts": {
-      "peakMb": 229,
-      "baselineMb": 229,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52044563463",
-        "job": "measure-2"
-      }
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "3b3ae3ec862b"
     },
     "src/lib/db/executed-rows.test.ts": {
       "peakMb": 231,
@@ -26239,13 +26316,13 @@
       "window": "018df6ec1e62"
     },
     "src/lib/db/role-policy-schema.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "f84ecc60dc01"
+      "window": "52fdd14a7750"
     },
     "src/lib/db/role-privilege-census.db.test.ts": {
       "peakMb": 231,
@@ -26581,13 +26658,13 @@
       "window": "736d952e7ffa"
     },
     "src/lib/desktop-edit-sessions.db.test.ts": {
-      "peakMb": 808,
-      "baselineMb": 231,
+      "peakMb": 820,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "86ce701911f3:888/229"
+      "window": "c00d950ad8aa"
     },
     "src/lib/desktop-edit-sessions.test.ts": {
       "peakMb": 234,
@@ -27445,13 +27522,13 @@
       "window": "d79ee23c61fd"
     },
     "src/lib/document-translation/run-queue.test.ts": {
-      "peakMb": 318,
-      "baselineMb": 231,
+      "peakMb": 312,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "253849df6bb1"
+      "window": "8339df3cce37"
     },
     "src/lib/document-translation/run-worker-inputs.integration.test.ts": {
       "peakMb": 1034,
@@ -28614,6 +28691,15 @@
       },
       "window": "a2e40c918910"
     },
+    "src/lib/entity-versions/docx-edit-check.test.ts": {
+      "peakMb": 243,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "4c9ea542b3b8"
+    },
     "src/lib/entity-versions/docx-strip-ownership-policy.test.ts": {
       "peakMb": 234,
       "baselineMb": 234,
@@ -29082,6 +29168,15 @@
       },
       "window": "4867344ada21:230/230"
     },
+    "src/lib/file-scan/docx-parser-host.test.ts": {
+      "peakMb": 419,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "c119e7acee2f"
+    },
     "src/lib/file-scan/docx-shapes.test.ts": {
       "peakMb": 231,
       "baselineMb": 231,
@@ -29299,13 +29394,13 @@
       "window": "14cc8e4bc039"
     },
     "src/lib/files/darkline.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "c46a85e43421"
+      "window": "d1fda3745f05"
     },
     "src/lib/files/delete-organization-file.db.test.ts": {
       "peakMb": 885,
@@ -29875,13 +29970,13 @@
       "window": "1c1362f62598"
     },
     "src/lib/files/pdf-signing/sessions.integration.test.ts": {
-      "peakMb": 1120,
-      "baselineMb": 231,
+      "peakMb": 1045,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "5f558a9bb925"
+      "window": "806d3543253d"
     },
     "src/lib/files/pdf-signing/sign-pdf.test.ts": {
       "peakMb": 234,
@@ -32170,13 +32265,13 @@
       "window": "441c604fb14d"
     },
     "src/lib/legal-search/corpus-query.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "66dc3eb50ad1"
+      "window": "dffd988d9ee4"
     },
     "src/lib/legal-search/corpus-ranked-decision-query.contract.test.ts": {
       "peakMb": 234,
@@ -32395,22 +32490,22 @@
       "window": "f85a5acefbf2"
     },
     "src/lib/legal-search/document-builders/html-document-ast.property.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "d8b15c2117ff"
+      "window": "afce4f96e642"
     },
     "src/lib/legal-search/document-builders/html-document-ast.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "1ecf6340617c"
+      "window": "abaa5b960935"
     },
     "src/lib/legal-search/document-builders/legislation-citations.test.ts": {
       "peakMb": 231,
@@ -32431,13 +32526,13 @@
       "window": "e06f724dc829:229/229"
     },
     "src/lib/legal-search/document-builders/replay.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "2070cfe32aa0"
+      "window": "5ad4fc143217"
     },
     "src/lib/legal-search/document-fetch-budget.test.ts": {
       "peakMb": 231,
@@ -32566,13 +32661,13 @@
       "window": "f645919ec795"
     },
     "src/lib/legal-search/ingestion-normalization.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "59bbfcb195de"
+      "window": "80471b7d1c0b"
     },
     "src/lib/legal-search/language-group-collapse.test.ts": {
       "peakMb": 231,
@@ -32782,13 +32877,13 @@
       "window": "375ee7a50788"
     },
     "src/lib/legal-search/parsers/sk-courts.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "059d17190391"
+      "window": "163e63b1cfc9"
     },
     "src/lib/legal-search/parsers/structure-fidelity.test.ts": {
       "peakMb": 231,
@@ -32854,13 +32949,13 @@
       "window": "c26adf7b79de"
     },
     "src/lib/legal-search/pg-fts-query.test.ts": {
-      "peakMb": 234,
-      "baselineMb": 234,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "7e9acb32215c"
+      "window": "e656a97e9a53"
     },
     "src/lib/legal-search/provider.test.ts": {
       "peakMb": 231,
@@ -33367,13 +33462,13 @@
       "window": "e596a33c0305"
     },
     "src/lib/library/assemble-revision.db.test.ts": {
-      "peakMb": 841,
-      "baselineMb": 234,
+      "peakMb": 918,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "8c71b8c4c3e3"
+      "window": "755998c39f90"
     },
     "src/lib/library/book-front-matter.property.test.ts": {
       "peakMb": 231,
@@ -34195,13 +34290,13 @@
       "window": "d861ef8b2461"
     },
     "src/lib/load/work-admission.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "ba267831a470"
+      "window": "6d7726c4d341"
     },
     "src/lib/load/work-budget.test.ts": {
       "peakMb": 234,
@@ -34213,13 +34308,13 @@
       "window": "6a39e4255a05:229/229"
     },
     "src/lib/locale.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "2be58ca6079b"
+      "window": "fb2d0972e741"
     },
     "src/lib/machine-api-keys/personal-lifecycle.db.test.ts": {
       "peakMb": 1025,
@@ -35554,13 +35649,13 @@
       "window": "12465280b71a"
     },
     "src/lib/properties/column-prompt-suggestion.test.ts": {
-      "peakMb": 356,
-      "baselineMb": 234,
+      "peakMb": 357,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "497b8ed09c9a"
+      "window": "d9f9a5d13f10"
     },
     "src/lib/properties/computed-column-input-census.test.ts": {
       "peakMb": 231,
@@ -37390,12 +37485,13 @@
       "window": "bb0ef3998afd"
     },
     "src/lib/scheduler/tasks/skill-law-watch.postgres.test.ts": {
-      "peakMb": 531,
-      "baselineMb": 231,
+      "peakMb": 573,
+      "baselineMb": 243,
       "source": {
-        "runId": "52044563463",
-        "job": "measure-1"
-      }
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "1505b9052ae4"
     },
     "src/lib/scheduler/tasks/soft-law-sync.test.ts": {
       "peakMb": 231,
@@ -39504,13 +39600,13 @@
       "window": "cf3f8c4c1ebb"
     },
     "src/lib/user-file-key-lifecycle-census.integration.test.ts": {
-      "peakMb": 396,
-      "baselineMb": 231,
+      "peakMb": 387,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "cf3e51bf5bb4"
+      "window": "6a25cfc794f1"
     },
     "src/lib/user-shortcuts.test.ts": {
       "peakMb": 231,
@@ -39936,13 +40032,13 @@
       "window": "9e3f67b1bf6d"
     },
     "src/lib/workflow/materialize-playbook-run.db.test.ts": {
-      "peakMb": 879,
-      "baselineMb": 231,
+      "peakMb": 877,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "ce258b309756"
+      "window": "746e2767de9c"
     },
     "src/lib/workflow/orphan-cells.db.test.ts": {
       "peakMb": 892,
@@ -40970,6 +41066,15 @@
       },
       "window": "ee924f30ef9b"
     },
+    "src/mcp/document-version-text.test.ts": {
+      "peakMb": 375,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "92b45a6a234b"
+    },
     "src/mcp/effective-authority.test.ts": {
       "peakMb": 376,
       "baselineMb": 231,
@@ -41014,6 +41119,15 @@
         "job": "measure-3"
       },
       "window": "b14d79c6b023"
+    },
+    "src/mcp/exclusive-end-description.test.ts": {
+      "peakMb": 501,
+      "baselineMb": 243,
+      "source": {
+        "runId": "53076080025",
+        "job": "measure-outdated"
+      },
+      "window": "08c7d1ac6ed5"
     },
     "src/mcp/external-source-output-contract.test.ts": {
       "peakMb": 504,
@@ -41304,13 +41418,13 @@
       "window": "41d87161ef92"
     },
     "src/mcp/knowledge-tools.test.ts": {
-      "peakMb": 493,
-      "baselineMb": 234,
+      "peakMb": 487,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "1049310586bd"
+      "window": "0170532d7f56"
     },
     "src/mcp/legal-resolve-tools.test.ts": {
       "peakMb": 499,
@@ -41349,13 +41463,13 @@
       "window": "139863a3c698"
     },
     "src/mcp/list-tasks.db.test.ts": {
-      "peakMb": 1082,
-      "baselineMb": 231,
+      "peakMb": 1061,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "ea99e4f2b559"
+      "window": "e373ad9918d9"
     },
     "src/mcp/local-run-tool-approvals.test.ts": {
       "peakMb": 505,
@@ -41628,13 +41742,13 @@
       "window": "83c626bbaee0"
     },
     "src/mcp/registry-quality.test.ts": {
-      "peakMb": 723,
-      "baselineMb": 234,
+      "peakMb": 744,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "7bf7a6cef29b"
+      "window": "7eb0d99007d2"
     },
     "src/mcp/registry.test.ts": {
       "peakMb": 484,
@@ -41646,13 +41760,13 @@
       "window": "351767d1bd9b"
     },
     "src/mcp/request-path-timeout-census.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "ee295fb51c71"
+      "window": "65d42d609fde"
     },
     "src/mcp/research-admin-tools.test.ts": {
       "peakMb": 520,
@@ -41673,13 +41787,13 @@
       "window": "d506506ea147"
     },
     "src/mcp/resources.test.ts": {
-      "peakMb": 513,
-      "baselineMb": 231,
+      "peakMb": 526,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "6be4bb78a2ad"
+      "window": "6d72a88567ec"
     },
     "src/mcp/review-account-exposure.test.ts": {
       "peakMb": 513,
@@ -42096,13 +42210,13 @@
       "window": "4132d33d2f6d"
     },
     "src/mcp/tools.test.ts": {
-      "peakMb": 1233,
-      "baselineMb": 231,
+      "peakMb": 1114,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "ee33d0d537d0:1196/229"
+      "window": "8a7c6d88abe3"
     },
     "src/mcp/uuid-id-inputs.test.ts": {
       "peakMb": 492,
@@ -42141,12 +42255,13 @@
       "window": "83fadb844b0d"
     },
     "src/mcp/verify-quote.logic.test.ts": {
-      "peakMb": 395,
-      "baselineMb": 229,
+      "peakMb": 416,
+      "baselineMb": 243,
       "source": {
-        "runId": "52434926067",
+        "runId": "53076080025",
         "job": "measure-outdated"
-      }
+      },
+      "window": "b5131657cf0b"
     },
     "src/mcp/web-handoff-census.test.ts": {
       "peakMb": 492,
@@ -43184,13 +43299,13 @@
       "window": "3411928503ae"
     },
     "src/tests/env-write-guard.test.ts": {
-      "peakMb": 231,
-      "baselineMb": 231,
+      "peakMb": 243,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-2"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "52de3683a01d"
+      "window": "61177cf7c625"
     },
     "src/tests/fixture-provenance.test.ts": {
       "peakMb": 234,
@@ -43706,13 +43821,13 @@
       "window": "0480219eafbf"
     },
     "src/tests/pglite-policies.db.test.ts": {
-      "peakMb": 886,
-      "baselineMb": 234,
+      "peakMb": 885,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-3"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "c5e2a8d4eec5"
+      "window": "b1cb66091ebf"
     },
     "src/tests/pglite-public-law-columns.test.ts": {
       "peakMb": 231,
@@ -45308,13 +45423,13 @@
       "window": "0f550b214a38:930/230"
     },
     "src/tests/security/rls-coverage.test.ts": {
-      "peakMb": 1170,
-      "baselineMb": 231,
+      "peakMb": 1193,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "38a474237a89:938/230"
+      "window": "260df6249fe8"
     },
     "src/tests/security/rls-document-processing-runs.test.ts": {
       "peakMb": 886,
@@ -48008,13 +48123,13 @@
       "window": "84f329bd1dce"
     },
     "src/tests/workflows/properties.prompt.suggest.test.ts": {
-      "peakMb": 1039,
-      "baselineMb": 231,
+      "peakMb": 1035,
+      "baselineMb": 243,
       "source": {
-        "runId": "52951484479",
-        "job": "measure-1"
+        "runId": "53076080025",
+        "job": "measure-outdated"
       },
-      "window": "44c2d046d274"
+      "window": "eb9eae71c056"
     },
     "src/tests/workflows/properties.update.postgres.test.ts": {
       "peakMb": 360,
