@@ -120,6 +120,27 @@ test.describe("selected words of a PDF", () => {
     expect(await focusVisible()).toBe(true);
   });
 
+  test("keep the PDF lettering on focus and stay on one line while typing", async ({
+    page,
+    request,
+  }) => {
+    await openLease({ matter: created(workspace), page, request });
+    await page.locator("[data-text-layer] span", { hasText: TERM }).click();
+    const draft = page.locator("[data-pdf-edit] textarea");
+    await expect(draft).toHaveValue(TERM);
+    await expect(draft).toHaveCSS("color", "rgba(0, 0, 0, 0)");
+    await expect(draft).toHaveCSS("margin-left", "0px");
+    await draft.fill(TERM.repeat(2));
+    await expect(draft).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
+    await expect(draft).toHaveCSS("font-family", /Arial|Liberation Sans/u);
+    await expect(draft).toHaveCSS("font-size", "14px");
+    expect(
+      await draft.evaluate((node) => node.scrollHeight <= node.clientHeight),
+    ).toBe(true);
+    await draft.press("Escape");
+    await expect(draft).toBeHidden();
+  });
+
   test("stay selected when the page is drawn at another size", async ({
     page,
     request,

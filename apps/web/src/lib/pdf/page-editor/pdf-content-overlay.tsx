@@ -9,11 +9,16 @@ import type {
   Bounds,
   PlacedImage,
   Shape,
+  TextRun,
+  TextStyle,
 } from "@/lib/pdf/page-editor/content-edit";
 import { createUuid } from "@/lib/uuid";
 
 import { orderedBounds } from "./pdf-content-history";
-import type { usePDFContentSession } from "./use-pdf-content-session";
+import {
+  draftChanged,
+  type usePDFContentSession,
+} from "./use-pdf-content-session";
 
 export type ContentTool = "editText" | "text" | "image" | "images" | Shape;
 type OverlayProps = {
@@ -39,6 +44,29 @@ const placement = ([left, top, right, bottom]: Bounds) => ({
   width: right - left,
   height: bottom - top,
 });
+
+// A style change in the writer selects Liberation Sans. Otherwise use the
+// PDF family, with metric-compatible faces for the standard PDF fonts.
+const draftFontFamily = (run: TextRun | null, style: TextStyle) => {
+  const sans = 'Arial, "Liberation Sans", sans-serif';
+  if (!run || run.bold !== style.bold || run.italic !== style.italic) {
+    return sans;
+  }
+  if (/^(?:Times|LiberationSerif)/iu.test(run.font)) {
+    return '"Times New Roman", "Liberation Serif", serif';
+  }
+  if (/^(?:Courier|LiberationMono)/iu.test(run.font)) {
+    return '"Courier New", "Liberation Mono", monospace';
+  }
+  if (/^(?:Helvetica|Arial|LiberationSans)/iu.test(run.font)) {
+    return sans;
+  }
+  const family = run.font.replace(
+    /[-,](?:Regular|Bold|Italic|Oblique|Roman).*$/iu,
+    "",
+  );
+  return family ? `"${CSS.escape(family)}", ${sans}` : sans;
+};
 
 const imageAccept = "image/png,image/jpeg";
 
@@ -115,10 +143,16 @@ export const PDFContentOverlay = ({
       transform: `rotate(${draft.angle}rad)`,
     };
     const added = draft.original === null;
+    // Leave the actual PDF glyphs visible until the first change. The input
+    // supplies the caret and selection even for an embedded subset font.
+    const showOriginal = !added && !draftChanged(draft);
     return (
       <div
-        className="bg-background ring-primary pointer-events-auto absolute ring-1"
-        style={box}
+        className="bg-background ring-primary pointer-events-auto absolute flex ring-1"
+        style={{
+          ...box,
+          backgroundColor: showOriginal ? "transparent" : undefined,
+        }}
       >
         <Textarea
           wrap="off"
@@ -131,7 +165,14 @@ export const PDFContentOverlay = ({
           style={{
             height: h,
             padding: 0,
-            lineHeight: 1.2,
+            margin: 0,
+            color: showOriginal ? "transparent" : undefined,
+            caretColor: "var(--foreground)",
+            fontFamily: draftFontFamily(draft.original, draft.style),
+            fontKerning: "none",
+            letterSpacing: "normal",
+            whiteSpace: added ? "pre-wrap" : "pre",
+            lineHeight: added ? 1.2 : `${h}px`,
             fontSize: size,
             fontWeight: bold ? "bold" : "normal",
             fontStyle: italic ? "italic" : "normal",
