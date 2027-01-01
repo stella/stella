@@ -48,7 +48,7 @@ describe("DOCX parser brake version, replay classification, and court metric iso
     expect(raisedMemory).not.toBe(DOCX_PARSER_BRAKE_VERSION);
 
     const raisedTimeout = buildDocxParserBrakeVersion({
-      timeoutMs: LIMITS.docxLightTimeoutMs + 15_000,
+      timeoutMs: LIMITS.docxLightTimeoutMs + 15_000, // timeout: version-string input, never awaited
     });
     expect(raisedTimeout).not.toBe(DOCX_PARSER_BRAKE_VERSION);
 

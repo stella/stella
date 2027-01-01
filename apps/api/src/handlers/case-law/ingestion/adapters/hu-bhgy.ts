@@ -909,7 +909,7 @@ export const assembleHuBhgyDecision = async ({
         });
   if (parsed !== null && Result.isError(parsed)) {
     if (parsed.error.brake) {
-      throw parsed.error.cause;
+      return await Promise.reject(parsed.error.cause);
     }
     logDocumentParseFailure({
       adapterKey: ADAPTER_KEYS.HU_BHGY,

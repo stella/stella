@@ -1302,7 +1302,7 @@ const readCzUohsFile = async ({
   );
   if (Result.isError(extracted)) {
     if (isCourtDocxBrakeError(extracted.error)) {
-      throw extracted.error;
+      return await Promise.reject(extracted.error);
     }
     const reason = String(extracted.error);
     return {

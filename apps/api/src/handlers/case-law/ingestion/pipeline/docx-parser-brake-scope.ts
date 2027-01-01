@@ -71,7 +71,9 @@ export const withReconciliationDocxBrakeScope = <T>(
  * worker busy/aborted, or worker crash). Court adapters must let these escape
  * instead of silently storing a listing-only or parse-failed decision.
  */
-export const isCourtDocxBrakeError = (error: unknown): boolean =>
+export const isCourtDocxBrakeError = (
+  error: unknown,
+): error is DocumentParserLimitError | SubprocessError | WorkRefusal =>
   DocumentParserLimitError.is(error) ||
   (WorkRefusal.is(error) && error.pool === "docx-light") ||
   SubprocessError.is(error);
@@ -137,12 +139,14 @@ export const parseCourtDocxWithBrake = async (
   }
 
   if (!scope.itemStarted && scope.tickBudget.used >= scope.tickBudget.max) {
-    throw new WorkRefusal({
-      message: "DOCX parser per-tick reconciliation budget reached",
-      reason: "busy",
-      retryAfterMs: 1000,
-      pool: "docx-light",
-    });
+    return await Promise.reject(
+      new WorkRefusal({
+        message: "DOCX parser per-tick reconciliation budget reached",
+        reason: "busy",
+        retryAfterMs: 1000,
+        pool: "docx-light",
+      }),
+    );
   }
   scope.itemStarted = true;
   scope.tickBudget.used += 1;
@@ -206,5 +210,9 @@ export const parseCourtDocxWithBrake = async (
     };
   }
 
-  throw parsed.error;
+  return await Promise.reject(
+    parsed.error instanceof Error
+      ? parsed.error
+      : new Error(String(parsed.error)),
+  );
 };

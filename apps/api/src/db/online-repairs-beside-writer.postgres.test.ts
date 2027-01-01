@@ -2155,6 +2155,22 @@ const SEEDS = {
       erasureJobId: toSafeId(ID_3),
     },
   ),
+  case_law_reconciliation_items_parser_brake_complete: typedNoRowSeed(
+    caseLawReconciliationItems,
+    "case_law_reconciliation_items_parser_brake_complete",
+    {
+      id: toSafeId(ID),
+      sourceId: toSafeId(ID_2),
+      slice: "2026-01",
+      identityKey: "document:fixture",
+      payload: { documentId: "fixture" },
+      status: "owed",
+      parserBrakeReason: "docx-brake:memory",
+      parserBrakeAttempts: 1,
+      parserBrakeVersion: "folio-core@0.110.1+w1+m768+t45+o64",
+      parserBrakeSha256: "a".repeat(64),
+    },
+  ),
   case_law_reconciliation_items_status_values: typedNoRowSeed(
     caseLawReconciliationItems,
     "case_law_reconciliation_items_status_values",
