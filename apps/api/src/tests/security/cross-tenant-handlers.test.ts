@@ -46,6 +46,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
+import { Temporal } from "@stll/time";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
 import {
@@ -576,7 +577,8 @@ const DESKTOP_BATCH_KEY = "matrix-desktop-batch";
 // seeded receipt that the status case reads, whatever the case order.
 const DESKTOP_CREATE_BATCH_KEY = "matrix-desktop-create-batch";
 const DESKTOP_ENTRY = {
-  dateWorked: "2026-10-09",
+  // Entries can be recorded only for a limited number of days back.
+  dateWorked: Temporal.Now.plainDateISO("UTC").subtract({ days: 3 }).toString(),
   timezoneId: "UTC",
   durationMinutes: 6,
   narrative: "Reviewed agreement",
