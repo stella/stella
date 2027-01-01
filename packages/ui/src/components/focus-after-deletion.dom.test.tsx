@@ -29,6 +29,7 @@ const {
   AlertDialogClose,
   AlertDialogPopup,
   AlertDialogTitle,
+  AlertDialogTrigger,
   useFocusAfterDialog,
 } = await import("./alert-dialog");
 const { Button } = await import("./button");
@@ -689,20 +690,28 @@ describe("each opening has its own opener", () => {
   );
 
   test("a trigger that went is not the opener of a later opening", async () => {
-    const Asked = ({ open, own }: { open: boolean; own: boolean }) => (
-      <main>
-        <h1>Page</h1>
-        <Button>Elsewhere</Button>
-        <DestructiveConfirm
-          {...words}
-          onConfirm={done}
-          onOpenChange={() => undefined}
-          open={open}
-          title="Delete it?"
-          trigger={own ? <Button>Delete</Button> : undefined}
-        />
-      </main>
-    );
+    const Asked = ({ open, own }: { open: boolean; own: boolean }) => {
+      const { popupProps, setTrigger } = useFocusAfterDialog({ isOpen: open });
+      return (
+        <main>
+          <h1>Page</h1>
+          <Button>Elsewhere</Button>
+          <AlertDialog open={open}>
+            {own ? (
+              <AlertDialogTrigger
+                nativeButton
+                ref={setTrigger}
+                render={<Button>Delete</Button>}
+              />
+            ) : null}
+            <AlertDialogPopup {...popupProps}>
+              <AlertDialogTitle>Delete it?</AlertDialogTitle>
+              <AlertDialogClose>Cancel</AlertDialogClose>
+            </AlertDialogPopup>
+          </AlertDialog>
+        </main>
+      );
+    };
     const { rerender } = render(<Asked open={false} own />);
     rerender(<Asked open={false} own={false} />);
     button("Elsewhere").focus();
