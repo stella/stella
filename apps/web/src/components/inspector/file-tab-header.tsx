@@ -3,6 +3,7 @@ import type { ComponentProps, Dispatch, SetStateAction } from "react";
 import { useTranslations } from "use-intl";
 
 import { splitFileName } from "@stll/api-contract/file-name-edit";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import type { ContextMenuSurfaceOpenEvent } from "@stll/ui/entity-actions";
 import { Maximize2Icon, Minimize2Icon, PrinterIcon } from "@stll/ui/icons";
@@ -18,6 +19,7 @@ import type {
   DownloadRendition,
   DownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import {
   type HeaderAction,
   type InspectorTabHeader,
@@ -28,6 +30,7 @@ import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
 import { isPdfInFrontInspectorTab } from "@/components/inspector/pdf-sign-selection";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
+import { PdfBatesButton } from "@/components/pdf/bundle/bundle-actions";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
@@ -144,6 +147,21 @@ const PrintTextPreviewButton = () => {
   );
 };
 
+const InspectorBatesButton = ({ tab }: { tab: FileTab }) => {
+  const session = useInlinePdfTabs((state) => state[tab.id]);
+  if (session?.dirty) {
+    return null;
+  }
+  return (
+    <PdfBatesButton
+      workspaceId={tab.workspaceId}
+      entityId={tab.entityId}
+      fieldId={session?.receipt?.fieldId ?? tab.id}
+      fileName={tab.fileName}
+    />
+  );
+};
+
 /**
  * Download, print, open-in-desktop-app and sign, shared by the peek header and the
  * full-view header so the two cannot drift apart. Each persona appends its own
@@ -167,7 +185,8 @@ export const fileTabHeaderActions = ({
               workspaceId: tab.workspaceId,
             }
           : null,
-        fieldId: tab.id,
+        fieldId:
+          useInlinePdfTabs.getState()[tab.id]?.receipt?.fieldId ?? tab.id,
         fileName: tab.fileName,
         variant,
         workspaceId: tab.workspaceId,
@@ -189,6 +208,13 @@ export const fileTabHeaderActions = ({
           renditions={downloadRenditions}
         />
       ),
+    });
+  }
+  if (!mainViewHasFileActions && tab.mimeType === PDF_MIME_TYPE) {
+    actions.push({
+      id: "pdf-bates",
+      requires: AVAILABLE_EVERYWHERE,
+      render: () => <InspectorBatesButton tab={tab} />,
     });
   }
   if (printsTextPreview) {

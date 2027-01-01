@@ -36,8 +36,8 @@
   },
   {
     "path": "packages/pdf-engine/editor/generated/content_bg.wasm",
-    "maxBytes": 22086000,
-    "reason": "Darkline content editing includes the renderer and fonts for verifying text replacements. Loaded only by the PDF content worker and rebuilt by the pinned editor build."
+    "maxBytes": 22301000,
+    "reason": "Darkline content editing includes the renderer and fonts for verifying text replacements. The PDF content and court bundle workers load it on demand, including serif and monospace fonts for Bates labels."
   },
   {
     "path": "packages/pdf-engine/editor/generated/editor_bg.wasm",

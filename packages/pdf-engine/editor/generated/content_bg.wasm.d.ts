@@ -136,6 +136,51 @@ export const documenteditor_attach: (
   m: number,
   n: number,
 ) => void;
+export const documenteditor_bundleLink: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+) => void;
+export const documenteditor_bundleNumbers: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+) => void;
+export const documenteditor_bundleOutline: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+) => void;
+export const documenteditor_bundlePageCount: (a: number, b: number) => void;
+export const documenteditor_bundleText: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+) => void;
 export const documenteditor_canAppend: (a: number) => number;
 export const documenteditor_certification: (a: number) => number;
 export const documenteditor_evidence: (
@@ -243,6 +288,7 @@ export const documenteditor_replaceLine: (
   k: number,
 ) => void;
 export const documenteditor_save: (a: number, b: number) => void;
+export const documenteditor_saveBundle: (a: number, b: number) => void;
 export const documenteditor_scrub: (
   a: number,
   b: number,
@@ -311,6 +357,11 @@ export const pageeditor_page: (
   j: number,
 ) => void;
 export const pageeditor_save: (a: number, b: number) => void;
+export const pdfsources_bundleDocument: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
 export const pdfsources_geometry: (
   a: number,
   b: number,

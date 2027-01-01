@@ -69,7 +69,7 @@ export type EditRequest = {
   page: number;
   command: ContentCommand;
 };
-const MAX_PREVIEW_PIXELS = 8_000_000;
+
 const preview = (bytes: Uint8Array, page: number, editor: DocumentEditor) => {
   using doc = new PdfDocument(bytes);
   if (doc.hasXfa || !doc.pageCount) {
@@ -78,14 +78,7 @@ const preview = (bytes: Uint8Array, page: number, editor: DocumentEditor) => {
   const index = Math.min(page, doc.pageCount) - 1;
   const width = doc.width(index);
   const height = doc.height(index);
-  const scale = Math.min(
-    2.5,
-    Math.sqrt(MAX_PREVIEW_PIXELS / (width * height)),
-    8192 / Math.max(width, height),
-  );
-  const columns = Math.ceil(width * scale);
-  const rows = Math.ceil(height * scale);
-  if (!(rows > 0 && columns > 0)) {
+  if (!(height > 0 && width > 0)) {
     return null;
   }
   return {
@@ -93,9 +86,6 @@ const preview = (bytes: Uint8Array, page: number, editor: DocumentEditor) => {
     count: doc.pageCount,
     width,
     height,
-    columns,
-    rows,
-    pixels: doc.paint(index, columns, rows, true),
     lines: viewLines(doc, index),
     images: v.parse(images, JSON.parse(editor.placedImages(index))),
   };

@@ -2,7 +2,9 @@ import { create } from "zustand";
 
 import { unsavedDraft } from "@/components/comments/comment-draft.logic";
 import type { CommentDraft } from "@/components/comments/comment-draft.logic";
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
+import { detached } from "@/lib/detached";
 
 /**
  * `opened`: typed over the file the tab opened. `newer`: carried over to a
@@ -173,6 +175,33 @@ type RequestTabDraftLeaveArgs = { tabId: string; proceed: () => void };
 
 /** Goes on at once, or after the person agreed to lose the unsaved text. */
 export const requestTabDraftLeave = ({
+  tabId,
+  proceed,
+}: RequestTabDraftLeaveArgs) => {
+  const editor = useInlinePdfTabs.getState()[tabId]?.editorRef.current;
+  if (editor?.dirty) {
+    const flushBeforeClose = async () => {
+      const saved = await editor.flush();
+      if (saved) {
+        requestTextDraftLeave({ tabId, proceed });
+      } else {
+        useTabDraftLeave.setState(
+          {
+            type: "confirm",
+            tabId,
+            proceed: () => requestTextDraftLeave({ tabId, proceed }),
+          },
+          true,
+        );
+      }
+    };
+    detached(flushBeforeClose(), "inspector.close-pdf");
+    return;
+  }
+  requestTextDraftLeave({ tabId, proceed });
+};
+
+const requestTextDraftLeave = ({
   tabId,
   proceed,
 }: RequestTabDraftLeaveArgs) => {

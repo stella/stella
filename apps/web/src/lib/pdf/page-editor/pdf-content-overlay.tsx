@@ -1,8 +1,7 @@
-import { type PointerEvent, useState } from "react";
+import { type PointerEvent, useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Textarea } from "@stll/ui/textarea";
 
@@ -11,38 +10,40 @@ import type {
   PlacedImage,
   Shape,
 } from "@/lib/pdf/page-editor/content-edit";
-import type { ViewerLine } from "@/lib/pdf/viewer-protocol";
 import { createUuid } from "@/lib/uuid";
 
-import { lineBounds, orderedBounds } from "./pdf-content-history";
+import { orderedBounds } from "./pdf-content-history";
 import type { usePDFContentSession } from "./use-pdf-content-session";
 
 export type ContentTool = "editText" | "text" | "image" | "images" | Shape;
 type OverlayProps = {
   width: number;
   height: number;
-  lines: ViewerLine[];
   tool: ContentTool;
   session: ReturnType<typeof usePDFContentSession>;
   size: number;
   bold: boolean;
   italic: boolean;
   apply: () => void;
+  caret: number | undefined;
 };
-type Stroke = { bounds: Bounds; points: number[]; image: PlacedImage | null };
+type Stroke = {
+  bounds: Bounds;
+  points: number[];
+  image: PlacedImage | null;
+  resize?: boolean;
+};
 const placement = ([left, top, right, bottom]: Bounds) => ({
   left,
   top,
   width: right - left,
   height: bottom - top,
 });
-const focusDraft = (node: HTMLTextAreaElement | null) => {
-  node?.focus();
-};
+
 const imageAccept = "image/png,image/jpeg";
 
 const moved = (
-  { bounds: [x, y, u, w], image }: Stroke,
+  { bounds: [x, y, u, w], image, resize }: Stroke,
   width: number,
   height: number,
 ): Bounds => {
@@ -50,6 +51,14 @@ const moved = (
     return [x, y, u, w];
   }
   const [left, top, right, bottom] = image.bounds;
+  if (resize) {
+    return [
+      left,
+      top,
+      Math.min(width, Math.max(left + 1, u)),
+      Math.min(height, Math.max(top + 1, w)),
+    ];
+  }
   const dx = Math.max(-left, Math.min(width - right, u - x));
   const dy = Math.max(-top, Math.min(height - bottom, w - y));
   return [left + dx, top + dy, right + dx, bottom + dy];
@@ -58,14 +67,25 @@ const moved = (
 export const PDFContentOverlay = ({
   width,
   height,
-  lines,
   tool,
   session,
   size,
   bold,
   italic,
   apply,
+  caret,
 }: OverlayProps) => {
+  const focused = useRef<HTMLTextAreaElement | null>(null);
+  const focusDraft = (node: HTMLTextAreaElement | null) => {
+    if (!node || focused.current === node) {
+      return;
+    }
+    focused.current = node;
+    node.focus({ preventScroll: true });
+    if (caret !== undefined) {
+      node.setSelectionRange(caret, caret);
+    }
+  };
   const t = useTranslations("workspaces.pdf.contentEditor");
   const [stroke, setStroke] = useState<Stroke | null>(null);
   const { draft, updateDraft, run, inspection } = session;
@@ -96,8 +116,13 @@ export const PDFContentOverlay = ({
     };
     const added = draft.original === null;
     return (
-      <div className="bg-background ring-primary absolute ring-1" style={box}>
+      <div
+        className="bg-background ring-primary pointer-events-auto absolute ring-1"
+        style={box}
+      >
         <Textarea
+          wrap="off"
+          disabled={session.pending}
           inline
           rows={1}
           fieldSizing="fixed"
@@ -105,6 +130,8 @@ export const PDFContentOverlay = ({
           ref={focusDraft}
           style={{
             height: h,
+            padding: 0,
+            lineHeight: 1.2,
             fontSize: size,
             fontWeight: bold ? "bold" : "normal",
             fontStyle: italic ? "italic" : "normal",
@@ -135,39 +162,7 @@ export const PDFContentOverlay = ({
     );
   }
   if (tool === "editText") {
-    return lines.map((line) => {
-      if (
-        !line.text.trim() ||
-        Math.abs(Math.sin(2 * line.angle)) > 0.01 ||
-        line.width <= 0 ||
-        line.height <= 0
-      ) {
-        return null;
-      }
-      const bounds = lineBounds(line);
-      return (
-        <Button
-          variant="plain"
-          key={JSON.stringify([bounds, line.text])}
-          className="absolute"
-          style={placement(bounds)}
-          aria-label={line.text}
-          onClick={() =>
-            run({
-              type: "read",
-              bounds,
-              expected: line.text,
-              angle: line.angle,
-            })
-          }
-        >
-          <span
-            aria-hidden="true"
-            className="hover:bg-primary/10 hover:ring-primary absolute inset-0 cursor-text hover:ring-1"
-          />
-        </Button>
-      );
-    });
+    return null;
   }
 
   const finish = (event: PointerEvent<HTMLDivElement>) => {
@@ -251,7 +246,7 @@ export const PDFContentOverlay = ({
   const preview = stroke ? orderedBounds(moved(stroke, width, height)) : null;
   return (
     <div
-      className="absolute inset-0 cursor-crosshair touch-none"
+      className="pointer-events-auto absolute inset-0 cursor-crosshair touch-none"
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) {
           return;
@@ -272,6 +267,10 @@ export const PDFContentOverlay = ({
           bounds: [x, y, x, y],
           points: [x, y],
           image: image ?? null,
+          resize:
+            image?.movable === true &&
+            Math.abs(x - image.bounds[2]) <= 10 &&
+            Math.abs(y - image.bounds[3]) <= 10,
         });
       }}
       onPointerMove={(event) => {
@@ -298,7 +297,11 @@ export const PDFContentOverlay = ({
             key={image.id}
             className="ring-primary hover:bg-primary/10 absolute cursor-move ring-1"
             style={placement(image.bounds)}
-          />
+          >
+            {image.movable && (
+              <span className="bg-primary absolute end-0 bottom-0 size-2 cursor-nwse-resize" />
+            )}
+          </div>
         ))}
       {stroke && preview && (
         <svg

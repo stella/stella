@@ -44,6 +44,41 @@ export class DocumentEditor {
     relationship: string,
     date: string,
   ): void;
+  bundleLink(
+    page: number,
+    coords: Float64Array | number[],
+    target: number,
+  ): void;
+  /**
+   * Apply native page/Bates labels in physical output order. The PDF page
+   * label tree and visible stamp use the very same generated strings.
+   */
+  bundleNumbers(
+    start: number,
+    prefix: string | null | undefined,
+    digits: number,
+    font: string,
+    size: number,
+    position: string,
+    margin: number,
+  ): string[];
+  bundleOutline(
+    titles: string[],
+    pages: Uint32Array | number[],
+    groups: string[],
+  ): void;
+  bundlePageCount(): number;
+  /**
+   * Fit a whole front-matter label inside its assigned row, including long titles.
+   */
+  bundleText(
+    page: number,
+    coords: Float64Array | number[],
+    text: string,
+    size: number,
+    bold: boolean,
+    right: boolean,
+  ): void;
   canAppend(): boolean;
   certification(): number | undefined;
   evidence(key: string, bytes: Uint8Array | number[]): void;
@@ -91,6 +126,7 @@ export class DocumentEditor {
     size?: number | null,
     face?: string | null,
   ): void;
+  saveBundle(): Uint8Array;
   save(): Uint8Array;
   scrub(date: string): Uint8Array;
   signingId(id: Uint8Array | number[]): void;
@@ -138,6 +174,10 @@ export class PageEditor {
 export class PdfSources {
   free(): void;
   [Symbol.dispose](): void;
+  /**
+   * Assemble just the visible source pages, keeping the base catalog independent of the inputs.
+   */
+  bundleDocument(front: number): DocumentEditor;
   /**
    * Displayed dimensions and inherited rotation for a single-page export.
    */
@@ -435,6 +475,51 @@ export interface InitOutput {
     m: number,
     n: number,
   ) => void;
+  readonly documenteditor_bundleLink: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+  ) => void;
+  readonly documenteditor_bundleNumbers: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+  ) => void;
+  readonly documenteditor_bundleOutline: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+  ) => void;
+  readonly documenteditor_bundlePageCount: (a: number, b: number) => void;
+  readonly documenteditor_bundleText: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+  ) => void;
   readonly documenteditor_canAppend: (a: number) => number;
   readonly documenteditor_certification: (a: number) => number;
   readonly documenteditor_evidence: (
@@ -542,6 +627,7 @@ export interface InitOutput {
     k: number,
   ) => void;
   readonly documenteditor_save: (a: number, b: number) => void;
+  readonly documenteditor_saveBundle: (a: number, b: number) => void;
   readonly documenteditor_scrub: (
     a: number,
     b: number,
@@ -606,6 +692,7 @@ export interface InitOutput {
     j: number,
   ) => void;
   readonly pageeditor_save: (a: number, b: number) => void;
+  readonly pdfsources_bundleDocument: (a: number, b: number, c: number) => void;
   readonly pdfsources_geometry: (
     a: number,
     b: number,

@@ -69,6 +69,8 @@ import {
   usePdfSignFromList,
 } from "@/components/inspector/pdf-sign-action";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
+import { BundleDialog } from "@/components/pdf/bundle/bundle-actions";
+import type { PdfBundleSource } from "@/components/pdf/bundle/pdf-bundle-dialog";
 import Tooltip from "@/components/tooltip";
 import { aiCellRetryLabelKey } from "@/components/workspaces/ai-cell-state.logic";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
@@ -416,6 +418,55 @@ const useSharepointRowActions = ({
 const useCanRename = (entity: WorkspaceEntity) =>
   usePermissions({ entity: ["update"] }) && !entity.readOnly;
 
+const useBundleSelection = (
+  workspaceId: string,
+  selection: WorkspaceEntity[] | undefined,
+) => {
+  const [snapshot, setSnapshot] = useState<PdfBundleSource[] | null>(null);
+  const documents: PdfBundleSource[] = [];
+  if (selection && selection.length > 1) {
+    for (const entity of selection) {
+      const file = getFirstFile(entity);
+      if (
+        !file ||
+        entity.kind === "folder" ||
+        (file.mimeType !== PDF_MIME_TYPE && !file.pdfFileId)
+      ) {
+        // Never omit an exhibit from a mixed selection.
+        documents.length = 0;
+        break;
+      }
+      documents.push({
+        workspaceId,
+        entityId: entity.entityId,
+        fieldId: file.fieldId,
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        ...(file.mimeType === PDF_MIME_TYPE
+          ? { sizeBytes: file.sizeBytes }
+          : file.pdfFileId && { pdfFileId: file.pdfFileId }),
+      });
+    }
+  }
+  // Closing the filesystem menu clears its selection immediately.
+  return {
+    open: documents.length > 0 ? () => setSnapshot(documents) : undefined,
+    dialog: snapshot && (
+      <BundleDialog
+        mode="bundle"
+        sources={snapshot}
+        onSourcesChange={setSnapshot}
+        open
+        onOpenChange={(open) => {
+          if (!open) {
+            setSnapshot(null);
+          }
+        }}
+      />
+    ),
+  };
+};
+
 export const RowActions = ({
   selectionActions,
   duplicatePresentation = "menu-only",
@@ -465,6 +516,7 @@ export const RowActions = ({
   const isFolder = entity.kind === "folder";
   const isBulk = selectedEntities !== undefined && selectedEntities.length > 1;
   const bulkTargets = isBulk ? selectedEntities : [entity];
+  const bundle = useBundleSelection(workspaceId, selectedEntities);
   const menuSubject = resolveRowMenuSubject({
     cellPropertyId: cellMetadataTarget?.propertyId ?? null,
     fields: entity.fields,
@@ -1279,6 +1331,7 @@ export const RowActions = ({
           sections,
           "file-operations",
           <RowFileOperationsMenu
+            onBundle={bundle.open}
             downloadRenditions={downloadRenditions}
             exportableOcrSources={exportableOcrSources}
             hasAnyFile={hasAnyFile}
@@ -1294,6 +1347,7 @@ export const RowActions = ({
         )}
       </MenuPopup>
       {sharepoint.dialog}
+      {bundle.dialog}
       <CopyToMatterDialog
         entities={copyToMatterEntities}
         onOpenChange={handleCopyToMatterOpenChange}
@@ -1845,6 +1899,7 @@ const RowCellOcrExportMenuActions = ({
 };
 
 type RowFileOperationsMenuProps = {
+  onBundle: (() => void) | undefined;
   duplicatePending: boolean;
   downloadRenditions: readonly DownloadRendition[];
   exportableOcrSources: readonly OcrSource[];
@@ -1859,6 +1914,7 @@ type RowFileOperationsMenuProps = {
 };
 
 const RowFileOperationsMenu = ({
+  onBundle,
   duplicatePending,
   downloadRenditions,
   exportableOcrSources,
@@ -1887,6 +1943,12 @@ const RowFileOperationsMenu = ({
   return (
     <>
       <MenuSeparator />
+      {onBundle && (
+        <MenuItem onClick={onBundle}>
+          <FileOutputIcon />
+          {t("workspaces.pdf.bundle.createBundle")}
+        </MenuItem>
+      )}
       {hasAnyFile && (
         <MenuItem
           onClick={() =>

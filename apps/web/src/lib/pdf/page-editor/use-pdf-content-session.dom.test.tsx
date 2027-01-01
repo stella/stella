@@ -21,9 +21,6 @@ const preview = (page: number): ContentPreview => ({
   count: 2,
   width: 1,
   height: 1,
-  columns: 1,
-  rows: 1,
-  pixels: new Uint8Array(4),
   lines: [],
   images: [],
 });
@@ -53,9 +50,12 @@ test("only the applied revision can be saved and closing cancels pending edits",
     const bytes = Uint8Array.of(1);
     const edited = Uint8Array.of(2);
     const save = mock((_bytes: Uint8Array) => {});
-    const onDirtyChange = mock((_dirty: boolean) => {});
     const { result, unmount } = renderHook(
-      () => usePDFContentSession({ bytes, initialPage: 2, onDirtyChange }),
+      () =>
+        usePDFContentSession({
+          bytes,
+          onCommit: save,
+        }),
       {
         wrapper: ({ children }) => (
           <IntlProvider messages={en} locale="en" timeZone="UTC">
@@ -64,6 +64,11 @@ test("only the applied revision can be saved and closing cancels pending edits",
         ),
       },
     );
+    expect(requests).toHaveLength(0);
+    const inspected = mock((_preview: ContentPreview) => {});
+    act(() => {
+      result.current.inspect(2, inspected);
+    });
     expect(requests.at(-1)?.page).toBe(2);
     respond({ type: "ready", preview: preview(2) });
     act(() => {
@@ -82,7 +87,7 @@ test("only the applied revision can be saved and closing cancels pending edits",
       italic: false,
     };
     respond({ type: "line", angle: 0, bounds: [1, 2, 3, 4], run });
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(result.current.dirty).toBe(false);
     act(() => {
       result.current.updateDraft({
         angle: 0,
@@ -92,18 +97,15 @@ test("only the applied revision can be saved and closing cancels pending edits",
         text: "Fee",
       });
     });
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(result.current.dirty).toBe(true);
     act(() => {
-      result.current.run(
-        {
-          type: "replace",
-          bounds: [1, 2, 3, 4],
-          original: run,
-          style: run,
-          text: "Fee",
-        },
-        save,
-      );
+      result.current.run({
+        type: "replace",
+        bounds: [1, 2, 3, 4],
+        original: run,
+        style: run,
+        text: "Fee",
+      });
     });
     expect(save).not.toHaveBeenCalled();
     respond({ type: "changed", bytes: edited, preview: preview(2) });
@@ -125,18 +127,24 @@ test("only the applied revision can be saved and closing cancels pending edits",
       result.current.step("undo");
     });
     respond({ type: "ready", preview: preview(2) });
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(result.current.dirty).toBe(false);
     act(() => {
-      result.current.run(
-        { type: "shape", kind: "arrow", points: [1, 2, 3, 4] },
-        save,
-      );
+      result.current.run({
+        type: "shape",
+        kind: "arrow",
+        points: [1, 2, 3, 4],
+      });
     });
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(result.current.dirty).toBe(true);
     unmount();
     expect(terminate).toHaveBeenCalledTimes(1);
     respond({ type: "changed", bytes: Uint8Array.of(3), preview: preview(2) });
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls.map(([output]) => output)).toEqual([
+      edited,
+      bytes,
+      edited,
+      bytes,
+    ]);
   } finally {
     cleanup();
     if (descriptor) {

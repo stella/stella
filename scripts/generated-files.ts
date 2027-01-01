@@ -2464,6 +2464,8 @@ const GENERATOR_DECLARATIONS = [
       "packages/pdf-engine/editor/src/signing.rs",
       "packages/pdf-engine/editor/src/inspection.rs",
       "packages/pdf-engine/editor/src/document_content.rs",
+      "packages/pdf-engine/editor/src/bundle.rs",
+      "packages/pdf-engine/editor/bundle.patch",
       "packages/pdf-engine/editor/src/lib.rs",
     ],
     write: ["bash", "packages/pdf-engine/editor/build.sh"],

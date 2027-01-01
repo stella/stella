@@ -84,6 +84,16 @@ without giving the editor access to the private key. On upgrades, check the
 revision implementation selected by `editor/signing.sh` against upstream
 and verify the two signing phases reproduce the same digest.
 
+## Court bundles and Bates numbering
+
+The browser bundle worker uses the content build. It assembles the selected pages
+in order, writes the cover and index as PDF text, and links index rows and
+bookmarks to the corresponding output pages. Visible stamps and the PDF page
+label tree use the same identifiers, counting from the first output page.
+Single-document numbering retains the existing page tree and bookmarks.
+Both exports rewrite the document after dropping attachment associations and
+refuse remaining reachable embedded files. No export modifies a source file.
+
 ## Browser content editing
 
 The content editor worker uses the reader and the content build. A text selection must
