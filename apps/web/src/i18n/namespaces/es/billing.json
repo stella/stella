@@ -709,6 +709,26 @@
       "vatPayerHelp": "Las facturas de este vendedor cobran IVA. Desactívelo para una persona registrada que tiene número de IVA pero no es sujeto pasivo.",
       "vatPayerRequiresVatId": "Indique el número de IVA para emitir facturas como sujeto pasivo de IVA."
     },
+    "settlementAccounts": {
+      "accountType": "Tipo de cuenta",
+      "defaultOption": "Cuenta predeterminada del emisor",
+      "defaultOptionWithAccount": "Predeterminada ({label})",
+      "empty": "No hay cuentas bancarias configuradas.",
+      "invoicePicker": "Cuenta de cobro",
+      "label": "Nombre de la cuenta",
+      "routingNumber": "Número de ruta (ABA)",
+      "scheme": "Formato bancario",
+      "schemes": {
+        "ukDomestic": "Sort code y cuenta (Reino Unido)",
+        "usDomestic": "Ruta y cuenta (EE. UU.)"
+      },
+      "setDefault": "Establecer como predeterminada",
+      "sortCode": "Código bancario (UK)",
+      "usAccountTypes": {
+        "checking": "Corriente",
+        "savings": "Ahorro"
+      }
+    },
     "split": {
       "addSplit": "Añadir reparto",
       "percentValue": "{value}%",

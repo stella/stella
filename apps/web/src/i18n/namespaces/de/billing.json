@@ -709,6 +709,26 @@
       "vatPayerHelp": "Rechnungen dieses Verkäufers weisen Umsatzsteuer aus. Ausschalten für eine registrierte Person, die eine Umsatzsteuer-ID hat, aber nicht umsatzsteuerpflichtig ist.",
       "vatPayerRequiresVatId": "Geben Sie die Umsatzsteuer-ID an, um als umsatzsteuerpflichtiger Verkäufer Rechnungen auszustellen."
     },
+    "settlementAccounts": {
+      "accountType": "Kontoart",
+      "defaultOption": "Standardkonto des Ausstellers",
+      "defaultOptionWithAccount": "Standard ({label})",
+      "empty": "Keine Bankkonten hinterlegt.",
+      "invoicePicker": "Zahlungskonto",
+      "label": "Kontobezeichnung",
+      "routingNumber": "Bankleitzahl (ABA)",
+      "scheme": "Kontoformat",
+      "schemes": {
+        "ukDomestic": "UK Sort Code und Kontonummer",
+        "usDomestic": "US Routing- und Kontonummer"
+      },
+      "setDefault": "Als Standard festlegen",
+      "sortCode": "Britischer Sort Code",
+      "usAccountTypes": {
+        "checking": "Girokonto",
+        "savings": "Sparkonto"
+      }
+    },
     "split": {
       "addSplit": "Aufteilung hinzufügen",
       "percentValue": "{value}%",

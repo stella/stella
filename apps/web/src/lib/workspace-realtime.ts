@@ -221,6 +221,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   changeSellerProfile: {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
+  changeSettlementAccount: {
+    resources: [RESOURCE_TYPE.SETTLEMENT_ACCOUNT, RESOURCE_TYPE.SELLER_PROFILE],
+  },
   updateContact: { resources: [RESOURCE_TYPE.CONTACT] },
   deleteContact: { resources: [RESOURCE_TYPE.CONTACT] },
   changeSellerLogo: {
@@ -1656,6 +1659,7 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.REPORT_EXPORT]: [],
   [RESOURCE_TYPE.SAVED_SEARCH]: [],
   [RESOURCE_TYPE.SELLER_PROFILE]: [],
+  [RESOURCE_TYPE.SETTLEMENT_ACCOUNT]: [],
   // Personal organization-level lists invalidate through their own mutations.
   [RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: [],
   // Only the Inbox's registered readers show signals.

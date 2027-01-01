@@ -709,6 +709,26 @@
       "vatPayerHelp": "Faktury tohoto dodavatele účtují DPH. Vypněte u identifikované osoby, která má DIČ, ale není plátcem DPH.",
       "vatPayerRequiresVatId": "Pro vystavování faktur jako plátce DPH zadejte DIČ."
     },
+    "settlementAccounts": {
+      "accountType": "Typ účtu",
+      "defaultOption": "Výchozí účet vystavitele",
+      "defaultOptionWithAccount": "Výchozí ({label})",
+      "empty": "Žádné bankovní účty.",
+      "invoicePicker": "Bankovní účet pro úhradu",
+      "label": "Název účtu",
+      "routingNumber": "Směrovací číslo (ABA)",
+      "scheme": "Formát účtu",
+      "schemes": {
+        "ukDomestic": "Britský sort code a číslo účtu",
+        "usDomestic": "Americké směrovací a číslo účtu"
+      },
+      "setDefault": "Nastavit jako výchozí",
+      "sortCode": "Britský sort code",
+      "usAccountTypes": {
+        "checking": "Běžný účet",
+        "savings": "Spořicí účet"
+      }
+    },
     "split": {
       "addSplit": "Přidat rozdělení",
       "percentValue": "{value}%",

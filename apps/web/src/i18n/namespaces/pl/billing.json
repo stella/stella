@@ -709,6 +709,26 @@
       "vatPayerHelp": "Faktury tego sprzedawcy naliczają VAT. Wyłącz dla osoby zarejestrowanej, która ma numer VAT, ale nie jest czynnym podatnikiem.",
       "vatPayerRequiresVatId": "Podaj numer VAT, aby wystawiać faktury jako czynny podatnik VAT."
     },
+    "settlementAccounts": {
+      "accountType": "Typ rachunku",
+      "defaultOption": "Domyślny rachunek wystawcy",
+      "defaultOptionWithAccount": "Domyślny ({label})",
+      "empty": "Brak skonfigurowanych rachunków bankowych.",
+      "invoicePicker": "Rachunek do rozliczeń",
+      "label": "Nazwa rachunku",
+      "routingNumber": "Numer rozliczeniowy (ABA)",
+      "scheme": "Format rachunku",
+      "schemes": {
+        "ukDomestic": "Brytyjski sort code i numer rachunku",
+        "usDomestic": "Amerykański numer ABA i rachunku"
+      },
+      "setDefault": "Ustaw jako domyślny",
+      "sortCode": "Kod banku (UK)",
+      "usAccountTypes": {
+        "checking": "Rachunek bieżący",
+        "savings": "Rachunek oszczędnościowy"
+      }
+    },
     "split": {
       "addSplit": "Dodaj podział",
       "percentValue": "{value}%",

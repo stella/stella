@@ -709,6 +709,26 @@
       "vatPayerHelp": "Les factures de ce vendeur facturent la TVA. Désactivez pour une personne identifiée qui a un numéro de TVA sans être assujettie.",
       "vatPayerRequiresVatId": "Saisissez le numéro de TVA pour facturer en tant qu’assujetti à la TVA."
     },
+    "settlementAccounts": {
+      "accountType": "Type de compte",
+      "defaultOption": "Compte par défaut de l’émetteur",
+      "defaultOptionWithAccount": "Par défaut ({label})",
+      "empty": "Aucun compte bancaire configuré.",
+      "invoicePicker": "Compte de règlement",
+      "label": "Libellé du compte",
+      "routingNumber": "Numéro d’acheminement (ABA)",
+      "scheme": "Format bancaire",
+      "schemes": {
+        "ukDomestic": "Code guichet et compte (UK)",
+        "usDomestic": "Acheminement et compte (US)"
+      },
+      "setDefault": "Définir par défaut",
+      "sortCode": "Code guichet (UK)",
+      "usAccountTypes": {
+        "checking": "Compte courant",
+        "savings": "Compte d’épargne"
+      }
+    },
     "split": {
       "addSplit": "Ajouter une répartition",
       "percentValue": "{value} %",

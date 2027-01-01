@@ -709,6 +709,26 @@
       "vatPayerHelp": "Invoices from this seller charge VAT. Turn off for a registered person who has a VAT ID but is not a VAT payer.",
       "vatPayerRequiresVatId": "Enter the VAT ID to issue invoices as a VAT payer."
     },
+    "settlementAccounts": {
+      "accountType": "Account type",
+      "defaultOption": "Seller default account",
+      "defaultOptionWithAccount": "Default ({label})",
+      "empty": "No bank accounts configured.",
+      "invoicePicker": "Settlement account",
+      "label": "Account label",
+      "routingNumber": "Routing number (ABA)",
+      "scheme": "Routing format",
+      "schemes": {
+        "ukDomestic": "UK sort code & account",
+        "usDomestic": "US routing & account"
+      },
+      "setDefault": "Make default",
+      "sortCode": "Sort code",
+      "usAccountTypes": {
+        "checking": "Checking",
+        "savings": "Savings"
+      }
+    },
     "split": {
       "addSplit": "Add split",
       "percentValue": "{value}%",

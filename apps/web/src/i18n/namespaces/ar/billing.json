@@ -709,6 +709,26 @@
       "vatPayerHelp": "تفرض فواتير هذا البائع ضريبة القيمة المضافة. أوقفه لشخص مسجل لديه رقم ضريبة القيمة المضافة لكنه غير مكلف بها.",
       "vatPayerRequiresVatId": "أدخل رقم ضريبة القيمة المضافة لإصدار الفواتير بصفتك مكلفًا بها."
     },
+    "settlementAccounts": {
+      "accountType": "نوع الحساب",
+      "defaultOption": "الحساب الافتراضي للمُصدِر",
+      "defaultOptionWithAccount": "افتراضي ({label})",
+      "empty": "لا توجد حسابات بنكية مضافة.",
+      "invoicePicker": "حساب التسوية",
+      "label": "تسمية الحساب",
+      "routingNumber": "رقم التوجيه (ABA)",
+      "scheme": "تنسيق الحساب",
+      "schemes": {
+        "ukDomestic": "رمز الفرز والحساب (المملكة المتحدة)",
+        "usDomestic": "رقم التوجيه والحساب (الولايات المتحدة)"
+      },
+      "setDefault": "تعيين كافتراضي",
+      "sortCode": "رمز الفرز",
+      "usAccountTypes": {
+        "checking": "حساب جارٍ",
+        "savings": "حساب توفير"
+      }
+    },
     "split": {
       "addSplit": "إضافة تقسيم",
       "percentValue": "{value}٪",

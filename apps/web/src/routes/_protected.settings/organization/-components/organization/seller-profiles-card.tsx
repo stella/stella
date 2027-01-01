@@ -50,6 +50,7 @@ import { SellerLogoRow } from "@/routes/_protected.settings/organization/-compon
 import { SellerProfileForm } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form";
 import { sellerProfilePatch } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form.logic";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
+import { SettlementAccountsSection } from "@/routes/_protected.settings/organization/-components/organization/settlement-accounts-section";
 
 type ProfileDialog =
   | { type: "closed" }
@@ -342,11 +343,18 @@ const SellerProfilesCardBody = ({
                         type: "saved",
                         profile: dialog.profile,
                         logo: (
-                          <SellerLogoRow
-                            organizationId={organizationId}
-                            profileId={dialog.profile.id}
-                            logoFormat={listed(dialog.profile).logoFormat}
-                          />
+                          <div className="flex flex-col gap-5">
+                            <SellerLogoRow
+                              organizationId={organizationId}
+                              profileId={dialog.profile.id}
+                              logoFormat={listed(dialog.profile).logoFormat}
+                            />
+                            <SettlementAccountsSection
+                              organizationId={organizationId}
+                              sellerProfileId={dialog.profile.id}
+                              defaultCurrency={dialog.profile.defaultCurrency}
+                            />
+                          </div>
                         ),
                       }
                     : { type: "new" }

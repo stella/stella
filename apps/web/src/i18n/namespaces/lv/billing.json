@@ -709,6 +709,26 @@
       "vatPayerHelp": "Šī pārdevēja rēķinos tiek piemērots PVN. Izslēdziet reģistrētai personai, kurai ir PVN numurs, bet kura nav PVN maksātāja.",
       "vatPayerRequiresVatId": "Ievadiet PVN numuru, lai izrakstītu rēķinus kā PVN maksātājs."
     },
+    "settlementAccounts": {
+      "accountType": "Konta veids",
+      "defaultOption": "Izsniedzēja noklusējuma konts",
+      "defaultOptionWithAccount": "Noklusējuma ({label})",
+      "empty": "Nav pievienotu bankas kontu.",
+      "invoicePicker": "Norēķinu konts",
+      "label": "Konta nosaukums",
+      "routingNumber": "Maršrutēšanas numurs (ABA)",
+      "scheme": "Konta formāts",
+      "schemes": {
+        "ukDomestic": "Apvienotās Karalistes sort code un konts",
+        "usDomestic": "ASV ABA un konts"
+      },
+      "setDefault": "Iestatīt kā noklusējumu",
+      "sortCode": "JK bankas kods",
+      "usAccountTypes": {
+        "checking": "Norēķinu konts",
+        "savings": "Krājkonts"
+      }
+    },
     "split": {
       "addSplit": "Pievienot sadalījumu",
       "percentValue": "{value}%",

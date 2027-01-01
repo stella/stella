@@ -50,6 +50,7 @@ import {
   CorrectedInvoiceLink,
   CorrectionNextStep,
 } from "@/features/billing/invoice-removal-action";
+import { InvoiceSettlementAccountPicker } from "@/features/billing/invoice-settlement-account-picker";
 import {
   InvoiceActionButton,
   InvoiceActionGate,
@@ -613,6 +614,18 @@ const InvoiceLead = ({
       {invoice.status === "draft" && (
         <InvoiceDraftPayment method={invoice.paymentInstruction} />
       )}
+      {invoice.status === "draft" &&
+        invoice.finalizedAt === null &&
+        invoice.sellerProfileId !== null &&
+        invoice.paymentInstruction === undefined && (
+          <InvoiceSettlementAccountPicker
+            currency={invoice.currency}
+            invoiceId={invoice.id}
+            sellerProfileId={invoice.sellerProfileId}
+            settlementAccountId={invoice.settlementAccountId ?? null}
+            workspaceId={workspaceId}
+          />
+        )}
       {invoice.draftNumber === "taken" && (
         <p className="text-destructive max-w-prose text-sm" role="status">
           {t("errors.apiCodes.invoiceNumberTaken")}

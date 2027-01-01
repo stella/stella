@@ -180,3 +180,110 @@ export const sendSellerLogoCommand = async (command: SellerLogoCommand) => {
       return panic("Unexpected seller logo command");
   }
 };
+
+const listSettlementAccounts = async (
+  sellerProfileId: string,
+  signal: AbortSignal,
+) =>
+  unwrapApiResponse(
+    await api["seller-profiles"]({
+      sellerProfileId: toSafeId<"sellerProfile">(sellerProfileId),
+    }).accounts.get({
+      query: {},
+      fetch: { signal },
+    }),
+  );
+
+export const settlementAccountsOptions = ({
+  organizationId,
+  sellerProfileId,
+}: {
+  organizationId: string;
+  sellerProfileId: string;
+}) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...sellerProfilesKeys.all(organizationId),
+        "accounts",
+        sellerProfileId,
+      ],
+      queryFn: async ({ signal }) =>
+        listSettlementAccounts(sellerProfileId, signal),
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.SETTLEMENT_ACCOUNT,
+        RESOURCE_TYPE.SELLER_PROFILE,
+      ],
+      scope: { type: "organization", organizationId },
+    },
+  );
+
+export type SettlementAccount = Awaited<
+  ReturnType<typeof listSettlementAccounts>
+>["items"][number];
+
+export type SettlementAccountCreateInput = Parameters<
+  ReturnType<(typeof api)["seller-profiles"]>["accounts"]["post"]
+>[0];
+
+export type SettlementAccountPatch = Parameters<
+  ReturnType<ReturnType<(typeof api)["seller-profiles"]>["accounts"]>["patch"]
+>[0];
+
+export type SettlementAccountCommand =
+  | {
+      type: "create";
+      sellerProfileId: string;
+      values: SettlementAccountCreateInput;
+    }
+  | {
+      type: "update";
+      sellerProfileId: string;
+      id: string;
+      values: SettlementAccountPatch;
+    }
+  | { type: "default"; sellerProfileId: string; id: string }
+  | { type: "archive"; sellerProfileId: string; id: string };
+
+export const sendSettlementAccountCommand = async (
+  command: SettlementAccountCommand,
+) => {
+  const accounts = api["seller-profiles"]({
+    sellerProfileId: toSafeId<"sellerProfile">(command.sellerProfileId),
+  }).accounts;
+  if (command.type === "create") {
+    return invokeCapability(
+      "seller-profiles.accounts.create",
+      async (request) =>
+        unwrapApiResponse(await accounts.post(command.values, request)),
+    );
+  }
+  const account = accounts({
+    settlementAccountId: toSafeId<"settlementAccount">(command.id),
+  });
+  switch (command.type) {
+    case "update":
+      return invokeCapability(
+        "seller-profiles.accounts.update",
+        async (request) =>
+          unwrapApiResponse(await account.patch(command.values, request)),
+      );
+    case "default":
+      return invokeCapability(
+        "seller-profiles.accounts.default.update",
+        async (request) =>
+          unwrapApiResponse(await account.default.post(undefined, request)),
+      );
+    case "archive":
+      return invokeCapability(
+        "seller-profiles.accounts.archive",
+        async (request) =>
+          unwrapApiResponse(await account.archive.post(undefined, request)),
+      );
+    default:
+      command satisfies never;
+      return panic("Unexpected settlement account command");
+  }
+};
