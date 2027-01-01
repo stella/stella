@@ -1220,6 +1220,57 @@ test("the answer without a country and the list previous servers read equal the 
   }
 });
 
+test("decisions stored without a court stay unnamed, whoever publishes the source", () => {
+  const authority = "Prezes Urzędu Ochrony Konkurencji i Konsumentów";
+  const [country] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [template] = country.sources;
+  const appealCourt = { court: "Sąd Najwyższy", decisions: 40 };
+  const ownDecisions = { court: authority, decisions: 5 };
+  const stored = readStoredCaseLawCoverage({
+    policyCurrent: true,
+    answer: coverageForV2({
+      ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+      countries: [
+        {
+          ...country,
+          country: "POL" as const,
+          // An authority's register also files court rulings, so a blank name
+          // there is no statement that the authority decided.
+          sources: [ADAPTER_KEYS.PL_UOKIK, ADAPTER_KEYS.PL_COURTS].map(
+            (adapterKey) => ({
+              ...template,
+              adapterKey,
+              ...currentReleaseCourts([
+                appealCourt,
+                ownDecisions,
+                { court: null, decisions: 2698 },
+              ]),
+            }),
+          ),
+        },
+      ],
+    }),
+  });
+  if ("message" in stored) {
+    expect.unreachable(stored.message);
+  }
+  const answered = v
+    .parse(
+      coverageResponseSchema,
+      coverageForQuery(
+        { ...stored.answer, freshness: { status: "current", ageSeconds: 0 } },
+        { sourceHealth: "schedule", country: "POL" },
+      ),
+    )
+    .countries.flatMap(({ sources }) => sources);
+  expect(answered).toHaveLength(2);
+  for (const source of answered) {
+    expect(source.courts).toEqual([appealCourt, ownDecisions]);
+    expect(source.courtNotStatedDecisions).toBe(2698);
+    expect(source.publishedDecisions).toBe(2743);
+  }
+});
+
 test("an unavailable coverage answer is never cached publicly", async () => {
   const readSpy = spyOn(
     coverageModule,
