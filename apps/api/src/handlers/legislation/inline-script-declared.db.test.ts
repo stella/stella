@@ -301,19 +301,21 @@ const finished = (result: McpToolResponse): unknown => {
 const warned = expect.objectContaining({ inlineScriptWarning: WARNING });
 
 test("every law text an agent reads carries the note, marked or not", async () => {
-  const tool = <const TName extends keyof typeof LEGISLATION_TOOL_SET.handlers>(
-    name: TName,
-  ) => mcpToolHandler(LEGISLATION_TOOL_SET, name);
-
   for (const as_of of ["2018-01-01", "2021-01-01"]) {
     expect(
       finished(
-        await tool("read_statute")({ context, args: { eli: ELI, as_of } }),
+        await mcpToolHandler(
+          LEGISLATION_TOOL_SET,
+          "read_statute",
+        )({ context, args: { eli: ELI, as_of } }),
       ),
     ).toMatchObject({ statute: warned });
     expect(
       finished(
-        await tool("read_statute_provisions")({
+        await mcpToolHandler(
+          LEGISLATION_TOOL_SET,
+          "read_statute_provisions",
+        )({
           context,
           args: { items: [{ eli: ELI, anchor: ANCHOR, as_of }] },
         }),
@@ -322,7 +324,10 @@ test("every law text an agent reads carries the note, marked or not", async () =
   }
   expect(
     finished(
-      await tool("read_provision_history")({
+      await mcpToolHandler(
+        LEGISLATION_TOOL_SET,
+        "read_provision_history",
+      )({
         context,
         args: { eli: ELI, anchor: ANCHOR },
       }),
@@ -330,7 +335,10 @@ test("every law text an agent reads carries the note, marked or not", async () =
   ).toMatchObject({ items: [warned, warned] });
   expect(
     finished(
-      await tool("search_legislation")({
+      await mcpToolHandler(
+        LEGISLATION_TOOL_SET,
+        "search_legislation",
+      )({
         context,
         args: { country: "CZE", query: "aktivita" },
       }),
