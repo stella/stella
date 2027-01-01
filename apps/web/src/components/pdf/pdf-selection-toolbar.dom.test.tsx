@@ -288,7 +288,7 @@ test("Ask in chat hands the passage to the newly published PDF field", async () 
       dirty: true,
       savedFieldId: { current: source.fieldId },
       flush: async () => {
-        publication.receive(receipt);
+        publication.receive(await Promise.resolve(receipt));
         return true;
       },
     });

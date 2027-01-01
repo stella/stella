@@ -270,16 +270,13 @@ export const PdfSelectionToolbar = ({
   // The document's chat already carries the document, so the draft only has
   // to say which words are at issue and where they sit.
   const prepareHandoff = async (handoff: FileChatHandoff) =>
-    await withPublishedPdf(
-      { fieldId: citedDocument.fileFieldId },
-      async (saved) => {
-        useInspectorCommandStore.getState().requestFileChatDraft({
-          fileFieldId: saved?.fieldId ?? citedDocument.fileFieldId,
-          handoff,
-        });
-        clearSelection();
-      },
-    );
+    await withPublishedPdf({ fieldId: citedDocument.fileFieldId }, (saved) => {
+      useInspectorCommandStore.getState().requestFileChatDraft({
+        fileFieldId: saved?.fieldId ?? citedDocument.fileFieldId,
+        handoff,
+      });
+      clearSelection();
+    });
   const handToChat = (handoff: FileChatHandoff) =>
     detached(prepareHandoff(handoff), "pdf.selection-chat");
 

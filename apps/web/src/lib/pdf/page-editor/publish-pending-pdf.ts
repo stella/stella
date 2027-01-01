@@ -24,7 +24,7 @@ type Target = { fieldId: string } | { workspaceId: string; entityId: string };
 // Both the route and the inspector replace their viewer on publication.
 export const withPublishedPdf = async <T>(
   target: Target,
-  consume: (receipt: InlinePdfReceipt | undefined) => Promise<T>,
+  consume: (receipt: InlinePdfReceipt | undefined) => T | Promise<T>,
 ): Promise<T | null> => {
   const matches = [...pending].filter((editor) =>
     "fieldId" in target
@@ -56,7 +56,7 @@ export const withPublishedPdf = async <T>(
 };
 
 export const publishPendingPdf = async (target: Target) =>
-  await withPublishedPdf(target, async (receipt) => receipt);
+  await withPublishedPdf(target, (receipt) => receipt);
 
 export const usePdfPublication = ({
   source,

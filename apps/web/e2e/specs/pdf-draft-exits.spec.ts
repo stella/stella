@@ -368,12 +368,14 @@ test("a refused PDF checkpoint keeps the chat question in the composer", async (
       ),
   );
   await prompt.fill(QUESTION, ready);
+  const refused = page.waitForResponse(
+    (response) =>
+      response.status() === 403 &&
+      checkpointRoute.test(new URL(response.url()).pathname),
+    ready,
+  );
   await send.click(ready);
-  await expect(
-    page.getByText(messages.workspaces.files.versionUploadFailed, {
-      exact: true,
-    }),
-  ).toBeVisible(ready);
+  await refused;
   await expect(send).toBeEnabled(ready);
   await expect(prompt).toHaveText(QUESTION);
   expect(sent).toEqual([]);

@@ -506,7 +506,7 @@ test("Send current version uses the PDF published for this request", async () =>
       dirty: true,
       savedFieldId: { current: source.fieldId },
       flush: async () => {
-        publication.receive(receipt);
+        publication.receive(await Promise.resolve(receipt));
         return true;
       },
     });
