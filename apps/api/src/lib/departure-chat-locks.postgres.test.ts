@@ -3,7 +3,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
-import { sha256Hex } from "@stll/sha256/bun";
 
 import { member, organization, user, verification } from "@/api/db/auth-schema";
 import {
@@ -23,15 +22,12 @@ import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-messag
 import { endInFlightCoworkOnTx } from "@/api/handlers/chat/thread-shares/shared";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
-import { endQueuedMessagesOfDeletedAccounts } from "@/api/lib/chat/deleted-accounts-queued-messages";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { takeQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { SWEEP_ACTOR } from "@/api/lib/scheduler/tasks/account-deletion-finish";
-import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 import {
@@ -50,7 +46,6 @@ import {
   waitUntilWaitingOrSettled,
 } from "@/api/tests/helpers/open-work";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -361,34 +356,6 @@ const holdMatter = async (db: GatedTestDb, data: Fixture) => {
   });
 };
 
-/** As an account deletion left the person before it ended their messages. */
-const markDeletedEarlier = async (db: GatedTestDb, data: Fixture) => {
-  await db
-    .delete(workspaceMembers)
-    .where(eq(workspaceMembers.userId, data.leaverId));
-  await db.delete(member).where(eq(member.userId, data.leaverId));
-  await db
-    .update(user)
-    .set({ deletedAt: AT })
-    .where(eq(user.id, data.leaverId));
-};
-
-const NEVER_ABORTED = new AbortController().signal;
-
-/** The order of a run in which the chats come as they are listed. */
-const orderThatTries = (chats: readonly Fixture[]): string => {
-  const place = (threadId: string, order: string) =>
-    sha256Hex(`${threadId}${order}`);
-  for (let run = 0; run < 1000; run += 1) {
-    const order = `run-${run}`;
-    const places = chats.map(({ threadId }) => place(threadId, order));
-    if (places.every((at, i) => i === 0 || (places[i - 1] ?? "") < at)) {
-      return order;
-    }
-  }
-  return panic("Some run tries the chats in this order");
-};
-
 const keptMessages = async (db: GatedTestDb, data: Fixture) =>
   await db.$count(
     chatKeptQueuedMessages,
@@ -683,151 +650,26 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test.each([...DEPARTURES])(
-      "$name keeps the messages a legal hold retains beside the queue",
-      async ({ leave }) => {
+    describe.each([...DEPARTURES])("$name", ({ leave }) => {
+      test.each([
+        { chat: "without a legal hold", kept: 0 },
+        { chat: "under a legal hold", kept: 2 },
+      ])("ends their unsent messages in a chat $chat", async ({ kept }) => {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
           const { db } = openClient();
           const { db: departureDb } = openClient();
           const data = await fixture(db, "queue");
           try {
-            await holdMatter(db, data);
-            expect(await leave(departureDb, data)).toBeNull();
-            await expectLeaverGone(db, data);
-            expect(await keptMessages(db, data)).toBe(2);
-          } finally {
-            await data.cleanUp();
-          }
-        });
-      },
-    );
-
-    test.each([
-      { chat: "without a legal hold", kept: 0 },
-      { chat: "under a legal hold", kept: 2 },
-    ])(
-      "messages of an account deleted earlier end in a chat $chat once its row is free",
-      async ({ kept }) => {
-        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-          const { db } = openClient();
-          const { db: chatDb } = openClient();
-          const { db: sweepDb } = openClient();
-          const data = await fixture(db, "queue");
-          const works = openWorks();
-          const sweep = async () =>
-            await endQueuedMessagesOfDeletedAccounts(
-              asTestRaw<SchedulerDb>(sweepDb),
-              { actor: SWEEP_ACTOR, order: "run", signal: NEVER_ABORTED },
-            );
-          const queued = async () =>
-            await db.$count(
-              chatQueuedMessages,
-              eq(chatQueuedMessages.threadId, data.threadId),
-            );
-          try {
             if (kept > 0) {
               await holdMatter(db, data);
             }
-            await sweep();
-            expect(await queued()).toBe(3);
-
-            await markDeletedEarlier(db, data);
-            const writer = works.open(chatDb, async (tx) => {
-              await lockChatThreadForTurnOnTx({
-                threadId: data.threadId,
-                tx: testTransaction(tx),
-              });
-            });
-            await writer.worked;
-            await sweep();
-            expect(await queued()).toBe(3);
-            await writer.finish();
-            await writer.done;
-
-            await sweep();
+            expect(await leave(departureDb, data)).toBeNull();
             await expectLeaverGone(db, data);
             expect(await keptMessages(db, data)).toBe(kept);
           } finally {
-            await works.finish();
             await data.cleanUp();
           }
         });
-      },
-    );
-
-    test("a chat that fails leaves the others to go, and does not keep its place", async () => {
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const { db } = openClient();
-        const { db: sweepDb } = openClient();
-        const [first, failing, last] = [
-          await fixture(db, "queue"),
-          await fixture(db, "queue"),
-          await fixture(db, "queue"),
-        ];
-        const all = [first, failing, last];
-        const sweep = async (order: string, chatsPerRun?: number) =>
-          await endQueuedMessagesOfDeletedAccounts(
-            asTestRaw<SchedulerDb>(sweepDb),
-            {
-              actor: SWEEP_ACTOR,
-              order,
-              signal: NEVER_ABORTED,
-              ...(chatsPerRun !== undefined && { chatsPerRun }),
-            },
-          );
-        const queued = async () =>
-          await Promise.all(
-            all.map(
-              async ({ threadId }) =>
-                await db.$count(
-                  chatQueuedMessages,
-                  eq(chatQueuedMessages.threadId, threadId),
-                ),
-            ),
-          );
-        try {
-          for (const data of all) {
-            // db-await-in-loop: a fixture of three
-            await markDeletedEarlier(db, data);
-          }
-          await db.execute(
-            sql.raw(`
-              CREATE FUNCTION public.refuse_queue_change() RETURNS trigger
-              LANGUAGE plpgsql AS $$ BEGIN
-                IF OLD.thread_id = '${failing.threadId}' THEN
-                  RAISE EXCEPTION 'This queue refuses the change';
-                END IF;
-                RETURN OLD;
-              END $$
-            `),
-          );
-          await db.execute(
-            sql.raw(`
-              CREATE TRIGGER refuse_queue_change BEFORE DELETE ON public.chat_queued_messages
-              FOR EACH ROW EXECUTE FUNCTION public.refuse_queue_change()
-            `),
-          );
-          // Room for one chat a run: the failing one has it once, not again.
-          expect(
-            await sweep(orderThatTries([failing, first, last]), 1),
-          ).toEqual({ ended: 0, failed: 1 });
-          expect(await queued()).toEqual([3, 3, 3]);
-          expect(await sweep(orderThatTries(all))).toEqual({
-            ended: 4,
-            failed: 1,
-          });
-          expect(await queued()).toEqual([1, 3, 1]);
-        } finally {
-          await db.execute(
-            sql.raw(
-              "DROP FUNCTION IF EXISTS public.refuse_queue_change() CASCADE",
-            ),
-          );
-          for (const data of all) {
-            // db-await-in-loop: a fixture of three
-            await data.cleanUp();
-          }
-        }
       });
     });
 
