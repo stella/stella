@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { getPgErrorCode } from "@/api/lib/pg-error";
+import { assertOnlineBackfillContract } from "@/api/tests/helpers/online-backfill-contract";
 
 import {
   CLIENT_INVOICE_BACKFILL,
@@ -17,14 +18,17 @@ import { INVOICE_TENANT_UNIQUE_INDEX } from "./online-unique-indexes";
 // A pre-migration database has neither invoice client values nor the new guard.
 // Install the shipped guard after seeding legacy rows so the repair must obey it.
 test("invoice client backfill resumes committed batches and reaches a fixed point", async () => {
-  const database = new PGlite();
+  await using database = new PGlite();
   await database.exec(`CREATE TABLE workspaces(id uuid PRIMARY KEY,organization_id text NOT NULL,client_id uuid);
  CREATE TABLE invoices(id uuid PRIMARY KEY,organization_id text NOT NULL,workspace_id uuid,client_id uuid,original_invoice_id uuid);
  CREATE TABLE invoice_lines(id uuid,invoice_id uuid,workspace_id uuid,organization_id text);
  INSERT INTO workspaces VALUES ('00000000-0000-0000-0000-000000000001','firm','00000000-0000-0000-0000-000000000010');
  INSERT INTO invoices(id,organization_id,workspace_id)
  SELECT ('00000000-0000-0000-0001-'||lpad(n::text,12,'0'))::uuid,'firm','00000000-0000-0000-0000-000000000001' FROM generate_series(1,501) n;
- INSERT INTO invoices VALUES ('00000000-0000-0000-0000-000000000002','firm','00000000-0000-0000-0000-000000000001',NULL,'00000000-0000-0000-0001-000000000001');`);
+ INSERT INTO invoices VALUES
+ ('00000000-0000-0000-0000-000000000002','firm','00000000-0000-0000-0000-000000000001',NULL,'00000000-0000-0000-0001-000000000001'),
+ ('00000000-0000-0000-0000-000000000003','firm','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000020',NULL),
+ ('00000000-0000-0000-0000-000000000004','firm',NULL,NULL,NULL);`);
   const migration = await Bun.file(
     new URL(
       "../../drizzle/20261026220000_client_invoices/migration.sql",
@@ -46,39 +50,49 @@ test("invoice client backfill resumes committed batches and reaches a fixed poin
   await database.exec(
     "CREATE TRIGGER invoices_client_guard BEFORE UPDATE ON invoices FOR EACH ROW EXECUTE FUNCTION stella_invoice_client_guard()",
   );
-  const connection = {
-    execute: async (query, params = []) => {
-      await database.query(query, [...params]);
-    },
-    query: async (query, params = []) =>
-      (await database.query(query, [...params])).rows,
-    release: () => {},
-  } satisfies OnlineMigrationConnection;
-  expect((await CLIENT_INVOICE_BACKFILL.readCompletion(connection)).type).toBe(
-    "incomplete",
-  );
   // Commit one bounded batch, as a deployment interrupted between batches would.
-  await connection.query(`WITH batch AS (SELECT id FROM invoices WHERE original_invoice_id IS NULL ORDER BY id LIMIT 500)
- UPDATE invoices i SET client_id=w.client_id FROM workspaces w,batch WHERE i.id=batch.id AND i.workspace_id=w.id RETURNING i.id`);
+  await database.query(`WITH batch AS (
+    SELECT id FROM invoices WHERE original_invoice_id IS NULL AND client_id IS NULL AND workspace_id IS NOT NULL
+    ORDER BY id LIMIT 500
+  ) UPDATE invoices i SET client_id=w.client_id FROM workspaces w,batch WHERE i.id=batch.id AND i.workspace_id=w.id RETURNING i.id`);
   expect(
     (
       await database.query<{ count: number }>(
-        "SELECT count(*)::int AS count FROM invoices WHERE client_id IS NULL",
+        "SELECT count(*)::int AS count FROM invoices WHERE client_id IS NULL AND workspace_id IS NOT NULL",
       )
     ).rows,
   ).toEqual([{ count: 2 }]);
-  await CLIENT_INVOICE_BACKFILL.repair(connection);
-  expect((await CLIENT_INVOICE_BACKFILL.readCompletion(connection)).type).toBe(
-    "complete",
-  );
-  const before = (await database.query("SELECT * FROM invoices ORDER BY id"))
-    .rows;
-  await CLIENT_INVOICE_BACKFILL.repair(connection);
-  expect(
-    (await database.query("SELECT * FROM invoices ORDER BY id")).rows,
-  ).toEqual(before);
-  expect(before).toHaveLength(502);
-  await database.close();
+
+  const backfill = CLIENT_INVOICE_BACKFILL;
+  await assertOnlineBackfillContract({
+    backfill,
+    repair: backfill.repair,
+    maxBatches: 2,
+    isBatchStatement: (statement) =>
+      statement.includes("FROM public.invoices i JOIN public.workspaces"),
+    runStatement: async (statement, params) =>
+      await database.query(statement, [...params]),
+    readStoredState: async () =>
+      (await database.query("SELECT * FROM invoices ORDER BY id")).rows,
+    readPreservedState: async () =>
+      (
+        await database.query(`SELECT * FROM invoices
+        WHERE id IN ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000004')
+        ORDER BY id`)
+      ).rows,
+    assertRepaired: async () => {
+      expect(
+        (
+          await database.query(`SELECT client_id, count(*)::int AS count
+          FROM invoices GROUP BY client_id ORDER BY client_id NULLS LAST`)
+        ).rows,
+      ).toEqual([
+        { client_id: "00000000-0000-0000-0000-000000000010", count: 502 },
+        { client_id: "00000000-0000-0000-0000-000000000020", count: 1 },
+        { client_id: null, count: 1 },
+      ]);
+    },
+  });
 });
 
 const tenantKeyConnection = (database: PGlite) =>
