@@ -8,7 +8,7 @@ import { routes } from "@/api/http/route";
 import { API_RATE_LIMITS } from "@/api/lib/limits";
 import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
 import { createRedisRateLimit } from "@/api/lib/rate-limit/redis-context";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 /**
  * Workspace-scoped presigned-upload coordination:
@@ -70,6 +70,6 @@ export const desktopDictationTranscriptAudioRoute = routes(
   },
   {
     prefix: "/v1/desktop/dictation",
-    middleware: [rateLimit(createStandardApiRateLimitOptions())],
+    middleware: [createStandardApiBudget()],
   },
 );

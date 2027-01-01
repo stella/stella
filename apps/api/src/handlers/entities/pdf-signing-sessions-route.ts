@@ -9,8 +9,7 @@ import redeemPdfSigningHandoffEndpoint, {
 import type { RedeemPdfSigningHandoffDependencies } from "@/api/handlers/entities/pdf-signing-redeem-handoff";
 import submitPdfSigningSignature from "@/api/handlers/entities/pdf-signing-signature";
 import { routes } from "@/api/http/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 /**
  * Desktop-facing half of PDF signing. These calls carry a handoff or session
@@ -44,7 +43,7 @@ export const createPdfSigningSessionsRoute = (
     },
     {
       prefix: STELLA_API_VERSION_PREFIX,
-      middleware: [rateLimit(createStandardApiRateLimitOptions())],
+      middleware: [createStandardApiBudget()],
     },
   );
 

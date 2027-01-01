@@ -4,8 +4,7 @@ import listApprovalQueue from "@/api/handlers/time-entries/approval-queue/list";
 import returnTimeEntries from "@/api/handlers/time-entries/approval-queue/return";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 export const timeApprovalQueueRoute = routes(
   {
@@ -17,9 +16,6 @@ export const timeApprovalQueueRoute = routes(
   {
     prefix: "/v1/time-entries",
     deployment: { type: "flag", flag: "FEATURE_TIME_BILLING" },
-    middleware: [
-      featureAccessGate("time-billing"),
-      rateLimit(createStandardApiRateLimitOptions()),
-    ],
+    middleware: [createStandardApiBudget(), featureAccessGate("time-billing")],
   },
 );

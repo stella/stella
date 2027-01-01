@@ -411,6 +411,8 @@ addresses.
 | `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_CLIENT_REGISTRATION_MAX` / `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_CLIENT_REGISTRATION_WINDOW_SECONDS` |                   300 |                                                         60 s |
 | `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_ADDRESS_MAX` / `RATE_LIMIT_AUTH_OAUTH_ANONYMOUS_ADDRESS_WINDOW_SECONDS`                         |                 3,000 |                                                         60 s |
 | `RATE_LIMIT_API_API_MAX` / `RATE_LIMIT_API_API_DURATION_MS`                                                                      |                 1,000 |                                                    60,000 ms |
+| `RATE_LIMIT_API_SIGNED_IN_ADDRESS_MAX` / `RATE_LIMIT_API_SIGNED_IN_ADDRESS_DURATION_MS`                                          |                 4,000 |                                                    60,000 ms |
+| `RATE_LIMIT_API_USER_MAX` / `RATE_LIMIT_API_USER_DURATION_MS`                                                                    |                 1,000 |                                                    60,000 ms |
 | `RATE_LIMIT_API_LEGAL_RESOLVE_MAX` / `RATE_LIMIT_API_LEGAL_RESOLVE_DURATION_MS`                                                  |                   120 |                                                    60,000 ms |
 | `RATE_LIMIT_API_PUBLIC_SANCTIONS_SEARCH_MAX` / `RATE_LIMIT_API_PUBLIC_SANCTIONS_SEARCH_DURATION_MS`                              |                    20 |                                                    60,000 ms |
 | `RATE_LIMIT_API_PUBLIC_SANCTIONS_SEARCH_MAX_CONCURRENT`                                                                          | 2 concurrent requests |                        Public sanctions search window above. |

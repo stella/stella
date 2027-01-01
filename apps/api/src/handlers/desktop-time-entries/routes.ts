@@ -1,6 +1,5 @@
 import { mount, routes } from "@/api/http/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 import batch from "./batch";
 import batchStatus from "./batch-status";
@@ -55,6 +54,6 @@ export const desktopTimeEntriesRoute = mount(
   ],
   {
     prefix: "/v1/desktop",
-    middleware: [rateLimit(createStandardApiRateLimitOptions())],
+    middleware: [createStandardApiBudget()],
   },
 );

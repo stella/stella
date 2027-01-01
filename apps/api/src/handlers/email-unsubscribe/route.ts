@@ -1,7 +1,6 @@
 import unsubscribeFromEmail from "@/api/handlers/email-unsubscribe/unsubscribe";
 import { routes } from "@/api/http/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 /**
  * An email's unsubscribe link carries a signed token instead of a session, so
@@ -15,6 +14,6 @@ export const emailUnsubscribeRoute = routes(
   },
   {
     prefix: "/public",
-    middleware: [rateLimit(createStandardApiRateLimitOptions())],
+    middleware: [createStandardApiBudget()],
   },
 );

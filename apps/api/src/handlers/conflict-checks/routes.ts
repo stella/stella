@@ -6,8 +6,7 @@ import reviewConflictCheck from "@/api/handlers/conflict-checks/review";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 import { CONFLICT_CHECK_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 // Every check is recorded and audited; the rate limit also bounds how fast
 // one member can probe the firm's matters through it.
@@ -22,8 +21,8 @@ export const conflictChecksRoute = routes(
     prefix: "/v1/conflict-checks",
     deployment: { type: "flag", flag: "FEATURE_CONFLICT_CHECK" },
     middleware: [
+      createStandardApiBudget(),
       featureAccessGate(CONFLICT_CHECK_FEATURE_ID),
-      rateLimit(createStandardApiRateLimitOptions()),
     ],
   },
 );
