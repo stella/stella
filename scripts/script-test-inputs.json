@@ -457,6 +457,7 @@
     "scripts/online-migration-lifecycle.test.ts": ["**"],
     "scripts/osv-scanner-install.test.ts": ["**"],
     "scripts/outbound-transport-ownership.test.ts": ["**"],
+    "scripts/outlook-deploy-order.test.ts": ["**"],
     "scripts/ownership.test.ts": ["**"],
     "scripts/oxlint-additional-guards.test.ts": ["**"],
     "scripts/oxlint-config-inputs.test.ts": ["**"],
