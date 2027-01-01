@@ -310,6 +310,11 @@ describe("proposals prompted by a change in the law", () => {
         summary,
       );
       expect(factor).toMatchObject({ error: { reason: "figure_unclear" } });
+      const since = await draft(
+        `Nejvýše 3 from 2099 podle ${citation}`,
+        summary,
+      );
+      expect(since).toMatchObject({ error: { reason: "figure_unclear" } });
     },
   );
 

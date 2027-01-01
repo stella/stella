@@ -481,14 +481,25 @@ const LINE_KEPT = {
   SVK: "Riadok s číselným údajom zostal bez zmeny, údaj overte v úradnom znení.",
 } as const satisfies Record<AdmittedProvisionJurisdiction, string>;
 
+/** The month of a day as a Czech, a Slovak and an English sentence name it. */
+const monthNames = (day: string): string[] =>
+  ["cs", "sk", "en"].flatMap((language) =>
+    new Intl.DateTimeFormat(language, {
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    })
+      .formatToParts(new Date(day))
+      .flatMap(({ type, value }) => (type === "month" ? [value] : [])),
+  );
+
 /** A text without an ISO day however a sentence writes it, or its year. */
 const withoutDay = (text: string, day: string | null): string => {
   if (day === null) {
     return text;
   }
   const [year, month, date] = day.split("-").map(Number);
-  // A month's name has three letters or more; a unit such as Bq has fewer.
-  const name = String.raw`\p{L}{3,}`;
+  const name = `(?:${monthNames(day).join("|")})`;
   const written = [
     String.raw`0?${date}\.?\p{Z}?(?:0?${month}\.|[IVX]+\.|${name})\p{Z}?`,
     String.raw`${name}\p{Z}0?${date},?\p{Z}`,
