@@ -515,15 +515,6 @@ const bodyReadsWithin = (
     })),
 });
 
-/**
- * A collection body read that is handed its selection reads only the store.
- * Both of its callers hand it one, so it gets no transaction to hold open.
- */
-const NO_TRANSACTION: CaseLawPublicReadTransaction = {
-  execute: () => panic("A selected collection body reads no row"),
-  select: () => panic("A selected collection body reads no row"),
-};
-
 // The presence bit and payload come from the same gated snapshot, or from
 // short reads the caller's completion check binds to one revision.
 const readRowSections = async (
@@ -776,7 +767,6 @@ const resolveDecisionBodyBaseline = async ({
 
     collectionAttempted = true;
     const collection = await readCollectionBody({
-      tx: NO_TRANSACTION,
       decisionId,
       selection: collectionSelection,
       identity: {
@@ -878,7 +868,6 @@ const supplementCollectionBody = async (
 ) => {
   const { decision, decisionId, textFields, astProjection } = options;
   const collection = await readCollectionBody({
-    tx: NO_TRANSACTION,
     decisionId,
     selection: baseline.collectionSelection,
     identity: {
