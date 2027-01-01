@@ -1,12 +1,14 @@
 import { Result } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
+import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
 import {
   ADAPTER_KEYS,
   IMPORT_SOURCE_KEYS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
+import * as coverageModule from "@/api/handlers/case-law/decisions/coverage";
 import {
   CASE_LAW_COVERAGE_AVAILABILITY,
   caseLawSourcePlacement,
@@ -22,8 +24,12 @@ import {
   coverageResponseSchema,
   coverageSnapshotSchema,
 } from "@/api/handlers/case-law/public-response-schemas";
+import { publicCaseLawRoute } from "@/api/handlers/case-law/public-routes";
+import { createHttpApp } from "@/api/http/app";
+import { PRIVATE_CACHE_CONTROL, responseCachePolicy } from "@/api/http/cache";
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { boundedString } from "@/api/lib/search/response-text-bounds";
 import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
 import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
@@ -31,6 +37,7 @@ import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 
 // origin/main df78ebd6967. Only the source discriminator changed. Freeze
 // every former branch independently of the current health constants.
@@ -670,4 +677,477 @@ test("placement states each kind of source row the same way on every page", () =
       importSnapshotDate: null,
     }),
   ).toEqual({ type: "unregistered" });
+});
+
+const syntheticSourceCourts = (
+  namedCount: number,
+  unnamedDecisions: number,
+) => {
+  const bound = LIMITS.caseLawCoverageSourceCourtsMax;
+  const kept = Math.min(namedCount, bound);
+  const omitted = Math.max(0, namedCount - bound);
+  const courts = Array.from({ length: kept }, (_, index) => ({
+    court: `Court ${String(index + 1).padStart(4, "0")}`,
+    decisions: index === 0 ? 2 : 1,
+  }));
+  return {
+    publishedDecisions: namedCount + 1 + unnamedDecisions,
+    courts,
+    courtNotStatedDecisions: unnamedDecisions,
+    ...(omitted > 0
+      ? { courtsOmitted: { courts: omitted, decisions: omitted } }
+      : {}),
+  };
+};
+
+test("coverageForQuery returns every court only for the requested country and preserves published sums across 1, 20, 21, 500 and over-bound courts", () => {
+  const [czeTemplate, svkTemplate] =
+    CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [sourceTemplate] = czeTemplate.sources;
+  const bound = LIMITS.caseLawCoverageSourceCourtsMax;
+  const counts = [1, 20, 21, 500, bound + 5] as const;
+  const buildSources = (prefix: string) =>
+    counts.map((named) => ({
+      ...sourceTemplate,
+      adapterKey: `${prefix}-${named}`,
+      ...syntheticSourceCourts(named, 3),
+    }));
+  const response = {
+    ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+    countries: [
+      { ...svkTemplate, country: "HUN" as const, sources: buildSources("hu") },
+      { ...czeTemplate, country: "POL" as const, sources: buildSources("pl") },
+    ],
+    freshness: { status: "current" as const, ageSeconds: 0 },
+  };
+
+  const withoutCountry = v.parse(
+    coverageResponseSchema,
+    coverageForQuery(response, { sourceHealth: "schedule" }),
+  );
+  for (const country of withoutCountry.countries) {
+    for (const source of country.sources) {
+      expect(source.courts.length).toBeLessThanOrEqual(
+        LIMITS.caseLawFacetLimit + 1,
+      );
+      expect(source.courtNotStatedDecisions).toBeUndefined();
+      expect(source.courtsOmitted).toBeUndefined();
+      expect(source.courts.reduce((sum, row) => sum + row.decisions, 0)).toBe(
+        source.publishedDecisions,
+      );
+    }
+  }
+
+  const forPoland = v.parse(
+    coverageResponseSchema,
+    coverageForQuery(response, { sourceHealth: "schedule", country: "POL" }),
+  );
+  const pol = forPoland.countries.find(({ country }) => country === "POL");
+  const hun = forPoland.countries.find(({ country }) => country === "HUN");
+  expect(pol).toBeDefined();
+  expect(hun).toBeDefined();
+  for (const [index, named] of counts.entries()) {
+    const askedSource = pol?.sources.at(index);
+    expect(askedSource).toBeDefined();
+    if (askedSource) {
+      expect(askedSource.courts).toHaveLength(Math.min(named, bound));
+      expect(askedSource.courts.every(({ court }) => court !== null)).toBe(
+        true,
+      );
+      expect(askedSource.courtNotStatedDecisions).toBe(3);
+      const omitted = Math.max(0, named - bound);
+      expect(askedSource.courtsOmitted).toEqual(
+        omitted > 0 ? { courts: omitted, decisions: omitted } : undefined,
+      );
+      const listed = askedSource.courts.reduce(
+        (sum, row) => sum + row.decisions,
+        0,
+      );
+      expect(
+        listed +
+          (askedSource.courtNotStatedDecisions ?? 0) +
+          (askedSource.courtsOmitted?.decisions ?? 0),
+      ).toBe(askedSource.publishedDecisions);
+    }
+    const unaskedSource = hun?.sources.at(index);
+    expect(unaskedSource).toBeDefined();
+    if (unaskedSource) {
+      expect(unaskedSource.courts.length).toBeLessThanOrEqual(
+        LIMITS.caseLawFacetLimit + 1,
+      );
+      expect(unaskedSource.courtNotStatedDecisions).toBeUndefined();
+      expect(unaskedSource.courtsOmitted).toBeUndefined();
+      expect(
+        unaskedSource.courts.reduce((sum, row) => sum + row.decisions, 0),
+      ).toBe(unaskedSource.publishedDecisions);
+    }
+  }
+});
+
+test("Czech and Slovak names unknown to the directory become courtNotStatedDecisions while Hungary and Poland keep stored names", () => {
+  const [czeTemplate, svkTemplate] =
+    CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [sourceTemplate] = czeTemplate.sources;
+  const response = {
+    ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+    countries: [
+      {
+        ...czeTemplate,
+        country: "CZE" as const,
+        sources: [
+          {
+            ...sourceTemplate,
+            adapterKey: "cz-regional",
+            publishedDecisions: 1521,
+            courtNotStatedDecisions: 2,
+            courts: [
+              { court: "Krajský soud v Brně", decisions: 1000 },
+              { court: "(nezadán)", decisions: 500 },
+              { court: "Neznámý soud 69", decisions: 12 },
+              { court: "Okresní soud v Kocourově", decisions: 7 },
+            ],
+          },
+        ],
+      },
+      {
+        ...svkTemplate,
+        country: "SVK" as const,
+        sources: [
+          {
+            ...sourceTemplate,
+            adapterKey: "sk-courts",
+            publishedDecisions: 211,
+            courts: [
+              { court: "Okresný súd Banská Bystrica", decisions: 200 },
+              { court: "(nezadán)", decisions: 4 },
+              { court: "Neznámý soud 69", decisions: 3 },
+              { court: "Okresný súd Kocúrkovo", decisions: 4 },
+            ],
+          },
+        ],
+      },
+      {
+        ...svkTemplate,
+        country: "HUN" as const,
+        sources: [
+          {
+            ...sourceTemplate,
+            adapterKey: "hu-courts",
+            publishedDecisions: 15,
+            courtNotStatedDecisions: 1,
+            courts: [
+              { court: "Fővárosi Törvényszék", decisions: 10 },
+              { court: "Unlisted Hungarian Bench", decisions: 4 },
+            ],
+          },
+        ],
+      },
+      {
+        ...czeTemplate,
+        country: "POL" as const,
+        sources: [
+          {
+            ...sourceTemplate,
+            adapterKey: "pl-courts",
+            publishedDecisions: 23,
+            courtNotStatedDecisions: 2,
+            courts: [
+              { court: "Sąd Rejonowy w Warszawie", decisions: 15 },
+              { court: "Unlisted Polish Tribunal", decisions: 6 },
+            ],
+          },
+        ],
+      },
+    ],
+    freshness: { status: "current" as const, ageSeconds: 0 },
+  };
+
+  const czeAnswer = v.parse(
+    coverageResponseSchema,
+    coverageForQuery(response, { sourceHealth: "schedule", country: "CZE" }),
+  );
+  const czeSource = czeAnswer.countries
+    .find(({ country }) => country === "CZE")
+    ?.sources.at(0);
+  expect(czeSource?.courts).toEqual([
+    { court: "Krajský soud v Brně", decisions: 1000 },
+  ]);
+  expect(czeSource?.courtNotStatedDecisions).toBe(521);
+
+  const svkAnswer = v.parse(
+    coverageResponseSchema,
+    coverageForQuery(response, { sourceHealth: "schedule", country: "SVK" }),
+  );
+  const svkSource = svkAnswer.countries
+    .find(({ country }) => country === "SVK")
+    ?.sources.at(0);
+  expect(svkSource?.courts).toEqual([
+    { court: "Okresný súd Banská Bystrica", decisions: 200 },
+  ]);
+  expect(svkSource?.courtNotStatedDecisions).toBe(11);
+
+  const hunAnswer = v.parse(
+    coverageResponseSchema,
+    coverageForQuery(response, { sourceHealth: "schedule", country: "HUN" }),
+  );
+  const hunSource = hunAnswer.countries
+    .find(({ country }) => country === "HUN")
+    ?.sources.at(0);
+  expect(hunSource?.courts).toEqual([
+    { court: "Fővárosi Törvényszék", decisions: 10 },
+    { court: "Unlisted Hungarian Bench", decisions: 4 },
+  ]);
+  expect(hunSource?.courtNotStatedDecisions).toBe(1);
+
+  const polAnswer = v.parse(
+    coverageResponseSchema,
+    coverageForQuery(response, { sourceHealth: "schedule", country: "POL" }),
+  );
+  const polSource = polAnswer.countries
+    .find(({ country }) => country === "POL")
+    ?.sources.at(0);
+  expect(polSource?.courts).toEqual([
+    { court: "Sąd Rejonowy w Warszawie", decisions: 15 },
+    { court: "Unlisted Polish Tribunal", decisions: 6 },
+  ]);
+  expect(polSource?.courtNotStatedDecisions).toBe(2);
+});
+
+test("v2 stored summaries stay within the legacy court cap for old servers and restore all courts for new readers", () => {
+  const [country] = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [template] = country.sources;
+  const bound = LIMITS.caseLawCoverageSourceCourtsMax;
+  const snapshot = {
+    ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+    countries: [
+      {
+        ...country,
+        country: "POL" as const,
+        sources: [
+          {
+            ...template,
+            adapterKey: "pl-1-unnamed",
+            ...syntheticSourceCourts(1, 2),
+          },
+          {
+            ...template,
+            adapterKey: "pl-500",
+            ...syntheticSourceCourts(500, 4),
+          },
+          {
+            ...template,
+            adapterKey: "us-over",
+            ...syntheticSourceCourts(bound + 5, 2),
+          },
+        ],
+      },
+    ],
+  };
+  const v2 = coverageForV2(snapshot);
+  const legacyV2CourtsSchema = v.object({
+    countries: v.array(
+      v.object({
+        sources: v.array(
+          v.object({
+            publishedDecisions: v.number(),
+            courts: v.pipe(
+              v.array(
+                v.object({
+                  court: v.nullable(boundedString(2048)),
+                  decisions: v.number(),
+                }),
+              ),
+              v.maxLength(LIMITS.caseLawFacetLimit + 1),
+            ),
+          }),
+        ),
+      }),
+    ),
+  });
+  const legacyParsed = v.parse(legacyV2CourtsSchema, v2);
+  for (const source of legacyParsed.countries.at(0)?.sources ?? []) {
+    expect(source.courts.reduce((sum, row) => sum + row.decisions, 0)).toBe(
+      source.publishedDecisions,
+    );
+  }
+  expect(storedCoverageAnswerReadable(v2)).toBe(true);
+  const restored = readStoredCaseLawCoverage({
+    answer: v2,
+    policyCurrent: true,
+  });
+  if ("message" in restored) {
+    expect.unreachable(restored.message);
+  }
+  const [pl1Unnamed, pl500, usOver] =
+    restored.answer.countries.at(0)?.sources ?? [];
+  expect(pl1Unnamed?.courts).toEqual([{ court: "Court 0001", decisions: 2 }]);
+  expect(pl1Unnamed?.courtNotStatedDecisions).toBe(2);
+  expect(pl500?.courts).toHaveLength(500);
+  expect(pl500?.courtNotStatedDecisions).toBe(4);
+  expect(pl500?.courtsOmitted).toBeUndefined();
+  expect(pl500 && "allCourts" in pl500).toBe(false);
+  expect(usOver?.courts).toHaveLength(bound);
+  expect(usOver?.courtNotStatedDecisions).toBe(2);
+  expect(usOver?.courtsOmitted).toEqual({ courts: 5, decisions: 5 });
+  const queried = coverageForQuery(
+    { ...restored.answer, freshness: { status: "current", ageSeconds: 0 } },
+    { sourceHealth: "schedule", country: "POL" },
+  );
+  if ("message" in queried) {
+    expect.unreachable(queried.message);
+  }
+  expect(queried.countries.at(0)?.sources.at(0)?.courtNotStatedDecisions).toBe(
+    2,
+  );
+});
+
+test("GET /case/coverage validates country, keeps edge caching headers, and keys cached answers by country", async () => {
+  const [czeTemplate, svkTemplate] =
+    CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.countries;
+  const [sourceTemplate] = czeTemplate.sources;
+  const slovakCourts = directoryCourtIdentities("SVK").map(({ name }, i) => ({
+    court: name,
+    decisions: i === 0 ? 2 : 1,
+  }));
+  const fixture = {
+    ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+    countries: [
+      {
+        ...svkTemplate,
+        country: "SVK" as const,
+        sources: [
+          {
+            ...sourceTemplate,
+            adapterKey: "sk-courts",
+            publishedDecisions: slovakCourts.length + 1 + 2,
+            courts: slovakCourts,
+            courtNotStatedDecisions: 2,
+          },
+        ],
+      },
+      {
+        ...czeTemplate,
+        country: "POL" as const,
+        sources: [
+          {
+            ...sourceTemplate,
+            adapterKey: "pl-courts",
+            ...syntheticSourceCourts(434, 3),
+          },
+        ],
+      },
+    ],
+    freshness: { status: "current" as const, ageSeconds: 0 },
+  };
+  const readSpy = spyOn(
+    coverageModule,
+    "readCaseLawCoverageHandler",
+  ).mockResolvedValue(fixture);
+  await using server = serveForTest(
+    createHttpApp({
+      routes: publicCaseLawRoute,
+      middleware: [responseCachePolicy, errorBoundary],
+    }),
+  );
+  try {
+    // Edge HTTP cache keyed by request URL (method + path + query string).
+    const edgeCache = new Map<
+      string,
+      { status: number; body: string; cacheControl: string }
+    >();
+    const fetchThroughEdge = async (path: string) => {
+      const url = `http://localhost${path}`;
+      const key = `GET ${url}`;
+      const cached = edgeCache.get(key);
+      if (cached !== undefined) {
+        return { ...cached, fromCache: true };
+      }
+      const response = await server.fetch(new Request(url));
+      const body = await response.text();
+      const cacheControl = response.headers.get("Cache-Control") ?? "";
+      const entry = { status: response.status, body, cacheControl };
+      if (response.status === 200 && cacheControl.startsWith("public,")) {
+        edgeCache.set(key, entry);
+      }
+      return { ...entry, fromCache: false };
+    };
+
+    const allDefault = await fetchThroughEdge("/case/coverage");
+    const svkFirst = await fetchThroughEdge("/case/coverage?country=svk");
+    const polFirst = await fetchThroughEdge("/case/coverage?country=POL");
+    const svkCached = await fetchThroughEdge("/case/coverage?country=svk");
+
+    expect(allDefault.status).toBe(200);
+    expect(allDefault.cacheControl).toBe(
+      "public, max-age=900, stale-while-revalidate=3600",
+    );
+    expect(svkFirst.status).toBe(200);
+    expect(svkFirst.cacheControl).toBe(
+      "public, max-age=900, stale-while-revalidate=3600",
+    );
+    expect(polFirst.status).toBe(200);
+    expect(polFirst.cacheControl).toBe(
+      "public, max-age=900, stale-while-revalidate=3600",
+    );
+    expect(svkCached.fromCache).toBe(true);
+    expect(edgeCache.size).toBe(3);
+
+    const parsedDefault = v.parse(
+      coverageResponseSchema,
+      JSON.parse(allDefault.body),
+    );
+    const parsedSvk = v.parse(
+      coverageResponseSchema,
+      JSON.parse(svkFirst.body),
+    );
+    const parsedPol = v.parse(
+      coverageResponseSchema,
+      JSON.parse(polFirst.body),
+    );
+
+    const sourceOf = (
+      payload: v.InferOutput<typeof coverageResponseSchema>,
+      code: string,
+    ) =>
+      payload.countries.find(({ country }) => country === code)?.sources.at(0);
+
+    // Each cache entry serves only its own country's full list.
+    expect(sourceOf(parsedDefault, "SVK")?.courts).toHaveLength(
+      LIMITS.caseLawFacetLimit + 1,
+    );
+    expect(sourceOf(parsedDefault, "POL")?.courts).toHaveLength(
+      LIMITS.caseLawFacetLimit + 1,
+    );
+    expect(sourceOf(parsedSvk, "SVK")?.courts).toHaveLength(
+      slovakCourts.length,
+    );
+    expect(sourceOf(parsedSvk, "SVK")?.courtNotStatedDecisions).toBe(2);
+    expect(sourceOf(parsedSvk, "POL")?.courts).toHaveLength(
+      LIMITS.caseLawFacetLimit + 1,
+    );
+    expect(sourceOf(parsedPol, "POL")?.courts).toHaveLength(434);
+    expect(sourceOf(parsedPol, "POL")?.courtNotStatedDecisions).toBe(3);
+    expect(sourceOf(parsedPol, "SVK")?.courts).toHaveLength(
+      LIMITS.caseLawFacetLimit + 1,
+    );
+
+    // Unknown and unreadable codes match the other public law routes and are never cached.
+    const unreadable = await fetchThroughEdge("/case/coverage?country=XAA");
+    expect(unreadable.status).toBe(400);
+    expect(unreadable.cacheControl).toBe(PRIVATE_CACHE_CONTROL);
+    expect(unreadable.body).not.toContain("Court 0001");
+
+    const emptyCode = await fetchThroughEdge("/case/coverage?country=");
+    expect(emptyCode.status).toBe(400);
+    expect(emptyCode.cacheControl).toBe(PRIVATE_CACHE_CONTROL);
+    expect(emptyCode.body).not.toContain("Court 0001");
+
+    const uncovered = await fetchThroughEdge("/case/coverage?country=DEU");
+    expect(uncovered.status).toBe(404);
+    expect(uncovered.cacheControl).toBe(PRIVATE_CACHE_CONTROL);
+    expect(uncovered.body).not.toContain("Court 0001");
+    expect(edgeCache.size).toBe(3);
+  } finally {
+    readSpy.mockRestore();
+  }
 });
