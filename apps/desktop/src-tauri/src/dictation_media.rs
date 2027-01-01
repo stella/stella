@@ -140,8 +140,44 @@ enum Held {
 
 /// What the running dictation holds, for the guard and for quitting.
 static HELD: Mutex<Option<Held>> = Mutex::new(None);
-/// Once the app quits, no dictation changes other sound any more.
-static QUITTING: AtomicBool = AtomicBool::new(false);
+static CHANGES: Changes = Changes::new();
+
+/// Lets a change of other sound and quitting happen only one after the
+/// other: quitting puts back a change that began before it, and none begins
+/// after it.
+struct Changes {
+  quitting: Mutex<bool>,
+}
+
+impl Changes {
+  const fn new() -> Self {
+    Self {
+      quitting: Mutex::new(false),
+    }
+  }
+
+  /// Runs `change`, up to what it holds being recorded, unless the app
+  /// quits.
+  fn change(&self, change: impl FnOnce()) {
+    let quitting = self
+      .quitting
+      .lock()
+      .unwrap_or_else(|error| error.into_inner());
+    if !*quitting {
+      change();
+    }
+  }
+
+  /// Waits for a change in progress, then runs `restore`.
+  fn quit(&self, restore: impl FnOnce()) {
+    let mut quitting = self
+      .quitting
+      .lock()
+      .unwrap_or_else(|error| error.into_inner());
+    *quitting = true;
+    restore();
+  }
+}
 
 /// Changes other sound for one recording and puts it back when dropped.
 pub struct MediaGuard {
@@ -166,28 +202,34 @@ pub fn begin(
     .name("dictation-media".to_string())
     .spawn(move || {
       wait_unless_ended(delay, &ended_before);
-      if ended_before.load(Ordering::SeqCst) || QUITTING.load(Ordering::SeqCst) {
-        return;
-      }
-      put_back_unplugged();
-      if speakers_only && platform::plays_on_headphones() {
-        tracing::info!("dictation left other sound alone: it plays on headphones");
-        return;
-      }
-      let held = match choice {
-        WhileDictating::Lower => lower(),
-        WhileDictating::Pause => platform::pause(),
-        WhileDictating::Nothing => None,
-      };
-      if let Some(held) = held {
-        hold(held);
-      }
+      CHANGES.change(|| {
+        if !ended_before.load(Ordering::SeqCst) {
+          apply_choice(choice, speakers_only);
+        }
+      });
     })
     .inspect_err(|error| {
       tracing::warn!(%error, "dictation could not change other sound");
     })
     .ok();
   Some(MediaGuard { apply, ended })
+}
+
+/// Changes other sound now and holds what was changed.
+fn apply_choice(choice: WhileDictating, speakers_only: bool) {
+  put_back_unplugged();
+  if speakers_only && platform::plays_on_headphones() {
+    tracing::info!("dictation left other sound alone: it plays on headphones");
+    return;
+  }
+  let held = match choice {
+    WhileDictating::Lower => lower(),
+    WhileDictating::Pause => platform::pause(),
+    WhileDictating::Nothing => None,
+  };
+  if let Some(held) = held {
+    hold(held);
+  }
 }
 
 impl Drop for MediaGuard {
@@ -220,8 +262,7 @@ fn wait_unless_ended(delay: Duration, ended: &AtomicBool) {
 
 /// On quit: puts back what is held and lets no later change begin.
 pub fn quit() {
-  QUITTING.store(true, Ordering::SeqCst);
-  restore();
+  CHANGES.quit(restore);
 }
 
 /// At launch: puts back what a crash left and outputs connected again.
@@ -697,6 +738,8 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
+  use std::sync::mpsc;
+
   use super::*;
 
   #[test]
@@ -773,6 +816,32 @@ mod tests {
     ended.store(true, Ordering::SeqCst);
     waiting.thread().unpark();
     waiting.join().unwrap();
+  }
+
+  #[test]
+  fn quitting_during_a_change_puts_it_back_and_allows_no_other() {
+    let changes = Changes::new();
+    let order = Mutex::new(Vec::new());
+    let (began, has_begun) = mpsc::channel();
+    let (quits, quit_called) = mpsc::channel();
+    let (changing, log) = (&changes, &order);
+    thread::scope(|scope| {
+      scope.spawn(move || {
+        changing.change(|| {
+          // The app was not quitting when this was checked; now it does.
+          began.send(()).unwrap();
+          quit_called.recv().unwrap();
+          // Time for a quit that does not wait to restore too early.
+          thread::sleep(Duration::from_millis(50));
+          log.lock().unwrap().push("lowered");
+        });
+      });
+      has_begun.recv().unwrap();
+      quits.send(()).unwrap();
+      changes.quit(|| order.lock().unwrap().push("put back"));
+    });
+    changes.change(|| order.lock().unwrap().push("lowered after quitting"));
+    assert_eq!(order.into_inner().unwrap(), ["lowered", "put back"]);
   }
 
   #[test]
