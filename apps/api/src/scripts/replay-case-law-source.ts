@@ -120,6 +120,10 @@ const printReplayReport = ({
   // Within the outcomes above, never a rejection: the decision is kept and
   // only its observation recorded, its parser provenance unchanged.
   console.log(`${"kept observation".padEnd(20)} ${report.keptObservation}`);
+  console.log("--- stored objects read without a digest to check ---");
+  for (const [key, count] of Object.entries(report.unnamedPayloads)) {
+    console.log(`${key.padEnd(20)} ${count}`);
+  }
   // Counted for a withdrawn row too: the reason it was withdrawn is the
   // rejection its re-parse reported.
   if (Object.values(report.rejections).some((count) => count > 0)) {

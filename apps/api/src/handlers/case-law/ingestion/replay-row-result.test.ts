@@ -25,6 +25,7 @@ const dispositions = {
   "not-written": null,
   rejected: "rejected",
   "missing-payload": "rejected",
+  "payload-mismatch": "rejected",
   retryable: null,
   failed: null,
   "held-lost-citations": null,
@@ -59,11 +60,16 @@ test("canonical receipts preserve identity and classify every replay outcome", (
     expect(receipt?.targetParserVersion).toBe(42);
     expect(receipt?.outcome).toBe(expected);
     if (receipt?.outcome === "rejected") {
-      const reason =
-        outcome === REPLAY_ROW_OUTCOME.MISSING_PAYLOAD
-          ? "missing-payload"
-          : STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH;
-      expect(receipt.reason).toBe(reason);
+      const stated = new Map<ReplayRowOutcome, string>([
+        [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD, "missing-payload"],
+        [
+          REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH,
+          STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
+        ],
+      ]);
+      expect<string>(receipt.reason).toBe(
+        stated.get(outcome) ?? STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      );
       continue;
     }
     expect(receipt).not.toHaveProperty("reason");
@@ -80,6 +86,7 @@ test("a background apply writes only a row its dry run would change, derive agai
     "not-written": 0,
     rejected: 0,
     "missing-payload": 0,
+    "payload-mismatch": 0,
     retryable: 0,
     failed: 0,
     "held-lost-citations": 0,

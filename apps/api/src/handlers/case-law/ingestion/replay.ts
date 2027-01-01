@@ -30,6 +30,7 @@ import {
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   STORED_RAW_REPARSE_REJECTION,
+  StoredRawReadError,
   storedRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -172,6 +173,7 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import { CorpusMemberDigestMismatchError } from "@/api/lib/errors/tagged-errors";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
@@ -192,6 +194,11 @@ import {
   decisionReplayIdentity,
 } from "@/api/lib/legal-search/decision-language-identity";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
+import {
+  checkStoredPayloadDigest,
+  UNNAMED_PAYLOAD_KEY,
+} from "@/api/lib/legal-search/raw-source-storage";
+import type { UnnamedPayloadKey } from "@/api/lib/legal-search/raw-source-storage";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 import {
@@ -1327,7 +1334,10 @@ export type ReplayRowReport = {
   outcome: ReplayRowOutcome;
   /** Raw generation actually read, independent of later decision updates. */
   replayedSourceRawS3Key?: string;
-  /** Present on `rejected`, `retryable`, `missing-payload` and `failed`. */
+  /**
+   * Present on `rejected`, `retryable`, `missing-payload`,
+   * `payload-mismatch` and `failed`.
+   */
   detail?: string | undefined;
   rejection?: StoredRawReparseRejection | undefined;
   /** Present on a `rejected` row whose text a shared text rule refused. */
@@ -1356,6 +1366,11 @@ export type ReplayRowReport = {
    * dry run marks the row a write would reach that way.
    */
   keptObservation?: true | undefined;
+  /**
+   * Present on a row read from stored objects whose keys name no digest:
+   * how many, by why, so their bytes are known to be unchecked.
+   */
+  unnamedPayloads?: Record<UnnamedPayloadKey, number> | undefined;
   /** Present on every dry-run row, whatever its outcome. */
   notCompared?: typeof REPLAY_NOT_COMPARED | undefined;
 };
@@ -1471,6 +1486,9 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     citations: row.citations ?? null,
     citationLossAccepted: row.citationLossAccepted ?? false,
     unwritten: row.unwritten ?? null,
+    ...(row.unnamedPayloads === undefined
+      ? {}
+      : { unnamedPayloads: row.unnamedPayloads }),
     ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
   })}\n`;
 
@@ -1504,6 +1522,14 @@ export const replayRowResult = (
       return { ...base, outcome: "unchanged" };
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
       return { ...base, outcome: "rejected", reason: "missing-payload" };
+    // The stored bytes are not the source's own; the receipt's reasons are a
+    // closed column, and this is the one that says so.
+    case REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH:
+      return {
+        ...base,
+        outcome: "rejected",
+        reason: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
+      };
     case REPLAY_ROW_OUTCOME.REJECTED:
     case REPLAY_ROW_OUTCOME.WITHDRAWN:
     case REPLAY_ROW_OUTCOME.WOULD_WITHDRAW:
@@ -1535,6 +1561,11 @@ export type ReplayRunReport = {
    * `outcomes` and on their own, never as rejections.
    */
   keptObservation: number;
+  /**
+   * Stored objects the run read whose keys name no digest, by why: read as
+   * before, their bytes not compared here.
+   */
+  unnamedPayloads: Record<UnnamedPayloadKey, number>;
   rejections: Record<StoredRawReparseRejection, number>;
   /**
    * `not-written` rows by why: one taken down is finished, one standing is
@@ -1543,8 +1574,9 @@ export type ReplayRunReport = {
   unwritten: Record<ReplayUnwritten, number>;
   /**
    * Rows that produced no result, so advancing is auditable, at most
-   * {@link REPLAY_LISTED_PROBLEMS_PER_OUTCOME} per outcome. The counts above
-   * stay exact whatever the run's size.
+   * {@link REPLAY_LISTED_PROBLEMS_PER_OUTCOME} per outcome, except that every
+   * `payload-mismatch` row is listed: each is a stored copy to repair. The
+   * counts above stay exact whatever the run's size.
    */
   problems: ReplayRowReport[];
   /** Problem rows the run counted but did not list. */
@@ -1711,6 +1743,7 @@ const writeOutcomeOf = (
     case REPLAY_ROW_OUTCOME.WOULD_WITHDRAW:
     case REPLAY_ROW_OUTCOME.REJECTED:
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
+    case REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH:
     case REPLAY_ROW_OUTCOME.NOT_WRITTEN:
     case REPLAY_ROW_OUTCOME.RETRYABLE:
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
@@ -1740,6 +1773,7 @@ const emptyOutcomeCounts = (): Record<ReplayRowOutcome, number> => ({
   [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: 0,
   [REPLAY_ROW_OUTCOME.REJECTED]: 0,
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: 0,
+  [REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH]: 0,
   [REPLAY_ROW_OUTCOME.NOT_WRITTEN]: 0,
   [REPLAY_ROW_OUTCOME.RETRYABLE]: 0,
   [REPLAY_ROW_OUTCOME.FAILED]: 0,
@@ -1774,6 +1808,11 @@ export const replayLeftWork = (report: ReplayRunReport): boolean =>
   report.unwritten[REPLAY_UNWRITTEN.STANDING] > 0 ||
   (report.unvisitedNamed !== undefined && report.unvisitedNamed.length > 0);
 
+const emptyUnnamedPayloadCounts = (): Record<UnnamedPayloadKey, number> => ({
+  [UNNAMED_PAYLOAD_KEY.PACKED]: 0,
+  [UNNAMED_PAYLOAD_KEY.OTHER]: 0,
+});
+
 const emptyUnwrittenCounts = (): Record<ReplayUnwritten, number> => ({
   [REPLAY_UNWRITTEN.TAKEN_DOWN]: 0,
   [REPLAY_UNWRITTEN.STANDING]: 0,
@@ -1792,6 +1831,7 @@ export const replaySingleRowReport = (
   },
   outcomes: { ...emptyOutcomeCounts(), [row.outcome]: 1 },
   keptObservation: row.keptObservation === true ? 1 : 0,
+  unnamedPayloads: row.unnamedPayloads ?? emptyUnnamedPayloadCounts(),
   rejections: emptyRejectionCounts(),
   unwritten: {
     ...emptyUnwrittenCounts(),
@@ -1818,6 +1858,7 @@ const REPLAY_OUTCOME_DISPOSITION = {
   [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: "ok",
   [REPLAY_ROW_OUTCOME.REJECTED]: "problem",
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: "problem",
+  [REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH]: "problem",
   [REPLAY_ROW_OUTCOME.NOT_WRITTEN]: "problem",
   [REPLAY_ROW_OUTCOME.RETRYABLE]: "problem",
   [REPLAY_ROW_OUTCOME.FAILED]: "problem",
@@ -1844,6 +1885,7 @@ const PREVIEW_ADMITS_WRITE = {
   [REPLAY_ROW_OUTCOME.WOULD_REDERIVE]: true,
   [REPLAY_ROW_OUTCOME.REJECTED]: false,
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: false,
+  [REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH]: false,
   [REPLAY_ROW_OUTCOME.NOT_WRITTEN]: false,
   [REPLAY_ROW_OUTCOME.RETRYABLE]: false,
   [REPLAY_ROW_OUTCOME.FAILED]: false,
@@ -4383,6 +4425,79 @@ const writeReplayCandidate = async ({
   );
 };
 
+/**
+ * Reads one row's stored objects, each checked against the digest its key
+ * names before anything parses it. A mismatch is kept beside the failed read:
+ * an adapter may answer a part it could not read with a result that omits it.
+ */
+const checkedPayloadReader = (read: ReplayPayloadResultReader) => {
+  const unnamed = new Map<string, UnnamedPayloadKey>();
+  const mismatches = new Map<string, string>();
+  const readChecked: ReplayPayloadResultReader = async (key, owner) => {
+    const result = await read(key, owner);
+    if (result.isErr()) {
+      // The corpus reader compares a pack member itself and hands out none.
+      const { cause } = result.error;
+      if (CorpusMemberDigestMismatchError.is(cause)) {
+        mismatches.set(key, cause.message);
+      }
+      return result;
+    }
+    if (result.value === null) {
+      return result;
+    }
+    const check = checkStoredPayloadDigest({ key, bytes: result.value });
+    switch (check.type) {
+      case "equal":
+        return result;
+      case "unnamed":
+        unnamed.set(key, check.key);
+        return result;
+      case "different": {
+        const message = `${key} holds bytes of SHA-256 ${check.digest}, not the ones its key names`;
+        mismatches.set(key, message);
+        return Result.err(
+          new StoredRawReadError({
+            message,
+            key,
+            cause: "payload-digest-mismatch",
+            permanent: true,
+          }),
+        );
+      }
+      default:
+        check satisfies never;
+        return panic("Unhandled stored payload digest check");
+    }
+  };
+  return {
+    read: readChecked,
+    /** Every object read that is not the one its key names, or null. */
+    mismatch: () =>
+      mismatches.size === 0 ? null : [...mismatches.values()].join("; "),
+    unnamed: () => {
+      const counts = emptyUnnamedPayloadCounts();
+      for (const key of unnamed.values()) {
+        counts[key] += 1;
+      }
+      return unnamed.size === 0 ? undefined : counts;
+    },
+  };
+};
+
+const mismatchedPayloadRow = (
+  row: ReplayDecisionRow,
+  detail: string,
+): ReplayRowReport => ({
+  id: row.id,
+  caseNumber: row.caseNumber,
+  language: row.language,
+  replayedSourceRawS3Key: row.sourceRawS3Key,
+  outcome: REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH,
+  // Whole: it names each object to repair.
+  detail,
+});
+
 type ReplayAdapterFailureListener = (
   origin: ReplayAdapterFailureOrigin,
 ) => void;
@@ -4416,13 +4531,14 @@ type ReplayOneRowOptions = {
  * Rejects on any failure; {@link completeReplayRow} records one that is the
  * row's own as a `failed` row. A reader returning `null` is no failure: the
  * store confirmed it holds no such object, which is a durable fact about that
- * decision and is reported as one.
+ * decision and is reported as one. So is an object whose bytes are not the
+ * ones its key names: the row is left as it is.
  */
 const replayOneRow = async ({
   resolveSourceContract,
   metadataUrlSchema,
   capability,
-  readStoredRaw,
+  payloads,
   expectedRawS3Key,
   row,
   rejectionPolicy,
@@ -4437,7 +4553,9 @@ const replayOneRow = async ({
   previewAdoptedIds,
   signal,
   s3Policy,
-}: ReplayOneRowOptions): Promise<Result<ReplayRowReport, unknown>> => {
+}: Omit<ReplayOneRowOptions, "readStoredRaw"> & {
+  payloads: ReturnType<typeof checkedPayloadReader>;
+}): Promise<Result<ReplayRowReport, unknown>> => {
   signal?.throwIfAborted();
   if (
     expectedRawS3Key !== undefined &&
@@ -4460,10 +4578,15 @@ const replayOneRow = async ({
     try: async () =>
       await readAdmittedCaseLawPayload(
         owner,
-        async () => await readStoredRaw(row.sourceRawS3Key, owner),
+        async () => await payloads.read(row.sourceRawS3Key, owner),
       ),
     catch: (cause) => cause,
   });
+  const damagedRaw = payloads.mismatch();
+  if (damagedRaw !== null) {
+    signal?.throwIfAborted();
+    return Result.ok(mismatchedPayloadRow(row, damagedRaw));
+  }
   const read = admittedRead.andThen((result) =>
     result.mapError(({ cause }) => cause),
   );
@@ -4500,7 +4623,7 @@ const replayOneRow = async ({
         readObject: bindAdmittedCaseLawEnvelopeObjects({
           owner,
           envelope: raw,
-          read: async (key) => await readStoredRaw(key, owner),
+          read: async (key) => await payloads.read(key, owner),
         }),
       }),
     catch: (cause) =>
@@ -4510,6 +4633,12 @@ const replayOneRow = async ({
         cause,
       }),
   });
+  // Whatever the adapter made of it: the result lacks a part that is stored.
+  const damagedObject = payloads.mismatch();
+  if (damagedObject !== null) {
+    signal?.throwIfAborted();
+    return Result.ok(mismatchedPayloadRow(row, damagedObject));
+  }
   if (parsed.isErr()) {
     const { cause } = parsed.error;
     const refusal =
@@ -4546,10 +4675,12 @@ const replayOneRow = async ({
 // Every row outcome completes under the source lease, including paths that
 // report without writing and a row's own failure. A lost lease rejects
 // before recording or advancing.
-const completeReplayRow = async (
-  options: ReplayOneRowOptions,
-): Promise<Result<ReplayRowReport, unknown>> => {
-  const replayed = await replayOneRow(options);
+const completeReplayRow = async ({
+  readStoredRaw,
+  ...options
+}: ReplayOneRowOptions): Promise<Result<ReplayRowReport, unknown>> => {
+  const payloads = checkedPayloadReader(readStoredRaw);
+  const replayed = await replayOneRow({ ...options, payloads });
   // A failure of the row's own is its recorded `failed` row, and the walk
   // goes on; a run that was told to stop, or a write that failed, records
   // nothing for it.
@@ -4583,7 +4714,10 @@ const completeReplayRow = async (
   if (origin !== null) {
     options.onAdapterFailure?.(origin);
   }
-  return report;
+  const unnamedPayloads = payloads.unnamed();
+  return unnamedPayloads === undefined
+    ? report
+    : Result.ok({ ...report.value, unnamedPayloads });
 };
 
 type AttemptedReplayRow = { row: ReplayDecisionRow; report: ReplayRowReport };
@@ -4883,6 +5017,7 @@ type ReplayRowCounts = Pick<
   | "writeOutcomes"
   | "outcomes"
   | "keptObservation"
+  | "unnamedPayloads"
   | "rejections"
   | "unwritten"
   | "citations"
@@ -4893,6 +5028,7 @@ const emptyRowCounts = (): ReplayRowCounts => ({
   writeOutcomes: emptyWriteOutcomeCounts(),
   outcomes: emptyOutcomeCounts(),
   keptObservation: 0,
+  unnamedPayloads: emptyUnnamedPayloadCounts(),
   rejections: emptyRejectionCounts(),
   unwritten: emptyUnwrittenCounts(),
   citations: emptyCitationTotals(),
@@ -4905,6 +5041,11 @@ const countRow = (counts: ReplayRowCounts, row: ReplayRowReport): void => {
   counts.writeOutcomes[writeOutcomeOf(row.outcome)] += 1;
   if (row.keptObservation === true) {
     counts.keptObservation += 1;
+  }
+  if (row.unnamedPayloads !== undefined) {
+    for (const key of Object.values(UNNAMED_PAYLOAD_KEY)) {
+      counts.unnamedPayloads[key] += row.unnamedPayloads[key];
+    }
   }
   if (row.rejection !== undefined) {
     counts.rejections[row.rejection] += 1;
@@ -4941,7 +5082,10 @@ const listProblem = ({
   if (REPLAY_OUTCOME_DISPOSITION[report.outcome] !== "problem") {
     return true;
   }
-  if (listedProblems[report.outcome] >= REPLAY_LISTED_PROBLEMS_PER_OUTCOME) {
+  if (
+    report.outcome !== REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH &&
+    listedProblems[report.outcome] >= REPLAY_LISTED_PROBLEMS_PER_OUTCOME
+  ) {
     return false;
   }
   listedProblems[report.outcome] += 1;
