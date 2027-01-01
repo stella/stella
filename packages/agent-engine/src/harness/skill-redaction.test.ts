@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import type { HarnessTurn } from "./adapter";
 import { toolCallForUse, toolResultFor } from "./claude-code/items";
@@ -938,4 +939,73 @@ describe("whether a step touched a skill", () => {
       });
     },
   );
+
+  // A file system may hand out a letter and its accent as two characters.
+  describe.each([
+    ["NFC", "NFC"],
+    ["NFC", "NFD"],
+    ["NFD", "NFC"],
+    ["NFD", "NFD"],
+  ] as const)("with the folder in %s and the text in %s", (listed, written) => {
+    const ACCENTED = {
+      macOS: "/Users/me/Právní vzory/nájemní-smlouvy",
+      Windows: String.raw`C:\Users\me\Právní vzory\nájemní-smlouvy`,
+    };
+    test.each([
+      ["macOS", 'cat "$V/Právní vzory/nájemní-smlouvy/SKILL.md"'],
+      ["macOS", "cd ~/'Právní vzory' && cat nájemní-smlouvy/SKILL.md"],
+      ["macOS", "cat $V/nájemní-smlouvy/SKILL.md"],
+      ["Windows", String.raw`type "%V%\Právní vzory\nájemní-smlouvy\SKILL.md"`],
+      [
+        "Windows",
+        String.raw`cd "%V%\Právní vzory" && type nájemní-smlouvy\SKILL.md`,
+      ],
+    ] as const)("on %s a step is a skill's: %s", async (computer, command) => {
+      const folder = normalizeUnicode(ACCENTED[computer], listed);
+      expect(
+        await placesThatTell(
+          { ...COMPUTERS[computer], folder },
+          normalizeUnicode(command, written),
+        ),
+      ).toEqual([]);
+    });
+
+    test.each([
+      ["macOS", "/Users/me/Právní vzory/nájemní-smlouvy"],
+      ["macOS", "~/Právní vzory/nájemní-smlouvy"],
+      ["Windows", String.raw`C:\Users\me\Právní vzory\nájemní-smlouvy`],
+      ["Windows", String.raw`%USERPROFILE%\Právní vzory\nájemní-smlouvy`],
+    ] as const)(
+      "on %s its path is shown as the skill, and the rest as written: %s",
+      async (computer, path) => {
+        const folder = normalizeUnicode(ACCENTED[computer], listed);
+        const around = normalizeUnicode("příloha č. 2", written);
+        const event = lastCompleted(
+          await on({ ...COMPUTERS[computer], folder }, [
+            completed(
+              bash(`${around} ${normalizeUnicode(path, written)} ${around}`),
+              said(""),
+            ),
+          ]),
+        );
+        expect(event.toolCall.input).toEqual({
+          command: `${around} <skill:lease-review> ${around}`,
+        });
+      },
+    );
+  });
+
+  test("a text with split accents and no skill leaves as it came", async () => {
+    const split = normalizeUnicode("cat ~/Příloha/nájem.md", "NFD");
+    const printed = normalizeUnicode("Nájemné činí 9 000 Kč.", "NFD");
+    const event = completed(bash(split), said(printed));
+    expect(await on(MAC, [event])).toEqual([event]);
+  });
+
+  test("a name whose last letter carries a split accent is another name", async () => {
+    const folder = "/Users/me/vzory/naje";
+    const other = normalizeUnicode(`cat /Users/me/vzory/najé/a.md`, "NFD");
+    const event = completed(bash(other), said("Clause 4 caps arrears."));
+    expect(await on({ ...MAC, folder }, [event])).toEqual([event]);
+  });
 });

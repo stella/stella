@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { homedir } from "node:os";
 
+import { normalizeUnicode } from "@stll/text-normalize";
+
 import type { HarnessSkillFolder, HarnessTurn } from "./adapter";
 import { followedPath, type TouchedPath } from "./approval-paths";
 import type {
@@ -50,6 +52,18 @@ type Rule = { pattern: RegExp; replacement: string };
 const escapeForPattern = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (special) => `\\${special}`);
 
+/** One form for names that are compared: a system may split an accent off. */
+const composed = (text: string) => normalizeUnicode(text, "NFC");
+
+/** `text` as a pattern that takes each letter with its accent or split. */
+const inAnyForm = (text: string) =>
+  Array.from(composed(text), (letter) => {
+    const split = normalizeUnicode(letter, "NFD");
+    return split === letter
+      ? escapeForPattern(letter)
+      : `(?:${letter}|${split})`;
+  }).join("");
+
 const WINDOWS_DRIVE = /^[A-Za-z]:/u;
 
 const HOME_NAMES = ["~", "$HOME", `\${HOME}`];
@@ -67,7 +81,8 @@ const homeNames = (platform: NodeJS.Platform) =>
 
 /** `literal` from the home folder on, under each of its names. */
 const homeRelative = (literal: string, computer: SkillComputer) => {
-  const { home, platform } = computer;
+  const { platform } = computer;
+  const home = composed(computer.home);
   const inHome =
     platform === "win32"
       ? literal.toLowerCase().startsWith(`${home.toLowerCase()}\\`)
@@ -126,13 +141,17 @@ const rulesFor = (scope: SkillPathScope, computer: SkillComputer): Rule[] => {
     .toSorted((one, other) => other.literal.length - one.literal.length)
     .flatMap(({ literal, replacement }) =>
       // An approval names a folder by where its links lead.
-      [...new Set([literal, computer.followed(literal) ?? literal])]
+      [
+        ...new Set(
+          [literal, computer.followed(literal) ?? literal].map(composed),
+        ),
+      ]
         .flatMap((folder) => spellings(folder, computer))
         .map((spelling) => ({
           // Not a longer name that merely starts the same; a full stop that
-          // ends a sentence is not part of a name.
+          // ends a sentence is not part of a name, and a split accent is.
           pattern: new RegExp(
-            `${escapeForPattern(spelling)}(?![\\w-]|\\.[\\w.-])`,
+            `${inAnyForm(spelling)}(?![\\w\\p{M}-]|\\.[\\w.-])`,
             computer.platform === "win32" || WINDOWS_DRIVE.test(spelling)
               ? "giu"
               : "gu",
@@ -155,7 +174,7 @@ const withPlainSeparators = (text: string) =>
  * backtick.
  */
 const readings = (said: string) => {
-  const text = said.replaceAll(/`(?=[ ()&])/gu, "");
+  const text = composed(said).replaceAll(/`(?=[ ()&])/gu, "");
   return [
     withPlainSeparators(text),
     withPlainSeparators(
@@ -187,7 +206,7 @@ const PLAIN_NAME = String.raw`[\p{L}\p{N}_.@+~-]*[\p{L}\p{N}_](?:[\s;&|<>)"',:/]
 const HOLDER_ENDS = String.raw`(?:(?!/)${NAME_ENDS}|/(?!${PLAIN_NAME}))`;
 
 const partsOf = (folder: string) =>
-  folder
+  composed(folder)
     .split(WINDOWS_DRIVE.test(folder) ? /[\\/]+/u : /\/+/u)
     .filter((part) => part !== "");
 
