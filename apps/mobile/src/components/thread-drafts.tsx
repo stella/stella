@@ -50,7 +50,21 @@ export const ThreadDrafts = ({
 }) => {
   const [editor] = useState(() => getChatDrafts().open(destination));
   const saved = useSyncExternalStore(editor.subscribe, editor.snapshot);
-  return saved ? <LoadedDrafts {...props} saved={saved} /> : <Loader />;
+  return saved ? (
+    <LoadedDrafts {...props} saved={saved} />
+  ) : (
+    <LoadingDrafts keptId={props.keptId} />
+  );
+};
+
+/** A chat left before its draft is read gives the kept text back. */
+const LoadingDrafts = ({ keptId }: Pick<Props, "keptId">) => {
+  const kept = useKeptDictations();
+  useExternalSyncEffect(
+    () => (keptId === undefined ? undefined : kept?.showing(keptId)),
+    [kept, keptId],
+  );
+  return <Loader />;
 };
 
 const LoadedDrafts = ({

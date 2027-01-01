@@ -283,6 +283,29 @@ describe("the organization a dictation was recorded in", () => {
     expect(retried).toEqual(["kept-a"]);
   });
 
+  test("a text of no known one is handed out only once the person adopted it", async () => {
+    const { store } = setUp({
+      initial: [
+        {
+          ...waitingIn({ organizationId: null, signInId: null }),
+          state: {
+            type: "recovered",
+            text: "Said before.",
+            names: [],
+            partly: false,
+            recoveredAt: 1,
+          },
+        },
+      ],
+      outcomes: [],
+    });
+    await store.load();
+    expect(store.open("kept-a")).toBeUndefined();
+    expect(store.take("kept-a")).toBeUndefined();
+    store.adopt("kept-a");
+    expect(store.take("kept-a")?.text).toBe("Said before.");
+  });
+
   test("a sign-in that learns its organization writes it into what it recorded", async () => {
     let organizationId: string | null = null;
     const disk = memoryFiles();
@@ -442,6 +465,14 @@ describe("a text open on a screen", () => {
       await done;
       expect(disk.described.size).toBe(0);
       expect(store.views()).toEqual([]);
+    });
+
+    test("is offered again when the person leaves before the chat is ready", async () => {
+      const { store } = await openedOnScreen();
+      store.handOn("kept-1");
+      expect(store.views()).toEqual([]);
+      store.showing("kept-1")();
+      expect(store.views()).toMatchObject([{ status: "recovered" }]);
     });
 
     test("is offered again when that cannot be written", async () => {

@@ -1,6 +1,7 @@
 import { plugin } from "bun";
 import { afterAll, expect, mock, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+import * as v from "valibot";
 
 import {
   registerDomEnvironment,
@@ -158,6 +159,8 @@ const { SessionProvider } = await import("@/connection/session-provider");
 const { KeptDictationsProvider, useKeptDictations } =
   await import("@/components/kept-dictations");
 const { DictationStage } = await import("@/components/dictation-stage");
+const { KeptDictationBar } = await import("@/components/kept-dictation-bar");
+const { useDictation } = await import("@/components/use-dictation");
 const { default: messages } = await import("@/i18n/langs/en.json");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -249,15 +252,13 @@ const counted = async () => {
 
 const { chat, quickDictation } = messages;
 
-const open = async (run: string) => {
+const open = async (run: string, screen = <Screen />) => {
   await act(async () => {
     root.render(
       <IntlProvider key={run} locale="en" messages={messages} timeZone="UTC">
         <Suspense>
           <SessionProvider>
-            <KeptDictationsProvider>
-              <Screen />
-            </KeptDictationsProvider>
+            <KeptDictationsProvider>{screen}</KeptDictationsProvider>
           </SessionProvider>
         </Suspense>
       </IntlProvider>,
@@ -265,6 +266,88 @@ const open = async (run: string) => {
   });
   await settled();
 };
+
+/** A chat's box, whose draft is written or not. */
+const ChatBox = ({ isWritten }: { isWritten: Promise<boolean> }) => {
+  const store = useKeptDictations();
+  const [held, setHeld] = useState<HeldDictations>();
+  const dictation = useDictation(
+    ({ text }) => {
+      texts.push(text);
+    },
+    { field: "chat", written: async () => await isWritten },
+  );
+  return (
+    <>
+      <KeptDictationBar dictation={dictation} />
+      <button
+        onClick={() => {
+          void store?.held().then(setHeld);
+        }}
+        type="button"
+      >
+        count
+      </button>
+      <data value={held} />
+    </>
+  );
+};
+
+test.each([
+  { road: "pasted", isWritten: true },
+  { road: "pasted", isWritten: false },
+  { road: "tried again", isWritten: true },
+  { road: "tried again", isWritten: false },
+])(
+  "a text $road into a chat is let go only once its draft is written: $isWritten",
+  async ({ isWritten, road }) => {
+    earlier.push(
+      JSON.stringify({
+        ...v.parse(v.record(v.string(), v.unknown()), JSON.parse(unbound({}))),
+        field: "chat",
+        signInId: device.session?.signInId,
+        state:
+          road === "pasted"
+            ? {
+                type: "recovered",
+                text: "Kept.",
+                names: [],
+                recoveredAt: 1,
+              }
+            : {
+                type: "waiting",
+                refused: true,
+                pieces: [{ type: "audio", file: "0.m4a" }],
+              },
+      }),
+    );
+    const draft = Promise.withResolvers<boolean>();
+    await open(
+      `${road} ${String(isWritten)}`,
+      <ChatBox isWritten={draft.promise} />,
+    );
+    if (road === "pasted") {
+      await press(chat.dictationPaste);
+    } else {
+      await press(chat.retry);
+      answers.splice(0).at(0)?.resolve("Kept.");
+      await settled();
+      await settled();
+    }
+    expect(texts.splice(0)).toEqual(["Kept."]);
+    // In the box, not yet on the phone: counted, and offered nowhere.
+    expect(await counted()).toBe("1");
+    expect(host.textContent).not.toContain(chat.dictationPaste);
+
+    await act(async () => {
+      draft.resolve(isWritten);
+    });
+    await settled();
+    expect(await counted()).toBe(isWritten ? "0" : "1");
+    expect(host.textContent.includes(chat.dictationPaste)).toBe(!isWritten);
+    earlier.length = 0;
+  },
+);
 
 /** What an app from before the organization was kept left on the phone. */
 const unbound = (state: object) =>

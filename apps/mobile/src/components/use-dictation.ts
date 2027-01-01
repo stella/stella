@@ -209,7 +209,10 @@ export const useDictation = (
     field,
     matterId,
     takesOne = false,
+    written,
   }: {
+    /** Whether the field's draft is on the phone by now: a kept dictation goes only then. */
+    readonly written?: (() => Promise<boolean>) | undefined;
     /** The screen becomes the text it gets: it takes one, and none from before while the person dictates. */
     readonly takesOne?: boolean;
     /** While its field takes no text (its draft being sent), a recovered text is offered instead. */
@@ -265,6 +268,7 @@ export const useDictation = (
     setNotice,
     disabled,
     takesOne,
+    written,
     dictating,
   });
 
@@ -647,8 +651,10 @@ const useKeptControls = ({
   setNotice,
   disabled,
   takesOne,
+  written,
   dictating,
 }: {
+  written: (() => Promise<boolean>) | undefined;
   kept: KeptDictations | null;
   takesOne: boolean;
   dictating: { readonly current: boolean };
@@ -667,7 +673,11 @@ const useKeptControls = ({
     if (dictated.partly) {
       setNotice("failed");
     }
+    if (written !== undefined && dictated.keptId !== undefined) {
+      void kept?.draftedIn(dictated.keptId, written);
+    }
   });
+  const opens = takesOne || written !== undefined;
   const taking = useLatest(!disabled);
   const tookOne = useRef(false);
   useExternalSyncEffect(
@@ -686,7 +696,7 @@ const useKeptControls = ({
           return true;
         },
         field,
-        opens: takesOne,
+        opens,
         onNothing: (notice) => {
           if (taking.current) {
             setNotice(notice);
@@ -694,7 +704,17 @@ const useKeptControls = ({
           return taking.current;
         },
       }),
-    [kept, owner, field, deliver, setNotice, taking, takesOne, dictating],
+    [
+      kept,
+      owner,
+      field,
+      deliver,
+      setNotice,
+      taking,
+      takesOne,
+      opens,
+      dictating,
+    ],
   );
   useExternalSyncEffect(() => {
     if (!disabled) {
@@ -755,7 +775,7 @@ const useKeptControls = ({
       }
       const { id, unbound } = offered;
       const paste = () => {
-        const text = takesOne ? kept?.open(id) : kept?.take(id);
+        const text = opens ? kept?.open(id) : kept?.take(id);
         if (text !== undefined) {
           deliver.current(text);
         }

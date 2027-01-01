@@ -114,12 +114,13 @@ export const ChatComposer = ({
   const dictationEnabled = useDictationEnabled();
   useActiveTurnStopRegistration(busy && canStop, onStop);
   const prompt = placeholder ?? t("composerPlaceholder");
-  const { drafts, files, refreshing, storage } = useThreadDrafts();
+  const { drafts, files, refreshing, storage, written } = useThreadDrafts();
   const composer = useSyncExternalStore(drafts.subscribe, drafts.read);
   const { active, pending, importing } = composer;
   const { text: draft, attachments } = active;
   const field = useDictationField(draft, drafts.setText);
   const dictation = useDictation(field.insert, {
+    written,
     field: "chat",
     matterId: use(ThreadMatter),
   });

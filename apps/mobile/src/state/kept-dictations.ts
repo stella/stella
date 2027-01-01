@@ -180,8 +180,9 @@ type KeptOwner = {
   readonly deliver: (dictated: Dictated, from: "dictated" | "kept") => boolean;
   readonly field: DictationField;
   /**
-   * It shows the text on a screen of its own, which keeps nothing: the text
-   * stays kept until that screen says it went somewhere (`discard`).
+   * It says itself when the text is safe elsewhere, and until then the text
+   * stays kept: a screen that keeps nothing (`discard`), or a box whose draft
+   * is yet to be written (`draftedIn`).
    */
   readonly opens: boolean;
   /** Tells the person of a dictation that came to no text; false while the field takes none. */
@@ -499,7 +500,7 @@ const recoveredText = (store: Store, id: string): Dictated | undefined => {
   const state = entry?.kept.state;
   return entry !== undefined &&
     state?.type === "recovered" &&
-    standing(store, entry) !== "elsewhere"
+    isHere(store, entry)
     ? { text: state.text, names: state.names, partly: state.partly }
     : undefined;
 };
@@ -822,7 +823,11 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
   }
   expire(store, entry);
   if (owner?.opens === true) {
-    entry.handed = owner.deliver({ ...dictated, keptId: recovered.id }, "kept");
+    // Before it is handed over, which may already end on the way.
+    entry.handed = true;
+    if (!owner.deliver({ ...dictated, keptId: recovered.id }, "kept")) {
+      entry.handed = false;
+    }
   }
 };
 
